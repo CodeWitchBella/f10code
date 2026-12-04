@@ -34,6 +34,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+import { useEnvironmentSettings } from "../hooks/useSettings";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { useProject, useThreadShellsForProjectRefs } from "../state/entities";
 import {
@@ -47,10 +48,11 @@ import {
   resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
   resolveVmWorkspaceLabel,
+  resolveWorktreeStartsVmNote,
   shouldShowEnvironmentIndicator,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
-import { VmWorkspaceItemContent } from "./VmWorkspaceItemContent";
+import { WorkspaceItemContent } from "./WorkspaceItemContent";
 import {
   BranchToolbarBranchSelector,
   type BranchToolbarBranchSelectorHandle,
@@ -190,6 +192,7 @@ interface RunContextSelectorProps {
   onEnvModeChange: (mode: WorkspaceChoice) => void;
   vmSelected: boolean;
   vmOption: { readonly disabledReason: string | null } | null;
+  worktreeStartsVm: boolean;
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;
   onUsePreviousWorktree: () => void;
@@ -216,6 +219,7 @@ const RunContextSelector = memo(function RunContextSelector({
   onEnvModeChange,
   vmSelected,
   vmOption,
+  worktreeStartsVm,
   previousWorktreeLabel,
   previousWorktreeBranch,
   onUsePreviousWorktree,
@@ -369,7 +373,7 @@ const RunContextSelector = memo(function RunContextSelector({
         className={
           isPanel
             ? "w-(--anchor-width)"
-            : previousWorktreeLabel || vmOption?.disabledReason
+            : previousWorktreeLabel || vmOption?.disabledReason || worktreeStartsVm
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
         }
@@ -482,10 +486,11 @@ const RunContextSelector = memo(function RunContextSelector({
                 </span>
               </MenuRadioItem>
               <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <FolderGit2Icon className="size-3" />
-                  <span className="min-w-0 truncate">{resolveEnvModeLabel("worktree", m)}</span>
-                </span>
+                <WorkspaceItemContent
+                  icon={FolderGit2Icon}
+                  label={resolveEnvModeLabel("worktree", m)}
+                  note={worktreeStartsVm ? resolveWorktreeStartsVmNote(m) : null}
+                />
               </MenuRadioItem>
               {vmOption ? (
                 <MenuRadioItem
@@ -493,7 +498,11 @@ const RunContextSelector = memo(function RunContextSelector({
                   value="vm"
                   closeOnClick
                 >
-                  <VmWorkspaceItemContent disabledReason={vmOption.disabledReason} />
+                  <WorkspaceItemContent
+                    icon={BoxIcon}
+                    label={resolveVmWorkspaceLabel(false, m)}
+                    note={vmOption.disabledReason}
+                  />
                 </MenuRadioItem>
               ) : null}
               {previousWorktreeLabel ? (
@@ -769,6 +778,10 @@ export const BranchToolbar = memo(function BranchToolbar({
   });
   const [attachStrip, labelsOverflow] = useLabelsOverflow();
   const plainProjectBaseBranch = useWorktreeBaseBranch(activeProject ?? null);
+  const worktreeStartsVm = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.vm.worktreeMeansVm,
+  );
 
   if (!activeProject) return null;
 
@@ -805,6 +818,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             onEnvModeChange={onEnvModeChange}
             vmSelected={vmSelected}
             vmOption={vmOption}
+            worktreeStartsVm={worktreeStartsVm}
             previousWorktreeLabel={previousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
             onUsePreviousWorktree={onUsePreviousWorktree}
@@ -859,6 +873,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             onEnvModeChange={onEnvModeChange}
             vmSelected={vmSelected}
             vmOption={vmOption}
+            worktreeStartsVm={worktreeStartsVm}
             previousWorktreeLabel={previousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
             onUsePreviousWorktree={onUsePreviousWorktree}
@@ -904,6 +919,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               onEnvModeChange={onEnvModeChange}
               vmSelected={vmSelected}
               vmOption={vmOption}
+              worktreeStartsVm={worktreeStartsVm}
               previousWorktreeLabel={previousWorktreeLabel}
               previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
               onUsePreviousWorktree={onUsePreviousWorktree}

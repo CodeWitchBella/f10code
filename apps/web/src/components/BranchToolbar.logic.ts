@@ -125,6 +125,11 @@ export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = m)
   return mode === "worktree" ? resolve(msg("New worktree")) : resolve(msg("Current checkout"));
 }
 
+/** The worktree choice's note while the server's "Worktree means VM" is on. */
+export function resolveWorktreeStartsVmNote(resolve: MessageResolver = m): string {
+  return resolve(msg("Starts a VM thread: Worktree means VM is on."));
+}
+
 /** A new thread's VM choice, or a started VM thread's workspace. */
 export function resolveVmWorkspaceLabel(started: boolean, resolve: MessageResolver = m): string {
   return started ? resolve(msg({ context: "virtual machine" })`VM`) : resolve(msg("New VM"));
