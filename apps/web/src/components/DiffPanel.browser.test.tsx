@@ -905,3 +905,21 @@ it("hides the Turn submenu in the diff scope menu until a turn completes", async
   await userEvent.click(scopeButton);
   await expect.element(page.getByRole("menuitem", { name: "Turn", exact: true })).toBeVisible();
 });
+
+// The project folder on the host is not a VM thread's checkout, and its inline comments would reach the guest.
+it("shows no host checkout diff for a VM thread", async () => {
+  using context = setup(null);
+  state.thread = { ...state.thread!, isolation: "vm" };
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        mode="embedded"
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText("Not available in VM threads.")).toBeVisible();
+  expect(screen.getByRole("combobox", { name: /Change comparison target/ }).query()).toBeNull();
+});
