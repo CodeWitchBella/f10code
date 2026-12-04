@@ -88,6 +88,8 @@ Each project has its own list in **Settings → Projects → (project) → VM th
 
 Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY`, `HTTPS_PROXY` and `NODE_USE_ENV_PROXY`, which Git over HTTPS, `curl`, npm, pip and Node's built-in `fetch` follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.
 
+A VM can hold 512 connections through the proxy at once. Past that, new ones get `503` until some close.
+
 When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 
 ## Git and pushes

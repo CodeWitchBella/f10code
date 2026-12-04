@@ -104,6 +104,8 @@ export interface VmProxyOptions {
    * else the guest drives sees it. Defaults to the server's own.
    */
   readonly hostEnv?: Readonly<Record<string, string | undefined>>;
+  /** Connections one VM may hold open at once. Defaults to `MAX_CONNECTIONS_PER_VM`. */
+  readonly maxConnectionsPerVm?: number;
 }
 
 export interface VmProxy {
@@ -114,6 +116,14 @@ export interface VmProxy {
 
 // Bounded so a guest that floods denials cannot grow host memory; the oldest events go first.
 const BLOCKED_EVENT_BUFFER = 1024;
+
+/**
+ * Each guest connection holds a host socket, and a tunnel or route a second one upstream, for as
+ * long as the guest keeps it open. Far above what a package manager opens at once.
+ */
+const MAX_CONNECTIONS_PER_VM = 512;
+const tooManyConnections = (max: number) =>
+  `This VM thread already has ${max} connections open through T3 Code's proxy. Close some and try again.\n`;
 
 /** Lower case, no trailing dot or IPv6 brackets; anything that is not a plain host name is reported as such. */
 const normalizeHostname = (hostname: string): string => {
@@ -555,11 +565,28 @@ export const make = Effect.fnUntraced(function* (
     run(onConnect(threadId, request, socket, head));
   });
 
+  const maxConnections = options.maxConnectionsPerVm ?? MAX_CONNECTIONS_PER_VM;
+  const openConnections = new Map<ThreadId, number>();
+
   const handle = Effect.fn("VmProxy.handle")(function* ({ threadId }: VmProxyConnection) {
     const netSocket = yield* Effect.serviceOption(NodeSocket.NetSocket);
     if (Option.isNone(netSocket)) return;
     const socket = netSocket.value;
     if (socket.closed) return;
+    const open = openConnections.get(threadId) ?? 0;
+    if (open >= maxConnections) {
+      // Drops what the guest already sent, so closing doesn't reset the answer away.
+      socket.resume();
+      socket.end(rawResponse("503 Service Unavailable", tooManyConnections(maxConnections)));
+      return;
+    }
+    openConnections.set(threadId, open + 1);
+    // On the socket's own close, so a slot frees before the guest sees the connection end.
+    socket.once("close", () => {
+      const left = (openConnections.get(threadId) ?? 1) - 1;
+      if (left === 0) openConnections.delete(threadId);
+      else openConnections.set(threadId, left);
+    });
     threads.set(socket, threadId);
     yield* Effect.callback<void>((resume) => {
       const closed = () => resume(Effect.void);

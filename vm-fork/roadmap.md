@@ -17,8 +17,7 @@ commit records how.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`refusesLinked`), because a peer that predates VM threads would start a host worktree. Allowing
   it needs a peer capability check.
-- **Proxy limits.** No per-VM cap on concurrent connections or open tunnels; a hostile guest can
-  hold many host sockets until its VM stops. Response bodies aren't scrubbed for credentials (the
+- **Proxy responses aren't scrubbed.** Response bodies aren't checked for credentials (the
   provider never echoes them).
 - **Exec cost.** Every exec, spawn and terminal starts its own ssh client and Node proxy command
   (about 40 MB and 50 ms). An ssh ControlMaster per VM or a guest agent would cut that.

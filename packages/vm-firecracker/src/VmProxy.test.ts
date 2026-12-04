@@ -164,6 +164,34 @@ describe("VmProxy", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("refuses a VM's connections past its cap until one closes, counting each VM apart", () =>
+    Effect.gen(function* () {
+      const proxy = yield* VmProxy.make({
+        policy: () => Effect.succeed(denyAll),
+        maxConnectionsPerVm: 1,
+      });
+      const socketPath = yield* serveProxy(proxy, threadId);
+      const otherVm = yield* serveProxy(proxy, ThreadId.make("thread-proxy-other"));
+      const request = (connection: string) =>
+        `GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nConnection: ${connection}\r\n\r\n`;
+
+      // Each closed connection gives its slot back.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const answer = yield* guestRequest(socketPath, request("close"));
+        assert.equal(statusLine(answer), "HTTP/1.1 403 Forbidden");
+      }
+
+      // Kept alive after its answer, this connection holds the VM's only slot.
+      const held = yield* guestStream(socketPath, request("keep-alive"));
+      assert.equal(statusLine(yield* Queue.take(held)), "HTTP/1.1 403 Forbidden");
+      const refused = yield* guestRequest(socketPath, request("close"));
+      assert.equal(statusLine(refused), "HTTP/1.1 503 Service Unavailable");
+      assert.include(body(refused), "already has 1 connections open");
+      const other = yield* guestRequest(otherVm, request("close"));
+      assert.equal(statusLine(other), "HTTP/1.1 403 Forbidden");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live(
     "sends provider requests to the API with the host's OAuth token, streaming the answer",
     () =>
