@@ -4,6 +4,7 @@
  */
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import type { ThreadId, VmSettings, VmState } from "@t3tools/contracts";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Cause from "effect/Cause";
@@ -141,6 +142,7 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
+  const agentScope = yield* AgentScope;
   const proxyHandler = yield* VmProxyHandler;
   const environment = yield* HostProcess.Environment;
   const nodePath = yield* HostProcess.ExecutablePath;
@@ -429,18 +431,22 @@ const make = Effect.gen(function* () {
           .run((socket) => proxyHandler({ threadId, socket }))
           .pipe(Effect.ignore, Effect.forkScoped);
       }
+      // In the server's own agent slice, under its memory limits; never a thread's scope, which a
+      // session reopen forgets. Every launch step execs, so the pid stays Firecracker's.
+      const launch = yield* agentScope.wrap({
+        command: files.firecracker,
+        args: ["--api-sock", paths.apiSocket, "--config-file", paths.config],
+        name: "firecracker",
+        env: {},
+      });
       const firecracker = yield* spawner.spawn(
-        ChildProcess.make(
-          files.firecracker,
-          ["--api-sock", paths.apiSocket, "--config-file", paths.config],
-          {
-            cwd: paths.directory,
-            env: {},
-            extendEnv: false,
-            stdin: "ignore",
-            killSignal: "SIGKILL",
-          },
-        ),
+        ChildProcess.make(launch.command, launch.args, {
+          cwd: paths.directory,
+          env: {},
+          extendEnv: false,
+          stdin: "ignore",
+          killSignal: "SIGKILL",
+        }),
       );
       const serialLog = yield* fs.open(paths.serialLog, { flag: "w", mode: 0o600 });
       yield* firecracker.all.pipe(

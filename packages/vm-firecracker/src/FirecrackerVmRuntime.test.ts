@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, ThreadId } from "@t3tools/contracts";
+import { AgentScope, agentScopeCommand } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Context from "effect/Context";
@@ -101,10 +102,12 @@ const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
+  readonly agentScope?: AgentScope["Service"];
   readonly scope: Scope.Scope;
 }) =>
   Layer.buildWithScope(
     FirecrackerVmRuntime.layer.pipe(
+      Layer.provide(Layer.succeed(AgentScope, input.agentScope ?? AgentScope.defaultValue())),
       Layer.provide(
         Layer.succeed(VmRuntimeConfig, {
           baseDir: input.baseDir,
@@ -218,11 +221,22 @@ describe("FirecrackerVmRuntime", () => {
           Stream.runForEach((event) => Queue.offer(blocked, event)),
           Effect.forkScoped({ startImmediately: true }),
         );
+        // Firecracker runs in the server's agent slice, launched as the wrapped command (which
+        // execs into it, so the recorded pid is Firecracker's), and never under a thread's scope.
+        const wrapped: Array<Parameters<AgentScope["Service"]["wrap"]>[0]> = [];
         const runtime = yield* buildRuntime({
           baseDir,
           scope,
           idleTimeoutMinutes: 0.1,
           proxy: proxy.handle,
+          agentScope: {
+            ...AgentScope.defaultValue(),
+            wrap: (launch) =>
+              Effect.sync(() => {
+                wrapped.push(launch);
+                return agentScopeCommand(launch);
+              }),
+          },
         });
         assert.deepEqual(yield* runtime.availability, { available: true });
 
@@ -424,6 +438,22 @@ describe("FirecrackerVmRuntime", () => {
         yield* runtime.ensure(threadId);
         const running = yield* readRecord(record);
         assert.isTrue(Option.isSome(running));
+        assert.deepEqual(
+          wrapped.map(({ name, threadId, survivesRestart }) => ({
+            name,
+            threadId,
+            survivesRestart,
+          })),
+          Array.from({ length: 3 }, () => ({
+            name: "firecracker",
+            threadId: undefined,
+            survivesRestart: undefined,
+          })),
+        );
+        if (Option.isSome(running)) {
+          const comm = yield* fs.readFileString(`/proc/${running.value.firecracker.pid}/comm`);
+          assert.equal(comm.trim(), "firecracker");
+        }
         yield* runtime.delete(threadId);
         yield* awaitState("absent");
         assert.isFalse(yield* fs.exists(path.join(baseDir, "vm", "threads", threadId)));

@@ -9,9 +9,14 @@ the server wires them in [`apps/server/src/vm`](../../apps/server/src/vm).
 ## The boundary
 
 - **The VM is the only boundary.** `FirecrackerVmRuntime` spawns Firecracker itself, as the
-  server's OS user, with an empty environment, without the jailer, and outside the systemd agent
-  scope. Firecracker's default seccomp filters are its only hardening. A VM escape lands as the
-  server's user; [SECURITY.md](../../SECURITY.md) records this as intended partial hardening.
+  server's OS user, with an empty environment and without the jailer. Firecracker's default
+  seccomp filters are its only hardening; the systemd agent scope it runs in only limits memory.
+  A VM escape lands as the server's user; [SECURITY.md](../../SECURITY.md) records this as
+  intended partial hardening.
+- **Firecracker runs in the server's own agent slice, never a thread's scope.** It is launched
+  through `AgentScope.wrap` with no thread id: the session manager forgets a thread's scope on
+  every session open, and force stop and VM stops go through `VmRuntime`, not the scope. The
+  launch script execs at every step, so the pid the runtime records is Firecracker's own.
 - **Two channels, both vsock.** The host reaches the guest's sshd (vsock port 22) to run commands,
   terminals and file copies. The guest reaches the host only through the proxy socket
   (`<vsock uds>_3128`). Firecracker turns a guest connect to _any_ host port into a connect to
