@@ -1720,6 +1720,8 @@ export const layerQueryRunner: Layer.Layer<
     const path = yield* Path.Path;
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
+    const vmRuntime = yield* VmRuntime;
+    const vmWorkspace = yield* VmThreadWorkspace;
     const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
     const platform = yield* HostProcess.Platform;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
@@ -1825,13 +1827,14 @@ export const layerQueryRunner: Layer.Layer<
       const vmHandle =
         vm === undefined
           ? undefined
-          : yield* vm.execution.workspace
+          : yield* vmWorkspace
               .prepare({ threadId: vm.execution.threadId, branch: vm.branch })
               .pipe(Effect.mapError((cause) => queryRunnerError(cause, "prepareVm")));
       if (input.resume && sdkOptions.resume !== undefined && vm !== undefined) {
         // A turn the server stopped never reached its turn-end pull.
         yield* syncClaudeVmMirror(vm.execution, "projects").pipe(
           Effect.provideService(Path.Path, path),
+          Effect.provideService(VmRuntime, vmRuntime),
         );
       }
       if (input.resume && sdkOptions.resume !== undefined) {
@@ -2134,6 +2137,7 @@ export const layerQueryRunner: Layer.Layer<
               ? syncClaudeVmMirror(vm.execution, "projects").pipe(
                   Effect.andThen(syncClaudeVmMirror(vm.execution, "tasks")),
                   Effect.provideService(Path.Path, path),
+                  Effect.provideService(VmRuntime, vmRuntime),
                 )
               : Effect.void,
           ),
@@ -6532,7 +6536,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   // The default fails closed, so a server without VMs runs no VM thread.
   const vmRuntime = yield* VmRuntime;
-  const vmWorkspace = yield* VmThreadWorkspace;
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -6783,8 +6786,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 })
               : {
                   threadId: input.threadId,
-                  runtime: vmRuntime,
-                  workspace: vmWorkspace,
                   mirrorDir: claudeVmMirrorDirectory(
                     path,
                     adapterOptions.vm.mirrorsDir,
@@ -6804,13 +6805,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ? Effect.void
             : syncClaudeVmMirror(vmExecution, relativePath).pipe(
                 Effect.provideService(Path.Path, path),
+                Effect.provideService(VmRuntime, vmRuntime),
               );
         // A VM thread's uploads are copied into its guest so its prompt can name them there.
         const stageVmAttachments = Effect.fn("ClaudeAdapterV2.stageVmAttachments")(
           function* (attachments: ReadonlyArray<ChatAttachment>) {
             if (vmExecution === undefined || attachments.length === 0) return undefined;
             const staged = new Map<string, VmAttachmentPaths>();
-            const handle = yield* vmExecution.runtime.ensure(vmExecution.threadId);
+            const handle = yield* vmRuntime.ensure(vmExecution.threadId);
             for (const attachment of attachments) {
               const hostPath = resolveAttachmentPath({ attachmentsDir, attachment });
               if (hostPath === null) continue;

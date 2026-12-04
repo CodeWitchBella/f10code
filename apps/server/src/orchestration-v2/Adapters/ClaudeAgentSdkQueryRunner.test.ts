@@ -36,7 +36,6 @@ import * as ProcessLauncher from "../../process/ProcessLauncher.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as ServerConfig from "../../config.ts";
 import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
-import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import {
@@ -1427,7 +1426,8 @@ describe("Claude in a thread's VM", () => {
     ),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const vmLayer = Layer.mergeAll(vmRunner, VmThreadWorkspace.layer).pipe(
+  const vmLayer = vmRunner.pipe(
+    Layer.provideMerge(VmThreadWorkspace.layer),
     Layer.provideMerge(VmRuntimeFake.layer()),
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-runner-" })),
     Layer.provideMerge(NodeServices.layer),
@@ -1445,20 +1445,12 @@ describe("Claude in a thread's VM", () => {
   }) =>
     Effect.gen(function* () {
       const runner = yield* ClaudeAgentSdkQueryRunner;
-      const runtime = yield* VmRuntime;
-      const workspace = yield* VmThreadWorkspace.VmThreadWorkspace;
       return yield* runner.open({
         threadId,
         providerSessionId: ProviderSessionId.make("session-vm"),
         ...(input.resume ? { resume: true } : {}),
         vm: {
-          execution: {
-            threadId,
-            runtime,
-            workspace,
-            mirrorDir: input.mirrorDir,
-            guestAuth: "oauth",
-          },
+          execution: { threadId, mirrorDir: input.mirrorDir, guestAuth: "oauth" },
           branch: "t3/vm-thread",
         },
         options: {
@@ -1633,16 +1625,7 @@ describe("Claude in a thread's VM", () => {
       const fake = yield* FakeVmRuntime;
       fake.guestFiles(threadId).set("/home/agent/outside/forged", new TextEncoder().encode("x"));
 
-      yield* syncClaudeVmMirror(
-        {
-          threadId,
-          runtime: yield* VmRuntime,
-          workspace: yield* VmThreadWorkspace.VmThreadWorkspace,
-          mirrorDir,
-          guestAuth: "oauth",
-        },
-        "../outside",
-      );
+      yield* syncClaudeVmMirror({ threadId, mirrorDir, guestAuth: "oauth" }, "../outside");
 
       assert.deepEqual(yield* fileSystem.readDirectory(outside), ["keep"]);
     }).pipe(Effect.provide(vmLayer)),

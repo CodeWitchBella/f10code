@@ -19,7 +19,7 @@ import {
   VM_GUEST_WORKSPACE,
   type VmHandle,
   type VmProcess,
-  type VmRuntime,
+  VmRuntime,
   type VmSignal,
 } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
@@ -31,7 +31,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
-import type { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
 const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
@@ -39,11 +38,9 @@ const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
 /** Which placeholder the guest CLI sends: it must match the credential the proxy injects. */
 export type ClaudeVmGuestAuth = ProviderVmApiCredential["type"];
 
+/** Where a VM thread's Claude runs: its VM comes from `VmRuntime` and `VmThreadWorkspace`. */
 export interface ClaudeVmExecution {
   readonly threadId: ThreadId;
-  readonly runtime: (typeof VmRuntime)["Service"];
-  /** Boots the VM and provisions its disk before each CLI starts. */
-  readonly workspace: (typeof VmThreadWorkspace)["Service"];
   /** Host copy of the guest's `~/.claude` (`projects/`, `tasks/`). Its content is untrusted. */
   readonly mirrorDir: string;
   readonly guestAuth: ClaudeVmGuestAuth;
@@ -112,7 +109,7 @@ export const syncClaudeVmMirror = Effect.fn("ClaudeVm.syncMirror")(
     if (inMirror === "" || inMirror.split(path.sep)[0] === ".." || path.isAbsolute(inMirror)) {
       return yield* new ClaudeVmMirrorPathError({ threadId: execution.threadId });
     }
-    const handle = yield* execution.runtime.ensure(execution.threadId);
+    const handle = yield* (yield* VmRuntime).ensure(execution.threadId);
     yield* handle.pull({ guestPath: `${GUEST_CLAUDE_DIR}/${inMirror}`, hostPath }).pipe(
       Effect.catchTags({
         VmPullError: (error) =>
