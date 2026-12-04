@@ -2309,7 +2309,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
       enabled: true,
       config: { ...DEFAULT_CLAUDE_SETTINGS, binaryPath },
     },
-    {},
+    { vmGuestAuth: Effect.succeed("apiKey") },
   ).pipe(
     Effect.provide(
       ServerConfig.layerTest(process.cwd(), {
@@ -4318,7 +4318,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
         ...(options?.vm === true
-          ? { vm: { mirrorsDir: `${attachmentsDir}/mirrors`, guestAuth: "oauth" as const } }
+          ? {
+              vm: {
+                mirrorsDir: `${attachmentsDir}/mirrors`,
+                guestAuth: Effect.succeed("oauth" as const),
+              },
+            }
           : {}),
         continuationRequests: {
           offer: (request) =>

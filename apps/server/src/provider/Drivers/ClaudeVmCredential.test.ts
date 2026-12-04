@@ -21,7 +21,7 @@ const storedLogin = (accessToken: string, expiresAt: number) =>
   });
 
 const setup = Effect.fn(function* (input?: {
-  readonly environment?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+  readonly environment?: Readonly<Record<string, string>>;
   readonly authType?: string;
   readonly customEndpoint?: boolean;
   /** What the host CLI's refresh writes to the login file. */
@@ -32,11 +32,8 @@ const setup = Effect.fn(function* (input?: {
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-vm-credential-" });
   const credentialsFile = path.join(directory, ".credentials.json");
   const refreshes = yield* Ref.make(0);
-  const credential = yield* makeClaudeVmCredential({
-    instanceEnvironment: (input?.environment ?? []).map((variable) => ({
-      ...variable,
-      sensitive: true,
-    })),
+  const { get: credential, guestAuth } = yield* makeClaudeVmCredential({
+    environment: input?.environment ?? {},
     probedAuthType: Effect.succeed(input?.authType),
     customEndpoint: input?.customEndpoint ?? false,
     credentialsFile,
@@ -47,42 +44,42 @@ const setup = Effect.fn(function* (input?: {
       }
     }),
   });
-  return { credential, credentialsFile, refreshes, fs };
+  return { credential, guestAuth, credentialsFile, refreshes, fs };
 });
 
 describe("makeClaudeVmCredential", () => {
   it.effect(
-    "uses the instance's own env token or API key, following the probe, only for Anthropic's API",
+    "uses the CLI's env token or API key, following the probe, only for Anthropic's API",
     () =>
       Effect.gen(function* () {
         const oauth = yield* setup({
-          environment: [{ name: "CLAUDE_CODE_OAUTH_TOKEN", value: " sk-ant-oat01-env " }],
+          environment: { CLAUDE_CODE_OAUTH_TOKEN: " sk-ant-oat01-env " },
         });
         assert.deepEqual(yield* oauth.credential({ refresh: false }), {
           type: "oauth",
           accessToken: "sk-ant-oat01-env",
         });
 
-        const apiKey = yield* setup({
-          environment: [{ name: "ANTHROPIC_API_KEY", value: "sk-key" }],
-        });
+        const apiKey = yield* setup({ environment: { ANTHROPIC_API_KEY: "sk-key" } });
         assert.deepEqual(yield* apiKey.credential({ refresh: true }), {
           type: "apiKey",
           apiKey: "sk-key",
         });
         assert.equal(yield* Ref.get(apiKey.refreshes), 0);
 
-        const both = [
-          { name: "ANTHROPIC_API_KEY", value: "sk-key" },
-          { name: "CLAUDE_CODE_OAUTH_TOKEN", value: "sk-ant-oat01-env" },
-        ];
-        const probedKey = yield* setup({ environment: both, authType: "apiKey" });
-        assert.equal((yield* probedKey.credential({ refresh: false }))?.type, "apiKey");
-        const probedToken = yield* setup({ environment: both, authType: "max" });
-        assert.equal((yield* probedToken.credential({ refresh: false }))?.type, "oauth");
+        // The guest's placeholder names the credential the proxy injects, whatever the probe says.
+        const both = { ANTHROPIC_API_KEY: "sk-key", CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-env" };
+        for (const [authType, type] of [
+          ["apiKey", "apiKey"],
+          ["max", "oauth"],
+        ] as const) {
+          const probed = yield* setup({ environment: both, authType });
+          assert.equal((yield* probed.credential({ refresh: false }))?.type, type);
+          assert.equal(yield* probed.guestAuth, type);
+        }
 
         // A gateway's key would otherwise reach Anthropic's API.
-        const key = [{ name: "ANTHROPIC_API_KEY", value: "gateway-key" }];
+        const key = { ANTHROPIC_API_KEY: "gateway-key" };
         for (const gateway of [
           { environment: key, customEndpoint: true },
           { environment: key, authType: "customEndpoint" },

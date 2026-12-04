@@ -26,7 +26,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - `ssh` and `ssh-keygen` (OpenSSH client) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`.
 - The [VM image](#build-the-vm-image). Building it needs rootless Podman and e2fsprogs.
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
-- A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, or Vertex can't run VM threads.
+- A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, Vertex, or an `apiKeyHelper` can't run VM threads.
 
 Check **Settings → Worktrees → VM isolation → Availability** to see whether the server is ready and, if not, what is missing. It checks again after a settings change or a reconnect.
 

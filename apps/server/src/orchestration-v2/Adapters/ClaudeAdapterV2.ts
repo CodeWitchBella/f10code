@@ -17,7 +17,6 @@ import {
   claudeVmEnvironment,
   type ClaudeVmExecution,
   type ClaudeVmGuestAuth,
-  claudeVmGuestAuth,
   isClaudeVmSessionId,
   claudeVmMirrorDirectory,
   spawnClaudeInVm,
@@ -6514,7 +6513,11 @@ export interface ClaudeAdapterV2Options {
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
   /** Where VM threads' transcript mirrors live, and which placeholder their guest CLI sends. */
-  readonly vm?: { readonly mirrorsDir: string; readonly guestAuth: ClaudeVmGuestAuth };
+  /** A VM thread's guest CLI holds the placeholder for the credential its proxy injects. */
+  readonly vm?: {
+    readonly mirrorsDir: string;
+    readonly guestAuth: Effect.Effect<ClaudeVmGuestAuth>;
+  };
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -6785,7 +6788,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     adapterOptions.vm.mirrorsDir,
                     input.threadId,
                   ),
-                  guestAuth: adapterOptions.vm.guestAuth,
+                  guestAuth: yield* adapterOptions.vm.guestAuth,
                 };
         // Where the host reads Claude's on-disk state: the instance's config dir, or a VM
         // thread's mirror of its guest.
@@ -16751,9 +16754,13 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     hooks: Pick<
       ClaudeAdapterV2Options,
       "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
-    > = {},
+    > & {
+      /** Without it the adapter refuses VM threads. */
+      readonly vmGuestAuth?: Effect.Effect<ClaudeVmGuestAuth>;
+    } = {},
   ) {
     const { instanceId, environment, enabled, config } = input;
+    const { vmGuestAuth, ...adapterHooks } = hooks;
     const fileSystem = yield* FileSystem.FileSystem;
     const hostEnvironment = yield* HostProcess.Environment;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -16785,11 +16792,15 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       queryRunner,
       continuationRequests,
       installationGate,
-      vm: {
-        mirrorsDir: path.join(serverConfig.baseDir, "vm", "mirrors"),
-        guestAuth: claudeVmGuestAuth(environment),
-      },
-      ...hooks,
+      ...(vmGuestAuth === undefined
+        ? {}
+        : {
+            vm: {
+              mirrorsDir: path.join(serverConfig.baseDir, "vm", "mirrors"),
+              guestAuth: vmGuestAuth,
+            },
+          }),
+      ...adapterHooks,
     });
   },
   (effect, input, _hooks) =>

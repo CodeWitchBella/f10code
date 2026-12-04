@@ -5174,34 +5174,39 @@ it.layer(
       ),
     );
 
-    // A VM thread's proxy only reaches Anthropic's API, so other backends cannot run VM threads.
+    // A VM thread's proxy only reaches Anthropic's API with a credential it can read, so other
+    // backends and key sources cannot run VM threads.
+    const subscription = { subscriptionType: "max", tokenSource: "claude.ai" };
     it.effect.each([
-      { name: "a subscription", apiProvider: "firstParty", baseUrl: "", vm: true },
+      { name: "a subscription", apiProvider: "firstParty", auth: subscription, vm: true },
       {
         name: "an API key without a probed provider",
         apiProvider: undefined,
-        baseUrl: "",
+        auth: { apiKeySource: "ANTHROPIC_API_KEY" },
+        env: { ANTHROPIC_API_KEY: "sk-key" },
         vm: true,
       },
-      { name: "Bedrock", apiProvider: "bedrock", baseUrl: "", vm: false },
-      { name: "Vertex", apiProvider: "vertex", baseUrl: "", vm: false },
+      {
+        name: "an API key helper",
+        apiProvider: "firstParty",
+        auth: { apiKeySource: "apiKeyHelper" },
+        vm: false,
+      },
+      { name: "Bedrock", apiProvider: "bedrock", auth: subscription, vm: false },
+      { name: "Vertex", apiProvider: "vertex", auth: subscription, vm: false },
       {
         name: "a custom endpoint",
         apiProvider: "firstParty",
-        baseUrl: "https://gateway.example",
+        auth: subscription,
+        env: { ANTHROPIC_BASE_URL: "https://gateway.example" },
         vm: false,
       },
-    ])("declares VM support for $name: $vm", ({ apiProvider, baseUrl, vm }) =>
+    ])("declares VM support for $name: $vm", ({ apiProvider, auth, env, vm }) =>
       Effect.gen(function* () {
         const status = yield* checkClaudeProviderStatus(
           defaultClaudeSettings,
-          claudeCapabilities({
-            email: "user@example.com",
-            subscriptionType: "max",
-            tokenSource: "claude.ai",
-            apiProvider,
-          }),
-          { ANTHROPIC_BASE_URL: baseUrl },
+          claudeCapabilities({ email: "user@example.com", ...auth, apiProvider }),
+          { ANTHROPIC_BASE_URL: "", ...env },
         );
         assert.strictEqual(status.auth.status, "authenticated");
         assert.strictEqual(status.supportsVmIsolation === true, vm);

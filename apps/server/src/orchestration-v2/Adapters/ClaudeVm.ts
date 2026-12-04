@@ -9,7 +9,8 @@ import type {
   SpawnOptions as ClaudeSpawnOptions,
   SpawnedProcess as ClaudeSpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
-import { type ResolvedProviderInstanceEnvironment, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
+import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import {
   threadDirectoryName,
   type VmHandle,
@@ -35,19 +36,7 @@ const GUEST_PROXY = "http://127.0.0.1:3128";
 const GUEST_CREDENTIAL_PLACEHOLDER = "t3-vm-placeholder";
 
 /** Which placeholder the guest CLI sends: it must match the credential the proxy injects. */
-export type ClaudeVmGuestAuth = "oauth" | "apiKey";
-
-/**
- * The credential type the proxy injects for the instance (`ClaudeVmCredential`): its API key
- * unless it also has an OAuth token, which the probe then decides between.
- */
-export function claudeVmGuestAuth(
-  instanceEnvironment: ResolvedProviderInstanceEnvironment,
-): ClaudeVmGuestAuth {
-  const has = (name: string) =>
-    (instanceEnvironment.find((variable) => variable.name === name)?.value.trim() ?? "") !== "";
-  return has("ANTHROPIC_API_KEY") && !has("CLAUDE_CODE_OAUTH_TOKEN") ? "apiKey" : "oauth";
-}
+export type ClaudeVmGuestAuth = ProviderVmApiCredential["type"];
 
 export interface ClaudeVmExecution {
   readonly threadId: ThreadId;

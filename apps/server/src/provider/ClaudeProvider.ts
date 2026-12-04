@@ -55,6 +55,7 @@ import {
   discoverClaudeSkills,
   readClaudeSettingsEnv,
 } from "./Drivers/ClaudeSkills.ts";
+import { claudeVmCredentialSource } from "./Drivers/ClaudeVmCredential.ts";
 import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import {
@@ -911,8 +912,12 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   });
   // A VM thread's proxy injects the credential and talks only to Anthropic's own API.
   const supportsVmIsolation =
-    !customApiEndpoint &&
-    (capabilities.apiProvider === undefined || capabilities.apiProvider === "firstParty");
+    (capabilities.apiProvider === undefined || capabilities.apiProvider === "firstParty") &&
+    claudeVmCredentialSource({
+      environment: resolvedEnvironment,
+      authType: authMetadata?.type,
+      customEndpoint: customApiEndpoint,
+    }) !== undefined;
   const withVm = supportsVmIsolation ? { ...provider, supportsVmIsolation } : provider;
   // Claude Code lists gateway models only while its one gateway cache holds this base URL, and
   // then all of them, including those already configured as custom models.

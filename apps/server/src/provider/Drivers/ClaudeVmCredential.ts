@@ -1,4 +1,3 @@
-import type { ResolvedProviderInstanceEnvironment } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -27,17 +26,47 @@ interface Login {
   readonly expiresAt: number | undefined;
 }
 
+type ClaudeVmCredentialSource = "apiKey" | "oauthToken" | "storedLogin";
+
+const environmentValue = (
+  environment: Readonly<Record<string, string | undefined>>,
+  name: string,
+): string | undefined => environment[name]?.trim() || undefined;
+
 /**
- * The credential a VM thread's proxy injects for a Claude instance: the instance's own env token or
- * API key, else its stored login, which only the host CLI refreshes. T3 never spends the refresh
- * token itself: the CLI rotates it, and a second spender makes the CLI wipe the user's login.
+ * What a VM thread's proxy authenticates with: whatever the instance's host CLI would use, read
+ * from its environment, as the probe reports it. `undefined` when the proxy can't serve it.
+ */
+export function claudeVmCredentialSource(input: {
+  /** The environment the instance's host CLI runs with. */
+  readonly environment: Readonly<Record<string, string | undefined>>;
+  /** The instance snapshot's auth type: what the host CLI really authenticates with. */
+  readonly authType: string | undefined;
+  /** The instance's `ANTHROPIC_BASE_URL` is not Anthropic's API. */
+  readonly customEndpoint: boolean;
+}): ClaudeVmCredentialSource | undefined {
+  // The proxy only talks to Anthropic's API; a gateway's or cloud's credential must not go there.
+  if (input.customEndpoint || input.authType === "customEndpoint" || input.authType === "bedrock") {
+    return undefined;
+  }
+  const apiKey = environmentValue(input.environment, "ANTHROPIC_API_KEY") !== undefined;
+  const token = environmentValue(input.environment, "CLAUDE_CODE_OAUTH_TOKEN") !== undefined;
+  if (apiKey && (!token || input.authType === "apiKey")) return "apiKey";
+  if (token) return "oauthToken";
+  // A key the proxy can't read: an `apiKeyHelper` or `ANTHROPIC_AUTH_TOKEN`.
+  if (input.authType === "apiKey") return undefined;
+  return "storedLogin";
+}
+
+/**
+ * The credential a VM thread's proxy injects for a Claude instance, and the placeholder kind its
+ * guest CLI holds, from one decision. A stored login is refreshed only by the host CLI. T3 never
+ * spends the refresh token itself: the CLI rotates it, and a second spender makes the CLI wipe the
+ * user's login.
  */
 export const makeClaudeVmCredential = Effect.fn("makeClaudeVmCredential")(function* (input: {
-  /** Registry-resolved instance env; never the server's own env. */
-  readonly instanceEnvironment: ResolvedProviderInstanceEnvironment;
-  /** The instance snapshot's auth type: what the host CLI really authenticates with. */
+  readonly environment: Readonly<Record<string, string | undefined>>;
   readonly probedAuthType: Effect.Effect<string | undefined>;
-  /** The instance's `ANTHROPIC_BASE_URL` is not Anthropic's API. */
   readonly customEndpoint: boolean;
   readonly credentialsFile: string;
   /** Runs the instance's CLI so it refreshes its stored login under its own lock. */
@@ -46,10 +75,15 @@ export const makeClaudeVmCredential = Effect.fn("makeClaudeVmCredential")(functi
   const fs = yield* FileSystem.FileSystem;
   const refreshing = yield* Semaphore.make(1);
 
-  const fromEnvironment = (name: string) => {
-    const value = input.instanceEnvironment.find((variable) => variable.name === name)?.value;
-    return value?.trim() || undefined;
-  };
+  const source = input.probedAuthType.pipe(
+    Effect.map((authType) =>
+      claudeVmCredentialSource({
+        environment: input.environment,
+        authType,
+        customEndpoint: input.customEndpoint,
+      }),
+    ),
+  );
 
   const readLogin = fs.readFileString(input.credentialsFile).pipe(
     Effect.map((text) =>
@@ -92,24 +126,34 @@ export const makeClaudeVmCredential = Effect.fn("makeClaudeVmCredential")(functi
     );
   });
 
-  return Effect.fn("ClaudeVmCredential.get")(function* ({
+  const get = Effect.fn("ClaudeVmCredential.get")(function* ({
     refresh,
   }: {
     readonly refresh: boolean;
   }): Effect.fn.Return<ProviderVmApiCredential | undefined> {
-    const authType = yield* input.probedAuthType;
-    // The proxy only talks to Anthropic's API; a gateway's or cloud's credential must not go there.
-    if (input.customEndpoint || authType === "customEndpoint" || authType === "bedrock") {
-      return undefined;
+    switch (yield* source) {
+      case undefined:
+        return undefined;
+      case "apiKey":
+        return {
+          type: "apiKey",
+          apiKey: environmentValue(input.environment, "ANTHROPIC_API_KEY")!,
+        };
+      case "oauthToken":
+        return {
+          type: "oauth",
+          accessToken: environmentValue(input.environment, "CLAUDE_CODE_OAUTH_TOKEN")!,
+        };
+      case "storedLogin": {
+        const login = yield* storedLogin(refresh);
+        if (login === undefined || (yield* expiresWithin(login, 0))) return undefined;
+        return { type: "oauth", accessToken: login.accessToken };
+      }
     }
-    const apiKey = fromEnvironment("ANTHROPIC_API_KEY");
-    const token = fromEnvironment("CLAUDE_CODE_OAUTH_TOKEN");
-    if (apiKey !== undefined && (token === undefined || authType === "apiKey")) {
-      return { type: "apiKey", apiKey };
-    }
-    if (token !== undefined) return { type: "oauth", accessToken: token };
-    const login = yield* storedLogin(refresh);
-    if (login === undefined || (yield* expiresWithin(login, 0))) return undefined;
-    return { type: "oauth", accessToken: login.accessToken };
   });
+
+  const guestAuth: Effect.Effect<ProviderVmApiCredential["type"]> = source.pipe(
+    Effect.map((current) => (current === "apiKey" ? "apiKey" : "oauth")),
+  );
+  return { get, guestAuth };
 });

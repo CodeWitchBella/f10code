@@ -188,6 +188,35 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ),
       stateDir,
     );
+    let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
+    // `auth status` refreshes a stored login that is about to expire, under the CLI's own lock.
+    const vmCredential = yield* makeClaudeVmCredential({
+      environment: processEnv,
+      probedAuthType: Effect.suspend(() => readCurrentSnapshot).pipe(
+        Effect.map((current) => current?.auth.type),
+      ),
+      customEndpoint: customClaudeApiEndpointHost(processEnv.ANTHROPIC_BASE_URL) !== undefined,
+      credentialsFile: path.join(
+        path.resolve(processEnv.CLAUDE_SECURESTORAGE_CONFIG_DIR?.trim() || configDir),
+        ".credentials.json",
+      ),
+      refreshLogin: runClaudeCommand(
+        effectiveConfig,
+        ["auth", "status", "--json"],
+        processEnv,
+        stateDir,
+      ).pipe(
+        Effect.timeout(LOGIN_REFRESH_TIMEOUT),
+        Effect.catch((error) =>
+          Effect.logWarning("Claude could not refresh its stored login for a VM thread.", {
+            errorTag: error._tag,
+          }),
+        ),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      ),
+    }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
@@ -206,6 +235,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        vmGuestAuth: vmCredential.guestAuth,
       },
     ).pipe(
       Effect.mapError(
@@ -338,7 +368,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.provideService(Path.Path, path),
     );
 
-    let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
     const checkUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return undefined;
       const current = yield* readCurrentSnapshot;
@@ -449,33 +478,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
     readCurrentSnapshot = snapshot.getSnapshot;
 
-    // `auth status` refreshes a stored login that is about to expire, under the CLI's own lock.
-    const vmApiCredential = yield* makeClaudeVmCredential({
-      instanceEnvironment: environment,
-      probedAuthType: snapshot.getSnapshot.pipe(Effect.map((current) => current.auth.type)),
-      customEndpoint: customClaudeApiEndpointHost(processEnv.ANTHROPIC_BASE_URL) !== undefined,
-      credentialsFile: path.join(
-        path.resolve(processEnv.CLAUDE_SECURESTORAGE_CONFIG_DIR?.trim() || configDir),
-        ".credentials.json",
-      ),
-      refreshLogin: runClaudeCommand(
-        effectiveConfig,
-        ["auth", "status", "--json"],
-        processEnv,
-        stateDir,
-      ).pipe(
-        Effect.timeout(LOGIN_REFRESH_TIMEOUT),
-        Effect.catch((error) =>
-          Effect.logWarning("Claude could not refresh its stored login for a VM thread.", {
-            errorTag: error._tag,
-          }),
-        ),
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-      ),
-    }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
-
     // Same rules as Codex: serialised on the config directory that holds the
     // login, one request id kept until Claude answers (a cooldown or rate
     // limit is an answer), then a re-probe.
@@ -583,7 +585,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
-      vmApiCredential,
+      vmApiCredential: vmCredential.get,
       orchestrationAdapter,
       textGeneration,
       consumeResetCredit,
