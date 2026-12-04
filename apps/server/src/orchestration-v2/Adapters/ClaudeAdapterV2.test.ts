@@ -4521,12 +4521,25 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   describe("ClaudeAdapterV2 VM attachments", () => {
     // D8: the agent reads uploads from guest copies outside the clone; no host path reaches it.
-    it.effect("names guest copies of a VM thread's uploads in its prompt", () =>
+    it.effect("names guest copies of a VM thread's uploads, and no host file, in its prompt", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const vm = yield* FakeVmRuntime;
-        const harness = yield* makeWakeHarnessWithOptions({ vm: true });
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-claude-vm-home-",
+        });
+        for (const name of ["summarize", "review"]) {
+          yield* fileSystem.makeDirectory(path.join(homePath, "skills", name), { recursive: true });
+          yield* fileSystem.writeFileString(
+            path.join(homePath, "skills", name, "SKILL.md"),
+            `---\nname: ${name}\ndisable-model-invocation: true\n---\nFollow ${name}.\n`,
+          );
+        }
+        const harness = yield* makeWakeHarnessWithOptions({
+          vm: true,
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+        });
         const attachment = ChatFileAttachment.make({
           type: "file",
           id: ChatAttachmentId.make("vm-notes-12345678-1234-1234-1234-123456789abc"),
@@ -4543,7 +4556,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             providerThread: harness.providerThread,
             now: yield* DateTime.now,
             attemptId: RunAttemptId.make("vm-attachment"),
-            text: "Summarize the notes.",
+            text: "$summarize then $review the notes.",
             attachments: [attachment],
             runtimePolicy: harness.runtimePolicy,
           }),
@@ -4556,10 +4569,72 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           `[Attached file \\"notes.docx\\" is saved at: ${guestPath} (text extracted to: ${guestPath}.txt)]`,
         );
         assert.notInclude(prompt, harness.attachmentsDir);
+        // The host's skills live in host files; the guest CLI resolves its own.
+        assert.notInclude(prompt, homePath);
         const decoder = new TextDecoder();
         const guestFiles = vm.guestFiles(harness.threadId);
         assert.equal(decoder.decode(guestFiles.get(guestPath)), "docx!");
         assert.equal(decoder.decode(guestFiles.get(`${guestPath}.txt`)), "notes text");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
+    // Declining on a host skill would tell the guest which skills the host has.
+    it.effect("steers a VM thread's message that names a host-only skill", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-claude-vm-steer-home-",
+        });
+        const directory = path.join(homePath, "skills", "full-send");
+        yield* fileSystem.makeDirectory(directory, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(directory, "SKILL.md"),
+          "---\nname: full-send\n---\nShip it.\n",
+        );
+        const harness = yield* makeWakeHarnessWithOptions({
+          vm: true,
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+        });
+        const input = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("vm-skill-steer"),
+          text: "Start the long task.",
+          attachments: [],
+          runtimePolicy: harness.runtimePolicy,
+        });
+        yield* harness.runtime.startTurn(input);
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        yield* harness.runtime.steerTurn({
+          threadId: harness.threadId,
+          runId: input.runId,
+          providerThread: harness.providerThread,
+          providerTurnId: idAllocator.derive.providerTurn({
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeTurnId: `turn:${input.attemptId}`,
+          }),
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make("vm-skill-steer"),
+            text: "then fix it with $full-send",
+            attachments: [],
+          },
+        });
+        assert.equal(harness.offeredMessages[1]?.priority, "next");
+        assert.notInclude(JSON.stringify(harness.offeredMessages[1]?.message.content), homePath);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
