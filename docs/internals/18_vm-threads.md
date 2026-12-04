@@ -51,7 +51,8 @@ refused.
 - **A VM thread has no host checkout, and null means "project root".** Its `worktreePath` is
   null, which most server and client code reads as "use the project root". Any host feature that
   reaches a thread's folder must check `isolation` first and refuse; otherwise it acts on the
-  user's host checkout, the data the VM keeps out. `refuseInVmThread` in the orchestrator is the
+  user's host checkout, the data the VM keeps out. Clients resolve a thread's host folder with
+  `threadHostCheckout` (client-runtime). `refuseInVmThread` in the orchestrator is the
   pattern, and checkpoints, host Git actions, previews, asset URLs, devices, handoff, fork and
   rewind follow it. When the thread can't be read, treat it as a VM thread.
 - **VM support is a provider capability.** Launch (`ThreadLaunchService.resolveWorkspaceIsolation`)
@@ -69,7 +70,10 @@ refused.
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
 - **A VM request never becomes a host worktree.** Launch fails when the server, project, or
   provider can't run a VM, and the web composer refuses to send. `worktreeMeansVm` counts as on
-  when the settings can't be read and the server can run VMs.
+  when the settings can't be read and the server can run VMs. Code that rebuilds a strategy, such
+  as the scheduled-task editors (`scheduledTaskWorkspaceStrategy`), must carry `isolation`. MCP
+  refuses a VM request bound for a linked environment (`McpToolAccess.refusesLinked`): a peer that
+  predates VM threads drops the unknown field and starts a host worktree.
 - **Defaults refuse.** `VmRuntime` and `VmThreadWorkspace` are `Context.Reference`s whose defaults
   fail, and the proxy policy denies everything when the thread or settings can't be read. The one
   deliberate exception: a terminal whose thread shell can't be read opens on the host, as before,
