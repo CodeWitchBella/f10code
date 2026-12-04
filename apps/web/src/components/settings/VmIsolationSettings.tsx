@@ -203,7 +203,7 @@ function VmIsolationSection({
       ) : null}
       <SettingsRow
         title={gt`Availability`}
-        description={gt`Whether this server can start VM threads now. It checks again after a settings change or a reconnect.`}
+        description={gt`Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.`}
         status={
           <ul className="space-y-1">
             {statuses.map((status) => (

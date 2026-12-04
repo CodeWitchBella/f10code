@@ -5,7 +5,12 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ScopedThreadRef,
+  ThreadVmRunActiveError,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { m } from "../../i18n/messages";
@@ -13,6 +18,8 @@ import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+
+const isThreadVmRunActiveError = Schema.is(ThreadVmRunActiveError);
 
 export function readCanDeleteThreadVm(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(orchestrationEnvironment.deleteVm.permissionAtom(environmentId));
@@ -43,12 +50,14 @@ export async function confirmAndDeleteThreadVm(threadRef: ScopedThreadRef, title
     { reportFailure: false },
   );
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    const error = squashAtomCommandFailure(result);
     toastManager.add(
       stackedThreadToast({
         type: "error",
         title: m(msg("Could not delete the VM")),
-        description:
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+        description: isThreadVmRunActiveError(error)
+          ? m(msg("The agent is working in this VM. Stop the turn, then delete the VM."))
+          : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
       }),
     );
   }
