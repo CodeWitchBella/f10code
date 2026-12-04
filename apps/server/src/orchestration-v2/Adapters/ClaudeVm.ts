@@ -12,7 +12,6 @@ import type {
 import { ThreadId } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import {
-  threadDirectoryName,
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
   VM_GUEST_PROXY_ENV,
@@ -46,8 +45,12 @@ export interface ClaudeVmExecution {
   readonly guestAuth: ClaudeVmGuestAuth;
 }
 
-export const claudeVmMirrorDirectory = (path: Path.Path, mirrorsDir: string, threadId: ThreadId) =>
-  path.join(mirrorsDir, threadDirectoryName(threadId));
+/**
+ * A subagent's transcripts in the mirror. The guest CLI runs in `/workspace`, which Claude names
+ * `-workspace` under `projects/`.
+ */
+export const claudeVmSubagentsPath = (sessionId: string) =>
+  `projects/${VM_GUEST_WORKSPACE.replaceAll("/", "-")}/${sessionId}/subagents`;
 
 const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 

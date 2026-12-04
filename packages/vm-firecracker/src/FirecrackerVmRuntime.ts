@@ -72,7 +72,6 @@ import {
   type VmCommand,
   type VmHandle,
   type VmProcess,
-  type VmResources,
   type VmSignal,
 } from "./VmRuntime.ts";
 
@@ -378,7 +377,6 @@ const make = Effect.gen(function* () {
     files: VmHostFiles,
     tools: VmHostTools,
     settings: VmSettings,
-    resources: VmResources,
   ) {
     const threadId = entry.threadId;
     const paths = pathsFor(threadId);
@@ -404,9 +402,7 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(fail("disk")));
     const createdDisk = !(yield* fs.exists(paths.dataDisk).pipe(Effect.mapError(fail("disk"))));
     if (createdDisk) {
-      yield* createDisk(paths, tools, resources.diskGib ?? settings.diskGib).pipe(
-        Effect.mapError(fail("disk")),
-      );
+      yield* createDisk(paths, tools, settings.diskGib).pipe(Effect.mapError(fail("disk")));
     }
 
     const guestCid = allocateCid();
@@ -420,8 +416,8 @@ const make = Effect.gen(function* () {
           kernel: files.kernel,
           rootfs: files.rootfs,
           dataDisk: paths.dataDisk,
-          vcpuCount: resources.vcpuCount ?? settings.vcpuCount,
-          memoryMib: resources.memoryMib ?? settings.memoryMib,
+          vcpuCount: settings.vcpuCount,
+          memoryMib: settings.memoryMib,
           guestCid,
           vsockPath: paths.vsock,
         }),
@@ -722,7 +718,7 @@ const make = Effect.gen(function* () {
         const remote = yield* Effect.try({
           try: () =>
             guestCommandLine({
-              command: input.command ?? ["/bin/bash", "-l"],
+              command: ["/bin/bash", "-l"],
               env: { TERM: "xterm-256color", ...input.env },
               cwd: input.cwd,
               reportSession: false,
@@ -880,10 +876,7 @@ const make = Effect.gen(function* () {
     }, provideHost),
   });
 
-  const ensure = Effect.fn("VmRuntime.ensure")(function* (
-    threadId: ThreadId,
-    resources: VmResources = {},
-  ) {
+  const ensure = Effect.fn("VmRuntime.ensure")(function* (threadId: ThreadId) {
     yield* Effect.annotateCurrentSpan({ threadId });
     const entry = entryFor(threadId);
     return yield* withLock(
@@ -908,7 +901,7 @@ const make = Effect.gen(function* () {
         entry.transition = "starting";
         entry.failure = undefined;
         yield* publish(threadId);
-        const booted = yield* boot(entry, probe.files, probe.tools, settings, resources).pipe(
+        const booted = yield* boot(entry, probe.files, probe.tools, settings).pipe(
           Effect.tap(({ vm }) =>
             Effect.sync(() => {
               entry.vm = vm;

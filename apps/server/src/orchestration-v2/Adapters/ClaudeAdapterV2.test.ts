@@ -4320,7 +4320,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ...(options?.vm === true
           ? {
               vm: {
-                mirrorsDir: `${attachmentsDir}/mirrors`,
+                baseDir: attachmentsDir,
                 guestAuth: Effect.succeed("oauth" as const),
               },
             }

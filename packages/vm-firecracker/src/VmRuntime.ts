@@ -56,12 +56,15 @@ export function threadDirectoryName(threadId: ThreadId): string {
     : `id-${shortHash(threadId)}`;
 }
 
-export interface VmResources {
-  readonly vcpuCount?: number;
-  readonly memoryMib?: number;
-  /** Only applies when the data disk is created. */
-  readonly diskGib?: number;
-}
+/**
+ * The host copy of a thread's guest `~/.claude` under the T3 home (`vm/mirrors`). It outlives
+ * Delete VM and goes with the thread.
+ */
+export const vmMirrorDirectory = (
+  path: { readonly join: (...segments: ReadonlyArray<string>) => string },
+  baseDir: string,
+  threadId: ThreadId,
+): string => path.join(baseDir, "vm", "mirrors", threadDirectoryName(threadId));
 
 export interface VmCommand {
   /** Runs as the guest user `agent`. */
@@ -104,11 +107,10 @@ export interface VmHandle {
   readonly exec: (
     input: VmCommand & { readonly stdin?: Uint8Array | string },
   ) => Effect.Effect<VmExecResult, VmError>;
-  /** A login shell (or `command`) on a guest PTY; killing the returned process ends it. */
+  /** A login shell on a guest PTY; killing the returned process ends it. */
   readonly openPty: (input: {
     readonly cols: number;
     readonly rows: number;
-    readonly command?: ReadonlyArray<string>;
     readonly env?: Readonly<Record<string, string>>;
     readonly cwd?: string;
   }) => Effect.Effect<PtyAdapter.PtyProcess, VmError>;
@@ -248,10 +250,7 @@ export class VmRuntime extends Context.Reference<{
   /** Checked on each read: KVM, the image files and host tools can change at any time. */
   readonly availability: Effect.Effect<VmAvailability>;
   /** Boots the thread's VM, or reuses it, creating its data disk on first use. */
-  readonly ensure: (
-    threadId: ThreadId,
-    resources?: VmResources,
-  ) => Effect.Effect<VmHandle, VmError>;
+  readonly ensure: (threadId: ThreadId) => Effect.Effect<VmHandle, VmError>;
   /** Shuts the VM down; its disk stays. */
   readonly stop: (threadId: ThreadId) => Effect.Effect<void>;
   /** Stops the VM and removes its disk and keys. The next `ensure` starts from scratch. */

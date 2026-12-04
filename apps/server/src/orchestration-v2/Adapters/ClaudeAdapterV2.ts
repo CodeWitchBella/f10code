@@ -18,7 +18,7 @@ import {
   type ClaudeVmExecution,
   type ClaudeVmGuestAuth,
   isClaudeVmSessionId,
-  claudeVmMirrorDirectory,
+  claudeVmSubagentsPath,
   spawnClaudeInVm,
   syncClaudeVmMirror,
 } from "./ClaudeVm.ts";
@@ -219,7 +219,7 @@ import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { VM_MCP_URL } from "@t3tools/vm-firecracker/proxy";
-import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VmRuntime, vmMirrorDirectory } from "@t3tools/vm-firecracker/runtime";
 import * as ProcessRunner from "../../processRunner.ts";
 import { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -6521,7 +6521,8 @@ export interface ClaudeAdapterV2Options {
   /** Where VM threads' transcript mirrors live, and which placeholder their guest CLI sends. */
   /** A VM thread's guest CLI holds the placeholder for the credential its proxy injects. */
   readonly vm?: {
-    readonly mirrorsDir: string;
+    /** The T3 home: mirrors live in its `vm/mirrors`. */
+    readonly baseDir: string;
     readonly guestAuth: Effect.Effect<ClaudeVmGuestAuth>;
   };
 }
@@ -6786,11 +6787,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 })
               : {
                   threadId: input.threadId,
-                  mirrorDir: claudeVmMirrorDirectory(
-                    path,
-                    adapterOptions.vm.mirrorsDir,
-                    input.threadId,
-                  ),
+                  mirrorDir: vmMirrorDirectory(path, adapterOptions.vm.baseDir, input.threadId),
                   guestAuth: yield* adapterOptions.vm.guestAuth,
                 };
         // Where the host reads Claude's on-disk state: the instance's config dir, or a VM
@@ -8460,7 +8457,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           ) {
             return undefined;
           }
-          yield* syncVmMirror(`projects/-workspace/${nativeThreadId}/subagents`);
+          yield* syncVmMirror(claudeVmSubagentsPath(nativeThreadId));
           const model = yield* queryRunner
             .subagentModel({
               sessionId: nativeThreadId,
@@ -8498,7 +8495,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           ) {
             return;
           }
-          yield* syncVmMirror(`projects/-workspace/${resume.nativeThreadId}/subagents`);
+          yield* syncVmMirror(claudeVmSubagentsPath(resume.nativeThreadId));
           const launchToolUseId = yield* queryRunner
             .subagentLaunchToolUseId({
               sessionId: resume.nativeThreadId,
@@ -9036,7 +9033,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         ) {
           const cwd = context.input.runtimePolicy.cwd;
           if (cwd === null) return undefined;
-          yield* syncVmMirror(`projects/-workspace/${context.nativeThreadId}/subagents`);
+          yield* syncVmMirror(claudeVmSubagentsPath(context.nativeThreadId));
           const configured = stateEnvironment.CLAUDE_CONFIG_DIR?.trim();
           const configDir = configured ? path.resolve(cwd, configured) : undefined;
           const projectsDir = path.join(
@@ -16803,7 +16800,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
         ? {}
         : {
             vm: {
-              mirrorsDir: path.join(serverConfig.baseDir, "vm", "mirrors"),
+              baseDir: serverConfig.baseDir,
               guestAuth: vmGuestAuth,
             },
           }),

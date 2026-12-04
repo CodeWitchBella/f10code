@@ -7,11 +7,12 @@ import { ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
 import {
-  threadDirectoryName,
+  VM_GUEST_HOME,
   type VmError,
   type VmHandle,
   VmRuntime,
   VmUnavailableError,
+  vmMirrorDirectory,
 } from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -23,7 +24,7 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 
-const GUEST_CLAUDE_DIR = "/home/agent/.claude";
+const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
 
 export class VmThreadNoBranchError extends Schema.TaggedError<VmThreadNoBranchError>()(
   "VmThreadNoBranchError",
@@ -126,7 +127,7 @@ const make = Effect.gen(function* () {
           identity.name ?? "",
           identity.email ?? "",
         ],
-        cwd: "/home/agent",
+        cwd: VM_GUEST_HOME,
       });
       if (provisioned.exitCode !== 0) {
         return yield* new VmThreadCloneError({
@@ -134,7 +135,7 @@ const make = Effect.gen(function* () {
           cause: provisioned.stderr,
         });
       }
-      const mirror = path.join(baseDir, "vm", "mirrors", threadDirectoryName(input.threadId));
+      const mirror = vmMirrorDirectory(path, baseDir, input.threadId);
       const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
       if (mirrored && provisioned.stdout.trim() !== "transcripts") {
         yield* handle

@@ -42,7 +42,6 @@ export type FakeVmCall =
       readonly threadId: ThreadId;
       readonly cols: number;
       readonly rows: number;
-      readonly command?: ReadonlyArray<string>;
       readonly env?: Readonly<Record<string, string>>;
       readonly cwd?: string;
     }

@@ -3,11 +3,11 @@
  * prompt can name a guest path. Images and PDFs still travel inline as well.
  */
 import type { ChatAttachment } from "@t3tools/contracts";
-import type { VmHandle } from "@t3tools/vm-firecracker/runtime";
+import { VM_GUEST_HOME, type VmHandle } from "@t3tools/vm-firecracker/runtime";
 import * as Effect from "effect/Effect";
 
 /** Outside `/workspace`, so uploads never land in the project tree. */
-export const VM_ATTACHMENTS_DIR = "/home/agent/.t3/attachments";
+export const VM_ATTACHMENTS_DIR = `${VM_GUEST_HOME}/.t3/attachments`;
 
 export interface VmAttachmentPaths {
   readonly path: string;

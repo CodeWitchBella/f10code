@@ -4,10 +4,12 @@
  * `VmRuntime` never see any of this, so a dedicated guest agent can replace it.
  */
 
+import { VM_GUEST_HOME, VM_GUEST_WORKSPACE } from "./VmRuntime.ts";
+
 const GUEST_SSH_PORT = 22;
 
 const GUEST_BASE_ENV: Readonly<Record<string, string>> = {
-  HOME: "/home/agent",
+  HOME: VM_GUEST_HOME,
   USER: "agent",
   LOGNAME: "agent",
   SHELL: "/bin/bash",
@@ -124,7 +126,7 @@ export function guestCommandLine(input: {
     return shellQuote(`${name}=${value}`);
   });
   return [
-    `cd -- ${shellQuote(input.cwd ?? "/workspace")}`,
+    `cd -- ${shellQuote(input.cwd ?? VM_GUEST_WORKSPACE)}`,
     ...(input.reportSession ? [`printf '${SESSION_MARKER}%s\\n' "$$" >&2`] : []),
     ["exec env -i", ...assignments, ...input.command.map(shellQuote)].join(" "),
   ].join(" && ");

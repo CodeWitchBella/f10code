@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import { threadDirectoryName, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { VmRuntime, vmMirrorDirectory } from "@t3tools/vm-firecracker/runtime";
 import * as Schema from "effect/Schema";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
@@ -69,10 +69,10 @@ export const layer = Layer.effect(
       cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
         function* (threadId: ThreadId) {
           yield* vmRuntime.delete(threadId);
-          yield* fileSystem.remove(
-            path.join(config.baseDir, "vm", "mirrors", threadDirectoryName(threadId)),
-            { recursive: true, force: true },
-          );
+          yield* fileSystem.remove(vmMirrorDirectory(path, config.baseDir, threadId), {
+            recursive: true,
+            force: true,
+          });
         },
         (effect, threadId) =>
           effect.pipe(
