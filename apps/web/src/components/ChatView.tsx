@@ -3974,6 +3974,9 @@ export default function ChatView(props: ChatViewProps) {
                     : { onOpenToolDiff: parentPanel?.openToolDiff ?? onOpenToolDiffStable })}
                   // A fork would promote the side chat.
                   {...(embedded || vmThread ? {} : { onForkFromRun: onForkFromRunStable })}
+                  vmDisabledReason={
+                    vmThread && canOperateThread ? gt`Not available in VM threads.` : null
+                  }
                   onOpenThread={onOpenRelatedThreadStable}
                   parentThreadLink={parentThreadLink}
                   workflowOpening={workflowOpening}
