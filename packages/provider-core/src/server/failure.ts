@@ -154,7 +154,7 @@ function curatedCauseMessages(cause: unknown): {
         case "VmUnavailableError":
         case "VmBootError":
         case "VmNotRunningError":
-        case "ClaudeVmPrepareError":
+        case "VmThreadPrepareError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {
           // Only Codex's fixed-shape goal validation and managed-requirements

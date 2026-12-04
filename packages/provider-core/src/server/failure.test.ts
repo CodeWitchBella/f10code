@@ -149,7 +149,7 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
       message: "The VM for thread thread:vm failed to boot (connect). Its serial.log has details.",
     },
     {
-      _tag: "ClaudeVmPrepareError",
+      _tag: "VmThreadPrepareError",
       message: "T3 Code could not clone the thread's branch into its VM.",
     },
   ]) {

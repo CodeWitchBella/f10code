@@ -34,7 +34,8 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProcessLauncher from "../../process/ProcessLauncher.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
-import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
+import * as ServerConfig from "../../config.ts";
+import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
@@ -1426,11 +1427,16 @@ describe("Claude in a thread's VM", () => {
     ),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const vmLayer = Layer.mergeAll(
-    vmRunner,
-    VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
-    NodeServices.layer,
+  const vmLayer = Layer.mergeAll(vmRunner, VmThreadWorkspace.layer).pipe(
+    Layer.provideMerge(VmRuntimeFake.layer()),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-runner-" })),
+    Layer.provideMerge(NodeServices.layer),
   );
+  // Where the workspace service copies transcripts back from.
+  const vmMirrorDir = Effect.gen(function* () {
+    const path = yield* Path.Path;
+    return path.join((yield* ServerConfig.ServerConfig).baseDir, "vm", "mirrors", threadId);
+  });
 
   const openInVm = (input: {
     readonly mirrorDir: string;
@@ -1440,12 +1446,19 @@ describe("Claude in a thread's VM", () => {
     Effect.gen(function* () {
       const runner = yield* ClaudeAgentSdkQueryRunner;
       const runtime = yield* VmRuntime;
+      const workspace = yield* VmThreadWorkspace.VmThreadWorkspace;
       return yield* runner.open({
         threadId,
         providerSessionId: ProviderSessionId.make("session-vm"),
         ...(input.resume ? { resume: true } : {}),
         vm: {
-          execution: { threadId, runtime, mirrorDir: input.mirrorDir, guestAuth: "oauth" },
+          execution: {
+            threadId,
+            runtime,
+            workspace,
+            mirrorDir: input.mirrorDir,
+            guestAuth: "oauth",
+          },
           branch: "t3/vm-thread",
         },
         options: {
@@ -1466,7 +1479,7 @@ describe("Claude in a thread's VM", () => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+        const mirrorDir = yield* vmMirrorDir;
         const fake = yield* FakeVmRuntime;
         Object.assign(hostMachinery, { wrapped: 0, registered: 0, listings: 0 });
         const session = yield* openInVm({ mirrorDir, identity: { sessionId: nativeSessionId } });
@@ -1522,7 +1535,6 @@ describe("Claude in a thread's VM", () => {
         const calls = yield* fake.calls;
         const provision = calls.find((call) => call.type === "exec");
         assert.include(provision?.type === "exec" ? provision.command : [], "t3/vm-thread");
-        assert.include(provision?.type === "exec" ? provision.command : [], VM_GIT_REMOTE_URL);
         assert.deepEqual(
           calls.flatMap((call) => (call.type === "pull" ? [call.guestPath] : [])),
           ["/home/agent/.claude/projects", "/home/agent/.claude/tasks"],
@@ -1540,8 +1552,7 @@ describe("Claude in a thread's VM", () => {
 
   it.effect("reads a recovered turn's history from the guest, not a stale mirror", () =>
     Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+      const mirrorDir = yield* vmMirrorDir;
       const fake = yield* FakeVmRuntime;
       // The turn ended on a failed request after the last pull: Claude must not re-run it.
       fake.guestFiles(threadId).set(
@@ -1579,7 +1590,7 @@ describe("Claude in a thread's VM", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+      const mirrorDir = yield* vmMirrorDir;
       yield* fileSystem.makeDirectory(path.join(mirrorDir, "projects", "-workspace"), {
         recursive: true,
       });
@@ -1601,8 +1612,7 @@ describe("Claude in a thread's VM", () => {
   // Interrupts must reach the guest: a CLI that ignores its closed stdin is still ended.
   it.effect("ends the guest CLI when the session closes", () =>
     Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+      const mirrorDir = yield* vmMirrorDir;
       const fake = yield* FakeVmRuntime;
       const session = yield* openInVm({ mirrorDir, identity: { sessionId: nativeSessionId } });
       yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);

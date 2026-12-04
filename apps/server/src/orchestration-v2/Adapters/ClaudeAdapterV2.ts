@@ -19,7 +19,6 @@ import {
   type ClaudeVmGuestAuth,
   claudeVmGuestAuth,
   claudeVmMirrorDirectory,
-  prepareClaudeVm,
   spawnClaudeInVm,
   syncClaudeVmMirror,
 } from "./ClaudeVm.ts";
@@ -221,6 +220,7 @@ import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryCl
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as ProcessRunner from "../../processRunner.ts";
+import { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
@@ -1782,27 +1782,6 @@ export const layerQueryRunner: Layer.Layer<
         ),
       );
     };
-    const fileSystem = yield* FileSystem.FileSystem;
-    const homeDirectory = yield* HostProcess.HomeDirectory;
-    const readGitConfig = (key: string) =>
-      processRunner
-        .run({
-          command: "git",
-          args: ["config", "--get", key],
-          cwd: homeDirectory,
-          env: hostEnvironment,
-          timeout: "5 seconds",
-        })
-        .pipe(
-          Effect.map((result) =>
-            result.code === 0 ? result.stdout.trim() || undefined : undefined,
-          ),
-          Effect.orElseSucceed(() => undefined),
-        );
-    // A guest commit carries the host user's identity, as a host thread's commit would.
-    const hostGitIdentity = yield* Effect.cached(
-      Effect.all({ name: readGitConfig("user.name"), email: readGitConfig("user.email") }),
-    );
     const trackDescendants = (cliPid: number) => {
       const tracker = descendantPoll.track(cliPid);
       const work = () => {
@@ -1845,15 +1824,9 @@ export const layerQueryRunner: Layer.Layer<
       const vmHandle =
         vm === undefined
           ? undefined
-          : yield* prepareClaudeVm({
-              execution: vm.execution,
-              branch: vm.branch,
-              gitIdentity: yield* hostGitIdentity,
-            }).pipe(
-              Effect.mapError((cause) => queryRunnerError(cause, "prepareVm")),
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-            );
+          : yield* vm.execution.workspace
+              .prepare({ threadId: vm.execution.threadId, branch: vm.branch })
+              .pipe(Effect.mapError((cause) => queryRunnerError(cause, "prepareVm")));
       if (input.resume && sdkOptions.resume !== undefined && vm !== undefined) {
         // A turn the server stopped never reached its turn-end pull.
         yield* syncClaudeVmMirror(vm.execution, "projects").pipe(
@@ -6540,6 +6513,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   // The default fails closed, so a server without VMs runs no VM thread.
   const vmRuntime = yield* VmRuntime;
+  const vmWorkspace = yield* VmThreadWorkspace;
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -6791,6 +6765,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : {
                   threadId: input.threadId,
                   runtime: vmRuntime,
+                  workspace: vmWorkspace,
                   mirrorDir: claudeVmMirrorDirectory(
                     path,
                     adapterOptions.vm.mirrorsDir,
