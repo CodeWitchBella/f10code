@@ -67,6 +67,7 @@ import {
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadLaunchVmErrors from "../orchestration-v2/ThreadLaunchVmErrors.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -2928,7 +2929,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                 Effect.andThen(
                   testCase.refusal !== null
                     ? Effect.fail(
-                        new ThreadLaunchService.ThreadLaunchVmProviderUnsupportedError({
+                        new ThreadLaunchVmErrors.ThreadLaunchVmProviderUnsupportedError({
                           projectId,
                           providerInstanceId: input.instanceId,
                         }),

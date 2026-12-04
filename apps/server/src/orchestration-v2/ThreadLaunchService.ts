@@ -18,7 +18,7 @@ import {
   type ProviderInteractionMode,
   type ThreadToolOverrides,
   ProjectId,
-  ProviderInstanceId,
+  type ProviderInstanceId,
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
@@ -28,7 +28,6 @@ import {
   TextGenerationError,
   ThreadId,
   isVmWorkspaceStrategy,
-  VmUnavailableReason,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -76,6 +75,13 @@ import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import {
+  type ThreadLaunchVmError,
+  ThreadLaunchVmNotRepositoryError,
+  ThreadLaunchVmProviderUnsupportedError,
+  ThreadLaunchVmRepositoriesError,
+  ThreadLaunchVmUnavailableError,
+} from "./ThreadLaunchVmErrors.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
@@ -259,57 +265,6 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
     return `Git cannot use the repository of project "${this.projectTitle}" (${this.workspaceRoot}), so it cannot get a worktree. Check the repository's Git configuration, such as a core.worktree that points outside the project folder.`;
   }
 }
-
-// A VM launch this server cannot start fails with one of these rather than fall back to the host.
-
-export class ThreadLaunchVmRepositoriesError extends Schema.TaggedError<ThreadLaunchVmRepositoriesError>()(
-  "ThreadLaunchVmRepositoriesError",
-  { projectId: ProjectId },
-) {
-  override get message(): string {
-    return "A VM thread checks out the project's repository only; it takes no repositories.";
-  }
-}
-
-export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLaunchVmUnavailableError>()(
-  "ThreadLaunchVmUnavailableError",
-  { projectId: ProjectId, reason: Schema.optional(VmUnavailableReason) },
-) {
-  override get message(): string {
-    return `VM threads are not available on this server${this.reason === undefined ? "" : ` (${this.reason})`}.`;
-  }
-}
-
-export class ThreadLaunchVmNotRepositoryError extends Schema.TaggedError<ThreadLaunchVmNotRepositoryError>()(
-  "ThreadLaunchVmNotRepositoryError",
-  {
-    projectId: ProjectId,
-    projectTitle: Schema.optional(Schema.String),
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    const project = this.projectTitle ?? this.projectId;
-    return this.cause === undefined
-      ? `Project "${project}" is not a Git repository, so it cannot start a VM thread.`
-      : `Git cannot use the repository of project "${project}", so it cannot start a VM thread. Check the repository's Git configuration, such as a core.worktree that points outside the project folder.`;
-  }
-}
-
-export class ThreadLaunchVmProviderUnsupportedError extends Schema.TaggedError<ThreadLaunchVmProviderUnsupportedError>()(
-  "ThreadLaunchVmProviderUnsupportedError",
-  { projectId: ProjectId, providerInstanceId: ProviderInstanceId },
-) {
-  override get message(): string {
-    return `Provider instance "${this.providerInstanceId}" cannot run VM threads. Choose one that can.`;
-  }
-}
-
-export type ThreadLaunchVmError =
-  | ThreadLaunchVmRepositoriesError
-  | ThreadLaunchVmUnavailableError
-  | ThreadLaunchVmNotRepositoryError
-  | ThreadLaunchVmProviderUnsupportedError;
 
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,

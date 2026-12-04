@@ -10,6 +10,8 @@ import {
   EventId,
   GuestMessageId,
   MessageId,
+  ProjectId,
+  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
   ThreadId,
@@ -33,6 +35,8 @@ import {
   OrchestratorCommandPreviouslyRejectedError,
   OrchestratorDispatchError,
 } from "./Orchestrator.ts";
+import * as ThreadLaunchService from "./ThreadLaunchService.ts";
+import { ThreadLaunchVmUnavailableError } from "./ThreadLaunchVmErrors.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
@@ -344,6 +348,56 @@ it.effect("releases claimed copies when the command was already rejected", () =>
     expect(
       NodeFS.readdirSync(config.attachmentsDir).filter((entry) =>
         entry.startsWith("thread-rejected-"),
+      ),
+    ).toEqual([]);
+    expect(NodeFS.existsSync(NodePath.join(config.attachmentsDir, `${pendingId}.png`))).toBe(true);
+  }).pipe(Effect.provide(layerIntakeTest)),
+);
+
+it.effect("releases claimed uploads when a VM launch is refused", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const pendingId = ChatAttachmentId.make(createPendingAttachmentId()!);
+    NodeFS.writeFileSync(
+      NodePath.join(config.attachmentsDir, `${pendingId}.png`),
+      new Uint8Array([1, 2, 3]),
+    );
+    const projectId = ProjectId.make("project-vm-refused");
+    const refused = yield* ThreadMessageIntake.launchThread({
+      commandId: CommandId.make("launch-vm-refused"),
+      threadId: ThreadId.make("thread-vm-refused"),
+      projectId,
+      title: "VM thread",
+      modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+      initialMessage: {
+        text: "Look at this",
+        attachments: [
+          {
+            type: "image",
+            id: pendingId,
+            name: "screen.png",
+            mimeType: "image/png",
+            sizeBytes: 3,
+          },
+        ],
+      },
+      createdBy: "user",
+      creationSource: "web",
+    }).pipe(
+      Effect.provide(
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          launch: () => Effect.fail(new ThreadLaunchVmUnavailableError({ projectId })),
+        }),
+      ),
+      Effect.flip,
+    );
+    expect(refused._tag).toBe("ThreadLaunchVmUnavailableError");
+    expect(
+      NodeFS.readdirSync(config.attachmentsDir).filter((entry) =>
+        entry.startsWith("thread-vm-refused-"),
       ),
     ).toEqual([]);
     expect(NodeFS.existsSync(NodePath.join(config.attachmentsDir, `${pendingId}.png`))).toBe(true);

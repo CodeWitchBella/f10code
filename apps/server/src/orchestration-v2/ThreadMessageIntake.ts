@@ -14,6 +14,7 @@ import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { stageVmAttachment } from "../vm/VmAttachments.ts";
+import { isThreadLaunchVmError } from "./ThreadLaunchVmErrors.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
@@ -348,13 +349,10 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
         ),
       ),
       Effect.tapError((error) => {
-        if (
-          error._tag === "ThreadManagementProviderInstanceDisabledError" ||
-          error._tag === "ThreadLaunchVmRepositoriesError" ||
-          error._tag === "ThreadLaunchVmUnavailableError" ||
-          error._tag === "ThreadLaunchVmNotRepositoryError" ||
-          error._tag === "ThreadLaunchVmProviderUnsupportedError"
-        ) {
+        if (isThreadLaunchVmError(error)) {
+          return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
+        }
+        if (error._tag === "ThreadManagementProviderInstanceDisabledError") {
           return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
         }
         // Project/receipt reads precede dispatch; create-thread errors can wrap post-message reads and prove nothing alone.
