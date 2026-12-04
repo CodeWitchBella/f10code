@@ -409,6 +409,7 @@ const linkedProbe = {
     threadId: Schema.optional(ThreadId),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    isolation: Schema.optional(Schema.Literal("vm")),
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
@@ -417,6 +418,7 @@ const LinkedProbeToolkit = Toolkit.make(
   Tool.make("writes_with_capability", linkedProbe),
   Tool.make("writes_threads", linkedProbe),
   Tool.make("starts_threads", linkedProbe),
+  Tool.make("starts_vm_threads", linkedProbe),
   Tool.make("writes_environment", linkedProbe),
 );
 /** Runs here, and tells whether `environmentId` reached the handler. */
@@ -431,6 +433,10 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
     writes_with_capability: McpToolAccess.writesWithCapability(ranHere),
     writes_threads: McpToolAccess.writesThreads((input) => [input.threadId], ranHere),
     starts_threads: McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
+    starts_vm_threads: McpToolAccess.refusesLinked(
+      McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
+      (input) => (input.isolation === "vm" ? "VM threads start here only." : undefined),
+    ),
     writes_environment: McpToolAccess.writesEnvironment(ranHere),
   }),
 ).pipe(
@@ -466,6 +472,10 @@ it.effect.each([
     "interaction_mode_escalation_denied",
   ],
   ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+  // A linked environment that predates VM threads would start a host worktree instead.
+  ["starts_vm_threads", plan, { environmentId: box, isolation: "vm" }, "invalid_request"],
+  ["starts_vm_threads", plan, { environmentId: box }, "starts_vm_threads in environment-box"],
+  ["starts_vm_threads", plan, { environmentId: here, isolation: "vm" }, "here"],
   ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
   [
     "writes_environment",

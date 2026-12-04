@@ -5022,6 +5022,88 @@ describe("OrchestratorMcpService provider resolution", () => {
       }),
     );
 
+    const vmWorktree = {
+      type: "worktree",
+      baseRef: "origin/master",
+      startFromOrigin: true,
+      isolation: "vm",
+    } as const;
+    it.effect.each([
+      {
+        name: "a new task asked to run in a VM starts its runs as VM threads",
+        task: existing,
+        call: "create",
+        isolation: "vm",
+        saved: vmWorktree,
+      },
+      {
+        name: "an edit that does not name isolation keeps a VM task in its VM",
+        task: { ...existing, workspaceStrategy: vmWorktree },
+        call: "update",
+        isolation: undefined,
+        saved: vmWorktree,
+      },
+      {
+        name: "an edit moves a worktree task into a VM",
+        task: {
+          ...existing,
+          workspaceStrategy: { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
+        },
+        call: "update",
+        isolation: "vm",
+        saved: vmWorktree,
+      },
+      {
+        name: "an edit moves a VM task back to a worktree",
+        task: { ...existing, workspaceStrategy: vmWorktree },
+        call: "update",
+        isolation: "worktree",
+        saved: { type: "worktree", baseRef: "origin/master", startFromOrigin: true },
+      },
+    ] as const)("$name", ({ task, call, isolation, saved: expected }) =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(service(masterRepository, saved, task)),
+        );
+        if (call === "create") {
+          yield* mcp.scheduleTask(client, {
+            projectId,
+            prompt: "Check the build",
+            schedule,
+            ...(isolation === undefined ? {} : { isolation }),
+          });
+        } else {
+          yield* mcp.updateScheduledTask(client, {
+            scheduledTaskId: task.id,
+            prompt: "Check the build again",
+            ...(isolation === undefined ? {} : { isolation }),
+          });
+        }
+        assert.deepEqual(yield* Ref.get(saved), [expected]);
+      }),
+    );
+
+    it.effect("refuses a VM for a task whose runs post in one thread", () =>
+      Effect.gen(function* () {
+        const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);
+        const mcp = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+          Effect.provide(
+            service(masterRepository, saved, {
+              ...existing,
+              threadId: ThreadId.make("thread:scheduled-base"),
+              threadMode: "continue",
+            }),
+          ),
+        );
+        const refused = yield* mcp
+          .updateScheduledTask(client, { scheduledTaskId: existing.id, isolation: "vm" })
+          .pipe(Effect.flip);
+        assert.include(refused.message, "bindToCurrentThread: false");
+        assert.deepEqual(yield* Ref.get(saved), []);
+      }),
+    );
+
     it.effect("keeps the saved workspace when an unbound task stays unbound", () =>
       Effect.gen(function* () {
         const saved = yield* Ref.make<ReadonlyArray<ScheduledTask["workspaceStrategy"]>>([]);

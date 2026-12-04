@@ -329,6 +329,33 @@ export const either = <P, A, E, R, A2, E2, R2>(
   );
 };
 
+/** Why a VM request stays here: a linked environment that predates VM threads ignores it. */
+export const VM_THREADS_START_HERE_ONLY =
+  'isolation "vm" starts VM threads in this environment only. Omit environmentId to run it here.';
+
+/**
+ * `declaration`, refusing a call bound for a linked environment when `refusal`
+ * names a reason, such as a request that environment may not understand.
+ */
+export const refusesLinked = <P, A, E, R>(
+  declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
+  refusal: (params: P) => string | undefined,
+) => {
+  const remote = remoteCheckOf(declaration) as RemoteCheck<P> | undefined;
+  return declare(
+    checkedHandler(declaration),
+    remote === undefined
+      ? undefined
+      : (params: P) => {
+          const message = refusal(params);
+          return message === undefined
+            ? remote(params)
+            : Effect.fail(new OrchestratorMcpFailure({ code: "invalid_request", message }));
+        },
+    forwardedOf(declaration) as Forwarded<P, A, E, R> | undefined,
+  );
+};
+
 /**
  * `declaration`, whose result from a linked environment then goes through
  * `forwarded` here, for what this environment records about the call.
