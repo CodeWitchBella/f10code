@@ -584,10 +584,11 @@ const gitFixture = Effect.gen(function* () {
 const refNames = (lsRemote: string) => lsRemote.split("\n").map((line) => line.split("\t")[1]);
 
 describe("VmProxy git route", () => {
-  it.live("serves branches and remote-tracking refs, never stash or T3's own refs", () =>
+  it.live("serves branches and remote-tracking refs, never tags, stash or T3's own refs", () =>
     Effect.gen(function* () {
       const { root, project, blocked, socketPath, git, guest } = yield* gitFixture;
       yield* git(project, "update-ref", "refs/remotes/origin/main", "HEAD");
+      yield* git(project, "tag", "v1");
       yield* git(project, "update-ref", "refs/t3code/handoff/h1/base", "HEAD");
       yield* git(project, "switch", "-q", "-c", "scratch");
       yield* git(project, "commit", "-q", "--allow-empty", "-m", "checkpoint only");
@@ -656,6 +657,18 @@ describe("VmProxy git route", () => {
               );
               yield* fs.chmod(`${bare}/hooks/pre-receive`, 0o755);
             }
+            // The repository's own config-defined hooks never run on a guest's push.
+            const hooksRan = `${root}/config-hooks-ran`;
+            yield* git(project, "config", "hook.on-push.command", `echo ran >> ${hooksRan}`);
+            for (const event of [
+              "pre-receive",
+              "update",
+              "reference-transaction",
+              "post-receive",
+              "post-update",
+            ]) {
+              yield* git(project, "config", "--add", "hook.on-push.event", event);
+            }
             if (origin !== "none") {
               yield* git(
                 project,
@@ -697,6 +710,7 @@ describe("VmProxy git route", () => {
               );
             }
             assert.notInclude(push.stderr, "host-only");
+            assert.isFalse(yield* fs.exists(hooksRan));
           }).pipe(Effect.scoped);
         }
       }).pipe(Effect.provide(NodeServices.layer)),
@@ -758,6 +772,15 @@ describe("VmProxy git route", () => {
           assert.notEqual(push.exitCode, 0, refspec);
           assert.include(push.stderr, message, refspec);
         }
+
+        yield* git(project, "worktree", "add", "-q", `${root}/host-checkout`, THREAD_BRANCH);
+        const checkedOut = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.notEqual(checkedOut.exitCode, 0);
+        assert.include(
+          checkedOut.stderr,
+          `${THREAD_BRANCH} is checked out in a work tree on the host. Ask the user to switch that work tree to another branch, then push again.`,
+        );
+        yield* git(project, "worktree", "remove", `${root}/host-checkout`);
 
         yield* Ref.set(branch, null);
         const noBranch = yield* guest(work, "push", "origin", THREAD_BRANCH);

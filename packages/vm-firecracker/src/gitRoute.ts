@@ -1,8 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off - git http-backend is a CGI program fed from Node's HTTP request and into its response.
 /**
  * `git.t3.internal`: the thread's project repository over smart HTTP, served by `git
- * http-backend` with configuration from the environment only (never the user's repo config).
- * The guest sees branches, remote-tracking refs and tags, and may push only its thread's branch,
+ * http-backend`, with T3's policy set from the environment over the repository's own config.
+ * The guest sees branches and remote-tracking refs, and may push only its thread's branch,
  * fast-forward; the host then sends that branch on to origin with its own credentials.
  */
 import * as NodeChildProcess from "node:child_process";
@@ -23,9 +23,9 @@ export const VM_GIT_REMOTE_URL = `http://${GIT_ROUTE_HOST}${REPOSITORY_PATH}`;
 
 const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin";
 
-// Hide every ref, then show these again (later entries win): stash, T3's checkpoint, handoff and
-// review refs, and whatever else lives outside them can't be fetched, seen or pushed to.
-const VISIBLE_REF_PREFIXES = ["refs/heads", "refs/remotes", "refs/tags"];
+// Hide every ref, then show these again (later entries win): tags, stash, T3's checkpoint,
+// handoff and review refs, and whatever else lives outside them can't be fetched, seen or pushed to.
+const VISIBLE_REF_PREFIXES = ["refs/heads", "refs/remotes"];
 
 const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["transfer.hideRefs", "refs"],
@@ -35,6 +35,7 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["receive.fsckObjects", "true"],
   ["receive.denyDeletes", "true"],
   ["receive.denyNonFastForwards", "true"],
+  ["receive.maxInputSize", "1g"],
   // Never write the guest's commits into a checked-out work tree (`updateInstead`).
   ["receive.denyCurrentBranch", "refuse"],
 ];
@@ -50,6 +51,10 @@ refuse() {
 is_zero() {
   case $1 in *[!0]*) return 1 ;; esac
 }
+# Git refuses to update a branch a work tree has checked out, with advice about its config.
+checked_out() {
+  git worktree list --porcelain | grep -qxF "branch $1"
+}
 while read -r old new ref; do
   if [ -z "$branch" ]; then
     refuse "$ref" "this thread has no branch to push to."
@@ -59,6 +64,8 @@ while read -r old new ref; do
     refuse "$ref" "a VM thread cannot delete its branch."
   elif ! is_zero "$old" && ! git merge-base --is-ancestor "$old" "$new"; then
     refuse "$ref" "not a fast-forward. Fetch, rebase or merge, then push again; force-pushes are refused."
+  elif checked_out "$ref"; then
+    refuse "$ref" "$branch is checked out in a work tree on the host. Ask the user to switch that work tree to another branch, then push again."
   fi
 done
 exit $refused
@@ -245,23 +252,60 @@ const runBackend = (input: {
     return Effect.sync(() => void child.kill());
   });
 
-const revParse = (
-  workspaceRoot: string,
-  env: Readonly<Record<string, string>>,
-  option: "--git-common-dir" | "--show-toplevel",
+const runGitOutput = (
+  args: ReadonlyArray<string>,
+  options: { readonly cwd?: string; readonly env: Readonly<Record<string, string>> },
 ) =>
-  Effect.callback<string | undefined>((resume) => {
+  Effect.callback<{ readonly exitCode: number; readonly stdout: string }>((resume) => {
     const child = NodeChildProcess.execFile(
       "git",
-      ["rev-parse", "--path-format=absolute", option],
-      { cwd: workspaceRoot, env, encoding: "utf8" },
-      (error, stdout) => {
-        const directory = stdout.replace(/\n$/u, "");
-        resume(Effect.succeed(error === null && directory !== "" ? directory : undefined));
-      },
+      args,
+      { ...options, encoding: "utf8" },
+      (error, stdout) =>
+        resume(
+          Effect.succeed({
+            exitCode: error === null ? 0 : typeof error.code === "number" ? error.code : -1,
+            stdout,
+          }),
+        ),
     );
     return Effect.sync(() => void child.kill());
   });
+
+const revParse = Effect.fn("VmProxy.gitRoute.revParse")(function* (
+  workspaceRoot: string,
+  env: Readonly<Record<string, string>>,
+  option: "--git-common-dir" | "--show-toplevel",
+) {
+  const result = yield* runGitOutput(["rev-parse", "--path-format=absolute", option], {
+    cwd: workspaceRoot,
+    env,
+  });
+  const directory = result.stdout.replace(/\n$/u, "");
+  return result.exitCode === 0 && directory !== "" ? directory : undefined;
+});
+
+/**
+ * Turns off every hook the repository's config defines (`hook.<name>.command`), so a guest's push
+ * runs only T3's hooks; `undefined` when the config can't be read.
+ */
+const disableConfigHooks = Effect.fn("VmProxy.gitRoute.disableConfigHooks")(function* (
+  repository: string,
+  env: Readonly<Record<string, string>>,
+) {
+  const result = yield* runGitOutput(["config", "-z", "--name-only", "--get-regexp", "^hook\\."], {
+    env: { ...env, GIT_DIR: repository },
+  });
+  // 1: no hook keys at all.
+  if (result.exitCode !== 0 && result.exitCode !== 1) return undefined;
+  const names = new Set(
+    result.stdout
+      .split("\0")
+      .filter((key) => key.endsWith(".command") || key.endsWith(".event"))
+      .map((key) => key.slice("hook.".length, key.lastIndexOf("."))),
+  );
+  return Array.from(names, (name) => [`hook.${name}.enabled`, "false"] as const);
+});
 
 export const makeGitRoute = Effect.fnUntraced(function* (options: {
   readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
@@ -329,7 +373,8 @@ export const makeGitRoute = Effect.fnUntraced(function* (options: {
         });
       }
       const hooks = yield* writeHooks();
-      if (hooks === undefined) {
+      const configHooksOff = yield* disableConfigHooks(repository, baseEnv);
+      if (hooks === undefined || configHooksOff === undefined) {
         return yield* answerText(
           response,
           503,
@@ -341,7 +386,7 @@ export const makeGitRoute = Effect.fnUntraced(function* (options: {
         response,
         env: {
           ...env,
-          ...configEnv([...SERVED_CONFIG, ["core.hooksPath", hooks]]),
+          ...configEnv([...SERVED_CONFIG, ...configHooksOff, ["core.hooksPath", hooks]]),
           T3_PUSH_BRANCH: git.branch ?? "",
           // The work tree's top, where git resolves the remote's URL; a bare repository has none.
           T3_PUSH_DIR:

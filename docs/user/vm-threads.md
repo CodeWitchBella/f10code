@@ -16,8 +16,8 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 - **Partial hardening**: T3 Code runs Firecracker as your user, without Firecracker's jailer: no chroot, separate user, or namespaces around it. Firecracker's built-in seccomp filters are its only hardening. A flaw in Firecracker or KVM that lets code out of the VM gets your user's access. Don't use a VM thread in place of a separate machine or user account.
 - **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, and can make Claude requests on your account, which count against your plan or API credits.
-- **Your repository**: The VM can fetch every branch and tag of the project's repository (not stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
-- **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings). VMs are outside the memory limits T3 Code sets for agents on the host, and nothing limits how much a VM pushes to its branch.
+- **Your repository**: The VM can fetch every branch of the project's repository (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
+- **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings). VMs are outside the memory limits T3 Code sets for agents on the host, and a single push from a VM is limited to 1 GiB.
 
 ## Requirements
 
@@ -90,9 +90,9 @@ When a turn's request is blocked, the turn shows **Network request blocked** wit
 ## Git and pushes
 
 - In the VM, `origin` is your project's repository on the host, served by T3 Code (`http://git.t3.internal/project.git`).
-- `git push` from the VM can only fast-forward the thread's own branch. Pushes to other branches or tags, force-pushes, and deletions are refused with a `T3 Code refused …` message, and pushed objects are checked before they're stored.
+- `git push` from the VM can only fast-forward the thread's own branch. Pushes to other branches or tags, force-pushes, and deletions are refused with a `T3 Code refused …` message, and pushed objects are checked before they're stored. Your repository's own hooks don't run for these pushes.
 - An accepted push updates the branch in your project's repository at once, so you can review it on your machine. T3 Code then pushes the branch to your `origin` remote with your Git credentials and adds the result to the push output in the VM. If that upstream push fails, or the repository has no `origin`, the branch is still updated in your repository.
-- While you have the thread's branch checked out in your project folder, Git refuses pushes to it from the VM. Switch to another branch, or review it in a worktree.
+- While the thread's branch is checked out in your project folder or one of its worktrees, pushes to it from the VM are refused. To review the branch, check out its commit instead (`git switch --detach <branch>`).
 - Commits made in the VM use the global Git name and email of the server's user.
 - The Git panel, **Commit & push**, and **Create PR** are hidden for VM threads: the agent pushes from its VM.
 

@@ -91,11 +91,13 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip
   in. Tunnels are plain TCP: no TLS interception and no CA in the guest.
 - **The git route serves the thread's repository and takes pushes to its branch only.** It serves smart HTTP only (the dumb
-  protocol would serve the object store as files), hides every ref outside `refs/heads`,
-  `refs/remotes` and `refs/tags`, and speaks protocol v0 on purpose: v2 lets a client fetch a
+  protocol would serve the object store as files), hides every ref outside `refs/heads` and
+  `refs/remotes`, and speaks protocol v0 on purpose: v2 lets a client fetch a
   hidden checkpoint commit by id. Push policy (the thread's branch read at push time,
-  fast-forward only, no deletes, `fsckObjects`) runs in T3's own hooks directory, written for each
+  fast-forward only, no deletes, `fsckObjects`, a size cap) runs in T3's own hooks directory, written for each
   push; Git silently skips a hook it can't execute, so the route refuses pushes when it can't.
+  Hooks the repository's config defines (`hook.<name>.command`) run outside `core.hooksPath`, so
+  the route turns each one off by name; a guest's push must never start the user's hooks.
   Only receive-pack requests carry the host environment, for the upstream push to `origin`.
 
 ## T3 MCP in VM threads
