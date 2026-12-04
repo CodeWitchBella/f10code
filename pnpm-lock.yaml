@@ -2721,6 +2721,9 @@ importers:
       '@t3tools/tailscale':
         specifier: workspace:*
         version: link:../packages/tailscale
+      '@t3tools/vm-firecracker':
+        specifier: workspace:*
+        version: link:../packages/vm-firecracker
       agent-device:
         specifier: 0.21.41
         version: 0.21.41(ai@7.0.187(zod@4.6.7))

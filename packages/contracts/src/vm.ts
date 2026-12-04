@@ -61,6 +61,16 @@ export const VmUnavailableReason = Schema.Literals([
 ]);
 export type VmUnavailableReason = typeof VmUnavailableReason.Type;
 
+/**
+ * Every T3 MCP tool a VM thread may list or call. Each acts on the calling thread alone and
+ * reaches nothing on the host; every other tool, including any added later, is refused.
+ */
+export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
+  "send_to_user",
+  "t3_submit_output",
+  "t3_background_wait",
+]);
+
 /** Whether this server can run VM threads; `detail` names the missing file, tool or device. */
 export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,

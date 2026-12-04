@@ -25,6 +25,8 @@ const encoder = new TextEncoder();
 export const VM_GUEST_WORKSPACE = "/workspace";
 /** The guest user `agent`'s home, also on the data disk. */
 export const VM_GUEST_HOME = "/home/agent";
+/** What the guest holds in place of a credential; the host's proxy swaps in the real one. */
+export const VM_GUEST_CREDENTIAL_PLACEHOLDER = "t3-vm-placeholder";
 /**
  * The guest's only way out for clients that read proxy variables: its forwarder to the host's
  * proxy. Give it to every guest shell and agent; it names no credential.

@@ -17,6 +17,7 @@
     "@t3tools/provider-testing": "workspace:*",
     "@t3tools/shared": "workspace:*",
     "@t3tools/tailscale": "workspace:*",
+    "@t3tools/vm-firecracker": "workspace:*",
     "agent-device": "0.21.41",
     "e2e": "0.24.0",
     "effect": "catalog:",

@@ -13,6 +13,7 @@ import { ThreadId } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import {
   threadDirectoryName,
+  VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
   VM_GUEST_PROXY_ENV,
   VM_GUEST_WORKSPACE,
@@ -33,8 +34,6 @@ import type { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
 const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
-// The proxy replaces it with the instance's real credential; the guest never holds one.
-const GUEST_CREDENTIAL_PLACEHOLDER = "t3-vm-placeholder";
 
 /** Which placeholder the guest CLI sends: it must match the credential the proxy injects. */
 export type ClaudeVmGuestAuth = ProviderVmApiCredential["type"];
@@ -82,7 +81,7 @@ export function claudeVmEnvironment(
     ...passed,
     ANTHROPIC_BASE_URL: "http://api.t3.internal",
     [guestAuth === "apiKey" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"]:
-      GUEST_CREDENTIAL_PLACEHOLDER,
+      VM_GUEST_CREDENTIAL_PLACEHOLDER,
     // Anything but the Messages API would be blocked and reported as a network notice.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     DISABLE_AUTOUPDATER: "1",

@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId, VM_THREAD_TOOLS } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -175,9 +175,9 @@ it.effect("a VM thread can call no T3 MCP tool outside its allowlist", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
     const names = mcp.tools.map(({ tool }) => tool.name);
-    expect(names).toEqual(expect.arrayContaining([...McpInvocationContext.VM_THREAD_TOOLS]));
+    expect(names).toEqual(expect.arrayContaining([...VM_THREAD_TOOLS]));
     for (const name of names) {
-      if (McpInvocationContext.VM_THREAD_TOOLS.has(name)) continue;
+      if (VM_THREAD_TOOLS.has(name)) continue;
       const refused = yield* mcp
         .callTool({ name, arguments: {} })
         .pipe(

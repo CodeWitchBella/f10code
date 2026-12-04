@@ -10,6 +10,7 @@ import {
   type OrchestrationV2LinkedSender,
   type RuntimeMode,
   type ThreadId,
+  VM_THREAD_TOOLS,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -196,16 +197,6 @@ export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
   McpInvocationScope
 >()("t3/mcp/McpInvocationContext") {}
-
-/**
- * Every T3 MCP tool a VM thread may list or call. Each acts on the calling thread alone and
- * reaches nothing on the host; every other tool, including any added later, is refused.
- */
-export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
-  "send_to_user",
-  "t3_submit_output",
-  "t3_background_wait",
-]);
 
 /** Whether the caller may list or call a tool: any, unless it is a VM thread. */
 export const allowsTool = (scope: McpInvocationScope | undefined, name: string): boolean =>

@@ -3,6 +3,7 @@
  * server left running, and two servers sharing a T3 home never boot the same disk.
  * A pid alone can be reused; boot id plus start time identifies one process.
  */
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -29,6 +30,16 @@ const decodeRecord = Schema.decodeUnknownEffect(RecordJson);
 const encodeRecord = Schema.encodeEffect(RecordJson);
 
 export const RECORD_FILE = "firecracker.pid.json";
+
+/** Where VMs' sockets live: short, since a unix socket path must fit in 107 bytes. */
+export const vmRuntimeRoot = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const xdgRuntime = (yield* HostProcess.Environment).XDG_RUNTIME_DIR;
+  return xdgRuntime !== undefined && path.isAbsolute(xdgRuntime) && (yield* fs.exists(xdgRuntime))
+    ? path.join(xdgRuntime, "t3vm")
+    : `/tmp/t3vm-${(yield* HostProcess.UserId) ?? "user"}`;
+});
 
 /** `<boot id>:<start time>`, or undefined when the process is gone or a zombie. */
 export const processIdentity = Effect.fn("VmRuntime.processIdentity")(function* (pid: number) {

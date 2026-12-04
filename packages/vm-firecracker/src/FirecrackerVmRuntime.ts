@@ -44,6 +44,7 @@ import {
   reapOrphans,
   RECORD_FILE,
   removeRecord,
+  vmRuntimeRoot,
   writeRecord,
 } from "./processRecords.ts";
 import {
@@ -159,11 +160,7 @@ const make = Effect.gen(function* () {
   const vmsScope = yield* Scope.fork(layerScope);
 
   const threadsDirectory = path.join(config.baseDir, "vm", "threads");
-  const xdgRuntime = environment.XDG_RUNTIME_DIR;
-  const runtimeRoot =
-    xdgRuntime !== undefined && path.isAbsolute(xdgRuntime) && (yield* fs.exists(xdgRuntime))
-      ? path.join(xdgRuntime, "t3vm")
-      : `/tmp/t3vm-${userId ?? "user"}`;
+  const runtimeRoot = yield* vmRuntimeRoot;
   const ownerStartTime = yield* processIdentity(process.pid);
 
   yield* reapOrphans({ threadsDirectory, runtimeRoot });

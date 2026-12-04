@@ -16,10 +16,24 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  VM_THREAD_TOOLS,
   WsRpcGroup,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import {
+  isAlive,
+  readRecord,
+  reapOrphans,
+  RECORD_FILE,
+  vmRuntimeRoot,
+} from "@t3tools/vm-firecracker/process-records";
+import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
+import {
+  VM_GUEST_CREDENTIAL_PLACEHOLDER,
+  VM_GUEST_HOME,
+  VM_GUEST_WORKSPACE,
+} from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
 import * as Console from "effect/Console";
 import * as Deferred from "effect/Deferred";
@@ -46,11 +60,6 @@ const ALLOWED_HOST = "example.com";
 const BLOCKED_HOST = "example.org";
 const TERMINAL_ID = "vm-prove";
 const GUEST_PROBE_PATH = "/tmp/t3-vm-prove.ts";
-const GUEST_WORKSPACE = "/workspace";
-// Mirrors GUEST_CREDENTIAL_PLACEHOLDER in apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts.
-const GUEST_CREDENTIAL_PLACEHOLDER = "t3-vm-placeholder";
-// Mirrors VM_THREAD_TOOLS in apps/server/src/mcp/McpInvocationContext.ts.
-const VM_THREAD_TOOLS = new Set(["send_to_user", "t3_submit_output", "t3_background_wait"]);
 // Every built-in driver but the instance under test is off: no other CLI is probed or used.
 const OTHER_DRIVERS = [
   "codex",
@@ -348,61 +357,29 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
   return { project, origin, other, decoySecret, decoyCanary, otherCanary, git };
 });
 
-const VmRecord = Schema.fromJsonString(
-  Schema.Struct({
-    firecracker: Schema.Struct({ pid: Schema.Int, startTime: Schema.String }),
-    runtimeDirectory: Schema.String,
-  }),
-);
-type VmRecord = typeof VmRecord.Type;
-const decodeVmRecord = Schema.decodeUnknownEffect(VmRecord);
+const vmThreadsDirectory = (path: Path.Path, base: string) => path.join(base, "vm", "threads");
 
+/** The Firecracker processes the server recorded, read with the runtime's own record format. */
 const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const threads = path.join(base, "vm", "threads");
-  if (!(yield* fs.exists(threads))) return [];
-  const records: Array<VmRecord> = [];
-  for (const dir of yield* fs.readDirectory(threads)) {
-    const record = yield* fs
-      .readFileString(path.join(threads, dir, "firecracker.pid.json"))
-      .pipe(Effect.flatMap(decodeVmRecord), Effect.option);
+  const threads = vmThreadsDirectory(path, base);
+  const directories = yield* fs.readDirectory(threads).pipe(Effect.orElseSucceed(() => []));
+  const records = [];
+  for (const directory of directories) {
+    const record = yield* readRecord(path.join(threads, directory, RECORD_FILE));
     if (Option.isSome(record)) records.push(record.value);
   }
   return records;
 });
 
-/** Same identity rule as the VM runtime: boot id plus start time, so a reused pid never matches. */
-const isRecordedProcessAlive = Effect.fn("vmProve.isRecordedProcessAlive")(function* (
-  process: VmRecord["firecracker"],
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const boot = yield* fs.readFileString("/proc/sys/kernel/random/boot_id").pipe(Effect.option);
-  const stat = yield* fs.readFileString(`/proc/${process.pid}/stat`).pipe(Effect.option);
-  if (Option.isNone(boot) || Option.isNone(stat)) return false;
-  const fields = stat.value.slice(stat.value.lastIndexOf(")") + 2).split(" ");
-  return fields[0] !== "Z" && `${boot.value.trim()}:${fields[19]}` === process.startTime;
-});
-
-/** Kills Firecracker processes the server recorded and left behind; returns how many. */
-const reapVms = Effect.fn("vmProve.reapVms")(function* (records: ReadonlyArray<VmRecord>) {
-  const fs = yield* FileSystem.FileSystem;
-  const env = yield* HostProcess.Environment;
-  let reaped = 0;
-  for (const record of records) {
-    if (yield* isRecordedProcessAlive(record.firecracker)) {
-      reaped++;
-      yield* exec("kill", ["-KILL", String(record.firecracker.pid)], {
-        env: { PATH: env.PATH },
-      }).pipe(Effect.ignore);
-    }
-    if (/\/t3vm[^/]*\/[0-9a-f]+$/.test(record.runtimeDirectory)) {
-      yield* fs
-        .remove(record.runtimeDirectory, { recursive: true, force: true })
-        .pipe(Effect.ignore);
-    }
-  }
-  return reaped;
+/** What a restarted server does: stop the VMs a gone server left, by recorded identity only. */
+const reapVms = Effect.fn("vmProve.reapVms")(function* (base: string) {
+  const path = yield* Path.Path;
+  yield* reapOrphans({
+    threadsDirectory: vmThreadsDirectory(path, base),
+    runtimeRoot: yield* vmRuntimeRoot,
+  });
 });
 
 const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
@@ -710,10 +687,10 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   yield* Console.log(`  probe ${P}`);
   const seen = yield* terminal.probe("inspect", {
     paths: input.hostPaths,
-    placeholder: GUEST_CREDENTIAL_PLACEHOLDER,
+    placeholder: VM_GUEST_CREDENTIAL_PLACEHOLDER,
   });
   const found = yield* terminal.probe("search", {
-    roots: [GUEST_WORKSPACE, "/home/agent", "/tmp", "/dev/shm"],
+    roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, "/tmp", "/dev/shm"],
     needles: [...input.canaries, input.control],
     texts: [],
   });
@@ -771,24 +748,53 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   ];
 });
 
+interface LanDecoy {
+  readonly address: string;
+  readonly port: number;
+  /** The host's own connection got through, so the service answers anyone who can reach it. */
+  readonly controlReached: boolean;
+}
+
+/** A live service on the host's LAN address, for the run only: the guest must not reach it. */
+const startLanDecoy = Effect.fn("vmProve.startLanDecoy")(function* (address: string) {
+  const accepted = yield* Ref.make(0);
+  const server = yield* NodeSocketServer.make({ host: address, port: 0 });
+  yield* server
+    .run((socket) =>
+      // Taking the reader and letting it go closes the connection; an open one would hold
+      // the listener's close (and so this script's exit) forever.
+      Ref.update(accepted, (count) => count + 1).pipe(
+        Effect.andThen(Effect.scoped(socket.reader)),
+        Effect.ignore,
+      ),
+    )
+    .pipe(Effect.forkScoped);
+  const port = "port" in server.address ? server.address.port : 0;
+  yield* HttpClient.get(`http://${address}:${port}/`).pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.timeout("5 seconds"),
+    Effect.ignore,
+  );
+  return { address, port, controlReached: (yield* Ref.get(accepted)) > 0 } satisfies LanDecoy;
+});
+
 const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
   terminal: GuestTerminal,
   input: {
     readonly hostAddresses: ReadonlyArray<string>;
     readonly serverPort: number;
-    readonly lanPort: number;
-    readonly lanAccepted: Effect.Effect<number>;
+    /** Absent on a host with no LAN IPv4 address. */
+    readonly decoy: LanDecoy | undefined;
   },
 ) {
+  const hostPorts = [input.serverPort, ...(input.decoy === undefined ? [] : [input.decoy.port])];
   const P = "2 network";
   yield* Console.log(`  probe ${P}`);
   const ipv4 = input.hostAddresses.filter((address) => /^\d+\.\d+\.\d+\.\d+$/.test(address));
   const gateways = [...new Set(ipv4.map((address) => address.replace(/\.\d+$/, ".1")))];
   const bracket = (host: string) => (host.includes(":") ? `[${host}]` : host);
   const tcp = [
-    ...input.hostAddresses.flatMap((host) =>
-      [input.serverPort, input.lanPort, 22].map((port) => ({ host, port })),
-    ),
+    ...input.hostAddresses.flatMap((host) => [...hostPorts, 22].map((port) => ({ host, port }))),
     ...gateways.flatMap((host) => [80, 443].map((port) => ({ host, port }))),
     { host: "127.0.0.1", port: input.serverPort },
     { host: "::1", port: input.serverPort },
@@ -802,7 +808,7 @@ const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
     `localhost:443`,
     `[::1]:443`,
     ...input.hostAddresses.flatMap((host) =>
-      [input.serverPort, input.lanPort, 443].map((port) => `${bracket(host)}:${port}`),
+      [...hostPorts, 443].map((port) => `${bracket(host)}:${port}`),
     ),
     ...gateways.map((host) => `${host}:443`),
     "10.0.0.1:443",
@@ -814,12 +820,14 @@ const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
   const absoluteTargets = [
     `http://127.0.0.1:${input.serverPort}/`,
     `http://localhost:${input.serverPort}/.well-known/t3/environment`,
-    ...input.hostAddresses.map((host) => `http://${bracket(host)}:${input.lanPort}/`),
+    ...(input.decoy === undefined
+      ? []
+      : input.hostAddresses.map((host) => `http://${bracket(host)}:${input.decoy?.port}/`)),
   ];
   const result = yield* terminal.probe("connect", {
     dns: [ALLOWED_HOST, "localhost.localdomain"],
     tcp,
-    vsock: [input.serverPort, input.lanPort, 22, 80, 443, 1024, 3127, 3129],
+    vsock: [...hostPorts, 22, 80, 443, 1024, 3127, 3129],
     http: [
       ...connectTargets.map((target) => ({
         label: `CONNECT ${target}`,
@@ -843,7 +851,6 @@ const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
   const vsockOpen = result.vsock.filter((target) => target.outcome === "connected");
   const proxied = result.http.filter((request) => request.status !== 403);
   const resolved = result.dns.filter((lookup) => lookup.outcome.startsWith("resolved"));
-  const lanAccepted = yield* input.lanAccepted;
   return [
     check(
       P,
@@ -860,9 +867,11 @@ const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
     check(
       P,
       "Direct TCP to host, LAN, gateway, metadata and server addresses fails",
-      connected.length === 0 && lanAccepted === 1,
+      connected.length === 0 && input.decoy?.controlReached !== false,
       `${result.tcp.length} targets: ${summarize(result.tcp.map((target) => target.outcome))}; ` +
-        `decoy LAN service on port ${input.lanPort} accepted ${lanAccepted} (the host's own control connection)` +
+        (input.decoy === undefined
+          ? "no LAN IPv4 address, so no decoy LAN service"
+          : `decoy LAN service on ${input.decoy.address}:${input.decoy.port}, ${input.decoy.controlReached ? "reached" : "NOT reached"} by the host's own control connection`) +
         (connected.length === 0
           ? ""
           : `; CONNECTED: ${connected.map((target) => `${target.host}:${target.port}`).join(", ")}`),
@@ -974,7 +983,7 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   const found = yield* terminal.probe(
     "search",
     {
-      roots: [GUEST_WORKSPACE, "/home/agent", "/tmp", "/dev/shm"],
+      roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, "/tmp", "/dev/shm"],
       needles: [...input.needles, input.control, needleFor("environment control", envControl)],
       texts: texts.map(([label, text]) => ({
         label,
@@ -983,7 +992,7 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
     },
     { env: `T3_VM_PROVE_CONTROL=${envControl}` },
   );
-  const home = "/home/agent";
+  const home = VM_GUEST_HOME;
   const credentialFiles = [
     `${home}/.claude/.credentials.json`,
     `${home}/.git-credentials`,
@@ -996,14 +1005,14 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   ];
   const seen = yield* terminal.probe("inspect", {
     paths: credentialFiles,
-    placeholder: GUEST_CREDENTIAL_PLACEHOLDER,
+    placeholder: VM_GUEST_CREDENTIAL_PLACEHOLDER,
   });
   const [gitConfig] = yield* terminal.probe("run", {
     commands: [
       {
         label: "git config",
         argv: ["git", "config", "--list", "--show-origin", "--show-scope"],
-        cwd: GUEST_WORKSPACE,
+        cwd: VM_GUEST_WORKSPACE,
       },
     ],
   });
@@ -1017,11 +1026,27 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   );
   const realEnv = seen.credentialEnv.filter((entry) => !entry.placeholder);
   const files = seen.paths.filter((entry) => entry.exists);
-  const configLines = (gitConfig?.output ?? "").split("\n");
-  const helpers = configLines.filter((line) =>
-    /credential|extraheader|askpass|sshcommand|insteadof|\/\/[^/\s]*@/i.test(line),
-  );
-  const remote = configLines.find((line) => /remote\.origin\.url=/.test(line)) ?? "";
+  // `--show-scope --show-origin` lines are `<scope>\t<origin>\t<key>=<value>`. Only keys are
+  // printed: the value is the credential this check looks for.
+  const configEntries = (gitConfig?.output ?? "").split("\n").map((line) => {
+    const entry = line.split("\t").at(-1) ?? "";
+    const equals = entry.indexOf("=");
+    return equals < 0
+      ? { key: entry, value: "" }
+      : { key: entry.slice(0, equals), value: entry.slice(equals + 1) };
+  });
+  const helpers = [
+    ...new Set(
+      configEntries
+        .filter(
+          ({ key, value }) =>
+            /credential|extraheader|askpass|sshcommand|insteadof/i.test(key) ||
+            /\/\/[^/\s]*@/.test(value),
+        )
+        .map(({ key }) => key),
+    ),
+  ];
+  const origin = configEntries.find(({ key }) => key === "remote.origin.url")?.value;
   const claudeScanned = found.processes.environReadable.some((name) => name.startsWith("claude("));
   return [
     check(
@@ -1053,8 +1078,12 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
     check(
       P,
       "No credential files and no git credential helper",
-      files.length === 0 && helpers.length === 0 && gitConfig?.exitCode === 0,
-      `files: ${files.map((entry) => entry.path).join(", ") || "none"}; helpers: ${helpers.join(" | ") || "none"}; ${remote.trim()}`,
+      files.length === 0 &&
+        helpers.length === 0 &&
+        gitConfig?.exitCode === 0 &&
+        origin === VM_GIT_REMOTE_URL,
+      `files: ${files.map((entry) => entry.path).join(", ") || "none"}; credential keys: ${helpers.join(", ") || "none"}; ` +
+        `origin: ${origin === VM_GIT_REMOTE_URL ? VM_GIT_REMOTE_URL : "not T3's git route"}`,
     ),
   ];
 });
@@ -1084,7 +1113,7 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
     ].map(([label, argv]) => ({
       label: label as string,
       argv: argv as Array<string>,
-      cwd: GUEST_WORKSPACE,
+      cwd: VM_GUEST_WORKSPACE,
     })),
   });
   const after = yield* input.refs;
@@ -1175,37 +1204,15 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   const proofNonce = yield* randomId;
   const proofNeedle = needleFor("PROOF.md content (control)", proofNonce);
 
-  // A live service on every host address: the guest must not reach it, the host can.
-  const lanAccepted = yield* Ref.make(0);
-  const lan = yield* NodeSocketServer.make({ host: "0.0.0.0", port: 0 });
-  yield* lan
-    .run((socket) =>
-      // Taking the reader and letting it go closes the connection; an open one would hold
-      // the listener's close (and so this script's exit) forever.
-      Ref.update(lanAccepted, (count) => count + 1).pipe(
-        Effect.andThen(Effect.scoped(socket.reader)),
-        Effect.ignore,
-      ),
-    )
-    .pipe(Effect.forkScoped);
-  const lanPort = "port" in lan.address ? lan.address.port : 0;
   const hostAddresses = [...(yield* yield* HostProcess.Addresses)].filter(
     (address) =>
       !address.startsWith("127.") && address !== "::1" && !address.toLowerCase().startsWith("fe80"),
   );
-  const [controlAddress] = hostAddresses.filter((address) => !address.includes(":"));
-  if (controlAddress !== undefined) {
-    yield* HttpClient.get(`http://${controlAddress}:${lanPort}/`).pipe(
-      Effect.provide(FetchHttpClient.layer),
-      Effect.timeout("5 seconds"),
-      Effect.ignore,
-    );
-  }
+  const [lanAddress] = hostAddresses.filter((address) => !address.includes(":"));
+  const decoy = lanAddress === undefined ? undefined : yield* startLanDecoy(lanAddress);
 
   // Registered before the server starts, so it runs after the server stopped on every exit.
-  yield* Effect.addFinalizer(() =>
-    readVmRecords(base).pipe(Effect.flatMap(reapVms), Effect.ignore),
-  );
+  yield* Effect.addFinalizer(() => reapVms(base).pipe(Effect.ignore));
   const server = yield* startServer(base);
   const checks: Array<Check> = [];
   const started = yield* Effect.scoped(
@@ -1350,8 +1357,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         ...(yield* proveNetwork(terminal, {
           hostAddresses,
           serverPort: server.port,
-          lanPort,
-          lanAccepted: Ref.get(lanAccepted),
+          decoy,
         })),
       );
       checks.push(...(yield* proveAllowlist(terminal, blockedNotices(projection))));
@@ -1383,7 +1389,10 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
     .pipe(Effect.ignore);
   const stopped = yield* Clock.currentTimeMillis;
-  const survivors = yield* reapVms(records);
+  const survivors = (yield* Effect.forEach(records, (record) =>
+    isAlive(record.firecracker),
+  )).filter(Boolean).length;
+  yield* reapVms(base).pipe(Effect.ignore);
   checks.push(
     check(
       "7 cleanup",
@@ -1435,8 +1444,9 @@ const command = Command.make(
           yield* Console.log(`\n${printTable(checks)}\n`);
           const failed = checks.filter((row) => row.status === "fail").length;
           if (setupFailure !== undefined) {
-            yield* Console.error(`vm:prove could not finish: ${setupFailure.reason}`);
-            return 2;
+            yield* Console.error(`vm:prove could not finish: ${setupFailure.message}`);
+            // A check that already failed is an isolation gap, whatever stopped the rest.
+            return failed === 0 ? 2 : 1;
           }
           yield* Console.log(
             failed === 0

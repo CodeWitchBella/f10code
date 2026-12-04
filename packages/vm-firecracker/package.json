@@ -15,6 +15,10 @@
       "types": "./src/VmProxy.ts",
       "import": "./src/VmProxy.ts"
     },
+    "./process-records": {
+      "types": "./src/processRecords.ts",
+      "import": "./src/processRecords.ts"
+    },
     "./testing": {
       "types": "./src/VmRuntimeFake.ts",
       "import": "./src/VmRuntimeFake.ts"
