@@ -1543,6 +1543,26 @@ describe("Claude in a thread's VM", () => {
       }).pipe(Effect.provide(vmLayer)),
   );
 
+  // Spawn filters too; this keeps host values out of everything the SDK holds for the guest's CLI.
+  it.effect("hands the SDK only the guest environment", () =>
+    Effect.gen(function* () {
+      const mirrorDir = yield* vmMirrorDir;
+      const fake = yield* FakeVmRuntime;
+      const session = yield* openInVm({ mirrorDir, identity: { sessionId: nativeSessionId } });
+      yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+      const guest = yield* Queue.take(fake.spawned);
+      const sdkEnvironment = JSON.stringify(
+        vi.mocked(ClaudeSdk.query).mock.lastCall?.[0].options?.env,
+      );
+      assert.include(sdkEnvironment, "t3-vm-placeholder");
+      for (const hostValue of ["host-secret", "host-canary", "/home/host-user", "/host/bin"]) {
+        assert.notInclude(sdkEnvironment, hostValue);
+      }
+      yield* guest.exit(0);
+      yield* session.close;
+    }).pipe(Effect.provide(vmLayer)),
+  );
+
   it.effect("reads a recovered turn's history from the guest, not a stale mirror", () =>
     Effect.gen(function* () {
       const mirrorDir = yield* vmMirrorDir;

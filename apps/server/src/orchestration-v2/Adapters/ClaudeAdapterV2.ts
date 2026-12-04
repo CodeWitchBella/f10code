@@ -1860,26 +1860,28 @@ export const layerQueryRunner: Layer.Layer<
         endsOnFailedRequest = claudeHistoryEndsOnFailedRequest(history);
         resumeSessionAt = claudeResumeSessionAt(history) ?? resumeSessionAt;
       }
-      const runEnvironment = {
-        ...(sdkOptions.env ?? hostEnvironment),
-        // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
-        ...(input.resume && !endsOnFailedRequest
-          ? {
-              CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
-              CLAUDE_CODE_RESUME_REASON: "user_resume",
-            }
-          : {}),
-        [PortScanner.AGENT_THREAD_ENV]: input.threadId,
-      };
       const queryOptions = {
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
-        // Never the host's: a VM run gets the guest's allowlist even if a caller passed more.
-        env:
-          vm === undefined
-            ? runEnvironment
-            : claudeVmEnvironment(runEnvironment, vm.execution.guestAuth),
+        env: {
+          ...(sdkOptions.env ?? hostEnvironment),
+          // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
+          ...(input.resume && !endsOnFailedRequest
+            ? {
+                CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
+                CLAUDE_CODE_RESUME_REASON: "user_resume",
+              }
+            : {}),
+          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
+        },
       };
+      // Never the host's: a VM run gets the guest's allowlist even if a caller passed more.
+      if (vm !== undefined) {
+        queryOptions.env = {
+          ...claudeVmEnvironment(queryOptions.env, vm.execution.guestAuth),
+          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
+        };
+      }
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
       const binaryPath = queryOptions.pathToClaudeCodeExecutable;
       const launch =
