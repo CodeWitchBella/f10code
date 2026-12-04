@@ -58,6 +58,7 @@ class VmImageChecksumError extends Schema.TaggedError<VmImageChecksumError>()(
 }
 
 class VmImageCommandError extends Schema.TaggedError<VmImageCommandError>()("VmImageCommandError", {
+  /** The program only: its arguments are paths and URLs. */
   command: Schema.String,
   exitCode: Schema.Number,
 }) {
@@ -66,11 +67,27 @@ class VmImageCommandError extends Schema.TaggedError<VmImageCommandError>()("VmI
   }
 }
 
-class VmImageHostError extends Schema.TaggedError<VmImageHostError>()("VmImageHostError", {
-  reason: Schema.String,
-}) {
+class VmImageUnsupportedHostError extends Schema.TaggedError<VmImageUnsupportedHostError>()(
+  "VmImageUnsupportedHostError",
+  { platform: Schema.String, architecture: Schema.String },
+) {
   override get message(): string {
-    return this.reason;
+    return `VM images are only built on x86_64 Linux (this host is ${this.platform}/${this.architecture}).`;
+  }
+}
+
+const TOOL_PACKAGES = {
+  podman: "Podman (rootless)",
+  "mkfs.ext4": "e2fsprogs",
+  resize2fs: "e2fsprogs",
+} as const;
+
+class VmImageToolMissingError extends Schema.TaggedError<VmImageToolMissingError>()(
+  "VmImageToolMissingError",
+  { tool: Schema.Literals(["podman", "mkfs.ext4", "resize2fs"]) },
+) {
+  override get message(): string {
+    return `\`${this.tool}\` was not found. Install ${TOOL_PACKAGES[this.tool]} to build the image.`;
   }
 }
 
@@ -93,10 +110,7 @@ const exec = Effect.fn("vmImage.exec")(function* (
     { concurrency: "unbounded" },
   );
   if (exitCode !== 0) {
-    return yield* new VmImageCommandError({
-      command: [command, ...args].join(" "),
-      exitCode: Number(exitCode),
-    });
+    return yield* new VmImageCommandError({ command, exitCode: Number(exitCode) });
   }
   return stdout;
 }, Effect.scoped);
@@ -170,14 +184,16 @@ const claudePin = Effect.gen(function* () {
   };
 });
 
-const resolveTool = Effect.fn("vmImage.resolveTool")(function* (name: string, hint: string) {
+const resolveTool = Effect.fn("vmImage.resolveTool")(function* (
+  name: VmImageToolMissingError["tool"],
+) {
   const env = yield* HostProcess.Environment;
   // e2fsprogs lives in /usr/sbin, which some distributions leave off a user's PATH.
   const resolved = yield* resolveCommandPath(name, {
     env: { ...env, PATH: `${env.PATH ?? ""}:/usr/sbin:/sbin` },
   });
   if (resolved === null) {
-    return yield* new VmImageHostError({ reason: `\`${name}\` was not found. ${hint}` });
+    return yield* new VmImageToolMissingError({ tool: name });
   }
   return resolved;
 });
@@ -186,9 +202,9 @@ const resolveTool = Effect.fn("vmImage.resolveTool")(function* (name: string, hi
 const ensureRootfs = Effect.fn("vmImage.ensureRootfs")(function* (outDir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const podman = yield* resolveTool("podman", "Install Podman (rootless) to build the image.");
-  const mkfs = yield* resolveTool("mkfs.ext4", "Install e2fsprogs.");
-  const resize2fs = yield* resolveTool("resize2fs", "Install e2fsprogs.");
+  const podman = yield* resolveTool("podman");
+  const mkfs = yield* resolveTool("mkfs.ext4");
+  const resize2fs = yield* resolveTool("resize2fs");
   const contextDir = yield* repoPath("scripts/vm-image");
   const claude = yield* claudePin;
   const target = path.join(outDir, "rootfs.ext4");
@@ -270,9 +286,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   if (platform !== "linux" || architecture !== "x64") {
-    return yield* new VmImageHostError({
-      reason: `VM images are only built on x86_64 Linux (this host is ${platform}/${architecture}).`,
-    });
+    return yield* new VmImageUnsupportedHostError({ platform, architecture });
   }
   const home = yield* HostProcess.HomeDirectory;
   const outDir = Option.match(input.out, {

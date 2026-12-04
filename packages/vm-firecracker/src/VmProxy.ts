@@ -12,6 +12,7 @@ import type * as NodeStream from "node:stream";
 
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import type { ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLocalAddress } from "@t3tools/shared/localAddress";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -483,7 +484,10 @@ export const make = Effect.fnUntraced(function* (
     [PROVIDER_ROUTE_HOST, providerRoute],
     [
       GIT_ROUTE_HOST,
-      yield* makeGitRoute({ policy: options.policy, hostEnv: options.hostEnv ?? process.env }),
+      yield* makeGitRoute({
+        policy: options.policy,
+        hostEnv: options.hostEnv ?? (yield* HostProcess.Environment),
+      }),
     ],
     [MCP_ROUTE_HOST, mcpRoute],
   ]);

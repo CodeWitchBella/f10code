@@ -83,15 +83,150 @@ const TERMINAL_RUN_STATUSES = new Set([
 // Host file systems a guest could see through, had anyone attached one.
 const SHARED_FILESYSTEMS = new Set(["9p", "virtiofs", "nfs", "nfs4", "cifs", "smb3", "vboxsf"]);
 
-class VmProveSetupError extends Schema.TaggedError<VmProveSetupError>()("VmProveSetupError", {
-  reason: Schema.String,
-}) {
+// Why vm:prove could not run (exit 2). Messages name no command output, which can hold tokens.
+
+class VmProveUnsupportedHostError extends Schema.TaggedError<VmProveUnsupportedHostError>()(
+  "VmProveUnsupportedHostError",
+  {},
+) {
   override get message(): string {
-    return this.reason;
+    return "VM threads run on x86_64 Linux only.";
   }
 }
 
-const setupError = (reason: string) => new VmProveSetupError({ reason });
+class VmProveKvmError extends Schema.TaggedError<VmProveKvmError>()("VmProveKvmError", {}) {
+  override get message(): string {
+    return "/dev/kvm is missing or not read-write for this user. Enable KVM, or add yourself to the kvm group.";
+  }
+}
+
+class VmProveImageMissingError extends Schema.TaggedError<VmProveImageMissingError>()(
+  "VmProveImageMissingError",
+  { file: Schema.String },
+) {
+  override get message(): string {
+    return `${this.file} is missing. Build the VM image with \`vp run vm:image\`, or pass --images.`;
+  }
+}
+
+class VmProveSettingsError extends Schema.TaggedError<VmProveSettingsError>()(
+  "VmProveSettingsError",
+  { file: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Could not read ${this.file}.`;
+  }
+}
+
+const INSTANCE_PROBLEMS = {
+  missing: "is not in ~/.t3/userdata/settings.json",
+  malformed: "is malformed",
+  "not-claude": "is not a Claude instance",
+} as const;
+
+class VmProveInstanceError extends Schema.TaggedError<VmProveInstanceError>()(
+  "VmProveInstanceError",
+  { instanceId: Schema.String, problem: Schema.Literals(["missing", "malformed", "not-claude"]) },
+) {
+  override get message(): string {
+    return `Provider instance "${this.instanceId}" ${INSTANCE_PROBLEMS[this.problem]}. Pass --claude-instance with a Claude instance id.`;
+  }
+}
+
+class VmProveFixtureError extends Schema.TaggedError<VmProveFixtureError>()("VmProveFixtureError", {
+  gitCommand: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return `Could not set up the test repositories: \`git ${this.gitCommand}\` failed.`;
+  }
+}
+
+const SERVER_PROBLEMS = {
+  exited: "it exited at startup",
+  "start-timeout": "it did not start within 2 minutes",
+  "session-token": "it issued no session token",
+  "websocket-ticket": "it issued no WebSocket ticket",
+} as const;
+
+class VmProveServerError extends Schema.TaggedError<VmProveServerError>()("VmProveServerError", {
+  problem: Schema.Literals(["exited", "start-timeout", "session-token", "websocket-ticket"]),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return `The temporary T3 server failed: ${SERVER_PROBLEMS[this.problem]}.`;
+  }
+}
+
+class VmProveVmUnavailableError extends Schema.TaggedError<VmProveVmUnavailableError>()(
+  "VmProveVmUnavailableError",
+  { reason: Schema.optional(Schema.String) },
+) {
+  override get message(): string {
+    return `The temporary T3 server cannot run VMs (${this.reason ?? "no VM availability reported"}).`;
+  }
+}
+
+const TERMINAL_PROBLEMS = {
+  "write-failed": "refused input",
+  "output-ended": "output ended",
+  "terminal-failed": "failed",
+  "shell-exited": "shell exited",
+  "stream-failed": "stream failed",
+  "timed-out": "did not answer in time",
+} as const;
+type TerminalProblem = keyof typeof TERMINAL_PROBLEMS;
+
+class VmProveTerminalError extends Schema.TaggedError<VmProveTerminalError>()(
+  "VmProveTerminalError",
+  {
+    problem: Schema.Literals([
+      "write-failed",
+      "output-ended",
+      "terminal-failed",
+      "shell-exited",
+      "stream-failed",
+      "timed-out",
+    ]),
+    waitingFor: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return `The VM terminal ${TERMINAL_PROBLEMS[this.problem]} while vm:prove waited for ${this.waitingFor}.`;
+  }
+}
+
+class VmProveProbeError extends Schema.TaggedError<VmProveProbeError>()("VmProveProbeError", {
+  probe: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return `The ${this.probe} probe failed inside the guest.`;
+  }
+}
+
+class VmProveUploadError extends Schema.TaggedError<VmProveUploadError>()(
+  "VmProveUploadError",
+  {},
+) {
+  override get message(): string {
+    return "The probe file arrived in the guest corrupted.";
+  }
+}
+
+const TURN_PROBLEMS = {
+  "stream-ended": "the thread stream ended before its run finished",
+  "timed-out": "the turn did not finish within 10 minutes",
+} as const;
+
+class VmProveTurnError extends Schema.TaggedError<VmProveTurnError>()("VmProveTurnError", {
+  problem: Schema.Literals(["stream-ended", "timed-out"]),
+}) {
+  override get message(): string {
+    return `The VM thread's Claude turn failed: ${TURN_PROBLEMS[this.problem]}.`;
+  }
+}
 
 type CheckStatus = "pass" | "fail" | "skip";
 interface Check {
@@ -164,22 +299,14 @@ const checkPrerequisites = Effect.fn("vmProve.checkPrerequisites")(function* (im
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if ((yield* HostProcess.Platform) !== "linux" || (yield* HostProcess.Architecture) !== "x64") {
-    return yield* setupError("VM threads run on x86_64 Linux only.");
+    return yield* new VmProveUnsupportedHostError({});
   }
   yield* fs
     .access("/dev/kvm", { readable: true, writable: true })
-    .pipe(
-      Effect.mapError(() =>
-        setupError(
-          "/dev/kvm is missing or not read-write for this user. Enable KVM, or add yourself to the kvm group.",
-        ),
-      ),
-    );
+    .pipe(Effect.mapError(() => new VmProveKvmError({})));
   for (const file of ["rootfs.ext4", "vmlinux", "firecracker"]) {
     if (!(yield* fs.exists(path.join(images, file)))) {
-      return yield* setupError(
-        `${path.join(images, file)} is missing. Build the VM image with \`vp run vm:image\`, or pass --images.`,
-      );
+      return yield* new VmProveImageMissingError({ file: path.join(images, file) });
     }
   }
 });
@@ -232,22 +359,22 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
   const instances = (yield* fs.exists(liveSettings))
     ? ((yield* fs.readFileString(liveSettings).pipe(
         Effect.flatMap(decodeLiveSettings),
-        Effect.mapError(() => setupError(`Could not read ${liveSettings}.`)),
+        Effect.mapError((cause) => new VmProveSettingsError({ file: liveSettings, cause })),
       )).providerInstances ?? {})
     : {};
   const entry =
     instances[input.instanceId] ??
     (input.instanceId === "claudeAgent" ? { driver: "claudeAgent" } : undefined);
   if (entry === undefined) {
-    return yield* setupError(
-      `No provider instance "${input.instanceId}" in ${liveSettings}. Pass --claude-instance with a Claude instance id.`,
-    );
+    return yield* new VmProveInstanceError({ instanceId: input.instanceId, problem: "missing" });
   }
   const instance = yield* decodeClaudeInstance(entry).pipe(
-    Effect.mapError(() => setupError(`Provider instance "${input.instanceId}" is malformed.`)),
+    Effect.mapError(
+      () => new VmProveInstanceError({ instanceId: input.instanceId, problem: "malformed" }),
+    ),
   );
   if (instance.driver !== "claudeAgent") {
-    return yield* setupError(`Provider instance "${input.instanceId}" is not a Claude instance.`);
+    return yield* new VmProveInstanceError({ instanceId: input.instanceId, problem: "not-claude" });
   }
 
   const userdata = path.join(input.base, "userdata");
@@ -329,7 +456,9 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
       Effect.flatMap((result) =>
         result.exitCode === 0
           ? Effect.succeed(result.stdout.trim())
-          : Effect.fail(setupError(`git ${args.join(" ")} failed: ${result.stderr.trim()}`)),
+          : Effect.fail(
+              new VmProveFixtureError({ gitCommand: args[0] ?? "", cause: result.stderr }),
+            ),
       ),
     );
   const project = path.join(work, "project");
@@ -445,9 +574,10 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     Deferred.await(ready),
     child.exitCode.pipe(
       Effect.flatMap((code) =>
-        Effect.fail(
-          setupError(
-            `The T3 server exited with code ${code} at startup. Its last output:\n${log.slice(-40).join("\n")}`,
+        // Diagnostics for the person running it, never part of the error.
+        Console.error(`The T3 server's last output:\n${log.slice(-40).join("\n")}`).pipe(
+          Effect.andThen(
+            Effect.fail(new VmProveServerError({ problem: "exited", cause: { exitCode: code } })),
           ),
         ),
       ),
@@ -455,7 +585,7 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
   ).pipe(
     Effect.timeoutOrElse({
       duration: "2 minutes",
-      orElse: () => Effect.fail(setupError("The T3 server did not start within 2 minutes.")),
+      orElse: () => Effect.fail(new VmProveServerError({ problem: "start-timeout" })),
     }),
   );
   return { child, origin: `http://127.0.0.1:${port}`, port, cli };
@@ -465,12 +595,12 @@ const connectClient = Effect.fn("vmProve.connectClient")(function* (
   origin: string,
   issueToken: Effect.Effect<
     string,
-    VmProveSetupError | PlatformError.PlatformError,
+    VmProveServerError | PlatformError.PlatformError,
     ChildProcessSpawner.ChildProcessSpawner
   >,
 ) {
   const token = yield* issueToken.pipe(
-    Effect.mapError((cause) => setupError(`Could not issue a session token: ${cause}`)),
+    Effect.mapError((cause) => new VmProveServerError({ problem: "session-token", cause })),
   );
   const { ticket } = yield* HttpClient.execute(
     HttpClientRequest.post(`${origin}/api/auth/websocket-ticket`).pipe(
@@ -480,7 +610,7 @@ const connectClient = Effect.fn("vmProve.connectClient")(function* (
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({ ticket: Schema.String }))),
     Effect.provide(FetchHttpClient.layer),
-    Effect.mapError((cause) => setupError(`Could not get a WebSocket ticket: ${cause}`)),
+    Effect.mapError((cause) => new VmProveServerError({ problem: "websocket-ticket", cause })),
   );
   // Built into the caller's scope: `Effect.provide` would close the socket once `make` returns.
   const protocol = yield* Layer.build(
@@ -504,7 +634,10 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
   cwd: string,
 ) {
   const output = yield* SubscriptionRef.make("");
-  const ended = yield* Deferred.make<string>();
+  const ended = yield* Deferred.make<{
+    readonly problem: TerminalProblem;
+    readonly cause?: unknown;
+  }>();
   yield* client["terminal.attach"]({
     threadId,
     terminalId: TERMINAL_ID,
@@ -519,19 +652,21 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
         case "output":
           return SubscriptionRef.update(output, (text) => text + event.data);
         case "error":
-          return Deferred.succeed(ended, `The terminal failed: ${event.message}`);
+          return Deferred.succeed(ended, { problem: "terminal-failed", cause: event.message });
         case "exited":
-          return Deferred.succeed(ended, `The terminal's shell exited (${event.exitCode}).`);
+          return Deferred.succeed(ended, { problem: "shell-exited", cause: event.exitCode });
         default:
           return Effect.void;
       }
     }),
-    Effect.catch((cause) => Deferred.succeed(ended, `The terminal stream failed: ${cause}`)),
+    Effect.catch((cause) => Deferred.succeed(ended, { problem: "stream-failed", cause })),
     Effect.forkScoped,
   );
-  const write = (data: string) =>
+  const write = (data: string, waitingFor: string) =>
     client["terminal.write"]({ threadId, terminalId: TERMINAL_ID, data }).pipe(
-      Effect.mapError((cause) => setupError(`Could not write to the terminal: ${cause}`)),
+      Effect.mapError(
+        (cause) => new VmProveTerminalError({ problem: "write-failed", waitingFor, cause }),
+      ),
     );
   /** Writes `data`, then waits for `read` to find what the shell printed after it. */
   const exchange = Effect.fn("vmProve.exchange")(function* <A>(
@@ -541,28 +676,28 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
     timeout: "1 minute" | "3 minutes" = "3 minutes",
   ) {
     const start = (yield* SubscriptionRef.get(output)).length;
-    if (data !== "") yield* write(data);
+    if (data !== "") yield* write(data, what);
     const reply = SubscriptionRef.changes(output).pipe(
       Stream.map((text) => read(text.slice(start))),
       Stream.filter((value): value is A => value !== undefined),
       Stream.runHead,
       Effect.flatMap(Effect.fromOption),
-      Effect.mapError(() => setupError(`The terminal output ended before ${what}.`)),
+      Effect.mapError(
+        () => new VmProveTerminalError({ problem: "output-ended", waitingFor: what }),
+      ),
     );
     return yield* Effect.raceFirst(
       reply,
-      Deferred.await(ended).pipe(Effect.flatMap((reason) => Effect.fail(setupError(reason)))),
+      Deferred.await(ended).pipe(
+        Effect.flatMap(({ problem, cause }) =>
+          Effect.fail(new VmProveTerminalError({ problem, waitingFor: what, cause })),
+        ),
+      ),
     ).pipe(
       Effect.timeoutOrElse({
         duration: timeout,
         orElse: () =>
-          SubscriptionRef.get(output).pipe(
-            Effect.flatMap((text) =>
-              Effect.fail(
-                setupError(`Timed out waiting for ${what}. Terminal tail:\n${text.slice(-600)}`),
-              ),
-            ),
-          ),
+          Effect.fail(new VmProveTerminalError({ problem: "timed-out", waitingFor: what })),
       }),
     );
   });
@@ -602,9 +737,7 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
       `the ${name} probe`,
     );
     if (typeof result === "object" && result !== null && "probeError" in result) {
-      return yield* setupError(
-        `The ${name} probe failed in the guest: ${String(result.probeError)}`,
-      );
+      return yield* new VmProveProbeError({ probe: name, cause: result.probeError });
     }
     return result as ProbeOutput<Name>;
   });
@@ -1166,11 +1299,10 @@ const awaitSettledRun = (client: T3Client, threadId: ThreadId) =>
     ),
     Stream.runHead,
     Effect.flatMap(Effect.fromOption),
-    Effect.mapError(() => setupError("The thread stream ended before its run finished.")),
+    Effect.mapError(() => new VmProveTurnError({ problem: "stream-ended" })),
     Effect.timeoutOrElse({
       duration: "10 minutes",
-      orElse: () =>
-        Effect.fail(setupError("The VM thread's turn did not finish within 10 minutes.")),
+      orElse: () => Effect.fail(new VmProveTurnError({ problem: "timed-out" })),
     }),
   );
 
@@ -1226,16 +1358,14 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
               result.exitCode === 0
                 ? Effect.succeed(result.stdout.trim())
                 : Effect.fail(
-                    setupError(`Could not issue a session token: ${result.stderr.trim()}`),
+                    new VmProveServerError({ problem: "session-token", cause: result.stderr }),
                   ),
             ),
           ),
       );
       const config = yield* client["server.getConfig"]({});
       if (config.vmAvailability?.available !== true) {
-        return yield* setupError(
-          `The server cannot run VMs: ${toJson(config.vmAvailability ?? "no vmAvailability")}.`,
-        );
+        return yield* new VmProveVmUnavailableError({ reason: config.vmAvailability?.reason });
       }
       const createProject = Effect.fn("vmProve.createProject")(function* (
         title: string,
@@ -1330,7 +1460,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       );
       const uploaded = yield* terminal.upload(GUEST_PROBE_PATH, probeSource);
       if (uploaded !== needleFor("", probeSource).sha256) {
-        return yield* setupError("The probe file arrived in the guest corrupted.");
+        return yield* new VmProveUploadError({});
       }
       // MCP first: the thread's MCP session ends when its idle Claude session is released.
       checks.push(...(yield* proveMcp(terminal)));
@@ -1379,7 +1509,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     }),
   ).pipe(
     Effect.as(undefined),
-    Effect.catchTags({ VmProveSetupError: (error) => Effect.succeed(error) }),
+    // Whatever stopped the run, the checks so far still print.
+    Effect.catch((error) => Effect.succeed(error)),
   );
 
   // The server stops its VMs on SIGTERM; nothing it started may outlive it.
