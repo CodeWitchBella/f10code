@@ -114,13 +114,14 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 
 - **Default deny.** A VM thread's MCP caller is marked `vm` (also when its thread can't be read),
   and a VM caller lists and calls only the tools in `VM_THREAD_TOOLS`
-  ([`McpInvocationContext.ts`](../../apps/server/src/mcp/McpInvocationContext.ts)). The gate is a
+  ([`contracts/src/vm.ts`](../../packages/contracts/src/vm.ts), enforced in
+  [`McpInvocationContext.ts`](../../apps/server/src/mcp/McpInvocationContext.ts)). The gate is a
   global visibility on the MCP HTTP transport, covering list and call, `tool_search`, `tool_call`,
   resources and prompts, plus a refusal in `McpToolAccess.routed`. Every tool, including any added
   later, is denied to VM threads until it is added there.
 - **Add a tool only if it acts on the calling thread alone and reads nothing on the host.** Other
   threads, projects, files, previews, devices, settings, and forge credentials are all ways out.
-  [`scripts/vm-prove.ts`](../../scripts/vm-prove.ts) mirrors the list and fails when they differ.
+  [`scripts/vm-prove.ts`](../../scripts/vm-prove.ts) checks from the guest that only these are listed.
 - **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no
   headers. For each request the proxy reads the thread's current MCP session and injects its token
   only if the registry says it was issued to that thread as a VM thread; a host-thread credential
