@@ -129,6 +129,21 @@ const refuseAboveCeiling = (
 const VM_WORKSPACE_PATH = "/workspace";
 
 /**
+ * An instance's snapshot. Right after the server starts it is a placeholder that says nothing
+ * about VMs, so a VM launch or a resumed VM turn waits for the first check instead of being refused.
+ */
+export const checkedSnapshot = Effect.fn("RuntimePolicyV2.checkedSnapshot")(function* (
+  providerInstances: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
+  instanceId: ProviderInstanceId,
+) {
+  const instance = yield* providerInstances.getInstance(instanceId);
+  if (instance === undefined) return undefined;
+  return (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false))
+    ? yield* instance.snapshot.refresh
+    : yield* instance.snapshot.getSnapshot;
+});
+
+/**
  * A VM thread runs in its guest's workspace and nowhere else: no host folder, no fallback to the
  * project root, and only on an instance whose snapshot says it can run inside a VM.
  */
@@ -137,15 +152,7 @@ const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(funct
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
   maxRuntimeMode: RuntimeMode | undefined,
 ) {
-  const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
-  // Right after the server starts, an instance's snapshot is a placeholder that says nothing
-  // about VMs; a turn resumed then waits for the first check instead of being refused.
-  const snapshot =
-    instance === undefined
-      ? undefined
-      : (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false))
-        ? yield* instance.snapshot.refresh
-        : yield* instance.snapshot.getSnapshot;
+  const snapshot = yield* checkedSnapshot(providerInstances, input.modelSelection.instanceId);
   if (snapshot?.supportsVmIsolation !== true) {
     return yield* new RuntimePolicyVmUnsupportedError({
       threadId: input.thread.id,

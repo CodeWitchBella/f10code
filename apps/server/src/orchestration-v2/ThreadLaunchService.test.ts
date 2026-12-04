@@ -170,34 +170,42 @@ interface HarnessOptions {
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
   /** This server's VM availability; the providers' snapshots say which can run in a VM. */
   readonly vm?: VmAvailability;
+  /** The providers' snapshots are startup placeholders until a check returns this one. */
+  readonly firstCheck?: ServerProvider;
 }
 
 function makeHarness(options: HarnessOptions = {}) {
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
   const vm = options.vm;
+  const firstCheck = options.firstCheck;
+  const providerInstances: Partial<ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]> = {
+    getInstance: (instanceId) => {
+      const provider = options.providers?.find((candidate) => candidate.instanceId === instanceId);
+      return Effect.succeed(
+        provider === undefined
+          ? undefined
+          : ({
+              snapshot: {
+                getSnapshot: Effect.succeed(provider),
+                ...(firstCheck === undefined
+                  ? {}
+                  : {
+                      isAwaitingFirstCheck: Effect.succeed(true),
+                      refresh: Effect.succeed(firstCheck),
+                    }),
+              },
+            } as ProviderInstance),
+      );
+    },
+  };
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
     layerRegistry,
     {
       databaseLayer: layerDatabase,
       runEffectWorker: false,
-      ...(vm === undefined
-        ? {}
-        : {
-            providerInstances: {
-              getInstance: (instanceId) => {
-                const provider = options.providers?.find(
-                  (candidate) => candidate.instanceId === instanceId,
-                );
-                return Effect.succeed(
-                  provider === undefined
-                    ? undefined
-                    : ({ snapshot: { getSnapshot: Effect.succeed(provider) } } as ProviderInstance),
-                );
-              },
-            },
-          }),
+      ...(vm === undefined ? {} : { providerInstances }),
     },
   );
   const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
@@ -296,6 +304,7 @@ function makeHarness(options: HarnessOptions = {}) {
     }),
     layerServerSettings,
     ProviderRegistryMock.layer(options.providers),
+    Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(providerInstances),
     options.taskFolders ??
       Layer.mock(TaskFolders.TaskFolders)({ plan: () => Effect.succeed(null) }),
     options.managedFolders ??
@@ -4805,6 +4814,29 @@ it.effect(
       assert.equal(harness.createWorktree.mock.calls.length, 0);
       assert.equal(harness.runSetup.mock.calls.length, 0);
       assert.isNull(yield* tracker.get(launched.threadId));
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect(
+  "launches a VM thread right after the server starts, once the provider is checked",
+  () => {
+    const harness = vmHarness({
+      providers: [{ instanceId: modelSelection.instanceId } as ServerProvider],
+      firstCheck: vmProvider,
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "command:launch:vm-first-check",
+          thread: "thread:launch:vm-first-check",
+          message: "Fix the flaky test",
+          workspace: vmStrategy,
+        }),
+      );
+      const projection = yield* preparationSettled(launched.threadId);
+      assert.equal(projection.thread.isolation, "vm");
     }).pipe(Effect.provide(harness.layer));
   },
 );

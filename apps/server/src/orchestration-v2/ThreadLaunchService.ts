@@ -60,7 +60,9 @@ import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -361,6 +363,7 @@ const make = Effect.gen(function* () {
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
@@ -667,9 +670,7 @@ const make = Effect.gen(function* () {
           `Project "${project?.title ?? input.projectId}" is not a Git repository, so it cannot start a VM thread.`,
         );
       }
-      const provider = (yield* providerRegistry.getProviders).find(
-        (candidate) => candidate.instanceId === input.instanceId,
-      );
+      const provider = yield* RuntimePolicy.checkedSnapshot(providerInstances, input.instanceId);
       if (provider?.supportsVmIsolation !== true) {
         return yield* refuse(
           "provider-unsupported",
