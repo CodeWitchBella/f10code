@@ -3,7 +3,7 @@
  * per-thread data disk, guest commands over ssh through the vsock socket.
  */
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
-import type { ThreadId, VmSettings } from "@t3tools/contracts";
+import type { ThreadId, VmSettings, VmState } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Cause from "effect/Cause";
@@ -69,7 +69,6 @@ import {
   type VmProcess,
   type VmResources,
   type VmSignal,
-  type VmState,
 } from "./VmRuntime.ts";
 
 const KVM_DEVICE = "/dev/kvm";

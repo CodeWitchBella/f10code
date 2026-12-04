@@ -6,6 +6,7 @@ import {
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
+import { ThreadVmDeleteError, VmState, VmThreadInput } from "./vm.ts";
 import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
@@ -759,6 +760,8 @@ export const WS_METHODS = {
   vcsRefreshBranch: "vcs.refreshBranch",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
+  subscribeVmState: "subscribeVmState",
+  threadsDeleteVm: "threads.deleteVm",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
@@ -1986,6 +1989,19 @@ const WsWorktreeSetupCancelRpc = Rpc.make(WS_METHODS.worktreeSetupCancel, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsSubscribeVmStateRpc = Rpc.make(WS_METHODS.subscribeVmState, {
+  payload: VmThreadInput,
+  success: VmState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsThreadsDeleteVmRpc = Rpc.make(WS_METHODS.threadsDeleteVm, {
+  payload: VmThreadInput,
+  success: Schema.Void,
+  error: Schema.Union([ThreadVmDeleteError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -2801,6 +2817,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRefreshBranchRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
+  WsSubscribeVmStateRpc,
+  WsThreadsDeleteVmRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,

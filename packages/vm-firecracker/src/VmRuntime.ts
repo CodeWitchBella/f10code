@@ -7,6 +7,7 @@ import {
   type ThreadId,
   type VmAvailability,
   type VmSettings,
+  type VmState,
   VmUnavailableReason,
 } from "@t3tools/contracts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
@@ -17,20 +18,6 @@ import type * as Scope from "effect/Scope";
 import type * as Sink from "effect/Sink";
 import type * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
-
-/** D2 states. `absent`: no data disk (never created, or deleted). */
-export type VmStatus = "absent" | "stopped" | "starting" | "running" | "stopping";
-
-export interface VmState {
-  readonly status: VmStatus;
-  /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
-  readonly failure?: {
-    readonly stage: VmBootStage | "exited";
-    readonly message: string;
-  };
-}
-
-export type VmBootStage = "in-use" | "disk" | "start" | "connect";
 
 const encoder = new TextEncoder();
 

@@ -206,6 +206,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsCreateNew]: "orchestration",
   [WS_METHODS.projectsCreateFromThread]: "orchestration",
   [WS_METHODS.threadsMoveWorkspace]: "orchestration",
+  [WS_METHODS.subscribeVmState]: "orchestration",
+  [WS_METHODS.threadsDeleteVm]: "orchestration",
   [WS_METHODS.shellOpenInEditor]: "workspace",
   [WS_METHODS.filesystemBrowse]: "workspace",
   [WS_METHODS.workspaceListFolders]: "workspace",

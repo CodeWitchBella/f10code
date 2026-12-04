@@ -42,6 +42,7 @@ import {
   RunId,
   type ScheduledTaskId,
   ThreadId,
+  ThreadVmDeleteError,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
@@ -552,6 +553,11 @@ export interface ThreadManagementServiceShape {
   readonly forceStopThread: (
     input: OrchestrationV2ForceStopThreadInput,
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
+  /**
+   * Frees a VM thread's disk and stops its VM; the thread and its transcript mirror stay, and the
+   * next message recreates the VM. Refuses while a run is active.
+   */
+  readonly deleteVm: (threadId: ThreadId) => Effect.Effect<void, ThreadVmDeleteError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -1654,6 +1660,26 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const deleteVm: ThreadManagementServiceShape["deleteVm"] = Effect.fn(
+    "ThreadManagementService.deleteVm",
+  )(function* (threadId) {
+    // Under the thread lock no run can start between the check and the delete.
+    yield* threadDispatch.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const records = yield* orchestrator
+          .getThreadRecords(threadId, ["runs"])
+          .pipe(Effect.mapError((cause) => new ThreadVmDeleteError({ threadId, cause })));
+        if (latestActiveRun(records) !== undefined) {
+          return yield* new ThreadVmDeleteError({ threadId, reason: "run-active" });
+        }
+        yield* vmRuntime
+          .delete(threadId)
+          .pipe(Effect.mapError((cause) => new ThreadVmDeleteError({ threadId, cause })));
+      }),
+    );
+  });
+
   const stopWorkflow: ThreadManagementServiceShape["stopWorkflow"] = Effect.fn(
     "ThreadManagementService.stopWorkflow",
   )(
@@ -2051,6 +2077,7 @@ const make = Effect.gen(function* () {
     stopDelegatedTasks,
     stopWorkflow,
     forceStopThread,
+    deleteVm,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,

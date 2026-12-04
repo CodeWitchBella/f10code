@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { TrimmedString } from "./baseSchemas.ts";
+import { ThreadId, TrimmedString } from "./baseSchemas.ts";
 
 const VmVcpuCount = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
 const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1_048_576 }));
@@ -68,3 +68,34 @@ export const VmAvailability = Schema.Struct({
   detail: Schema.optionalKey(Schema.String),
 });
 export type VmAvailability = typeof VmAvailability.Type;
+
+/** A thread's VM, derived from its disk and process (D2). `absent`: no disk, never made or deleted. */
+export const VmState = Schema.Struct({
+  status: Schema.Literals(["absent", "stopped", "starting", "running", "stopping"]),
+  /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
+  failure: Schema.optionalKey(
+    Schema.Struct({
+      stage: Schema.Literals(["in-use", "disk", "start", "connect", "exited"]),
+      message: Schema.String,
+    }),
+  ),
+});
+export type VmState = typeof VmState.Type;
+
+export const VmThreadInput = Schema.Struct({ threadId: ThreadId });
+
+export class ThreadVmDeleteError extends Schema.TaggedError<ThreadVmDeleteError>()(
+  "ThreadVmDeleteError",
+  {
+    threadId: ThreadId,
+    /** `run-active`: the thread's agent is working in the VM; nothing was deleted. */
+    reason: Schema.optional(Schema.Literal("run-active")),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason === "run-active"
+      ? "This thread's agent is working in its VM. Stop the turn, then delete the VM."
+      : "Failed to delete the thread's VM.";
+  }
+}

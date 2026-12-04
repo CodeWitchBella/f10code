@@ -3,7 +3,7 @@
  * thread's VM state and guest files, and hands every spawned process to the test,
  * which drives its stdio and exit.
  */
-import type { ThreadId, VmAvailability } from "@t3tools/contracts";
+import type { ThreadId, VmAvailability, VmState } from "@t3tools/contracts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import type * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -27,7 +27,6 @@ import {
   type VmExecResult,
   type VmHandle,
   type VmSignal,
-  type VmState,
 } from "./VmRuntime.ts";
 
 export type FakeVmCall =

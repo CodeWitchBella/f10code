@@ -6,6 +6,7 @@ import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
@@ -2509,6 +2510,95 @@ it.effect("refuses host git actions and previews for a VM thread", () =>
         Layer.fresh(layerConfigSources),
         Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
         Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+  ),
+);
+
+it.effect("streams a thread's VM state and deletes its VM through the thread service", () =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:vm");
+    const runtime = yield* VmRuntime;
+    const states = yield* Queue.unbounded<string>();
+    const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.succeed(VmRuntime, runtime),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        deleteVm: (id) => runtime.delete(id).pipe(Effect.orDie),
+      }),
+      Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const scopes = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Chunk"
+          ? Effect.forEach(
+              response.values,
+              (state) => Queue.offer(states, (state as { readonly status: string }).status),
+              { discard: true },
+            )
+          : response._tag === "Exit"
+            ? Queue.offer(exits, response.exit)
+            : Effect.void,
+    }).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("vm-state"),
+            subject: "vm-state",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+    const subscription = RpcMessage.RequestId("vm-state");
+    const next = Queue.take(states).pipe(
+      Effect.tap(() => server.write(0, { _tag: "Ack", requestId: subscription })),
+    );
+    yield* server.write(0, {
+      _tag: "Request",
+      id: subscription,
+      tag: WS_METHODS.subscribeVmState,
+      payload: { threadId },
+      headers: Headers.empty,
+    });
+    assert.equal(yield* next, "absent");
+    yield* runtime.ensure(threadId);
+    assert.equal(yield* next, "running");
+    yield* runtime.stop(threadId);
+    assert.equal(yield* next, "stopped");
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("delete-vm"),
+      tag: WS_METHODS.threadsDeleteVm,
+      payload: { threadId },
+      headers: Headers.empty,
+    });
+    assert.isTrue(Exit.isSuccess(yield* Queue.take(exits)));
+    assert.equal(yield* next, "absent");
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+        VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
       ),
     ),
   ),
