@@ -17,6 +17,7 @@ import {
   type WorkflowRun,
   type WorkflowStep,
   AuthSessionId,
+  AuthPreviewOperateScope,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -2413,6 +2414,95 @@ it.effect("a git action that fails partway still refreshes the repository status
     const exit = yield* Queue.take(exits);
     assert.deepEqual(Exit.isFailure(exit) ? Cause.squash(exit.cause) : exit, failure);
     assert.equal(yield* Deferred.await(refreshed), "/repo");
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.fresh(layerConfigSources),
+        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+        Layer.mock(ServerBrowser.ServerBrowser)({}),
+      ),
+    ),
+  ),
+);
+
+it.effect("refuses host git actions and previews for a VM thread", () =>
+  Effect.gen(function* () {
+    const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
+    const touched: Array<string> = [];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: () => Effect.succeed({ isolation: "vm" } as never),
+      }),
+      Layer.mock(GitWorkflowService.GitWorkflowService)({
+        runStackedAction: () => Effect.sync(() => touched.push("git")).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(PreviewManager.PreviewManager)({
+        open: () => Effect.sync(() => touched.push("preview")).pipe(Effect.as({} as never)),
+      }),
+      Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
+        refreshStatus: () => Effect.die("unused"),
+      }),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    );
+    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+      ...WS_RPC_SERVER_OPTIONS,
+      onFromServer: (response) =>
+        response._tag === "Exit" ? Queue.offer(exits, response.exit) : Effect.void,
+    }).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("vm-host-features"),
+            subject: "vm-host-features",
+            method: "browser-session-cookie",
+            scopes: [AuthSourceControlWriteScope, AuthPreviewOperateScope],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(
+          Layer.provide(services),
+          Layer.merge(
+            RpcAuthorization.layer([AuthSourceControlWriteScope, AuthPreviewOperateScope]),
+          ),
+        ),
+      ),
+    );
+    const refusal = Effect.map(Queue.take(exits), (exit) =>
+      Exit.isFailure(exit) ? (Cause.squash(exit.cause) as Error).message : "succeeded",
+    );
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("git"),
+      tag: WS_METHODS.gitRunStackedAction,
+      payload: {
+        actionId: "action",
+        cwd: "/repo",
+        action: "commit_push",
+        threadId: ThreadId.make("thread:vm"),
+      },
+      headers: Headers.empty,
+    });
+    assert.include(yield* refusal, "not available in VM threads");
+    yield* server.write(0, {
+      _tag: "Request",
+      id: RpcMessage.RequestId("preview"),
+      tag: WS_METHODS.previewOpen,
+      payload: { threadId: ThreadId.make("thread:vm"), url: "http://localhost:5173" },
+      headers: Headers.empty,
+    });
+    assert.include(yield* refusal, "not available in VM threads");
+    assert.deepEqual(touched, []);
   }).pipe(
     Effect.provide(
       Layer.mergeAll(

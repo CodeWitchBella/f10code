@@ -1,7 +1,9 @@
 import {
   AgentToolsListError,
   GitCommandError,
+  GitManagerError,
   OrchestrationDispatchCommandError,
+  PreviewUnavailableError,
 } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -2108,6 +2110,14 @@ export const layerWsRpc = (
         return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
       });
 
+      // Host features act on the project root for a thread without a worktree; a VM thread's work
+      // is in its VM. A thread that cannot be read is treated as one.
+      const threadRunsInVm = (threadId: ThreadId) =>
+        threadManagement.getThreadShell(threadId).pipe(
+          Effect.map((shell) => shell?.isolation === "vm"),
+          Effect.orElseSucceed(() => true),
+        );
+
       const handlers = ServerWsRpcGroup.of({
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -3470,7 +3480,8 @@ export const layerWsRpc = (
                   }),
               ),
             );
-            if (Option.isNone(project)) {
+            // A VM thread's files are in its VM; the project root would serve the host's.
+            if (Option.isNone(project) || thread.thread.isolation === "vm") {
               return yield* new AssetWorkspaceContextNotFoundError({
                 resource: input.resource,
               });
@@ -3514,6 +3525,24 @@ export const layerWsRpc = (
               | ProjectService.ProjectService
               | ThreadManagementService.ThreadManagementService
             >().pipe(
+              Effect.tap(() =>
+                input.threadId === undefined
+                  ? Effect.void
+                  : threadRunsInVm(input.threadId).pipe(
+                      Effect.flatMap((vm) =>
+                        vm
+                          ? Effect.fail(
+                              new GitManagerError({
+                                operation: "GitWorkflowService.runStackedAction",
+                                cwd: input.cwd,
+                                detail:
+                                  "Git actions from the host are not available in VM threads. The agent pushes its branch from its VM.",
+                              }),
+                            )
+                          : Effect.void,
+                      ),
+                    ),
+              ),
               Effect.flatMap((services) =>
                 gitWorkflow.runStackedAction(input, {
                   actionId: input.actionId,
@@ -3675,7 +3704,13 @@ export const layerWsRpc = (
               (unsubscribe) => Effect.sync(unsubscribe),
             ),
           ),
-        [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
+        [WS_METHODS.previewOpen]: (input) =>
+          // Its localhost is this machine's, not the VM's.
+          threadRunsInVm(input.threadId).pipe(
+            Effect.flatMap((vm) =>
+              vm ? Effect.fail(new PreviewUnavailableError({})) : previewManager.open(input),
+            ),
+          ),
         [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
         [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
         [WS_METHODS.previewClose]: (input) => previewManager.close(input),

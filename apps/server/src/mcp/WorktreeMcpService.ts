@@ -172,6 +172,13 @@ const make = Effect.gen(function* () {
     if (projection.thread.worktreePath !== null) {
       return yield* alreadyInWorktree(projection.thread.worktreePath);
     }
+    // A VM thread works in its VM; a host worktree would run it outside.
+    if (projection.thread.isolation === "vm") {
+      return yield* failure(
+        "invalid_request",
+        `Thread '${scope.thread.threadId}' runs in a VM, so it cannot be handed off to a worktree.`,
+      );
+    }
     if (projection.thread.archivedAt !== null) {
       return yield* failure(
         "invalid_request",

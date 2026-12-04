@@ -423,9 +423,19 @@ export class PreviewClearProfileError extends Schema.TaggedError<PreviewClearPro
   }
 }
 
+export class PreviewUnavailableError extends Schema.TaggedError<PreviewUnavailableError>()(
+  "PreviewUnavailableError",
+  {},
+) {
+  override get message() {
+    return "Previews are not available in VM threads: localhost here is this machine, not the VM.";
+  }
+}
+
 export const PreviewError = Schema.Union([
   PreviewSessionLookupError,
   PreviewInvalidUrlError,
   PreviewControlRequiredError,
+  PreviewUnavailableError,
 ]);
 export type PreviewError = typeof PreviewError.Type;
