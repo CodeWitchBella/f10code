@@ -130,6 +130,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         }
       : null,
     messages,
+    activeThread?.isolation === "vm" ? providerStatuses : null,
   );
 
   const onProviderModelSelect = (

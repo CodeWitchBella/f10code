@@ -262,11 +262,13 @@ const RunContextSelector = memo(function RunContextSelector({
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
       label={
-        isPanel
-          ? forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
-            : (workspacePath ?? workspaceLabel)
-          : workspaceLabel
+        vmSelected
+          ? (vmOption?.disabledReason ?? workspaceLabel)
+          : isPanel
+            ? forceNewWorktree
+              ? gt`Each model starts in its own worktree.`
+              : (workspacePath ?? workspaceLabel)
+            : workspaceLabel
       }
     >
       <WorkspaceIcon className={isPanel ? THREAD_DETAILS_PANEL_ICON_CLASS : "size-3 shrink-0"} />

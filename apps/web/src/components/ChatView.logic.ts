@@ -728,21 +728,26 @@ export { readFileAsDataUrl } from "../lib/imageCompression";
 
 export { resolveSendEnvMode } from "@t3tools/shared/projectSettings";
 
+/** The fresh draft opened after a background send keeps the workspace choice, VM included. */
 export function resolveBackgroundDraftWorkspaceOptions(input: {
   envMode: DraftThreadEnvMode;
   branch: string | null;
   startFromOrigin: boolean;
+  isolation: "vm" | undefined;
 }): {
   envMode: DraftThreadEnvMode;
   branch: string | null;
   worktreePath: null;
   startFromOrigin: boolean;
+  isolation: "vm" | null;
 } {
+  const worktree = input.envMode === "worktree";
   return {
     envMode: input.envMode,
     branch: input.branch,
     worktreePath: null,
-    startFromOrigin: input.envMode === "worktree" && input.startFromOrigin,
+    startFromOrigin: worktree && input.startFromOrigin,
+    isolation: worktree && input.isolation === "vm" ? "vm" : null,
   };
 }
 
@@ -1378,15 +1383,28 @@ export function makeThreadErrorSetter(input: {
   };
 }
 
-/** Why the model picker should disable a model, or null when it can be chosen. */
+/**
+ * Why the model picker should disable a model, or null when it can be chosen. `vmProviders` is
+ * set on a VM thread: only instances that can run its agent in the VM are offered.
+ */
 export function makeModelDisabledReason(
   context: Omit<
     Parameters<typeof getStartedThreadModelChangeBlockReason>[0],
     "nextModelSelection"
   > | null,
   resolve: MessageResolver = m,
+  vmProviders: ReadonlyArray<
+    Pick<ServerProvider, "instanceId" | "supportsVmIsolation">
+  > | null = null,
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
+    if (
+      vmProviders !== null &&
+      vmProviders.find((provider) => provider.instanceId === instanceId)?.supportsVmIsolation !==
+        true
+    ) {
+      return resolve(msg("This provider can't run VM threads."));
+    }
     if (!context) return null;
     const reason = getStartedThreadModelChangeBlockReason(
       { ...context, nextModelSelection: { instanceId, model } },

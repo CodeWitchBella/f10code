@@ -377,6 +377,19 @@ describe.each([
     expect(testState.draftStore.setDraftThreadContext).not.toHaveBeenCalled();
   });
 
+  it("keeps the VM choice of a background send for the fresh draft", async () => {
+    testState.reset(draft);
+    const opened = await useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { envMode: "worktree", branch: "main", startFromOrigin: false, isolation: "vm" },
+    );
+
+    expect(testState.draftStore.setDraftThreadContext).toHaveBeenCalledWith(
+      opened?.draftId,
+      expect.objectContaining({ isolation: "vm" }),
+    );
+  });
+
   it("sets the prompt before the draft shows", async () => {
     testState.reset(draft);
     const opened = await useNewThreadHandler()(

@@ -49,6 +49,8 @@ export function resolveVmWorkspaceOption(
       readonly displayName: string;
       readonly supportsVmIsolation?: boolean | undefined;
     } | null;
+    /** Several models are selected for one send. */
+    readonly multipleModels: boolean;
     readonly selected: boolean;
   },
   resolve: MessageResolver = m,
@@ -72,11 +74,13 @@ export function resolveVmWorkspaceOption(
     resolveVmUnavailableReason(availability, resolve) ??
     (!input.projectIsGitRepo
       ? resolve(msg("VM threads need the project folder to be a Git repository."))
-      : provider === null
-        ? resolve(msg("The selected provider can't run VM threads."))
-        : provider.supportsVmIsolation !== true
-          ? resolve(msg`${{ provider: provider.displayName }} can't run VM threads.`)
-          : null);
+      : input.multipleModels
+        ? resolve(msg("VM threads start with one model. Choose a single model to send."))
+        : provider === null
+          ? resolve(msg("The selected provider can't run VM threads."))
+          : provider.supportsVmIsolation !== true
+            ? resolve(msg`${{ provider: provider.displayName }} can't run VM threads.`)
+            : null);
   return { disabledReason };
 }
 

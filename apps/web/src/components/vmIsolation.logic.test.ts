@@ -8,6 +8,7 @@ describe("resolveVmWorkspaceOption", () => {
     availability: { available: true } satisfies VmAvailability,
     projectIsGitRepo: true,
     provider: { displayName: "Claude", supportsVmIsolation: true },
+    multipleModels: false,
     selected: false,
   };
 
@@ -76,6 +77,13 @@ describe("resolveVmWorkspaceOption", () => {
       "Codex can't run VM threads.",
     ],
     ["no provider is selected", { provider: null }, "The selected provider can't run VM threads."],
+    [
+      // Each model of a multiple-model send starts its own thread, and the send must not quietly
+      // start them as host worktrees.
+      "several models are selected",
+      { multipleModels: true, selected: true },
+      "VM threads start with one model. Choose a single model to send.",
+    ],
   ] as const)("when %s, offers VM with its disabled reason", (_case, change, disabledReason) => {
     expect(resolveVmWorkspaceOption({ ...ready, ...change })).toEqual({ disabledReason });
   });

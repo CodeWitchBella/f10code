@@ -2578,11 +2578,10 @@ export default function ChatView(props: ChatViewProps) {
     isGitRepo,
     tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
   });
-  // A new thread's VM choice (D1: a flag beside the env mode). Each model of a multiple-model
-  // send gets its own worktree, so the choice waits for a single model.
+  // A new thread's VM choice (D1: a flag beside the env mode). It stays chosen while several
+  // models are selected, so that send refuses instead of starting host worktrees.
   const vmRequested =
     !vmThread &&
-    multipleModelSelections === null &&
     envMode === "worktree" &&
     activeWorktreePath === null &&
     (canOverrideServerThreadEnvMode
@@ -2600,6 +2599,7 @@ export default function ChatView(props: ChatViewProps) {
                   supportsVmIsolation: selectedProviderEntry.snapshot.supportsVmIsolation,
                 }
               : null,
+            multipleModels: multipleModelSelections !== null,
             selected: vmRequested,
           },
           messages,

@@ -110,10 +110,10 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       <SharedTooltipTrigger
         render={lockedRow}
         label={
-          forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
-            : vmSelected
-              ? resolveVmWorkspaceLabel(envLocked, m)
+          vmSelected
+            ? (vmOption?.disabledReason ?? resolveVmWorkspaceLabel(envLocked, m))
+            : forceNewWorktree
+              ? gt`Each model starts in its own worktree.`
               : (activeWorktreePath ??
                 resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m))
         }
