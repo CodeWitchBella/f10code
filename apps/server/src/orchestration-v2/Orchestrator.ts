@@ -4821,7 +4821,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     if (command.type === "thread.metadata.update") {
       // VM-ness is fixed when a thread is created; a launch's claim of an empty thread is that.
-      if (command.isolation !== undefined && command.expectedEmpty !== true) {
+      if (
+        command.isolation !== undefined &&
+        command.expectedEmpty !== true &&
+        thread.isolation !== "vm"
+      ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -4834,6 +4838,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           { isolation: command.isolation ?? thread.isolation },
           "A host worktree",
         );
+      }
+      // The branch is where the guest may push; only the launch that created it names it.
+      if (
+        command.branch !== undefined &&
+        command.branch !== thread.branch &&
+        command.isolation === undefined
+      ) {
+        yield* refuseInVmThread(command, thread, "Changing the branch");
       }
     }
     if (command.type === "thread.archive" && thread.archivedAt !== null) {

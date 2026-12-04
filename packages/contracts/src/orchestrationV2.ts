@@ -3658,7 +3658,10 @@ export const OrchestrationV2Command = Schema.Union([
     continuation: Schema.optional(Schema.Struct({ messageId: MessageId, text: Schema.String })),
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
-    /** Only the server sets this, with `expectedEmpty`, when a VM launch claims an empty thread. */
+    /**
+     * Only the server sets this: with `expectedEmpty` when a VM launch claims an empty thread, and
+     * on the launch's own branch updates, the only ones a VM thread accepts.
+     */
     isolation: Schema.optional(Schema.Literal("vm")),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */

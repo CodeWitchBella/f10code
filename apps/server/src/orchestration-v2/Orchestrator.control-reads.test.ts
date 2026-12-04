@@ -3751,6 +3751,16 @@ it.effect.each([
     }),
   },
   {
+    feature: "Changing the branch",
+    command: (threadId: ThreadId) => ({
+      type: "thread.metadata.update" as const,
+      commandId: CommandId.make("vm:change-branch"),
+      threadId,
+      branch: "main",
+      expectedBranch: "t3code/vm-thread",
+    }),
+  },
+  {
     feature: "Moving a thread to another project",
     command: (threadId: ThreadId) => ({
       type: "thread.project.adopt-folder" as const,

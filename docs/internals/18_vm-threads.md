@@ -37,7 +37,9 @@ threads and their runs. New event types and new optional fields are fine.
 
 `isolation` is set by the server when a launch creates or claims an empty thread, and never
 changes. `withCreationProvenance` strips it from client `thread.create` and
-`thread.metadata.update` commands.
+`thread.metadata.update` commands. A VM thread's branch is the only ref its guest may push, so it
+changes only through the launch's own updates, which carry `isolation`; any other branch change is
+refused.
 
 ## Fail closed
 

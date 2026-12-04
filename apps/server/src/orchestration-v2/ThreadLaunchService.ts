@@ -1131,6 +1131,7 @@ const make = Effect.gen(function* () {
             threadId,
             branch: recordedBranch,
             worktreePath,
+            ...(vm ? { isolation: "vm" } : {}),
           })
           .pipe(
             Effect.mapError(mapError(input, "update-thread", threadId)),
@@ -1201,6 +1202,7 @@ const make = Effect.gen(function* () {
                   worktreePath: worktreeCwd,
                   expectedBranch: oldBranch,
                   expectedWorktreePath: worktreeCwd,
+                  ...(vm ? { isolation: "vm" } : {}),
                 })
                 .pipe(
                   Effect.catchCause((cause) =>
