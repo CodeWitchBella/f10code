@@ -151,7 +151,10 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
       const now = yield* DateTime.now;
       yield* eventSink.write({
         // A run that finished meanwhile must not gain a notice after its end.
-        onlyIf: activeRun.pipe(Effect.map((current) => current === runId)),
+        onlyIf: activeRun.pipe(
+          Effect.map((current) => current === runId),
+          Effect.orElseSucceed(() => false),
+        ),
         events: [
           {
             id: yield* ids.allocate.event({ threadId }),
