@@ -22479,7 +22479,6 @@
   "5c649ff7bd1b9004": "Parada",
   "ed55dfa140b3f621": "A VM está parada e mantém o disco. O próximo turno ou terminal a inicia.",
   "79eb0f309323ba20": "Não criada",
-  "57413ec43603cf94": "Esta thread ainda não tem VM, ou ela foi excluída. O próximo turno ou terminal cria uma a partir do branch da thread.",
   "f9ba6be88621ff70": [
     "Adicionar ",
     ["host"],
@@ -22590,5 +22589,8 @@
   "99bc19df4174c515": "Criar uma nova VM",
   "39cdae03ab69710e": "Não é possível executar esta tarefa em uma VM",
   "03afa8fbd1ea5f97": "Criar uma nova VM",
-  "3c9ff94c844ffe1a": "Indica se este servidor pode iniciar threads em VM agora. A verificação é refeita após uma mudança nas configurações, quando um app se conecta e quando os provedores são atualizados."
+  "3c9ff94c844ffe1a": "Indica se este servidor pode iniciar threads em VM agora. A verificação é refeita após uma mudança nas configurações, quando um app se conecta e quando os provedores são atualizados.",
+  "1267c29c1d40bf6f": "Excluída",
+  "d2cc02a47b8d4e4a": "A VM desta thread foi excluída. O próximo turno ou terminal cria uma nova a partir do branch da thread.",
+  "1d8634924b7cebf2": "Esta thread ainda não tem VM. O próximo turno ou terminal cria uma a partir do branch da thread."
 }

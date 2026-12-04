@@ -244,6 +244,7 @@ export interface FakeThread {
   readonly woke?: true;
   readonly id: ThreadId;
   readonly title: string;
+  readonly isolation?: "vm";
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
@@ -338,6 +339,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     interactionMode: "default",
     branch: "main",
     worktreePath: null,
+    ...(thread.isolation === undefined ? {} : { isolation: thread.isolation }),
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
@@ -393,6 +395,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       interactionMode: shell.interactionMode,
       branch: shell.branch,
       worktreePath: shell.worktreePath,
+      ...(shell.isolation === undefined ? {} : { isolation: shell.isolation }),
       activeProviderThreadId: shell.activeProviderThreadId,
       lineage: shell.lineage,
       forkedFrom: null,

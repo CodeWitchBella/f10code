@@ -22171,7 +22171,6 @@
   "5c649ff7bd1b9004": "Stopped",
   "ed55dfa140b3f621": "The VM is stopped and keeps its disk. The next turn or terminal starts it.",
   "79eb0f309323ba20": "Not created",
-  "57413ec43603cf94": "This thread has no VM yet, or it was deleted. The next turn or terminal creates one from the thread's branch.",
   "f9ba6be88621ff70": ["Add ", ["host"], " to this project's VM network allowlist"],
   "905ac49d7cd797d7": "Allow host",
   "8d383d702e9bc121": "VM",
@@ -22278,5 +22277,8 @@
   "99bc19df4174c515": "Create a new VM",
   "39cdae03ab69710e": "Can't run this task in a VM",
   "03afa8fbd1ea5f97": "Create a new VM",
-  "3c9ff94c844ffe1a": "Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed."
+  "3c9ff94c844ffe1a": "Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.",
+  "1267c29c1d40bf6f": "Deleted",
+  "d2cc02a47b8d4e4a": "This thread's VM was deleted. The next turn or terminal creates a new one from the thread's branch.",
+  "1d8634924b7cebf2": "This thread has no VM yet. The next turn or terminal creates one from the thread's branch."
 }

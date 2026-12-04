@@ -24080,7 +24080,6 @@
   "5c649ff7bd1b9004": "Zatrzymana",
   "ed55dfa140b3f621": "VM jest zatrzymana i zachowuje swój dysk. Następna tura lub terminal ją uruchomi.",
   "79eb0f309323ba20": "Nie utworzono",
-  "57413ec43603cf94": "Ten wątek nie ma jeszcze VM albo została ona usunięta. Następna tura lub terminal utworzy ją z gałęzi wątku.",
   "f9ba6be88621ff70": ["Dodaj ", ["host"], " do listy dozwolonych hostów VM tego projektu"],
   "905ac49d7cd797d7": "Zezwól na host",
   "8d383d702e9bc121": "VM",
@@ -24187,5 +24186,8 @@
   "99bc19df4174c515": "Utwórz nową VM",
   "39cdae03ab69710e": "Tego zadania nie można uruchomić w VM",
   "03afa8fbd1ea5f97": "Utwórz nową VM",
-  "3c9ff94c844ffe1a": "Czy ten serwer może teraz uruchamiać wątki VM. Sprawdzane ponownie po zmianie ustawień, po połączeniu aplikacji i po odświeżeniu dostawców."
+  "3c9ff94c844ffe1a": "Czy ten serwer może teraz uruchamiać wątki VM. Sprawdzane ponownie po zmianie ustawień, po połączeniu aplikacji i po odświeżeniu dostawców.",
+  "1267c29c1d40bf6f": "Usunięta",
+  "d2cc02a47b8d4e4a": "VM tego wątku została usunięta. Następna tura lub terminal utworzy nową z gałęzi wątku.",
+  "1d8634924b7cebf2": "Ten wątek nie ma jeszcze VM. Następna tura lub terminal utworzy ją z gałęzi wątku."
 }

@@ -22316,7 +22316,6 @@
   "5c649ff7bd1b9004": "Stoppad",
   "ed55dfa140b3f621": "VM:en är stoppad och behåller sin disk. Nästa omgång eller terminal startar den.",
   "79eb0f309323ba20": "Inte skapad",
-  "57413ec43603cf94": "Den här tråden har ingen VM än, eller så har den tagits bort. Nästa omgång eller terminal skapar en från trådens gren.",
   "f9ba6be88621ff70": [
     "Lägg till ",
     ["host"],
@@ -22427,5 +22426,8 @@
   "99bc19df4174c515": "Skapa en ny VM",
   "39cdae03ab69710e": "Den här uppgiften kan inte köras i en VM",
   "03afa8fbd1ea5f97": "Skapa en ny VM",
-  "3c9ff94c844ffe1a": "Om den här servern kan starta VM-trådar just nu. Kontrolleras igen efter en ändrad inställning, när en app ansluter och när leverantörerna uppdateras."
+  "3c9ff94c844ffe1a": "Om den här servern kan starta VM-trådar just nu. Kontrolleras igen efter en ändrad inställning, när en app ansluter och när leverantörerna uppdateras.",
+  "1267c29c1d40bf6f": "Borttagen",
+  "d2cc02a47b8d4e4a": "Den här trådens VM har tagits bort. Nästa omgång eller terminal skapar en ny från trådens gren.",
+  "1d8634924b7cebf2": "Den här tråden har ingen VM än. Nästa omgång eller terminal skapar en från trådens gren."
 }

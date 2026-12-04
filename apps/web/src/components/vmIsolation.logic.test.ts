@@ -78,26 +78,41 @@ describe("resolveVmStatus", () => {
   it.each([
     [
       { status: "stopped", failure: { stage: "exited", message: "guest panicked" } },
+      true,
       "Stopped unexpectedly",
     ],
-    [{ status: "absent", failure: { stage: "disk", message: "no space" } }, "Failed to start"],
+    [
+      { status: "absent", failure: { stage: "disk", message: "no space" } },
+      false,
+      "Failed to start",
+    ],
     // A boot clears the failure, so a live VM never shows one.
-    [{ status: "starting", failure: { stage: "connect", message: "timed out" } }, "Starting"],
-  ] satisfies ReadonlyArray<readonly [VmState, string]>)("labels %j as %s", (state, label) => {
-    expect(resolveVmStatus(state).label).toBe(label);
-  });
+    [
+      { status: "starting", failure: { stage: "connect", message: "timed out" } },
+      false,
+      "Starting",
+    ],
+    // Without a disk, only the thread's history tells a deleted VM from one not made yet.
+    [{ status: "absent" }, false, "Not created"],
+    [{ status: "absent" }, true, "Deleted"],
+  ] satisfies ReadonlyArray<readonly [VmState, boolean, string]>)(
+    "labels %j (a turn ran: %s) as %s",
+    (state, ranTurn, label) => {
+      expect(resolveVmStatus(state, { ranTurn }).label).toBe(label);
+    },
+  );
 
   it("names no status until the server reports one", () => {
-    expect(resolveVmStatus(undefined).label).toBeNull();
+    expect(resolveVmStatus(undefined, { ranTurn: true }).label).toBeNull();
   });
 
   it("carries the server's failure message", () => {
     expect(
-      resolveVmStatus({
-        status: "stopped",
-        failure: { stage: "exited", message: "guest panicked" },
-      }).failure,
+      resolveVmStatus(
+        { status: "stopped", failure: { stage: "exited", message: "guest panicked" } },
+        { ranTurn: true },
+      ).failure,
     ).toBe("guest panicked");
-    expect(resolveVmStatus({ status: "running" }).failure).toBeNull();
+    expect(resolveVmStatus({ status: "running" }, { ranTurn: true }).failure).toBeNull();
   });
 });

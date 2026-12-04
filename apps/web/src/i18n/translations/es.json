@@ -22463,7 +22463,6 @@
   "5c649ff7bd1b9004": "Detenida",
   "ed55dfa140b3f621": "La VM está detenida y conserva su disco. El próximo turno o la próxima terminal la inicia.",
   "79eb0f309323ba20": "Sin crear",
-  "57413ec43603cf94": "Este hilo aún no tiene VM, o se eliminó. El próximo turno o la próxima terminal crea una a partir de la rama del hilo.",
   "f9ba6be88621ff70": [
     "Añadir ",
     ["host"],
@@ -22574,5 +22573,8 @@
   "99bc19df4174c515": "Crear una VM nueva",
   "39cdae03ab69710e": "Esta tarea no puede ejecutarse en una VM",
   "03afa8fbd1ea5f97": "Crear una VM nueva",
-  "3c9ff94c844ffe1a": "Indica si este servidor puede iniciar hilos en VM ahora. Se vuelve a comprobar tras un cambio de ajustes, cuando se conecta una app y cuando se actualizan los proveedores."
+  "3c9ff94c844ffe1a": "Indica si este servidor puede iniciar hilos en VM ahora. Se vuelve a comprobar tras un cambio de ajustes, cuando se conecta una app y cuando se actualizan los proveedores.",
+  "1267c29c1d40bf6f": "Eliminada",
+  "d2cc02a47b8d4e4a": "La VM de este hilo se eliminó. El próximo turno o la próxima terminal crea una nueva a partir de la rama del hilo.",
+  "1d8634924b7cebf2": "Este hilo aún no tiene VM. El próximo turno o la próxima terminal crea una a partir de la rama del hilo."
 }

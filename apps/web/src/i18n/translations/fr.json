@@ -22577,7 +22577,6 @@
   "5c649ff7bd1b9004": "Arrêtée",
   "ed55dfa140b3f621": "La VM est arrêtée et conserve son disque. Le prochain tour ou terminal la démarrera.",
   "79eb0f309323ba20": "Non créée",
-  "57413ec43603cf94": "Ce fil n’a pas encore de VM, ou elle a été supprimée. Le prochain tour ou terminal en créera une à partir de la branche du fil.",
   "f9ba6be88621ff70": [
     "Ajouter ",
     ["host"],
@@ -22688,5 +22687,8 @@
   "99bc19df4174c515": "Créer une nouvelle VM",
   "39cdae03ab69710e": "Impossible d’exécuter cette tâche dans une VM",
   "03afa8fbd1ea5f97": "Créer une nouvelle VM",
-  "3c9ff94c844ffe1a": "Indique si ce serveur peut démarrer des fils en VM maintenant. La vérification est refaite après une modification des paramètres, quand une app se connecte et quand les fournisseurs sont actualisés."
+  "3c9ff94c844ffe1a": "Indique si ce serveur peut démarrer des fils en VM maintenant. La vérification est refaite après une modification des paramètres, quand une app se connecte et quand les fournisseurs sont actualisés.",
+  "1267c29c1d40bf6f": "Supprimée",
+  "d2cc02a47b8d4e4a": "La VM de ce fil a été supprimée. Le prochain tour ou terminal en créera une nouvelle à partir de la branche du fil.",
+  "1d8634924b7cebf2": "Ce fil n’a pas encore de VM. Le prochain tour ou terminal en créera une à partir de la branche du fil."
 }

@@ -89,9 +89,13 @@ export function resolveVmWorkspaceOption(
   return { disabledReason };
 }
 
-/** The VM badge's status. A failure shows only while the VM is down: the next boot clears it. */
+/**
+ * The VM badge's status. A failure shows only while the VM is down: the next boot clears it.
+ * `ranTurn`: a turn of the thread reached its agent, so a missing VM was deleted, not never made.
+ */
 export function resolveVmStatus(
   state: VmState | undefined,
+  { ranTurn }: { readonly ranTurn: boolean },
   resolve: MessageResolver = m,
 ): {
   readonly label: string | null;
@@ -143,14 +147,24 @@ export function resolveVmStatus(
         failure: null,
       };
     case "absent":
-      return {
-        label: resolve(msg({ context: "VM status" })`Not created`),
-        description: resolve(
-          msg(
-            "This thread has no VM yet, or it was deleted. The next turn or terminal creates one from the thread's branch.",
-          ),
-        ),
-        failure: null,
-      };
+      return ranTurn
+        ? {
+            label: resolve(msg({ context: "VM status" })`Deleted`),
+            description: resolve(
+              msg(
+                "This thread's VM was deleted. The next turn or terminal creates a new one from the thread's branch.",
+              ),
+            ),
+            failure: null,
+          }
+        : {
+            label: resolve(msg({ context: "VM status" })`Not created`),
+            description: resolve(
+              msg(
+                "This thread has no VM yet. The next turn or terminal creates one from the thread's branch.",
+              ),
+            ),
+            failure: null,
+          };
   }
 }

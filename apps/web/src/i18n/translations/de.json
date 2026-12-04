@@ -22530,7 +22530,6 @@
   "5c649ff7bd1b9004": "Gestoppt",
   "ed55dfa140b3f621": "Die VM ist gestoppt und behält ihre Festplatte. Die nächste Runde oder das nächste Terminal startet sie.",
   "79eb0f309323ba20": "Nicht erstellt",
-  "57413ec43603cf94": "Dieser Thread hat noch keine VM, oder sie wurde gelöscht. Die nächste Runde oder das nächste Terminal erstellt eine aus dem Branch des Threads.",
   "f9ba6be88621ff70": [["host"], " zur VM-Netzwerk-Zulassungsliste dieses Projekts hinzufügen"],
   "905ac49d7cd797d7": "Host erlauben",
   "8d383d702e9bc121": "VM",
@@ -22637,5 +22636,8 @@
   "99bc19df4174c515": "Neue VM erstellen",
   "39cdae03ab69710e": "Diese Aufgabe kann nicht in einer VM laufen",
   "03afa8fbd1ea5f97": "Neue VM erstellen",
-  "3c9ff94c844ffe1a": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung, beim Verbinden einer App und beim Aktualisieren der Anbieter erneut geprüft."
+  "3c9ff94c844ffe1a": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung, beim Verbinden einer App und beim Aktualisieren der Anbieter erneut geprüft.",
+  "1267c29c1d40bf6f": "Gelöscht",
+  "d2cc02a47b8d4e4a": "Die VM dieses Threads wurde gelöscht. Die nächste Runde oder das nächste Terminal erstellt eine neue aus dem Branch des Threads.",
+  "1d8634924b7cebf2": "Dieser Thread hat noch keine VM. Die nächste Runde oder das nächste Terminal erstellt eine aus dem Branch des Threads."
 }

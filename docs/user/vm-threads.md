@@ -65,7 +65,7 @@ Other ways to start one:
 
 ## While a VM thread runs
 
-- The thread header shows the VM's state: **VM · Running**, **Starting**, **Stopping**, **Stopped**, or **Not created** (no VM yet, or deleted). **Failed to start** and **Stopped unexpectedly** show the reason on hover; the next turn or terminal tries again.
+- The thread header shows the VM's state: **VM · Running**, **Starting**, **Stopping**, **Stopped**, **Not created** (before the thread's first turn), or **Deleted** (after **Delete VM**). **Failed to start** and **Stopped unexpectedly** show the reason on hover; the next turn or terminal tries again.
 - The VM starts with the first turn or terminal. It stops once nothing has used it for the **Idle timeout** (10 minutes by default): no agent session, open terminal, or running command. Claude keeps its session for a couple of minutes after a turn, and background work the agent waits on keeps the VM running. A stopped VM keeps its disk and starts again on the next turn.
 - **Stop** interrupts the agent in the VM. **Force stop** stops the whole VM with everything the agent started in it; the disk stays.
 - Stopping the T3 Code server stops its VMs. A turn the restart interrupted [continues](./updating.md#continue-threads-after-restarts) as in other threads.
