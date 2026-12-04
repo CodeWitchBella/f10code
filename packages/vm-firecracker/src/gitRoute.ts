@@ -82,9 +82,11 @@ while read -r old new ref; do
     eval "set -- \\"\\$@\\" \\"$name=\\\${T3_HOST_ENV_$name}\\""
   done
   echo "T3 Code is pushing $branch to origin from the host." >&2
-  env -i "$@" GIT_DIR="$PWD" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
+  # From where a push in the project runs, so a relative origin URL resolves as it does there.
+  git_dir=$PWD
+  (cd "$T3_PUSH_DIR" && exec env -i "$@" GIT_DIR="$git_dir" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
     -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
-    push origin "$ref:$ref" >&2
+    push origin "$ref:$ref") >&2
   status=$?
   case $status in
     0) echo "T3 Code pushed $branch to origin." >&2 ;;
@@ -243,12 +245,15 @@ const runBackend = (input: {
     return Effect.sync(() => void child.kill());
   });
 
-/** The repository's common git directory, or undefined when the directory is in none. */
-const repositoryOf = (workspaceRoot: string, env: Readonly<Record<string, string>>) =>
+const revParse = (
+  workspaceRoot: string,
+  env: Readonly<Record<string, string>>,
+  option: "--git-common-dir" | "--show-toplevel",
+) =>
   Effect.callback<string | undefined>((resume) => {
     const child = NodeChildProcess.execFile(
       "git",
-      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      ["rev-parse", "--path-format=absolute", option],
       { cwd: workspaceRoot, env, encoding: "utf8" },
       (error, stdout) => {
         const directory = stdout.replace(/\n$/u, "");
@@ -292,7 +297,9 @@ export const makeGitRoute = Effect.fnUntraced(function* (options: {
       }
       const { git } = yield* options.policy(threadId);
       const repository =
-        git === undefined ? undefined : yield* repositoryOf(git.workspaceRoot, baseEnv);
+        git === undefined
+          ? undefined
+          : yield* revParse(git.workspaceRoot, baseEnv, "--git-common-dir");
       if (git === undefined || repository === undefined) {
         return yield* answerText(response, 404, "This thread's project has no git repository.\n");
       }
@@ -336,6 +343,9 @@ export const makeGitRoute = Effect.fnUntraced(function* (options: {
           ...env,
           ...configEnv([...SERVED_CONFIG, ["core.hooksPath", hooks]]),
           T3_PUSH_BRANCH: git.branch ?? "",
+          // The work tree's top, where git resolves the remote's URL; a bare repository has none.
+          T3_PUSH_DIR:
+            (yield* revParse(git.workspaceRoot, baseEnv, "--show-toplevel")) ?? repository,
           ...hostEnvForHook(options.hostEnv),
         },
       });

@@ -472,11 +472,13 @@ describe("VmProxy git route", () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
-        for (const origin of ["bare repository", "unreachable", "none"] as const) {
+        // A relative URL means the same to the host's push as to a `git push` in the project.
+        for (const origin of ["bare repository", "relative path", "unreachable", "none"] as const) {
           yield* Effect.gen(function* () {
             const { root, project, git, guest } = yield* gitFixture;
             const bare = `${root}/origin.git`;
-            if (origin === "bare repository") {
+            const upstream = origin === "bare repository" || origin === "relative path";
+            if (upstream) {
               yield* git(root, "init", "-q", "--bare", bare);
               yield* git(project, "push", "-q", bare, "main", THREAD_BRANCH);
               // Records what the host's push carried, as a credential helper would read it.
@@ -492,7 +494,11 @@ describe("VmProxy git route", () => {
                 "remote",
                 "add",
                 "origin",
-                origin === "unreachable" ? `${root}/gone.git` : bare,
+                origin === "unreachable"
+                  ? `${root}/gone.git`
+                  : origin === "relative path"
+                    ? "../origin.git"
+                    : bare,
               );
             }
 
@@ -507,7 +513,7 @@ describe("VmProxy git route", () => {
             const push = yield* guest(work, "push", "origin", THREAD_BRANCH);
             assert.equal(push.exitCode, 0, push.stderr);
             assert.equal(yield* git(project, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
-            if (origin === "bare repository") {
+            if (upstream) {
               assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to origin.`);
               assert.equal(yield* git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
               assert.equal(yield* fs.readFileString(`${bare}/credential-seen`), "host-only");
