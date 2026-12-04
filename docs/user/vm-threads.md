@@ -86,7 +86,7 @@ Each project has its own list in **Settings → Projects → (project) → VM th
 - Changes apply to the next request; running VMs don't restart.
 - The list is stored in the server's settings, never in `t3.json`, because the agent can edit and push the repository's files. Changing it needs provider management permission.
 
-Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY` and `HTTPS_PROXY`, which Git over HTTPS, `curl`, npm and pip follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves, such as Node's built-in `fetch`. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.
+Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY`, `HTTPS_PROXY` and `NODE_USE_ENV_PROXY`, which Git over HTTPS, `curl`, npm, pip and Node's built-in `fetch` follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.
 
 When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 

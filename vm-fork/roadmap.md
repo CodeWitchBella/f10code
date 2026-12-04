@@ -17,8 +17,6 @@ commit records how.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`refusesLinked`), because a peer that predates VM threads would start a host worktree. Allowing
   it needs a peer capability check.
-- **Node's `fetch` ignores the proxy.** The guest doesn't set `NODE_USE_ENV_PROXY=1`, so Node
-  scripts that use the built-in `fetch` fail on DNS instead of going through the proxy.
 - **Proxy limits.** No per-VM cap on concurrent connections or open tunnels; a hostile guest can
   hold many host sockets until its VM stops. Response bodies aren't scrubbed for credentials (the
   provider never echoes them).

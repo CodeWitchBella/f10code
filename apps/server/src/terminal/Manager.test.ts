@@ -741,6 +741,7 @@ it.layer(
         HTTP_PROXY: "http://127.0.0.1:3128",
         HTTPS_PROXY: "http://127.0.0.1:3128",
         NO_PROXY: "localhost,127.0.0.1,::1",
+        NODE_USE_ENV_PROXY: "1",
       });
       assert.notInclude(JSON.stringify(calls), "canary");
 

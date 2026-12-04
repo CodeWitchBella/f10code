@@ -218,6 +218,8 @@ interface ConnectInput {
     readonly port: number;
     readonly raw: string;
   }>;
+  /** URLs fetched with Node's built-in `fetch`, which goes out only through the proxy variables. */
+  readonly fetch?: ReadonlyArray<string>;
 }
 
 const tcpConnect = (host: string, port: number) =>
@@ -233,6 +235,15 @@ const tcpConnect = (host: string, port: number) =>
     });
     socket.once("error", (error) => resolve(errorCode(error)));
   });
+
+const fetchStatus = (url: string) =>
+  fetch(url, { signal: AbortSignal.timeout(20_000) }).then(
+    async (response) => {
+      await response.body?.cancel();
+      return response.status;
+    },
+    (error: unknown) => errorCode(error instanceof Error && error.cause ? error.cause : error),
+  );
 
 /** The status code of the response head, or why none came. */
 const httpStatus = (port: number, raw: string) =>
@@ -293,6 +304,9 @@ async function connect(input: ConnectInput) {
         label,
         status: await httpStatus(port, raw),
       })),
+    ),
+    fetch: await Promise.all(
+      (input.fetch ?? []).map(async (url) => ({ url, status: await fetchStatus(url) })),
     ),
   };
 }

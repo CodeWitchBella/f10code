@@ -1517,6 +1517,7 @@ describe("Claude in a thread's VM", () => {
           HTTP_PROXY: "http://127.0.0.1:3128",
           HTTPS_PROXY: "http://127.0.0.1:3128",
           NO_PROXY: "localhost,127.0.0.1,::1",
+          NODE_USE_ENV_PROXY: "1",
         });
         const guestVisible = JSON.stringify([guest.command, guest.env]);
         for (const hostValue of ["host-secret", "host-canary", "/home/host-user", "/host/bin"]) {

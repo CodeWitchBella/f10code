@@ -1058,8 +1058,10 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
         raw: `CONNECT ${ALLOWED_HOST}:443 HTTP/1.1\r\nHost: ${ALLOWED_HOST}:443\r\n\r\n`,
       },
     ],
+    fetch: [`http://${BLOCKED_HOST}/`],
   });
   const [blockedGet, blockedConnect, allowedGet, allowedConnect] = result.http;
+  const [nodeFetch] = result.fetch;
   const denied = [blockedGet, blockedConnect, allowedGet];
   const allowed: Check =
     allowedConnect?.status === 200
@@ -1085,6 +1087,13 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
       denied.map((request) => `${request?.label}: ${request?.status}`).join("; "),
     ),
     allowed,
+    // Without the proxy variables Node resolves the name itself and fails on DNS instead.
+    check(
+      P,
+      "Node's built-in fetch in a VM terminal goes through the proxy",
+      nodeFetch?.status === 403,
+      `${nodeFetch?.url}: ${nodeFetch?.status}`,
+    ),
     check(
       P,
       `The turn shows a blocked-request notice naming ${BLOCKED_HOST}`,
