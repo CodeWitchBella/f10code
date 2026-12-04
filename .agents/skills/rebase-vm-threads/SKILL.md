@@ -46,6 +46,8 @@ Resolve each conflict by keeping upstream's change and re-applying the VM behavi
 
 After the rebase, run `vp run i18n:generate` in `apps/web` and `apps/mobile`, then `vp run i18n:check`, and re-translate any VM string that fell back to English.
 
+If `pnpm-lock.yaml` changed (`git diff --quiet BACKUP HEAD -- pnpm-lock.yaml` fails), run `nix/update-pnpm-hash.sh` (several minutes) and fold the new hash into the commit that adds `flake.nix`: `git commit --fixup=<that commit> nix/unwrapped.nix`, then autosquash as in step 4.
+
 Done when the rebase has finished and `git range-diff --creation-factor=100 OLD_BASE..BACKUP NEW_BASE..HEAD` pairs every branch commit, none dropped or emptied without a reason you can state.
 
 ## 3. Checks
