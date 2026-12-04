@@ -7,14 +7,10 @@ import {
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
+import { stageVmAttachment, type VmAttachmentPaths } from "../../vm/VmAttachments.ts";
 import {
-  stageVmAttachment,
-  type VmAttachmentPaths,
-  VM_ATTACHMENTS_DIR,
-} from "../../vm/VmAttachments.ts";
-import {
-  CLAUDE_VM_BINARY,
   claudeVmEnvironment,
+  claudeVmQueryInput,
   type ClaudeVmExecution,
   type ClaudeVmGuestAuth,
   isClaudeVmSessionId,
@@ -2711,7 +2707,7 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
-export function makeClaudeQueryOptions(input: {
+export function makeClaudeQueryOptions(hostInput: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
   readonly nativeThreadId: string;
@@ -2746,19 +2742,13 @@ export function makeClaudeQueryOptions(input: {
   /** The CLI runs in the thread's VM: guest paths only, none of the instance's launch arguments. */
   readonly vm?: boolean;
 }): ClaudeAgentSdkQueryOptions {
-  const vm = input.vm === true;
-  // Launch arguments name host paths, files and settings; a VM's CLI gets none of them.
-  const settings =
-    vm && input.settings !== undefined ? { ...input.settings, launchArgs: "" } : input.settings;
-  const attachmentsDir = vm ? VM_ATTACHMENTS_DIR : input.attachmentsDir;
-  const appendSystemPromptFileText = vm ? undefined : input.appendSystemPromptFileText;
-  // WebFetch's preflight calls api.anthropic.com directly, which a VM cannot reach.
-  const sdkSettings = vm
-    ? ({
-        ...(typeof input.sdkSettings === "object" ? input.sdkSettings : {}),
-        skipWebFetchPreflight: true,
-      } as ClaudeSdkSettings)
-    : input.sdkSettings;
+  const input =
+    hostInput.vm === true
+      ? claudeVmQueryInput(hostInput, {
+          name: CLAUDE_T3_MCP_SERVER,
+          timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+        })
+      : hostInput;
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
     // claudeLaunchArgDirectories reads every --add-dir into additionalDirectories.
@@ -2772,14 +2762,14 @@ export function makeClaudeQueryOptions(input: {
     // The SDK replaces this flag with options.settings, so it arrives read as sdkSettings.
     settings: _launchArgSettings,
     ...extraArgs
-  } = settings === undefined
+  } = input.settings === undefined
     ? {}
-    : parseCliArgs(settings.launchArgs, claudeLaunchArgParseOptions).flags;
+    : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
   const launchAppendSystemPrompt = [
-    appendSystemPromptFileText?.replace(/\r?\n$/, ""),
+    input.appendSystemPromptFileText?.replace(/\r?\n$/, ""),
     launchArgAppendSystemPrompt,
   ].filter((text): text is string => typeof text === "string" && text.length > 0);
   const requestThinkingSummaries =
@@ -2789,7 +2779,7 @@ export function makeClaudeQueryOptions(input: {
     extraArgs["thinking-display"] = "summarized";
   }
   const pluginDirectories =
-    settings === undefined ? [] : claudeLaunchArgPluginDirectories(settings.launchArgs);
+    input.settings === undefined ? [] : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null) extraArgs["plugin-dir"] = null;
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
@@ -2802,14 +2792,14 @@ export function makeClaudeQueryOptions(input: {
       : (compiledSelection.settings as ClaudeSdkSettings);
   const querySettings =
     selectionSettings === undefined
-      ? sdkSettings
-      : typeof sdkSettings === "object" && sdkSettings !== null
-        ? ({ ...sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
+      ? input.sdkSettings
+      : typeof input.sdkSettings === "object" && input.sdkSettings !== null
+        ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
   const autoCompactWindow =
-    settings?.autoCompactWindow === undefined || settings.autoCompactWindow.length === 0
+    input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
       ? undefined
-      : settings.autoCompactWindow;
+      : input.settings.autoCompactWindow;
   const compactQuerySettings =
     autoCompactWindow === undefined
       ? querySettings
@@ -2893,11 +2883,9 @@ export function makeClaudeQueryOptions(input: {
     ...(input.supportedDialogKinds === undefined
       ? {}
       : { supportedDialogKinds: input.supportedDialogKinds }),
-    ...(vm
-      ? { pathToClaudeCodeExecutable: CLAUDE_VM_BINARY }
-      : settings?.binaryPath
-        ? { pathToClaudeCodeExecutable: settings.binaryPath }
-        : {}),
+    ...(input.settings?.binaryPath
+      ? { pathToClaudeCodeExecutable: input.settings.binaryPath }
+      : {}),
     ...(input.environment === undefined ? {} : { env: input.environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     systemPrompt: {
@@ -2938,8 +2926,8 @@ export function makeClaudeQueryOptions(input: {
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
-    ...(attachmentsDir === undefined ? [] : [attachmentsDir]),
-    ...claudeLaunchArgDirectories(settings?.launchArgs),
+    ...(input.attachmentsDir === undefined ? [] : [input.attachmentsDir]),
+    ...claudeLaunchArgDirectories(input.settings?.launchArgs),
   ];
   const withDirectories =
     additionalDirectories.length === 0 ? options : { ...options, additionalDirectories };

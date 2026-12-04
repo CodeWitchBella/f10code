@@ -2,8 +2,16 @@ import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import {
+  ClaudeSettings,
+  EnvironmentId,
+  type ModelSelection,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
@@ -13,6 +21,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
@@ -21,7 +30,15 @@ import * as ServerConfig from "../../config.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as VmThreadWorkspace from "../../vm/VmThreadWorkspace.ts";
-import { ClaudeAgentSdkQueryRunner, layerQueryRunner } from "./ClaudeAdapterV2.ts";
+import {
+  CLAUDE_PROVIDER,
+  CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+  CLAUDE_T3_MCP_TOOL_WILDCARD,
+  ClaudeAgentSdkQueryRunner,
+  claudeMcpQueryOverrides,
+  layerQueryRunner,
+  makeClaudeQueryOptions,
+} from "./ClaudeAdapterV2.ts";
 import { CLAUDE_VM_BINARY, syncClaudeVmMirror } from "./ClaudeVm.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
@@ -37,6 +54,142 @@ const sessionEntry = (uuid: string, parentUuid: string | null, message: unknown)
   isSidechain: false,
   timestamp: "2026-10-01T00:00:00.000Z",
   message,
+});
+
+const MODEL_SELECTION = {
+  instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER),
+  model: "claude-sonnet-4-6",
+  options: [{ id: "effort", value: "ultrathink" }],
+} satisfies ModelSelection;
+
+// An instance as a host configures it: every value here names the host.
+const HOST_SETTINGS = {
+  ...Schema.decodeSync(ClaudeSettings)({ autoCompactWindow: "300000" }),
+  binaryPath: "/home/host-user/.local/bin/claude",
+  launchArgs:
+    '--add-dir /home/host-user/shared --plugin-dir /home/host-user/plugin --settings /home/host-user/settings.json --append-system-prompt "host prompt" --chrome',
+};
+
+const hostMcpSession = (
+  threadId: ThreadId,
+  authorizationHeader: string,
+): McpProviderSession.McpProviderSessionConfig =>
+  ({
+    environmentId: EnvironmentId.make(`environment-${threadId}`),
+    threadId,
+    providerSessionId: `mcp-session-${threadId}`,
+    providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+    endpoint: "http://127.0.0.1:43123/mcp",
+    authorizationHeader,
+    browserToolsAvailable: true,
+    tools: {
+      servers: [
+        {
+          name: "host-db",
+          transport: { type: "stdio", command: "/home/host-user/db-mcp", args: [], env: [] },
+        },
+      ],
+      disabledSkills: [],
+      fingerprint: "user-servers",
+    },
+  }) as McpProviderSession.McpProviderSessionConfig;
+
+describe("Claude query options in a VM", () => {
+  // Instance launch arguments name host paths and settings, so none of them reach a VM's CLI.
+  it("gives a VM thread guest paths and none of the instance's launch arguments", () => {
+    const options = makeClaudeQueryOptions({
+      modelSelection: MODEL_SELECTION,
+      nativeThreadId: "native-vm",
+      resume: false,
+      cwd: "/workspace",
+      vm: true,
+      attachmentsDir: "/home/host-user/.t3/userdata/attachments",
+      appendSystemPromptFileText: "host prompt file",
+      toolSearchOverride: "true",
+      sdkSettings: { skillOverrides: { review: "off" } },
+      settings: HOST_SETTINGS,
+    });
+    assert.equal(options.cwd, "/workspace");
+    assert.deepEqual(options.additionalDirectories, ["/workspace", "/home/agent/.t3/attachments"]);
+    assert.equal(options.pathToClaudeCodeExecutable, CLAUDE_VM_BINARY);
+    assert.isUndefined(options.plugins);
+    assert.deepEqual(options.extraArgs, { "thinking-display": "summarized" });
+    assert.notInclude(JSON.stringify(options), "host");
+    // The host's settings files decide tool search; the guest CLI reads only its own.
+    assert.isUndefined(
+      typeof options.settings === "object" ? options.settings.env?.ENABLE_TOOL_SEARCH : undefined,
+    );
+    // WebFetch's preflight goes straight to api.anthropic.com, which the VM cannot reach.
+    assert.deepInclude(options.settings, {
+      skillOverrides: { review: "off" },
+      skipWebFetchPreflight: true,
+    });
+  });
+
+  it("runs the guest's own CLI when no instance settings are given", () => {
+    const options = makeClaudeQueryOptions({
+      modelSelection: MODEL_SELECTION,
+      nativeThreadId: "native-vm",
+      resume: false,
+      cwd: "/workspace",
+      vm: true,
+    });
+    assert.equal(options.pathToClaudeCodeExecutable, CLAUDE_VM_BINARY);
+  });
+
+  it("gives a VM thread only T3's server, through the proxy and without its token", () => {
+    const threadId = ThreadId.make("thread-claude-mcp-vm");
+    const vmOverrides = (authorizationHeader: string) =>
+      claudeMcpQueryOverrides({
+        mcpSession: hostMcpSession(threadId, authorizationHeader),
+        readOnlySandbox: false,
+        vm: true,
+        allowedTools: ["Read"],
+      });
+    const overrides = vmOverrides("Bearer secret-claude-token");
+    assert.deepEqual(overrides, {
+      allowedTools: ["Read", CLAUDE_T3_MCP_TOOL_WILDCARD],
+      mcpServers: {
+        "t3-code": {
+          type: "http",
+          url: "http://mcp.t3.internal/mcp",
+          timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+        },
+      },
+    });
+    // The proxy reads the current token, so a rotation leaves the live query as it is.
+    assert.deepEqual(vmOverrides("Bearer rotated-claude-token"), overrides);
+  });
+
+  // The options are rebuilt for the guest, so a host thread's MCP config never crosses intact.
+  it("keeps the MCP token and every host path out of a VM thread's options", () => {
+    const hostOverrides = claudeMcpQueryOverrides({
+      mcpSession: hostMcpSession(ThreadId.make("thread-claude-vm-options"), "Bearer t3-secret"),
+      readOnlySandbox: false,
+    });
+    const options = makeClaudeQueryOptions({
+      modelSelection: MODEL_SELECTION,
+      nativeThreadId: "native-vm",
+      resume: false,
+      cwd: "/workspace",
+      vm: true,
+      attachmentsDir: "/home/host-user/.t3/userdata/attachments",
+      appendSystemPromptFileText: "host prompt file",
+      settings: HOST_SETTINGS,
+      ...(hostOverrides.mcpServers === undefined ? {} : { mcpServers: hostOverrides.mcpServers }),
+    });
+    assert.deepEqual(options.mcpServers, {
+      "t3-code": {
+        type: "http",
+        url: "http://mcp.t3.internal/mcp",
+        timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+      },
+    });
+    const serialized = JSON.stringify(options);
+    for (const hostValue of ["t3-secret", "Bearer", "127.0.0.1", "host-db", "/home/host-user"]) {
+      assert.notInclude(serialized, hostValue);
+    }
+  });
 });
 
 const runnerLayer = layerQueryRunner.pipe(

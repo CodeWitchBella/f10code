@@ -428,37 +428,6 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
-  // Instance launch arguments name host paths and settings, so none of them reach a VM's CLI.
-  it("gives a VM thread guest paths and none of the instance's launch arguments", () => {
-    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
-      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-      nativeThreadId: "native-vm",
-      resume: false,
-      cwd: "/workspace",
-      vm: true,
-      attachmentsDir: "/home/host-user/.t3/userdata/attachments",
-      appendSystemPromptFileText: "host prompt file",
-      sdkSettings: { skillOverrides: { review: "off" } },
-      settings: {
-        ...AUTO_COMPACT_CLAUDE_SETTINGS,
-        binaryPath: "/home/host-user/.local/bin/claude",
-        launchArgs:
-          '--add-dir /home/host-user/shared --plugin-dir /home/host-user/plugin --settings /home/host-user/settings.json --append-system-prompt "host prompt" --chrome',
-      },
-    });
-    assert.equal(options.cwd, "/workspace");
-    assert.deepEqual(options.additionalDirectories, ["/workspace", "/home/agent/.t3/attachments"]);
-    assert.equal(options.pathToClaudeCodeExecutable, "/usr/local/bin/claude");
-    assert.isUndefined(options.plugins);
-    assert.deepEqual(options.extraArgs, { "thinking-display": "summarized" });
-    assert.notInclude(JSON.stringify(options), "host");
-    // WebFetch's preflight goes straight to api.anthropic.com, which the VM cannot reach.
-    assert.deepInclude(options.settings, {
-      skillOverrides: { review: "off" },
-      skipWebFetchPreflight: true,
-    });
-  });
-
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -806,42 +775,6 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     endpoint: "http://127.0.0.1:43123/mcp",
     authorizationHeader,
     browserToolsAvailable: true,
-  });
-
-  it("gives a VM thread only T3's server, through the proxy and without its token", () => {
-    const threadId = ThreadId.make("thread-claude-mcp-vm");
-    const vmOverrides = (authorizationHeader: string) =>
-      ClaudeAdapterV2.claudeMcpQueryOverrides({
-        mcpSession: {
-          ...mcpSessionFor(threadId, authorizationHeader),
-          tools: {
-            servers: [
-              {
-                name: "host-db",
-                transport: { type: "stdio", command: "/home/host-user/db-mcp", args: [], env: [] },
-              },
-            ],
-            disabledSkills: [],
-            fingerprint: "user-servers",
-          },
-        } as McpProviderSession.McpProviderSessionConfig,
-        readOnlySandbox: false,
-        vm: true,
-        allowedTools: ["Read"],
-      });
-    const overrides = vmOverrides("Bearer secret-claude-token");
-    assert.deepEqual(overrides, {
-      allowedTools: ["Read", ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD],
-      mcpServers: {
-        "t3-code": {
-          type: "http",
-          url: "http://mcp.t3.internal/mcp",
-          timeout: ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-        },
-      },
-    });
-    // The proxy reads the current token, so a rotation leaves the live query as it is.
-    assert.deepEqual(vmOverrides("Bearer rotated-claude-token"), overrides);
   });
 
   it("pre-approves only read-only t3-code tools in a read-only sandbox", () => {

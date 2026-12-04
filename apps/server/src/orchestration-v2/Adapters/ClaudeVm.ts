@@ -6,11 +6,13 @@
 import * as NodeEvents from "node:events";
 import * as NodeStream from "node:stream";
 import type {
+  Settings as ClaudeSdkSettings,
   SpawnOptions as ClaudeSpawnOptions,
   SpawnedProcess as ClaudeSpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
-import { ThreadId } from "@t3tools/contracts";
+import { ClaudeSettings, ThreadId } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
+import { VM_MCP_URL } from "@t3tools/vm-firecracker/proxy";
 import {
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
@@ -30,6 +32,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
+import { VM_ATTACHMENTS_DIR } from "../../vm/VmAttachments.ts";
+import type { makeClaudeQueryOptions } from "./ClaudeAdapterV2.ts";
 
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
 const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
@@ -88,6 +92,50 @@ export function claudeVmEnvironment(
     DISABLE_AUTOUPDATER: "1",
     ENABLE_CLAUDEAI_MCP_SERVERS: "false",
     ...VM_GUEST_PROXY_ENV,
+  };
+}
+
+type ClaudeQueryOptionsInput = Parameters<typeof makeClaudeQueryOptions>[0];
+
+const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
+
+/**
+ * What a VM thread's CLI is built from. It is rebuilt, not filtered: guest paths and binary, no
+ * launch arguments or files from the host, and T3's MCP server through the guest proxy without
+ * its token. The user's MCP servers run on the host, so none of them cross.
+ */
+export function claudeVmQueryInput(
+  input: ClaudeQueryOptionsInput,
+  t3McpServer: { readonly name: string; readonly timeout: number },
+): ClaudeQueryOptionsInput {
+  const {
+    settings,
+    sdkSettings,
+    mcpServers,
+    appendSystemPromptFileText: _hostFileText,
+    toolSearchOverride: _hostToolSearch,
+    ...rest
+  } = input;
+  return {
+    ...rest,
+    settings: {
+      ...(settings ?? DEFAULT_CLAUDE_SETTINGS),
+      launchArgs: "",
+      binaryPath: CLAUDE_VM_BINARY,
+    },
+    attachmentsDir: VM_ATTACHMENTS_DIR,
+    // WebFetch's preflight calls api.anthropic.com directly, which a VM cannot reach.
+    sdkSettings: {
+      ...(typeof sdkSettings === "object" ? sdkSettings : {}),
+      skipWebFetchPreflight: true,
+    } as ClaudeSdkSettings,
+    ...(mcpServers?.[t3McpServer.name] === undefined
+      ? {}
+      : {
+          mcpServers: {
+            [t3McpServer.name]: { type: "http", url: VM_MCP_URL, timeout: t3McpServer.timeout },
+          },
+        }),
   };
 }
 
