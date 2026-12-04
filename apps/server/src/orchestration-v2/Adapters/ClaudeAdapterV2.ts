@@ -14498,8 +14498,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           Effect.orElseSucceed(() => false),
         );
 
+        // Routes come from the host CLI's settings; a VM's CLI has only its own clean config.
+        const routeSessionCatalog = (
+          cwd: string | null,
+          launchArgSettings: ClaudeSdkSettings | undefined,
+        ) =>
+          vmExecution === undefined
+            ? routeModelCatalog(modelCatalog, cwd, launchArgSettings)
+            : Effect.succeed(modelCatalog);
         const routedCatalogFor = (live: ClaudeLiveQueryContext) =>
-          routeModelCatalog(modelCatalog, live.settingsCwd, live.launchArgSettings);
+          routeSessionCatalog(live.settingsCwd, live.launchArgSettings);
 
         const applySelectionLiveUnlocked = Effect.fnUntraced(function* (
           live: ClaudeLiveQueryContext,
@@ -14658,11 +14666,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           let launchArgSettings = reuseLaunchSettings
             ? existing.launchArgSettings
             : yield* readLaunchSettings;
-          let catalog = yield* routeModelCatalog(
-            modelCatalog,
-            turnInput.runtimePolicy.cwd,
-            launchArgSettings,
-          );
+          let catalog = yield* routeSessionCatalog(turnInput.runtimePolicy.cwd, launchArgSettings);
           let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           yield* awaitSelectionApply;
           // Once an update replaces the running CLI, a model other than the one
@@ -14734,29 +14738,27 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
           if (reuseLaunchSettings) {
             launchArgSettings = yield* readLaunchSettings;
-            catalog = yield* routeModelCatalog(
-              modelCatalog,
-              turnInput.runtimePolicy.cwd,
-              launchArgSettings,
-            );
+            catalog = yield* routeSessionCatalog(turnInput.runtimePolicy.cwd, launchArgSettings);
             compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           }
 
-          // Read before closing the live process so a bad path leaves it running.
-          const [appendSystemPromptFileText, toolSearchOverride] = yield* Effect.all(
-            [
-              vmExecution === undefined
-                ? readClaudeAppendSystemPromptFile({
-                    settings: adapterOptions.settings,
-                    cwd: turnInput.runtimePolicy.cwd,
-                    fileSystem,
-                    path,
-                  })
-                : Effect.undefined,
-              resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
-            ],
-            { concurrency: "unbounded" },
-          );
+          // Read before closing the live process so a bad path leaves it running. A VM's CLI
+          // reads neither: both come from the host's files.
+          const [appendSystemPromptFileText, toolSearchOverride] =
+            vmExecution === undefined
+              ? yield* Effect.all(
+                  [
+                    readClaudeAppendSystemPromptFile({
+                      settings: adapterOptions.settings,
+                      cwd: turnInput.runtimePolicy.cwd,
+                      fileSystem,
+                      path,
+                    }),
+                    resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
+                  ],
+                  { concurrency: "unbounded" },
+                )
+              : [undefined, undefined];
           const closedExistingNativeThreadId = existing !== null ? existing.nativeThreadId : null;
           clearedNativeSessions.delete(nativeThreadId);
           if (existing !== null) {
@@ -14804,7 +14806,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             environment: claudeQueryEnvironment(
               adapterOptions.environment,
               turnInput.appThread,
-              turnInput.appThread.lineage.relationshipToParent === "subagent"
+              turnInput.appThread.lineage.relationshipToParent === "subagent" &&
+                vmExecution === undefined
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
                 : undefined,
               shouldResume,

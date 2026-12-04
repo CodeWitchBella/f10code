@@ -4586,6 +4586,58 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
     );
 
+    // The guest CLI reads only its own clean config, so the host's must not shape its options.
+    it.effect("never derives a VM thread's options from the host's Claude settings", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const homePath = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "t3-claude-vm-settings-",
+        });
+        yield* fileSystem.writeFileString(
+          path.join(homePath, "settings.json"),
+          '{"env":{"ENABLE_TOOL_SEARCH":"auto"}}',
+        );
+        const routed: Array<string | null> = [];
+        const harness = yield* makeWakeHarnessWithOptions({
+          vm: true,
+          settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+          routeModelCatalog: (catalog, cwd) =>
+            Effect.sync(() => {
+              routed.push(cwd);
+              return catalog;
+            }),
+        });
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: DateTime.makeUnsafe(0),
+            attemptId: RunAttemptId.make("vm-host-settings"),
+            text: "hello",
+            attachments: [],
+            runtimePolicy: harness.runtimePolicy,
+          }),
+        );
+        const settings = harness.getOpenedOptions()?.settings;
+        assert.isUndefined(
+          typeof settings === "object" ? settings.env?.ENABLE_TOOL_SEARCH : settings,
+        );
+        assert.deepEqual(routed, []);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
     // D8: the agent reads uploads from guest copies outside the clone; no host path reaches it.
     it.effect("names guest copies of a VM thread's uploads, and no host file, in its prompt", () =>
       Effect.gen(function* () {
