@@ -9,6 +9,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 
 import { pullRequestDetailToVcsStatus } from "@t3tools/client-runtime/state/pull-requests";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { threadHostCheckout } from "@t3tools/client-runtime/state/models";
 import {
   resolveEnvironmentMachineKind,
   type EnvironmentId,
@@ -1107,8 +1108,7 @@ export function ThreadRowLeadingStatus({ thread }: { thread: SidebarThreadSummar
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const threadProject = useProject(scopeProjectRef(thread.environmentId, thread.projectId));
   const threadProjectCwd = threadProject?.workspaceRoot ?? null;
-  // The project folder's branch and changes are not a VM thread's.
-  const gitCwd = thread.isolation === "vm" ? null : (thread.worktreePath ?? threadProjectCwd);
+  const gitCwd = threadHostCheckout(thread, threadProjectCwd);
   const linkedPullRequest = useLinkedThreadPullRequest(
     thread.environmentId,
     thread.linkedPullRequest,

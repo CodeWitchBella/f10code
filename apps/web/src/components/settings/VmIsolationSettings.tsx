@@ -13,7 +13,7 @@ import { useEnvironmentsWithScope } from "../../state/session";
 import { resolveVmUnavailableReason } from "../vmIsolation.logic";
 import { Input } from "../ui/input";
 import { AdvancedSettings } from "./AdvancedSettings";
-import { IntervalSecondsField } from "./IntervalSecondsField";
+import { IntegerSettingField } from "./IntegerSettingField";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -150,7 +150,7 @@ function VmNumberRow({
       }
       control={
         <div className="flex items-center gap-2">
-          <IntervalSecondsField
+          <IntegerSettingField
             labels={labels}
             value={value}
             min={min}

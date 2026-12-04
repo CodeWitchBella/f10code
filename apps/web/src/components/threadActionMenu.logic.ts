@@ -178,7 +178,7 @@ export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const vmOnly = state.vmThread
+  const hostOnly = state.vmThread
     ? { disabled: true, detail: resolve(msg("Not available in VM threads")) }
     : {};
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
@@ -268,7 +268,7 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Move to project…")),
             icon: "folder",
             disabled: state.isRunning,
-            ...vmOnly,
+            ...hostOnly,
           },
         ]
       : []),
@@ -280,7 +280,7 @@ export function buildThreadActionMenuItems(
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
-            ...vmOnly,
+            ...hostOnly,
           },
         ]
       : []),

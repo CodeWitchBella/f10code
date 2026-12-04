@@ -14,6 +14,7 @@ import {
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
 import { WorkspaceItemContent } from "./WorkspaceItemContent";
+import type { VmWorkspaceOption } from "./vmIsolation.logic";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import {
@@ -38,7 +39,7 @@ interface BranchToolbarEnvModeSelectorProps {
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: WorkspaceChoice) => void;
   vmSelected: boolean;
-  vmOption: { readonly disabledReason: string | null } | null;
+  vmOption: VmWorkspaceOption | null;
   /** The server's "Worktree means VM" is on, so a new worktree starts a VM thread. */
   worktreeStartsVm: boolean;
   previousWorktreeLabel?: string | null;

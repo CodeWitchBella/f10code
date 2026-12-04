@@ -53,6 +53,7 @@ import {
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
 import { WorkspaceItemContent } from "./WorkspaceItemContent";
+import type { VmWorkspaceOption } from "./vmIsolation.logic";
 import {
   BranchToolbarBranchSelector,
   type BranchToolbarBranchSelectorHandle,
@@ -121,7 +122,7 @@ interface BranchToolbarProps {
   /** A VM thread, or a new thread's VM choice. */
   vmSelected?: boolean | undefined;
   /** A new thread's VM choice; absent or null hides it. */
-  vmOption?: { readonly disabledReason: string | null } | null | undefined;
+  vmOption?: VmWorkspaceOption | null | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -191,7 +192,7 @@ interface RunContextSelectorProps {
   activeWorktreePath: string | null;
   onEnvModeChange: (mode: WorkspaceChoice) => void;
   vmSelected: boolean;
-  vmOption: { readonly disabledReason: string | null } | null;
+  vmOption: VmWorkspaceOption | null;
   worktreeStartsVm: boolean;
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;

@@ -1,4 +1,4 @@
-import { AuthProvidersManageScope } from "@t3tools/contracts";
+import { AuthProvidersManageScope, VM_HOST_NAME_MAX_LENGTH } from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
@@ -8,6 +8,7 @@ import { useEnvironmentsWithScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { SettingsChips } from "./SettingsChips";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import {
@@ -93,7 +94,7 @@ function VmNetworkAllowlistSection() {
               <Input
                 size="sm"
                 value={draft}
-                maxLength={253}
+                maxLength={VM_HOST_NAME_MAX_LENGTH}
                 autoCapitalize="none"
                 spellCheck={false}
                 disabled={readOnlyReason !== null}
@@ -124,15 +125,9 @@ function VmNetworkAllowlistSection() {
             </Button>
           </div>
           {entries.length > 0 ? (
-            <ul
-              aria-label={gt`Allowed hosts`}
-              className="mt-2.5 flex flex-col gap-1.5 @min-[32rem]/settings-row:flex-row @min-[32rem]/settings-row:flex-wrap"
-            >
+            <SettingsChips.List aria-label={gt`Allowed hosts`}>
               {entries.map((entry) => (
-                <li
-                  key={entry}
-                  className="flex min-w-0 items-center gap-1 rounded-md border border-border/60 bg-muted/30 py-0.5 pl-2 pr-0.5 font-mono text-xs"
-                >
+                <SettingsChips.Item key={entry} className="font-mono">
                   <span className="min-w-0 truncate">{entry}</span>
                   <Button
                     type="button"
@@ -145,9 +140,9 @@ function VmNetworkAllowlistSection() {
                   >
                     <XIcon />
                   </Button>
-                </li>
+                </SettingsChips.Item>
               ))}
-            </ul>
+            </SettingsChips.List>
           ) : (
             <p className="mt-2.5 text-xs text-muted-foreground">
               <T>

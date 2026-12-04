@@ -253,7 +253,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       return;
     }
     if (isLocalDraftThread) {
-      // A VM thread is a new worktree request marked for a VM (D1).
+      // A VM thread is a new worktree request marked for a VM; no env mode names it.
       const mode: DraftThreadEnvMode = choice === "vm" ? "worktree" : choice;
       setDraftThreadContext(composerDraftTarget, {
         envMode: mode,

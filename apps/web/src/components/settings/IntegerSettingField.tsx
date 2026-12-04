@@ -9,7 +9,8 @@ import {
 } from "../ui/number-field";
 import { normalizeIntervalSeconds } from "./SettingsPanels.logic";
 
-export function IntervalSecondsField({
+/** A whole-number setting that saves when committed. */
+export function IntegerSettingField({
   labels,
   value,
   min,
@@ -22,7 +23,7 @@ export function IntervalSecondsField({
   min: number;
   max?: number;
   step: number;
-  onCommit: (seconds: number, options: { onFailed: () => void }) => void;
+  onCommit: (value: number, options: { onFailed: () => void }) => void;
 }) {
   const [field, setField] = useState({
     saved: value,
@@ -48,14 +49,14 @@ export function IntervalSecondsField({
           setField((current) => ({ ...current, draft: current.saved }));
           return;
         }
-        const seconds = Math.min(max ?? Infinity, normalizeIntervalSeconds(next, min));
-        if (seconds === field.committed) {
-          setField((current) => ({ ...current, draft: seconds }));
+        const committed = Math.min(max ?? Infinity, normalizeIntervalSeconds(next, min));
+        if (committed === field.committed) {
+          setField((current) => ({ ...current, draft: committed }));
           return;
         }
         const revision = field.revision + 1;
-        setField((current) => ({ ...current, draft: seconds, committed: seconds, revision }));
-        onCommit(seconds, {
+        setField((current) => ({ ...current, draft: committed, committed, revision }));
+        onCommit(committed, {
           onFailed: () =>
             setField((current) =>
               current.revision !== revision
@@ -63,7 +64,7 @@ export function IntervalSecondsField({
                 : {
                     ...current,
                     committed: current.saved,
-                    draft: current.draft === seconds ? current.saved : current.draft,
+                    draft: current.draft === committed ? current.saved : current.draft,
                   },
             ),
         });

@@ -14,6 +14,7 @@ import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption, type WorkspaceChoice } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
+import type { VmWorkspaceOption } from "../vmIsolation.logic";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
@@ -89,7 +90,7 @@ interface ThreadDetailsPanelProps extends Pick<
   vmThread?: boolean;
   /** A VM thread, or a new thread's VM choice. */
   vmSelected?: boolean;
-  vmOption?: { readonly disabledReason: string | null } | null;
+  vmOption?: VmWorkspaceOption | null;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;

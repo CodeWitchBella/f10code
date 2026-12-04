@@ -2578,8 +2578,9 @@ export default function ChatView(props: ChatViewProps) {
     isGitRepo,
     tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
   });
-  // A new thread's VM choice (D1: a flag beside the env mode). It stays chosen while several
-  // models are selected, so that send refuses instead of starting host worktrees.
+  // A new thread's VM choice, a flag beside the env mode (docs/internals/18_vm-threads.md, Wire
+  // shape). It stays chosen while several models are selected, so that send refuses instead of
+  // starting host worktrees.
   const vmRequested =
     !vmThread &&
     envMode === "worktree" &&

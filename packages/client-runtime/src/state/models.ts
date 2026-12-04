@@ -309,6 +309,17 @@ function shellRuntime(thread: OrchestrationV2ThreadShell): ThreadRuntimeSummary 
   };
 }
 
+/**
+ * The host folder holding a thread's checkout: its worktree, else the project's root. A VM
+ * thread's checkout is in its VM, so it has none, even though its `worktreePath` is null too.
+ */
+export function threadHostCheckout(
+  thread: { readonly isolation?: "vm" | undefined; readonly worktreePath: string | null },
+  projectRoot: string | null,
+): string | null {
+  return thread.isolation === "vm" ? null : (thread.worktreePath ?? projectRoot);
+}
+
 export function scopeProject(
   environmentId: EnvironmentId,
   project: OrchestrationProjectShell,

@@ -1,10 +1,16 @@
-import { type EnvironmentId, type VmAvailability, VmNetworkAllowlist } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  isVmInternalHostName,
+  normalizeVmHostName,
+  type VmAvailability,
+  VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
+  VmNetworkAllowlist,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
-const VM_NETWORK_ALLOWLIST_MAX_ENTRIES = 200;
 const isAllowlist = Schema.is(VmNetworkAllowlist);
 
 /** A server that could ever run VM threads; one that never can shows no VM settings. */
@@ -21,7 +27,7 @@ export function validateVmAllowlistEntry(
   entries: ReadonlyArray<string>,
   resolve: MessageResolver = m,
 ): { readonly entry: string | null; readonly error: string | null } {
-  const entry = draft.trim().toLowerCase().replace(/\.$/u, "");
+  const entry = normalizeVmHostName(draft);
   if (entry.length === 0) return { entry: null, error: null };
   const refuse = (error: string) => ({ entry: null, error });
   if (/^[^:]+:\d+$/u.test(entry)) {
@@ -32,7 +38,7 @@ export function validateVmAllowlistEntry(
   if (/^\[?[\d.a-f]*:[\d.:a-f]*\]?$/u.test(entry) || /^\d{1,3}(?:\.\d{1,3}){3}$/u.test(entry)) {
     return refuse(resolve(msg("Use a host name. VM threads can't reach IP addresses.")));
   }
-  if (entry === "t3.internal" || entry.endsWith(".t3.internal")) {
+  if (isVmInternalHostName(entry)) {
     return refuse(resolve(msg("T3 Code's own VM hosts can't be added.")));
   }
   if (!isAllowlist([entry])) {

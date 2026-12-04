@@ -26,6 +26,7 @@ import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state
 import {
   formatWorkingDurationLabel,
   resolveThreadProviderStack,
+  threadHostCheckout,
 } from "@t3tools/client-runtime/state/models";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { toServerClock } from "@t3tools/client-runtime/clock";
@@ -850,11 +851,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     discardComposerDraft(threadRef);
   };
 
-  // The project folder's branch and changes are not a VM thread's.
-  const gitCwd =
-    thread.isolation === "vm"
-      ? null
-      : (thread.worktreePath ?? props.project?.workspaceRoot ?? null);
+  const gitCwd = threadHostCheckout(thread, props.project?.workspaceRoot ?? null);
   const linkedPullRequestStatus = useLinkedThreadPullRequestWithSupport(
     thread.environmentId,
     thread.linkedPullRequest,
@@ -2210,11 +2207,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     setDragNodeRef(row);
     return leaseRowRef(row);
   };
-  // The project folder's branch and changes are not a VM thread's.
-  const gitCwd =
-    thread.isolation === "vm"
-      ? null
-      : (thread.worktreePath ?? props.project?.workspaceRoot ?? null);
+  const gitCwd = threadHostCheckout(thread, props.project?.workspaceRoot ?? null);
   const branchTarget =
     leaseLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
       ? { environmentId: thread.environmentId, cwd: gitCwd }

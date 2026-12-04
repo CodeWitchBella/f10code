@@ -38,9 +38,22 @@ export const VmSettingsPatch = Schema.Struct({
   worktreeMeansVm: Schema.optionalKey(Schema.Boolean),
 });
 
+export const VM_HOST_NAME_MAX_LENGTH = 253;
+export const VM_NETWORK_ALLOWLIST_MAX_ENTRIES = 200;
+
+/** How the proxy and clients compare host names and allowlist entries. */
+export function normalizeVmHostName(name: string): string {
+  return name.trim().toLowerCase().replace(/\.$/u, "");
+}
+
+/** T3 Code's own guest routes, which no allowlist entry may name. */
+export function isVmInternalHostName(name: string): boolean {
+  return name === "t3.internal" || name.endsWith(".t3.internal");
+}
+
 // A host name, or `*.` and one for the names below it. No IP literals, ports or single labels.
 const VmNetworkAllowlistEntry = Schema.String.check(
-  Schema.isMaxLength(253),
+  Schema.isMaxLength(VM_HOST_NAME_MAX_LENGTH),
   Schema.isPattern(
     /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu,
   ),
@@ -48,7 +61,7 @@ const VmNetworkAllowlistEntry = Schema.String.check(
 
 /** Hosts a VM thread's guest may reach with `CONNECT host:443`; everything else is blocked. */
 export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
-  Schema.isMaxLength(200),
+  Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
 );
 
 export const VmUnavailableReason = Schema.Literals([

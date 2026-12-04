@@ -11,7 +11,12 @@ import * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
-import type { ThreadId } from "@t3tools/contracts";
+import {
+  isVmInternalHostName,
+  normalizeVmHostName,
+  type ThreadId,
+  VM_HOST_NAME_MAX_LENGTH,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isLocalAddress } from "@t3tools/shared/localAddress";
 import * as Effect from "effect/Effect";
@@ -109,13 +114,12 @@ export interface VmProxy {
 
 // Bounded so a guest that floods denials cannot grow host memory; the oldest events go first.
 const BLOCKED_EVENT_BUFFER = 1024;
-const MAX_REPORTED_HOSTNAME = 253;
 
 /** Lower case, no trailing dot or IPv6 brackets; anything that is not a plain host name is reported as such. */
 const normalizeHostname = (hostname: string): string => {
-  const trimmed = hostname.trim().toLowerCase().replace(/\.$/u, "");
+  const trimmed = normalizeVmHostName(hostname);
   const bare = trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed.slice(1, -1) : trimmed;
-  return /^[a-z0-9._:-]+$/u.test(bare) && bare.length <= MAX_REPORTED_HOSTNAME
+  return /^[a-z0-9._:-]+$/u.test(bare) && bare.length <= VM_HOST_NAME_MAX_LENGTH
     ? bare
     : "(invalid host)";
 };
@@ -136,15 +140,11 @@ const requestTarget = (request: NodeHttp.IncomingMessage): URL | undefined => {
 };
 
 const TUNNEL_PORT = 443;
-const INTERNAL_DOMAIN = "t3.internal";
-
-const isInternalHostname = (hostname: string) =>
-  hostname === INTERNAL_DOMAIN || hostname.endsWith(`.${INTERNAL_DOMAIN}`);
 
 /** Exact names, or `*.example.com` for any name below example.com (not example.com itself). */
 const isAllowlisted = (allowlist: ReadonlyArray<string>, hostname: string) =>
   allowlist.some((entry) => {
-    const pattern = entry.trim().toLowerCase().replace(/\.$/u, "");
+    const pattern = normalizeVmHostName(entry);
     return pattern.startsWith("*.")
       ? hostname.endsWith(pattern.slice(1)) && hostname.length > pattern.length - 1
       : hostname === pattern;
@@ -509,7 +509,7 @@ export const make = Effect.fnUntraced(function* (
       target === undefined ||
       target.port !== TUNNEL_PORT ||
       NodeNet.isIP(hostname) !== 0 ||
-      isInternalHostname(hostname)
+      isVmInternalHostName(hostname)
     ) {
       return yield* forbid;
     }

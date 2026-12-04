@@ -112,7 +112,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       worktreePath?: string | null;
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
-      /** The new thread's VM choice (D1); `null` clears one the reused draft holds. */
+      /** The new thread's VM choice; `null` clears one the reused draft holds. */
       isolation?: "vm" | null;
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */

@@ -36,6 +36,11 @@ export function resolveVmUnavailableReason(
   }
 }
 
+/** A VM workspace choice on offer, disabled while `disabledReason` says why. */
+export interface VmWorkspaceOption {
+  readonly disabledReason: string | null;
+}
+
 /**
  * The composer's VM choice. `null` hides it: the server predates VM threads or can never run one
  * there. Otherwise it is offered, disabled with the reason it can't start a VM thread now. A VM
@@ -54,7 +59,7 @@ export function resolveVmWorkspaceOption(
     readonly selected: boolean;
   },
   resolve: MessageResolver = m,
-): { readonly disabledReason: string | null } | null {
+): VmWorkspaceOption | null {
   const { availability, provider } = input;
   if (availability === undefined) {
     return input.selected

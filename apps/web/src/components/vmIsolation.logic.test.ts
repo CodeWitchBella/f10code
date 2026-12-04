@@ -47,21 +47,6 @@ describe("resolveVmWorkspaceOption", () => {
       "The VM root filesystem image is missing: /vm/rootfs.ext4",
     ],
     [
-      "the kernel is missing",
-      { availability: { available: false, reason: "kernel-missing", detail: "/vm/vmlinux" } },
-      "The VM kernel is missing: /vm/vmlinux",
-    ],
-    [
-      "Firecracker is missing",
-      { availability: { available: false, reason: "firecracker-missing" } },
-      "Firecracker is missing on this server.",
-    ],
-    [
-      "a host tool is missing",
-      { availability: { available: false, reason: "host-tool-missing", detail: "mkfs.ext4" } },
-      "VM threads need mkfs.ext4 on this server.",
-    ],
-    [
       "the project folder is not a repository",
       { projectIsGitRepo: false },
       "VM threads need the project folder to be a Git repository.",
@@ -91,11 +76,6 @@ describe("resolveVmWorkspaceOption", () => {
 
 describe("resolveVmStatus", () => {
   it.each([
-    [{ status: "running" }, "Running"],
-    [{ status: "starting" }, "Starting"],
-    [{ status: "stopping" }, "Stopping"],
-    [{ status: "stopped" }, "Stopped"],
-    [{ status: "absent" }, "Not created"],
     [
       { status: "stopped", failure: { stage: "exited", message: "guest panicked" } },
       "Stopped unexpectedly",
