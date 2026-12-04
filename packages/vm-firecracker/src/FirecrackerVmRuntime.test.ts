@@ -30,7 +30,7 @@ import {
   writeRecord,
 } from "./processRecords.ts";
 import * as VmProxy from "./VmProxy.ts";
-import { fakeUpstream, TEST_CERT } from "./VmProxy.testkit.ts";
+import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
 import { VmProxyHandler, VmRuntime, VmRuntimeConfig, type VmProxyConnection } from "./VmRuntime.ts";
 
 const IMAGES = NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
@@ -63,6 +63,7 @@ for (const url of process.argv.slice(1)) {
 }
 `;
 const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
+const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
 
 const layerNodePty = Layer.succeed(PtyAdapter.PtyAdapter, {
   spawn: (input) =>
@@ -184,6 +185,20 @@ describe("FirecrackerVmRuntime", () => {
           status: 200,
           chunks: ['{"input_tokens":1}'],
         }));
+        const hostEnv = { PATH: HOST_PATH, HOME: baseDir, GIT_CONFIG_NOSYSTEM: "1" };
+        const project = path.join(baseDir, "project");
+        for (const args of [
+          ["init", "-q", "-b", "main", project],
+          ["-C", project, "commit", "-q", "--allow-empty", "-m", "init"],
+          ["-C", project, "branch", "t3/vm"],
+        ]) {
+          const result = yield* runGit(
+            baseDir,
+            ["-c", "user.name=host", "-c", "user.email=host@example.com", ...args],
+            hostEnv,
+          );
+          assert.equal(result.exitCode, 0, result.stderr);
+        }
         const proxy = yield* VmProxy.make({
           policy: (forThread) =>
             Effect.succeed({
@@ -192,8 +207,10 @@ describe("FirecrackerVmRuntime", () => {
                 Effect.succeed(
                   forThread === threadId ? { type: "apiKey", apiKey: "host-key" } : undefined,
                 ),
+              git: { workspaceRoot: project, branch: "t3/vm" },
             }),
           providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+          hostEnv,
         });
         const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
         yield* proxy.blocked.pipe(
@@ -265,6 +282,31 @@ describe("FirecrackerVmRuntime", () => {
         for (let sent = 0; sent < 2; sent += 1) {
           assert.equal((yield* Queue.take(upstream.requests)).headers["x-api-key"], "host-key");
         }
+
+        // The guest clones the project through git.t3.internal and pushes only its own branch.
+        const cloned = yield* vm.exec({
+          command: [
+            "sh",
+            "-c",
+            `set -e; git clone -q ${VmProxy.VM_GIT_REMOTE_URL} repo; cd repo; git switch -q t3/vm; ` +
+              "git -c user.name=agent -c user.email=agent@vm commit -q --allow-empty -m 'from the guest'; git rev-parse HEAD",
+          ],
+        });
+        assert.equal(cloned.exitCode, 0, cloned.stderr);
+        const pushed = yield* vm.exec({
+          command: ["git", "push", "origin", "t3/vm"],
+          cwd: "/workspace/repo",
+        });
+        assert.equal(pushed.exitCode, 0, pushed.stderr);
+        assert.include(pushed.stderr, "It has no origin remote, so nothing was pushed upstream.");
+        const landed = yield* runGit(project, ["rev-parse", "refs/heads/t3/vm"], hostEnv);
+        assert.equal(landed.stdout, cloned.stdout);
+        const refused = yield* vm.exec({
+          command: ["git", "push", "origin", "HEAD:main"],
+          cwd: "/workspace/repo",
+        });
+        assert.notEqual(refused.exitCode, 0);
+        assert.include(refused.stderr, "a VM thread can only push its own branch, t3/vm.");
         const environment = yield* vm.exec({
           command: ["sh", "-c", "pwd; env | sort"],
           env: { T3_PROBE: "it's here" },

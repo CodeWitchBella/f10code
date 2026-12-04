@@ -13,10 +13,12 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -29,6 +31,7 @@ const MAX_NOTICES_PER_RUN = 50;
 const DENY_ALL: VmProxy.VmNetworkPolicy = {
   allowlist: [],
   providerCredential: () => Effect.undefined,
+  git: undefined,
 };
 
 export class VmNetworkProxy extends Context.Service<
@@ -65,9 +68,13 @@ export const layerHandler = Layer.effect(
   }),
 );
 
-/** A thread reaches its own project's allowlist with its own provider instance's credential. */
+/**
+ * A thread reaches its own project's allowlist and repository (pushing only its own branch) with
+ * its own provider instance's credential.
+ */
 export const makeVmNetworkPolicy = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const projects = yield* ProjectStore.ProjectStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   return (threadId: ThreadId): Effect.Effect<VmProxy.VmNetworkPolicy> =>
@@ -75,6 +82,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
       const thread = yield* projections.findThread(threadId);
       if (thread === null) return DENY_ALL;
       const current = yield* settings.getSettings;
+      const project = yield* projects.get(thread.projectId);
       return {
         allowlist: resolveProjectSettings(current, thread.projectId).settings.vmNetworkAllowlist,
         providerCredential: ({ refresh }) =>
@@ -85,6 +93,10 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
                 (instance) => instance?.vmApiCredential?.({ refresh }) ?? Effect.undefined,
               ),
             ),
+        git: Option.match(project, {
+          onNone: () => undefined,
+          onSome: ({ workspaceRoot }) => ({ workspaceRoot, branch: thread.branch }),
+        }),
       };
     }).pipe(Effect.orElseSucceed(() => DENY_ALL));
 });

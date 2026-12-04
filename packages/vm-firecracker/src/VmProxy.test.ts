@@ -6,8 +6,11 @@ import { assert, describe, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
 import * as VmProxy from "./VmProxy.ts";
@@ -16,7 +19,9 @@ import {
   guestRequest,
   guestStream,
   guestTunnel,
+  runGit,
   serveProxy,
+  serveProxyTcp,
   TEST_CERT,
 } from "./VmProxy.testkit.ts";
 
@@ -30,6 +35,7 @@ const API_KEY = { type: "apiKey", apiKey: "sk-ant-api03-host-secret" } as const;
 const denyAll: VmProxy.VmNetworkPolicy = {
   allowlist: [],
   providerCredential: () => Effect.undefined,
+  git: undefined,
 };
 
 const startProxy = (options: Partial<VmProxy.VmProxyOptions> = {}) =>
@@ -337,5 +343,260 @@ describe("VmProxy", () => {
       assert.deepEqual([first.body, second.body], ["{}", "{}"]);
       assert.notInclude(response, renewed.accessToken);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+};
+const THREAD_BRANCH = "t3/thread";
+const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
+
+/**
+ * A project repository on the host, and git as the guest runs it: through the proxy, by
+ * `http_proxy` like the guest's `HTTP_PROXY`. Neither side reads the developer's git config.
+ */
+const gitFixture = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-git-" });
+  const home = path.join(root, "home");
+  yield* fs.makeDirectory(home);
+  const env = {
+    PATH: HOST_PATH,
+    HOME: home,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    ...GIT_IDENTITY,
+  };
+  const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+    runGit(cwd, args, env).pipe(
+      Effect.flatMap((result) =>
+        result.exitCode === 0
+          ? Effect.succeed(result.stdout.trim())
+          : Effect.die(new Error(`git ${args.join(" ")}: ${result.stderr}`)),
+      ),
+    );
+  const project = path.join(root, "project");
+  yield* git(root, "init", "-q", "-b", "main", project);
+  yield* fs.writeFileString(path.join(project, "README.md"), "hello\n");
+  yield* git(project, "add", "README.md");
+  yield* git(project, "commit", "-q", "-m", "init");
+  yield* git(project, "branch", THREAD_BRANCH);
+
+  const branch = yield* Ref.make<string | null>(THREAD_BRANCH);
+  const proxy = yield* VmProxy.make({
+    policy: () =>
+      Ref.get(branch).pipe(
+        Effect.map((current) => ({ ...denyAll, git: { workspaceRoot: project, branch: current } })),
+      ),
+    hostEnv: { ...env, T3_TEST_HOST_CREDENTIAL: "host-only" },
+  });
+  const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
+  yield* proxy.blocked.pipe(
+    Stream.runForEach((event) => Queue.offer(blocked, event)),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  const port = yield* serveProxyTcp(proxy, threadId);
+  const guestEnv = { ...env, http_proxy: `http://127.0.0.1:${port}` };
+  return {
+    root,
+    project,
+    branch,
+    blocked,
+    socketPath: yield* serveProxy(proxy, threadId),
+    git,
+    guest: (cwd: string, ...args: ReadonlyArray<string>) => runGit(cwd, args, guestEnv),
+  };
+});
+
+const refNames = (lsRemote: string) => lsRemote.split("\n").map((line) => line.split("\t")[1]);
+
+describe("VmProxy git route", () => {
+  it.live("serves branches and remote-tracking refs, never stash or T3's own refs", () =>
+    Effect.gen(function* () {
+      const { root, project, blocked, socketPath, git, guest } = yield* gitFixture;
+      yield* git(project, "update-ref", "refs/remotes/origin/main", "HEAD");
+      yield* git(project, "update-ref", "refs/t3code/handoff/h1/base", "HEAD");
+      yield* git(project, "switch", "-q", "-c", "scratch");
+      yield* git(project, "commit", "-q", "--allow-empty", "-m", "checkpoint only");
+      const checkpoint = yield* git(project, "rev-parse", "HEAD");
+      yield* git(project, "update-ref", "refs/t3/checkpoints/thread-a/turn/1", checkpoint);
+      yield* git(project, "switch", "-q", "main");
+      yield* git(project, "branch", "-q", "-D", "scratch");
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(`${project}/wip.txt`, "work in progress\n");
+      yield* git(project, "stash", "-q", "--include-untracked");
+
+      const advertised = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL);
+      assert.equal(advertised.exitCode, 0, advertised.stderr);
+      assert.deepEqual(refNames(advertised.stdout.trim()), [
+        "HEAD",
+        "refs/heads/main",
+        "refs/heads/t3/thread",
+        "refs/remotes/origin/main",
+      ]);
+
+      const cloned = yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      assert.equal(cloned.exitCode, 0, cloned.stderr);
+      assert.equal(yield* fs.readFileString(`${root}/guest/README.md`), "hello\n");
+      // Hidden refs keep their objects out of reach too, even by id.
+      const byId = yield* guest(`${root}/guest`, "fetch", "-q", "origin", checkpoint);
+      assert.notEqual(byId.exitCode, 0);
+
+      // The dumb protocol would serve the object store as files.
+      for (const target of [
+        "/project.git/HEAD",
+        "/project.git/objects/info/packs",
+        "/other.git/info/refs?service=git-upload-pack",
+      ]) {
+        const response = yield* guestRequest(
+          socketPath,
+          `GET ${target} HTTP/1.1\r\nHost: git.t3.internal\r\nConnection: close\r\n\r\n`,
+        );
+        assert.equal(statusLine(response), "HTTP/1.1 403 Forbidden", target);
+        assert.deepEqual(yield* Queue.take(blocked), {
+          threadId,
+          hostname: "git.t3.internal",
+          method: "GET",
+        });
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "lands a fast-forward of the thread branch locally, then on origin when there is one",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        for (const origin of ["bare repository", "unreachable", "none"] as const) {
+          yield* Effect.gen(function* () {
+            const { root, project, git, guest } = yield* gitFixture;
+            const bare = `${root}/origin.git`;
+            if (origin === "bare repository") {
+              yield* git(root, "init", "-q", "--bare", bare);
+              yield* git(project, "push", "-q", bare, "main", THREAD_BRANCH);
+              // Records what the host's push carried, as a credential helper would read it.
+              yield* fs.writeFileString(
+                `${bare}/hooks/pre-receive`,
+                '#!/bin/sh\nprintf %s "$T3_TEST_HOST_CREDENTIAL" > "$GIT_DIR/credential-seen"\n',
+              );
+              yield* fs.chmod(`${bare}/hooks/pre-receive`, 0o755);
+            }
+            if (origin !== "none") {
+              yield* git(
+                project,
+                "remote",
+                "add",
+                "origin",
+                origin === "unreachable" ? `${root}/gone.git` : bare,
+              );
+            }
+
+            yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+            const work = `${root}/guest`;
+            yield* guest(work, "switch", "-q", THREAD_BRANCH);
+            yield* fs.writeFileString(`${work}/change.txt`, "from the guest\n");
+            yield* guest(work, "add", "change.txt");
+            yield* guest(work, "commit", "-q", "-m", "guest change");
+            const pushed = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
+
+            const push = yield* guest(work, "push", "origin", THREAD_BRANCH);
+            assert.equal(push.exitCode, 0, push.stderr);
+            assert.equal(yield* git(project, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
+            if (origin === "bare repository") {
+              assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to origin.`);
+              assert.equal(yield* git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
+              assert.equal(yield* fs.readFileString(`${bare}/credential-seen`), "host-only");
+            } else if (origin === "unreachable") {
+              assert.include(
+                push.stderr,
+                `remote: T3 Code could not push ${THREAD_BRANCH} to origin (git exited with 128). ${THREAD_BRANCH} is updated in the project's repository on the host.`,
+              );
+            } else {
+              assert.include(
+                push.stderr,
+                "It has no origin remote, so nothing was pushed upstream.",
+              );
+            }
+            assert.notInclude(push.stderr, "host-only");
+          }).pipe(Effect.scoped);
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "refuses other refs, force-pushes, deletes and malformed objects, reading the branch per push",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { root, project, branch, git, guest } = yield* gitFixture;
+        const refsBefore = yield* git(project, "for-each-ref", "--format=%(refname) %(objectname)");
+        yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+        const work = `${root}/guest`;
+        yield* guest(work, "switch", "-q", THREAD_BRANCH);
+        yield* guest(work, "commit", "-q", "--allow-empty", "-m", "guest change");
+        const tree = (yield* guest(work, "rev-parse", "HEAD^{tree}")).stdout.trim();
+        const parent = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
+        yield* fs.writeFileString(
+          `${root}/malformed`,
+          `tree ${tree}\nparent ${parent}\nauthor A <a@b> not-a-date +0000\ncommitter A <a@b> 1 +0000\n\nmalformed\n`,
+        );
+        const malformed = (yield* guest(
+          work,
+          "hash-object",
+          "-t",
+          "commit",
+          "-w",
+          "--literally",
+          `${root}/malformed`,
+        )).stdout.trim();
+        const rewritten = (yield* guest(
+          work,
+          "commit-tree",
+          tree,
+          "-m",
+          "rewritten history",
+        )).stdout.trim();
+
+        for (const [refspec, message] of [
+          [
+            "HEAD:refs/heads/main",
+            "refs/heads/main: a VM thread can only push its own branch, t3/thread.",
+          ],
+          [
+            "HEAD:refs/heads/feature",
+            "refs/heads/feature: a VM thread can only push its own branch, t3/thread.",
+          ],
+          [
+            "HEAD:refs/tags/v1",
+            "refs/tags/v1: a VM thread can only push its own branch, t3/thread.",
+          ],
+          ["HEAD:refs/t3/checkpoints/x/turn/1", "deny updating a hidden ref"],
+          [`+${rewritten}:refs/heads/${THREAD_BRANCH}`, "not a fast-forward"],
+          [`:refs/heads/${THREAD_BRANCH}`, "a VM thread cannot delete its branch."],
+          [`${malformed}:refs/heads/${THREAD_BRANCH}`, "badDate"],
+        ] as const) {
+          const push = yield* guest(work, "push", "origin", refspec);
+          assert.notEqual(push.exitCode, 0, refspec);
+          assert.include(push.stderr, message, refspec);
+        }
+
+        yield* Ref.set(branch, null);
+        const noBranch = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.notEqual(noBranch.exitCode, 0);
+        assert.include(noBranch.stderr, "this thread has no branch to push to.");
+
+        assert.equal(
+          yield* git(project, "for-each-ref", "--format=%(refname) %(objectname)"),
+          refsBefore,
+        );
+        // Refused objects never reach the project's object store.
+        const stored = yield* runGit(project, ["cat-file", "-e", malformed], { PATH: HOST_PATH });
+        assert.notEqual(stored.exitCode, 0);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

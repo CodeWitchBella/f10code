@@ -15,12 +15,17 @@ import type { ThreadId } from "@t3tools/contracts";
 import { isLocalAddress } from "@t3tools/shared/localAddress";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
+import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import type * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { GIT_ROUTE_HOST, makeGitRoute } from "./gitRoute.ts";
 import type { VmProxyConnection } from "./VmRuntime.ts";
+
+export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 
 /** A host credential the provider route adds to the guest's API requests. It never reaches the guest. */
 export type VmProviderCredential =
@@ -38,6 +43,15 @@ export interface VmNetworkPolicy {
   readonly providerCredential: (input: {
     readonly refresh: boolean;
   }) => Effect.Effect<VmProviderCredential | undefined>;
+  /** What `git.t3.internal` serves; undefined when the thread's project has no repository. */
+  readonly git: VmGitRepository | undefined;
+}
+
+export interface VmGitRepository {
+  /** The project's directory; the repository it is in is served. */
+  readonly workspaceRoot: string;
+  /** The one branch the guest may push, `refs/heads/<branch>`; null refuses every push. */
+  readonly branch: string | null;
 }
 
 export interface VmBlockedRequest {
@@ -70,6 +84,11 @@ export interface VmProxyOptions {
     readonly port: number;
     readonly addresses: ReadonlyArray<VmResolvedAddress>;
   }) => NodeNet.Socket;
+  /**
+   * The host environment the push to origin runs with (credential helpers, ssh agent); nothing
+   * else the guest drives sees it. Defaults to the server's own.
+   */
+  readonly hostEnv?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface VmProxy {
@@ -155,7 +174,7 @@ const unreachable = (hostname: string) => `${hostname} is not reachable from thi
 const rawResponse = (status: string, text: string) =>
   `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(text)}\r\nConnection: close\r\n\r\n${text}`;
 
-interface RouteRequest {
+export interface RouteRequest {
   readonly threadId: ThreadId;
   readonly request: NodeHttp.IncomingMessage;
   readonly response: NodeHttp.ServerResponse;
@@ -165,7 +184,7 @@ interface RouteRequest {
   readonly deny: (refused?: string) => Effect.Effect<void>;
 }
 
-type Route = (input: RouteRequest) => Effect.Effect<void>;
+export type Route = (input: RouteRequest) => Effect.Effect<void>;
 
 const PROVIDER_ROUTE_HOST = "api.t3.internal";
 const ANTHROPIC_API_ORIGIN: VmProviderOrigin = { host: "api.anthropic.com", port: 443 };
@@ -270,7 +289,7 @@ const answerJson = (
 
 export const make = Effect.fnUntraced(function* (
   options: VmProxyOptions,
-): Effect.fn.Return<VmProxy, never, Scope.Scope> {
+): Effect.fn.Return<VmProxy, never, Scope.Scope | FileSystem.FileSystem | Path.Path> {
   const lookup = options.lookup ?? systemLookup;
   const dial = options.dial ?? systemDial;
   const blockedEvents = yield* PubSub.sliding<VmBlockedRequest>(BLOCKED_EVENT_BUFFER);
@@ -369,8 +388,14 @@ export const make = Effect.fnUntraced(function* (
       ),
   );
 
-  // Extended by the git and MCP routes.
-  const routes = new Map<string, Route>([[PROVIDER_ROUTE_HOST, providerRoute]]);
+  // Extended by the MCP route.
+  const routes = new Map<string, Route>([
+    [PROVIDER_ROUTE_HOST, providerRoute],
+    [
+      GIT_ROUTE_HOST,
+      yield* makeGitRoute({ policy: options.policy, hostEnv: options.hostEnv ?? process.env }),
+    ],
+  ]);
 
   const onRequest = Effect.fn("VmProxy.onRequest")(function* (
     threadId: ThreadId,

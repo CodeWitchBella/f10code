@@ -13,10 +13,12 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type { VmBlockedRequest } from "@t3tools/vm-firecracker/proxy";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VmNetworkProxy from "./VmNetworkProxy.ts";
@@ -33,7 +35,7 @@ const blocked = (threadId: string, hostname: string): VmBlockedRequest => ({
 
 describe("VmNetworkProxy", () => {
   it.effect(
-    "lets a thread reach its own project's allowlist with its own provider's credential",
+    "lets a thread reach its own project's allowlist and repository with its own provider's credential",
     () =>
       Effect.gen(function* () {
         const policyFor = yield* VmNetworkProxy.makeVmNetworkPolicy;
@@ -43,10 +45,12 @@ describe("VmNetworkProxy", () => {
           type: "oauth",
           accessToken: "instance-token-refreshed",
         });
+        assert.deepEqual(policy.git, { workspaceRoot: "/repos/vm", branch: "t3/vm-thread" });
 
         const unknown = yield* policyFor(ThreadId.make("thread-missing"));
         assert.deepEqual(unknown.allowlist, []);
         assert.isUndefined(yield* unknown.providerCredential({ refresh: false }));
+        assert.isUndefined(unknown.git);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -64,8 +68,17 @@ describe("VmNetworkProxy", () => {
                     ? ({
                         projectId: project,
                         providerInstanceId: instance,
+                        branch: "t3/vm-thread",
                       } as OrchestrationV2AppThread)
                     : null,
+                ),
+            }),
+            Layer.mock(ProjectStore.ProjectStoreV2)({
+              get: (projectId) =>
+                Effect.succeed(
+                  projectId === project
+                    ? Option.some({ workspaceRoot: "/repos/vm" } as ProjectStore.ProjectRow)
+                    : Option.none(),
                 ),
             }),
             Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({

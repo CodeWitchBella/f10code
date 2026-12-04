@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - the fixtures speak raw HTTP and TLS as a guest and an upstream would.
+// @effect-diagnostics nodeBuiltinImport:off - the fixtures speak raw HTTP and TLS as a guest and an upstream would, and run real git.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
@@ -102,6 +103,45 @@ export const serveProxy = (proxy: VmProxy, threadId: ThreadId) =>
       .run((socket) => proxy.handle({ threadId, socket }))
       .pipe(Effect.ignore, Effect.forkScoped);
     return socketPath;
+  });
+
+/** Serves the proxy on 127.0.0.1, as the guest's forwarder does for clients that read `HTTP_PROXY`. */
+export const serveProxyTcp = (proxy: VmProxy, threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const server = yield* NodeSocketServer.make({ host: "127.0.0.1", port: 0 });
+    yield* server
+      .run((socket) => proxy.handle({ threadId, socket }))
+      .pipe(Effect.ignore, Effect.forkScoped);
+    return "port" in server.address ? server.address.port : 0;
+  });
+
+export interface GitResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Runs git with exactly `env`; a failing command is a result, not an error. */
+export const runGit = (
+  cwd: string,
+  args: ReadonlyArray<string>,
+  env: Readonly<Record<string, string>>,
+) =>
+  Effect.callback<GitResult>((resume) => {
+    const child = NodeChildProcess.execFile(
+      "git",
+      args,
+      { cwd, env, encoding: "utf8" },
+      (error, stdout, stderr) =>
+        resume(
+          Effect.succeed({
+            exitCode: error === null ? 0 : typeof error.code === "number" ? error.code : -1,
+            stdout,
+            stderr,
+          }),
+        ),
+    );
+    return Effect.sync(() => void child.kill());
   });
 
 /** Sends raw bytes as the guest would and reads until the proxy closes the connection. */

@@ -1,0 +1,351 @@
+// @effect-diagnostics nodeBuiltinImport:off - git http-backend is a CGI program fed from Node's HTTP request and into its response.
+/**
+ * `git.t3.internal`: the thread's project repository over smart HTTP, served by `git
+ * http-backend` with configuration from the environment only (never the user's repo config).
+ * The guest sees branches, remote-tracking refs and tags, and may push only its thread's branch,
+ * fast-forward; the host then sends that branch on to origin with its own credentials.
+ */
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import type * as NodeHttp from "node:http";
+
+import type { ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+
+import type { Route, RouteRequest, VmNetworkPolicy } from "./VmProxy.ts";
+
+export const GIT_ROUTE_HOST = "git.t3.internal";
+const REPOSITORY_PATH = "/project.git";
+/** The guest's clone URL. The thread, not the path, decides which repository it is. */
+export const VM_GIT_REMOTE_URL = `http://${GIT_ROUTE_HOST}${REPOSITORY_PATH}`;
+
+const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin";
+
+// Hide every ref, then show these again (later entries win): stash, T3's checkpoint, handoff and
+// review refs, and whatever else lives outside them can't be fetched, seen or pushed to.
+const VISIBLE_REF_PREFIXES = ["refs/heads", "refs/remotes", "refs/tags"];
+
+const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
+  ["transfer.hideRefs", "refs"],
+  ...VISIBLE_REF_PREFIXES.map((prefix) => ["transfer.hideRefs", `!${prefix}`] as const),
+  ["http.getanyfile", "false"],
+  ["http.receivepack", "true"],
+  ["receive.fsckObjects", "true"],
+  ["receive.denyDeletes", "true"],
+  ["receive.denyNonFastForwards", "true"],
+  // Never write the guest's commits into a checked-out work tree (`updateInstead`).
+  ["receive.denyCurrentBranch", "refuse"],
+];
+
+const PRE_RECEIVE = `#!/bin/sh
+# Written by T3 Code: a VM thread may push only its own branch, fast-forward, never deleting it.
+branch=$T3_PUSH_BRANCH
+refused=0
+refuse() {
+  echo "T3 Code refused $1: $2" >&2
+  refused=1
+}
+is_zero() {
+  case $1 in *[!0]*) return 1 ;; esac
+}
+while read -r old new ref; do
+  if [ -z "$branch" ]; then
+    refuse "$ref" "this thread has no branch to push to."
+  elif [ "$ref" != "refs/heads/$branch" ]; then
+    refuse "$ref" "a VM thread can only push its own branch, $branch."
+  elif is_zero "$new"; then
+    refuse "$ref" "a VM thread cannot delete its branch."
+  elif ! is_zero "$old" && ! git merge-base --is-ancestor "$old" "$new"; then
+    refuse "$ref" "not a fast-forward. Fetch, rebase or merge, then push again; force-pushes are refused."
+  fi
+done
+exit $refused
+`;
+
+const UPSTREAM_TIMEOUT_SECONDS = 60;
+
+const POST_RECEIVE = `#!/bin/sh
+# Written by T3 Code: sends an accepted VM thread push on to origin with the host's credentials.
+while read -r old new ref; do
+  [ "$ref" = "refs/heads/$T3_PUSH_BRANCH" ] || continue
+  branch=$T3_PUSH_BRANCH
+  if ! git config --get remote.origin.url >/dev/null; then
+    echo "T3 Code updated $branch in the project's repository on the host. It has no origin remote, so nothing was pushed upstream." >&2
+    continue
+  fi
+  # Only this push sees the host's environment (credential helpers, ssh agent). It runs no hooks:
+  # a guest must not be able to start the repository's hooks on the host.
+  set --
+  for name in $T3_HOST_ENV_NAMES; do
+    eval "set -- \\"\\$@\\" \\"$name=\\\${T3_HOST_ENV_$name}\\""
+  done
+  echo "T3 Code is pushing $branch to origin from the host." >&2
+  env -i "$@" GIT_DIR="$PWD" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
+    -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
+    push origin "$ref:$ref" >&2
+  status=$?
+  case $status in
+    0) echo "T3 Code pushed $branch to origin." >&2 ;;
+    124 | 137) echo "T3 Code gave up pushing $branch to origin after ${UPSTREAM_TIMEOUT_SECONDS} seconds. $branch is updated in the project's repository on the host." >&2 ;;
+    *) echo "T3 Code could not push $branch to origin (git exited with $status). $branch is updated in the project's repository on the host." >&2 ;;
+  esac
+done
+exit 0
+`;
+
+const HOOKS = [
+  ["pre-receive", PRE_RECEIVE],
+  ["post-receive", POST_RECEIVE],
+] as const;
+
+// The upstream push runs unattended: a prompt would hang it until the timeout.
+const NON_INTERACTIVE_ENV = {
+  GCM_INTERACTIVE: "never",
+  GIT_ASKPASS: "",
+  GIT_TERMINAL_PROMPT: "0",
+  SSH_ASKPASS: "",
+  SSH_ASKPASS_REQUIRE: "never",
+};
+const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+const configEnv = (entries: ReadonlyArray<readonly [string, string]>) => {
+  const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
+  entries.forEach(([key, value], index) => {
+    env[`GIT_CONFIG_KEY_${index}`] = key;
+    env[`GIT_CONFIG_VALUE_${index}`] = value;
+  });
+  return env;
+};
+
+/** The host environment, as prefixed variables the post-receive hook turns back into an environment. */
+const hostEnvForHook = (hostEnv: Readonly<Record<string, string | undefined>>) => {
+  const env: Record<string, string | undefined> = { ...hostEnv, ...NON_INTERACTIVE_ENV };
+  const names = Object.keys(env).filter((name) => SHELL_NAME.test(name) && env[name] !== undefined);
+  const forHook: Record<string, string> = { T3_HOST_ENV_NAMES: names.join(" ") };
+  for (const name of names) forHook[`T3_HOST_ENV_${name}`] = env[name]!;
+  return forHook;
+};
+
+interface Endpoint {
+  readonly pathInfo: string;
+  readonly query: string;
+  readonly push: boolean;
+}
+
+const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
+
+/** Smart HTTP only: the dumb protocol's paths serve the object store as files, hidden refs' objects included. */
+const endpointOf = (method: string, target: URL): Endpoint | undefined => {
+  if (!target.pathname.startsWith(`${REPOSITORY_PATH}/`)) return undefined;
+  const pathInfo = target.pathname.slice(REPOSITORY_PATH.length);
+  if (method === "GET" && pathInfo === "/info/refs") {
+    const service = target.searchParams.get("service");
+    return service !== null && SERVICES.has(service)
+      ? { pathInfo, query: `service=${service}`, push: false }
+      : undefined;
+  }
+  if (method === "POST" && SERVICES.has(pathInfo.slice(1))) {
+    return { pathInfo, query: "", push: pathInfo === "/git-receive-pack" };
+  }
+  return undefined;
+};
+
+const answerText = (response: NodeHttp.ServerResponse, status: number, text: string) =>
+  Effect.sync(() => {
+    if (response.headersSent) return void response.destroy();
+    response.writeHead(status, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-length": Buffer.byteLength(text),
+    });
+    response.end(text);
+  });
+
+/** CGI response headers: `Status: 404 Not Found` sets the status, the rest pass through. */
+const parseCgiHead = (head: string) => {
+  let status = 200;
+  let statusMessage: string | undefined;
+  const headers: Record<string, string> = {};
+  for (const line of head.split(/\r?\n/u)) {
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const name = line.slice(0, colon).trim();
+    const value = line.slice(colon + 1).trim();
+    if (name.toLowerCase() !== "status") {
+      headers[name] = value;
+      continue;
+    }
+    const match = /^(\d{3})\s*(.*)$/u.exec(value);
+    if (match !== null) {
+      status = Number(match[1]);
+      statusMessage = match[2] || undefined;
+    }
+  }
+  return { status, statusMessage, headers };
+};
+
+const CGI_HEAD_END = /\r?\n\r?\n/u;
+const MAX_CGI_HEAD_BYTES = 64 * 1024;
+
+/** Runs `git http-backend` for one request, streaming both bodies, until it exits. */
+const runBackend = (input: {
+  readonly request: NodeHttp.IncomingMessage;
+  readonly response: NodeHttp.ServerResponse;
+  readonly env: Readonly<Record<string, string>>;
+}) =>
+  Effect.callback<void>((resume) => {
+    const { request, response } = input;
+    const child = NodeChildProcess.spawn("git", ["http-backend"], {
+      env: input.env,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const failed = () => {
+      if (response.headersSent) return void response.destroy();
+      const text = "T3 Code could not serve this git request.\n";
+      response.writeHead(502, {
+        "content-type": "text/plain; charset=utf-8",
+        "content-length": Buffer.byteLength(text),
+      });
+      response.end(text);
+    };
+    let head = Buffer.alloc(0);
+    const onHead = (chunk: Buffer) => {
+      head = Buffer.concat([head, chunk]);
+      const text = head.toString("latin1");
+      const end = CGI_HEAD_END.exec(text);
+      if (end === null) {
+        if (head.length > MAX_CGI_HEAD_BYTES) child.kill();
+        return;
+      }
+      child.stdout.pause();
+      child.stdout.off("data", onHead);
+      const parsed = parseCgiHead(text.slice(0, end.index));
+      response.writeHead(parsed.status, parsed.statusMessage, parsed.headers);
+      response.write(head.subarray(end.index + end[0].length));
+      child.stdout.pipe(response);
+    };
+    child.stdout.on("data", onHead);
+    child.stdin.on("error", () => undefined);
+    request.pipe(child.stdin);
+    // The guest hung up: stop serving it.
+    response.once("close", () => {
+      if (child.exitCode === null) child.kill();
+    });
+    child.once("error", () => {
+      failed();
+      resume(Effect.void);
+    });
+    child.once("close", () => {
+      if (!response.headersSent) failed();
+      resume(Effect.void);
+    });
+    return Effect.sync(() => void child.kill());
+  });
+
+/** The repository's common git directory, or undefined when the directory is in none. */
+const repositoryOf = (workspaceRoot: string, env: Readonly<Record<string, string>>) =>
+  Effect.callback<string | undefined>((resume) => {
+    const child = NodeChildProcess.execFile(
+      "git",
+      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      { cwd: workspaceRoot, env, encoding: "utf8" },
+      (error, stdout) => {
+        const directory = stdout.replace(/\n$/u, "");
+        resume(Effect.succeed(error === null && directory !== "" ? directory : undefined));
+      },
+    );
+    return Effect.sync(() => void child.kill());
+  });
+
+export const makeGitRoute = Effect.fnUntraced(function* (options: {
+  readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
+  readonly hostEnv: Readonly<Record<string, string | undefined>>;
+}): Effect.fn.Return<Route, never, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const baseEnv = { PATH: options.hostEnv.PATH ?? DEFAULT_PATH };
+
+  // Fresh per push, so nothing (a /tmp cleaner) can remove them between pushes.
+  const writeHooks = Effect.fnUntraced(function* () {
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-git-hooks-" });
+    for (const [name, script] of HOOKS) {
+      const file = path.join(directory, name);
+      yield* fs.writeFileString(file, script);
+      yield* fs.chmod(file, 0o700);
+    }
+    // Git silently skips a hook it can't execute (a noexec /tmp), which would let any push in.
+    const runnable = yield* Effect.promise(() =>
+      NodeFS.promises.access(path.join(directory, "pre-receive"), NodeFS.constants.X_OK).then(
+        () => true,
+        () => false,
+      ),
+    );
+    return runnable ? directory : undefined;
+  });
+
+  return Effect.fn("VmProxy.gitRoute")(
+    function* ({ threadId, request, response, target, deny }: RouteRequest) {
+      const endpoint = endpointOf(request.method ?? "", target);
+      if (endpoint === undefined) {
+        return yield* deny(`${GIT_ROUTE_HOST} only serves ${VM_GIT_REMOTE_URL} over smart HTTP`);
+      }
+      const { git } = yield* options.policy(threadId);
+      const repository =
+        git === undefined ? undefined : yield* repositoryOf(git.workspaceRoot, baseEnv);
+      if (git === undefined || repository === undefined) {
+        return yield* answerText(response, 404, "This thread's project has no git repository.\n");
+      }
+      const encoding = request.headers["content-encoding"];
+      const env: Record<string, string> = {
+        ...baseEnv,
+        GIT_PROJECT_ROOT: repository,
+        GIT_HTTP_EXPORT_ALL: "1",
+        REQUEST_METHOD: request.method ?? "",
+        PATH_INFO: endpoint.pathInfo,
+        QUERY_STRING: endpoint.query,
+        // No HTTP_GIT_PROTOCOL: protocol v2 lets a client fetch any object by id, and with v0
+        // only what the advertised refs reach can be fetched.
+        ...(request.headers["content-type"] === undefined
+          ? {}
+          : { CONTENT_TYPE: request.headers["content-type"] }),
+        ...(request.headers["content-length"] === undefined
+          ? {}
+          : { CONTENT_LENGTH: request.headers["content-length"] }),
+        ...(encoding === undefined ? {} : { HTTP_CONTENT_ENCODING: encoding }),
+      };
+      if (!endpoint.push) {
+        return yield* runBackend({
+          request,
+          response,
+          env: { ...env, ...configEnv(SERVED_CONFIG) },
+        });
+      }
+      const hooks = yield* writeHooks();
+      if (hooks === undefined) {
+        return yield* answerText(
+          response,
+          503,
+          "T3 Code cannot run its push checks on this host, so it refuses pushes from VM threads.\n",
+        );
+      }
+      yield* runBackend({
+        request,
+        response,
+        env: {
+          ...env,
+          ...configEnv([...SERVED_CONFIG, ["core.hooksPath", hooks]]),
+          T3_PUSH_BRANCH: git.branch ?? "",
+          ...hostEnvForHook(options.hostEnv),
+        },
+      });
+    },
+    Effect.scoped,
+    (effect, { response }) =>
+      effect.pipe(
+        Effect.catch(() =>
+          answerText(response, 500, "T3 Code could not serve this git request.\n"),
+        ),
+      ),
+  );
+});
