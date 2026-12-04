@@ -362,13 +362,13 @@ export const make = Effect.fnUntraced(function* (
   });
   yield* Effect.addFinalizer(() => Effect.sync(() => providerAgent.destroy()));
 
-  const sendToProvider = (input: {
+  const sendToProvider = Effect.fn("VmProxy.sendToProvider")(function* (input: {
     readonly request: NodeHttp.IncomingMessage;
     readonly target: URL;
     readonly body: Buffer;
     readonly credential: VmProviderCredential;
-  }) =>
-    Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
+  }) {
+    return yield* Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
       const upstream = NodeHttps.request(
         {
           host: providerOrigin.host,
@@ -384,6 +384,7 @@ export const make = Effect.fnUntraced(function* (
       upstream.end(input.body);
       return Effect.sync(() => upstream.destroy());
     });
+  });
 
   // Plain HTTP from the guest, re-sent over TLS with the host's credential. Only the Messages API:
   // the token the host holds can also mint API keys and read the account.

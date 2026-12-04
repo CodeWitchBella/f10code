@@ -18,6 +18,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
@@ -227,7 +228,7 @@ const make = Effect.gen(function* () {
     return cid;
   };
 
-  const runTool = Effect.fnUntraced(function* (
+  const runTool = Effect.fn("VmRuntime.runTool")(function* (
     step: "ssh-keygen" | "mkfs.ext4",
     command: string,
     args: ReadonlyArray<string>,
@@ -240,7 +241,7 @@ const make = Effect.gen(function* () {
 
   // The data disk carries the guest's sshd host key and our client key (the guest
   // image's init copies them out); the host keeps the client key and pins the host key.
-  const createDisk = Effect.fnUntraced(function* (
+  const createDisk = Effect.fn("VmRuntime.createDisk")(function* (
     paths: ThreadPaths,
     tools: VmHostTools,
     diskGib: number,
@@ -285,7 +286,9 @@ const make = Effect.gen(function* () {
   });
 
   // Sockets live in a short runtime directory only we can enter.
-  const prepareRuntimeDirectory = Effect.fnUntraced(function* (paths: ThreadPaths) {
+  const prepareRuntimeDirectory = Effect.fn("VmRuntime.prepareRuntimeDirectory")(function* (
+    paths: ThreadPaths,
+  ) {
     if (encoder.encode(paths.proxySocket).length > MAX_UNIX_SOCKET_PATH) {
       return yield* new VmHostStepError({ step: "socket-path" });
     }
@@ -369,7 +372,7 @@ const make = Effect.gen(function* () {
       ? Effect.void
       : Effect.fail(new VmNotRunningError({ threadId: vm.threadId }));
 
-  const boot = Effect.fnUntraced(function* (
+  const boot = Effect.fn("VmRuntime.boot")(function* (
     entry: ThreadEntry,
     files: VmHostFiles,
     tools: VmHostTools,
@@ -610,7 +613,7 @@ const make = Effect.gen(function* () {
         yield* child.kill({ killSignal: signal }).pipe(Effect.ignore);
         return;
       }
-      yield* runInternal(entry, vm, signalSessionCommand(leader, signal), "kill");
+      yield* runHelperCommand(vm, signalSessionCommand(leader, signal), "kill");
     });
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
@@ -634,13 +637,14 @@ const make = Effect.gen(function* () {
   });
 
   // Host-side helper commands (kill, copy, pull); they hold no idle lease of their own.
-  const runInternal = (
-    entry: ThreadEntry,
+  const runHelperCommand = Effect.fn("VmRuntime.runHelperCommand")(function* (
     vm: RunningVm,
     command: ReadonlyArray<string>,
     operation: VmCommandError["operation"],
-  ) =>
-    spawner
+  ) {
+    const commandError = (cause: PlatformError.PlatformError) =>
+      new VmCommandError({ threadId: vm.threadId, operation, cause });
+    const child = yield* spawner
       .spawn(
         ChildProcess.make(
           vm.ssh.path,
@@ -651,14 +655,9 @@ const make = Effect.gen(function* () {
           { cwd: vm.paths.directory, env: sshEnvironment(), extendEnv: false, stdin: "ignore" },
         ),
       )
-      .pipe(
-        Effect.flatMap((child) => child.exitCode),
-        Effect.scoped,
-        Effect.asVoid,
-        Effect.mapError(
-          (cause) => new VmCommandError({ threadId: entry.threadId, operation, cause }),
-        ),
-      );
+      .pipe(Effect.mapError(commandError));
+    yield* child.exitCode.pipe(Effect.mapError(commandError));
+  }, Effect.scoped);
 
   const collect = (stream: Stream.Stream<Uint8Array, VmCommandError>) =>
     stream.pipe(
@@ -682,27 +681,24 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const runGuest = (
+  const runGuest = Effect.fn("VmRuntime.runGuest")(function* (
     entry: ThreadEntry,
     vm: RunningVm,
     input: VmCommand,
     stdin: Stream.Stream<Uint8Array, VmCommandError>,
     operation: VmCommandError["operation"],
-  ) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const child = yield* spawnGuest(entry, vm, input, operation);
-        const [stdout, stderr, exitCode] = yield* Effect.all(
-          [
-            collect(child.stdout),
-            collect(child.stderr),
-            Stream.run(stdin, child.stdin).pipe(Effect.andThen(child.exitCode)),
-          ],
-          { concurrency: "unbounded" },
-        );
-        return { exitCode, stdout, stderr };
-      }),
+  ) {
+    const child = yield* spawnGuest(entry, vm, input, operation);
+    const [stdout, stderr, exitCode] = yield* Effect.all(
+      [
+        collect(child.stdout),
+        collect(child.stderr),
+        Stream.run(stdin, child.stdin).pipe(Effect.andThen(child.exitCode)),
+      ],
+      { concurrency: "unbounded" },
     );
+    return { exitCode, stdout, stderr };
+  }, Effect.scoped);
 
   const makeHandle = (entry: ThreadEntry, vm: RunningVm, createdDisk: boolean): VmHandle => ({
     threadId: vm.threadId,

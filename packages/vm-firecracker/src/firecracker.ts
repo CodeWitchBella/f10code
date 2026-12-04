@@ -55,50 +55,55 @@ export const firecrackerConfigJson = (input: {
 
 const decoder = new TextDecoder();
 
-// Writes one request on a Unix socket and reads until `isComplete` or the peer closes.
-const converse = (socketPath: string, request: string, isComplete: (text: string) => boolean) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const socket = yield* NodeSocket.makeNet({ path: socketPath, openTimeout: "1 second" });
-      const reader = yield* socket.reader;
-      const writer = yield* socket.writer;
-      yield* writer.write(request);
-      let text = "";
-      while (!isComplete(text)) {
-        for (const chunk of yield* reader.pull) {
-          text += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
-        }
-      }
-      return text;
-    }),
-  );
+// Writes one request on a Unix socket and reads until `isComplete` or the peer closes. Untraced:
+// a boot polls the guest through it every 50 ms, and the boot's span covers that.
+const converse = Effect.fnUntraced(function* (
+  socketPath: string,
+  request: string,
+  isComplete: (text: string) => boolean,
+) {
+  const socket = yield* NodeSocket.makeNet({ path: socketPath, openTimeout: "1 second" });
+  const reader = yield* socket.reader;
+  const writer = yield* socket.writer;
+  yield* writer.write(request);
+  let text = "";
+  while (!isComplete(text)) {
+    for (const chunk of yield* reader.pull) {
+      text += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+    }
+  }
+  return text;
+}, Effect.scoped);
 
 /**
  * Whether the guest's sshd answers through the vsock handshake. Before the guest
- * listens, Firecracker closes the connection without `OK`.
+ * listens, Firecracker closes the connection without `OK`. Untraced like `converse`.
  */
-export const guestSshAnswers = (vsockPath: string) =>
-  converse(vsockPath, "CONNECT 22\n", (text) => text.includes("SSH-")).pipe(
-    Effect.map((text) => text.startsWith("OK ")),
-    Effect.timeout("2 seconds"),
-    Effect.orElseSucceed(() => false),
-  );
+export const guestSshAnswers = Effect.fnUntraced(
+  function* (vsockPath: string) {
+    const text = yield* converse(vsockPath, "CONNECT 22\n", (answer) => answer.includes("SSH-"));
+    return text.startsWith("OK ");
+  },
+  Effect.timeout("2 seconds"),
+  Effect.orElseSucceed(() => false),
+);
 
 /** Asks the guest to shut down cleanly; Firecracker exits once it has. */
-export const sendCtrlAltDel = (apiSocket: string) => {
-  const body = '{"action_type":"SendCtrlAltDel"}';
-  const request = [
-    "PUT /actions HTTP/1.1",
-    "Host: localhost",
-    "Content-Type: application/json",
-    `Content-Length: ${body.length}`,
-    "Connection: close",
-    "",
-    body,
-  ].join("\r\n");
-  return converse(apiSocket, request, (text) => text.includes("\r\n")).pipe(
-    Effect.map((text) => /^HTTP\/1\.[01] 2\d\d/u.test(text)),
-    Effect.timeout("1 second"),
-    Effect.orElseSucceed(() => false),
-  );
-};
+export const sendCtrlAltDel = Effect.fn("VmRuntime.sendCtrlAltDel")(
+  function* (apiSocket: string) {
+    const body = '{"action_type":"SendCtrlAltDel"}';
+    const request = [
+      "PUT /actions HTTP/1.1",
+      "Host: localhost",
+      "Content-Type: application/json",
+      `Content-Length: ${body.length}`,
+      "Connection: close",
+      "",
+      body,
+    ].join("\r\n");
+    const text = yield* converse(apiSocket, request, (answer) => answer.includes("\r\n"));
+    return /^HTTP\/1\.[01] 2\d\d/u.test(text);
+  },
+  Effect.timeout("1 second"),
+  Effect.orElseSucceed(() => false),
+);

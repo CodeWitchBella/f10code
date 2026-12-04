@@ -74,19 +74,19 @@ const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.make();
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const hostEnvironment = yield* HostProcess.Environment;
-  const readGitConfig = (key: string) =>
-    processRunner
-      .run({
+  const readGitConfig = Effect.fn("VmThreadWorkspace.readGitConfig")(
+    function* (key: string) {
+      const result = yield* processRunner.run({
         command: "git",
         args: ["config", "--get", key],
         cwd: homeDirectory,
         env: hostEnvironment,
         timeout: "5 seconds",
-      })
-      .pipe(
-        Effect.map((result) => (result.code === 0 ? result.stdout.trim() || undefined : undefined)),
-        Effect.orElseSucceed(() => undefined),
-      );
+      });
+      return result.code === 0 ? result.stdout.trim() || undefined : undefined;
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
   // A guest commit carries the host user's identity, as a host thread's commit would.
   const hostGitIdentity = yield* Effect.cached(
     Effect.all({ name: readGitConfig("user.name"), email: readGitConfig("user.email") }),

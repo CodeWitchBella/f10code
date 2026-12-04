@@ -94,8 +94,8 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
       ? { endpoint: session.endpoint, authorization: session.authorizationHeader }
       : undefined;
   });
-  return (threadId: ThreadId): Effect.Effect<VmProxy.VmNetworkPolicy> =>
-    Effect.gen(function* () {
+  return Effect.fn("VmNetworkProxy.policy")(
+    function* (threadId: ThreadId): Effect.fn.Return<VmProxy.VmNetworkPolicy> {
       const thread = yield* projections.findThread(threadId);
       if (thread === null) return DENY_ALL;
       const current = yield* settings.getSettings;
@@ -116,7 +116,9 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
         }),
         mcp: () => mcpTarget(threadId),
       };
-    }).pipe(Effect.orElseSucceed(() => DENY_ALL));
+    },
+    Effect.orElseSucceed(() => DENY_ALL),
+  );
 });
 
 /**

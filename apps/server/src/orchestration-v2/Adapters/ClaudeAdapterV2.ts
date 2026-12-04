@@ -2373,36 +2373,38 @@ export const layerQueryRunner: Layer.Layer<
     });
 
     // The SDK reads the config dir from process.env, so a VM thread's mirror is read in a worker.
-    const readSubagentMessages = (input: ClaudeAgentSdkSubagentLookupInput, limit?: number) => {
-      const options = {
-        ...(input.dir === null ? {} : { dir: input.dir }),
-        ...(limit === undefined ? {} : { limit }),
-      };
-      const messages: Effect.Effect<
-        ReadonlyArray<{
-          readonly type: string;
-          readonly parent_tool_use_id?: string | null | undefined;
-          readonly message?: unknown;
-        }>,
-        ClaudeAgentSdkQueryRunnerError
-      > = input.configDir === undefined
-        ? Effect.tryPromise({
-            try: () => getSubagentMessages(input.sessionId, input.agentId, options),
-            catch: (cause) => queryRunnerError(cause, "getSubagentMessages"),
-          })
-        : runClaudeWorker({
-            method: "getSubagentMessages",
-            sessionId: input.sessionId,
-            options: { ...options, agentId: input.agentId },
-            environment: { ...hostEnvironment, CLAUDE_CONFIG_DIR: input.configDir },
-          }).pipe(
-            Effect.flatMap(decodeClaudeSubagentMessages),
-            Effect.mapError((cause) => queryRunnerError(cause, "getSubagentMessages")),
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-            Effect.provideService(Path.Path, path),
-          );
-      return messages;
-    };
+    const readSubagentMessages = Effect.fn("ClaudeAgentSdkQueryRunner.readSubagentMessages")(
+      function* (input: ClaudeAgentSdkSubagentLookupInput, limit?: number) {
+        const options = {
+          ...(input.dir === null ? {} : { dir: input.dir }),
+          ...(limit === undefined ? {} : { limit }),
+        };
+        const messages: Effect.Effect<
+          ReadonlyArray<{
+            readonly type: string;
+            readonly parent_tool_use_id?: string | null | undefined;
+            readonly message?: unknown;
+          }>,
+          ClaudeAgentSdkQueryRunnerError
+        > = input.configDir === undefined
+          ? Effect.tryPromise({
+              try: () => getSubagentMessages(input.sessionId, input.agentId, options),
+              catch: (cause) => queryRunnerError(cause, "getSubagentMessages"),
+            })
+          : runClaudeWorker({
+              method: "getSubagentMessages",
+              sessionId: input.sessionId,
+              options: { ...options, agentId: input.agentId },
+              environment: { ...hostEnvironment, CLAUDE_CONFIG_DIR: input.configDir },
+            }).pipe(
+              Effect.flatMap(decodeClaudeSubagentMessages),
+              Effect.mapError((cause) => queryRunnerError(cause, "getSubagentMessages")),
+              Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+              Effect.provideService(Path.Path, path),
+            );
+        return yield* messages;
+      },
+    );
 
     return ClaudeAgentSdkQueryRunner.of({
       allocateSessionId: random.uuidV4(),
@@ -6804,7 +6806,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 Effect.provideService(Path.Path, path),
               );
         // A VM thread's uploads are copied into its guest so its prompt can name them there.
-        const stageVmAttachments = Effect.fnUntraced(
+        const stageVmAttachments = Effect.fn("ClaudeAdapterV2.stageVmAttachments")(
           function* (attachments: ReadonlyArray<ChatAttachment>) {
             if (vmExecution === undefined || attachments.length === 0) return undefined;
             const staged = new Map<string, VmAttachmentPaths>();

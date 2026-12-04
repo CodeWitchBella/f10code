@@ -198,12 +198,12 @@ const CGI_HEAD_END = /\r?\n\r?\n/u;
 const MAX_CGI_HEAD_BYTES = 64 * 1024;
 
 /** Runs `git http-backend` for one request, streaming both bodies, until it exits. */
-const runBackend = (input: {
+const runBackend = Effect.fn("VmProxy.gitRoute.runBackend")(function* (input: {
   readonly request: NodeHttp.IncomingMessage;
   readonly response: NodeHttp.ServerResponse;
   readonly env: Readonly<Record<string, string>>;
-}) =>
-  Effect.callback<void>((resume) => {
+}) {
+  return yield* Effect.callback<void>((resume) => {
     const { request, response } = input;
     const child = NodeChildProcess.spawn("git", ["http-backend"], {
       env: input.env,
@@ -251,6 +251,7 @@ const runBackend = (input: {
     });
     return Effect.sync(() => void child.kill());
   });
+});
 
 const runGitOutput = (
   args: ReadonlyArray<string>,
@@ -307,7 +308,7 @@ const disableConfigHooks = Effect.fn("VmProxy.gitRoute.disableConfigHooks")(func
   return Array.from(names, (name) => [`hook.${name}.enabled`, "false"] as const);
 });
 
-export const makeGitRoute = Effect.fnUntraced(function* (options: {
+export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options: {
   readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
   readonly hostEnv: Readonly<Record<string, string | undefined>>;
 }): Effect.fn.Return<Route, never, FileSystem.FileSystem | Path.Path> {
@@ -316,7 +317,7 @@ export const makeGitRoute = Effect.fnUntraced(function* (options: {
   const baseEnv = { PATH: options.hostEnv.PATH ?? DEFAULT_PATH };
 
   // Fresh per push, so nothing (a /tmp cleaner) can remove them between pushes.
-  const writeHooks = Effect.fnUntraced(function* () {
+  const writeHooks = Effect.fn("VmProxy.gitRoute.writeHooks")(function* () {
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-git-hooks-" });
     for (const [name, script] of HOOKS) {
       const file = path.join(directory, name);
