@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
-import { AuthProvidersManageScope } from "./auth.ts";
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "./auth.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -432,6 +432,37 @@ describe("ServerSettings VM isolation", () => {
     expect(
       requiredScopesForServerSettingsPatch({ vm: { firecrackerPath: "/opt/firecracker" } }),
     ).toEqual([AuthProvidersManageScope]);
+  });
+
+  it("keeps a per-project network allowlist of host names, which only provider managers widen", () => {
+    const project = ProjectId.make("vm-project");
+    const allowlist = ["registry.npmjs.org", "*.githubusercontent.com", "Docs.Example.COM"];
+    expect(decodeServerSettings({}).vmNetworkAllowlist).toEqual([]);
+    expect(
+      decodeServerSettings({
+        projectSettingsOverrides: { [project]: { vmNetworkAllowlist: allowlist } },
+      }).projectSettingsOverrides[project]?.vmNetworkAllowlist,
+    ).toEqual(allowlist);
+    for (const entry of [
+      "1.2.3.4",
+      "*.com",
+      "localhost",
+      "*",
+      "a..b.com",
+      "-x.example.com",
+      "x.example.com:443",
+      "*.*.example.com",
+    ]) {
+      expect(() => decodeServerSettingsPatch({ vmNetworkAllowlist: [entry] }), entry).toThrow();
+    }
+    expect(requiredScopesForServerSettingsPatch({ vmNetworkAllowlist: allowlist })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({
+        projectSettingsOverrides: { [project]: { vmNetworkAllowlist: allowlist } },
+      }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
   });
 });
 

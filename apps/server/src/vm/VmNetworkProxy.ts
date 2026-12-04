@@ -1,0 +1,164 @@
+/**
+ * Server side of the VM guest proxy: per-thread policy and notices for what it blocks. The proxy
+ * is built with the VM runtime, below provider hydration, so the policy (which reads services
+ * above it) is bound later by `layerPolicy`; guest requests wait for it.
+ */
+import type { RunId, ThreadId } from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as VmProxy from "@t3tools/vm-firecracker/proxy";
+import { VmProxyHandler } from "@t3tools/vm-firecracker/runtime";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
+
+type PolicyFor = (threadId: ThreadId) => Effect.Effect<VmProxy.VmNetworkPolicy>;
+
+// A guest spraying host names must not flood its run with notices.
+const MAX_NOTICES_PER_RUN = 50;
+
+const DENY_ALL: VmProxy.VmNetworkPolicy = {
+  allowlist: [],
+  providerCredential: () => Effect.undefined,
+};
+
+export class VmNetworkProxy extends Context.Service<
+  VmNetworkProxy,
+  {
+    readonly handle: VmProxy.VmProxy["handle"];
+    readonly blocked: VmProxy.VmProxy["blocked"];
+    readonly bindPolicy: (policy: PolicyFor) => Effect.Effect<void>;
+  }
+>()("t3/vm/VmNetworkProxy") {}
+
+export const layer = Layer.effect(
+  VmNetworkProxy,
+  Effect.gen(function* () {
+    const bound = yield* Deferred.make<PolicyFor>();
+    const proxy = yield* VmProxy.make({
+      policy: (threadId) =>
+        Deferred.await(bound).pipe(Effect.flatMap((policyFor) => policyFor(threadId))),
+    });
+    return {
+      ...proxy,
+      bindPolicy: Effect.fn("VmNetworkProxy.bindPolicy")(function* (policy: PolicyFor) {
+        yield* Deferred.succeed(bound, policy);
+      }),
+    };
+  }),
+);
+
+/** Gives guest connections to the proxy; provide it to the VM runtime layer. */
+export const layerHandler = Layer.effect(
+  VmProxyHandler,
+  Effect.gen(function* () {
+    return (yield* VmNetworkProxy).handle;
+  }),
+);
+
+/** A thread reaches its own project's allowlist with its own provider instance's credential. */
+export const makeVmNetworkPolicy = Effect.gen(function* () {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  return (threadId: ThreadId): Effect.Effect<VmProxy.VmNetworkPolicy> =>
+    Effect.gen(function* () {
+      const thread = yield* projections.findThread(threadId);
+      if (thread === null) return DENY_ALL;
+      const current = yield* settings.getSettings;
+      return {
+        allowlist: resolveProjectSettings(current, thread.projectId).settings.vmNetworkAllowlist,
+        providerCredential: ({ refresh }) =>
+          registry
+            .getInstance(thread.providerInstanceId)
+            .pipe(
+              Effect.flatMap(
+                (instance) => instance?.vmApiCredential?.({ refresh }) ?? Effect.undefined,
+              ),
+            ),
+      };
+    }).pipe(Effect.orElseSucceed(() => DENY_ALL));
+});
+
+/**
+ * One upserted `system_notice` per (run, hostname). A denial outside a run (a person at the VM
+ * terminal) writes nothing: the 403 they see names the host, and there is no turn to attach to.
+ */
+export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequests")(function* (
+  blocked: Stream.Stream<VmProxy.VmBlockedRequest>,
+) {
+  const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const eventSink = yield* EventSink.EventSinkV2;
+  const ids = yield* IdAllocator.IdAllocatorV2;
+  const noticed = new Map<ThreadId, { readonly runId: RunId; readonly hostnames: Set<string> }>();
+
+  const report = Effect.fn("VmNetworkProxy.reportBlockedRequest")(
+    function* ({ threadId, hostname }: VmProxy.VmBlockedRequest) {
+      const runId = (yield* projections.getThreadShell(threadId))?.activeRunId ?? null;
+      if (runId === null) return;
+      let seen = noticed.get(threadId);
+      if (seen?.runId !== runId) {
+        seen = { runId, hostnames: new Set() };
+        noticed.set(threadId, seen);
+      }
+      if (seen.hostnames.has(hostname) || seen.hostnames.size >= MAX_NOTICES_PER_RUN) return;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: yield* ids.allocate.event({ threadId }),
+            type: "turn-item.updated",
+            threadId,
+            runId,
+            occurredAt: now,
+            payload: {
+              id: ids.derive.runSignalTurnItem({ runId, signal: `network-blocked:${hostname}` }),
+              threadId,
+              runId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              // EventSink allocates the real position, after the run's existing items.
+              ordinal: 0,
+              status: "completed",
+              title: "Network request blocked",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "system_notice",
+              level: "warning",
+              message: `The VM network policy blocked a request to ${hostname}.`,
+              networkBlocked: { hostname },
+            },
+          },
+        ],
+      });
+      seen.hostnames.add(hostname);
+    },
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not record a blocked VM network request", { cause }),
+    ),
+  );
+
+  yield* blocked.pipe(Stream.runForEach(report));
+});
+
+/** Binds the policy and reports denials; build it where the projection and registry exist. */
+export const layerPolicy = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const proxy = yield* VmNetworkProxy;
+    yield* proxy.bindPolicy(yield* makeVmNetworkPolicy);
+    yield* forkParked(reportBlockedRequests(proxy.blocked));
+  }),
+);

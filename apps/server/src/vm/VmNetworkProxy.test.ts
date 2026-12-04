@@ -1,0 +1,153 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadShell,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import type { VmBlockedRequest } from "@t3tools/vm-firecracker/proxy";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as VmNetworkProxy from "./VmNetworkProxy.ts";
+
+const project = ProjectId.make("project-vm");
+const otherProject = ProjectId.make("project-other");
+const instance = ProviderInstanceId.make("claude_work");
+
+const blocked = (threadId: string, hostname: string): VmBlockedRequest => ({
+  threadId: ThreadId.make(threadId),
+  hostname,
+  method: "CONNECT",
+});
+
+describe("VmNetworkProxy", () => {
+  it.effect(
+    "lets a thread reach its own project's allowlist with its own provider's credential",
+    () =>
+      Effect.gen(function* () {
+        const policyFor = yield* VmNetworkProxy.makeVmNetworkPolicy;
+        const policy = yield* policyFor(ThreadId.make("thread-vm"));
+        assert.deepEqual(policy.allowlist, ["registry.npmjs.org"]);
+        assert.deepEqual(yield* policy.providerCredential({ refresh: true }), {
+          type: "oauth",
+          accessToken: "instance-token-refreshed",
+        });
+
+        const unknown = yield* policyFor(ThreadId.make("thread-missing"));
+        assert.deepEqual(unknown.allowlist, []);
+        assert.isUndefined(yield* unknown.providerCredential({ refresh: false }));
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            ServerSettings.layerTest({
+              vmNetworkAllowlist: ["environment.example"],
+              projectSettingsOverrides: {
+                [project]: { vmNetworkAllowlist: ["registry.npmjs.org"] },
+                [otherProject]: { vmNetworkAllowlist: ["other.example"] },
+              },
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              findThread: (threadId) =>
+                Effect.succeed(
+                  threadId === "thread-vm"
+                    ? ({
+                        projectId: project,
+                        providerInstanceId: instance,
+                      } as OrchestrationV2AppThread)
+                    : null,
+                ),
+            }),
+            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+              getInstance: (id) =>
+                Effect.succeed(
+                  id === instance
+                    ? ({
+                        vmApiCredential: ({ refresh }) =>
+                          Effect.succeed({
+                            type: "oauth",
+                            accessToken: refresh ? "instance-token-refreshed" : "instance-token",
+                          }),
+                      } as ProviderInstance)
+                    : undefined,
+                ),
+            }),
+          ),
+        ),
+      ),
+  );
+
+  it.effect("writes one notice per run and hostname, and none outside a run", () =>
+    Effect.gen(function* () {
+      const written: Array<OrchestrationV2DomainEvent> = [];
+      // Each read of a thread's shell takes the next active run from its list.
+      const runs = new Map<string, Array<string | null>>([
+        ["thread-a", ["run-a", "run-a", "run-a", "run-a"]],
+        ["thread-b", [null]],
+        ["thread-c", ["run-c1", "run-c1", "run-c2"]],
+      ]);
+      yield* VmNetworkProxy.reportBlockedRequests(
+        Stream.make(
+          blocked("thread-a", "example.com"),
+          blocked("thread-a", "example.com"),
+          blocked("thread-a", "registry.npmjs.org"),
+          blocked("thread-a", "example.com"),
+          blocked("thread-b", "example.com"),
+          blocked("thread-c", "example.com"),
+          blocked("thread-c", "example.com"),
+          blocked("thread-c", "example.com"),
+        ),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            Layer.mock(EventSink.EventSinkV2)({
+              write: (input) => {
+                written.push(...input.events);
+                return Effect.succeed([]);
+              },
+            }),
+            Layer.mock(ProjectionStore.ProjectionStoreV2)({
+              getThreadShell: (threadId) => {
+                const activeRunId = runs.get(threadId)?.shift() ?? null;
+                return Effect.succeed({
+                  activeRunId: activeRunId === null ? null : RunId.make(activeRunId),
+                } as OrchestrationV2ThreadShell);
+              },
+            }),
+          ),
+        ),
+      );
+
+      const notices = written.map((event) => {
+        assert.equal(event.type, "turn-item.updated");
+        const item = event.type === "turn-item.updated" ? event.payload : undefined;
+        assert.equal(item?.type, "system_notice");
+        return item?.type === "system_notice"
+          ? { thread: item.threadId, run: item.runId, item: item.id, ...item.networkBlocked }
+          : undefined;
+      });
+      assert.deepEqual(
+        notices.map((notice) => [notice?.thread, notice?.run, notice?.hostname]),
+        [
+          ["thread-a", "run-a", "example.com"],
+          ["thread-a", "run-a", "registry.npmjs.org"],
+          ["thread-c", "run-c1", "example.com"],
+          ["thread-c", "run-c2", "example.com"],
+        ],
+      );
+      // One stable item per (run, hostname), so a repeat after a restart updates it in place.
+      assert.equal(new Set(notices.map((notice) => notice?.item)).size, 4);
+    }),
+  );
+});

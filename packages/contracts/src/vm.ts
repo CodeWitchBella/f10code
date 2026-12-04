@@ -35,6 +35,19 @@ export const VmSettingsPatch = Schema.Struct({
   idleTimeoutMinutes: Schema.optionalKey(VmIdleTimeoutMinutes),
 });
 
+// A host name, or `*.` and one for the names below it. No IP literals, ports or single labels.
+const VmNetworkAllowlistEntry = Schema.String.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(
+    /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu,
+  ),
+);
+
+/** Hosts a VM thread's guest may reach with `CONNECT host:443`; everything else is blocked. */
+export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
+  Schema.isMaxLength(200),
+);
+
 export const VmUnavailableReason = Schema.Literals([
   "unsupported-platform",
   "kvm-unavailable",

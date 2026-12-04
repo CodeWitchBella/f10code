@@ -29,6 +29,8 @@ import {
   RECORD_FILE,
   writeRecord,
 } from "./processRecords.ts";
+import * as VmProxy from "./VmProxy.ts";
+import { fakeUpstream, TEST_CERT } from "./VmProxy.testkit.ts";
 import { VmProxyHandler, VmRuntime, VmRuntimeConfig, type VmProxyConnection } from "./VmRuntime.ts";
 
 const IMAGES = NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
@@ -45,21 +47,22 @@ const hasKvmAndImages = (() => {
 })();
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 
-// Stands in for the proxy: answers one line from the guest with the thread it came from.
-const echoProxy = ({ threadId, socket }: VmProxyConnection) =>
-  Effect.gen(function* () {
-    const reader = yield* socket.reader;
-    const writer = yield* socket.writer;
-    let line = "";
-    while (!line.includes("\n")) {
-      for (const chunk of yield* reader.pull) {
-        line += typeof chunk === "string" ? chunk : decoder.decode(chunk);
-      }
-    }
-    yield* writer.write(`pong ${threadId} ${line}`);
-  }).pipe(Effect.scoped, Effect.ignore);
+// Prints "<status> <body>" or "error <code>" for each URL; count_tokens gets a POST.
+const GUEST_FETCH = `
+for (const url of process.argv.slice(1)) {
+  const init = url.endsWith("count_tokens")
+    ? { method: "POST", headers: { "x-api-key": "placeholder" }, body: "{}" }
+    : undefined;
+  try {
+    const response = await fetch(url, init);
+    console.log(response.status, (await response.text()).trim());
+  } catch (error) {
+    console.log("error", error.cause?.code ?? error.message);
+  }
+}
+`;
+const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
 
 const layerNodePty = Layer.succeed(PtyAdapter.PtyAdapter, {
   spawn: (input) =>
@@ -96,6 +99,7 @@ const layerNodePty = Layer.succeed(PtyAdapter.PtyAdapter, {
 const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
+  readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly scope: Scope.Scope;
 }) =>
   Layer.buildWithScope(
@@ -113,7 +117,7 @@ const buildRuntime = (input: {
         }),
       ),
       Layer.provide(layerNodePty),
-      Layer.provide(Layer.succeed(VmProxyHandler, echoProxy)),
+      Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
     ),
     input.scope,
   ).pipe(Effect.map((context) => Context.get(context, VmRuntime)));
@@ -175,8 +179,33 @@ describe("FirecrackerVmRuntime", () => {
         const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
           Scope.close(scope, Exit.void),
         );
-        const runtime = yield* buildRuntime({ baseDir, scope, idleTimeoutMinutes: 0.1 });
         const threadId = ThreadId.make("vm-runtime-test");
+        const upstream = yield* fakeUpstream(() => ({
+          status: 200,
+          chunks: ['{"input_tokens":1}'],
+        }));
+        const proxy = yield* VmProxy.make({
+          policy: (forThread) =>
+            Effect.succeed({
+              allowlist: [],
+              providerCredential: () =>
+                Effect.succeed(
+                  forThread === threadId ? { type: "apiKey", apiKey: "host-key" } : undefined,
+                ),
+            }),
+          providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+        });
+        const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
+        yield* proxy.blocked.pipe(
+          Stream.runForEach((event) => Queue.offer(blocked, event)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const runtime = yield* buildRuntime({
+          baseDir,
+          scope,
+          idleTimeoutMinutes: 0.1,
+          proxy: proxy.handle,
+        });
         assert.deepEqual(yield* runtime.availability, { available: true });
 
         const states = yield* Queue.unbounded<string>();
@@ -198,14 +227,44 @@ describe("FirecrackerVmRuntime", () => {
         const id = yield* vm.exec({ command: ["id"] });
         assert.equal(id.exitCode, 0);
         assert.match(id.stdout, /^uid=1000\(agent\) gid=1000\(agent\)/u);
-        const proxied = yield* vm.exec({
+        // The guest's only way out: the proxy env (absolute-form) and port 80 (origin-form).
+        const viaProxyEnv = yield* vm.exec({
           command: [
-            "bash",
-            "-c",
-            "exec 3<>/dev/tcp/127.0.0.1/3128 && printf 'ping\\n' >&3 && head -n 1 <&3",
+            "node",
+            "--input-type=module",
+            "-e",
+            GUEST_FETCH,
+            "http://example.com/",
+            PROVIDER_URL,
+          ],
+          env: { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: "http://127.0.0.1:3128" },
+        });
+        assert.deepEqual(viaProxyEnv.stdout.trim().split("\n"), [
+          "403 Blocked by T3 Code's VM network policy: example.com is not reachable from this VM thread.",
+          '200 {"input_tokens":1}',
+        ]);
+        assert.deepEqual(yield* Queue.take(blocked), {
+          threadId,
+          hostname: "example.com",
+          method: "GET",
+        });
+        const direct = yield* vm.exec({
+          command: [
+            "node",
+            "--input-type=module",
+            "-e",
+            GUEST_FETCH,
+            PROVIDER_URL,
+            "http://example.com/",
           ],
         });
-        assert.equal(proxied.stdout, "pong vm-runtime-test ping\n");
+        assert.deepEqual(direct.stdout.trim().split("\n"), [
+          '200 {"input_tokens":1}',
+          "error EAI_AGAIN",
+        ]);
+        for (let sent = 0; sent < 2; sent += 1) {
+          assert.equal((yield* Queue.take(upstream.requests)).headers["x-api-key"], "host-key");
+        }
         const environment = yield* vm.exec({
           command: ["sh", "-c", "pwd; env | sort"],
           env: { T3_PROBE: "it's here" },

@@ -37,6 +37,7 @@ import {
   makePendingClaudeProvider,
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
+  runClaudeCommand,
   type ClaudeCapabilitiesProbe,
 } from "../ClaudeProvider.ts";
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
@@ -69,10 +70,13 @@ import {
 } from "./ClaudeHome.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
+import { customClaudeApiEndpointHost } from "./ClaudeSkills.ts";
+import { makeClaudeVmCredential } from "./ClaudeVmCredential.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
+const LOGIN_REFRESH_TIMEOUT = Duration.seconds(30);
 
 const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilitiesProbe => {
   const result = { ...capabilities };
@@ -445,6 +449,33 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
     readCurrentSnapshot = snapshot.getSnapshot;
 
+    // `auth status` refreshes a stored login that is about to expire, under the CLI's own lock.
+    const vmApiCredential = yield* makeClaudeVmCredential({
+      instanceEnvironment: environment,
+      probedAuthType: snapshot.getSnapshot.pipe(Effect.map((current) => current.auth.type)),
+      customEndpoint: customClaudeApiEndpointHost(processEnv.ANTHROPIC_BASE_URL) !== undefined,
+      credentialsFile: path.join(
+        path.resolve(processEnv.CLAUDE_SECURESTORAGE_CONFIG_DIR?.trim() || configDir),
+        ".credentials.json",
+      ),
+      refreshLogin: runClaudeCommand(
+        effectiveConfig,
+        ["auth", "status", "--json"],
+        processEnv,
+        stateDir,
+      ).pipe(
+        Effect.timeout(LOGIN_REFRESH_TIMEOUT),
+        Effect.catch((error) =>
+          Effect.logWarning("Claude could not refresh its stored login for a VM thread.", {
+            errorTag: error._tag,
+          }),
+        ),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      ),
+    }).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem));
+
     // Same rules as Codex: serialised on the config directory that holds the
     // login, one request id kept until Claude answers (a cooldown or rate
     // limit is an answer), then a re-probe.
@@ -552,6 +583,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
+      vmApiCredential,
       orchestrationAdapter,
       textGeneration,
       consumeResetCredit,

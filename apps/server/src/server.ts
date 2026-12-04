@@ -140,6 +140,8 @@ import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -309,6 +311,9 @@ const layerServerSettings = ServerSettings.layer.pipe(
 );
 
 const layerVmRuntime = FirecrackerVmRuntime.layer.pipe(
+  Layer.provide(VmNetworkProxy.layerHandler),
+  // Out to the reactors too: they bind the proxy's policy and report what it blocks.
+  Layer.provideMerge(VmNetworkProxy.layer),
   Layer.provide(
     Layer.effect(
       VmRuntimeConfig,
@@ -816,6 +821,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
+  VmNetworkProxy.layerPolicy.pipe(
+    Layer.provide(
+      Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer, IdAllocator.layer),
+    ),
+  ),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.

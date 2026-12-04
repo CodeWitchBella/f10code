@@ -41,6 +41,11 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
     readonly workspaceModelsPending?: boolean;
   };
 
+/** A host credential that a VM thread's network proxy adds to provider API requests. */
+export type ProviderVmApiCredential =
+  | { readonly type: "oauth"; readonly accessToken: string }
+  | { readonly type: "apiKey"; readonly apiKey: string };
+
 export interface ProviderInstance {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind;
@@ -71,6 +76,13 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
+  /**
+   * The credential a VM thread's proxy injects for this instance; it never enters the guest.
+   * Undefined when the host has none. `refresh` renews a stored login through the provider's CLI.
+   */
+  readonly vmApiCredential?: (input: {
+    readonly refresh: boolean;
+  }) => Effect.Effect<ProviderVmApiCredential | undefined>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly auth?: ProviderAuthController;
