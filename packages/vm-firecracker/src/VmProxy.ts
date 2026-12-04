@@ -45,6 +45,14 @@ export interface VmNetworkPolicy {
   }) => Effect.Effect<VmProviderCredential | undefined>;
   /** What `git.t3.internal` serves; undefined when the thread's project has no repository. */
   readonly git: VmGitRepository | undefined;
+  /** Where `mcp.t3.internal` goes; read for every request, since the token rotates. */
+  readonly mcp: () => Effect.Effect<VmMcpTarget | undefined>;
+}
+
+/** The thread's T3 MCP endpoint on the host and the `Authorization` it takes. Neither reaches the guest. */
+export interface VmMcpTarget {
+  readonly endpoint: string;
+  readonly authorization: string;
 }
 
 export interface VmGitRepository {
@@ -266,6 +274,38 @@ const readBody = (request: NodeHttp.IncomingMessage, limit: number) =>
     request.on("error", () => resume(Effect.undefined));
   });
 
+const MCP_ROUTE_HOST = "mcp.t3.internal";
+// The MCP endpoint only: the server's `/oauth*`, `/.well-known/*` and upload routes stay unreachable.
+const MCP_PATH = "/mcp";
+/** Where a guest reaches its thread's T3 MCP session. */
+export const VM_MCP_URL = `http://${MCP_ROUTE_HOST}${MCP_PATH}`;
+const MCP_METHODS = new Set(["GET", "POST", "DELETE"]);
+// Requests to the tools a VM thread has are small; responses stream.
+const MAX_MCP_REQUEST_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Besides hop-by-hop headers and the guest's own auth and cookies: `Origin` (which `/mcp`
+ * refuses) and the headers that change how T3 reads a request (`t3-*`, forwarding).
+ */
+const mcpRequestHeaders = (headers: NodeHttp.IncomingHttpHeaders) => {
+  const kept = withoutHopByHop(headers, [...GUEST_REQUEST_HEADERS, "origin", "forwarded"]);
+  for (const name of Object.keys(kept)) {
+    if (name.startsWith("t3-") || name.startsWith("x-forwarded-")) delete kept[name];
+  }
+  return kept;
+};
+
+const answerText = (response: NodeHttp.ServerResponse, status: number, text: string) =>
+  Effect.sync(() => {
+    if (response.headersSent) return void response.destroy();
+    response.shouldKeepAlive = false;
+    response.writeHead(status, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-length": Buffer.byteLength(text),
+    });
+    response.end(text);
+  });
+
 const errorJson = (type: string, message: string) =>
   JSON.stringify({ type: "error", error: { type, message } });
 
@@ -388,13 +428,63 @@ export const make = Effect.fnUntraced(function* (
       ),
   );
 
-  // Extended by the MCP route.
+  const mcpAgent = new NodeHttp.Agent({ keepAlive: true });
+  yield* Effect.addFinalizer(() => Effect.sync(() => mcpAgent.destroy()));
+
+  // The thread's own T3 MCP session, with the token T3 holds for it; the guest sends none.
+  const mcpRoute: Route = Effect.fn("VmProxy.mcpRoute")(
+    function* ({ threadId, request, response, target, deny }: RouteRequest) {
+      if (target.pathname !== MCP_PATH || !MCP_METHODS.has(request.method ?? "")) {
+        return yield* deny(`${target.hostname} only answers T3 Code's MCP endpoint`);
+      }
+      const body = yield* readBody(request, MAX_MCP_REQUEST_BYTES);
+      if (body === undefined) {
+        return yield* answerText(response, 413, "The request is too large.\n");
+      }
+      const mcp = yield* (yield* options.policy(threadId)).mcp();
+      if (mcp === undefined || !URL.canParse(mcp.endpoint)) {
+        return yield* answerText(response, 503, "This thread has no T3 Code MCP session.\n");
+      }
+      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
+        const upstream = NodeHttp.request(
+          new URL(mcp.endpoint),
+          {
+            method: request.method,
+            headers: {
+              ...mcpRequestHeaders(request.headers),
+              authorization: mcp.authorization,
+              "content-length": body.length,
+            },
+            agent: mcpAgent,
+          },
+          (answer) => resume(Effect.succeed(answer)),
+        );
+        upstream.on("error", (error) => resume(Effect.fail(error)));
+        upstream.end(body);
+        return Effect.sync(() => upstream.destroy());
+      });
+      response.writeHead(
+        answer.statusCode ?? 502,
+        answer.statusMessage,
+        withoutHopByHop(answer.headers, ["set-cookie"]),
+      );
+      answer.on("error", () => response.destroy());
+      response.once("close", () => answer.destroy());
+      answer.pipe(response);
+    },
+    (effect, { response }) =>
+      effect.pipe(
+        Effect.catch(() => answerText(response, 502, "T3 Code could not reach its MCP server.\n")),
+      ),
+  );
+
   const routes = new Map<string, Route>([
     [PROVIDER_ROUTE_HOST, providerRoute],
     [
       GIT_ROUTE_HOST,
       yield* makeGitRoute({ policy: options.policy, hostEnv: options.hostEnv ?? process.env }),
     ],
+    [MCP_ROUTE_HOST, mcpRoute],
   ]);
 
   const onRequest = Effect.fn("VmProxy.onRequest")(function* (

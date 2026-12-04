@@ -1627,6 +1627,19 @@ export const layerInProcessMcpServer = McpServer.middleware<{
   { global: true },
 ).pipe(Layer.provideMerge(McpServer.McpServer.layer));
 
+/**
+ * A VM thread lists and calls only `VM_THREAD_TOOLS`: everything else it asks for, tools added
+ * later and resources included, answers as if it did not exist. Runs on calls through `tool_call`
+ * too. Never fails, since a failing check fails the whole list.
+ */
+export const layerVmThreadTools = McpServer.visibility(
+  Effect.fnUntraced(function* ({ target }: McpServer.MiddlewareOptions) {
+    const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
+    return McpInvocationContext.allowsTool(Option.getOrUndefined(scope), target);
+  }),
+  { global: true },
+);
+
 export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE, RR>) =>
   McpServer.layerHttp({
     name: "T3 Code",
@@ -1634,7 +1647,7 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
     path: MCP_HTTP_PATH,
     protocols: mcpProtocols,
     allowSessionTermination: true,
-    registrations,
+    registrations: Layer.merge(registrations, layerVmThreadTools),
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */

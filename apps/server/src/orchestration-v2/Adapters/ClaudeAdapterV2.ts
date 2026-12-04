@@ -218,6 +218,7 @@ import {
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import { VM_MCP_URL } from "@t3tools/vm-firecracker/proxy";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as ProcessRunner from "../../processRunner.ts";
 import { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
@@ -3056,14 +3057,17 @@ export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
-  /** VM threads run without T3's MCP server and without the user's, which run on the host. */
+  /**
+   * A VM thread reaches T3's server through the guest proxy, which adds the token, and none of
+   * the user's servers, which run on the host.
+   */
   readonly vm?: boolean;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly sdkSettings?: ClaudeSdkSettings;
 } {
-  const session = input.vm === true ? undefined : input.mcpSession;
+  const session = input.mcpSession;
   if (session === undefined) {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
@@ -3075,17 +3079,26 @@ export function claudeMcpQueryOverrides(input: {
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
-    mcpServers: {
-      ...claudeUserMcpServers(tools.servers),
-      [CLAUDE_T3_MCP_SERVER]: {
-        type: "http",
-        url: session.endpoint,
-        headers: {
-          Authorization: session.authorizationHeader,
-        },
-        timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-      },
-    },
+    mcpServers:
+      input.vm === true
+        ? {
+            [CLAUDE_T3_MCP_SERVER]: {
+              type: "http",
+              url: VM_MCP_URL,
+              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+            },
+          }
+        : {
+            ...claudeUserMcpServers(tools.servers),
+            [CLAUDE_T3_MCP_SERVER]: {
+              type: "http",
+              url: session.endpoint,
+              headers: {
+                Authorization: session.authorizationHeader,
+              },
+              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+            },
+          },
     ...(tools.disabledSkills.length === 0
       ? {}
       : {

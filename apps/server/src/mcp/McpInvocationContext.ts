@@ -35,6 +35,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** A VM thread: it lists and calls only `VM_THREAD_TOOLS`. */
+  readonly vm?: boolean;
 }
 
 export interface McpClientCaller {
@@ -194,6 +196,20 @@ export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
   McpInvocationScope
 >()("t3/mcp/McpInvocationContext") {}
+
+/**
+ * Every T3 MCP tool a VM thread may list or call. Each acts on the calling thread alone and
+ * reaches nothing on the host; every other tool, including any added later, is refused.
+ */
+export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
+  "send_to_user",
+  "t3_submit_output",
+  "t3_background_wait",
+]);
+
+/** Whether the caller may list or call a tool: any, unless it is a VM thread. */
+export const allowsTool = (scope: McpInvocationScope | undefined, name: string): boolean =>
+  scope?.thread?.vm !== true || VM_THREAD_TOOLS.has(name);
 
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.

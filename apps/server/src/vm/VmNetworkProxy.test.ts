@@ -9,6 +9,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import type { VmBlockedRequest } from "@t3tools/vm-firecracker/proxy";
 import * as Effect from "effect/Effect";
@@ -16,6 +18,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import type * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -46,14 +50,46 @@ describe("VmNetworkProxy", () => {
           accessToken: "instance-token-refreshed",
         });
         assert.deepEqual(policy.git, { workspaceRoot: "/repos/vm", branch: "t3/vm-thread" });
+        assert.deepEqual(yield* policy.mcp(), {
+          endpoint: "http://127.0.0.1:3773/mcp",
+          authorization: "Bearer vm-token",
+        });
+        // Only a VM thread's credential leaves through the MCP route.
+        assert.isUndefined(
+          yield* (yield* policyFor(ThreadId.make("thread-host-credential"))).mcp(),
+        );
 
         const unknown = yield* policyFor(ThreadId.make("thread-missing"));
         assert.deepEqual(unknown.allowlist, []);
         assert.isUndefined(yield* unknown.providerCredential({ refresh: false }));
         assert.isUndefined(unknown.git);
+        assert.isUndefined(yield* unknown.mcp());
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
+            Layer.mock(McpProviderSessions.McpProviderSessions)({
+              read: (threadId) =>
+                Effect.succeed(
+                  threadId === "thread-missing"
+                    ? undefined
+                    : ({
+                        endpoint: "http://127.0.0.1:3773/mcp",
+                        authorizationHeader:
+                          threadId === "thread-vm" ? "Bearer vm-token" : "Bearer host-token",
+                      } as McpProviderSessionConfig),
+                ),
+            }),
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) =>
+                Effect.succeed({
+                  thread: {
+                    threadId: ThreadId.make(
+                      token === "vm-token" ? "thread-vm" : "thread-host-credential",
+                    ),
+                    vm: token === "vm-token",
+                  },
+                } as McpInvocationContext.McpThreadInvocationScope),
+            }),
             ServerSettings.layerTest({
               vmNetworkAllowlist: ["environment.example"],
               projectSettingsOverrides: {
@@ -64,7 +100,7 @@ describe("VmNetworkProxy", () => {
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               findThread: (threadId) =>
                 Effect.succeed(
-                  threadId === "thread-vm"
+                  threadId !== "thread-missing"
                     ? ({
                         projectId: project,
                         providerInstanceId: instance,

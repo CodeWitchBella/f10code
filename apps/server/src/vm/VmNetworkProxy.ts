@@ -5,6 +5,7 @@
  */
 import type { RunId, ThreadId } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
 import { VmProxyHandler } from "@t3tools/vm-firecracker/runtime";
@@ -16,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -32,6 +34,7 @@ const DENY_ALL: VmProxy.VmNetworkPolicy = {
   allowlist: [],
   providerCredential: () => Effect.undefined,
   git: undefined,
+  mcp: () => Effect.undefined,
 };
 
 export class VmNetworkProxy extends Context.Service<
@@ -70,13 +73,27 @@ export const layerHandler = Layer.effect(
 
 /**
  * A thread reaches its own project's allowlist and repository (pushing only its own branch) with
- * its own provider instance's credential.
+ * its own provider instance's credential, and its own T3 MCP session.
  */
 export const makeVmNetworkPolicy = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const mcpRegistry = yield* McpSessionRegistry.McpSessionRegistry;
+  // The thread's current credential, and only one issued for it as a VM thread: any other
+  // would open every tool to the guest.
+  const mcpTarget = Effect.fn("VmNetworkProxy.mcpTarget")(function* (threadId: ThreadId) {
+    const session = yield* mcpSessions.read(threadId);
+    if (session === undefined) return undefined;
+    const scope = yield* mcpRegistry.resolve(
+      session.authorizationHeader.replace(/^Bearer\s+/u, ""),
+    );
+    return scope?.thread.threadId === threadId && scope.thread.vm === true
+      ? { endpoint: session.endpoint, authorization: session.authorizationHeader }
+      : undefined;
+  });
   return (threadId: ThreadId): Effect.Effect<VmProxy.VmNetworkPolicy> =>
     Effect.gen(function* () {
       const thread = yield* projections.findThread(threadId);
@@ -97,6 +114,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
           onNone: () => undefined,
           onSome: ({ workspaceRoot }) => ({ workspaceRoot, branch: thread.branch }),
         }),
+        mcp: () => mcpTarget(threadId),
       };
     }).pipe(Effect.orElseSucceed(() => DENY_ALL));
 });

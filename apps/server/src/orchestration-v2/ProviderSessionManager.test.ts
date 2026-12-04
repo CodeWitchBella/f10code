@@ -2974,6 +2974,69 @@ it.effect.each([
     }),
 );
 
+it.effect.each([
+  { thread: "host", vm: false, preview: true, staleCredential: false },
+  { thread: "vm", vm: true, preview: false, staleCredential: false },
+  // Issued before the marker existed: the reuse check replaces it.
+  { thread: "vm", vm: true, preview: false, staleCredential: true },
+  // A thread that can't be read gets a VM thread's credential.
+  { thread: "unreadable", vm: true, preview: false, staleCredential: false },
+] as const)(
+  "ProviderSessionManagerV2 marks MCP credentials of VM threads ($thread, stale $staleCredential)",
+  ({ thread, vm, preview, staleCredential }) =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-mcp-vm");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        if (thread !== "unreadable") {
+          const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
+          yield* eventSink.write({
+            events: [
+              thread === "vm"
+                ? { ...created, payload: { ...created.payload, isolation: "vm" as const } }
+                : created,
+            ],
+          });
+        }
+        const stale = staleCredential
+          ? yield* registry.issue({ threadId, providerInstanceId: modelSelection.instanceId })
+          : undefined;
+        if (stale !== undefined) yield* mcpSessions.set(stale.config);
+        yield* manager
+          .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
+          .pipe(Effect.ignore);
+
+        const captured = (yield* Ref.get(mcpConfigs))[0];
+        const resolved = yield* registry.resolve(
+          captured!.authorizationHeader.replace(/^Bearer\s+/, ""),
+        );
+        assert.equal(resolved?.thread.vm, vm);
+        assert.equal(resolved?.capabilities.has("preview"), preview);
+        if (stale !== undefined) {
+          assert.notEqual(captured?.authorizationHeader, stale.config.authorizationHeader);
+          assert.isUndefined(
+            yield* registry.resolve(stale.config.authorizationHeader.replace(/^Bearer\s+/, "")),
+          );
+        }
+      });
+
+      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
+    }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 withholds the preview capability when agent browser access is off",
   () =>

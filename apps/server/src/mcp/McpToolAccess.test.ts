@@ -262,6 +262,8 @@ const atCeilingClient: McpInvocationContext.McpInvocationScope = {
   },
 };
 const previewOnly = { ...fullAccess, capabilities: new Set(["preview"] as const) };
+// None of the probes is on the VM allowlist, so all are refused, as any tool added later would be.
+const vmThread = { ...fullAccess, thread: { ...fullAccess.thread!, vm: true } };
 
 it.effect.each([
   ["reads", ended, {}, "ran"],
@@ -345,6 +347,16 @@ it.effect.each([
   ["writes_owner_work", fullAccessLinkedClient, {}, "ran"],
   ["writes_owner_work", atCeilingClient, {}, "ran"],
   ["writes_environment", atCeilingClient, {}, "capability_denied"],
+
+  ["reads", vmThread, {}, "capability_denied"],
+  ["reads_as_caller", vmThread, {}, "capability_denied"],
+  ["acts_as_caller", vmThread, {}, "capability_denied"],
+  ["writes", vmThread, {}, "capability_denied"],
+  ["writes_with_capability", vmThread, {}, "capability_denied"],
+  ["writes_threads", vmThread, {}, "capability_denied"],
+  ["starts_threads", vmThread, {}, "capability_denied"],
+  ["writes_environment", vmThread, {}, "capability_denied"],
+  ["writes_owner_work", vmThread, {}, "capability_denied"],
 ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),

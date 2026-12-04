@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - the fixtures speak raw HTTP and TLS as a guest and an upstream would, and run real git.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
@@ -49,14 +50,20 @@ export interface UpstreamReply {
   readonly chunks: ReadonlyArray<string | Deferred.Deferred<void>>;
 }
 
-/** A TLS server on 127.0.0.1 standing in for the provider API or an allowlisted host. */
-export const fakeUpstream = (reply: (request: UpstreamRequest) => UpstreamReply) =>
+/**
+ * A TLS server on 127.0.0.1 standing in for the provider API or an allowlisted host; `plain`
+ * makes it plain HTTP, like the host's MCP endpoint.
+ */
+export const fakeUpstream = (
+  reply: (request: UpstreamRequest) => UpstreamReply,
+  options: { readonly plain?: boolean } = {},
+) =>
   Effect.gen(function* () {
     const requests = yield* Queue.unbounded<UpstreamRequest>();
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const server = yield* Effect.acquireRelease(
-      Effect.callback<NodeHttps.Server>((resume) => {
-        const server = NodeHttps.createServer({ key: TEST_KEY, cert: TEST_CERT }, (req, res) => {
+      Effect.callback<NodeHttp.Server>((resume) => {
+        const handler: NodeHttp.RequestListener = (req, res) => {
           const chunks: Array<Buffer> = [];
           req.on("data", (chunk: Buffer) => chunks.push(chunk));
           req.on("end", () => {
@@ -77,7 +84,11 @@ export const fakeUpstream = (reply: (request: UpstreamRequest) => UpstreamReply)
               res.end();
             })();
           });
-        });
+        };
+        const server =
+          options.plain === true
+            ? NodeHttp.createServer(handler)
+            : NodeHttps.createServer({ key: TEST_KEY, cert: TEST_CERT }, handler);
         server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
       }),
       (server) =>

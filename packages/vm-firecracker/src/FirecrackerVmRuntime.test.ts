@@ -208,6 +208,7 @@ describe("FirecrackerVmRuntime", () => {
                   forThread === threadId ? { type: "apiKey", apiKey: "host-key" } : undefined,
                 ),
               git: { workspaceRoot: project, branch: "t3/vm" },
+              mcp: () => Effect.undefined,
             }),
           providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
           hostEnv,

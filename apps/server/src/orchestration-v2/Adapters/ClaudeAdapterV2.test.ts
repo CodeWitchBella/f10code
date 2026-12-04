@@ -808,27 +808,40 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     browserToolsAvailable: true,
   });
 
-  it("gives a VM thread no MCP servers until VM threads get T3's own", () => {
+  it("gives a VM thread only T3's server, through the proxy and without its token", () => {
     const threadId = ThreadId.make("thread-claude-mcp-vm");
-    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
-      mcpSession: {
-        ...mcpSessionFor(threadId),
-        tools: {
-          servers: [
-            {
-              name: "host-db",
-              transport: { type: "stdio", command: "/home/host-user/db-mcp", args: [], env: [] },
-            },
-          ],
-          disabledSkills: [],
-          fingerprint: "user-servers",
+    const vmOverrides = (authorizationHeader: string) =>
+      ClaudeAdapterV2.claudeMcpQueryOverrides({
+        mcpSession: {
+          ...mcpSessionFor(threadId, authorizationHeader),
+          tools: {
+            servers: [
+              {
+                name: "host-db",
+                transport: { type: "stdio", command: "/home/host-user/db-mcp", args: [], env: [] },
+              },
+            ],
+            disabledSkills: [],
+            fingerprint: "user-servers",
+          },
+        } as McpProviderSession.McpProviderSessionConfig,
+        readOnlySandbox: false,
+        vm: true,
+        allowedTools: ["Read"],
+      });
+    const overrides = vmOverrides("Bearer secret-claude-token");
+    assert.deepEqual(overrides, {
+      allowedTools: ["Read", ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_WILDCARD],
+      mcpServers: {
+        "t3-code": {
+          type: "http",
+          url: "http://mcp.t3.internal/mcp",
+          timeout: ClaudeAdapterV2.CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
         },
-      } as McpProviderSession.McpProviderSessionConfig,
-      readOnlySandbox: false,
-      vm: true,
-      allowedTools: ["Read"],
+      },
     });
-    assert.deepEqual(overrides, { allowedTools: ["Read"] });
+    // The proxy reads the current token, so a rotation leaves the live query as it is.
+    assert.deepEqual(vmOverrides("Bearer rotated-claude-token"), overrides);
   });
 
   it("pre-approves only read-only t3-code tools in a read-only sandbox", () => {

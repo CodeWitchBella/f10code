@@ -36,6 +36,7 @@ const denyAll: VmProxy.VmNetworkPolicy = {
   allowlist: [],
   providerCredential: () => Effect.undefined,
   git: undefined,
+  mcp: () => Effect.undefined,
 };
 
 const startProxy = (options: Partial<VmProxy.VmProxyOptions> = {}) =>
@@ -342,6 +343,173 @@ describe("VmProxy", () => {
       const second = yield* Queue.take(upstream.requests);
       assert.deepEqual([first.body, second.body], ["{}", "{}"]);
       assert.notInclude(response, renewed.accessToken);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("forwards MCP requests to the thread's endpoint with its current token", () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const upstream = yield* fakeUpstream(
+        () => ({
+          status: 200,
+          headers: {
+            "content-type": "text/event-stream",
+            "mcp-session-id": "session-1",
+            "set-cookie": "host=1",
+          },
+          chunks: ["event: message\ndata: first\n\n", release, "data: last\n\n"],
+        }),
+        { plain: true },
+      );
+      // Tokens rotate, so the route reads the current one for every request.
+      const token = yield* Ref.make("Bearer host-mcp-token-1");
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            mcp: () =>
+              Ref.get(token).pipe(
+                Effect.map((authorization) => ({
+                  endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
+                  authorization,
+                })),
+              ),
+          }),
+      });
+      const payload = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}';
+      const request = [
+        "POST http://mcp.t3.internal/mcp HTTP/1.1",
+        "Host: mcp.t3.internal",
+        "Authorization: Bearer guest-token",
+        "Proxy-Authorization: Basic Z3Vlc3Q=",
+        "Origin: http://mcp.t3.internal",
+        "Cookie: session=guest",
+        "T3-Tool-Exposure: deferred",
+        "T3-Mode-Limit: full-access",
+        "X-Forwarded-Proto: https",
+        "X-Forwarded-Host: evil.example",
+        "Forwarded: host=evil.example",
+        "Accept: application/json, text/event-stream",
+        "Content-Type: application/json",
+        "Mcp-Session-Id: session-1",
+        "Mcp-Protocol-Version: 2025-06-18",
+        "Last-Event-Id: 7",
+        `Content-Length: ${payload.length}`,
+        "Connection: close",
+        "",
+        payload,
+      ].join("\r\n");
+
+      const received = yield* guestStream(socketPath, request);
+      // The first event reaches the guest while the endpoint still holds the rest of the stream.
+      const head = yield* Stream.fromQueue(received).pipe(
+        Stream.scan(
+          () => "",
+          (seen: string, chunk) => seen + chunk,
+        ),
+        Stream.takeUntil((seen) => seen.includes("data: first")),
+        Stream.runLast,
+      );
+      yield* Deferred.succeed(release, undefined);
+      const response =
+        Option.getOrElse(head, () => "") +
+        (yield* Stream.fromQueue(received).pipe(Stream.mkString));
+      assert.equal(statusLine(response), "HTTP/1.1 200 OK");
+      assert.include(response, "mcp-session-id: session-1");
+      assert.notInclude(response.toLowerCase(), "set-cookie");
+      assert.include(body(response), "data: last");
+      assert.notInclude(response, "host-mcp-token");
+
+      const sent = yield* Queue.take(upstream.requests);
+      assert.equal(sent.method, "POST");
+      assert.equal(sent.url, "/mcp");
+      assert.equal(sent.body, payload);
+      assert.equal(sent.headers.authorization, "Bearer host-mcp-token-1");
+      assert.equal(sent.headers.host, `127.0.0.1:${upstream.port}`);
+      assert.equal(sent.headers["mcp-session-id"], "session-1");
+      assert.equal(sent.headers["mcp-protocol-version"], "2025-06-18");
+      assert.equal(sent.headers["last-event-id"], "7");
+      assert.equal(sent.headers.accept, "application/json, text/event-stream");
+      for (const header of [
+        "proxy-authorization",
+        "origin",
+        "cookie",
+        "t3-tool-exposure",
+        "t3-mode-limit",
+        "x-forwarded-proto",
+        "x-forwarded-host",
+        "forwarded",
+      ]) {
+        assert.isUndefined(sent.headers[header], header);
+      }
+
+      yield* Ref.set(token, "Bearer host-mcp-token-2");
+      yield* guestRequest(
+        socketPath,
+        "DELETE /mcp HTTP/1.1\r\nHost: mcp.t3.internal\r\nMcp-Session-Id: session-1\r\nConnection: close\r\n\r\n",
+      );
+      const deleted = yield* Queue.take(upstream.requests);
+      assert.equal(deleted.method, "DELETE");
+      assert.equal(deleted.headers.authorization, "Bearer host-mcp-token-2");
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("answers only T3's MCP endpoint on the MCP route, and only with a session", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }), {
+        plain: true,
+      });
+      const session = yield* Ref.make(true);
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            mcp: () =>
+              Ref.get(session).pipe(
+                Effect.map((open) =>
+                  open
+                    ? {
+                        endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
+                        authorization: "Bearer host-mcp-token",
+                      }
+                    : undefined,
+                ),
+              ),
+          }),
+      });
+
+      for (const [method, target] of [
+        ["GET", "/.well-known/oauth-protected-resource"],
+        ["GET", "/.well-known/oauth-authorization-server/mcp"],
+        ["POST", "/oauth/token"],
+        ["GET", "/oauth/authorize"],
+        ["POST", "/mcp/../oauth/register"],
+        ["POST", "/api/attachments/upload/signed"],
+        ["PUT", "/mcp"],
+        ["OPTIONS", "/mcp"],
+      ] as const) {
+        const response = yield* guestRequest(
+          socketPath,
+          `${method} ${target} HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
+        );
+        assert.equal(statusLine(response), "HTTP/1.1 403 Forbidden", `${method} ${target}`);
+        assert.include(body(response), "mcp.t3.internal only answers T3 Code's MCP endpoint");
+        assert.deepEqual(yield* Queue.take(blocked), {
+          threadId,
+          hostname: "mcp.t3.internal",
+          method,
+        });
+      }
+
+      yield* Ref.set(session, false);
+      const closed = yield* guestRequest(
+        socketPath,
+        "POST /mcp HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+      assert.equal(statusLine(closed), "HTTP/1.1 503 Service Unavailable");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
