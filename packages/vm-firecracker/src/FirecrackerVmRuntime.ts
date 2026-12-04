@@ -7,6 +7,7 @@ import type { ThreadId, VmSettings, VmState } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -144,9 +145,13 @@ const make = Effect.gen(function* () {
   const environment = yield* HostProcess.Environment;
   const nodePath = yield* HostProcess.ExecutablePath;
   const userId = yield* HostProcess.UserId;
-  const hostContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
-  const provideHost = Effect.provideContext(hostContext);
-  const runFork = Effect.runForkWith(hostContext);
+  const layerContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  // Only these: the full layer context carries the layer's Scope, which would replace a caller's
+  // (a spawn's process and idle lease would then live until the server stops).
+  const provideHost = Effect.provideContext(
+    Context.pick(FileSystem.FileSystem, Path.Path)(layerContext),
+  );
+  const runFork = Effect.runForkWith(layerContext);
   const layerScope = yield* Effect.scope;
   // Every VM's scope forks from this one, so the graceful stop below runs before any of them closes.
   const vmsScope = yield* Scope.fork(layerScope);

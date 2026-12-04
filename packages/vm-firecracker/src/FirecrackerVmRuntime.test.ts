@@ -411,6 +411,10 @@ describe("FirecrackerVmRuntime", () => {
         yield* awaitState("running");
         const kept = yield* again.exec({ command: ["cat", "/workspace/sub/notes.txt"] });
         assert.equal(kept.stdout, "kept");
+        // A spawned process and its lease belong to the caller's scope (a Claude CLI's lifetime).
+        yield* Effect.scoped(again.spawn({ command: ["sleep", "1002"] }));
+        const ended = yield* again.exec({ command: ["pgrep", "-c", "-x", "sleep"] });
+        assert.equal(ended.stdout.trim(), "0");
         // Nothing runs now, so the VM stops after the idle timeout.
         yield* awaitState("stopping");
         yield* awaitState("stopped");
