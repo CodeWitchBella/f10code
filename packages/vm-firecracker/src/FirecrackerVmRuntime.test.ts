@@ -6,7 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, ThreadId } from "@t3tools/contracts";
-import { AgentScope, agentScopeCommand } from "@t3tools/shared/AgentScope";
+import { AgentScope, agentScopeCommand, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Context from "effect/Context";
@@ -102,7 +102,7 @@ const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
-  readonly agentScope?: AgentScope["Service"];
+  readonly agentScope?: AgentScopeShape;
   readonly scope: Scope.Scope;
 }) =>
   Layer.buildWithScope(
@@ -223,7 +223,7 @@ describe("FirecrackerVmRuntime", () => {
         );
         // Firecracker runs in the server's agent slice, launched as the wrapped command (which
         // execs into it, so the recorded pid is Firecracker's), and never under a thread's scope.
-        const wrapped: Array<Parameters<AgentScope["Service"]["wrap"]>[0]> = [];
+        const wrapped: Array<Parameters<AgentScopeShape["wrap"]>[0]> = [];
         const runtime = yield* buildRuntime({
           baseDir,
           scope,
