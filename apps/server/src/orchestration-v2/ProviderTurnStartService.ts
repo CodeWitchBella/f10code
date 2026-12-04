@@ -1079,6 +1079,7 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          awaitProviderCheck: true,
         })
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {

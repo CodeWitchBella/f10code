@@ -56,7 +56,9 @@ refused.
   rewind follow it. When the thread can't be read, treat it as a VM thread.
 - **VM support is a provider capability.** Launch (`ThreadLaunchService.resolveWorkspaceIsolation`)
   and every runtime policy resolve check the instance snapshot's `supportsVmIsolation`, never the
-  driver; a run whose provider lacks it fails visibly. An adapter that declares it must branch on
+  driver; a run whose provider lacks it fails visibly. Right after the server starts, a snapshot
+  is a placeholder until its first check (a probe): command decisions let it through, and the
+  launch and the turn start wait for the check (`awaitProviderCheck`), so no decision does I/O. An adapter that declares it must branch on
   `runtimePolicy.isolation === "vm"` and then spawn only through the VM handle, pass an allowlisted
   environment (never the instance's), hand the guest nothing that names or comes from the host
   (paths, launch arguments, settings files, skills), read guest state only from the mirror, and

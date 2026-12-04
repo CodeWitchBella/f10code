@@ -62,7 +62,6 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -670,7 +669,9 @@ const make = Effect.gen(function* () {
           `Project "${project?.title ?? input.projectId}" is not a Git repository, so it cannot start a VM thread.`,
         );
       }
-      const provider = yield* RuntimePolicy.checkedSnapshot(providerInstances, input.instanceId);
+      const provider = yield* ProviderInstanceRegistry.checkedSnapshot(input.instanceId).pipe(
+        Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providerInstances),
+      );
       if (provider?.supportsVmIsolation !== true) {
         return yield* refuse(
           "provider-unsupported",

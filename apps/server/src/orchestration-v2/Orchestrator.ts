@@ -216,11 +216,7 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
-import {
-  isRuntimePolicyAboveCeilingError,
-  isRuntimePolicyVmUnsupportedError,
-  RuntimePolicyV2,
-} from "./RuntimePolicy.ts";
+import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -5151,10 +5147,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ) {
               // The runtime policy knows whether the new instance can run in this thread's VM.
               yield* runtimePolicy.resolve({ thread, modelSelection: command.modelSelection }).pipe(
-                Effect.catchIf(
-                  (error) => !isRuntimePolicyVmUnsupportedError(error),
-                  () => Effect.void,
-                ),
+                Effect.catchTags({
+                  RuntimePolicyResolveError: () => Effect.void,
+                  RuntimePolicyAboveCeilingError: () => Effect.void,
+                }),
                 mapDispatchError(command),
               );
             }

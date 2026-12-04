@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { VM_GUEST_WORKSPACE } from "@t3tools/vm-firecracker/runtime";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -67,8 +68,6 @@ class RuntimePolicyVmUnsupportedError extends Schema.TaggedError<RuntimePolicyVm
   }
 }
 
-export const isRuntimePolicyVmUnsupportedError = Schema.is(RuntimePolicyVmUnsupportedError);
-
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
@@ -88,6 +87,11 @@ export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
+    /**
+     * Wait for the first check of a VM thread's provider instance, a probe, rather than letting a
+     * startup placeholder through. Turn starts set it; command decisions must not.
+     */
+    readonly awaitProviderCheck?: boolean;
   }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
 }
 
@@ -125,44 +129,37 @@ const refuseAboveCeiling = (
     : Effect.void;
 };
 
-// The guest folder that holds a VM thread's clone.
-const VM_WORKSPACE_PATH = "/workspace";
-
-/**
- * An instance's snapshot. Right after the server starts it is a placeholder that says nothing
- * about VMs, so a VM launch or a resumed VM turn waits for the first check instead of being refused.
- */
-export const checkedSnapshot = Effect.fn("RuntimePolicyV2.checkedSnapshot")(function* (
-  providerInstances: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
-  instanceId: ProviderInstanceId,
-) {
-  const instance = yield* providerInstances.getInstance(instanceId);
-  if (instance === undefined) return undefined;
-  return (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false))
-    ? yield* instance.snapshot.refresh
-    : yield* instance.snapshot.getSnapshot;
-});
-
 /**
  * A VM thread runs in its guest's workspace and nowhere else: no host folder, no fallback to the
- * project root, and only on an instance whose snapshot says it can run inside a VM.
+ * project root, and only on an instance whose snapshot says it can run inside a VM. A startup
+ * placeholder snapshot refuses nothing until a turn start waits for the real check.
  */
 const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(function* (
-  providerInstances: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
   input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
   maxRuntimeMode: RuntimeMode | undefined,
 ) {
-  const snapshot = yield* checkedSnapshot(providerInstances, input.modelSelection.instanceId);
-  if (snapshot?.supportsVmIsolation !== true) {
+  const instanceId = input.modelSelection.instanceId;
+  const instance = yield* (yield* ProviderInstanceRegistry.ProviderInstanceRegistry).getInstance(
+    instanceId,
+  );
+  const pending =
+    input.awaitProviderCheck !== true &&
+    instance !== undefined &&
+    (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false));
+  const snapshot =
+    input.awaitProviderCheck === true
+      ? yield* ProviderInstanceRegistry.checkedSnapshot(instanceId)
+      : yield* instance?.snapshot.getSnapshot ?? Effect.undefined;
+  if (!pending && snapshot?.supportsVmIsolation !== true) {
     return yield* new RuntimePolicyVmUnsupportedError({
       threadId: input.thread.id,
-      providerInstanceId: input.modelSelection.instanceId,
+      providerInstanceId: instanceId,
     });
   }
   return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-    runtimeMode: providerRuntimeMode(input.thread.runtimeMode, snapshot.supportedRuntimeModes),
+    runtimeMode: providerRuntimeMode(input.thread.runtimeMode, snapshot?.supportedRuntimeModes),
     interactionMode: input.thread.interactionMode,
-    cwd: VM_WORKSPACE_PATH,
+    cwd: VM_GUEST_WORKSPACE,
     isolation: "vm",
     ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
   });
@@ -185,10 +182,11 @@ export const layerEnforcingVmIsolation: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolveWithVmIsolation")(function* (input) {
         if (input.thread.isolation !== "vm") return yield* base.resolve(input);
         yield* refuseAboveCeiling(managedPolicy, input.thread);
-        return yield* resolveVmThreadPolicy(
-          providerInstances,
-          input,
-          managedPolicy?.limits?.maxRuntimeMode,
+        return yield* resolveVmThreadPolicy(input, managedPolicy?.limits?.maxRuntimeMode).pipe(
+          Effect.provideService(
+            ProviderInstanceRegistry.ProviderInstanceRegistry,
+            providerInstances,
+          ),
         );
       }),
     });
@@ -234,7 +232,12 @@ export const layerFromProjectStore: Layer.Layer<
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         if (input.thread.isolation === "vm") {
-          return yield* resolveVmThreadPolicy(providerInstances, input, maxRuntimeMode);
+          return yield* resolveVmThreadPolicy(input, maxRuntimeMode).pipe(
+            Effect.provideService(
+              ProviderInstanceRegistry.ProviderInstanceRegistry,
+              providerInstances,
+            ),
+          );
         }
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =

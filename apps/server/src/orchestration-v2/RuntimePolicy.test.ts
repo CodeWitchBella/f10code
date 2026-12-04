@@ -75,6 +75,10 @@ const antigravityInstanceId = ProviderInstanceId.make("antigravity");
 const vmInstanceId = ProviderInstanceId.make("claude_vm");
 // Not probed yet, as every instance is right after the server starts.
 const uncheckedVmInstanceId = ProviderInstanceId.make("claude_vm_unchecked");
+// Its first check says it can't run in a VM.
+const uncheckedHostOnlyInstanceId = ProviderInstanceId.make("claude_host_unchecked");
+// Instances whose first check ran: a probe of the provider.
+const firstChecks: Array<ProviderInstanceId> = [];
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
@@ -86,10 +90,15 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
         ...(instanceId === vmInstanceId ? { supportsVmIsolation: true } : {}),
       } as ServerProvider),
-      ...(instanceId === uncheckedVmInstanceId
+      ...(instanceId === uncheckedVmInstanceId || instanceId === uncheckedHostOnlyInstanceId
         ? {
             isAwaitingFirstCheck: Effect.succeed(true),
-            refresh: Effect.succeed({ supportsVmIsolation: true } as ServerProvider),
+            refresh: Effect.sync(() => {
+              firstChecks.push(instanceId);
+              return (
+                instanceId === uncheckedVmInstanceId ? { supportsVmIsolation: true } : {}
+              ) as ServerProvider;
+            }),
           }
         : {}),
     },
@@ -240,12 +249,27 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
           isolation: "vm",
         });
 
-        // A turn the server resumes right after starting must not be refused by the placeholder.
-        const unchecked = yield* policy.resolve({
+        // Right after the server starts, a command decision lets the placeholder through without
+        // probing; the turn start waits for the check, and only a checked "no" refuses.
+        const unchecked = { instanceId: uncheckedVmInstanceId, model: "test-model" };
+        const hostOnly = { instanceId: uncheckedHostOnlyInstanceId, model: "test-model" };
+        assert.equal(
+          (yield* policy.resolve({ thread, modelSelection: unchecked })).isolation,
+          "vm",
+        );
+        assert.equal((yield* policy.resolve({ thread, modelSelection: hostOnly })).isolation, "vm");
+        assert.deepEqual(firstChecks, []);
+        const started = yield* policy.resolve({
           thread,
-          modelSelection: { instanceId: uncheckedVmInstanceId, model: "test-model" },
+          modelSelection: unchecked,
+          awaitProviderCheck: true,
         });
-        assert.equal(unchecked.isolation, "vm");
+        assert.equal(started.isolation, "vm");
+        const startRefused = yield* policy
+          .resolve({ thread, modelSelection: hostOnly, awaitProviderCheck: true })
+          .pipe(Effect.flip);
+        assert.equal(startRefused._tag, "RuntimePolicyVmUnsupportedError");
+        assert.deepEqual(firstChecks, [uncheckedVmInstanceId, uncheckedHostOnlyInstanceId]);
 
         const refused = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
         assert.equal(refused._tag, "RuntimePolicyVmUnsupportedError");
