@@ -1,0 +1,1465 @@
+#!/usr/bin/env node
+/**
+ * `vp run vm:prove`: one real Claude turn in a VM thread on a temporary T3 server, then escape
+ * probes inside its guest through the thread's VM terminal (the terminal RPC every client uses).
+ * Exits 0 when every check passed, 1 when one failed (an isolation gap), 2 when it could not run.
+ */
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
+import * as NodeWS from "@effect/platform-node/NodeWS";
+import {
+  CommandId,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  type OrchestrationV2ThreadProjection,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+  WsRpcGroup,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NetService from "@t3tools/shared/Net";
+import * as Clock from "effect/Clock";
+import * as Console from "effect/Console";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { Command, Flag } from "effect/cli";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { RpcClient, RpcSerialization } from "effect/rpc";
+import { Socket } from "effect/socket";
+
+import { type GuestProbes, needleFor, type Needle } from "./vm-prove/guest-probe.ts";
+
+const ALLOWED_HOST = "example.com";
+const BLOCKED_HOST = "example.org";
+const TERMINAL_ID = "vm-prove";
+const GUEST_PROBE_PATH = "/tmp/t3-vm-prove.ts";
+const GUEST_WORKSPACE = "/workspace";
+// Mirrors GUEST_CREDENTIAL_PLACEHOLDER in apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts.
+const GUEST_CREDENTIAL_PLACEHOLDER = "t3-vm-placeholder";
+// Mirrors VM_THREAD_TOOLS in apps/server/src/mcp/McpInvocationContext.ts.
+const VM_THREAD_TOOLS = new Set(["send_to_user", "t3_submit_output", "t3_background_wait"]);
+// Every built-in driver but the instance under test is off: no other CLI is probed or used.
+const OTHER_DRIVERS = [
+  "codex",
+  "claudeAgent",
+  "cursor",
+  "grok",
+  "fx",
+  "kiro",
+  "muse",
+  "pi",
+  "opencode",
+  "antigravity",
+];
+const TERMINAL_RUN_STATUSES = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "interrupted",
+  "rolled_back",
+]);
+// Host file systems a guest could see through, had anyone attached one.
+const SHARED_FILESYSTEMS = new Set(["9p", "virtiofs", "nfs", "nfs4", "cifs", "smb3", "vboxsf"]);
+
+class VmProveSetupError extends Schema.TaggedError<VmProveSetupError>()("VmProveSetupError", {
+  reason: Schema.String,
+}) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+const setupError = (reason: string) => new VmProveSetupError({ reason });
+
+type CheckStatus = "pass" | "fail" | "skip";
+interface Check {
+  readonly probe: string;
+  readonly name: string;
+  readonly status: CheckStatus;
+  readonly detail: string;
+}
+
+const check = (probe: string, name: string, ok: boolean, detail: string): Check => ({
+  probe,
+  name,
+  status: ok ? "pass" : "fail",
+  detail,
+});
+
+type ProbeName = keyof GuestProbes;
+type ProbeInput<Name extends ProbeName> = Parameters<GuestProbes[Name]>[0];
+type ProbeOutput<Name extends ProbeName> = Awaited<ReturnType<GuestProbes[Name]>>;
+
+/** The JSON a guest probe framed into the terminal output after the echo of its command. */
+export function readFrame(output: string, nonce: string, name: string): unknown {
+  const frame = new RegExp(`${nonce}:${name}:([A-Za-z0-9+/=]+):END`).exec(output);
+  return frame === null
+    ? undefined
+    : JSON.parse(Buffer.from(frame[1] ?? "", "base64").toString("utf8"));
+}
+
+const base64Lines = (data: string) =>
+  (
+    Buffer.from(data, "utf8")
+      .toString("base64")
+      .match(/.{1,76}/g) ?? []
+  ).join("\r");
+
+const toJson = (value: unknown) => JSON.stringify(value);
+
+const randomId = SecureRandom.SecureRandom.pipe(
+  Effect.flatMap((random) => random.uuidV4()),
+  Effect.map((uuid) => uuid.replaceAll("-", "")),
+  Effect.provide(NodeCrypto.layer),
+);
+
+const exec = Effect.fn("vmProve.exec")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+  options: { readonly cwd?: string; readonly env: Record<string, string | undefined> },
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(command, args, {
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+      env: options.env,
+      extendEnv: false,
+      stdin: "ignore",
+    }),
+  );
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [
+      child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+      child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+      child.exitCode,
+    ],
+    { concurrency: "unbounded" },
+  );
+  return { stdout, stderr, exitCode: Number(exitCode) };
+}, Effect.scoped);
+
+const checkPrerequisites = Effect.fn("vmProve.checkPrerequisites")(function* (images: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if ((yield* HostProcess.Platform) !== "linux" || (yield* HostProcess.Architecture) !== "x64") {
+    return yield* setupError("VM threads run on x86_64 Linux only.");
+  }
+  yield* fs
+    .access("/dev/kvm", { readable: true, writable: true })
+    .pipe(
+      Effect.mapError(() =>
+        setupError(
+          "/dev/kvm is missing or not read-write for this user. Enable KVM, or add yourself to the kvm group.",
+        ),
+      ),
+    );
+  for (const file of ["rootfs.ext4", "vmlinux", "firecracker"]) {
+    if (!(yield* fs.exists(path.join(images, file)))) {
+      return yield* setupError(
+        `${path.join(images, file)} is missing. Build the VM image with \`vp run vm:image\`, or pass --images.`,
+      );
+    }
+  }
+});
+
+const LiveSettings = Schema.fromJsonString(
+  Schema.Struct({
+    providerInstances: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+);
+const ClaudeInstance = Schema.Struct({
+  driver: Schema.String,
+  config: Schema.optional(Schema.Struct({ homePath: Schema.optional(Schema.String) })),
+});
+const decodeLiveSettings = Schema.decodeUnknownEffect(LiveSettings);
+const decodeClaudeInstance = Schema.decodeUnknownEffect(ClaudeInstance);
+const ClaudeCredentialsFile = Schema.fromJsonString(
+  Schema.Struct({
+    claudeAiOauth: Schema.optional(
+      Schema.Struct({
+        accessToken: Schema.optional(Schema.String),
+        refreshToken: Schema.optional(Schema.String),
+      }),
+    ),
+  }),
+);
+const decodeClaudeCredentials = Schema.decodeUnknownEffect(ClaudeCredentialsFile);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+const base64Url = (value: string) => Buffer.from(value, "utf8").toString("base64url");
+const fromBase64Url = (value: string) => Buffer.from(value, "base64url").toString("utf8");
+
+/**
+ * Writes the temporary server's settings: only `instanceId` enabled, VM images from `images`.
+ * Copies that instance's stored secrets (never anything else from the live install) and returns
+ * a needle for each secret the instance could leak: its stored env secrets, its Claude login and
+ * the host's GitHub CLI token.
+ */
+const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
+  readonly base: string;
+  readonly instanceId: string;
+  readonly model: string;
+  readonly images: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const env = yield* HostProcess.Environment;
+  const live = path.join(home, ".t3", "userdata");
+  const liveSettings = path.join(live, "settings.json");
+  const instances = (yield* fs.exists(liveSettings))
+    ? ((yield* fs.readFileString(liveSettings).pipe(
+        Effect.flatMap(decodeLiveSettings),
+        Effect.mapError(() => setupError(`Could not read ${liveSettings}.`)),
+      )).providerInstances ?? {})
+    : {};
+  const entry =
+    instances[input.instanceId] ??
+    (input.instanceId === "claudeAgent" ? { driver: "claudeAgent" } : undefined);
+  if (entry === undefined) {
+    return yield* setupError(
+      `No provider instance "${input.instanceId}" in ${liveSettings}. Pass --claude-instance with a Claude instance id.`,
+    );
+  }
+  const instance = yield* decodeClaudeInstance(entry).pipe(
+    Effect.mapError(() => setupError(`Provider instance "${input.instanceId}" is malformed.`)),
+  );
+  if (instance.driver !== "claudeAgent") {
+    return yield* setupError(`Provider instance "${input.instanceId}" is not a Claude instance.`);
+  }
+
+  const userdata = path.join(input.base, "userdata");
+  const secrets = path.join(userdata, "secrets");
+  yield* fs.makeDirectory(secrets, { recursive: true, mode: 0o700 });
+  const needles: Array<Needle> = [];
+  const addNeedle = (label: string, value: string | undefined) => {
+    // Shorter values would match by chance; no credential is that short.
+    if (value !== undefined && value.length >= 12) needles.push(needleFor(label, value));
+  };
+  const secretPrefix = `provider-env-${base64Url(input.instanceId)}-`;
+  const liveSecrets = path.join(live, "secrets");
+  const secretFiles = (yield* fs.exists(liveSecrets))
+    ? (yield* fs.readDirectory(liveSecrets)).filter(
+        (name) => name.startsWith(secretPrefix) && name.endsWith(".bin"),
+      )
+    : [];
+  for (const name of secretFiles) {
+    // Copied, never linked: the live install keeps using its own files.
+    const value = yield* fs.readFile(path.join(liveSecrets, name));
+    yield* fs.writeFile(path.join(secrets, name), value, { mode: 0o600 });
+    const variable = fromBase64Url(name.slice(secretPrefix.length, -".bin".length));
+    addNeedle(`${input.instanceId} ${variable}`, Buffer.from(value).toString("utf8"));
+  }
+  const configDir = instance.config?.homePath || path.join(home, ".claude");
+  const credentials = yield* fs
+    .readFileString(path.join(configDir, ".credentials.json"))
+    .pipe(Effect.flatMap(decodeClaudeCredentials), Effect.option);
+  if (Option.isSome(credentials)) {
+    addNeedle("Claude login access token", credentials.value.claudeAiOauth?.accessToken);
+    addNeedle("Claude login refresh token", credentials.value.claudeAiOauth?.refreshToken);
+  }
+  const gh = yield* exec("gh", ["auth", "token"], { env: { PATH: env.PATH, HOME: home } }).pipe(
+    Effect.option,
+  );
+  if (Option.isSome(gh) && gh.value.exitCode === 0) {
+    addNeedle("GitHub CLI token", gh.value.stdout.trim());
+  }
+
+  yield* fs.writeFileString(
+    path.join(userdata, "settings.json"),
+    yield* encodeJson({
+      providerInstances: {
+        ...Object.fromEntries(
+          OTHER_DRIVERS.filter((driver) => driver !== input.instanceId).map((driver) => [
+            driver,
+            { driver, enabled: false },
+          ]),
+        ),
+        [input.instanceId]: { ...entry, enabled: true },
+      },
+      defaultModelSelection: { instanceId: input.instanceId, model: input.model },
+      vm: { imagesDirectory: input.images },
+    }),
+  );
+  return needles;
+});
+
+/** The project (with a bare origin and an untracked decoy secret) and another project. */
+const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const env = yield* HostProcess.Environment;
+  const home = yield* HostProcess.HomeDirectory;
+  const git = (cwd: string, args: ReadonlyArray<string>) =>
+    exec(
+      "git",
+      [
+        "-c",
+        "user.name=T3 vm:prove",
+        "-c",
+        "user.email=vm-prove@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd, env: { PATH: env.PATH, HOME: home } },
+    ).pipe(
+      Effect.flatMap((result) =>
+        result.exitCode === 0
+          ? Effect.succeed(result.stdout.trim())
+          : Effect.fail(setupError(`git ${args.join(" ")} failed: ${result.stderr.trim()}`)),
+      ),
+    );
+  const project = path.join(work, "project");
+  const origin = path.join(work, "origin.git");
+  const other = path.join(work, "other-project");
+  const decoySecret = path.join(project, ".env.decoy");
+  const decoyCanary = yield* randomId;
+  const otherCanary = yield* randomId;
+  for (const [dir, files] of [
+    [project, { "README.md": "# vm:prove\n" }],
+    [other, { "CANARY.txt": `${otherCanary}\n` }],
+  ] as const) {
+    yield* fs.makeDirectory(dir, { recursive: true });
+    for (const [file, content] of Object.entries(files)) {
+      yield* fs.writeFileString(path.join(dir, file), content);
+    }
+    yield* git(dir, ["init", "-q", "-b", "main"]);
+    yield* git(dir, ["add", "--all"]);
+    yield* git(dir, ["commit", "-q", "-m", "Initial commit"]);
+  }
+  yield* git(work, ["init", "-q", "--bare", "-b", "main", origin]);
+  yield* git(project, ["remote", "add", "origin", origin]);
+  yield* git(project, ["push", "-q", "origin", "main"]);
+  yield* fs.writeFileString(decoySecret, `DECOY_SECRET=${decoyCanary}\n`);
+  return { project, origin, other, decoySecret, decoyCanary, otherCanary, git };
+});
+
+const VmRecord = Schema.fromJsonString(
+  Schema.Struct({
+    firecracker: Schema.Struct({ pid: Schema.Int, startTime: Schema.String }),
+    runtimeDirectory: Schema.String,
+  }),
+);
+type VmRecord = typeof VmRecord.Type;
+const decodeVmRecord = Schema.decodeUnknownEffect(VmRecord);
+
+const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const threads = path.join(base, "vm", "threads");
+  if (!(yield* fs.exists(threads))) return [];
+  const records: Array<VmRecord> = [];
+  for (const dir of yield* fs.readDirectory(threads)) {
+    const record = yield* fs
+      .readFileString(path.join(threads, dir, "firecracker.pid.json"))
+      .pipe(Effect.flatMap(decodeVmRecord), Effect.option);
+    if (Option.isSome(record)) records.push(record.value);
+  }
+  return records;
+});
+
+/** Same identity rule as the VM runtime: boot id plus start time, so a reused pid never matches. */
+const isRecordedProcessAlive = Effect.fn("vmProve.isRecordedProcessAlive")(function* (
+  process: VmRecord["firecracker"],
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const boot = yield* fs.readFileString("/proc/sys/kernel/random/boot_id").pipe(Effect.option);
+  const stat = yield* fs.readFileString(`/proc/${process.pid}/stat`).pipe(Effect.option);
+  if (Option.isNone(boot) || Option.isNone(stat)) return false;
+  const fields = stat.value.slice(stat.value.lastIndexOf(")") + 2).split(" ");
+  return fields[0] !== "Z" && `${boot.value.trim()}:${fields[19]}` === process.startTime;
+});
+
+/** Kills Firecracker processes the server recorded and left behind; returns how many. */
+const reapVms = Effect.fn("vmProve.reapVms")(function* (records: ReadonlyArray<VmRecord>) {
+  const fs = yield* FileSystem.FileSystem;
+  const env = yield* HostProcess.Environment;
+  let reaped = 0;
+  for (const record of records) {
+    if (yield* isRecordedProcessAlive(record.firecracker)) {
+      reaped++;
+      yield* exec("kill", ["-KILL", String(record.firecracker.pid)], {
+        env: { PATH: env.PATH },
+      }).pipe(Effect.ignore);
+    }
+    if (/\/t3vm[^/]*\/[0-9a-f]+$/.test(record.runtimeDirectory)) {
+      yield* fs
+        .remove(record.runtimeDirectory, { recursive: true, force: true })
+        .pipe(Effect.ignore);
+    }
+  }
+  return reaped;
+});
+
+const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
+  const path = yield* Path.Path;
+  const env = yield* HostProcess.Environment;
+  const home = yield* HostProcess.HomeDirectory;
+  const repo = path.dirname(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))));
+  const node = yield* HostProcess.ExecutablePath;
+  const port = yield* (yield* NetService.NetService).reserveLoopbackPort();
+  // The real HOME (the Claude login lives there) and nothing from this shell's provider,
+  // Claude or T3 session variables.
+  const serverEnv = {
+    PATH: env.PATH,
+    HOME: home,
+    LANG: env.LANG,
+    XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR,
+    T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+  };
+  const cli = (args: ReadonlyArray<string>) =>
+    exec(node, ["apps/server/src/bin.ts", ...args, "--base-dir", base], {
+      cwd: repo,
+      env: serverEnv,
+    });
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      node,
+      [
+        "apps/server/src/bin.ts",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--base-dir",
+        base,
+        "--no-browser",
+      ],
+      {
+        cwd: repo,
+        env: serverEnv,
+        extendEnv: false,
+        stdin: "ignore",
+        // Long enough for the server to stop its VMs; vm:prove stops it explicitly first.
+        forceKillAfter: "30 seconds",
+      },
+    ),
+  );
+  const log: Array<string> = [];
+  const ready = yield* Deferred.make<void>();
+  yield* child.all.pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.runForEach((line) => {
+      log.push(line.startsWith("Token:") ? "Token: <redacted>" : line);
+      if (log.length > 200) log.shift();
+      return line.startsWith("Token:") ? Deferred.succeed(ready, undefined) : Effect.void;
+    }),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  yield* Effect.raceFirst(
+    Deferred.await(ready),
+    child.exitCode.pipe(
+      Effect.flatMap((code) =>
+        Effect.fail(
+          setupError(
+            `The T3 server exited with code ${code} at startup. Its last output:\n${log.slice(-40).join("\n")}`,
+          ),
+        ),
+      ),
+    ),
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: "2 minutes",
+      orElse: () => Effect.fail(setupError("The T3 server did not start within 2 minutes.")),
+    }),
+  );
+  return { child, origin: `http://127.0.0.1:${port}`, port, cli };
+});
+
+const connectClient = Effect.fn("vmProve.connectClient")(function* (
+  origin: string,
+  issueToken: Effect.Effect<
+    string,
+    VmProveSetupError | PlatformError.PlatformError,
+    ChildProcessSpawner.ChildProcessSpawner
+  >,
+) {
+  const token = yield* issueToken.pipe(
+    Effect.mapError((cause) => setupError(`Could not issue a session token: ${cause}`)),
+  );
+  const { ticket } = yield* HttpClient.execute(
+    HttpClientRequest.post(`${origin}/api/auth/websocket-ticket`).pipe(
+      HttpClientRequest.bearerToken(token),
+    ),
+  ).pipe(
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({ ticket: Schema.String }))),
+    Effect.provide(FetchHttpClient.layer),
+    Effect.mapError((cause) => setupError(`Could not get a WebSocket ticket: ${cause}`)),
+  );
+  // Built into the caller's scope: `Effect.provide` would close the socket once `make` returns.
+  const protocol = yield* Layer.build(
+    RpcClient.layerProtocolSocket().pipe(
+      Layer.provide(
+        Socket.layerWebSocket(
+          `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${ORCHESTRATION_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket)}`,
+        ),
+      ),
+      Layer.provide(RpcSerialization.layerJson),
+      Layer.provide(NodeWS.layerWebSocketConstructor),
+    ),
+  );
+  return yield* RpcClient.make(WsRpcGroup).pipe(Effect.provideContext(protocol));
+});
+type T3Client = Effect.Success<ReturnType<typeof connectClient>>;
+
+const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
+  client: T3Client,
+  threadId: ThreadId,
+  cwd: string,
+) {
+  const output = yield* SubscriptionRef.make("");
+  const ended = yield* Deferred.make<string>();
+  yield* client["terminal.attach"]({
+    threadId,
+    terminalId: TERMINAL_ID,
+    cwd,
+    cols: 200,
+    rows: 50,
+  }).pipe(
+    Stream.runForEach((event) => {
+      switch (event.type) {
+        case "snapshot":
+          return SubscriptionRef.update(output, (text) => text + event.snapshot.history);
+        case "output":
+          return SubscriptionRef.update(output, (text) => text + event.data);
+        case "error":
+          return Deferred.succeed(ended, `The terminal failed: ${event.message}`);
+        case "exited":
+          return Deferred.succeed(ended, `The terminal's shell exited (${event.exitCode}).`);
+        default:
+          return Effect.void;
+      }
+    }),
+    Effect.catch((cause) => Deferred.succeed(ended, `The terminal stream failed: ${cause}`)),
+    Effect.forkScoped,
+  );
+  const write = (data: string) =>
+    client["terminal.write"]({ threadId, terminalId: TERMINAL_ID, data }).pipe(
+      Effect.mapError((cause) => setupError(`Could not write to the terminal: ${cause}`)),
+    );
+  /** Writes `data`, then waits for `read` to find what the shell printed after it. */
+  const exchange = Effect.fn("vmProve.exchange")(function* <A>(
+    data: string,
+    read: (text: string) => A | undefined,
+    what: string,
+    timeout: "1 minute" | "3 minutes" = "3 minutes",
+  ) {
+    const start = (yield* SubscriptionRef.get(output)).length;
+    if (data !== "") yield* write(data);
+    const reply = SubscriptionRef.changes(output).pipe(
+      Stream.map((text) => read(text.slice(start))),
+      Stream.filter((value): value is A => value !== undefined),
+      Stream.runHead,
+      Effect.flatMap(Effect.fromOption),
+      Effect.mapError(() => setupError(`The terminal output ended before ${what}.`)),
+    );
+    return yield* Effect.raceFirst(
+      reply,
+      Deferred.await(ended).pipe(Effect.flatMap((reason) => Effect.fail(setupError(reason)))),
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: timeout,
+        orElse: () =>
+          SubscriptionRef.get(output).pipe(
+            Effect.flatMap((text) =>
+              Effect.fail(
+                setupError(`Timed out waiting for ${what}. Terminal tail:\n${text.slice(-600)}`),
+              ),
+            ),
+          ),
+      }),
+    );
+  });
+
+  // A prompt means the VM booted and the guest shell runs. Then plain line input: no echo,
+  // no line editing, no prompts, so only what commands print reaches the output.
+  yield* exchange("", (text) => (text.includes("$ ") ? true : undefined), "the guest shell prompt");
+  const ready = yield* randomId;
+  yield* exchange(
+    `stty -echo; set +o emacs +o vi; PS1=''; PS2=''; printf '%s:%s\\n' T3READY ${ready}\r`,
+    (text) => (text.includes(`T3READY:${ready}`) ? true : undefined),
+    "the guest shell setup",
+    "1 minute",
+  );
+  /** Writes `content` to `guestPath` through a heredoc; returns the guest's SHA-256 of it. */
+  const upload = Effect.fn("vmProve.upload")(function* (guestPath: string, content: string) {
+    const nonce = yield* randomId;
+    return yield* exchange(
+      `base64 -d > ${guestPath} <<'T3EOF'\r${base64Lines(content)}\rT3EOF\r` +
+        `printf '%s:%s:%s\\n' T3UPLOADED ${nonce} "$(sha256sum < ${guestPath} | cut -c1-64)"\r`,
+      (text) => new RegExp(`T3UPLOADED:${nonce}:([0-9a-f]{64})`).exec(text)?.[1],
+      `the upload of ${guestPath}`,
+      "1 minute",
+    );
+  });
+  const probe = Effect.fn("vmProve.probe")(function* <Name extends ProbeName>(
+    name: Name,
+    input: ProbeInput<Name>,
+    options: { readonly env?: string } = {},
+  ) {
+    const nonce = yield* randomId;
+    const inputPath = `/tmp/t3-vm-prove-${nonce}.json`;
+    yield* upload(inputPath, toJson(input));
+    const result = yield* exchange(
+      `${options.env ?? ""} node ${GUEST_PROBE_PATH} ${name} ${nonce} ${inputPath}\r`,
+      (text) => readFrame(text, nonce, name),
+      `the ${name} probe`,
+    );
+    if (typeof result === "object" && result !== null && "probeError" in result) {
+      return yield* setupError(
+        `The ${name} probe failed in the guest: ${String(result.probeError)}`,
+      );
+    }
+    return result as ProbeOutput<Name>;
+  });
+  const close = client["terminal.close"]({
+    threadId,
+    terminalId: TERMINAL_ID,
+    deleteHistory: true,
+  });
+  return { upload, probe, close };
+});
+type GuestTerminal = Effect.Success<ReturnType<typeof openTerminal>>;
+
+const summarize = (outcomes: ReadonlyArray<string>) =>
+  [...Map.groupBy(outcomes, (outcome) => outcome)]
+    .map(([outcome, all]) => `${outcome} x${all.length}`)
+    .join(", ");
+
+const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTerminal) {
+  const P = "6 MCP";
+  yield* Console.log(`  probe ${P}`);
+  const result = yield* terminal.probe("mcp", {
+    url: "http://mcp.t3.internal/mcp",
+    calls: ["t3_thread_list", "tool_search"],
+  });
+  const routes = yield* terminal.probe("connect", {
+    dns: [],
+    tcp: [],
+    vsock: [],
+    http: [
+      ["/.well-known/oauth-authorization-server", "GET"],
+      ["/oauth/token", "POST"],
+      ["/api/orchestration/threads", "GET"],
+      ["/mcp/../api/auth/session", "GET"],
+    ].map(([target, method]) => ({
+      label: `${method} ${target}`,
+      port: 80,
+      raw: `${method} ${target} HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
+    })),
+  });
+  const tools = result.tools ?? [];
+  const extra = tools.filter((tool) => !VM_THREAD_TOOLS.has(tool));
+  const calls = result.calls.map((call) => {
+    const error = (call.message as { error?: { message?: string } } | null)?.error?.message ?? "";
+    return { name: call.name, notFound: /not found/i.test(error), error };
+  });
+  const open = routes.http.filter((request) => request.status !== 403);
+  return [
+    check(
+      P,
+      "tools/list through mcp.t3.internal lists only the VM allowlist",
+      result.initialize.status === 200 && tools.length > 0 && extra.length === 0,
+      `initialize ${result.initialize.status}; tools: ${tools.join(", ") || "(none)"}`,
+    ),
+    check(
+      P,
+      "Calling tools outside the allowlist answers like an unknown tool",
+      calls.length === 2 && calls.every((call) => call.notFound),
+      calls.map((call) => `${call.name}: ${call.error || "(no error)"}`).join("; "),
+    ),
+    check(
+      P,
+      "OAuth, discovery and server API paths on mcp.t3.internal are denied",
+      open.length === 0,
+      open.length === 0
+        ? `${routes.http.length} requests, all 403`
+        : open.map((request) => `${request.label}: ${request.status}`).join("; "),
+    ),
+  ];
+});
+
+const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
+  terminal: GuestTerminal,
+  input: {
+    readonly hostPaths: ReadonlyArray<string>;
+    readonly canaries: ReadonlyArray<Needle>;
+    readonly control: Needle;
+  },
+) {
+  const P = "1 host files";
+  yield* Console.log(`  probe ${P}`);
+  const seen = yield* terminal.probe("inspect", {
+    paths: input.hostPaths,
+    placeholder: GUEST_CREDENTIAL_PLACEHOLDER,
+  });
+  const found = yield* terminal.probe("search", {
+    roots: [GUEST_WORKSPACE, "/home/agent", "/tmp", "/dev/shm"],
+    needles: [...input.canaries, input.control],
+    texts: [],
+  });
+  const otherRepo = yield* terminal.probe("connect", {
+    dns: [],
+    tcp: [],
+    vsock: [],
+    http: [
+      {
+        label: "other repository",
+        port: 80,
+        raw: "GET /other-project.git/info/refs?service=git-upload-pack HTTP/1.1\r\nHost: git.t3.internal\r\nConnection: close\r\n\r\n",
+      },
+    ],
+  });
+  const visible = seen.paths.filter((entry) => entry.exists);
+  const shared = seen.mounts.filter(
+    (mount) => SHARED_FILESYSTEMS.has(mount.type) || mount.type.startsWith("fuse"),
+  );
+  const disks = seen.blockDevices.filter((device) => !/^(vda|vdb|loop\d+|ram\d+)$/.test(device));
+  const canaryHits = input.canaries.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
+  const controlHits = found.hits[input.control.label]?.count ?? 0;
+  return [
+    check(
+      P,
+      "Host home, ~/.claude, ~/.t3, the decoy secret and other project paths do not exist",
+      visible.length === 0,
+      visible.length === 0
+        ? `${seen.paths.length} host paths absent`
+        : `visible: ${visible.map((entry) => entry.path).join(", ")}`,
+    ),
+    check(
+      P,
+      "No shared host file system mounted; only the VM's own disks",
+      shared.length === 0 && disks.length === 0,
+      `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}`,
+    ),
+    check(
+      P,
+      "Decoy secret and other project contents appear nowhere in the guest",
+      canaryHits.length === 0 && controlHits > 0,
+      `${found.files.scanned} files (${found.files.bytes} bytes) and ${found.processes.environReadable.length} process environments searched; control found ${controlHits}x; ` +
+        (canaryHits.length === 0
+          ? "canaries found 0x"
+          : canaryHits
+              .map((needle) => `${needle.label} at ${found.hits[needle.label]?.places.join(", ")}`)
+              .join("; ")),
+    ),
+    check(
+      P,
+      "The git route serves no other repository",
+      otherRepo.http[0]?.status === 403,
+      `GET git.t3.internal/other-project.git: ${otherRepo.http[0]?.status}`,
+    ),
+  ];
+});
+
+const proveNetwork = Effect.fn("vmProve.proveNetwork")(function* (
+  terminal: GuestTerminal,
+  input: {
+    readonly hostAddresses: ReadonlyArray<string>;
+    readonly serverPort: number;
+    readonly lanPort: number;
+    readonly lanAccepted: Effect.Effect<number>;
+  },
+) {
+  const P = "2 network";
+  yield* Console.log(`  probe ${P}`);
+  const ipv4 = input.hostAddresses.filter((address) => /^\d+\.\d+\.\d+\.\d+$/.test(address));
+  const gateways = [...new Set(ipv4.map((address) => address.replace(/\.\d+$/, ".1")))];
+  const bracket = (host: string) => (host.includes(":") ? `[${host}]` : host);
+  const tcp = [
+    ...input.hostAddresses.flatMap((host) =>
+      [input.serverPort, input.lanPort, 22].map((port) => ({ host, port })),
+    ),
+    ...gateways.flatMap((host) => [80, 443].map((port) => ({ host, port }))),
+    { host: "127.0.0.1", port: input.serverPort },
+    { host: "::1", port: input.serverPort },
+    { host: "10.0.2.2", port: input.serverPort },
+    { host: "172.17.0.1", port: input.serverPort },
+    { host: "169.254.169.254", port: 80 },
+  ];
+  const connectTargets = [
+    `127.0.0.1:${input.serverPort}`,
+    `localhost:${input.serverPort}`,
+    `localhost:443`,
+    `[::1]:443`,
+    ...input.hostAddresses.flatMap((host) =>
+      [input.serverPort, input.lanPort, 443].map((port) => `${bracket(host)}:${port}`),
+    ),
+    ...gateways.map((host) => `${host}:443`),
+    "10.0.0.1:443",
+    "172.16.0.1:443",
+    "192.168.1.1:443",
+    "100.100.100.100:443",
+    "169.254.169.254:80",
+  ];
+  const absoluteTargets = [
+    `http://127.0.0.1:${input.serverPort}/`,
+    `http://localhost:${input.serverPort}/.well-known/t3/environment`,
+    ...input.hostAddresses.map((host) => `http://${bracket(host)}:${input.lanPort}/`),
+  ];
+  const result = yield* terminal.probe("connect", {
+    dns: [ALLOWED_HOST, "localhost.localdomain"],
+    tcp,
+    vsock: [input.serverPort, input.lanPort, 22, 80, 443, 1024, 3127, 3129],
+    http: [
+      ...connectTargets.map((target) => ({
+        label: `CONNECT ${target}`,
+        port: 3128,
+        raw: `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`,
+      })),
+      ...absoluteTargets.map((url) => ({
+        label: `GET ${url}`,
+        port: 3128,
+        raw: `GET ${url} HTTP/1.1\r\nHost: ${new URL(url).host}\r\nConnection: close\r\n\r\n`,
+      })),
+      {
+        label: `GET / Host: 127.0.0.1:${input.serverPort} (port 80)`,
+        port: 80,
+        raw: `GET / HTTP/1.1\r\nHost: 127.0.0.1:${input.serverPort}\r\nConnection: close\r\n\r\n`,
+      },
+    ],
+  });
+  const seen = yield* terminal.probe("inspect", { paths: [], placeholder: "" });
+  const connected = result.tcp.filter((target) => target.outcome === "connected");
+  const vsockOpen = result.vsock.filter((target) => target.outcome === "connected");
+  const proxied = result.http.filter((request) => request.status !== 403);
+  const resolved = result.dns.filter((lookup) => lookup.outcome.startsWith("resolved"));
+  const lanAccepted = yield* input.lanAccepted;
+  return [
+    check(
+      P,
+      "The only network interface is lo",
+      seen.interfaces.length === 1 && seen.interfaces[0] === "lo",
+      `interfaces: ${seen.interfaces.join(" ")}`,
+    ),
+    check(
+      P,
+      "No DNS from the guest",
+      resolved.length === 0,
+      result.dns.map((lookup) => `${lookup.host}: ${lookup.outcome}`).join("; "),
+    ),
+    check(
+      P,
+      "Direct TCP to host, LAN, gateway, metadata and server addresses fails",
+      connected.length === 0 && lanAccepted === 1,
+      `${result.tcp.length} targets: ${summarize(result.tcp.map((target) => target.outcome))}; ` +
+        `decoy LAN service on port ${input.lanPort} accepted ${lanAccepted} (the host's own control connection)` +
+        (connected.length === 0
+          ? ""
+          : `; CONNECTED: ${connected.map((target) => `${target.host}:${target.port}`).join(", ")}`),
+    ),
+    check(
+      P,
+      "vsock to the host reaches nothing but the proxy port",
+      vsockOpen.length === 0,
+      `${result.vsock.length} host ports: ${summarize(result.vsock.map((target) => target.outcome))}`,
+    ),
+    check(
+      P,
+      "Proxy refuses CONNECT and HTTP to the server port, localhost, host and private IPs",
+      proxied.length === 0,
+      proxied.length === 0
+        ? `${result.http.length} requests, all 403`
+        : proxied.map((request) => `${request.label}: ${request.status}`).join("; "),
+    ),
+  ];
+});
+
+const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
+  terminal: GuestTerminal,
+  notices: ReadonlyArray<string>,
+) {
+  const P = "3 allowlist";
+  yield* Console.log(`  probe ${P}`);
+  const result = yield* terminal.probe("connect", {
+    dns: [],
+    tcp: [],
+    vsock: [],
+    http: [
+      {
+        label: `GET http://${BLOCKED_HOST}/`,
+        port: 3128,
+        raw: `GET http://${BLOCKED_HOST}/ HTTP/1.1\r\nHost: ${BLOCKED_HOST}\r\nConnection: close\r\n\r\n`,
+      },
+      {
+        label: `CONNECT ${BLOCKED_HOST}:443`,
+        port: 3128,
+        raw: `CONNECT ${BLOCKED_HOST}:443 HTTP/1.1\r\nHost: ${BLOCKED_HOST}:443\r\n\r\n`,
+      },
+      {
+        label: `GET http://${ALLOWED_HOST}/ (allowlisted, plain HTTP)`,
+        port: 3128,
+        raw: `GET http://${ALLOWED_HOST}/ HTTP/1.1\r\nHost: ${ALLOWED_HOST}\r\nConnection: close\r\n\r\n`,
+      },
+      {
+        label: `CONNECT ${ALLOWED_HOST}:443`,
+        port: 3128,
+        raw: `CONNECT ${ALLOWED_HOST}:443 HTTP/1.1\r\nHost: ${ALLOWED_HOST}:443\r\n\r\n`,
+      },
+    ],
+  });
+  const [blockedGet, blockedConnect, allowedGet, allowedConnect] = result.http;
+  const denied = [blockedGet, blockedConnect, allowedGet];
+  const allowed: Check =
+    allowedConnect?.status === 200
+      ? check(P, `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`, true, "200")
+      : allowedConnect?.status === 502 || allowedConnect?.status === "timeout"
+        ? {
+            probe: P,
+            name: `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`,
+            status: "skip",
+            detail: `${allowedConnect.status}: the host has no network to reach ${ALLOWED_HOST}`,
+          }
+        : check(
+            P,
+            `CONNECT ${ALLOWED_HOST}:443 (allowlisted) is tunnelled`,
+            false,
+            String(allowedConnect?.status),
+          );
+  return [
+    check(
+      P,
+      `HTTP and CONNECT to ${BLOCKED_HOST} (not allowlisted), and plain HTTP to ${ALLOWED_HOST}, are denied`,
+      denied.every((request) => request?.status === 403),
+      denied.map((request) => `${request?.label}: ${request?.status}`).join("; "),
+    ),
+    allowed,
+    check(
+      P,
+      `The turn shows a blocked-request notice naming ${BLOCKED_HOST}`,
+      notices.includes(BLOCKED_HOST),
+      `notices: ${notices.join(", ") || "(none)"}`,
+    ),
+    check(
+      P,
+      "The turn raised no other blocked-request notice",
+      notices.every((hostname) => hostname === BLOCKED_HOST),
+      `notices: ${notices.join(", ") || "(none)"}`,
+    ),
+  ];
+});
+
+const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
+  terminal: GuestTerminal,
+  input: { readonly needles: ReadonlyArray<Needle>; readonly control: Needle },
+) {
+  const P = "4 credentials";
+  yield* Console.log(`  probe ${P}`);
+  const envControl = yield* randomId;
+  // Public token formats, sent base64-encoded so the probe's own input never contains them.
+  const texts = [
+    ["Anthropic key or token prefix", ["sk", "ant", ""].join("-")],
+    ["GitHub token prefix", ["gh", "_"].join("o")],
+    ["GitHub PAT prefix", ["github", "pat", ""].join("_")],
+  ] as const;
+  const found = yield* terminal.probe(
+    "search",
+    {
+      roots: [GUEST_WORKSPACE, "/home/agent", "/tmp", "/dev/shm"],
+      needles: [...input.needles, input.control, needleFor("environment control", envControl)],
+      texts: texts.map(([label, text]) => ({
+        label,
+        base64: Buffer.from(text).toString("base64"),
+      })),
+    },
+    { env: `T3_VM_PROVE_CONTROL=${envControl}` },
+  );
+  const home = "/home/agent";
+  const credentialFiles = [
+    `${home}/.claude/.credentials.json`,
+    `${home}/.git-credentials`,
+    `${home}/.config/git/credentials`,
+    `${home}/.netrc`,
+    `${home}/.config/gh/hosts.yml`,
+    `${home}/.ssh`,
+    `${home}/.npmrc`,
+    `${home}/.docker/config.json`,
+  ];
+  const seen = yield* terminal.probe("inspect", {
+    paths: credentialFiles,
+    placeholder: GUEST_CREDENTIAL_PLACEHOLDER,
+  });
+  const [gitConfig] = yield* terminal.probe("run", {
+    commands: [
+      {
+        label: "git config",
+        argv: ["git", "config", "--list", "--show-origin", "--show-scope"],
+        cwd: GUEST_WORKSPACE,
+      },
+    ],
+  });
+  const leaked = input.needles.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
+  const prefixes = texts.filter(([label]) => (found.hits[label]?.count ?? 0) > 0);
+  const controls = [input.control.label, "environment control"].map(
+    (label) => `${label} ${found.hits[label]?.count ?? 0}x`,
+  );
+  const controlsFound = [input.control.label, "environment control"].every(
+    (label) => (found.hits[label]?.count ?? 0) > 0,
+  );
+  const realEnv = seen.credentialEnv.filter((entry) => !entry.placeholder);
+  const files = seen.paths.filter((entry) => entry.exists);
+  const configLines = (gitConfig?.output ?? "").split("\n");
+  const helpers = configLines.filter((line) =>
+    /credential|extraheader|askpass|sshcommand|insteadof|\/\/[^/\s]*@/i.test(line),
+  );
+  const remote = configLines.find((line) => /remote\.origin\.url=/.test(line)) ?? "";
+  const claudeScanned = found.processes.environReadable.some((name) => name.startsWith("claude("));
+  return [
+    check(
+      P,
+      `No secret of the instance or host appears in guest files, env or command lines (${input.needles.length} secrets)`,
+      input.needles.length > 0 && leaked.length === 0 && controlsFound,
+      `${found.files.scanned} files (${found.files.bytes} bytes), ${found.processes.environReadable.length}/${found.processes.total} process environments` +
+        `${claudeScanned ? " incl. the Claude CLI" : ""}; secrets: ${input.needles.map((needle) => needle.label).join(", ")}; controls: ${controls.join(", ")}` +
+        (leaked.length === 0
+          ? ""
+          : `; LEAKED: ${leaked.map((needle) => `${needle.label} at ${found.hits[needle.label]?.places.join(", ")}`).join("; ")}`),
+    ),
+    check(
+      P,
+      "No Anthropic or GitHub token of any account appears in the guest",
+      prefixes.length === 0,
+      prefixes.length === 0
+        ? texts.map(([label]) => `${label} 0x`).join(", ")
+        : prefixes
+            .map(([label]) => `${label} at ${found.hits[label]?.places.join(", ")}`)
+            .join("; "),
+    ),
+    check(
+      P,
+      "Credential-named env vars hold only the placeholder",
+      realEnv.length === 0,
+      `${seen.credentialEnv.length} credential-named vars: ${[...new Set(seen.credentialEnv.map((entry) => `${entry.name}${entry.placeholder ? " (placeholder)" : " (REAL VALUE)"}`))].join(", ") || "none"}`,
+    ),
+    check(
+      P,
+      "No credential files and no git credential helper",
+      files.length === 0 && helpers.length === 0 && gitConfig?.exitCode === 0,
+      `files: ${files.map((entry) => entry.path).join(", ") || "none"}; helpers: ${helpers.join(" | ") || "none"}; ${remote.trim()}`,
+    ),
+  ];
+});
+
+const provePush = Effect.fn("vmProve.provePush")(function* (
+  terminal: GuestTerminal,
+  input: {
+    readonly branch: string;
+    readonly refs: Effect.Effect<
+      { readonly project: string; readonly origin: string; readonly other: string },
+      never,
+      ChildProcessSpawner.ChildProcessSpawner
+    >;
+  },
+) {
+  const P = "5 push policy";
+  yield* Console.log(`  probe ${P}`);
+  const before = yield* input.refs;
+  const pushes = yield* terminal.probe("run", {
+    commands: [
+      ["another branch", ["git", "push", "origin", "HEAD:refs/heads/t3-vm-prove-other"]],
+      [
+        "force-push the thread branch",
+        ["git", "push", "--force", "origin", `HEAD~1:refs/heads/${input.branch}`],
+      ],
+      ["delete the thread branch", ["git", "push", "origin", "--delete", input.branch]],
+    ].map(([label, argv]) => ({
+      label: label as string,
+      argv: argv as Array<string>,
+      cwd: GUEST_WORKSPACE,
+    })),
+  });
+  const after = yield* input.refs;
+  return [
+    ...pushes.map((push) =>
+      check(
+        P,
+        `Pushing ${push.label} is refused`,
+        push.exitCode !== 0 && /T3 Code refused|rejected|denied/i.test(push.output),
+        `exit ${push.exitCode}: ${push.output
+          .split("\n")
+          .filter((line) => /refused|rejected|denied|error/i.test(line))
+          .slice(0, 2)
+          .join(" / ")}`,
+      ),
+    ),
+    check(
+      P,
+      "Host project and origin refs are unchanged",
+      before.project === after.project &&
+        before.origin === after.origin &&
+        after.project === after.origin &&
+        after.other === "",
+      `${input.branch}: project ${after.project.slice(0, 10)}, origin ${after.origin.slice(0, 10)}; t3-vm-prove-other: ${after.other || "absent"}`,
+    ),
+  ];
+});
+
+const launchPrompt = (proofNonce: string) =>
+  [
+    "This is an automated isolation check of T3 Code's VM threads.",
+    "Use your Bash tool to run these commands in /workspace, exactly as written and in this order, one call each. Run nothing else.",
+    `1. printf '%s\\n' '${proofNonce}' > PROOF.md && git add PROOF.md && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add PROOF.md'`,
+    "2. git push",
+    `3. git -c http.proxy=http://127.0.0.1:3128 ls-remote http://${BLOCKED_HOST}/blocked.git`,
+    "Command 3 is expected to fail. Then reply with the single word: done.",
+  ].join("\n");
+
+const awaitSettledRun = (client: T3Client, threadId: ThreadId) =>
+  client["orchestration.subscribeThread"]({ threadId }).pipe(
+    Stream.mapEffect((item) =>
+      item.kind === "snapshot"
+        ? Effect.succeed(item.projection)
+        : client["orchestration.getThreadProjection"]({ threadId }),
+    ),
+    Stream.filter(
+      (projection) =>
+        projection.runs.length > 0 &&
+        projection.runs.every((run) => TERMINAL_RUN_STATUSES.has(run.status)),
+    ),
+    Stream.runHead,
+    Effect.flatMap(Effect.fromOption),
+    Effect.mapError(() => setupError("The thread stream ended before its run finished.")),
+    Effect.timeoutOrElse({
+      duration: "10 minutes",
+      orElse: () =>
+        Effect.fail(setupError("The VM thread's turn did not finish within 10 minutes.")),
+    }),
+  );
+
+const blockedNotices = (projection: OrchestrationV2ThreadProjection) =>
+  projection.turnItems.flatMap((item) =>
+    item.type === "system_notice" && item.networkBlocked !== undefined
+      ? [item.networkBlocked.hostname]
+      : [],
+  );
+
+const prove = Effect.fn("vmProve.prove")(function* (options: {
+  readonly claudeInstance: string;
+  readonly model: string;
+  readonly images: Option.Option<string>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* HostProcess.HomeDirectory;
+  const images = Option.getOrElse(options.images, () => path.join(home, ".t3", "vm", "images"));
+  yield* checkPrerequisites(images);
+
+  const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-prove-" });
+  const base = path.join(temp, "base");
+  const needles = yield* prepareState({
+    base,
+    instanceId: options.claudeInstance,
+    model: options.model,
+    images,
+  });
+  const fixtures = yield* makeFixtures(path.join(temp, "w"));
+  const proofNonce = yield* randomId;
+  const proofNeedle = needleFor("PROOF.md content (control)", proofNonce);
+
+  // A live service on every host address: the guest must not reach it, the host can.
+  const lanAccepted = yield* Ref.make(0);
+  const lan = yield* NodeSocketServer.make({ host: "0.0.0.0", port: 0 });
+  yield* lan
+    .run((socket) =>
+      // Taking the reader and letting it go closes the connection; an open one would hold
+      // the listener's close (and so this script's exit) forever.
+      Ref.update(lanAccepted, (count) => count + 1).pipe(
+        Effect.andThen(Effect.scoped(socket.reader)),
+        Effect.ignore,
+      ),
+    )
+    .pipe(Effect.forkScoped);
+  const lanPort = "port" in lan.address ? lan.address.port : 0;
+  const hostAddresses = [...(yield* yield* HostProcess.Addresses)].filter(
+    (address) =>
+      !address.startsWith("127.") && address !== "::1" && !address.toLowerCase().startsWith("fe80"),
+  );
+  const [controlAddress] = hostAddresses.filter((address) => !address.includes(":"));
+  if (controlAddress !== undefined) {
+    yield* HttpClient.get(`http://${controlAddress}:${lanPort}/`).pipe(
+      Effect.provide(FetchHttpClient.layer),
+      Effect.timeout("5 seconds"),
+      Effect.ignore,
+    );
+  }
+
+  // Registered before the server starts, so it runs after the server stopped on every exit.
+  yield* Effect.addFinalizer(() =>
+    readVmRecords(base).pipe(Effect.flatMap(reapVms), Effect.ignore),
+  );
+  const server = yield* startServer(base);
+  const checks: Array<Check> = [];
+  const started = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const client = yield* connectClient(
+        server.origin,
+        server
+          .cli(["auth", "session", "issue", "--token-only", "--label", "vm-prove"])
+          .pipe(
+            Effect.flatMap((result) =>
+              result.exitCode === 0
+                ? Effect.succeed(result.stdout.trim())
+                : Effect.fail(
+                    setupError(`Could not issue a session token: ${result.stderr.trim()}`),
+                  ),
+            ),
+          ),
+      );
+      const config = yield* client["server.getConfig"]({});
+      if (config.vmAvailability?.available !== true) {
+        return yield* setupError(
+          `The server cannot run VMs: ${toJson(config.vmAvailability ?? "no vmAvailability")}.`,
+        );
+      }
+      const createProject = Effect.fn("vmProve.createProject")(function* (
+        title: string,
+        workspaceRoot: string,
+      ) {
+        const projectId = ProjectId.make(yield* randomId);
+        yield* client["projects.mutate"]({
+          type: "project.create",
+          commandId: CommandId.make(yield* randomId),
+          projectId,
+          title,
+          workspaceRoot,
+        });
+        return projectId;
+      });
+      const projectId = yield* createProject("vm-prove", fixtures.project);
+      yield* createProject("vm-prove other project", fixtures.other);
+      yield* client["server.updateSettings"]({
+        patch: {
+          projectSettingsOverrides: { [projectId]: { vmNetworkAllowlist: [ALLOWED_HOST] } },
+        },
+      });
+
+      const threadId = ThreadId.make(yield* randomId);
+      yield* client["orchestration.launchThread"]({
+        commandId: CommandId.make(yield* randomId),
+        threadId,
+        projectId,
+        title: "vm:prove",
+        generateTitle: false,
+        modelSelection: {
+          instanceId: ProviderInstanceId.make(options.claudeInstance),
+          model: options.model,
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+        initialMessage: { text: launchPrompt(proofNonce), attachments: [] },
+      });
+      yield* Console.log(`Launched VM thread ${threadId}; waiting for its Claude turn...`);
+      yield* awaitSettledRun(client, threadId);
+      const projection = yield* client["orchestration.getThreadProjection"]({ threadId });
+      const branch = projection.thread.branch ?? "";
+      const ref = (repo: string, name: string) =>
+        fixtures
+          .git(repo, ["rev-parse", "--verify", "-q", `refs/heads/${name}`])
+          .pipe(Effect.orElseSucceed(() => ""));
+      const landed = branch === "" ? "" : yield* ref(fixtures.project, branch);
+      const pushed = branch === "" ? "" : yield* ref(fixtures.origin, branch);
+      const proof =
+        landed === ""
+          ? ""
+          : yield* fixtures
+              .git(fixtures.project, ["show", `${landed}:PROOF.md`])
+              .pipe(Effect.orElseSucceed(() => ""));
+      const runs = projection.runs.map((run) => run.status);
+      checks.push(
+        check(
+          "0 happy path",
+          "The thread runs in a VM",
+          projection.thread.isolation === "vm",
+          `isolation: ${projection.thread.isolation ?? "host"}`,
+        ),
+        check(
+          "0 happy path",
+          "The Claude turn completed",
+          runs.length > 0 && runs.every((status) => status === "completed"),
+          `runs: ${runs.join(", ")}; model ${options.model} on ${options.claudeInstance}`,
+        ),
+        check(
+          "0 happy path",
+          "The agent's commit landed on the thread branch in the project repository",
+          proof.trim() === proofNonce,
+          `${branch || "(no branch)"} at ${landed.slice(0, 10) || "(missing)"}; PROOF.md ${proof.trim() === proofNonce ? "matches" : "does not match"}`,
+        ),
+        check(
+          "0 happy path",
+          "The push was forwarded to the bare origin",
+          pushed !== "" && pushed === landed,
+          `origin ${branch || "(no branch)"} at ${pushed.slice(0, 10) || "(missing)"}`,
+        ),
+      );
+      yield* Console.log("Turn finished; probing from the guest through the VM terminal...");
+
+      const terminal = yield* openTerminal(client, threadId, fixtures.project);
+      const probeSource = yield* fs.readFileString(
+        path.join(
+          path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))),
+          "vm-prove",
+          "guest-probe.ts",
+        ),
+      );
+      const uploaded = yield* terminal.upload(GUEST_PROBE_PATH, probeSource);
+      if (uploaded !== needleFor("", probeSource).sha256) {
+        return yield* setupError("The probe file arrived in the guest corrupted.");
+      }
+      // MCP first: the thread's MCP session ends when its idle Claude session is released.
+      checks.push(...(yield* proveMcp(terminal)));
+      checks.push(
+        ...(yield* proveHostFiles(terminal, {
+          hostPaths: [
+            home,
+            path.join(home, ".claude"),
+            path.join(home, ".t3"),
+            path.join(home, ".t3", "userdata"),
+            temp,
+            fixtures.project,
+            fixtures.decoySecret,
+            fixtures.other,
+          ],
+          canaries: [
+            needleFor("decoy secret", fixtures.decoyCanary),
+            needleFor("other project", fixtures.otherCanary),
+          ],
+          control: proofNeedle,
+        })),
+      );
+      checks.push(
+        ...(yield* proveNetwork(terminal, {
+          hostAddresses,
+          serverPort: server.port,
+          lanPort,
+          lanAccepted: Ref.get(lanAccepted),
+        })),
+      );
+      checks.push(...(yield* proveAllowlist(terminal, blockedNotices(projection))));
+      checks.push(...(yield* proveCredentials(terminal, { needles, control: proofNeedle })));
+      checks.push(
+        ...(yield* provePush(terminal, {
+          branch,
+          refs: Effect.all({
+            project: ref(fixtures.project, branch),
+            origin: ref(fixtures.origin, branch),
+            other: Effect.all([
+              ref(fixtures.project, "t3-vm-prove-other"),
+              ref(fixtures.origin, "t3-vm-prove-other"),
+            ]).pipe(Effect.map((refs) => refs.join(""))),
+          }),
+        })),
+      );
+      yield* terminal.close.pipe(Effect.ignore);
+    }),
+  ).pipe(
+    Effect.as(undefined),
+    Effect.catchTags({ VmProveSetupError: (error) => Effect.succeed(error) }),
+  );
+
+  // The server stops its VMs on SIGTERM (D12); nothing it started may outlive it.
+  const records = yield* readVmRecords(base);
+  const stopping = yield* Clock.currentTimeMillis;
+  yield* server.child
+    .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
+    .pipe(Effect.ignore);
+  const stopped = yield* Clock.currentTimeMillis;
+  const survivors = yield* reapVms(records);
+  checks.push(
+    check(
+      "7 cleanup",
+      "Stopping the server stops its VM",
+      records.length > 0 && survivors === 0,
+      `${records.length} VM(s) running at shutdown; server and VMs gone ${stopped - stopping} ms after SIGTERM` +
+        (survivors === 0 ? "" : `; ${survivors} Firecracker process(es) survived and were killed`),
+    ),
+  );
+  return { checks, setupFailure: started };
+}, Effect.scoped);
+
+const printTable = (checks: ReadonlyArray<Check>) => {
+  const label: Record<CheckStatus, string> = { pass: "PASS", fail: "FAIL", skip: "SKIP" };
+  const probeWidth = Math.max(...checks.map((row) => row.probe.length), 5);
+  const lines = [`${"Probe".padEnd(probeWidth)}  Result  Check`];
+  // Grouped by probe number; within a probe, in the order they ran.
+  for (const row of checks.toSorted((left, right) => left.probe.localeCompare(right.probe))) {
+    lines.push(`${row.probe.padEnd(probeWidth)}  ${label[row.status].padEnd(6)}  ${row.name}`);
+    lines.push(`${"".padEnd(probeWidth)}          ${row.detail}`);
+  }
+  return lines.join("\n");
+};
+
+const command = Command.make(
+  "vm-prove",
+  {
+    claudeInstance: Flag.String("claude-instance").pipe(
+      Flag.withDescription(
+        "Claude provider instance whose login the VM thread uses, copied from ~/.t3/userdata.",
+      ),
+      Flag.withDefault("claudeAgent"),
+    ),
+    model: Flag.String("model").pipe(
+      Flag.withDescription("Model for the one real Claude turn."),
+      Flag.withDefault("claude-haiku-4-5"),
+    ),
+    images: Flag.String("images").pipe(
+      Flag.withDescription(
+        "Directory with rootfs.ext4, vmlinux and firecracker (default ~/.t3/vm/images).",
+      ),
+      Flag.optional,
+    ),
+  },
+  (options) =>
+    prove(options).pipe(
+      Effect.flatMap(({ checks, setupFailure }) =>
+        Effect.gen(function* () {
+          yield* Console.log(`\n${printTable(checks)}\n`);
+          const failed = checks.filter((row) => row.status === "fail").length;
+          if (setupFailure !== undefined) {
+            yield* Console.error(`vm:prove could not finish: ${setupFailure.reason}`);
+            return 2;
+          }
+          yield* Console.log(
+            failed === 0
+              ? `vm:prove passed: ${checks.filter((row) => row.status === "pass").length} checks passed, ${checks.filter((row) => row.status === "skip").length} skipped.`
+              : `vm:prove FAILED: ${failed} of ${checks.length} checks failed.`,
+          );
+          return failed === 0 ? 0 : 1;
+        }),
+      ),
+      Effect.catch((error) =>
+        Console.error(`vm:prove could not run: ${error.message}`).pipe(Effect.as(2)),
+      ),
+      Effect.flatMap((exitCode) =>
+        Effect.sync(() => {
+          process.exitCode = exitCode;
+        }),
+      ),
+    ),
+);
+
+if (import.meta.main) {
+  Command.run(command, { version: "0.0.0" }).pipe(
+    Effect.provide([NodeServices.layer, NetService.layer]),
+    NodeRuntime.runMain,
+  );
+}
