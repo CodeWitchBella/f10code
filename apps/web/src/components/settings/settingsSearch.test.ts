@@ -229,6 +229,11 @@ describe("searchSettings", () => {
       "days-before-auto-settle",
       "linked-environments",
       "agent-feedback",
+      "vm-isolation",
+      "vm-worktree-means-vm",
+      "vm-images-directory",
+      "vm-vcpus",
+      "vm-network-allowlist",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
@@ -314,6 +319,10 @@ describe("searchSettings", () => {
       ["Slowest Spans", "diagnostics"],
       ["Third-party notices", "open-source-licenses"],
       ["Your dictionary", "speech-dictionary"],
+      ["VM isolation", "vm-isolation"],
+      ["Worktree means VM", "vm-worktree-means-vm"],
+      ["Firecracker binary", "vm-firecracker-path"],
+      ["VM network allowlist", "vm-network-allowlist"],
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }

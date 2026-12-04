@@ -4,7 +4,7 @@ import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 
 /** Why this server can't run VM threads. `detail` is the missing path, tool or device. */
-function resolveVmUnavailableReason(
+export function resolveVmUnavailableReason(
   availability: VmAvailability,
   resolve: MessageResolver = m,
 ): string | null {

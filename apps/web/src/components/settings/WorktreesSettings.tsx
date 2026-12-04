@@ -15,6 +15,7 @@ import {
 import { useSearchableSetting } from "./settingsSearch";
 import { WorktreeCleanupSection, WorktreesDirectoryRow } from "./StorageSettings";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { VmIsolationSettings } from "./VmIsolationSettings";
 
 function StartFromRemoteRow() {
   const gt = useGT();
@@ -72,6 +73,7 @@ export function WorktreesSettingsPanel() {
           <WorktreeSubmodulesRow />
         </AdvancedSettings>
       </SettingsSection>
+      {!isProjectScope && <VmIsolationSettings />}
       <SettingsSection id="worktree-branches" title={gt`Branches`}>
         <BranchNamingSettings />
       </SettingsSection>

@@ -46,6 +46,7 @@ export function NetworkBlockedAllowAction({
             checkout: undefined,
             vmAllowHost: host,
           },
+          hash: "vm-network-allowlist",
         });
       }}
       onKeyDown={stopRowToggle}
