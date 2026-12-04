@@ -81,6 +81,8 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
+    // Nor a VM thread whose branch no launch created.
+    isolation: "vm",
   };
 
   const stamped = ThreadManagementService.withCreationProvenance(command, {
@@ -95,6 +97,19 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("isolation");
+  expect(
+    ThreadManagementService.withCreationProvenance(
+      {
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:thread-management:claim"),
+        threadId: ThreadId.make("thread:thread-management:create"),
+        expectedEmpty: true,
+        isolation: "vm",
+      },
+      { createdBy: "user", creationSource: "web" },
+    ),
+  ).not.toHaveProperty("isolation");
 });
 
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(

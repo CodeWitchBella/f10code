@@ -417,6 +417,7 @@ describe("ServerSettings VM isolation", () => {
       memoryMib: 4096,
       diskGib: 20,
       idleTimeoutMinutes: 10,
+      worktreeMeansVm: false,
     });
     expect(decodeServerSettings({ vm: { vcpuCount: 4 } }).vm).toMatchObject({
       vcpuCount: 4,
@@ -425,13 +426,16 @@ describe("ServerSettings VM isolation", () => {
     expect(() => decodeServerSettingsPatch({ vm: { idleTimeoutMinutes: 0 } })).toThrow();
   });
 
-  it("needs provider management to change, since it picks the binary T3 runs", () => {
+  it("needs provider management to change, since it picks the binary T3 runs and what isolates agents", () => {
     expect(requiredScopesForServerSettingsPatch({ vm: { idleTimeoutMinutes: 5 } })).toEqual([
       AuthProvidersManageScope,
     ]);
     expect(
       requiredScopesForServerSettingsPatch({ vm: { firecrackerPath: "/opt/firecracker" } }),
     ).toEqual([AuthProvidersManageScope]);
+    expect(requiredScopesForServerSettingsPatch({ vm: { worktreeMeansVm: false } })).toEqual([
+      AuthProvidersManageScope,
+    ]);
   });
 
   it("keeps a per-project network allowlist of host names, which only provider managers widen", () => {

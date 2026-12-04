@@ -54,9 +54,25 @@ export class RuntimePolicyAboveCeilingError extends Schema.TaggedError<RuntimePo
 
 export const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
 
+/** A VM thread's turn would start on a provider that cannot run inside the thread's VM. */
+class RuntimePolicyVmUnsupportedError extends Schema.TaggedError<RuntimePolicyVmUnsupportedError>()(
+  "RuntimePolicyVmUnsupportedError",
+  {
+    threadId: ThreadId,
+    providerInstanceId: ProviderInstanceId,
+  },
+) {
+  override get message(): string {
+    return `This thread runs in a VM, and provider instance "${this.providerInstanceId}" cannot run there. Choose a provider that supports VM threads.`;
+  }
+}
+
+export const isRuntimePolicyVmUnsupportedError = Schema.is(RuntimePolicyVmUnsupportedError);
+
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
+  RuntimePolicyVmUnsupportedError,
 ]);
 export type RuntimePolicyV2Error = typeof RuntimePolicyV2Error.Type;
 
@@ -109,6 +125,62 @@ const refuseAboveCeiling = (
     : Effect.void;
 };
 
+// The guest folder that holds a VM thread's clone.
+const VM_WORKSPACE_PATH = "/workspace";
+
+/**
+ * A VM thread runs in its guest's workspace and nowhere else: no host folder, no fallback to the
+ * project root, and only on an instance whose snapshot says it can run inside a VM.
+ */
+const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(function* (
+  providerInstances: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
+  input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
+  maxRuntimeMode: RuntimeMode | undefined,
+) {
+  const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
+  const snapshot = instance === undefined ? undefined : yield* instance.snapshot.getSnapshot;
+  if (snapshot?.supportsVmIsolation !== true) {
+    return yield* new RuntimePolicyVmUnsupportedError({
+      threadId: input.thread.id,
+      providerInstanceId: input.modelSelection.instanceId,
+    });
+  }
+  return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    runtimeMode: providerRuntimeMode(input.thread.runtimeMode, snapshot.supportedRuntimeModes),
+    interactionMode: input.thread.interactionMode,
+    cwd: VM_WORKSPACE_PATH,
+    isolation: "vm",
+    ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+  });
+});
+
+/** Resolves VM threads over another runtime policy, as `layerFromProjectStore` does. */
+export const layerEnforcingVmIsolation: Layer.Layer<
+  RuntimePolicyV2,
+  never,
+  | RuntimePolicyV2
+  | ProviderInstanceRegistry.ProviderInstanceRegistry
+  | ServerSettings.ServerSettingsService
+> = Layer.effect(
+  RuntimePolicyV2,
+  Effect.gen(function* () {
+    const base = yield* RuntimePolicyV2;
+    const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    return RuntimePolicyV2.of({
+      resolve: Effect.fn("RuntimePolicyV2.resolveWithVmIsolation")(function* (input) {
+        if (input.thread.isolation !== "vm") return yield* base.resolve(input);
+        yield* refuseAboveCeiling(managedPolicy, input.thread);
+        return yield* resolveVmThreadPolicy(
+          providerInstances,
+          input,
+          managedPolicy?.limits?.maxRuntimeMode,
+        );
+      }),
+    });
+  }),
+);
+
 /** Lays the policy's ceiling over another runtime policy, as `layerFromProjectStore` does. */
 export const layerEnforcingCeiling: Layer.Layer<
   RuntimePolicyV2,
@@ -147,6 +219,9 @@ export const layerFromProjectStore: Layer.Layer<
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
+        if (input.thread.isolation === "vm") {
+          return yield* resolveVmThreadPolicy(providerInstances, input, maxRuntimeMode);
+        }
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined

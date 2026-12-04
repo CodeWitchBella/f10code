@@ -21,6 +21,8 @@ export const VmSettings = Schema.Struct({
   diskGib: VmDiskGib.pipe(Schema.withDecodingDefault(Effect.succeed(20))),
   /** A VM with no agent, terminal or command running stops after this long. */
   idleTimeoutMinutes: VmIdleTimeoutMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
+  /** Every worktree launch on this server starts a VM thread, whichever client or agent asked. */
+  worktreeMeansVm: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type VmSettings = typeof VmSettings.Type;
 
@@ -33,6 +35,7 @@ export const VmSettingsPatch = Schema.Struct({
   memoryMib: Schema.optionalKey(VmMemoryMib),
   diskGib: Schema.optionalKey(VmDiskGib),
   idleTimeoutMinutes: Schema.optionalKey(VmIdleTimeoutMinutes),
+  worktreeMeansVm: Schema.optionalKey(Schema.Boolean),
 });
 
 // A host name, or `*.` and one for the names below it. No IP literals, ports or single labels.

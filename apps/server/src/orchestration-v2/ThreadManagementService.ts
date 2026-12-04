@@ -99,9 +99,15 @@ export function withCreationProvenance(
         delegatedFrom: _delegatedFrom,
         initialMessage: _initialMessage,
         workflowRun: _workflowRun,
+        isolation: _isolation,
         ...rest
       } = command;
       return { ...rest, ...provenance };
+    }
+    case "thread.metadata.update": {
+      // A launch marks the thread it claims as a VM thread, after creating its branch.
+      const { isolation: _isolation, ...rest } = command;
+      return rest;
     }
     case "message.dispatch":
     case "thread.fork":

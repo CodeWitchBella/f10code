@@ -180,6 +180,14 @@ it.effect.each(
         activeRun: "newer-run",
         expected: [],
       },
+      {
+        label: "leaves the host alone for a VM thread, whose cwd is a guest path",
+        branch: "feature",
+        checkedOut: "feature",
+        activeRun: null,
+        isolation: "vm",
+        expected: [],
+      },
     ] as const
   ).map((scenario) => [scenario.label, scenario] as const),
 )("%s", ([, scenario]) => {
@@ -219,6 +227,7 @@ it.effect.each(
               id: threadId,
               branch: scenario.branch,
               activeRunId: scenario.activeRun === null ? null : RunId.make(scenario.activeRun),
+              ...("isolation" in scenario ? { isolation: scenario.isolation } : {}),
             } as OrchestrationV2ThreadShell),
         }),
       ),

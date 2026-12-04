@@ -37,6 +37,7 @@ function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly isolation?: "vm";
 }): OrchestrationV2AppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
@@ -51,6 +52,7 @@ function makeThread(input: {
     interactionMode: "default",
     branch: null,
     worktreePath: input.worktreePath,
+    ...(input.isolation === undefined ? {} : { isolation: input.isolation }),
     activeProviderThreadId: null,
     lineage: {
       parentThreadId: null,
@@ -70,6 +72,7 @@ function makeThread(input: {
 
 const grokInstanceId = ProviderInstanceId.make("grok");
 const antigravityInstanceId = ProviderInstanceId.make("antigravity");
+const vmInstanceId = ProviderInstanceId.make("claude_vm");
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
@@ -79,6 +82,7 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
+        ...(instanceId === vmInstanceId ? { supportsVmIsolation: true } : {}),
       } as ServerProvider),
     },
   }) as ProviderInstance;
@@ -207,6 +211,38 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.equal(yield* modeFor(grokInstanceId, "full-access"), "full-access");
       assert.equal(yield* modeFor(providerInstanceId, "auto-accept-edits"), "auto-accept-edits");
     }),
+  );
+
+  it.effect(
+    "runs a VM thread in its guest workspace, and only on a provider that runs in a VM",
+    () =>
+      Effect.gen(function* () {
+        const policy = yield* RuntimePolicy.RuntimePolicyV2;
+        const now = yield* DateTime.now;
+        const thread = makeThread({ now, worktreePath: null, isolation: "vm" });
+
+        const vm = yield* policy.resolve({
+          thread,
+          modelSelection: { instanceId: vmInstanceId, model: "test-model" },
+        });
+        assert.deepEqual(vm, {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: "/workspace",
+          isolation: "vm",
+        });
+
+        const refused = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
+        assert.equal(refused._tag, "RuntimePolicyVmUnsupportedError");
+        assert.include(refused.message, 'provider instance "codex" cannot run there');
+        assert.notProperty(
+          yield* policy.resolve({
+            thread: makeThread({ now, worktreePath: null }),
+            modelSelection,
+          }),
+          "isolation",
+        );
+      }),
   );
 
   it.effect("carries tracked folders only for a thread in the project's own checkout", () =>

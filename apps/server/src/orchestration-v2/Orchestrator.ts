@@ -14,7 +14,7 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { threadIssueKeysEqual } from "@t3tools/contracts";
+import { isVmWorkspaceStrategy, threadIssueKeysEqual } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -216,7 +216,11 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
-import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
+import {
+  isRuntimePolicyAboveCeilingError,
+  isRuntimePolicyVmUnsupportedError,
+  RuntimePolicyV2,
+} from "./RuntimePolicy.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
@@ -1071,6 +1075,30 @@ function delegatedTaskTerminalStatus(
   }
 }
 
+/** A VM thread's workspace is the branch its launch creates; a host thread's is its worktree. */
+function threadWorkspaceMissing(
+  thread: Pick<OrchestrationV2AppThread, "isolation" | "branch" | "worktreePath">,
+): boolean {
+  return thread.isolation === "vm" ? thread.branch === null : thread.worktreePath === null;
+}
+
+/** A VM thread has no host checkout, so features that act on one are refused, never sent to the project root. */
+function refuseInVmThread(
+  command: { readonly commandId: CommandId; readonly type: string },
+  thread: Pick<OrchestrationV2AppThread, "isolation">,
+  feature: string,
+): Effect.Effect<void, OrchestratorDispatchError> {
+  return thread.isolation === "vm"
+    ? Effect.fail(
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `${feature} is not available in VM threads.`,
+        }),
+      )
+    : Effect.void;
+}
+
 /**
  * Failed worktree setup keeps the queue held so queued messages cannot start in the project checkout.
  * A run that started had its worktree, so ending it later is not a failed setup.
@@ -1079,7 +1107,7 @@ function worktreeSetupPending(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs">,
 ): boolean {
   return (
-    projection.thread.worktreePath === null &&
+    threadWorkspaceMissing(projection.thread) &&
     projection.runs.some(
       (run) =>
         (run.status === "failed" || run.status === "interrupted") &&
@@ -2759,7 +2787,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failedRun?.id === endedRunId &&
         failedRun.startedAt === null &&
         failedRun.workspacePreparation?.type === "worktree" &&
-        projection.thread.worktreePath === null;
+        threadWorkspaceMissing(projection.thread);
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
       const instanceDisabled = instanceDisabledForProject(
         settings,
@@ -4314,6 +4342,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
+      ...(command.isolation === undefined ? {} : { isolation: command.isolation }),
       activeProviderThreadId: null,
       pullRequests: [],
       ...(command.linkOrigin === undefined ? {} : { linkOrigin: command.linkOrigin }),
@@ -4790,6 +4819,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} is no longer empty.`,
         });
     }
+    if (command.type === "thread.metadata.update") {
+      // VM-ness is fixed when a thread is created; a launch's claim of an empty thread is that.
+      if (command.isolation !== undefined && command.expectedEmpty !== true) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Only a launch into an empty thread can make thread ${command.threadId} a VM thread.`,
+        });
+      }
+      if (typeof command.worktreePath === "string") {
+        yield* refuseInVmThread(
+          command,
+          { isolation: command.isolation ?? thread.isolation },
+          "A host worktree",
+        );
+      }
+    }
     if (command.type === "thread.archive" && thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -5006,6 +5052,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     let workspaceChanged = false;
     if (command.type === "thread.workspace.move") {
       yield* refuseMovedThread(command, thread.handoff);
+      yield* refuseInVmThread(command, thread, "Moving a thread to another workspace");
       const reject = (cause: string) =>
         new OrchestratorDispatchError({
           commandId: command.commandId,
@@ -5086,6 +5133,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const providerSwitchPlan =
       command.type === "thread.model-selection.set" || command.type === "provider.switch"
         ? yield* Effect.gen(function* () {
+            if (
+              thread.isolation === "vm" &&
+              command.modelSelection.instanceId !== thread.providerInstanceId
+            ) {
+              // The runtime policy knows whether the new instance can run in this thread's VM.
+              yield* runtimePolicy.resolve({ thread, modelSelection: command.modelSelection }).pipe(
+                Effect.catchIf(
+                  (error) => !isRuntimePolicyVmUnsupportedError(error),
+                  () => Effect.void,
+                ),
+                mapDispatchError(command),
+              );
+            }
             yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
               Effect.mapError(
                 (cause) =>
@@ -5530,6 +5590,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : {}),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
+            ...(command.isolation === undefined ? {} : { isolation: command.isolation }),
             ...(command.linkedPullRequest === undefined
               ? {}
               : {
@@ -6344,6 +6405,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     const thread = projection.thread;
     if (thread.deletedAt !== null) return yield* reject("is deleted.");
+    yield* refuseInVmThread(command, thread, "Moving a thread to another project");
     if (threadHasUnfinishedWork(projection)) {
       return yield* reject("still has work in progress. Finish or stop it first.");
     }
@@ -6483,6 +6545,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.sourceThreadId} was deleted.`,
       });
     }
+    // A fork would share the VM's branch without its disk.
+    yield* refuseInVmThread(
+      command,
+      sourceProjection.thread,
+      command.sideChat === true ? "Side chats" : "Forking",
+    );
     if (
       command.sideChat === true &&
       (orchestrationV2WorktreePending(
@@ -8011,6 +8079,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (yield* goalDriverFor(command, modelSelection.instanceId)) === undefined
         ? null
         : parsedGoalCommand;
+    // A run's workspace follows the thread's VM-ness, which only its creation sets.
+    if (
+      command.dispatchMode.type === "defer_start" &&
+      command.dispatchMode.workspaceStrategy !== undefined &&
+      isVmWorkspaceStrategy(command.dispatchMode.workspaceStrategy) !==
+        (projection.thread.isolation === "vm")
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          projection.thread.isolation === "vm"
+            ? `Thread ${command.threadId} is a VM thread; its workspace is its VM.`
+            : `Thread ${command.threadId} is not a VM thread; start a new one to use a VM.`,
+      });
+    }
     // A goal command keeps the run it was sent at; the goal handling below queues it.
     let dispatchMode =
       goalCommand === null
@@ -8454,7 +8538,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (latestRun?.status === "failed" || latestRun?.status === "interrupted") &&
       latestRun.startedAt === null &&
       latestRun.workspacePreparation?.type === "worktree" &&
-      projection.thread.worktreePath === null
+      threadWorkspaceMissing(projection.thread)
         ? latestRun
         : undefined;
     // A launch without a message prepares its worktree with no run to queue behind; a message
@@ -8463,7 +8547,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeRun === undefined &&
       worktreeMissingRun === undefined &&
       (dispatchMode.type === "queue_after_active" || dispatchMode.type === "start_immediately") &&
-      projection.thread.worktreePath === null &&
+      threadWorkspaceMissing(projection.thread) &&
       (yield* worktreeSetupTracker.workspaceIsHeld(command.threadId))
     ) {
       return yield* new OrchestratorDispatchError({
@@ -10550,6 +10634,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent node ${command.parentNodeId} is not part of active run ${parentRun.id}.`,
         });
       }
+      // A task shares or branches from its parent's checkout, which a VM thread keeps in its VM.
+      yield* refuseInVmThread(command, parentProjection.thread, "Delegating tasks");
 
       const targetAdapter = yield* providerAdapters.get(command.modelSelection.instanceId).pipe(
         Effect.mapError(
@@ -10597,6 +10683,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
+        ...(isVmWorkspaceStrategy(command.workspaceStrategy) ? { isolation: "vm" } : {}),
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,
@@ -15556,6 +15643,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} is deleted.`,
         });
       }
+      // VM threads keep no checkpoints, and the conversation lives in the guest.
+      yield* refuseInVmThread(command, projection.thread, "Rewinding");
       const providerThread = projection.providerThreads.find(
         (candidate) => candidate.id === projection.thread.activeProviderThreadId,
       );
@@ -17228,7 +17317,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         // A later run can finish while an older worktree setup still blocks the queue.
         if (
-          thread.worktreePath === null &&
+          threadWorkspaceMissing(thread) &&
           worktreeSetupPending(
             yield* loadProjectionForCommand(command, ["runs"], {
               runStatuses: ["failed", "interrupted"],
