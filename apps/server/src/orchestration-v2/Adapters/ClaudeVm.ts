@@ -9,7 +9,7 @@ import type {
   SpawnOptions as ClaudeSpawnOptions,
   SpawnedProcess as ClaudeSpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
-import type { ResolvedProviderInstanceEnvironment, ThreadId } from "@t3tools/contracts";
+import { type ResolvedProviderInstanceEnvironment, ThreadId } from "@t3tools/contracts";
 import {
   threadDirectoryName,
   type VmHandle,
@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
@@ -61,6 +62,11 @@ export interface ClaudeVmExecution {
 export const claudeVmMirrorDirectory = (path: Path.Path, mirrorsDir: string, threadId: ThreadId) =>
   path.join(mirrorsDir, threadDirectoryName(threadId));
 
+const CLAUDE_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** Claude names sessions by UUID. The host builds mirror paths from them, so a guest's must be one. */
+export const isClaudeVmSessionId = (value: string) => CLAUDE_SESSION_ID.test(value);
+
 /** Variables T3 sets for a Claude run that mean the same in the guest. Nothing else crosses. */
 const PASSED_THROUGH = [
   "CLAUDE_CODE_ENTRYPOINT",
@@ -97,6 +103,15 @@ export function claudeVmEnvironment(
   };
 }
 
+export class ClaudeVmMirrorPathError extends Schema.TaggedError<ClaudeVmMirrorPathError>()(
+  "ClaudeVmMirrorPathError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return "A transcript mirror path left the thread's mirror directory.";
+  }
+}
+
 /**
  * Refreshes part of the mirror (a path under `~/.claude`) from the guest. A failed pull keeps the
  * previous copy, so readers see older state rather than none.
@@ -104,18 +119,18 @@ export function claudeVmEnvironment(
 export const syncClaudeVmMirror = Effect.fn("ClaudeVm.syncMirror")(
   function* (execution: ClaudeVmExecution, relativePath: string) {
     const path = yield* Path.Path;
+    const hostPath = path.join(execution.mirrorDir, relativePath);
+    const inMirror = path.relative(execution.mirrorDir, hostPath);
+    if (inMirror === "" || inMirror.split(path.sep)[0] === ".." || path.isAbsolute(inMirror)) {
+      return yield* new ClaudeVmMirrorPathError({ threadId: execution.threadId });
+    }
     const handle = yield* execution.runtime.ensure(execution.threadId);
-    yield* handle
-      .pull({
-        guestPath: `${GUEST_CLAUDE_DIR}/${relativePath}`,
-        hostPath: path.join(execution.mirrorDir, relativePath),
-      })
-      .pipe(
-        Effect.catchTags({
-          VmPullError: (error) =>
-            error.reason === "guest-path-missing" ? Effect.void : Effect.fail(error),
-        }),
-      );
+    yield* handle.pull({ guestPath: `${GUEST_CLAUDE_DIR}/${inMirror}`, hostPath }).pipe(
+      Effect.catchTags({
+        VmPullError: (error) =>
+          error.reason === "guest-path-missing" ? Effect.void : Effect.fail(error),
+      }),
+    );
   },
   (effect, execution, relativePath) =>
     effect.pipe(

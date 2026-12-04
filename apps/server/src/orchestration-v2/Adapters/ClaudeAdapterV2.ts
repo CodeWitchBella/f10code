@@ -18,6 +18,7 @@ import {
   type ClaudeVmExecution,
   type ClaudeVmGuestAuth,
   claudeVmGuestAuth,
+  isClaudeVmSessionId,
   claudeVmMirrorDirectory,
   spawnClaudeInVm,
   syncClaudeVmMirror,
@@ -14436,6 +14437,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
 
         const locateClaudeTranscript = Effect.fnUntraced(function* (nativeThreadId: string) {
+          if (vmExecution !== undefined && !isClaudeVmSessionId(nativeThreadId)) return undefined;
           const projectsDir = yield* claudeProjectsDir;
           let newest: { readonly path: string; readonly mtime: number } | undefined;
           for (const project of yield* fileSystem.readDirectory(projectsDir)) {
@@ -14993,7 +14995,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     message.type === "system" &&
                     message.subtype === "init" &&
                     message.session_id.length > 0 &&
-                    message.session_id !== context.nativeThreadId
+                    message.session_id !== context.nativeThreadId &&
+                    (vmExecution === undefined || isClaudeVmSessionId(message.session_id))
                   ) {
                     clearedNativeSessions.set(context.nativeThreadId, message.session_id);
                   }

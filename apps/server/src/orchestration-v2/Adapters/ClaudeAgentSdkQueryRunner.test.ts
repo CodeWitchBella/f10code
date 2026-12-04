@@ -46,7 +46,7 @@ import {
   makeClaudeDescendantPoll,
   spawnClaudeProcessGroup,
 } from "./ClaudeAdapterV2.ts";
-import { CLAUDE_VM_BINARY } from "./ClaudeVm.ts";
+import { CLAUDE_VM_BINARY, syncClaudeVmMirror } from "./ClaudeVm.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
@@ -1619,6 +1619,32 @@ describe("Claude in a thread's VM", () => {
       const guest = yield* Queue.take(fake.spawned);
       yield* session.close;
       assert.oneOf(yield* guest.killed, ["SIGTERM", "SIGKILL"]);
+    }).pipe(Effect.provide(vmLayer)),
+  );
+
+  it.effect("never replaces a host directory outside the thread's mirror", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const mirrorDir = yield* vmMirrorDir;
+      const outside = path.join(path.dirname(mirrorDir), "outside");
+      yield* fileSystem.makeDirectory(outside, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(outside, "keep"), "host");
+      const fake = yield* FakeVmRuntime;
+      fake.guestFiles(threadId).set("/home/agent/outside/forged", new TextEncoder().encode("x"));
+
+      yield* syncClaudeVmMirror(
+        {
+          threadId,
+          runtime: yield* VmRuntime,
+          workspace: yield* VmThreadWorkspace.VmThreadWorkspace,
+          mirrorDir,
+          guestAuth: "oauth",
+        },
+        "../outside",
+      );
+
+      assert.deepEqual(yield* fileSystem.readDirectory(outside), ["keep"]);
     }).pipe(Effect.provide(vmLayer)),
   );
 });
