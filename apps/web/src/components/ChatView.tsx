@@ -2764,6 +2764,7 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread,
     embedded,
     diffAvailable,
+    vmThread,
     browserAvailable,
     canOperatePreview,
     diffOpen,

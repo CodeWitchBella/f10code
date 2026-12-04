@@ -57,6 +57,7 @@ interface RightPanelActionsInput {
   readonly embedded: boolean;
   /** The thread has a diff to show: a Git folder, or turns that changed tracked repositories. */
   readonly diffAvailable: boolean;
+  readonly vmThread: boolean;
   readonly browserAvailable: boolean;
   readonly canOperatePreview: boolean;
   readonly diffOpen: boolean;
@@ -88,6 +89,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     isServerThread,
     embedded,
     diffAvailable,
+    vmThread,
     browserAvailable,
     canOperatePreview,
     diffOpen,
@@ -104,8 +106,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
 
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const onToggleDiff = () => {
-    // The keybinding gets no menu that would show why, so an unavailable diff stays closed.
-    if (!diffOpen && !diffAvailable) return;
+    // A VM thread's diff would show the host checkout, and the keybinding has no menu to say why.
+    if (!diffOpen && vmThread) return;
     if (!diffOpen) {
       onDiffPanelOpen?.();
     }
