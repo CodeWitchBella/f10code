@@ -3139,7 +3139,10 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...(repositories === undefined ? {} : { repositories }),
         };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+      } else if (
+        (input.isolation === "worktree" || input.isolation === "vm") &&
+        !isRetryOfAcceptedDelegation
+      ) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
@@ -3181,7 +3184,18 @@ const make = Effect.gen(function* () {
           type: "worktree",
           baseRef: branchAtBase ? branch : base.commitSha,
           startFromOrigin: false,
+          ...(input.isolation === "vm" ? { isolation: "vm" } : {}),
         };
+      }
+      if (workspaceStrategy !== undefined) {
+        // "Worktree means VM" applies here as at every launch, and a VM must be able to start.
+        workspaceStrategy = yield* threadLaunch
+          .resolveWorkspaceIsolation({
+            projectId: parent.thread.projectId,
+            instanceId: target.modelSelection.instanceId,
+            workspaceStrategy,
+          })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
       }
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call

@@ -2816,6 +2816,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             isNonGitProject: () => Effect.succeed(true),
             childWorktreeRepositories: () => Effect.undefined,
+            resolveWorkspaceIsolation: (input) => Effect.succeed(input.workspaceStrategy),
           }),
         ),
         Layer.provide(
@@ -2843,6 +2844,143 @@ describe("OrchestratorMcpService provider resolution", () => {
           (commands[0] as { workspaceStrategy?: { type: string } }).workspaceStrategy?.type,
           "worktree",
         );
+      }).pipe(Effect.provide(layerService));
+    }),
+  );
+
+  it.effect.each([
+    { name: "a VM task", isolation: "vm", worktreeMeansVm: false, refusal: null },
+    {
+      name: "a worktree task under worktree means VM",
+      isolation: "worktree",
+      worktreeMeansVm: true,
+      refusal: null,
+    },
+    {
+      name: "a VM task this server cannot start",
+      isolation: "vm",
+      worktreeMeansVm: false,
+      refusal: 'Provider instance "codex" cannot run VM threads. Choose one that can.',
+    },
+  ] as const)("delegates $name through the launch's VM checks", (testCase) =>
+    Effect.gen(function* () {
+      const commands: Array<unknown> = [];
+      const checked: Array<unknown> = [];
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        origin: "app_owned",
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+        model: "gpt-5.4",
+        status: "running",
+        result: null,
+      };
+      const dependencies = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          getThreadRecords: (threadId) =>
+            Effect.succeed(
+              threadId === parentThreadId
+                ? (() => {
+                    const parent = parentProjection(commands.length > 0 ? [task] : []);
+                    return {
+                      ...parent,
+                      thread: { ...parent.thread, worktreePath: null, branch: null },
+                    } as OrchestrationV2ThreadProjection;
+                  })()
+                : childProjection,
+            ),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              commands.push(command);
+              return {
+                sequence: 1,
+                storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+              } as never;
+            }),
+        }),
+        ServerSettings.layerTest(),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5.4",
+          }),
+        ]),
+        adapterRegistryLayer([codexInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({
+          getById: () =>
+            Effect.succeedSome({ id: projectId, title: "parent", workspaceRoot: "/repo" } as never),
+        }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      const layerService = OrchestratorMcpService.layer.pipe(
+        Layer.provide(
+          Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+            isNonGitProject: () => Effect.succeed(false),
+            resolveWorkspaceIsolation: (input) =>
+              Effect.sync(() => checked.push(input)).pipe(
+                Effect.andThen(
+                  testCase.refusal !== null
+                    ? Effect.fail(
+                        new ThreadLaunchService.ThreadLaunchVmError({
+                          projectId,
+                          reason: "provider-unsupported",
+                          detail: testCase.refusal,
+                        }),
+                      )
+                    : Effect.succeed(
+                        testCase.worktreeMeansVm
+                          ? { ...input.workspaceStrategy, isolation: "vm" as const }
+                          : input.workspaceStrategy,
+                      ),
+                ),
+              ),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(GitVcsDriver.GitVcsDriver)({
+            resolveCommit: () => Effect.succeed({ commitSha: "base-sha" } as never),
+          }),
+        ),
+        Layer.provide(dependencies),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const result = yield* service
+          .delegateTask(scope, {
+            task: "Try the risky migration.",
+            isolation: testCase.isolation,
+            mode: "async",
+            clientRequestId: `delegate-${testCase.isolation}`,
+          })
+          .pipe(Effect.result);
+        const requested = {
+          type: "worktree",
+          baseRef: "base-sha",
+          startFromOrigin: false,
+          ...(testCase.isolation === "vm" ? { isolation: "vm" } : {}),
+        };
+        assert.deepInclude(checked[0], {
+          instanceId: codexInstanceId,
+          workspaceStrategy: requested,
+        });
+        if (testCase.refusal !== null) {
+          assert.isTrue(Result.isFailure(result));
+          assert.include(Result.isFailure(result) ? result.failure.message : "", testCase.refusal);
+          assert.deepEqual(commands, []);
+          return;
+        }
+        assert.isTrue(Result.isSuccess(result));
+        assert.deepEqual((commands[0] as { workspaceStrategy?: unknown }).workspaceStrategy, {
+          ...requested,
+          isolation: "vm",
+        });
       }).pipe(Effect.provide(layerService));
     }),
   );
@@ -2924,6 +3062,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               isNonGitProject: () => Effect.succeed(true),
               childWorktreeRepositories: () => Effect.succeed([{ path: `${workspaceRoot}/a` }]),
+              resolveWorkspaceIsolation: (input) => Effect.succeed(input.workspaceStrategy),
             }),
           ),
           Layer.provide(
@@ -3029,6 +3168,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             isNonGitProject: () => Effect.succeed(false),
+            resolveWorkspaceIsolation: (input) => Effect.succeed(input.workspaceStrategy),
           }),
           Layer.succeed(GitVcsDriver.GitVcsDriver, git),
         );

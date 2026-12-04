@@ -18,6 +18,7 @@ import {
   type ProviderInteractionMode,
   type ThreadToolOverrides,
   ProjectId,
+  type ProviderInstanceId,
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
@@ -26,6 +27,7 @@ import {
   TaskFolderError,
   TextGenerationError,
   ThreadId,
+  isVmWorkspaceStrategy,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -72,6 +74,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -89,6 +92,7 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly branch?: string | undefined;
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
+      readonly isolation?: "vm" | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {
@@ -253,6 +257,25 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
   }
 }
 
+/** A VM launch this server cannot start. Launches fail with it rather than fall back to the host. */
+export class ThreadLaunchVmError extends Schema.TaggedError<ThreadLaunchVmError>()(
+  "ThreadLaunchVmError",
+  {
+    projectId: ProjectId,
+    reason: Schema.Literals([
+      "vm-unavailable",
+      "not-repository",
+      "provider-unsupported",
+      "repositories",
+    ]),
+    detail: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,
   {
@@ -260,8 +283,21 @@ export class ThreadLaunchService extends Context.Service<
       input: ThreadLaunchInput,
     ) => Effect.Effect<
       ThreadLaunchResult,
-      ThreadLaunchError | ThreadManagement.ThreadManagementProviderInstanceDisabledError
+      | ThreadLaunchError
+      | ThreadLaunchVmError
+      | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
+    /**
+     * The strategy a launch runs with: a worktree becomes a VM launch while "worktree means VM" is
+     * on. Fails when a VM launch cannot start here; never falls back to a host checkout.
+     */
+    readonly resolveWorkspaceIsolation: (input: {
+      readonly projectId: ProjectId;
+      readonly instanceId: ProviderInstanceId;
+      readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+      /** Skips the checks when this launch was already accepted, so its retry replays. */
+      readonly commandId?: CommandId;
+    }) => Effect.Effect<ThreadLaunchWorkspaceStrategy, ThreadLaunchVmError>;
     /** Check a new worktree's base ref and branch name before creation for early errors; launch otherwise accepts and reports these failures inside the thread. */
     readonly checkWorktreeBase: (
       input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy"> & {
@@ -336,6 +372,7 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const vmRuntime = yield* VmRuntime;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -576,6 +613,72 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Unreadable settings could hide the switch being on; a server that can run VMs then assumes it is.
+  const worktreeMeansVm = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.vm.worktreeMeansVm),
+    Effect.catch(() => Effect.map(vmRuntime.availability, (vm) => vm.available)),
+  );
+
+  const resolveWorkspaceIsolation: ThreadLaunchService["Service"]["resolveWorkspaceIsolation"] =
+    Effect.fn("ThreadLaunchService.resolveWorkspaceIsolation")(function* (input) {
+      const requested = input.workspaceStrategy;
+      const strategy: ThreadLaunchWorkspaceStrategy =
+        requested.type === "worktree" &&
+        requested.isolation === undefined &&
+        (yield* worktreeMeansVm)
+          ? { ...requested, isolation: "vm" }
+          : requested;
+      if (!isVmWorkspaceStrategy(strategy)) return strategy;
+      const receipt =
+        input.commandId === undefined
+          ? Option.none()
+          : yield* receipts
+              .getByCommandId(input.commandId)
+              .pipe(Effect.orElseSucceed(() => Option.none()));
+      if (Option.isSome(receipt) && receipt.value.status === "accepted") return strategy;
+      const refuse = (reason: ThreadLaunchVmError["reason"], detail: string) =>
+        new ThreadLaunchVmError({ projectId: input.projectId, reason, detail });
+      if (strategy.type === "worktree" && (strategy.repositories ?? []).length > 0) {
+        return yield* refuse(
+          "repositories",
+          "A VM thread checks out the project's repository only; it takes no repositories.",
+        );
+      }
+      const availability = yield* vmRuntime.availability;
+      if (!availability.available) {
+        const why = [availability.reason, availability.detail].filter(Boolean).join(": ");
+        return yield* refuse(
+          "vm-unavailable",
+          `VM threads are not available on this server${why === "" ? "" : ` (${why})`}.`,
+        );
+      }
+      const project = Option.getOrUndefined(
+        yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+      );
+      const isRepository =
+        project !== undefined &&
+        !(yield* managedFolders.isScratchProject(project.id)) &&
+        (yield* checkpointStore
+          .isGitRepository(project.workspaceRoot)
+          .pipe(Effect.orElseSucceed(() => false)));
+      if (!isRepository) {
+        return yield* refuse(
+          "not-repository",
+          `Project "${project?.title ?? input.projectId}" is not a Git repository, so it cannot start a VM thread.`,
+        );
+      }
+      const provider = (yield* providerRegistry.getProviders).find(
+        (candidate) => candidate.instanceId === input.instanceId,
+      );
+      if (provider?.supportsVmIsolation !== true) {
+        return yield* refuse(
+          "provider-unsupported",
+          `Provider instance "${input.instanceId}" cannot run VM threads. Choose one that can.`,
+        );
+      }
+      return strategy;
+    });
+
   /**
    * A recorded worktree strategy can outlive the ref it names: tasks saved before
    * the base followed the repo's default branch kept `"main"`, and a base branch
@@ -659,6 +762,9 @@ const make = Effect.gen(function* () {
 
     const reused = input.reusedWorktree;
     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
+    // A VM thread gets a branch in the project's repository and no host checkout; its guest
+    // clones the branch when its first turn boots the VM.
+    const vm = isVmWorkspaceStrategy(input.workspaceStrategy);
     let createdWorktreePath: string | null = null;
     let createdBranch: string | null = null;
     let createdTaskFolder: string | null = null;
@@ -668,7 +774,9 @@ const make = Effect.gen(function* () {
     // Stop background renames before forgetting worktrees; completed renames record them again.
     let branchRename: Fiber.Fiber<unknown> | null = null;
     let stopBranchName: Effect.Effect<void> = Effect.void;
-    if (input.workspaceStrategy.type === "worktree") {
+    if (vm) {
+      // No checkout or setup script to show progress for.
+    } else if (input.workspaceStrategy.type === "worktree") {
       yield* setupTracker.begin({
         threadId,
         branch: input.workspaceStrategy.branch ?? null,
@@ -773,10 +881,13 @@ const make = Effect.gen(function* () {
             ).pipe(Effect.forkIn(preparationScope))
           : null;
       if (branchName !== null) stopBranchName = Fiber.interrupt(branchName);
-      if (input.workspaceStrategy.type === "worktree") {
-        const taskPlan = yield* taskFolders
-          .plan({ projectId: project.id, repositories: input.workspaceStrategy.repositories })
-          .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+      // A retried VM preparation keeps the branch the thread already has.
+      if (input.workspaceStrategy.type === "worktree" && !(vm && reused !== undefined)) {
+        const taskPlan = vm
+          ? null
+          : yield* taskFolders
+              .plan({ projectId: project.id, repositories: input.workspaceStrategy.repositories })
+              .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
         // A plain project folder has no branch of its own to fetch or start from.
         const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
         if (runId !== null) {
@@ -914,8 +1025,24 @@ const make = Effect.gen(function* () {
               ok ? undefined : (detail ?? "submodule checkout failed"),
             ),
         };
-        const worktree =
-          taskPlan === null
+        const worktree = vm
+          ? yield* git
+              .createBranch({
+                cwd: project.workspaceRoot,
+                branch: branch!,
+                startPoint: startRef,
+              })
+              .pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    createdBranch = branch;
+                  }),
+                ),
+                Effect.as({ path: null, refName: branch! }),
+                Effect.mapError(mapError(input, "provision-worktree", threadId)),
+                Effect.uninterruptible,
+              )
+          : taskPlan === null
             ? (yield* git
                 .createWorktree(
                   {
@@ -1017,9 +1144,11 @@ const make = Effect.gen(function* () {
         workspaceRecorded = true;
       }
 
+      // A VM thread's branch has no checkout; Git renames it in the project's repository.
+      const renameCwd = worktreePath ?? (vm ? project.workspaceRoot : null);
       if (
         reused === undefined &&
-        worktreePath !== null &&
+        renameCwd !== null &&
         branch !== null &&
         initialMessage !== undefined &&
         (generatedTemporaryBranch || isTemporaryWorktreeBranch(branch))
@@ -1028,7 +1157,7 @@ const make = Effect.gen(function* () {
         const worktreeCwd = worktreePath;
         const generatedName =
           branchName === null
-            ? generateBranchNameFor(worktreeCwd, initialMessage)
+            ? generateBranchNameFor(renameCwd, initialMessage)
             : Fiber.join(branchName);
         branchRename = yield* generatedName.pipe(
           Effect.flatMap(({ branch: newBranch, exactName }) =>
@@ -1039,7 +1168,7 @@ const make = Effect.gen(function* () {
               > =>
                 createdTaskFolder === null
                   ? git.renameBranch({
-                      cwd: worktreeCwd,
+                      cwd: renameCwd,
                       oldBranch,
                       newBranch,
                       ...(exactName ? { exactName: true } : {}),
@@ -1082,7 +1211,7 @@ const make = Effect.gen(function* () {
                 );
               // Update parents first so children inherit names; reread each pass for newly updated descendants.
               const visited = new Set([threadId]);
-              while (true) {
+              while (worktreeCwd !== null) {
                 const snapshot = yield* threads.getShellSnapshot({ worktreePath: worktreeCwd });
                 const sharing = [...snapshot.threads, ...snapshot.archivedThreads].filter(
                   (thread) => !visited.has(thread.id) && thread.branch === oldBranch,
@@ -1334,6 +1463,44 @@ const make = Effect.gen(function* () {
               ),
             );
           }
+          const abandonedVmBranch = createdBranch;
+          if (
+            vm &&
+            abandonedVmBranch !== null &&
+            ((cancelled && !workspaceReleased) || !workspaceRecorded)
+          ) {
+            if (branchRename !== null) yield* Fiber.interrupt(branchRename);
+            yield* stopBranchName;
+            yield* git
+              .deleteLocalBranch({
+                cwd: project.workspaceRoot,
+                refName: abandonedVmBranch,
+                force: true,
+              })
+              .pipe(
+                Effect.andThen(
+                  workspaceRecorded
+                    ? threads
+                        .dispatch({
+                          type: "thread.metadata.update",
+                          commandId: CommandId.make(`${input.commandId}:cancel-workspace`),
+                          threadId,
+                          expectedBranch: abandonedVmBranch,
+                          branch: null,
+                        })
+                        .pipe(Effect.ignore)
+                    : Effect.void,
+                ),
+                Effect.catchCause((removeCause) =>
+                  Effect.logWarning("Failed to remove an abandoned VM thread branch", {
+                    commandId: input.commandId,
+                    threadId,
+                    branch: abandonedVmBranch,
+                    cause: removeCause,
+                  }),
+                ),
+              );
+          }
         }),
       ),
     );
@@ -1485,13 +1652,21 @@ const make = Effect.gen(function* () {
 
   const launch: ThreadLaunchService["Service"]["launch"] = Effect.fn("ThreadLaunchService.launch")(
     function* (request) {
+      const requestedStrategy = yield* resolveWorkspaceIsolation({
+        projectId: request.projectId,
+        instanceId: request.modelSelection.instanceId,
+        workspaceStrategy: request.workspaceStrategy,
+        commandId: request.commandId,
+      });
+      const vm = isVmWorkspaceStrategy(requestedStrategy);
       // Scratch has no Git repository. Normalize before folder allocation so
       // durable preparation and retries use the thread's own Scratch folder.
       const input: ThreadLaunchInput =
-        request.workspaceStrategy.type === "worktree" &&
+        requestedStrategy.type === "worktree" &&
+        !vm &&
         (yield* managedFolders.isScratchProject(request.projectId))
           ? { ...request, workspaceStrategy: { type: "root" } }
-          : request;
+          : { ...request, workspaceStrategy: requestedStrategy };
       yield* ProjectCloneTracker.rejectCommandsDuringClone(cloneTracker, {
         type: "thread.create",
         projectId: input.projectId,
@@ -1605,6 +1780,7 @@ const make = Effect.gen(function* () {
                 commandId: input.commandId,
                 threadId: candidateThreadId,
                 expectedEmpty: true,
+                ...(vm ? { isolation: "vm" } : {}),
               })
             : threads.dispatch({
                 type: "thread.create",
@@ -1621,6 +1797,7 @@ const make = Effect.gen(function* () {
                 ...(input.toolOverrides === undefined
                   ? {}
                   : { toolOverrides: input.toolOverrides }),
+                ...(vm ? { isolation: "vm" } : {}),
                 ...(input.importedNativeThread === undefined
                   ? {}
                   : { importedNativeThread: input.importedNativeThread }),
@@ -1867,18 +2044,23 @@ const make = Effect.gen(function* () {
     });
     const message = messages.find((candidate) => candidate.id === run.userMessageId);
     const reuse =
-      workspacePreparation.type === "worktree" &&
-      thread.worktreePath !== null &&
-      thread.branch !== null
-        ? {
-            strategy: {
-              type: "existing_worktree" as const,
-              worktreePath: thread.worktreePath,
-              branch: thread.branch,
-            },
-            reusedWorktree: { baseRef: workspacePreparation.baseRef },
-          }
-        : null;
+      workspacePreparation.type !== "worktree" || thread.branch === null
+        ? null
+        : isVmWorkspaceStrategy(workspacePreparation)
+          ? {
+              strategy: { ...workspacePreparation, branch: thread.branch },
+              reusedWorktree: { baseRef: workspacePreparation.baseRef },
+            }
+          : thread.worktreePath !== null
+            ? {
+                strategy: {
+                  type: "existing_worktree" as const,
+                  worktreePath: thread.worktreePath,
+                  branch: thread.branch,
+                },
+                reusedWorktree: { baseRef: workspacePreparation.baseRef },
+              }
+            : null;
     return yield* schedulePreparation(
       {
         commandId: input.commandId,
@@ -1907,6 +2089,9 @@ const make = Effect.gen(function* () {
     Effect.fn("ThreadLaunchService.resolveClientWorkspaceStrategy")(function* (input) {
       const strategy = input.workspaceStrategy;
       if (strategy.type !== "worktree" || (strategy.repositories ?? []).length > 0) return strategy;
+      // A VM request, or a worktree while "worktree means VM" is on, never quietly runs in the
+      // folder; the launch refuses it instead.
+      if (isVmWorkspaceStrategy(strategy) || (yield* worktreeMeansVm)) return strategy;
       if (!(yield* isNonGitProject(input.projectId))) return strategy;
       const taskPlan = yield* taskFolders
         .plan({ projectId: input.projectId })
@@ -1931,6 +2116,7 @@ const make = Effect.gen(function* () {
 
   return ThreadLaunchService.of({
     launch,
+    resolveWorkspaceIsolation,
     checkWorktreeBase,
     isNonGitProject,
     childWorktreeRepositories,

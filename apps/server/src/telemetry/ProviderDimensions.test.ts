@@ -74,13 +74,29 @@ it("reports custom models as custom:<driver> and never instance names", () => {
 });
 
 it("drops input strings outside the schema's literals, since rejected calls are recorded too", () => {
-  expect(handoffSettings("delegate_task", { mode: "/home/me/secret" }, undefined)).toEqual({
+  expect(
+    handoffSettings("delegate_task", { mode: "/home/me/secret", isolation: "/tmp" }, undefined),
+  ).toEqual({
     targetChosen: false,
     mode: "async",
+    isolation: "shared",
   });
   expect(
     handoffSettings("t3_thread_launch", { workspaceStrategy: { type: "/home/me/secret" } }, {}),
   ).toEqual({ targetChosen: false, workspace: "root" });
+});
+
+it("records VM launches as their own kind", () => {
+  expect(handoffSettings("delegate_task", { isolation: "vm" }, undefined)).toMatchObject({
+    isolation: "vm",
+  });
+  expect(
+    handoffSettings(
+      "t3_thread_launch",
+      { workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" } },
+      {},
+    ),
+  ).toEqual({ targetChosen: false, workspace: "vm" });
 });
 
 it("records the binding the saved scheduled task resolved to, and none for failures", () => {

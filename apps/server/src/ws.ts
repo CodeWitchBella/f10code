@@ -2375,7 +2375,11 @@ export const layerWsRpc = (
                       : analytics
                           .record("client.thread.started", {
                             ...originProps,
-                            workspaceStrategy: input.workspaceStrategy.type,
+                            // "vm" also counts worktrees that "worktree means VM" made VM threads.
+                            workspaceStrategy:
+                              result.projection.thread.isolation === "vm"
+                                ? "vm"
+                                : input.workspaceStrategy.type,
                           })
                           .pipe(
                             Effect.andThen(
@@ -2448,6 +2452,13 @@ export const layerWsRpc = (
                         cause,
                       }),
                     ThreadLaunchRepositoryUnusableError: (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                    ThreadLaunchVmError: (cause) =>
                       new OrchestrationV2ThreadLaunchError({
                         commandId: input.commandId,
                         projectId: input.projectId,
