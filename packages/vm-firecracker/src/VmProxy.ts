@@ -23,6 +23,7 @@ import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { answerText, pipeUpstream } from "./http.ts";
 import { GIT_ROUTE_HOST, makeGitRoute } from "./gitRoute.ts";
 import type { VmProxyConnection } from "./VmRuntime.ts";
 
@@ -296,17 +297,6 @@ const mcpRequestHeaders = (headers: NodeHttp.IncomingHttpHeaders) => {
   return kept;
 };
 
-const answerText = (response: NodeHttp.ServerResponse, status: number, text: string) =>
-  Effect.sync(() => {
-    if (response.headersSent) return void response.destroy();
-    response.shouldKeepAlive = false;
-    response.writeHead(status, {
-      "content-type": "text/plain; charset=utf-8",
-      "content-length": Buffer.byteLength(text),
-    });
-    response.end(text);
-  });
-
 const errorJson = (type: string, message: string) =>
   JSON.stringify({ type: "error", error: { type, message } });
 
@@ -417,10 +407,7 @@ export const make = Effect.fnUntraced(function* (
         answer.statusMessage,
         withoutHopByHop(answer.headers),
       );
-      // Without these, a reset mid-stream on either side is an uncaught error in the server.
-      answer.on("error", () => response.destroy());
-      response.once("close", () => answer.destroy());
-      answer.pipe(response);
+      pipeUpstream(answer, response);
     },
     (effect, { response }) =>
       effect.pipe(
@@ -470,9 +457,7 @@ export const make = Effect.fnUntraced(function* (
         answer.statusMessage,
         withoutHopByHop(answer.headers, ["set-cookie"]),
       );
-      answer.on("error", () => response.destroy());
-      response.once("close", () => answer.destroy());
-      answer.pipe(response);
+      pipeUpstream(answer, response);
     },
     (effect, { response }) =>
       effect.pipe(

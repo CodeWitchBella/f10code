@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { answerText } from "./http.ts";
 import type { Route, RouteRequest, VmNetworkPolicy } from "./VmProxy.ts";
 
 export const GIT_ROUTE_HOST = "git.t3.internal";
@@ -160,16 +161,6 @@ const endpointOf = (method: string, target: URL): Endpoint | undefined => {
   }
   return undefined;
 };
-
-const answerText = (response: NodeHttp.ServerResponse, status: number, text: string) =>
-  Effect.sync(() => {
-    if (response.headersSent) return void response.destroy();
-    response.writeHead(status, {
-      "content-type": "text/plain; charset=utf-8",
-      "content-length": Buffer.byteLength(text),
-    });
-    response.end(text);
-  });
 
 /** CGI response headers: `Status: 404 Not Found` sets the status, the rest pass through. */
 const parseCgiHead = (head: string) => {
