@@ -25,6 +25,7 @@ RUN apt-get update \
   && for name in halt poweroff reboot; do ln -s /bin/busybox "/usr/local/sbin/$name"; done
 
 COPY --chmod=0644 hosts /etc/hosts
+COPY --chmod=0644 resolv.conf /etc/resolv.conf
 COPY --chmod=0644 sshd_config /etc/ssh/sshd_config
 COPY --chmod=0755 t3-init /sbin/t3-init
 COPY --from=claude --chmod=0755 claude /usr/local/bin/claude
