@@ -95,7 +95,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
       : undefined;
   });
   return Effect.fn("VmNetworkProxy.policy")(
-    function* (threadId: ThreadId): Effect.fn.Return<VmProxy.VmNetworkPolicy> {
+    function* (threadId: ThreadId) {
       const thread = yield* projections.findThread(threadId);
       if (thread === null) return DENY_ALL;
       const current = yield* settings.getSettings;

@@ -1,7 +1,6 @@
 import {
   AgentToolsListError,
   GitCommandError,
-  GitManagerError,
   OrchestrationDispatchCommandError,
   PreviewUnavailableError,
 } from "@t3tools/contracts";
@@ -3530,24 +3529,6 @@ export const layerWsRpc = (
               | ProjectService.ProjectService
               | ThreadManagementService.ThreadManagementService
             >().pipe(
-              Effect.tap(() =>
-                input.threadId === undefined
-                  ? Effect.void
-                  : threadRunsInVm(input.threadId).pipe(
-                      Effect.flatMap((vm) =>
-                        vm
-                          ? Effect.fail(
-                              new GitManagerError({
-                                operation: "GitWorkflowService.runStackedAction",
-                                cwd: input.cwd,
-                                detail:
-                                  "Git actions from the host are not available in VM threads. The agent pushes its branch from its VM.",
-                              }),
-                            )
-                          : Effect.void,
-                      ),
-                    ),
-              ),
               Effect.flatMap((services) =>
                 gitWorkflow.runStackedAction(input, {
                   actionId: input.actionId,

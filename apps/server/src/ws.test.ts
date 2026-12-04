@@ -2426,7 +2426,7 @@ it.effect("a git action that fails partway still refreshes the repository status
   ),
 );
 
-it.effect("refuses host git actions and previews for a VM thread", () =>
+it.effect("refuses previews for a VM thread", () =>
   Effect.gen(function* () {
     const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
     const touched: Array<string> = [];
@@ -2435,9 +2435,7 @@ it.effect("refuses host git actions and previews for a VM thread", () =>
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () => Effect.succeed({ isolation: "vm" } as never),
       }),
-      Layer.mock(GitWorkflowService.GitWorkflowService)({
-        runStackedAction: () => Effect.sync(() => touched.push("git")).pipe(Effect.as({} as never)),
-      }),
+      Layer.mock(GitWorkflowService.GitWorkflowService)({}),
       Layer.mock(PreviewManager.PreviewManager)({
         open: () => Effect.sync(() => touched.push("preview")).pipe(Effect.as({} as never)),
       }),
@@ -2482,19 +2480,6 @@ it.effect("refuses host git actions and previews for a VM thread", () =>
     const refusal = Effect.map(Queue.take(exits), (exit) =>
       Exit.isFailure(exit) ? (Cause.squash(exit.cause) as Error).message : "succeeded",
     );
-    yield* server.write(0, {
-      _tag: "Request",
-      id: RpcMessage.RequestId("git"),
-      tag: WS_METHODS.gitRunStackedAction,
-      payload: {
-        actionId: "action",
-        cwd: "/repo",
-        action: "commit_push",
-        threadId: ThreadId.make("thread:vm"),
-      },
-      headers: Headers.empty,
-    });
-    assert.include(yield* refusal, "not available in VM threads");
     yield* server.write(0, {
       _tag: "Request",
       id: RpcMessage.RequestId("preview"),

@@ -3845,6 +3845,70 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  // Its null worktree means the project root here; the agent pushes from the VM instead.
+  it.effect("refuses host Git actions for a VM thread before touching the repository", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "from the host\n");
+      const threadId = ThreadId.make("thread:git-vm");
+      const providerInstanceId = ProviderInstanceId.make("codex");
+      const createdAt = DateTime.makeUnsafe("2026-12-04T00:00:00.000Z");
+      const { manager } = yield* makeManager({
+        seed: ProjectionStore.ProjectionStoreV2.use((store) =>
+          store.apply({
+            id: EventId.make("event:git-vm:thread"),
+            type: "thread.created",
+            threadId,
+            providerInstanceId,
+            occurredAt: createdAt,
+            payload: {
+              createdBy: "user",
+              creationSource: "web",
+              id: threadId,
+              projectId: ProjectId.make("project:git-vm"),
+              title: "VM thread",
+              providerInstanceId,
+              modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+              runtimeMode: "full-access",
+              interactionMode: "default",
+              branch: "t3/vm",
+              worktreePath: null,
+              isolation: "vm",
+              activeProviderThreadId: null,
+              lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+              forkedFrom: null,
+              createdAt,
+              updatedAt: createdAt,
+              archivedAt: null,
+              settledOverride: null,
+              settledAt: null,
+              lastVisitedAt: null,
+              deletedAt: null,
+            },
+          }),
+        ),
+      });
+
+      const refused = yield* manager
+        .runStackedAction({
+          cwd: repoDir,
+          action: "commit",
+          actionId: "vm-action",
+          threadId,
+          commitMessage: "From the host",
+        })
+        .pipe(Effect.flip);
+
+      expect(refused.message).toContain("not available in VM threads");
+      expect(
+        yield* runGit(repoDir, ["status", "--porcelain"]).pipe(
+          Effect.map((result) => result.stdout.trim()),
+        ),
+      ).toBe("M README.md");
+    }),
+  );
+
   it.effect("stages the worktree once for a typed commit message", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
