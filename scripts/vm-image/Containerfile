@@ -1,0 +1,30 @@
+# Guest root filesystem for VM-isolated threads. Build it with `vp run vm:image`,
+# which provides the `claude` build context and turns the result into a
+# read-only ext4 image shared by every VM.
+#
+# Add the toolchains your projects need to the package list or as extra steps.
+# At runtime only /workspace, /home/agent, /tmp and /run are writable.
+FROM docker.io/library/node:26.13.1-trixie-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    busybox \
+    ca-certificates \
+    git \
+    openssh-server \
+    procps \
+    socat \
+  && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/log/* \
+    /etc/ssh/ssh_host_* /etc/ssh/sshd_config.d /etc/motd \
+  && userdel --remove node \
+  && useradd --uid 1000 --user-group --shell /bin/bash --home-dir /home/agent --no-create-home agent \
+  && usermod --password '*' agent \
+  && install -d -o agent -g agent -m 0755 /home/agent /workspace \
+  && install -d -m 0700 /mnt/data \
+  && rm -rf /var/tmp && ln -s /tmp /var/tmp \
+  && for name in halt poweroff reboot; do ln -s /bin/busybox "/usr/local/sbin/$name"; done
+
+COPY --chmod=0644 hosts /etc/hosts
+COPY --chmod=0644 sshd_config /etc/ssh/sshd_config
+COPY --chmod=0755 t3-init /sbin/t3-init
+COPY --from=claude --chmod=0755 claude /usr/local/bin/claude
