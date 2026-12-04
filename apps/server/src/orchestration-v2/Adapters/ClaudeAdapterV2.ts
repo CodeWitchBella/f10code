@@ -10,6 +10,8 @@ import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTa
 import { stageVmAttachment, type VmAttachmentPaths } from "../../vm/VmAttachments.ts";
 import {
   claudeVmEnvironment,
+  claudeVmHostReads,
+  claudeVmMcpOverrides,
   claudeVmQueryInput,
   type ClaudeVmExecution,
   type ClaudeVmGuestAuth,
@@ -17,6 +19,7 @@ import {
   claudeVmSubagentsPath,
   spawnClaudeInVm,
   syncClaudeVmMirror,
+  withGuestAttachments,
 } from "./ClaudeVm.ts";
 import {
   dynamicToolTitle,
@@ -214,7 +217,6 @@ import {
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
-import { VM_MCP_URL } from "@t3tools/vm-firecracker/proxy";
 import { VmRuntime, vmMirrorDirectory } from "@t3tools/vm-firecracker/runtime";
 import * as ProcessRunner from "../../processRunner.ts";
 import { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
@@ -3053,11 +3055,6 @@ export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
-  /**
-   * A VM thread reaches T3's server through the guest proxy, which adds the token, and none of
-   * the user's servers, which run on the host.
-   */
-  readonly vm?: boolean;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
@@ -3075,26 +3072,17 @@ export function claudeMcpQueryOverrides(input: {
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
-    mcpServers:
-      input.vm === true
-        ? {
-            [CLAUDE_T3_MCP_SERVER]: {
-              type: "http",
-              url: VM_MCP_URL,
-              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-            },
-          }
-        : {
-            ...claudeUserMcpServers(tools.servers),
-            [CLAUDE_T3_MCP_SERVER]: {
-              type: "http",
-              url: session.endpoint,
-              headers: {
-                Authorization: session.authorizationHeader,
-              },
-              timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
-            },
-          },
+    mcpServers: {
+      ...claudeUserMcpServers(tools.servers),
+      [CLAUDE_T3_MCP_SERVER]: {
+        type: "http",
+        url: session.endpoint,
+        headers: {
+          Authorization: session.authorizationHeader,
+        },
+        timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+      },
+    },
     ...(tools.disabledSkills.length === 0
       ? {}
       : {
@@ -6736,6 +6724,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       Effect.provideService(Path.Path, path),
     );
 
+  // What a VM thread's session replaces with stand-ins; see openSession.
+  const hostClaudeReads = {
+    readClaudeLaunchArgSettings,
+    readClaudeAppendSystemPromptFile,
+    resolveSubagentPromptCacheTtl,
+    userInvocableSkills,
+    routeModelCatalog,
+    claudeTaskOutputRoot,
+    claudeMcpQueryOverrides,
+    makeClaudeUserMessageWithAttachments,
+  };
+
   // Outlives sessions: idle release reopens one every few minutes. A connected server is forgotten,
   // so losing its sign-in later is announced again.
   const announcedMcpSignIns = new Set<string>();
@@ -6827,6 +6827,33 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               }),
           ),
         );
+        // A VM's CLI reads only its guest's own config. These names shadow the adapter's readers
+        // of the host's for this whole session, so no host settings, launch file, skill, task
+        // output or user MCP server shapes the guest's CLI or what its prompts name.
+        const {
+          readClaudeLaunchArgSettings,
+          readClaudeAppendSystemPromptFile,
+          resolveSubagentPromptCacheTtl,
+          userInvocableSkills,
+          routeModelCatalog,
+          claudeTaskOutputRoot,
+          claudeMcpQueryOverrides,
+          makeClaudeUserMessageWithAttachments,
+        }: typeof hostClaudeReads =
+          vmExecution === undefined
+            ? hostClaudeReads
+            : {
+                ...claudeVmHostReads,
+                claudeMcpQueryOverrides: (mcpInput) =>
+                  claudeVmMcpOverrides(hostClaudeReads.claudeMcpQueryOverrides(mcpInput), {
+                    name: CLAUDE_T3_MCP_SERVER,
+                    timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
+                  }),
+                makeClaudeUserMessageWithAttachments: withGuestAttachments(
+                  hostClaudeReads.makeClaudeUserMessageWithAttachments,
+                  stageVmAttachments,
+                ),
+              };
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         const activeTurn = yield* Ref.make<ActiveClaudeTurnContext | null>(null);
         const taskOutputTails = new Map<
@@ -14489,16 +14516,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           Effect.orElseSucceed(() => false),
         );
 
-        // Routes come from the host CLI's settings; a VM's CLI has only its own clean config.
-        const routeSessionCatalog = (
-          cwd: string | null,
-          launchArgSettings: ClaudeSdkSettings | undefined,
-        ) =>
-          vmExecution === undefined
-            ? routeModelCatalog(modelCatalog, cwd, launchArgSettings)
-            : Effect.succeed(modelCatalog);
         const routedCatalogFor = (live: ClaudeLiveQueryContext) =>
-          routeSessionCatalog(live.settingsCwd, live.launchArgSettings);
+          routeModelCatalog(modelCatalog, live.settingsCwd, live.launchArgSettings);
 
         const applySelectionLiveUnlocked = Effect.fnUntraced(function* (
           live: ClaudeLiveQueryContext,
@@ -14572,7 +14591,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
-            vm: vmExecution !== undefined,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
@@ -14644,20 +14662,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             existing.nativeThreadId === nativeThreadId &&
             existing.queryPolicyKey === queryPolicyKey &&
             !existing.stopping;
-          // A VM's CLI gets none of the instance's launch arguments, which name host files.
-          const readLaunchSettings =
-            vmExecution === undefined
-              ? readClaudeLaunchArgSettings({
-                  settings: adapterOptions.settings,
-                  cwd: turnInput.runtimePolicy.cwd,
-                  fileSystem,
-                  path,
-                })
-              : Effect.undefined;
+          const readLaunchSettings = readClaudeLaunchArgSettings({
+            settings: adapterOptions.settings,
+            cwd: turnInput.runtimePolicy.cwd,
+            fileSystem,
+            path,
+          });
           let launchArgSettings = reuseLaunchSettings
             ? existing.launchArgSettings
             : yield* readLaunchSettings;
-          let catalog = yield* routeSessionCatalog(turnInput.runtimePolicy.cwd, launchArgSettings);
+          let catalog = yield* routeModelCatalog(
+            modelCatalog,
+            turnInput.runtimePolicy.cwd,
+            launchArgSettings,
+          );
           let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           yield* awaitSelectionApply;
           // Once an update replaces the running CLI, a model other than the one
@@ -14729,27 +14747,27 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
 
           if (reuseLaunchSettings) {
             launchArgSettings = yield* readLaunchSettings;
-            catalog = yield* routeSessionCatalog(turnInput.runtimePolicy.cwd, launchArgSettings);
+            catalog = yield* routeModelCatalog(
+              modelCatalog,
+              turnInput.runtimePolicy.cwd,
+              launchArgSettings,
+            );
             compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
           }
 
-          // Read before closing the live process so a bad path leaves it running. A VM's CLI
-          // reads neither: both come from the host's files.
-          const [appendSystemPromptFileText, toolSearchOverride] =
-            vmExecution === undefined
-              ? yield* Effect.all(
-                  [
-                    readClaudeAppendSystemPromptFile({
-                      settings: adapterOptions.settings,
-                      cwd: turnInput.runtimePolicy.cwd,
-                      fileSystem,
-                      path,
-                    }),
-                    resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
-                  ],
-                  { concurrency: "unbounded" },
-                )
-              : [undefined, undefined];
+          // Read before closing the live process so a bad path leaves it running.
+          const [appendSystemPromptFileText, toolSearchOverride] = yield* Effect.all(
+            [
+              readClaudeAppendSystemPromptFile({
+                settings: adapterOptions.settings,
+                cwd: turnInput.runtimePolicy.cwd,
+                fileSystem,
+                path,
+              }),
+              resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
+            ],
+            { concurrency: "unbounded" },
+          );
           const closedExistingNativeThreadId = existing !== null ? existing.nativeThreadId : null;
           clearedNativeSessions.delete(nativeThreadId);
           if (existing !== null) {
@@ -14797,8 +14815,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             environment: claudeQueryEnvironment(
               adapterOptions.environment,
               turnInput.appThread,
-              turnInput.appThread.lineage.relationshipToParent === "subagent" &&
-                vmExecution === undefined
+              turnInput.appThread.lineage.relationshipToParent === "subagent"
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
                 : undefined,
               shouldResume,
@@ -14825,13 +14842,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });
-          // A VM thread's cwd is a guest path.
-          const resolvedTurnCwd =
-            vmExecution === undefined
-              ? yield* fileSystem
-                  .realPath(turnInput.runtimePolicy.cwd ?? ".")
-                  .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd))
-              : turnInput.runtimePolicy.cwd;
+          const resolvedTurnCwd = yield* fileSystem
+            .realPath(turnInput.runtimePolicy.cwd ?? ".")
+            .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase("launch").pipe(
             Effect.andThen(readProgram),
@@ -14918,16 +14931,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ),
             ),
             modelLedger: shouldResume ? modelLedgers.get(nativeThreadId) : new Map(),
-            // Live output of a guest's background task stays in the guest.
-            taskOutputRoot:
-              vmExecution === undefined
-                ? claudeTaskOutputRoot(
-                    adapterOptions.environment,
-                    path,
-                    resolvedTurnCwd,
-                    hostPlatform,
-                  )
-                : undefined,
+            taskOutputRoot: claudeTaskOutputRoot(
+              adapterOptions.environment,
+              path,
+              resolvedTurnCwd,
+              hostPlatform,
+            ),
             emittedMessageUuids: new Set(),
             transcriptPath: undefined,
           };
@@ -15096,7 +15105,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const startedAt = yield* DateTime.now;
             const nativeThreadId = yield* getNativeThreadId(turnInput.providerThread);
             const nativeTurnId = `turn:${turnInput.attemptId}`;
-            const guestPaths = yield* stageVmAttachments(turnInput.message.attachments);
             // Use fresh uuids: native sessions can outlive this database, and Claude skips previously recorded prompts.
             const promptUuid = isClaudeProviderContinuationTurn(turnInput)
               ? null
@@ -15173,8 +15181,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             const [skills, queryPolicy] = yield* Effect.all(
               [
-                // The host's skills name host files a VM's CLI cannot read; it finds its own.
-                promptUuid === null || vmExecution !== undefined
+                promptUuid === null
                   ? Effect.undefined
                   : userInvocableSkills(turnInput.runtimePolicy.cwd),
                 queryPolicyForTurn(turnInput),
@@ -15219,7 +15226,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       pdfReservation,
                       ...(skills === undefined ? {} : { skills }),
                       uuid: promptUuid,
-                      ...(guestPaths === undefined ? {} : { guestPaths }),
                     }).pipe(
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
@@ -15740,22 +15746,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             // A skill expands only from a `/name` block, which Claude Code holds for a turn of its own,
             // so a steer naming one would sit unread until this turn ends. Declining runs it next.
-            // A VM's CLI has its own skills; deciding from the host's would reveal them to the guest.
-            const skills =
-              vmExecution === undefined
-                ? yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd)
-                : undefined;
-            if (
-              skills !== undefined &&
-              planClaudeSkillDispatch(turnInput.message.text, skills) !== undefined
-            ) {
+            const skills = yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd);
+            if (planClaudeSkillDispatch(turnInput.message.text, skills) !== undefined) {
               return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
                 driver: CLAUDE_PROVIDER,
                 providerThreadId: turnInput.providerThread.id,
                 providerTurnId: turnInput.providerTurnId,
               });
             }
-            const steerGuestPaths = yield* stageVmAttachments(turnInput.message.attachments);
             // Claude echoes this uuid once it accepts the steer.
             const steerUuid = yield* random.uuidV4().pipe(
               Effect.filterOrFail(isClaudePromptUuid),
@@ -15808,7 +15806,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
-              ...(steerGuestPaths === undefined ? {} : { guestPaths: steerGuestPaths }),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),

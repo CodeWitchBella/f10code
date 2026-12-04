@@ -66,7 +66,9 @@ refused.
   (paths, launch arguments, settings files, skills), read guest state only from the mirror, and
   skip host process tracking. The Claude
   adapter's [`ClaudeVm.ts`](../../apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts) is the
-  reference. An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
+  reference. Its session shadows the adapter's readers of the host's Claude config with VM
+  stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
+  join it, since nothing else keeps it from a VM thread. An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
 - **A VM request never becomes a host worktree.** Launch fails when the server, project, or

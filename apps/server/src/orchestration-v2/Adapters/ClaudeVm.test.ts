@@ -39,7 +39,7 @@ import {
   layerQueryRunner,
   makeClaudeQueryOptions,
 } from "./ClaudeAdapterV2.ts";
-import { CLAUDE_VM_BINARY, syncClaudeVmMirror } from "./ClaudeVm.ts";
+import { CLAUDE_VM_BINARY, claudeVmMcpOverrides, syncClaudeVmMirror } from "./ClaudeVm.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
@@ -140,12 +140,14 @@ describe("Claude query options in a VM", () => {
   it("gives a VM thread only T3's server, through the proxy and without its token", () => {
     const threadId = ThreadId.make("thread-claude-mcp-vm");
     const vmOverrides = (authorizationHeader: string) =>
-      claudeMcpQueryOverrides({
-        mcpSession: hostMcpSession(threadId, authorizationHeader),
-        readOnlySandbox: false,
-        vm: true,
-        allowedTools: ["Read"],
-      });
+      claudeVmMcpOverrides(
+        claudeMcpQueryOverrides({
+          mcpSession: hostMcpSession(threadId, authorizationHeader),
+          readOnlySandbox: false,
+          allowedTools: ["Read"],
+        }),
+        { name: "t3-code", timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS },
+      );
     const overrides = vmOverrides("Bearer secret-claude-token");
     assert.deepEqual(overrides, {
       allowedTools: ["Read", CLAUDE_T3_MCP_TOOL_WILDCARD],

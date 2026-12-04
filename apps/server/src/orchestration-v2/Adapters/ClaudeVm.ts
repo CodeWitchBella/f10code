@@ -10,7 +10,7 @@ import type {
   SpawnOptions as ClaudeSpawnOptions,
   SpawnedProcess as ClaudeSpawnedProcess,
 } from "@anthropic-ai/claude-agent-sdk";
-import { ClaudeSettings, ThreadId } from "@t3tools/contracts";
+import { type ChatAttachment, ClaudeSettings, ThreadId } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import { VM_MCP_URL } from "@t3tools/vm-firecracker/proxy";
 import {
@@ -32,8 +32,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
-import { VM_ATTACHMENTS_DIR } from "../../vm/VmAttachments.ts";
-import type { makeClaudeQueryOptions } from "./ClaudeAdapterV2.ts";
+import { VM_ATTACHMENTS_DIR, type VmAttachmentPaths } from "../../vm/VmAttachments.ts";
+import type { claudeMcpQueryOverrides, makeClaudeQueryOptions } from "./ClaudeAdapterV2.ts";
 
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
 const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
@@ -96,6 +96,21 @@ export function claudeVmEnvironment(
 }
 
 type ClaudeQueryOptionsInput = Parameters<typeof makeClaudeQueryOptions>[0];
+type ClaudeMcpOverrides = ReturnType<typeof claudeMcpQueryOverrides>;
+type ClaudeVmT3McpServer = { readonly name: string; readonly timeout: number };
+
+/** T3's server through the guest proxy, which adds the token; the user's servers run on the host. */
+const vmT3McpServers = (
+  mcpServers: ClaudeQueryOptionsInput["mcpServers"],
+  t3McpServer: ClaudeVmT3McpServer,
+): Pick<ClaudeQueryOptionsInput, "mcpServers"> =>
+  mcpServers?.[t3McpServer.name] === undefined
+    ? {}
+    : {
+        mcpServers: {
+          [t3McpServer.name]: { type: "http", url: VM_MCP_URL, timeout: t3McpServer.timeout },
+        },
+      };
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
 
@@ -106,7 +121,7 @@ const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
  */
 export function claudeVmQueryInput(
   input: ClaudeQueryOptionsInput,
-  t3McpServer: { readonly name: string; readonly timeout: number },
+  t3McpServer: ClaudeVmT3McpServer,
 ): ClaudeQueryOptionsInput {
   const {
     settings,
@@ -129,15 +144,57 @@ export function claudeVmQueryInput(
       ...(typeof sdkSettings === "object" ? sdkSettings : {}),
       skipWebFetchPreflight: true,
     } as ClaudeSdkSettings,
-    ...(mcpServers?.[t3McpServer.name] === undefined
-      ? {}
-      : {
-          mcpServers: {
-            [t3McpServer.name]: { type: "http", url: VM_MCP_URL, timeout: t3McpServer.timeout },
-          },
-        }),
+    ...vmT3McpServers(mcpServers, t3McpServer),
   };
 }
+
+/** A VM thread's MCP overrides: the token stays out, so rotating it keeps the live query. */
+export function claudeVmMcpOverrides(
+  overrides: ClaudeMcpOverrides,
+  t3McpServer: ClaudeVmT3McpServer,
+): ClaudeMcpOverrides {
+  const { mcpServers, ...rest } = overrides;
+  return { ...rest, ...vmT3McpServers(mcpServers, t3McpServer) };
+}
+
+/**
+ * What a VM thread's session uses in place of the adapter's readers of the host's Claude config.
+ * Its CLI reads only the guest's own, so the host's launch arguments, settings files, skills and
+ * task output must neither shape it nor reach it.
+ */
+export const claudeVmHostReads = {
+  readClaudeLaunchArgSettings: () => Effect.undefined,
+  readClaudeAppendSystemPromptFile: () => Effect.undefined,
+  resolveSubagentPromptCacheTtl: () => Effect.undefined,
+  userInvocableSkills: () => Effect.succeed(new Map<string, never>()),
+  routeModelCatalog: <Catalog>(catalog: Catalog) => Effect.succeed(catalog),
+  claudeTaskOutputRoot: () => undefined,
+};
+
+/**
+ * A message builder that copies the message's uploads into the guest first and names those
+ * copies. It always passes guest paths, so a host path never stands in for a missing copy.
+ */
+export const withGuestAttachments =
+  <
+    Input extends {
+      readonly attachments: ReadonlyArray<ChatAttachment>;
+      readonly guestPaths?: ReadonlyMap<string, VmAttachmentPaths>;
+    },
+    A,
+    E,
+    R,
+    StageError,
+  >(
+    build: (input: Input) => Effect.Effect<A, E, R>,
+    stage: (
+      attachments: ReadonlyArray<ChatAttachment>,
+    ) => Effect.Effect<ReadonlyMap<string, VmAttachmentPaths> | undefined, StageError>,
+  ) =>
+  (input: Input): Effect.Effect<A, E | StageError, R> =>
+    stage(input.attachments).pipe(
+      Effect.flatMap((guestPaths) => build({ ...input, guestPaths: guestPaths ?? new Map() })),
+    );
 
 export class ClaudeVmMirrorPathError extends Schema.TaggedError<ClaudeVmMirrorPathError>()(
   "ClaudeVmMirrorPathError",
