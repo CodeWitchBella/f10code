@@ -13,6 +13,9 @@ import { ThreadId } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
 import {
   threadDirectoryName,
+  VM_GUEST_HOME,
+  VM_GUEST_PROXY_ENV,
+  VM_GUEST_WORKSPACE,
   type VmHandle,
   type VmProcess,
   type VmRuntime,
@@ -28,10 +31,8 @@ import * as Stream from "effect/Stream";
 import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 import type { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 
-const CLAUDE_VM_CWD = "/workspace";
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
-const GUEST_CLAUDE_DIR = "/home/agent/.claude";
-const GUEST_PROXY = "http://127.0.0.1:3128";
+const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
 // The proxy replaces it with the instance's real credential; the guest never holds one.
 const GUEST_CREDENTIAL_PLACEHOLDER = "t3-vm-placeholder";
 
@@ -86,9 +87,7 @@ export function claudeVmEnvironment(
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     DISABLE_AUTOUPDATER: "1",
     ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-    HTTP_PROXY: GUEST_PROXY,
-    HTTPS_PROXY: GUEST_PROXY,
-    NO_PROXY: "localhost,127.0.0.1,::1",
+    ...VM_GUEST_PROXY_ENV,
   };
 }
 
@@ -167,7 +166,7 @@ export function spawnClaudeInVm(input: {
       const guest = yield* input.handle.spawn({
         command: [input.options.command, ...input.options.args],
         env: claudeVmEnvironment(input.options.env, input.guestAuth),
-        cwd: input.options.cwd ?? CLAUDE_VM_CWD,
+        cwd: input.options.cwd ?? VM_GUEST_WORKSPACE,
       });
       kill = guest.kill;
       if (pendingSignal !== undefined) yield* guest.kill(pendingSignal).pipe(Effect.ignore);

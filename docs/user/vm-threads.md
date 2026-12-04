@@ -74,7 +74,7 @@ Other ways to start one:
 
 A VM thread's [terminals](./terminal.md) open `bash` inside its VM, as the user `agent` in `/workspace`, and start the VM if needed. Project actions run there too. Use it to inspect the agent's work or to test the isolation yourself. An open terminal keeps the VM running.
 
-The agent's commands are set up to use T3 Code's proxy, but a terminal's shell isn't. To reach allowed hosts from it, run `export HTTPS_PROXY=http://127.0.0.1:3128 HTTP_PROXY=http://127.0.0.1:3128` first. Outside a turn, a blocked request shows only its error in the terminal: `Blocked by T3 Code's VM network policy: …`.
+A terminal's shell uses T3 Code's proxy like the agent's commands do, so allowed hosts answer there too. Outside a turn, a blocked request shows only its error in the terminal: `Blocked by T3 Code's VM network policy: …`.
 
 ## Network allowlist
 

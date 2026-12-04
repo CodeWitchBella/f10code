@@ -736,7 +736,12 @@ it.layer(
       );
       const pty = calls.at(-1);
       assert.deepInclude(pty, { cols: 100, rows: 24, cwd: "/workspace" });
-      assert.isUndefined(pty?.type === "openPty" ? pty.env : "not a pty");
+      // The agent's way out, so allowlisted hosts answer in the terminal too.
+      assert.deepEqual(pty?.type === "openPty" ? pty.env : "not a pty", {
+        HTTP_PROXY: "http://127.0.0.1:3128",
+        HTTPS_PROXY: "http://127.0.0.1:3128",
+        NO_PROXY: "localhost,127.0.0.1,::1",
+      });
       assert.notInclude(JSON.stringify(calls), "canary");
 
       yield* manager.resize({ threadId, terminalId: DEFAULT_TERMINAL_ID, cols: 120, rows: 40 });

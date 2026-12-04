@@ -28,6 +28,7 @@ import { withWorkspaceLease } from "./workspaceLease.ts";
 import * as TaskFolders from "./TaskFolders.ts";
 import { TerminalCwdRecovery } from "../terminal/Manager.ts";
 import { VmThreadWorkspace } from "../vm/VmThreadWorkspace.ts";
+import { VM_GUEST_PROXY_ENV, VM_GUEST_WORKSPACE } from "@t3tools/vm-firecracker/runtime";
 
 export class WorktreeRecreateError extends Schema.TaggedError<WorktreeRecreateError>()(
   "WorktreeRecreateError",
@@ -73,7 +74,6 @@ interface WorktreeThread {
 }
 
 // Where a VM thread's guest holds its clone.
-const VM_WORKSPACE_PATH = "/workspace";
 
 export const makeRestoreMissingWorktree = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -516,11 +516,12 @@ export const makePrepareTerminalLaunch = Effect.fn(
     );
     if (thread?.isolation === "vm") {
       const { id: threadId, branch } = thread;
-      // The guest shell gets neither the client's nor the provider instance's environment.
+      // The guest shell gets neither the client's nor the provider instance's environment, only
+      // the agent's way out, so allowlisted hosts answer there too.
       return {
         input: {
           ...input,
-          ...(input.cwd === undefined ? {} : { cwd: VM_WORKSPACE_PATH }),
+          ...(input.cwd === undefined ? {} : { cwd: VM_GUEST_WORKSPACE }),
           worktreePath: null,
           env: undefined,
           providerInstanceId: undefined,
@@ -528,7 +529,9 @@ export const makePrepareTerminalLaunch = Effect.fn(
         recover: TerminalCwdRecovery.defaultValue(),
         pty: (size: { readonly cols: number; readonly rows: number }) =>
           vmWorkspace.prepare({ threadId, branch }).pipe(
-            Effect.flatMap((handle) => handle.openPty({ ...size, cwd: VM_WORKSPACE_PATH })),
+            Effect.flatMap((handle) =>
+              handle.openPty({ ...size, cwd: VM_GUEST_WORKSPACE, env: VM_GUEST_PROXY_ENV }),
+            ),
             Effect.map((process) => ({ process, shell: "bash" })),
           ),
       };

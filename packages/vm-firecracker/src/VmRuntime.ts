@@ -21,6 +21,20 @@ import * as Stream from "effect/Stream";
 
 const encoder = new TextEncoder();
 
+/** The image's layout (`scripts/vm-image`): the clone lives here, on the thread's data disk. */
+export const VM_GUEST_WORKSPACE = "/workspace";
+/** The guest user `agent`'s home, also on the data disk. */
+export const VM_GUEST_HOME = "/home/agent";
+/**
+ * The guest's only way out for clients that read proxy variables: its forwarder to the host's
+ * proxy. Give it to every guest shell and agent; it names no credential.
+ */
+export const VM_GUEST_PROXY_ENV = {
+  HTTP_PROXY: "http://127.0.0.1:3128",
+  HTTPS_PROXY: "http://127.0.0.1:3128",
+  NO_PROXY: "localhost,127.0.0.1,::1",
+} as const;
+
 // Stable and short: socket paths must fit in 107 bytes, and dev servers share a T3 home.
 export function shortHash(text: string): string {
   let hash = 0xcbf29ce484222325n;
