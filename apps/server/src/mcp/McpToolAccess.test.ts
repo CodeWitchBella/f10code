@@ -23,6 +23,8 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
+import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 
 const supervisedThreadId = ThreadId.make("thread:supervised");
@@ -410,6 +412,12 @@ const linkedProbe = {
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
     isolation: Schema.optional(Schema.Literal("vm")),
+    workspaceStrategy: Schema.optional(
+      Schema.Struct({
+        type: Schema.Literal("worktree"),
+        isolation: Schema.optional(Schema.Literal("vm")),
+      }),
+    ),
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
@@ -418,7 +426,6 @@ const LinkedProbeToolkit = Toolkit.make(
   Tool.make("writes_with_capability", linkedProbe),
   Tool.make("writes_threads", linkedProbe),
   Tool.make("starts_threads", linkedProbe),
-  Tool.make("starts_vm_threads", linkedProbe),
   Tool.make("writes_environment", linkedProbe),
 );
 /** Runs here, and tells whether `environmentId` reached the handler. */
@@ -433,10 +440,6 @@ const linkedProbeServer = McpHttpServer.toolkitRegistration(
     writes_with_capability: McpToolAccess.writesWithCapability(ranHere),
     writes_threads: McpToolAccess.writesThreads((input) => [input.threadId], ranHere),
     starts_threads: McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
-    starts_vm_threads: McpToolAccess.refusesLinked(
-      McpToolAccess.startsThreads((input) => input, ranHere, "stamped"),
-      (input) => (input.isolation === "vm" ? "VM threads start here only." : undefined),
-    ),
     writes_environment: McpToolAccess.writesEnvironment(ranHere),
   }),
 ).pipe(
@@ -473,9 +476,21 @@ it.effect.each([
   ],
   ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
   // A linked environment that predates VM threads would start a host worktree instead.
-  ["starts_vm_threads", plan, { environmentId: box, isolation: "vm" }, "invalid_request"],
-  ["starts_vm_threads", plan, { environmentId: box }, "starts_vm_threads in environment-box"],
-  ["starts_vm_threads", plan, { environmentId: here, isolation: "vm" }, "here"],
+  ["starts_threads", plan, { environmentId: box, isolation: "vm" }, "invalid_request"],
+  ["writes", supervised, { environmentId: box, isolation: "vm" }, "invalid_request"],
+  [
+    "starts_threads",
+    plan,
+    { environmentId: box, workspaceStrategy: { type: "worktree", isolation: "vm" } },
+    "invalid_request",
+  ],
+  [
+    "starts_threads",
+    plan,
+    { environmentId: box, workspaceStrategy: { type: "worktree" } },
+    "starts_threads in environment-box",
+  ],
+  ["starts_threads", plan, { environmentId: here, isolation: "vm" }, "here"],
   ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
   [
     "writes_environment",
@@ -502,6 +517,62 @@ it.effect.each([
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),
     Effect.provide(linkedProbeServer),
+  ),
+);
+
+// The rule above matches parameters by name, so the real tools must still name them that way.
+const VmStartingToolkit = Toolkit.make(
+  Tool.make("t3_thread_launch", {
+    ...probe,
+    parameters: ProjectToolkit.tools.t3_thread_launch.parametersSchema,
+  }),
+  Tool.make("schedule_task", {
+    ...probe,
+    parameters: OrchestratorToolkit.tools.schedule_task.parametersSchema,
+  }),
+);
+const vmStartingServer = McpHttpServer.toolkitRegistration(
+  VmStartingToolkit,
+  McpToolAccess.toLayer(VmStartingToolkit, {
+    t3_thread_launch: McpToolAccess.startsThreads(
+      (input) => input,
+      () => Effect.die("unused"),
+      "stamped",
+    ),
+    schedule_task: McpToolAccess.startsThreads(
+      () => ({}),
+      () => Effect.die("unused"),
+      "stamped",
+    ),
+  }),
+).pipe(
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provideMerge(
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+    }),
+  ),
+  Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({ call: () => Effect.die("unused") })),
+);
+
+it.effect.each([
+  [
+    "t3_thread_launch",
+    {
+      environmentId: box,
+      title: "Isolated",
+      workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" },
+    },
+  ],
+  ["schedule_task", { environmentId: box, projectId: "project", isolation: "vm" }],
+  [
+    "schedule_task",
+    { environmentId: box, projectId: "project", scheduledTaskId: "task", isolation: "vm" },
+  ],
+] as const)("a linked %s that asks for a VM stays here: %o", ([tool, args]) =>
+  call(tool, plan, args).pipe(
+    Effect.map((outcome) => expect(outcome).toBe("invalid_request")),
+    Effect.provide(vmStartingServer),
   ),
 );
 

@@ -329,33 +329,6 @@ export const either = <P, A, E, R, A2, E2, R2>(
   );
 };
 
-/** Why a VM request stays here: a linked environment that predates VM threads ignores it. */
-export const VM_THREADS_START_HERE_ONLY =
-  'isolation "vm" starts VM threads in this environment only. Omit environmentId to run it here.';
-
-/**
- * `declaration`, refusing a call bound for a linked environment when `refusal`
- * names a reason, such as a request that environment may not understand.
- */
-export const refusesLinked = <P, A, E, R>(
-  declaration: Declaration<(params: P) => Effect.Effect<A, E, R>>,
-  refusal: (params: P) => string | undefined,
-) => {
-  const remote = remoteCheckOf(declaration) as RemoteCheck<P> | undefined;
-  return declare(
-    checkedHandler(declaration),
-    remote === undefined
-      ? undefined
-      : (params: P) => {
-          const message = refusal(params);
-          return message === undefined
-            ? remote(params)
-            : Effect.fail(new OrchestratorMcpFailure({ code: "invalid_request", message }));
-        },
-    forwardedOf(declaration) as Forwarded<P, A, E, R> | undefined,
-  );
-};
-
 /**
  * `declaration`, whose result from a linked environment then goes through
  * `forwarded` here, for what this environment records about the call.
@@ -466,6 +439,20 @@ const notInVmThreads = new OrchestratorMcpFailure({
   message: "This tool is not available in VM threads.",
 });
 
+/** A linked environment that predates VM threads would ignore the request and use its host. */
+const vmStaysHere = new OrchestratorMcpFailure({
+  code: "invalid_request",
+  message:
+    'isolation "vm" starts VM threads in this environment only. Omit environmentId to run it here.',
+});
+
+/** Whether a call asks for a VM thread, at its top level or in its workspace strategy. */
+const asksForVm = (params: object) =>
+  (Predicate.hasProperty(params, "isolation") && params.isolation === "vm") ||
+  (Predicate.hasProperty(params, "workspaceStrategy") &&
+    Predicate.hasProperty(params.workspaceStrategy, "isolation") &&
+    params.workspaceStrategy.isolation === "vm");
+
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
@@ -513,6 +500,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        if (asksForVm(params)) return yield* vmStaysHere;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         const result = yield* forwarding.value.call(scope, tool, target, {
