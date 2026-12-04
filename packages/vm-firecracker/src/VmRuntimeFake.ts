@@ -44,6 +44,8 @@ export type FakeVmCall =
       readonly cols: number;
       readonly rows: number;
       readonly command?: ReadonlyArray<string>;
+      readonly env?: Readonly<Record<string, string>>;
+      readonly cwd?: string;
     }
   | { readonly type: "copyIn"; readonly threadId: ThreadId; readonly guestPath: string }
   | {
