@@ -22287,7 +22287,6 @@
   "54299c617e21f4cb": "Ny VM",
   "48f1d2eac7fb8ae5": "Sidochattar är inte tillgängliga i VM-trådar.",
   "9f881f982b483cf0": "Inte tillgängligt i VM-trådar.",
-  "a5eaba17ec6991c4": "Ny VM",
   "d0fbfb9a2e3e49b8": "Inte tillgängligt i VM-trådar",
   "896482405bd18f66": "Ta bort VM…",
   "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
@@ -22352,7 +22351,6 @@
     "."
   ],
   "e796c428f6934b8b": "Tillgänglighet",
-  "ec6cc84ba7726276": "Om den här servern kan starta VM-trådar just nu. Kontrolleras igen efter en ändrad inställning eller en återanslutning.",
   "9deef382499d2dfa": "Redo att köra VM-trådar.",
   "3cda4b11e8205d34": "Varje ny worktree på den här servern startar som en VM-tråd, oavsett vem som begär den: den här appen, mobilappen, agenter, arbetsflöden och schemalagda uppgifter. En start misslyckas när servern, projektet eller leverantören inte kan köra en VM.",
   "9b58c79ec2d10475": "Starta varje ny worktree som en VM-tråd",
@@ -22421,5 +22419,13 @@
   "fe09cc10a89b668c": "Tidsgräns vid inaktivitet för VM",
   "098dc178166ec75c": "virtuell maskin stoppa viloläge inaktiv minuter",
   "ebc2512a8cb80ee3": "Tillåtelselista för VM-nätverk",
-  "53caf51c715dc85c": "virtuell maskin värd värdnamn domän tillåt blockera nätverk internet https jokertecken wildcard"
+  "53caf51c715dc85c": "virtuell maskin värd värdnamn domän tillåt blockera nätverk internet https jokertecken wildcard",
+  "33f34463b248e004": "Startar en VM-tråd: ”Worktrees som VM-trådar” är på.",
+  "ea1c1a9e51c09834": "Mappar kan inte refereras i VM-trådar",
+  "ae36311f11fa23a4": "Agenten arbetar i sin VM och kan inte öppna mappar på värden.",
+  "ef4a4c338ae243eb": "Agenten arbetar i den här VM:en. Stoppa omgången och ta sedan bort VM:en.",
+  "99bc19df4174c515": "Skapa en ny VM",
+  "39cdae03ab69710e": "Den här uppgiften kan inte köras i en VM",
+  "03afa8fbd1ea5f97": "Skapa en ny VM",
+  "3c9ff94c844ffe1a": "Om den här servern kan starta VM-trådar just nu. Kontrolleras igen efter en ändrad inställning, när en app ansluter och när leverantörerna uppdateras."
 }

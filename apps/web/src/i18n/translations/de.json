@@ -22501,7 +22501,6 @@
   "54299c617e21f4cb": "Neue VM",
   "48f1d2eac7fb8ae5": "Nebenchats sind in VM-Threads nicht verfügbar.",
   "9f881f982b483cf0": "In VM-Threads nicht verfügbar.",
-  "a5eaba17ec6991c4": "Neue VM",
   "d0fbfb9a2e3e49b8": "In VM-Threads nicht verfügbar",
   "896482405bd18f66": "VM löschen…",
   "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
@@ -22562,7 +22561,6 @@
     " zu ändern."
   ],
   "e796c428f6934b8b": "Verfügbarkeit",
-  "ec6cc84ba7726276": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung oder einem Neuverbinden erneut geprüft.",
   "9deef382499d2dfa": "Bereit, VM-Threads auszuführen.",
   "3cda4b11e8205d34": "Jeder neue Worktree auf diesem Server startet als VM-Thread, egal wer ihn anfordert: diese App, die mobile App, Agenten, Workflows und geplante Aufgaben. Ein Start schlägt fehl, wenn Server, Projekt oder Anbieter keine VM ausführen können.",
   "9b58c79ec2d10475": "Jeden neuen Worktree als VM-Thread starten",
@@ -22631,5 +22629,13 @@
   "fe09cc10a89b668c": "VM-Leerlauf-Timeout",
   "098dc178166ec75c": "virtuelle maschine stoppen ruhezustand leerlauf inaktiv minuten",
   "ebc2512a8cb80ee3": "VM-Netzwerk-Zulassungsliste",
-  "53caf51c715dc85c": "virtuelle maschine host hostname domain erlauben blockieren netzwerk internet https platzhalter wildcard"
+  "53caf51c715dc85c": "virtuelle maschine host hostname domain erlauben blockieren netzwerk internet https platzhalter wildcard",
+  "33f34463b248e004": "Startet einen VM-Thread: „Worktrees als VM-Threads“ ist an.",
+  "ea1c1a9e51c09834": "Ordner können in VM-Threads nicht referenziert werden",
+  "ae36311f11fa23a4": "Der Agent arbeitet in seiner VM und kann keine Ordner auf dem Host öffnen.",
+  "ef4a4c338ae243eb": "Der Agent arbeitet in dieser VM. Stoppe die Runde und lösche dann die VM.",
+  "99bc19df4174c515": "Neue VM erstellen",
+  "39cdae03ab69710e": "Diese Aufgabe kann nicht in einer VM laufen",
+  "03afa8fbd1ea5f97": "Neue VM erstellen",
+  "3c9ff94c844ffe1a": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung, beim Verbinden einer App und beim Aktualisieren der Anbieter erneut geprüft."
 }

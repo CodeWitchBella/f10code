@@ -22142,7 +22142,6 @@
   "54299c617e21f4cb": "New VM",
   "48f1d2eac7fb8ae5": "Side chats are not available in VM threads.",
   "9f881f982b483cf0": "Not available in VM threads.",
-  "a5eaba17ec6991c4": "New VM",
   "d0fbfb9a2e3e49b8": "Not available in VM threads",
   "896482405bd18f66": "Delete VM…",
   "3cd808a818689822": "VM threads need a Linux x86-64 server.",
@@ -22203,7 +22202,6 @@
     "."
   ],
   "e796c428f6934b8b": "Availability",
-  "ec6cc84ba7726276": "Whether this server can start VM threads now. It checks again after a settings change or a reconnect.",
   "9deef382499d2dfa": "Ready to run VM threads.",
   "3cda4b11e8205d34": "Every new worktree on this server starts as a VM thread, whoever asks for it: this app, the mobile app, agents, workflows and scheduled tasks. A launch fails when the server, project or provider can't run a VM.",
   "9b58c79ec2d10475": "Start every new worktree as a VM thread",
@@ -22272,5 +22270,13 @@
   "fe09cc10a89b668c": "VM idle timeout",
   "098dc178166ec75c": "virtual machine stop sleep idle minutes",
   "ebc2512a8cb80ee3": "VM network allowlist",
-  "53caf51c715dc85c": "virtual machine host hostname domain allow block network internet https wildcard"
+  "53caf51c715dc85c": "virtual machine host hostname domain allow block network internet https wildcard",
+  "33f34463b248e004": "Starts a VM thread: Worktree means VM is on.",
+  "ea1c1a9e51c09834": "Folders can't be referenced in VM threads",
+  "ae36311f11fa23a4": "The agent works in its VM and can't open folders on the host.",
+  "ef4a4c338ae243eb": "The agent is working in this VM. Stop the turn, then delete the VM.",
+  "99bc19df4174c515": "Create a new VM",
+  "39cdae03ab69710e": "Can't run this task in a VM",
+  "03afa8fbd1ea5f97": "Create a new VM",
+  "3c9ff94c844ffe1a": "Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed."
 }

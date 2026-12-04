@@ -24051,7 +24051,6 @@
   "54299c617e21f4cb": "Nowa VM",
   "48f1d2eac7fb8ae5": "Czaty boczne nie są dostępne w wątkach VM.",
   "9f881f982b483cf0": "Niedostępne w wątkach VM.",
-  "a5eaba17ec6991c4": "Nowa VM",
   "d0fbfb9a2e3e49b8": "Niedostępne w wątkach VM",
   "896482405bd18f66": "Usuń VM…",
   "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
@@ -24112,7 +24111,6 @@
     "."
   ],
   "e796c428f6934b8b": "Dostępność",
-  "ec6cc84ba7726276": "Czy ten serwer może teraz uruchamiać wątki VM. Sprawdzane ponownie po zmianie ustawień lub ponownym połączeniu.",
   "9deef382499d2dfa": "Gotowy do uruchamiania wątków VM.",
   "3cda4b11e8205d34": "Każdy nowy worktree na tym serwerze startuje jako wątek VM, niezależnie od tego, kto o niego prosi: ta aplikacja, aplikacja mobilna, agenci, przepływy pracy czy zaplanowane zadania. Uruchomienie kończy się niepowodzeniem, gdy serwer, projekt lub dostawca nie może uruchomić VM.",
   "9b58c79ec2d10475": "Uruchamiaj każdy nowy worktree jako wątek VM",
@@ -24181,5 +24179,13 @@
   "fe09cc10a89b668c": "Limit czasu bezczynności VM",
   "098dc178166ec75c": "maszyna wirtualna zatrzymanie uśpienie bezczynność minuty",
   "ebc2512a8cb80ee3": "Lista dozwolonych hostów VM",
-  "53caf51c715dc85c": "maszyna wirtualna host nazwa hosta domena zezwól blokuj sieć internet https symbol wieloznaczny wildcard"
+  "53caf51c715dc85c": "maszyna wirtualna host nazwa hosta domena zezwól blokuj sieć internet https symbol wieloznaczny wildcard",
+  "33f34463b248e004": "Uruchamia wątek VM: włączono „Nowe worktree w VM”.",
+  "ea1c1a9e51c09834": "W wątkach VM nie można przywoływać folderów",
+  "ae36311f11fa23a4": "Agent pracuje w swojej VM i nie może otwierać folderów na hoście.",
+  "ef4a4c338ae243eb": "Agent pracuje w tej VM. Zatrzymaj turę, a potem usuń VM.",
+  "99bc19df4174c515": "Utwórz nową VM",
+  "39cdae03ab69710e": "Tego zadania nie można uruchomić w VM",
+  "03afa8fbd1ea5f97": "Utwórz nową VM",
+  "3c9ff94c844ffe1a": "Czy ten serwer może teraz uruchamiać wątki VM. Sprawdzane ponownie po zmianie ustawień, po połączeniu aplikacji i po odświeżeniu dostawców."
 }

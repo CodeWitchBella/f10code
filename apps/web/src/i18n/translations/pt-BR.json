@@ -22450,7 +22450,6 @@
   "54299c617e21f4cb": "Nova VM",
   "48f1d2eac7fb8ae5": "Os chats paralelos não estão disponíveis nas threads em VM.",
   "9f881f982b483cf0": "Indisponível nas threads em VM.",
-  "a5eaba17ec6991c4": "Nova VM",
   "d0fbfb9a2e3e49b8": "Indisponível nas threads em VM",
   "896482405bd18f66": "Excluir VM…",
   "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
@@ -22515,7 +22514,6 @@
     "."
   ],
   "e796c428f6934b8b": "Disponibilidade",
-  "ec6cc84ba7726276": "Indica se este servidor pode iniciar threads em VM agora. A verificação é refeita após uma mudança nas configurações ou uma reconexão.",
   "9deef382499d2dfa": "Pronto para executar threads em VM.",
   "3cda4b11e8205d34": "Todo novo worktree neste servidor começa como uma thread em VM, não importa quem peça: este app, o app móvel, agentes, workflows e tarefas agendadas. O início falha quando o servidor, o projeto ou o provedor não consegue executar uma VM.",
   "9b58c79ec2d10475": "Iniciar todo novo worktree como uma thread em VM",
@@ -22584,5 +22582,13 @@
   "fe09cc10a89b668c": "Tempo limite de ociosidade da VM",
   "098dc178166ec75c": "máquina virtual parar suspender ocioso inatividade minutos",
   "ebc2512a8cb80ee3": "Lista de permissões de rede de VM",
-  "53caf51c715dc85c": "máquina virtual host nome do host domínio permitir bloquear rede internet https curinga wildcard"
+  "53caf51c715dc85c": "máquina virtual host nome do host domínio permitir bloquear rede internet https curinga wildcard",
+  "33f34463b248e004": "Inicia uma thread em VM: “Worktrees sempre em VM” está ativado.",
+  "ea1c1a9e51c09834": "Não é possível referenciar pastas nas threads em VM",
+  "ae36311f11fa23a4": "O agente trabalha na própria VM e não consegue abrir pastas do host.",
+  "ef4a4c338ae243eb": "O agente está trabalhando nesta VM. Pare o turno e depois exclua a VM.",
+  "99bc19df4174c515": "Criar uma nova VM",
+  "39cdae03ab69710e": "Não é possível executar esta tarefa em uma VM",
+  "03afa8fbd1ea5f97": "Criar uma nova VM",
+  "3c9ff94c844ffe1a": "Indica se este servidor pode iniciar threads em VM agora. A verificação é refeita após uma mudança nas configurações, quando um app se conecta e quando os provedores são atualizados."
 }

@@ -22434,7 +22434,6 @@
   "54299c617e21f4cb": "Nueva VM",
   "48f1d2eac7fb8ae5": "Los chats laterales no están disponibles en los hilos en VM.",
   "9f881f982b483cf0": "No disponible en los hilos en VM.",
-  "a5eaba17ec6991c4": "Nueva VM",
   "d0fbfb9a2e3e49b8": "No disponible en los hilos en VM",
   "896482405bd18f66": "Eliminar VM…",
   "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
@@ -22499,7 +22498,6 @@
     "."
   ],
   "e796c428f6934b8b": "Disponibilidad",
-  "ec6cc84ba7726276": "Indica si este servidor puede iniciar hilos en VM ahora. Se vuelve a comprobar tras un cambio de ajustes o una reconexión.",
   "9deef382499d2dfa": "Listo para ejecutar hilos en VM.",
   "3cda4b11e8205d34": "Cada nuevo worktree de este servidor empieza como un hilo en VM, lo pida quien lo pida: esta app, la app móvil, los agentes, los flujos de trabajo y las tareas programadas. El inicio falla si el servidor, el proyecto o el proveedor no pueden ejecutar una VM.",
   "9b58c79ec2d10475": "Iniciar cada nuevo worktree como un hilo en VM",
@@ -22568,5 +22566,13 @@
   "fe09cc10a89b668c": "Límite de inactividad de la VM",
   "098dc178166ec75c": "máquina virtual detener suspender inactividad inactivo minutos",
   "ebc2512a8cb80ee3": "Lista de permitidos de red de VM",
-  "53caf51c715dc85c": "máquina virtual host nombre de host dominio permitir bloquear red internet https comodín wildcard"
+  "53caf51c715dc85c": "máquina virtual host nombre de host dominio permitir bloquear red internet https comodín wildcard",
+  "33f34463b248e004": "Inicia un hilo en VM: «Worktrees siempre en VM» está activado.",
+  "ea1c1a9e51c09834": "No se puede hacer referencia a carpetas en los hilos en VM",
+  "ae36311f11fa23a4": "El agente trabaja en su VM y no puede abrir carpetas del host.",
+  "ef4a4c338ae243eb": "El agente está trabajando en esta VM. Detén el turno y luego elimina la VM.",
+  "99bc19df4174c515": "Crear una VM nueva",
+  "39cdae03ab69710e": "Esta tarea no puede ejecutarse en una VM",
+  "03afa8fbd1ea5f97": "Crear una VM nueva",
+  "3c9ff94c844ffe1a": "Indica si este servidor puede iniciar hilos en VM ahora. Se vuelve a comprobar tras un cambio de ajustes, cuando se conecta una app y cuando se actualizan los proveedores."
 }

@@ -22545,7 +22545,6 @@
   "54299c617e21f4cb": "Nouvelle VM",
   "48f1d2eac7fb8ae5": "Les discussions annexes ne sont pas disponibles dans les fils en VM.",
   "9f881f982b483cf0": "Non disponible dans les fils en VM.",
-  "a5eaba17ec6991c4": "Nouvelle VM",
   "d0fbfb9a2e3e49b8": "Non disponible dans les fils en VM",
   "896482405bd18f66": "Supprimer la VM…",
   "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
@@ -22613,7 +22612,6 @@
     "."
   ],
   "e796c428f6934b8b": "Disponibilité",
-  "ec6cc84ba7726276": "Indique si ce serveur peut démarrer des fils en VM maintenant. La vérification est refaite après une modification des paramètres ou une reconnexion.",
   "9deef382499d2dfa": "Prêt à exécuter des fils en VM.",
   "3cda4b11e8205d34": "Chaque nouveau worktree sur ce serveur démarre comme un fil en VM, quelle que soit l’origine de la demande : cette app, l’app mobile, les agents, les workflows et les tâches planifiées. Un lancement échoue si le serveur, le projet ou le fournisseur ne peut pas exécuter de VM.",
   "9b58c79ec2d10475": "Démarrer chaque nouveau worktree comme un fil en VM",
@@ -22682,5 +22680,13 @@
   "fe09cc10a89b668c": "Délai d’inactivité de la VM",
   "098dc178166ec75c": "machine virtuelle arrêt veille inactivité inactif minutes",
   "ebc2512a8cb80ee3": "Liste d’autorisation réseau des VM",
-  "53caf51c715dc85c": "machine virtuelle hôte nom d’hôte domaine autoriser bloquer réseau internet https caractère générique wildcard"
+  "53caf51c715dc85c": "machine virtuelle hôte nom d’hôte domaine autoriser bloquer réseau internet https caractère générique wildcard",
+  "33f34463b248e004": "Démarre un fil en VM : « Worktrees en VM » est activé.",
+  "ea1c1a9e51c09834": "Les dossiers ne peuvent pas être référencés dans les fils en VM",
+  "ae36311f11fa23a4": "L’agent travaille dans sa VM et ne peut pas ouvrir les dossiers de l’hôte.",
+  "ef4a4c338ae243eb": "L’agent travaille dans cette VM. Arrêtez le tour, puis supprimez la VM.",
+  "99bc19df4174c515": "Créer une nouvelle VM",
+  "39cdae03ab69710e": "Impossible d’exécuter cette tâche dans une VM",
+  "03afa8fbd1ea5f97": "Créer une nouvelle VM",
+  "3c9ff94c844ffe1a": "Indique si ce serveur peut démarrer des fils en VM maintenant. La vérification est refaite après une modification des paramètres, quand une app se connecte et quand les fournisseurs sont actualisés."
 }
