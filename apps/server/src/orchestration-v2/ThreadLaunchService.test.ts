@@ -4855,6 +4855,24 @@ it.effect.each([
     message: 'Project "Project" is not a Git repository, so it cannot start a VM thread.',
   },
   {
+    name: "Git cannot use the project's repository",
+    options: {
+      isGitRepository: () =>
+        Effect.fail(
+          new VcsProcessExitError({
+            operation: "GitVcsDriver.probeWorkTree",
+            command: "git rev-parse",
+            cwd: project.workspaceRoot,
+            exitCode: 0,
+            detail: "The repository's core.worktree points outside this folder.",
+          }),
+        ),
+    },
+    workspace: vmStrategy,
+    message:
+      'Git cannot use the repository of project "Project", so it cannot start a VM thread. Check the repository\'s Git configuration, such as a core.worktree that points outside the project folder.',
+  },
+  {
     name: "the provider cannot run in a VM",
     options: { providers: [] },
     workspace: vmStrategy,

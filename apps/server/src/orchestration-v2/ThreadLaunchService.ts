@@ -43,6 +43,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -281,10 +282,17 @@ export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLau
 
 export class ThreadLaunchVmNotRepositoryError extends Schema.TaggedError<ThreadLaunchVmNotRepositoryError>()(
   "ThreadLaunchVmNotRepositoryError",
-  { projectId: ProjectId, projectTitle: Schema.optional(Schema.String) },
+  {
+    projectId: ProjectId,
+    projectTitle: Schema.optional(Schema.String),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {
   override get message(): string {
-    return `Project "${this.projectTitle ?? this.projectId}" is not a Git repository, so it cannot start a VM thread.`;
+    const project = this.projectTitle ?? this.projectId;
+    return this.cause === undefined
+      ? `Project "${project}" is not a Git repository, so it cannot start a VM thread.`
+      : `Git cannot use the repository of project "${project}", so it cannot start a VM thread. Check the repository's Git configuration, such as a core.worktree that points outside the project folder.`;
   }
 }
 
@@ -678,16 +686,15 @@ const make = Effect.gen(function* () {
       const project = Option.getOrUndefined(
         yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
       );
-      const isRepository =
-        project !== undefined &&
-        !(yield* managedFolders.isScratchProject(project.id)) &&
-        (yield* checkpointStore
-          .isGitRepository(project.workspaceRoot)
-          .pipe(Effect.orElseSucceed(() => false)));
-      if (!isRepository) {
+      const repository =
+        project === undefined || (yield* managedFolders.isScratchProject(project.id))
+          ? Result.succeed(false)
+          : yield* checkpointStore.isGitRepository(project.workspaceRoot).pipe(Effect.result);
+      if (Result.isFailure(repository) || !repository.success) {
         return yield* new ThreadLaunchVmNotRepositoryError({
           projectId,
           ...(project === undefined ? {} : { projectTitle: project.title }),
+          ...(Result.isFailure(repository) ? { cause: repository.failure } : {}),
         });
       }
       const provider = yield* ProviderInstanceRegistry.checkedSnapshot(input.instanceId).pipe(
