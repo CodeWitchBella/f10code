@@ -97,8 +97,8 @@ const make = Effect.gen(function* () {
       readonly threadId: ThreadId;
       readonly branch: string | null;
     }) {
-      const handle = yield* runtime.ensure(input.threadId);
       if (input.branch === null) return yield* new VmThreadPrepareError({ step: "no-branch" });
+      const handle = yield* runtime.ensure(input.threadId);
       const identity = yield* hostGitIdentity;
       const provisioned = yield* handle.exec({
         command: [

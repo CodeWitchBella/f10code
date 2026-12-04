@@ -60,7 +60,13 @@ it.effect(
       yield* provisioned();
       assert.isTrue(yield* fileSystem.exists(mirror));
 
-      const error = yield* Effect.flip(workspace.prepare({ threadId, branch: null }));
+      // Refused before the VM boots, so no disk is created for nothing.
+      const branchless = ThreadId.make("thread-vm-no-branch");
+      const error = yield* Effect.flip(workspace.prepare({ threadId: branchless, branch: null }));
       assert.equal(error._tag, "VmThreadPrepareError");
+      assert.deepEqual(
+        (yield* fake.calls).filter((call) => call.threadId === branchless),
+        [],
+      );
     }).pipe(Effect.provide(layer)),
 );
