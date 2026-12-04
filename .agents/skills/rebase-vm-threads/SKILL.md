@@ -17,7 +17,7 @@ Fetch upstream `main` (the remote pointing at `pingdotgg/t3code`) and the fork's
 - `OLD_BASE`: `git merge-base vm-threads <upstream>/main`
 - `NEW_BASE`: `<upstream>/main`
 - `FORK_TIP`: the fork's `vm-threads` commit, for the push lease
-- `BACKUP`: a local tag `vm-threads-pre-rebase-<YYYY-MM-DD>` on the current tip, the rollback and the reviewer's reference
+- `BACKUP`: a local tag `vm-threads-pre-rebase-<YYYY-MM-DD>` on the current tip, the rollback
 
 Done when all four are recorded and you know how far upstream moved (`git log --oneline OLD_BASE..NEW_BASE | wc -l`).
 
@@ -36,7 +36,7 @@ grep -qxF 'apps/*/src/i18n/translations/*.json merge=vm-catalog' "$common/info/a
   echo 'apps/*/src/i18n/translations/*.json merge=vm-catalog' >> "$common/info/attributes"
 ```
 
-Then `git -c rerere.enabled=true rebase NEW_BASE`.
+Fold the branch into one commit per area with `bash .agents/skills/rebase-vm-threads/reshape.sh OLD_BASE`. It keeps the tree and lists each folded commit's subject in its area's message, so the rebase stops at most once per area for an upstream hunk, however many commits since the last rebase touched it. It refuses a changed path that no area claims; add that path to an area in the script. Record `RESHAPED` (the new `HEAD`), then run `git -c rerere.enabled=true rebase NEW_BASE`.
 
 Resolve each conflict by keeping upstream's change and re-applying the VM behaviour on top of it. VM checks, `isolation` fields, fail-closed branches and their tests always survive the resolution. When upstream restructured the code, re-implement the VM change on the new structure (read the original commit with `git show`) instead of forcing the old text in. When the commit only wrapped or re-indented upstream code, `git diff -w <commit>~ <commit>` shows its real change: take upstream's side (`git show :2:<path>`) and re-apply that. Prefer re-applying beside upstream's lines (an early return, a separate case, a new file) over editing inside them, so the next rebase conflicts less. Some files have their own resolution:
 
@@ -48,7 +48,7 @@ After the rebase, run `vp run i18n:generate` in `apps/web` and `apps/mobile`, th
 
 If `pnpm-lock.yaml` changed (`git diff --quiet BACKUP HEAD -- pnpm-lock.yaml` fails), run `nix/update-pnpm-hash.sh` (several minutes) and fold the new hash into the commit that adds `flake.nix`: `git commit --fixup=<that commit> nix/unwrapped.nix`, then autosquash as in step 4.
 
-Done when the rebase has finished and `git range-diff --creation-factor=100 OLD_BASE..BACKUP NEW_BASE..HEAD` pairs every branch commit, none dropped or emptied without a reason you can state.
+Done when the rebase has finished and `git range-diff --creation-factor=100 OLD_BASE..RESHAPED NEW_BASE..HEAD` pairs every area commit, none dropped or emptied without a reason you can state.
 
 ## 3. Checks
 
@@ -60,7 +60,7 @@ Done when every test file in each total ran and passed, or each failure also fai
 
 ## 4. Isolation review
 
-Start a fresh general-purpose subagent once step 2 is done, alongside step 3, so its read isn't anchored on your conflict resolutions. Brief it with pointers only: read `.agents/skills/rebase-vm-threads/isolation-review.md`, then review the worktree with `OLD_BASE`, `NEW_BASE`, `BACKUP` and `HEAD` filled in, writing its findings to a file outside the repo whose path you give it.
+Start a fresh general-purpose subagent once step 2 is done, alongside step 3, so its read isn't anchored on your conflict resolutions. Brief it with pointers only: read `.agents/skills/rebase-vm-threads/isolation-review.md`, then review the worktree with `OLD_BASE`, `NEW_BASE`, `RESHAPED` and `HEAD` filled in, writing its findings to a file outside the repo whose path you give it.
 
 Fix every finding with a test that fails before the fix. A fix for VM behaviour a resolution lost belongs in that commit: `git commit --fixup=<commit>`, then `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash NEW_BASE`. A hole the branch already had gets a commit of its own. For a finding you judge false, write down why. Then send the same reviewer your fixes and reasons and have it recheck each finding.
 

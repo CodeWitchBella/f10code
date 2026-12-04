@@ -2,7 +2,7 @@
 
 You review a rebased `vm-threads` branch for **holes**: ways a VM thread's agent could reach the host, the user's credentials, other threads or projects, or the network beyond the routes the server builds for it. The review is read-only: you change no files and start no servers or VMs.
 
-Your brief gives you the worktree and four refs: `OLD_BASE` (upstream before), `NEW_BASE` (upstream now), `BACKUP` (the branch before the rebase) and `HEAD` (the branch after). Read `docs/internals/18_vm-threads.md` first; its rules are the invariants you check against. Then review two diffs.
+Your brief gives you the worktree and four refs: `OLD_BASE` (upstream before), `NEW_BASE` (upstream now), `RESHAPED` (the branch before the rebase, one commit per area) and `HEAD` (the branch after). Read `docs/internals/18_vm-threads.md` first; its rules are the invariants you check against. Then review two diffs.
 
 ## A. Upstream drift: `git diff OLD_BASE NEW_BASE`
 
@@ -17,7 +17,7 @@ Upstream doesn't know VM threads exist, so anything it added that a VM thread ca
 - **Settings, network and repo content.** New agent-editable settings, new routes or sockets reachable from the guest, new Git hook mechanisms, and anything that lets repository content (`t3.json`, `.claude/`) widen the sandbox.
 - **Outbox.** New effect types that touch threads sit on one of the crash-recovery lists, and thread deletion still deletes the VM.
 
-## B. Conflict resolutions: `git range-diff OLD_BASE..BACKUP NEW_BASE..HEAD`
+## B. Conflict resolutions: `git range-diff OLD_BASE..RESHAPED NEW_BASE..HEAD`
 
 Find VM behaviour the rebase changed: checks dropped or weakened, defaults that now fail open, tests or test cases removed, allowlists changed, code moved without its VM branch.
 
