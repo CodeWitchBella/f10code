@@ -89,6 +89,8 @@ import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import type { VmError } from "@t3tools/vm-firecracker/runtime";
+import type { VmThreadPrepareError } from "../vm/VmThreadWorkspace.ts";
 
 export {
   TerminalCwdError,
@@ -197,7 +199,10 @@ export class TerminalPtyOverride extends Context.Reference<
   | ((size: {
       readonly cols: number;
       readonly rows: number;
-    }) => Effect.Effect<{ readonly process: PtyAdapter.PtyProcess; readonly shell: string }, Error>)
+    }) => Effect.Effect<
+      { readonly process: PtyAdapter.PtyProcess; readonly shell: string },
+      VmError | VmThreadPrepareError
+    >)
   | undefined
 >("t3/terminal/TerminalPtyOverride", { defaultValue: () => undefined }) {}
 

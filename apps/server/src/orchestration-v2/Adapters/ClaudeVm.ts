@@ -22,6 +22,7 @@ import {
   type VmRuntime,
   type VmSignal,
 } from "@t3tools/vm-firecracker/runtime";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -203,10 +204,22 @@ export function spawnClaudeInVm(input: {
           return;
         }
         input.onStderrClose();
-        events.emit("error", new Error("Claude Code could not run in the thread's VM."));
+        // The SDK takes a Node error; it keeps the VM's failure as its cause.
+        events.emit(
+          "error",
+          new Error("Claude Code could not run in the thread's VM.", {
+            cause: Cause.squash(exit.cause),
+          }),
+        );
         exitCode = 255;
         events.emit("exit", 255, null);
-      }),
+      }).pipe(
+        Effect.andThen(
+          Exit.isFailure(exit) && !Exit.hasInterrupts(exit)
+            ? Effect.logWarning("orchestration-v2.claude-vm-spawn-failed", { cause: exit.cause })
+            : Effect.void,
+        ),
+      ),
     ),
   );
   const fiber = input.runFork(run);

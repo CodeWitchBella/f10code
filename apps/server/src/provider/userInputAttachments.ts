@@ -6,6 +6,7 @@ import type {
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import type { VmError } from "@t3tools/vm-firecracker/runtime";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as DocumentText from "./DocumentText.ts";
 class UserInputAttachmentError extends Schema.TaggedError<UserInputAttachmentError>()(
@@ -30,7 +31,7 @@ export const appendUserInputAttachmentPaths = Effect.fn("appendUserInputAttachme
       readonly attachment: ChatAttachment;
       readonly hostPath: string;
       readonly extractedHostPath: string | undefined;
-    }) => Effect.Effect<{ readonly path: string; readonly extracted: string | undefined }, Error>;
+    }) => Effect.Effect<{ readonly path: string; readonly extracted: string | undefined }, VmError>;
   }) {
     const answers = new Map(Object.entries(input.answers));
     const fs = yield* FileSystem.FileSystem;
