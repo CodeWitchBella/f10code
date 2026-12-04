@@ -139,36 +139,46 @@ describe("VmNetworkProxy", () => {
   it.effect("writes one notice per run and hostname, and none outside a run", () =>
     Effect.gen(function* () {
       const written: Array<OrchestrationV2DomainEvent> = [];
-      // Each read of a thread's shell takes the next active run from its list.
-      const runs = new Map<string, Array<string | null>>([
-        ["thread-a", ["run-a", "run-a", "run-a", "run-a"]],
-        ["thread-b", [null]],
-        ["thread-c", ["run-c1", "run-c1", "run-c2"]],
-      ]);
+      // Each blocked request names the thread's active run when it arrives.
+      const activeRuns = new Map<string, string | null>();
+      const requests: ReadonlyArray<readonly [string, string, string | null]> = [
+        ["thread-a", "example.com", "run-a"],
+        ["thread-a", "example.com", "run-a"],
+        ["thread-a", "registry.npmjs.org", "run-a"],
+        ["thread-a", "example.com", "run-a"],
+        ["thread-b", "example.com", null],
+        ["thread-c", "example.com", "run-c1"],
+        ["thread-c", "example.com", "run-c1"],
+        ["thread-c", "example.com", "run-c2"],
+        // Its run finishes between the notice's read and its commit.
+        ["thread-d", "example.com", "run-d"],
+      ];
       yield* VmNetworkProxy.reportBlockedRequests(
-        Stream.make(
-          blocked("thread-a", "example.com"),
-          blocked("thread-a", "example.com"),
-          blocked("thread-a", "registry.npmjs.org"),
-          blocked("thread-a", "example.com"),
-          blocked("thread-b", "example.com"),
-          blocked("thread-c", "example.com"),
-          blocked("thread-c", "example.com"),
-          blocked("thread-c", "example.com"),
+        Stream.fromIterable(requests).pipe(
+          Stream.rechunk(1),
+          Stream.map(([threadId, hostname, runId]) => {
+            activeRuns.set(threadId, runId);
+            return blocked(threadId, hostname);
+          }),
         ),
       ).pipe(
         Effect.provide(
           Layer.mergeAll(
             IdAllocator.layer,
             Layer.mock(EventSink.EventSinkV2)({
-              write: (input) => {
-                written.push(...input.events);
-                return Effect.succeed([]);
-              },
+              write: (input) =>
+                Effect.gen(function* () {
+                  if (input.events.some((event) => event.threadId === "thread-d")) {
+                    activeRuns.set("thread-d", null);
+                  }
+                  if (input.onlyIf !== undefined && !(yield* input.onlyIf)) return [];
+                  written.push(...input.events);
+                  return [];
+                }),
             }),
             Layer.mock(ProjectionStore.ProjectionStoreV2)({
               getThreadShell: (threadId) => {
-                const activeRunId = runs.get(threadId)?.shift() ?? null;
+                const activeRunId = activeRuns.get(threadId) ?? null;
                 return Effect.succeed({
                   activeRunId: activeRunId === null ? null : RunId.make(activeRunId),
                 } as OrchestrationV2ThreadShell);

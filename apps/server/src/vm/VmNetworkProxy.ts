@@ -133,8 +133,15 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
 
   const report = Effect.fn("VmNetworkProxy.reportBlockedRequest")(
     function* ({ threadId, hostname }: VmProxy.VmBlockedRequest) {
-      const runId = (yield* projections.getThreadShell(threadId))?.activeRunId ?? null;
-      if (runId === null) return;
+      // Read again at commit time.
+      const activeRun = Effect.suspend(() => projections.getThreadShell(threadId)).pipe(
+        Effect.map((shell) => shell?.activeRunId ?? null),
+      );
+      const runId = yield* activeRun;
+      if (runId === null) {
+        noticed.delete(threadId);
+        return;
+      }
       let seen = noticed.get(threadId);
       if (seen?.runId !== runId) {
         seen = { runId, hostnames: new Set() };
@@ -143,6 +150,8 @@ export const reportBlockedRequests = Effect.fn("VmNetworkProxy.reportBlockedRequ
       if (seen.hostnames.has(hostname) || seen.hostnames.size >= MAX_NOTICES_PER_RUN) return;
       const now = yield* DateTime.now;
       yield* eventSink.write({
+        // A run that finished meanwhile must not gain a notice after its end.
+        onlyIf: activeRun.pipe(Effect.map((current) => current === runId)),
         events: [
           {
             id: yield* ids.allocate.event({ threadId }),
