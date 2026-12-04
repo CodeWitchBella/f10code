@@ -18,6 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -32,6 +33,11 @@ import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProcessLauncher from "../../process/ProcessLauncher.ts";
+import * as ProviderProcesses from "../../process/providerProcesses.ts";
+import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import {
   ClaudeAgentSdkQueryRunner,
   type ClaudeAgentSdkQueryOpenInput,
@@ -39,6 +45,7 @@ import {
   makeClaudeDescendantPoll,
   spawnClaudeProcessGroup,
 } from "./ClaudeAdapterV2.ts";
+import { CLAUDE_VM_BINARY } from "./ClaudeVm.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
@@ -1356,3 +1363,315 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     }).pipe(Effect.provide(runner));
   });
 });
+
+describe("Claude in a thread's VM", () => {
+  const threadId = ThreadId.make("thread-vm");
+  const nativeSessionId = "22222222-2222-4222-8222-222222222222";
+  const guestTranscript = `/home/agent/.claude/projects/-workspace/${nativeSessionId}.jsonl`;
+  // What the adapter's merged instance environment holds on a real host.
+  const hostEnvironment = {
+    PATH: "/host/bin",
+    HOME: "/home/host-user",
+    CLAUDE_CONFIG_DIR: "/home/host-user/.claude-work",
+    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-host-secret",
+    ANTHROPIC_API_KEY: "sk-ant-api-host-secret",
+    TUDUDI_API_TOKEN: "host-canary",
+    NODE_EXTRA_CA_CERTS: "/home/host-user/ca.pem",
+    CLAUDE_CODE_ENTRYPOINT: "t3-code",
+    CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+  };
+  const vmTranscriptLine = (uuid: string, parentUuid: string | null, message: unknown) =>
+    JSON.stringify({
+      ...sessionEntry(uuid, parentUuid, message),
+      sessionId: nativeSessionId,
+      cwd: "/workspace",
+    });
+
+  const hostMachinery = { wrapped: 0, registered: 0, listings: 0 };
+  const vmRunner = layerQueryRunner.pipe(
+    Layer.provide(PortScanner.layerTest),
+    Layer.provide(Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined })),
+    Layer.provide(
+      Layer.succeed(AgentScope, {
+        ...AgentScope.defaultValue(),
+        wrap: ({ command, args }) =>
+          Effect.sync(() => {
+            hostMachinery.wrapped += 1;
+            return { command, args, unit: "t3code-claude-vm-test.scope" };
+          }),
+      }),
+    ),
+    Layer.provide(
+      Layer.succeed(ProviderProcesses.ProviderProcesses, {
+        hasOtherLiveOwner: false,
+        register: () => {
+          hostMachinery.registered += 1;
+          return () => {};
+        },
+      }),
+    ),
+    Layer.provide(
+      Layer.effect(
+        ChildProcessSpawner.ChildProcessSpawner,
+        Effect.gen(function* () {
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          return ChildProcessSpawner.make((command) => {
+            if (command._tag === "StandardCommand" && command.command === "ps") {
+              hostMachinery.listings += 1;
+            }
+            return spawner.spawn(command);
+          });
+        }),
+      ).pipe(Layer.provide(NodeServices.layer)),
+    ),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  );
+  const vmLayer = Layer.mergeAll(
+    vmRunner,
+    VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+    NodeServices.layer,
+  );
+
+  const openInVm = (input: {
+    readonly mirrorDir: string;
+    readonly resume?: true;
+    readonly identity: { readonly sessionId: string } | { readonly resume: string };
+  }) =>
+    Effect.gen(function* () {
+      const runner = yield* ClaudeAgentSdkQueryRunner;
+      const runtime = yield* VmRuntime;
+      return yield* runner.open({
+        threadId,
+        providerSessionId: ProviderSessionId.make("session-vm"),
+        ...(input.resume ? { resume: true } : {}),
+        vm: {
+          execution: { threadId, runtime, mirrorDir: input.mirrorDir, guestAuth: "oauth" },
+          branch: "t3/vm-thread",
+        },
+        options: {
+          ...input.identity,
+          model: "claude-haiku-4-5",
+          tools: [],
+          permissionMode: "default",
+          pathToClaudeCodeExecutable: CLAUDE_VM_BINARY,
+          cwd: "/workspace",
+          env: hostEnvironment,
+        },
+      });
+    });
+
+  it.effect(
+    "runs the CLI in the VM with only the guest environment and mirrors its transcripts",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+        const fake = yield* FakeVmRuntime;
+        Object.assign(hostMachinery, { wrapped: 0, registered: 0, listings: 0 });
+        const session = yield* openInVm({ mirrorDir, identity: { sessionId: nativeSessionId } });
+        const result = yield* Deferred.make<void>();
+        yield* session.messages.pipe(
+          Stream.runForEach((message) =>
+            message.type === "result" ? Deferred.succeed(result, undefined) : Effect.void,
+          ),
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+        yield* session.offer({
+          type: "user",
+          message: { role: "user", content: "Edit the file." },
+          parent_tool_use_id: null,
+          session_id: nativeSessionId,
+        });
+        const guest = yield* Queue.take(fake.spawned);
+        yield* guest.stdin.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.filter((line) => line.includes('"type":"user"')),
+          Stream.runHead,
+        );
+        fake.guestFiles(threadId).set(guestTranscript, new TextEncoder().encode("{}\n"));
+        yield* guest.writeStdout(
+          `${JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "done", session_id: nativeSessionId })}\n`,
+        );
+        yield* Deferred.await(result);
+
+        assert.equal(guest.command[0], CLAUDE_VM_BINARY);
+        assert.equal(guest.cwd, "/workspace");
+        const { CLAUDE_AGENT_SDK_VERSION: _sdkVersion, ...guestEnv } = guest.env ?? {};
+        assert.deepEqual(guestEnv, {
+          CLAUDE_CODE_ENTRYPOINT: "t3-code",
+          CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
+          T3CODE_THREAD_ID: threadId,
+          ANTHROPIC_BASE_URL: "http://api.t3.internal",
+          CLAUDE_CODE_OAUTH_TOKEN: "t3-vm-placeholder",
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+          DISABLE_AUTOUPDATER: "1",
+          ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+          HTTP_PROXY: "http://127.0.0.1:3128",
+          HTTPS_PROXY: "http://127.0.0.1:3128",
+          NO_PROXY: "localhost,127.0.0.1,::1",
+        });
+        const guestVisible = JSON.stringify([guest.command, guest.env]);
+        for (const hostValue of ["host-secret", "host-canary", "/home/host-user", "/host/bin"]) {
+          assert.notInclude(guestVisible, hostValue);
+        }
+        assert.deepEqual(hostMachinery, { wrapped: 0, registered: 0, listings: 0 });
+
+        const calls = yield* fake.calls;
+        const provision = calls.find((call) => call.type === "exec");
+        assert.include(provision?.type === "exec" ? provision.command : [], "t3/vm-thread");
+        assert.include(provision?.type === "exec" ? provision.command : [], VM_GIT_REMOTE_URL);
+        assert.deepEqual(
+          calls.flatMap((call) => (call.type === "pull" ? [call.guestPath] : [])),
+          ["/home/agent/.claude/projects", "/home/agent/.claude/tasks"],
+        );
+        assert.equal(
+          yield* fileSystem.readFileString(
+            path.join(mirrorDir, "projects", "-workspace", `${nativeSessionId}.jsonl`),
+          ),
+          "{}\n",
+        );
+        yield* guest.exit(0);
+        yield* session.close;
+      }).pipe(Effect.provide(vmLayer)),
+  );
+
+  it.effect("reads a recovered turn's history from the guest, not a stale mirror", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+      const fake = yield* FakeVmRuntime;
+      // The turn ended on a failed request after the last pull: Claude must not re-run it.
+      fake.guestFiles(threadId).set(
+        guestTranscript,
+        new TextEncoder().encode(
+          [
+            vmTranscriptLine("cccccccc-0000-4000-8000-000000000001", null, {
+              role: "user",
+              content: "hello",
+            }),
+            vmTranscriptLine(
+              "cccccccc-0000-4000-8000-000000000002",
+              "cccccccc-0000-4000-8000-000000000001",
+              { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "x" }] },
+            ),
+          ].join("\n"),
+        ),
+      );
+      const session = yield* openInVm({
+        mirrorDir,
+        resume: true,
+        identity: { resume: nativeSessionId },
+      });
+      yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+      const guest = yield* Queue.take(fake.spawned);
+      assert.isUndefined(guest.env?.CLAUDE_CODE_RESUME_INTERRUPTED_TURN);
+      const calls = (yield* fake.calls).map((call) => call.type);
+      assert.isBelow(calls.indexOf("pull"), calls.indexOf("spawn"));
+      yield* guest.exit(0);
+      yield* session.close;
+    }).pipe(Effect.provide(vmLayer)),
+  );
+
+  it.effect("copies the mirror into a recreated VM so the CLI can resume", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+      yield* fileSystem.makeDirectory(path.join(mirrorDir, "projects", "-workspace"), {
+        recursive: true,
+      });
+      yield* fileSystem.writeFileString(
+        path.join(mirrorDir, "projects", "-workspace", `${nativeSessionId}.jsonl`),
+        "{}\n",
+      );
+      const fake = yield* FakeVmRuntime;
+      const session = yield* openInVm({ mirrorDir, identity: { resume: nativeSessionId } });
+      yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+      const guest = yield* Queue.take(fake.spawned);
+      assert.isTrue(fake.guestFiles(threadId).has(guestTranscript));
+      assert.include(guest.command, `--resume=${nativeSessionId}`);
+      yield* guest.exit(0);
+      yield* session.close;
+    }).pipe(Effect.provide(vmLayer)),
+  );
+
+  // Interrupts must reach the guest: a CLI that ignores its closed stdin is still ended.
+  it.effect("ends the guest CLI when the session closes", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+      const fake = yield* FakeVmRuntime;
+      const session = yield* openInVm({ mirrorDir, identity: { sessionId: nativeSessionId } });
+      yield* session.messages.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+      const guest = yield* Queue.take(fake.spawned);
+      yield* session.close;
+      assert.oneOf(yield* guest.killed, ["SIGTERM", "SIGKILL"]);
+    }).pipe(Effect.provide(vmLayer)),
+  );
+});
+
+it.effect("reads a VM thread's subagent transcript from its mirror", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const mirrorDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-mirror-" });
+      const project = path.join(mirrorDir, "projects", "-workspace");
+      const subagents = path.join(project, FORK_SESSION_ID, "subagents");
+      yield* fileSystem.makeDirectory(subagents, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(project, `${FORK_SESSION_ID}.jsonl`),
+        JSON.stringify({
+          ...sessionEntry("dddddddd-0000-4000-8000-000000000000", null, {
+            role: "user",
+            content: "hello",
+          }),
+          cwd: "/workspace",
+        }),
+      );
+      yield* fileSystem.writeFileString(
+        path.join(subagents, "agent-a1b2c3.jsonl"),
+        [
+          {
+            ...sessionEntry("dddddddd-0000-4000-8000-000000000001", null, {
+              role: "user",
+              content: "look around",
+            }),
+            cwd: "/workspace",
+            isSidechain: true,
+            agentId: "a1b2c3",
+          },
+          {
+            ...sessionEntry(
+              "dddddddd-0000-4000-8000-000000000002",
+              "dddddddd-0000-4000-8000-000000000001",
+              {
+                role: "assistant",
+                model: "claude-haiku-4-5",
+                content: [{ type: "text", text: "ok" }],
+              },
+            ),
+            cwd: "/workspace",
+            isSidechain: true,
+            agentId: "a1b2c3",
+          },
+        ]
+          .map((line) => JSON.stringify(line))
+          .join("\n"),
+      );
+      const runner = yield* ClaudeAgentSdkQueryRunner;
+      const model = yield* runner.subagentModel({
+        sessionId: FORK_SESSION_ID,
+        agentId: "a1b2c3",
+        dir: "/workspace",
+        configDir: mirrorDir,
+        threadId: ThreadId.make("thread-vm-subagent"),
+        providerSessionId: ProviderSessionId.make("session-vm-subagent"),
+      });
+      assert.equal(model, "claude-haiku-4-5");
+    }).pipe(Effect.provide(forkRunnerLayer)),
+  ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);

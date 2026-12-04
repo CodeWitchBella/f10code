@@ -142,6 +142,27 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
     }).message,
     unanswered.message,
   );
+  // A VM thread's Claude fails before it starts when its VM cannot boot or be prepared.
+  for (const vmError of [
+    {
+      _tag: "VmBootError",
+      message: "The VM for thread thread:vm failed to boot (connect). Its serial.log has details.",
+    },
+    {
+      _tag: "ClaudeVmPrepareError",
+      message: "T3 Code could not clone the thread's branch into its VM.",
+    },
+  ]) {
+    assert.equal(
+      makeProviderFailure({
+        cause: Cause.fail({
+          _tag: "ProviderAdapterTurnStartError",
+          cause: { _tag: "ClaudeAgentSdkQueryRunnerError", cause: vmError },
+        }),
+      }).message,
+      vmError.message,
+    );
+  }
 });
 
 it("names how the provider process exited and the stage it failed in, without its output", () => {

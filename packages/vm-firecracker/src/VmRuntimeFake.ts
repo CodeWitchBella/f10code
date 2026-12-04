@@ -47,6 +47,12 @@ export type FakeVmCall =
     }
   | { readonly type: "copyIn"; readonly threadId: ThreadId; readonly guestPath: string }
   | {
+      readonly type: "copyInDirectory";
+      readonly threadId: ThreadId;
+      readonly hostPath: string;
+      readonly guestPath: string;
+    }
+  | {
       readonly type: "pull";
       readonly threadId: ThreadId;
       readonly guestPath: string;
@@ -250,6 +256,26 @@ export const layer = (
                     ),
                   );
           guestFiles(threadId).set(input.guestPath, data);
+        }),
+        copyInDirectory: Effect.fnUntraced(function* (
+          input: Parameters<VmHandle["copyInDirectory"]>[0],
+        ) {
+          yield* running(threadId);
+          yield* record({ type: "copyInDirectory", threadId, ...input });
+          yield* Effect.gen(function* () {
+            for (const name of yield* fs.readDirectory(input.hostPath, { recursive: true })) {
+              const source = path.join(input.hostPath, name);
+              if ((yield* fs.stat(source)).type !== "File") continue;
+              guestFiles(threadId).set(
+                path.join(input.guestPath, name),
+                yield* fs.readFile(source),
+              );
+            }
+          }).pipe(
+            Effect.mapError(
+              (cause) => new VmCommandError({ threadId, operation: "copyIn", cause }),
+            ),
+          );
         }),
         pull: Effect.fnUntraced(function* (input: Parameters<VmHandle["pull"]>[0]) {
           yield* running(threadId);

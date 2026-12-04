@@ -5174,6 +5174,48 @@ it.layer(
       ),
     );
 
+    // A VM thread's proxy only reaches Anthropic's API, so other backends cannot run VM threads.
+    it.effect.each([
+      { name: "a subscription", apiProvider: "firstParty", baseUrl: "", vm: true },
+      {
+        name: "an API key without a probed provider",
+        apiProvider: undefined,
+        baseUrl: "",
+        vm: true,
+      },
+      { name: "Bedrock", apiProvider: "bedrock", baseUrl: "", vm: false },
+      { name: "Vertex", apiProvider: "vertex", baseUrl: "", vm: false },
+      {
+        name: "a custom endpoint",
+        apiProvider: "firstParty",
+        baseUrl: "https://gateway.example",
+        vm: false,
+      },
+    ])("declares VM support for $name: $vm", ({ apiProvider, baseUrl, vm }) =>
+      Effect.gen(function* () {
+        const status = yield* checkClaudeProviderStatus(
+          defaultClaudeSettings,
+          claudeCapabilities({
+            email: "user@example.com",
+            subscriptionType: "max",
+            tokenSource: "claude.ai",
+            apiProvider,
+          }),
+          { ANTHROPIC_BASE_URL: baseUrl },
+        );
+        assert.strictEqual(status.auth.status, "authenticated");
+        assert.strictEqual(status.supportsVmIsolation === true, vm);
+      }).pipe(
+        Effect.provide(
+          layerMockSpawner((args) => {
+            const joined = args.join(" ");
+            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+            throw new Error(`Unexpected args: ${joined}`);
+          }),
+        ),
+      ),
+    );
+
     it.effect.each([
       { source: "inherited HTTPS endpoint", baseUrl: "https://proxy.example/api", overrides: [] },
       {

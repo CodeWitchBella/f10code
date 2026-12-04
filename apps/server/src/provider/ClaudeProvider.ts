@@ -909,9 +909,14 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
     },
   });
+  // A VM thread's proxy injects the credential and talks only to Anthropic's own API.
+  const supportsVmIsolation =
+    !customApiEndpoint &&
+    (capabilities.apiProvider === undefined || capabilities.apiProvider === "firstParty");
+  const withVm = supportsVmIsolation ? { ...provider, supportsVmIsolation } : provider;
   // Claude Code lists gateway models only while its one gateway cache holds this base URL, and
   // then all of them, including those already configured as custom models.
-  return hasNonCatalogModels ? provider : { ...provider, modelsIncomplete: true };
+  return hasNonCatalogModels ? withVm : { ...withVm, modelsIncomplete: true };
 });
 
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);

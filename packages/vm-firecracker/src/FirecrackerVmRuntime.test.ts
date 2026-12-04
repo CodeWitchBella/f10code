@@ -385,6 +385,17 @@ describe("FirecrackerVmRuntime", () => {
         );
         assert.isFalse(yield* fs.exists(path.join(mirror, "projects/etc")));
         assert.isFalse(yield* fs.exists(path.join(mirror, "passwd")));
+        yield* fs.symlink("/etc/hostname", path.join(mirror, "hostname"));
+        yield* vm.copyInDirectory({ hostPath: mirror, guestPath: "/home/agent/restored" });
+        const restored = yield* vm.exec({
+          command: [
+            "sh",
+            "-c",
+            'cat restored/projects/-workspace/session.jsonl; [ -L restored/hostname ] && echo "link kept"',
+          ],
+          cwd: "/home/agent",
+        });
+        assert.equal(restored.stdout, '{"type":"user"}\nlink kept\n');
         const missing = yield* vm
           .pull({ guestPath: "/home/agent/nowhere", hostPath: mirror })
           .pipe(Effect.flip);

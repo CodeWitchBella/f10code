@@ -53,6 +53,8 @@ import {
   type SshTarget,
 } from "./ssh.ts";
 import {
+  shortHash,
+  threadDirectoryName,
   VmBootError,
   VmCommandError,
   VmDeleteError,
@@ -124,22 +126,6 @@ interface ThreadEntry {
   transition: "starting" | "stopping" | undefined;
   vm: RunningVm | undefined;
   failure: VmState["failure"];
-}
-
-// Stable and short: socket paths must fit in 107 bytes, and dev servers share a T3 home.
-function shortHash(text: string): string {
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of encoder.encode(text)) {
-    hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
-  }
-  return hash.toString(16).padStart(16, "0");
-}
-
-// Thread ids are client-chosen strings; anything but a plain name gets a hashed directory.
-function threadDirectoryName(threadId: ThreadId): string {
-  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(threadId)
-    ? threadId
-    : `id-${shortHash(threadId)}`;
 }
 
 function concatBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
@@ -795,6 +781,47 @@ const make = Effect.gen(function* () {
           exitCode: result.exitCode,
         });
       }
+    }, provideHost),
+    copyInDirectory: Effect.fn("VmRuntime.copyInDirectory")(function* (
+      input: Parameters<VmHandle["copyInDirectory"]>[0],
+    ) {
+      const failed = (exitCode?: number, cause?: unknown) =>
+        new VmCommandError({ threadId: vm.threadId, operation: "copyIn", exitCode, cause });
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          // Host tar archives links as links, so nothing outside `hostPath` reaches the guest.
+          const archive = yield* spawner
+            .spawn(
+              ChildProcess.make("tar", ["--format=pax", "-C", input.hostPath, "-cf", "-", "."], {
+                env: { PATH: environment.PATH ?? "/usr/bin:/bin", LC_ALL: "C" },
+                extendEnv: false,
+                stdin: "ignore",
+              }),
+            )
+            .pipe(Effect.mapError((cause) => failed(undefined, cause)));
+          const result = yield* runGuest(
+            entry,
+            vm,
+            {
+              command: [
+                "/bin/sh",
+                "-c",
+                'set -e; mkdir -p -- "$1"; exec tar -x -f - -C "$1" --no-same-owner',
+                "sh",
+                input.guestPath,
+              ],
+            },
+            archive.stdout.pipe(Stream.mapError((cause) => failed(undefined, cause))),
+            "copyIn",
+          );
+          const archived = yield* archive.exitCode.pipe(
+            Effect.map(Number),
+            Effect.mapError((cause) => failed(undefined, cause)),
+          );
+          if (archived !== 0) return yield* failed(archived);
+          if (result.exitCode !== 0) return yield* failed(result.exitCode);
+        }),
+      );
     }, provideHost),
     pull: Effect.fn("VmRuntime.pull")(function* (input: Parameters<VmHandle["pull"]>[0]) {
       return yield* Effect.scoped(

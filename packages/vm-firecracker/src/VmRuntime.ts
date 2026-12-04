@@ -32,6 +32,27 @@ export interface VmState {
 
 export type VmBootStage = "in-use" | "disk" | "start" | "connect";
 
+const encoder = new TextEncoder();
+
+// Stable and short: socket paths must fit in 107 bytes, and dev servers share a T3 home.
+export function shortHash(text: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of encoder.encode(text)) {
+    hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+/**
+ * The per-thread directory name under `<baseDir>/vm/threads` and `<baseDir>/vm/mirrors`. Thread
+ * ids are client-chosen strings; anything but a plain name gets a hashed directory.
+ */
+export function threadDirectoryName(threadId: ThreadId): string {
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(threadId)
+    ? threadId
+    : `id-${shortHash(threadId)}`;
+}
+
 export interface VmResources {
   readonly vcpuCount?: number;
   readonly memoryMib?: number;
@@ -95,6 +116,14 @@ export interface VmHandle {
       | { readonly hostPath: string }
     ),
   ) => Effect.Effect<void, VmError>;
+  /**
+   * Copies a host directory's files into a guest directory, creating it; existing guest files
+   * with the same names are replaced. Host symlinks are copied as links, never followed.
+   */
+  readonly copyInDirectory: (input: {
+    readonly hostPath: string;
+    readonly guestPath: string;
+  }) => Effect.Effect<void, VmError>;
   /**
    * Replaces `hostPath` with the guest directory's regular files and folders. Guest
    * symlinks, links and special files are skipped; names leaving the target fail it.

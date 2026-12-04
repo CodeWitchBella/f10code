@@ -8,6 +8,18 @@ import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts"
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
+  CLAUDE_VM_ATTACHMENTS_DIR,
+  CLAUDE_VM_BINARY,
+  claudeVmEnvironment,
+  type ClaudeVmExecution,
+  type ClaudeVmGuestAuth,
+  claudeVmGuestAuth,
+  claudeVmMirrorDirectory,
+  prepareClaudeVm,
+  spawnClaudeInVm,
+  syncClaudeVmMirror,
+} from "./ClaudeVm.ts";
+import {
   dynamicToolTitle,
   formatReadToolLabel,
   formatSearchToolLabel,
@@ -203,6 +215,7 @@ import {
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -820,6 +833,8 @@ export type ClaudeAgentSdkQueryOptions = Omit<
 
 export interface ClaudeAgentSdkQueryOpenInput {
   readonly resume?: true;
+  /** The CLI runs in the thread's VM, cloned from `branch`; host reads use the mirror. */
+  readonly vm?: { readonly execution: ClaudeVmExecution; readonly branch: string | null };
   readonly options: ClaudeAgentSdkQueryOptions;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
@@ -1021,6 +1036,8 @@ export interface ClaudeAgentSdkSubagentLookupInput {
   readonly sessionId: string;
   readonly agentId: string;
   readonly dir: string | null;
+  /** A VM thread's transcript mirror; the server's own Claude home otherwise. */
+  readonly configDir?: string;
   readonly threadId: ThreadId;
   readonly providerSessionId: OrchestrationV2ProviderSession["id"];
 }
@@ -1597,9 +1614,9 @@ const claudeConfigDirOf = (
 // The SDK reads CLAUDE_CONFIG_DIR from process.env. Isolate custom homes in a
 // worker so concurrent providers keep the server's environment.
 const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
-  readonly method: "forkSession" | "getSessionMessages";
+  readonly method: "forkSession" | "getSessionMessages" | "getSubagentMessages";
   readonly sessionId: string;
-  readonly options?: ForkSessionOptions;
+  readonly options?: ForkSessionOptions & { readonly agentId?: string; readonly limit?: number };
   readonly environment: NodeJS.ProcessEnv;
 }) {
   const path = yield* Path.Path;
@@ -1630,9 +1647,7 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
       },
     ),
     // Complete session histories have no status-probe size limit; stderr stays bounded.
-    input.method === "getSessionMessages"
-      ? { maxStdoutBytes: Number.POSITIVE_INFINITY }
-      : undefined,
+    input.method !== "forkSession" ? { maxStdoutBytes: Number.POSITIVE_INFINITY } : undefined,
   ).pipe(Effect.timeout("30 seconds"));
   if (result.code !== 0) {
     return yield* new ClaudeAgentSdkQueryRunnerError({
@@ -1642,6 +1657,18 @@ const runClaudeWorker = Effect.fn("runClaudeWorker")(function* (input: {
   }
   return result.stdout;
 });
+
+const decodeClaudeSubagentMessages = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        type: Schema.String,
+        parent_tool_use_id: Schema.optional(Schema.NullOr(Schema.String)),
+        message: Schema.optional(Schema.Unknown),
+      }),
+    ),
+  ),
+);
 
 const forkClaudeSessionInWorker = Effect.fn("forkClaudeSessionInWorker")(function* (
   input: ClaudeAgentSdkSessionForkInput,
@@ -1675,6 +1702,7 @@ export const layerQueryRunner: Layer.Layer<
   ClaudeAgentSdkQueryRunner,
   never,
   | ChildProcessSpawner.ChildProcessSpawner
+  | FileSystem.FileSystem
   | SecureRandom.SecureRandom
   | Path.Path
   | PortScanner.PortDiscovery
@@ -1750,6 +1778,27 @@ export const layerQueryRunner: Layer.Layer<
         ),
       );
     };
+    const fileSystem = yield* FileSystem.FileSystem;
+    const homeDirectory = yield* HostProcess.HomeDirectory;
+    const readGitConfig = (key: string) =>
+      processRunner
+        .run({
+          command: "git",
+          args: ["config", "--get", key],
+          cwd: homeDirectory,
+          env: hostEnvironment,
+          timeout: "5 seconds",
+        })
+        .pipe(
+          Effect.map((result) =>
+            result.code === 0 ? result.stdout.trim() || undefined : undefined,
+          ),
+          Effect.orElseSucceed(() => undefined),
+        );
+    // A guest commit carries the host user's identity, as a host thread's commit would.
+    const hostGitIdentity = yield* Effect.cached(
+      Effect.all({ name: readGitConfig("user.name"), email: readGitConfig("user.email") }),
+    );
     const trackDescendants = (cliPid: number) => {
       const tracker = descendantPoll.track(cliPid);
       const work = () => {
@@ -1787,12 +1836,35 @@ export const layerQueryRunner: Layer.Layer<
       // Jobs the agent starts inherit the thread, so port discovery can attribute their servers.
       let resumeSessionAt = sdkOptions.resumeSessionAt;
       let endsOnFailedRequest = false;
+      const vm = input.vm;
+      // Ready before the history read: a fresh disk gets the mirror back first.
+      const vmHandle =
+        vm === undefined
+          ? undefined
+          : yield* prepareClaudeVm({
+              execution: vm.execution,
+              branch: vm.branch,
+              gitIdentity: yield* hostGitIdentity,
+            }).pipe(
+              Effect.mapError((cause) => queryRunnerError(cause, "prepareVm")),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
+            );
+      if (input.resume && sdkOptions.resume !== undefined && vm !== undefined) {
+        // A turn the server stopped never reached its turn-end pull.
+        yield* syncClaudeVmMirror(vm.execution, "projects").pipe(
+          Effect.provideService(Path.Path, path),
+        );
+      }
       if (input.resume && sdkOptions.resume !== undefined) {
         const messages = yield* runClaudeWorker({
           method: "getSessionMessages",
           sessionId: sdkOptions.resume,
           options: sdkOptions.cwd === undefined ? {} : { dir: sdkOptions.cwd },
-          environment: sdkOptions.env ?? hostEnvironment,
+          environment:
+            vm === undefined
+              ? (sdkOptions.env ?? hostEnvironment)
+              : { ...hostEnvironment, CLAUDE_CONFIG_DIR: vm.execution.mirrorDir },
         }).pipe(
           Effect.flatMap(decodeClaudeHistoryMessages),
           Effect.mapError((cause) => queryRunnerError(cause, "getSessionMessages")),
@@ -1807,25 +1879,32 @@ export const layerQueryRunner: Layer.Layer<
         endsOnFailedRequest = claudeHistoryEndsOnFailedRequest(history);
         resumeSessionAt = claudeResumeSessionAt(history) ?? resumeSessionAt;
       }
+      const runEnvironment = {
+        ...(sdkOptions.env ?? hostEnvironment),
+        // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
+        ...(input.resume && !endsOnFailedRequest
+          ? {
+              CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
+              CLAUDE_CODE_RESUME_REASON: "user_resume",
+            }
+          : {}),
+        [PortScanner.AGENT_THREAD_ENV]: input.threadId,
+      };
       const queryOptions = {
         ...sdkOptions,
         ...(resumeSessionAt === undefined ? {} : { resumeSessionAt }),
-        env: {
-          ...(sdkOptions.env ?? hostEnvironment),
-          // The CLI would re-run a failed request by itself, then run the resume prompt as a second turn.
-          ...(input.resume && !endsOnFailedRequest
-            ? {
-                CLAUDE_CODE_RESUME_INTERRUPTED_TURN: "1",
-                CLAUDE_CODE_RESUME_REASON: "user_resume",
-              }
-            : {}),
-          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
-        },
+        // Never the host's: a VM run gets the guest's allowlist even if a caller passed more.
+        env:
+          vm === undefined
+            ? runEnvironment
+            : claudeVmEnvironment(runEnvironment, vm.execution.guestAuth),
       };
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
       const binaryPath = queryOptions.pathToClaudeCodeExecutable;
       const launch =
-        binaryPath === undefined || CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext))
+        vm !== undefined ||
+        binaryPath === undefined ||
+        CLAUDE_SCRIPT_EXTENSIONS.some((ext) => binaryPath.endsWith(ext))
           ? undefined
           : yield* agentScope.wrap({
               command: binaryPath,
@@ -1859,6 +1938,18 @@ export const layerQueryRunner: Layer.Layer<
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
+          if (vmHandle !== undefined && vm !== undefined) {
+            let stderrDone = () => {};
+            stderrClosed = new Promise((resolve) => (stderrDone = resolve));
+            return spawnClaudeInVm({
+              handle: vmHandle,
+              options: spawnOptions,
+              guestAuth: vm.execution.guestAuth,
+              onStderr: appendStderr,
+              onStderrClose: stderrDone,
+              runFork,
+            });
+          }
           if (platform !== "win32") {
             // Node can report "exit" before it has read the stderr the CLI wrote.
             let stderrDone = () => {};
@@ -1897,8 +1988,8 @@ export const layerQueryRunner: Layer.Layer<
       const spawnClaudeCodeProcess = (spawnOptions: ClaudeSpawnOptions) => {
         const child = spawnProcess(spawnOptions);
         spawnedProcess = child;
-        // A spawn that fails emits only "error".
-        const releaseAgent = portDiscovery.trackAgent();
+        // A spawn that fails emits only "error". A guest CLI starts no host jobs.
+        const releaseAgent = vm === undefined ? portDiscovery.trackAgent() : () => {};
         child.once("exit", releaseAgent);
         child.on("error", releaseAgent);
         processExited = child.exitCode !== null || child.signalCode != null;
@@ -2058,6 +2149,15 @@ export const layerQueryRunner: Layer.Layer<
                 conversationMissing = true;
               }
             }),
+          ),
+          // Host reads after the turn see what the guest wrote during it.
+          Stream.tap((message) =>
+            vm !== undefined && message.type === "result"
+              ? syncClaudeVmMirror(vm.execution, "projects").pipe(
+                  Effect.andThen(syncClaudeVmMirror(vm.execution, "tasks")),
+                  Effect.provideService(Path.Path, path),
+                )
+              : Effect.void,
           ),
           // The result waits for the turn's last tree read, so a session closed on it keeps that job.
           Stream.tap((message) =>
@@ -2294,6 +2394,38 @@ export const layerQueryRunner: Layer.Layer<
       } satisfies ClaudeAgentSdkQuerySession;
     });
 
+    // The SDK reads the config dir from process.env, so a VM thread's mirror is read in a worker.
+    const readSubagentMessages = (input: ClaudeAgentSdkSubagentLookupInput, limit?: number) => {
+      const options = {
+        ...(input.dir === null ? {} : { dir: input.dir }),
+        ...(limit === undefined ? {} : { limit }),
+      };
+      const messages: Effect.Effect<
+        ReadonlyArray<{
+          readonly type: string;
+          readonly parent_tool_use_id?: string | null | undefined;
+          readonly message?: unknown;
+        }>,
+        ClaudeAgentSdkQueryRunnerError
+      > = input.configDir === undefined
+        ? Effect.tryPromise({
+            try: () => getSubagentMessages(input.sessionId, input.agentId, options),
+            catch: (cause) => queryRunnerError(cause, "getSubagentMessages"),
+          })
+        : runClaudeWorker({
+            method: "getSubagentMessages",
+            sessionId: input.sessionId,
+            options: { ...options, agentId: input.agentId },
+            environment: { ...hostEnvironment, CLAUDE_CONFIG_DIR: input.configDir },
+          }).pipe(
+            Effect.flatMap(decodeClaudeSubagentMessages),
+            Effect.mapError((cause) => queryRunnerError(cause, "getSubagentMessages")),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.provideService(Path.Path, path),
+          );
+      return messages;
+    };
+
     return ClaudeAgentSdkQueryRunner.of({
       allocateSessionId: random.uuidV4(),
       open: Effect.fn("ClaudeAgentSdkQueryRunner.open")(function* (
@@ -2395,14 +2527,7 @@ export const layerQueryRunner: Layer.Layer<
               agentId: input.agentId,
             },
           });
-          const messages = yield* Effect.tryPromise({
-            try: () =>
-              getSubagentMessages(input.sessionId, input.agentId, {
-                ...(input.dir === null ? {} : { dir: input.dir }),
-                limit: 1,
-              }),
-            catch: (cause) => queryRunnerError(cause, "getSubagentMessages"),
-          });
+          const messages = yield* readSubagentMessages(input, 1);
           const toolUseId = messages[0]?.parent_tool_use_id ?? null;
           yield* logProtocolEvent({
             direction: "incoming",
@@ -2415,15 +2540,7 @@ export const layerQueryRunner: Layer.Layer<
       subagentModel: Effect.fn("ClaudeAgentSdkQueryRunner.subagentModel")(function* (
         input: ClaudeAgentSdkSubagentLookupInput,
       ) {
-        const messages = yield* Effect.tryPromise({
-          try: () =>
-            getSubagentMessages(
-              input.sessionId,
-              input.agentId,
-              input.dir === null ? {} : { dir: input.dir },
-            ),
-          catch: (cause) => queryRunnerError(cause, "getSubagentMessages"),
-        });
+        const messages = yield* readSubagentMessages(input);
         return (
           messages
             .toReversed()
@@ -2640,7 +2757,22 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
+  /** The CLI runs in the thread's VM: guest paths only, none of the instance's launch arguments. */
+  readonly vm?: boolean;
 }): ClaudeAgentSdkQueryOptions {
+  const vm = input.vm === true;
+  // Launch arguments name host paths, files and settings; a VM's CLI gets none of them.
+  const settings =
+    vm && input.settings !== undefined ? { ...input.settings, launchArgs: "" } : input.settings;
+  const attachmentsDir = vm ? CLAUDE_VM_ATTACHMENTS_DIR : input.attachmentsDir;
+  const appendSystemPromptFileText = vm ? undefined : input.appendSystemPromptFileText;
+  // WebFetch's preflight calls api.anthropic.com directly, which a VM cannot reach.
+  const sdkSettings = vm
+    ? ({
+        ...(typeof input.sdkSettings === "object" ? input.sdkSettings : {}),
+        skipWebFetchPreflight: true,
+      } as ClaudeSdkSettings)
+    : input.sdkSettings;
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
     // claudeLaunchArgDirectories reads every --add-dir into additionalDirectories.
@@ -2654,14 +2786,14 @@ export function makeClaudeQueryOptions(input: {
     // The SDK replaces this flag with options.settings, so it arrives read as sdkSettings.
     settings: _launchArgSettings,
     ...extraArgs
-  } = input.settings === undefined
+  } = settings === undefined
     ? {}
-    : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
+    : parseCliArgs(settings.launchArgs, claudeLaunchArgParseOptions).flags;
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
   const launchAppendSystemPrompt = [
-    input.appendSystemPromptFileText?.replace(/\r?\n$/, ""),
+    appendSystemPromptFileText?.replace(/\r?\n$/, ""),
     launchArgAppendSystemPrompt,
   ].filter((text): text is string => typeof text === "string" && text.length > 0);
   const requestThinkingSummaries =
@@ -2671,7 +2803,7 @@ export function makeClaudeQueryOptions(input: {
     extraArgs["thinking-display"] = "summarized";
   }
   const pluginDirectories =
-    input.settings === undefined ? [] : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
+    settings === undefined ? [] : claudeLaunchArgPluginDirectories(settings.launchArgs);
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null) extraArgs["plugin-dir"] = null;
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
@@ -2684,14 +2816,14 @@ export function makeClaudeQueryOptions(input: {
       : (compiledSelection.settings as ClaudeSdkSettings);
   const querySettings =
     selectionSettings === undefined
-      ? input.sdkSettings
-      : typeof input.sdkSettings === "object" && input.sdkSettings !== null
-        ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
+      ? sdkSettings
+      : typeof sdkSettings === "object" && sdkSettings !== null
+        ? ({ ...sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
   const autoCompactWindow =
-    input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
+    settings?.autoCompactWindow === undefined || settings.autoCompactWindow.length === 0
       ? undefined
-      : input.settings.autoCompactWindow;
+      : settings.autoCompactWindow;
   const compactQuerySettings =
     autoCompactWindow === undefined
       ? querySettings
@@ -2775,9 +2907,11 @@ export function makeClaudeQueryOptions(input: {
     ...(input.supportedDialogKinds === undefined
       ? {}
       : { supportedDialogKinds: input.supportedDialogKinds }),
-    ...(input.settings?.binaryPath
-      ? { pathToClaudeCodeExecutable: input.settings.binaryPath }
-      : {}),
+    ...(vm
+      ? { pathToClaudeCodeExecutable: CLAUDE_VM_BINARY }
+      : settings?.binaryPath
+        ? { pathToClaudeCodeExecutable: settings.binaryPath }
+        : {}),
     ...(input.environment === undefined ? {} : { env: input.environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
     systemPrompt: {
@@ -2818,8 +2952,8 @@ export function makeClaudeQueryOptions(input: {
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
-    ...(input.attachmentsDir === undefined ? [] : [input.attachmentsDir]),
-    ...claudeLaunchArgDirectories(input.settings?.launchArgs),
+    ...(attachmentsDir === undefined ? [] : [attachmentsDir]),
+    ...claudeLaunchArgDirectories(settings?.launchArgs),
   ];
   const withDirectories =
     additionalDirectories.length === 0 ? options : { ...options, additionalDirectories };
@@ -2945,12 +3079,14 @@ export function claudeMcpQueryOverrides(input: {
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
+  /** VM threads run without T3's MCP server and without the user's, which run on the host. */
+  readonly vm?: boolean;
 }): {
   readonly allowedTools?: ReadonlyArray<string>;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly sdkSettings?: ClaudeSdkSettings;
 } {
-  const session = input.mcpSession;
+  const session = input.vm === true ? undefined : input.mcpSession;
   if (session === undefined) {
     return input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools };
   }
@@ -6379,6 +6515,8 @@ export interface ClaudeAdapterV2Options {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /** Where VM threads' transcript mirrors live, and which placeholder their guest CLI sends. */
+  readonly vm?: { readonly mirrorsDir: string; readonly guestAuth: ClaudeVmGuestAuth };
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -6389,6 +6527,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  // The default fails closed, so a server without VMs runs no VM thread.
+  const vmRuntime = yield* VmRuntime;
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -6629,6 +6769,37 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           adapterOptions.settings.binaryPath,
           adapterOptions.environment,
         );
+        const vmExecution: ClaudeVmExecution | undefined =
+          input.runtimePolicy.isolation !== "vm"
+            ? undefined
+            : adapterOptions.vm === undefined
+              ? yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CLAUDE_PROVIDER,
+                  detail: "This Claude provider cannot run VM threads.",
+                })
+              : {
+                  threadId: input.threadId,
+                  runtime: vmRuntime,
+                  mirrorDir: claudeVmMirrorDirectory(
+                    path,
+                    adapterOptions.vm.mirrorsDir,
+                    input.threadId,
+                  ),
+                  guestAuth: adapterOptions.vm.guestAuth,
+                };
+        // Where the host reads Claude's on-disk state: the instance's config dir, or a VM
+        // thread's mirror of its guest.
+        const stateEnvironment: NodeJS.ProcessEnv =
+          vmExecution === undefined
+            ? adapterOptions.environment
+            : { CLAUDE_CONFIG_DIR: vmExecution.mirrorDir };
+        /** Refreshes a path under the guest's `~/.claude` in the mirror; a no-op for host threads. */
+        const syncVmMirror = (relativePath: string) =>
+          vmExecution === undefined
+            ? Effect.void
+            : syncClaudeVmMirror(vmExecution, relativePath).pipe(
+                Effect.provideService(Path.Path, path),
+              );
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         const activeTurn = yield* Ref.make<ActiveClaudeTurnContext | null>(null);
         const taskOutputTails = new Map<
@@ -8249,11 +8420,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           ) {
             return undefined;
           }
+          yield* syncVmMirror(`projects/-workspace/${nativeThreadId}/subagents`);
           const model = yield* queryRunner
             .subagentModel({
               sessionId: nativeThreadId,
               agentId: taskId,
               dir: context.input.runtimePolicy.cwd,
+              ...(vmExecution === undefined ? {} : { configDir: vmExecution.mirrorDir }),
               threadId: context.input.threadId,
               providerSessionId: input.providerSessionId,
             })
@@ -8285,11 +8458,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           ) {
             return;
           }
+          yield* syncVmMirror(`projects/-workspace/${resume.nativeThreadId}/subagents`);
           const launchToolUseId = yield* queryRunner
             .subagentLaunchToolUseId({
               sessionId: resume.nativeThreadId,
               agentId: resume.taskId,
               dir: resume.context.input.runtimePolicy.cwd,
+              ...(vmExecution === undefined ? {} : { configDir: vmExecution.mirrorDir }),
               threadId: resume.context.input.threadId,
               providerSessionId: input.providerSessionId,
             })
@@ -8430,7 +8605,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (parentThread === null || taskId === undefined || taskId === null) return;
           const now = yield* DateTime.now;
           const seen = yield* Ref.get(workflowMemberStates);
-          const transcriptDir = input.workflow.runHandles?.transcriptDir;
+          // A VM's CLI reports guest paths, which mean nothing on the host.
+          const transcriptDir =
+            vmExecution === undefined ? input.workflow.runHandles?.transcriptDir : undefined;
           const membersWithMetadata = input.workflow.agents.slice();
 
           for (const [memberIndex, member] of input.workflow.agents.entries()) {
@@ -8654,13 +8831,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   transcriptDir,
                   agentId,
                   cursor,
-                  ...(adapterOptions.environment.CLAUDE_CONFIG_DIR === undefined
+                  ...(stateEnvironment.CLAUDE_CONFIG_DIR === undefined
                     ? {}
                     : {
-                        configDir: path.resolve(
-                          session.cwd,
-                          adapterOptions.environment.CLAUDE_CONFIG_DIR,
-                        ),
+                        configDir: path.resolve(session.cwd, stateEnvironment.CLAUDE_CONFIG_DIR),
                       }),
                 }).pipe(Effect.option);
               const drain = Effect.fnUntraced(function* () {
@@ -8822,7 +8996,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         ) {
           const cwd = context.input.runtimePolicy.cwd;
           if (cwd === null) return undefined;
-          const configured = adapterOptions.environment.CLAUDE_CONFIG_DIR?.trim();
+          yield* syncVmMirror(`projects/-workspace/${context.nativeThreadId}/subagents`);
+          const configured = stateEnvironment.CLAUDE_CONFIG_DIR?.trim();
           const configDir = configured ? path.resolve(cwd, configured) : undefined;
           const projectsDir = path.join(
             configDir ?? path.join(yield* HostProcess.HomeDirectory, ".claude"),
@@ -13056,11 +13231,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   toolCall.toolName === "TaskList" &&
                   Array.isArray(claudeTaskField(outputValue, "tasks"))
                 )
-                  ? yield* readClaudeTaskList({
-                      environment: adapterOptions.environment,
-                      cwd: context.input.runtimePolicy.cwd,
-                      nativeThreadId: liveQuery.nativeThreadId,
-                    }).pipe(
+                  ? yield* syncVmMirror("tasks").pipe(
+                      Effect.andThen(
+                        readClaudeTaskList({
+                          environment: stateEnvironment,
+                          cwd: context.input.runtimePolicy.cwd,
+                          nativeThreadId: liveQuery.nativeThreadId,
+                        }),
+                      ),
                       Effect.provideService(FileSystem.FileSystem, fileSystem),
                       Effect.provideService(Path.Path, path),
                     )
@@ -14216,7 +14394,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
 
         const claudeProjectsDir = Effect.gen(function* () {
-          const configuredDir = adapterOptions.environment.CLAUDE_CONFIG_DIR?.trim() ?? "";
+          const configuredDir = stateEnvironment.CLAUDE_CONFIG_DIR?.trim() ?? "";
           return path.join(
             configuredDir.length > 0
               ? path.resolve(session.cwd, configuredDir)
@@ -14244,6 +14422,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         )(
           function* (live: ClaudeLiveQueryContext) {
             if (live.emittedMessageUuids.size === 0) return false;
+            yield* syncVmMirror("projects");
             live.transcriptPath ??= yield* locateClaudeTranscript(live.nativeThreadId);
             const transcriptPath = live.transcriptPath;
             if (transcriptPath === undefined) return false;
@@ -14357,6 +14536,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
           const mcpOverrides = claudeMcpQueryOverrides({
             mcpSession,
+            vm: vmExecution !== undefined,
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
@@ -14428,12 +14608,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             existing.nativeThreadId === nativeThreadId &&
             existing.queryPolicyKey === queryPolicyKey &&
             !existing.stopping;
-          const readLaunchSettings = readClaudeLaunchArgSettings({
-            settings: adapterOptions.settings,
-            cwd: turnInput.runtimePolicy.cwd,
-            fileSystem,
-            path,
-          });
+          // A VM's CLI gets none of the instance's launch arguments, which name host files.
+          const readLaunchSettings =
+            vmExecution === undefined
+              ? readClaudeLaunchArgSettings({
+                  settings: adapterOptions.settings,
+                  cwd: turnInput.runtimePolicy.cwd,
+                  fileSystem,
+                  path,
+                })
+              : Effect.undefined;
           let launchArgSettings = reuseLaunchSettings
             ? existing.launchArgSettings
             : yield* readLaunchSettings;
@@ -14524,12 +14708,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           // Read before closing the live process so a bad path leaves it running.
           const [appendSystemPromptFileText, toolSearchOverride] = yield* Effect.all(
             [
-              readClaudeAppendSystemPromptFile({
-                settings: adapterOptions.settings,
-                cwd: turnInput.runtimePolicy.cwd,
-                fileSystem,
-                path,
-              }),
+              vmExecution === undefined
+                ? readClaudeAppendSystemPromptFile({
+                    settings: adapterOptions.settings,
+                    cwd: turnInput.runtimePolicy.cwd,
+                    fileSystem,
+                    path,
+                  })
+                : Effect.undefined,
               resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
             ],
             { concurrency: "unbounded" },
@@ -14573,6 +14759,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
             settings: adapterOptions.settings,
+            vm: vmExecution !== undefined,
             // Delegated threads have no one typing, so they never ask for suggestions.
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
@@ -14607,9 +14794,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });
-          const resolvedTurnCwd = yield* fileSystem
-            .realPath(turnInput.runtimePolicy.cwd ?? ".")
-            .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd));
+          // A VM thread's cwd is a guest path.
+          const resolvedTurnCwd =
+            vmExecution === undefined
+              ? yield* fileSystem
+                  .realPath(turnInput.runtimePolicy.cwd ?? ".")
+                  .pipe(Effect.orElseSucceed(() => turnInput.runtimePolicy.cwd))
+              : turnInput.runtimePolicy.cwd;
           // Read right before opening so an update during startup counts too.
           const openQueryRuntime = reportStartupPhase("launch").pipe(
             Effect.andThen(readProgram),
@@ -14620,6 +14811,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   providerSessionId: input.providerSessionId,
                   options: queryOptions,
                   ...(turnInput.resume ? { resume: true } : {}),
+                  ...(vmExecution === undefined
+                    ? {}
+                    : { vm: { execution: vmExecution, branch: turnInput.appThread.branch } }),
                   onStartupPhase: reportStartupPhase,
                 })
                 .pipe(
@@ -14693,12 +14887,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ),
             ),
             modelLedger: shouldResume ? modelLedgers.get(nativeThreadId) : new Map(),
-            taskOutputRoot: claudeTaskOutputRoot(
-              adapterOptions.environment,
-              path,
-              resolvedTurnCwd,
-              hostPlatform,
-            ),
+            // Live output of a guest's background task stays in the guest.
+            taskOutputRoot:
+              vmExecution === undefined
+                ? claudeTaskOutputRoot(
+                    adapterOptions.environment,
+                    path,
+                    resolvedTurnCwd,
+                    hostPlatform,
+                  )
+                : undefined,
             emittedMessageUuids: new Set(),
             transcriptPath: undefined,
           };
@@ -14810,7 +15008,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                         : Effect.void,
                     ),
                   );
-                  const reportedCwd = turnInput.runtimePolicy.cwd;
+                  // A guest cwd names no host folder to rescan.
+                  const reportedCwd =
+                    vmExecution === undefined ? turnInput.runtimePolicy.cwd : null;
                   if (!firstInit || reportedCwd === null || !adapterOptions.onSessionInit) {
                     return handled;
                   }
@@ -15871,6 +16071,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   });
                 }
                 // An unreadable transcript leaves the resume to the CLI.
+                yield* syncVmMirror("projects");
                 const transcript = yield* claudeTranscriptState(nativeThreadId).pipe(
                   Effect.orElseSucceed(() => "missing" as const),
                 );
@@ -16390,6 +16591,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           ),
           forkThread: Effect.fn("ClaudeAdapterV2.forkThread")(
             function* (forkInput) {
+              // A fork writes a new transcript into a Claude home; a VM's lives in its guest.
+              if (vmExecution !== undefined) {
+                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                  driver: CLAUDE_PROVIDER,
+                  detail: "Forking is not available in VM threads.",
+                });
+              }
               const currentTurn = yield* Ref.get(activeTurn);
               if (currentTurn !== null) {
                 return yield* new ProviderAdapter.ProviderAdapterProtocolError({
@@ -16530,6 +16738,10 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       queryRunner,
       continuationRequests,
       installationGate,
+      vm: {
+        mirrorsDir: path.join(serverConfig.baseDir, "vm", "mirrors"),
+        guestAuth: claudeVmGuestAuth(environment),
+      },
       ...hooks,
     });
   },

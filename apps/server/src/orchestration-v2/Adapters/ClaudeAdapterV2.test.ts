@@ -426,6 +426,37 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isUndefined(options.extraArgs?.["dangerously-skip-permissions"]);
   });
 
+  // Instance launch arguments name host paths and settings, so none of them reach a VM's CLI.
+  it("gives a VM thread guest paths and none of the instance's launch arguments", () => {
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-vm",
+      resume: false,
+      cwd: "/workspace",
+      vm: true,
+      attachmentsDir: "/home/host-user/.t3/userdata/attachments",
+      appendSystemPromptFileText: "host prompt file",
+      sdkSettings: { skillOverrides: { review: "off" } },
+      settings: {
+        ...AUTO_COMPACT_CLAUDE_SETTINGS,
+        binaryPath: "/home/host-user/.local/bin/claude",
+        launchArgs:
+          '--add-dir /home/host-user/shared --plugin-dir /home/host-user/plugin --settings /home/host-user/settings.json --append-system-prompt "host prompt" --chrome',
+      },
+    });
+    assert.equal(options.cwd, "/workspace");
+    assert.deepEqual(options.additionalDirectories, ["/workspace", "/home/agent/.t3/attachments"]);
+    assert.equal(options.pathToClaudeCodeExecutable, "/usr/local/bin/claude");
+    assert.isUndefined(options.plugins);
+    assert.deepEqual(options.extraArgs, { "thinking-display": "summarized" });
+    assert.notInclude(JSON.stringify(options), "host");
+    // WebFetch's preflight goes straight to api.anthropic.com, which the VM cannot reach.
+    assert.deepInclude(options.settings, {
+      skillOverrides: { review: "off" },
+      skipWebFetchPreflight: true,
+    });
+  });
+
   it("passes the thread's other folders and every --add-dir and --plugin-dir launch directory to Claude", () => {
     const options = ClaudeAdapterV2.makeClaudeQueryOptions({
       modelSelection: CLAUDE_TEST_MODEL_SELECTION,
@@ -773,6 +804,29 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
     endpoint: "http://127.0.0.1:43123/mcp",
     authorizationHeader,
     browserToolsAvailable: true,
+  });
+
+  it("gives a VM thread no MCP servers until VM threads get T3's own", () => {
+    const threadId = ThreadId.make("thread-claude-mcp-vm");
+    const overrides = ClaudeAdapterV2.claudeMcpQueryOverrides({
+      mcpSession: {
+        ...mcpSessionFor(threadId),
+        tools: {
+          servers: [
+            {
+              name: "host-db",
+              transport: { type: "stdio", command: "/home/host-user/db-mcp", args: [], env: [] },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "user-servers",
+        },
+      } as McpProviderSession.McpProviderSessionConfig,
+      readOnlySandbox: false,
+      vm: true,
+      allowedTools: ["Read"],
+    });
+    assert.deepEqual(overrides, { allowedTools: ["Read"] });
   });
 
   it("pre-approves only read-only t3-code tools in a read-only sandbox", () => {
@@ -2227,7 +2281,9 @@ describe("ClaudeAdapterV2 MCP elicitation acceptance", () => {
 const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(function* (
   binaryPath: string,
   environment: ResolvedProviderInstanceEnvironment = [],
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy = CLAUDE_TEST_RUNTIME_POLICY,
 ) {
+  const openInputs: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
   const executablePaths: Array<string | undefined> = [];
   const taskToolEnvironment: Array<string | undefined> = [];
   const adapter = yield* ClaudeAdapterV2.createClaudeAdapterV2(
@@ -2249,6 +2305,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
       allocateSessionId: Effect.succeed("native-thread-claude-binary-path"),
       open: (input) =>
         Effect.sync(() => {
+          openInputs.push(input);
           executablePaths.push(input.options.pathToClaudeCodeExecutable);
           taskToolEnvironment.push(input.options.env?.CLAUDE_CODE_ENABLE_TODO_TOOLS);
           return {
@@ -2282,24 +2339,68 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
     threadId,
     providerSessionId: ProviderSessionId.make("provider-session-claude-binary-path"),
     modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-    runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+    runtimePolicy,
   });
   const providerThread = yield* runtime.ensureThread({
     threadId,
     modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-    runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+    runtimePolicy,
   });
-  yield* runtime.startTurn(
-    makeClaudeTestTurnInput({
-      threadId,
-      providerThread,
-      now: yield* DateTime.now,
-      attemptId: RunAttemptId.make("attempt-claude-binary-path"),
-      text: "hello",
-      attachments: [],
-    }),
+  const turnInput = makeClaudeTestTurnInput({
+    threadId,
+    providerThread,
+    now: yield* DateTime.now,
+    attemptId: RunAttemptId.make("attempt-claude-binary-path"),
+    text: "hello",
+    attachments: [],
+    runtimePolicy,
+  });
+  yield* runtime.startTurn({
+    ...turnInput,
+    appThread: { ...turnInput.appThread, branch: "t3/vm-thread" },
+  });
+  return { executablePaths, taskToolEnvironment, openInputs };
+});
+
+describe("ClaudeAdapterV2 VM threads", () => {
+  it.effect("opens a VM thread's turns in its VM with a mirror under the T3 home", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { openInputs } = yield* captureSdkExecutablePaths(
+          "/home/host-user/.local/bin/claude",
+          [{ name: "ANTHROPIC_API_KEY", value: "sk-ant-api-host-secret", sensitive: true }],
+          ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            ...CLAUDE_TEST_RUNTIME_POLICY,
+            isolation: "vm",
+          }),
+        );
+        const [opened] = openInputs;
+        assert.equal(opened?.vm?.branch, "t3/vm-thread");
+        assert.equal(opened?.vm?.execution.guestAuth, "apiKey");
+        assert.match(
+          opened?.vm?.execution.mirrorDir ?? "",
+          /\/vm\/mirrors\/thread-claude-binary-path$/u,
+        );
+        assert.equal(opened?.options.cwd, "/workspace");
+        assert.equal(opened?.options.pathToClaudeCodeExecutable, "/usr/local/bin/claude");
+        assert.deepEqual(opened?.options.additionalDirectories, [
+          "/workspace",
+          "/home/agent/.t3/attachments",
+        ]);
+        assert.isUndefined(opened?.options.mcpServers);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ProviderInstallationGate.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
   );
-  return { executablePaths, taskToolEnvironment };
 });
 
 describe("ClaudeAdapterV2 executable path", () => {
