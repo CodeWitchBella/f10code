@@ -34,6 +34,7 @@ Configure worktrees in **Settings → Worktrees** (environment default or projec
 - **Sparse checkout**: Set `"worktreeSparsePatternsPath"` in `t3.json` to a repo-relative file of Git sparse-checkout patterns (non-cone syntax; requires Git 2.35+; enables `extensions.worktreeConfig`). Set Submodules to **Skip** if you don't want submodules initialized under excluded paths.
 - **Worktree location** (per machine): Set an absolute path (e.g. `D:\worktrees` or `~/worktrees`) to store new worktrees elsewhere. Existing worktrees stay where they are; cleanup covers both folders.
 - **Fast worktree checkout (macOS beta)**: Enable **Settings → Labs → Fast worktree checkout** (Git 2.42+) to clone new worktrees via APFS copy-on-write from a local cache. Falls back to normal checkout for cross-drive paths, sparse checkouts, or Git LFS/filter repos.
+- **VM isolation** (Linux servers): VM image location, VM sizes, idle timeout, and **Worktree means VM**. Each project's network allowlist for VM threads is in **Settings → Projects**. See [VM threads](./vm-threads.md).
 
 ### Storage cleanup
 

@@ -19,6 +19,9 @@ but its renderer follows the same boundary.
 - **Providers (`packages/provider-*`).** Provider-specific protocols and quirks stay behind an
   adapter. Orchestration and clients read capabilities, never provider names. See
   [providers](./03_providers.md).
+- **VM runtime (`packages/vm-firecracker`).** The Firecracker VMs of VM threads and the proxy that
+  is their only way out. The server still owns the thread, its repository and its credentials. See
+  [VM threads](./18_vm-threads.md).
 
 ## Settings ownership
 

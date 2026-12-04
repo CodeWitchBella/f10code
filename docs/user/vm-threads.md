@@ -1,0 +1,130 @@
+# VM threads
+
+A VM thread runs its agent in a virtual machine of its own, on the machine that runs the T3 Code server. The agent works on a clone of the thread's branch and can't read your files, use your logins, or reach your network. Use one for work on input you don't trust: issues from strangers, new dependencies, web content.
+
+VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Linux server with KVM, and run [Claude](./providers-claude.md) only.
+
+## What a VM thread isolates
+
+- **Files**: The VM has its own disk holding a clone of the thread's branch at `/workspace`. Your home folder, Claude and T3 Code settings, other projects, and uncommitted changes in your project folder are not in it.
+- **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, and pushes upstream with your Git credentials on the host.
+- **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
+- **Agent configuration**: Claude starts with an empty Claude folder: no MCP servers, plugins, skills, settings, or `CLAUDE.md` from your machine, and none of the provider instance's launch arguments. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
+- **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), and wait for its own background work (`t3_background_wait`). It can't start, read, or control other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are not available.
+
+## What a VM thread doesn't isolate
+
+- **Partial hardening**: T3 Code runs Firecracker as your user, without Firecracker's jailer: no chroot, separate user, or namespaces around it. Firecracker's built-in seccomp filters are its only hardening. A flaw in Firecracker or KVM that lets code out of the VM gets your user's access. Don't use a VM thread in place of a separate machine or user account.
+- **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, and can make Claude requests on your account, which count against your plan or API credits.
+- **Your repository**: The VM can fetch every branch and tag of the project's repository (not stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
+- **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings). VMs are outside the memory limits T3 Code sets for agents on the host, and nothing limits how much a VM pushes to its branch.
+
+## Requirements
+
+- A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
+- KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise.
+- `ssh` and `ssh-keygen` (OpenSSH client) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`.
+- The [VM image](#build-the-vm-image). Building it needs rootless Podman and e2fsprogs.
+- A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
+- A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, or Vertex can't run VM threads.
+
+Check **Settings → Worktrees → VM isolation → Availability** to see whether the server is ready and, if not, what is missing. It checks again after a settings change or a reconnect.
+
+## Build the VM image
+
+Build the image from a checkout of the T3 Code source ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout) for `vp`):
+
+```bash
+git clone https://github.com/pingdotgg/t3code
+cd t3code && vp i
+vp run vm:image
+```
+
+This puts the image in `~/.t3/vm/images` (or the folder you pass with `--out`), using less than 1 GB of disk space:
+
+- `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and the Claude CLI version that checkout of T3 Code uses), built with rootless Podman from `scripts/vm-image/Containerfile`.
+- `vmlinux` and `firecracker`: the VM kernel and Firecracker, pinned and checksum-verified downloads.
+
+The server looks in `vm/images` in its T3 home folder, which is `~/.t3` unless you changed it. Set **Images folder** in settings if you used `--out`.
+
+Run `vp run vm:image` again after updating your checkout. It rebuilds only what changed, and VMs pick up a new image the next time they start. To add toolchains your projects need, edit the Containerfile and rebuild: in a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. Podman keeps the `node` base image the Containerfile names to speed up rebuilds; remove it with `podman rmi` to reclaim about 250 MB.
+
+## Start a VM thread
+
+1. Start a new thread in a Git project and open the composer's workspace picker.
+2. Choose **New VM**. The base branch and **Start from remote** work as for **New worktree**, so a local branch with unpushed commits works too. If **New VM** is disabled, it says why.
+3. Send your first message. T3 Code creates the thread's branch in your project's repository (without a worktree folder), starts the VM, and clones the branch into `/workspace`.
+
+A thread is a VM thread from creation to deletion; it can't move into or out of a VM. You can switch to models of any Claude instance that can run VM threads; others are disabled in the model picker. Sending to several models at once can't start a VM thread.
+
+Other ways to start one:
+
+- **Worktree means VM** (**Settings → Worktrees → VM isolation**): every new worktree on this server starts as a VM thread, whoever asks for it: web, desktop, the mobile app, agents, workflows, scheduled tasks, and `t3 thread start --worktree`. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
+- **Agents**: `delegate_task` with `isolation: "vm"`, or `t3_thread_launch` with a worktree workspace and `isolation: "vm"`. An agent in a VM thread can't delegate.
+
+## While a VM thread runs
+
+- The thread header shows the VM's state: **VM · Running**, **Starting**, **Stopping**, **Stopped**, or **Not created** (no VM yet, or deleted). **Failed to start** and **Stopped unexpectedly** show the reason on hover; the next turn or terminal tries again.
+- The VM starts with the first turn or terminal. It stops once nothing has used it for the **Idle timeout** (10 minutes by default): no agent session, open terminal, or running command. Claude keeps its session for a couple of minutes after a turn, and background work the agent waits on keeps the VM running. A stopped VM keeps its disk and starts again on the next turn.
+- **Stop** interrupts the agent in the VM. **Force stop** stops the whole VM with everything the agent started in it; the disk stays.
+- Stopping the T3 Code server stops its VMs. A turn the restart interrupted [continues](./updating.md#continue-threads-after-restarts) as in other threads.
+- Images and PDFs you attach reach Claude as usual. Other files are copied into the VM under `/home/agent/.t3/attachments`, and the agent gets that path.
+
+## Terminal
+
+A VM thread's [terminals](./terminal.md) open `bash` inside its VM, as the user `agent` in `/workspace`, and start the VM if needed. Project actions run there too. Use it to inspect the agent's work or to test the isolation yourself. An open terminal keeps the VM running.
+
+The agent's commands are set up to use T3 Code's proxy, but a terminal's shell isn't. To reach allowed hosts from it, run `export HTTPS_PROXY=http://127.0.0.1:3128 HTTP_PROXY=http://127.0.0.1:3128` first. Outside a turn, a blocked request shows only its error in the terminal: `Blocked by T3 Code's VM network policy: …`.
+
+## Network allowlist
+
+Each project has its own list in **Settings → Projects → (project) → VM threads → Network allowlist**:
+
+- Add a host name such as `registry.npmjs.org`, or `*.example.com` for every name below `example.com` (not `example.com` itself). IP addresses and ports can't be added; the list holds up to 200 hosts.
+- Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt. Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
+- Changes apply to the next request; running VMs don't restart.
+- The list is stored in the server's settings, never in `t3.json`, because the agent can edit and push the repository's files. Changing it needs provider management permission.
+
+When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
+
+## Git and pushes
+
+- In the VM, `origin` is your project's repository on the host, served by T3 Code (`http://git.t3.internal/project.git`).
+- `git push` from the VM can only fast-forward the thread's own branch. Pushes to other branches or tags, force-pushes, and deletions are refused with a `T3 Code refused …` message, and pushed objects are checked before they're stored.
+- An accepted push updates the branch in your project's repository at once, so you can review it on your machine. T3 Code then pushes the branch to your `origin` remote with your Git credentials and adds the result to the push output in the VM. If that upstream push fails, or the repository has no `origin`, the branch is still updated in your repository.
+- While you have the thread's branch checked out in your project folder, Git refuses pushes to it from the VM. Switch to another branch, or review it in a worktree.
+- Commits made in the VM use the global Git name and email of the server's user.
+- The Git panel, **Commit & push**, and **Create PR** are hidden for VM threads: the agent pushes from its VM.
+
+## Delete a VM
+
+Choose **Delete VM…** from the thread's menu (click the thread title), the sidebar's right-click menu, or the command palette. This removes the VM and its disk, so uncommitted or unpushed work in the VM is lost. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch in your repository, and Claude continues the same conversation. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
+
+Deleting the thread deletes its VM as well.
+
+## Not available in VM threads
+
+These features act on files or processes on the host, so web and desktop hide them in VM threads or mark them as not available:
+
+- Checkpoints: turn diffs, rewind, and editing an earlier message.
+- Forks and side chats.
+- The files panel, file picker, content search, and `@` file mentions, and opening the agent's file links on your machine.
+- Built-in browser previews and devices.
+- Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor.
+- **Move to project…** and **Continue on another machine…**.
+
+VM threads also don't run setup or settle scripts (project actions still run, in the VM's terminal), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use your MCP servers. It also can't open references that point at the host: attached folders, `@` projects, and `@` threads.
+
+The mobile app has no VM controls yet. Turn on **Worktree means VM** to start VM threads from it. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM.
+
+## Settings
+
+**Settings → Worktrees → VM isolation** applies to one environment or all of them, and changing it needs provider management permission:
+
+- **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
+- **Images folder**: where `rootfs.ext4`, `vmlinux`, and `firecracker` are. Under **Advanced**, each file can have its own path.
+- **vCPUs** (default 2) and **Memory** (default 4096 MiB): per VM, from its next start.
+- **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
+- **Idle timeout** (default 10 minutes).
+
+Each VM's disk is in `vm/threads` in the T3 home folder, and **Delete VM** frees it. T3 Code also keeps a copy of each VM thread's Claude history in `vm/mirrors`, so the conversation survives **Delete VM**; it's removed with the thread.

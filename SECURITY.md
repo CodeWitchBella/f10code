@@ -7,14 +7,17 @@ The rest of this file is for agents and maintainers auditing T3 Code or triaging
 reports. It defines who is trusted with what, which boundaries a real finding
 crosses, and what is intended. The reasoning behind each boundary lives in
 [environment auth](docs/internals/04_environment-auth.md),
-[T3 Connect](docs/internals/06_t3-connect.md), and
-[remote environments](docs/internals/05_remote.md); read those before reporting
+[T3 Connect](docs/internals/06_t3-connect.md),
+[remote environments](docs/internals/05_remote.md), and
+[VM threads](docs/internals/18_vm-threads.md); read those before reporting
 in their area.
 
 ## The model in one paragraph
 
 An environment is a T3 server running as an OS user. It is not a sandbox: it
-intentionally runs agents and terminals with that user's privileges. Clients
+intentionally runs agents and terminals with that user's privileges. The
+exception is a VM thread, whose agent and terminals run in a Firecracker VM
+that reaches the host only through the server's guest proxy. Clients
 gain authority by pairing, which issues a scoped session. A full-scope session
 equals a shell as the server's OS user, because `terminal:operate` opens a PTY
 and `orchestration:operate` can start a full-access agent. Security here is
@@ -31,6 +34,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 | MCP client (outside agent, subject `mcp-client`)                                                 | OAuth on `/mcp`                                                          | Only `/mcp`, within a read-only grant or a runtime-mode ceiling. Every other route rejects it.                                                                                                                           |
 | Linked environment (peer link)                                                                   | OAuth client `t3code-peer-link`                                          | Work it starts carries its `linkOrigin` and never exceeds the access it was paired with. A thread moved here arrives the same way; only a user of this environment can adopt it, which lifts that limit for that thread. |
 | Agent run by T3                                                                                  | Thread's runtime mode and thread credential                              | Within its runtime mode, managed policy, and the MCP access declared per tool.                                                                                                                                           |
+| Agent in a VM thread                                                                             | Its VM, through the server's guest proxy                                 | Through its proxy only: the Messages API (credential added on the host), its repository (fast-forward pushes to its own branch only), HTTPS to allowlisted hosts, and `VM_THREAD_TOOLS`. Nothing else.                   |
 | Guest link                                                                                       | HMAC token for one share                                                 | Read one thread and propose messages. Never a session; no RPC, WebSocket, or MCP path accepts it.                                                                                                                        |
 | Signed asset URL                                                                                 | Minted with `filesystem:read`                                            | One file, by device and inode identity, until it expires.                                                                                                                                                                |
 | Webhook sender                                                                                   | A task's webhook URL, plus its signing secret when the task requires one | Start that one task's run with content of its choosing. Nothing in the request is trusted beyond the signature check.                                                                                                    |
@@ -65,6 +69,11 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
    origin, the desktop renderer, or with access to preload or IPC.
 9. **Filesystem writes escaping workspace path rules.** Reads are separate:
    `filesystem:read` intentionally covers the whole OS account.
+10. **VM thread escape through T3 Code.** A VM thread's guest reading host
+    files, credentials or other repositories; reaching a host, network
+    address, or server route outside its proxy routes; pushing anything but
+    a fast-forward of its own branch; or listing or calling a T3 MCP tool
+    outside `VM_THREAD_TOOLS`.
 
 ## Intended, not vulnerabilities
 
@@ -117,6 +126,12 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the setting and the value still applies, or when the value leaks (see 6).
   Choosing a host does not make it trusted: what a configured endpoint can do
   to the server or its clients stays in scope.
+- VM threads are partial hardening. Firecracker runs as the server's OS user
+  without its jailer, so a Firecracker or KVM flaw that escapes the VM lands
+  as that user; report those upstream. What a guest sends where its grant
+  allows (allowlisted hosts, Messages API requests on the user's account, its
+  own branch, which reaches `origin` and whatever CI runs there) is within
+  that grant.
 - An attacker already running code as the same OS user. That includes one whose
   only move is to rewrite files that user owns outside a workspace: T3 Code's
   data directory, its installed helpers, the user's own config. Another OS
@@ -134,6 +149,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
 - T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
 - Desktop preview isolation: [`preview/WebviewPreferences.ts`](apps/desktop/src/preview/WebviewPreferences.ts)
+- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts)
 
 ## How to audit and triage
 

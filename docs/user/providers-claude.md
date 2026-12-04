@@ -1,6 +1,6 @@
 # Claude
 
-T3 Code drives your Claude Code installation, login, skills, and plugins. See [provider setup](./install.md#providers) for initial installation.
+T3 Code drives your Claude Code installation, login, skills, and plugins. See [provider setup](./install.md#providers) for initial installation. On a Linux server with KVM, Claude can also run in a [VM thread](./vm-threads.md), with your login kept on the host.
 
 ## Multiple accounts and presets
 

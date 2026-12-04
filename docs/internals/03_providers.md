@@ -71,9 +71,13 @@ and permission claims match what the protocol can enforce.
   executable path (or use a self-updater that checks its own install); leave ambiguous, pinned, or
   read-only installs (such as Nix) manual-only.
 - **Attachments stay outside the project workspace.** Never copy uploads into the project tree to
-  bypass a provider's sandbox or approval rules.
+  bypass a provider's sandbox or approval rules. A VM thread's uploads go into its guest outside
+  the clone.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
-  keep turns working if that server is unreachable.
+  keep turns working if that server is unreachable. A VM thread reaches it only through the guest
+  proxy, which holds the token.
+- **VM isolation is a capability with obligations.** Declare `supportsVmIsolation` only when the
+  adapter runs everything for a VM thread in its guest; see [VM threads](./18_vm-threads.md#fail-closed).
 
 ## Model manifest
 
