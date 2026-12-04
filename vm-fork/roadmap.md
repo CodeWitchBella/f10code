@@ -11,9 +11,6 @@ commit records how.
 - **T3 instructions describe tools VM threads lack.** The orchestration sections of the system
   prompt still mention tools outside `VM_THREAD_TOOLS`. Trim them for VM threads once the evals can
   run, starting from a case that fails.
-- **Mobile.** The app has no VM option of its own (only **Worktree means VM**), no VM state or
-  **Delete VM**, offers `@` threads and projects in VM threads, and shows the host project folder in
-  its Git and file views for VM threads.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`refusesLinked`), because a peer that predates VM threads would start a host worktree. Allowing
   it needs a peer capability check.
@@ -47,8 +44,8 @@ commit records how.
   forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
 - **User config in the guest.** Sync user skills, `CLAUDE.md` and plugins read-only. Run user stdio
   MCP servers on the host and expose them through the proxy so their secrets stay out.
-- **Clients.** A real VM option in the mobile workspace picker. The web client sending
-  `force-worktree` so only old and mobile clients get remapped by **Worktree means VM**.
+- **Clients.** The web client sending `force-worktree` so only old and mobile clients get
+  remapped by **Worktree means VM**.
 - **Host features for VM threads.** Checkpoints, rollback and diffs by running Git in the guest
   through the exec seam; then the file browser and search, previews and dev-server detection.
   Starting a VM thread from uncommitted local changes.
