@@ -35,6 +35,7 @@ import {
   type OrchestrationV2TurnItem,
   type TerminalMetadataStreamEvent,
   type ResolvedKeybindingsConfig,
+  type VmAvailability,
 } from "@t3tools/contracts";
 import type {
   ConnectionAttemptError,
@@ -645,6 +646,7 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly holdConfig?: boolean;
+    readonly vmAvailability?: VmAvailability;
   },
 ): Disposable {
   threads = fixtures;
@@ -656,6 +658,7 @@ export function installFakeEnvironment(
       options?.settings,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.vmAvailability ? { vmAvailability: options.vmAvailability } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

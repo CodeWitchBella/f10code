@@ -640,6 +640,8 @@ export function SettingsPageContainer({
   const targetId = hash.replace(/^#/, "") || null;
   const clearTargetHash = () => {
     void navigate({
+      // Without it the router drops the page's own params (e.g. `vmAllowHost`), keeping only scope.
+      search: true,
       hash: "",
       replace: true,
       resetScroll: false,
