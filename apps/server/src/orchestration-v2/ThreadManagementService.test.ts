@@ -28,6 +28,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -1244,6 +1245,15 @@ it.effect.each([
     expected: { outcome: "releasing", sharedWithThreadIds: [] },
     teardown: ["release"],
   },
+  {
+    // The VM is the kill boundary: its agent and everything the agent started run in it.
+    name: "stops a VM thread's VM instead of a host agent scope",
+    others: [] as ReadonlyArray<string>,
+    killed: false,
+    vm: true,
+    expected: { outcome: "killed", sharedWithThreadIds: [] },
+    teardown: ["stop-vm", "release"],
+  },
 ])("Force stop $name", ({ others, killed, expected, teardown, ...row }) =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:thread-management:force-stop");
@@ -1275,7 +1285,11 @@ it.effect.each([
         Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadRecords: () =>
             Effect.succeed({
-              thread: { id: threadId, deletedAt: null },
+              thread: {
+                id: threadId,
+                deletedAt: null,
+                ...("vm" in row ? { isolation: "vm" } : {}),
+              },
               runs: [
                 {
                   id: runId,
@@ -1307,6 +1321,15 @@ it.effect.each([
         Layer.succeed(AgentScope, {
           ...AgentScope.defaultValue(),
           kill: () => Effect.succeed(killed),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(VmRuntime, {
+          ...VmRuntime.defaultValue(),
+          stop: (stopped) =>
+            Effect.sync(() => {
+              if (stopped === threadId) teardowns.push("stop-vm");
+            }),
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),

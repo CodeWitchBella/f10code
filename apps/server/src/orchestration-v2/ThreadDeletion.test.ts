@@ -305,3 +305,37 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
     );
   }).pipe(Effect.provide(IdAllocator.layer)),
 );
+
+it.effect("queues a VM thread's VM and transcript deletion after its agent and terminals", () =>
+  Effect.gen(function* () {
+    const base = makeProjection();
+    const vmPlan = yield* planThreadDeletion({
+      command,
+      projection: { ...base, thread: { ...base.thread, isolation: "vm" } },
+      attachmentIds: [],
+      now: deletedAt,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+    });
+    assert.deepEqual(
+      vmPlan.effects.map((effect) => effect.request.type),
+      [
+        "scheduled-tasks.cleanup",
+        "terminal.cleanup",
+        "preview.cleanup",
+        "vm.delete",
+        "thread-content.purge",
+      ],
+    );
+    const hostPlan = yield* planThreadDeletion({
+      command,
+      projection: base,
+      attachmentIds: [],
+      now: deletedAt,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+    });
+    assert.notInclude(
+      hostPlan.effects.map((effect) => effect.request.type),
+      "vm.delete",
+    );
+  }).pipe(Effect.provide(IdAllocator.layer)),
+);

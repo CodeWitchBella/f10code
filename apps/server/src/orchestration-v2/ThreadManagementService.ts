@@ -49,6 +49,7 @@ import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2Pend
 import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -645,6 +646,7 @@ const make = Effect.gen(function* () {
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const layerScope = yield* Effect.scope;
   const agentScope = yield* AgentScope;
+  const vmRuntime = yield* VmRuntime;
   const legacyImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
@@ -1507,8 +1509,12 @@ const make = Effect.gen(function* () {
               reason: "superseded",
             });
           }
+          // A VM thread's agent and everything it started run in its VM, so the VM stops.
           // Shared scopes are never tracked per thread, so this only kills the thread's own agent.
-          const killed = yield* agentScope.kill(input.threadId);
+          const killed =
+            records.thread.isolation === "vm"
+              ? yield* vmRuntime.stop(input.threadId).pipe(Effect.as(true))
+              : yield* agentScope.kill(input.threadId);
           return { records, target, killed };
         }),
       );
