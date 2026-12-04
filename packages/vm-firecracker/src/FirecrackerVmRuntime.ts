@@ -977,12 +977,34 @@ const make = Effect.gen(function* () {
       searchPath: environment.PATH,
     }).pipe(Effect.map((probe) => probe.availability));
 
+  // A VM another stop is already ending is left to it.
+  const stopAll = Effect.forEach(
+    Array.from(threads.values()),
+    (entry) =>
+      entry.vm === undefined || entry.vm.stopping ? Effect.void : stopVm(entry, entry.vm),
+    { concurrency: "unbounded", discard: true },
+  ).pipe(Effect.timeout("3500 millis"), Effect.ignore);
+  // The server can take far longer than D12's few seconds to finish shutting down, so VMs stop
+  // as soon as the shutdown signal arrives rather than when this layer closes.
+  let signalStop: Fiber.Fiber<void> | undefined;
+  const onShutdownSignal = () => {
+    signalStop ??= runFork(Effect.suspend(() => stopAll));
+  };
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      process.on("SIGINT", onShutdownSignal);
+      process.on("SIGTERM", onShutdownSignal);
+    }),
+    () =>
+      Effect.sync(() => {
+        process.off("SIGINT", onShutdownSignal);
+        process.off("SIGTERM", onShutdownSignal);
+      }),
+  );
   yield* Effect.addFinalizer(() =>
-    Effect.forEach(
-      Array.from(threads.values()),
-      (entry) => (entry.vm === undefined ? Effect.void : stopVm(entry, entry.vm)),
-      { concurrency: "unbounded", discard: true },
-    ).pipe(Effect.timeout("3500 millis"), Effect.ignore),
+    Effect.suspend(() =>
+      signalStop === undefined ? stopAll : Fiber.await(signalStop).pipe(Effect.andThen(stopAll)),
+    ),
   );
 
   return {

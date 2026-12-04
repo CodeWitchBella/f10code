@@ -30,8 +30,6 @@ import { AGENT_THREAD_ENV } from "../../preview/PortScanner.ts";
 
 const CLAUDE_VM_CWD = "/workspace";
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
-/** Outside the clone, so uploads never land in the project tree. */
-export const CLAUDE_VM_ATTACHMENTS_DIR = "/home/agent/.t3/attachments";
 const GUEST_CLAUDE_DIR = "/home/agent/.claude";
 const GUEST_PROXY = "http://127.0.0.1:3128";
 // The proxy replaces it with the instance's real credential; the guest never holds one.

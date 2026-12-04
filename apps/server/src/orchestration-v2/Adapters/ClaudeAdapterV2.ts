@@ -8,7 +8,11 @@ import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts"
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import {
-  CLAUDE_VM_ATTACHMENTS_DIR,
+  stageVmAttachment,
+  type VmAttachmentPaths,
+  VM_ATTACHMENTS_DIR,
+} from "../../vm/VmAttachments.ts";
+import {
   CLAUDE_VM_BINARY,
   claudeVmEnvironment,
   type ClaudeVmExecution,
@@ -2764,7 +2768,7 @@ export function makeClaudeQueryOptions(input: {
   // Launch arguments name host paths, files and settings; a VM's CLI gets none of them.
   const settings =
     vm && input.settings !== undefined ? { ...input.settings, launchArgs: "" } : input.settings;
-  const attachmentsDir = vm ? CLAUDE_VM_ATTACHMENTS_DIR : input.attachmentsDir;
+  const attachmentsDir = vm ? VM_ATTACHMENTS_DIR : input.attachmentsDir;
   const appendSystemPromptFileText = vm ? undefined : input.appendSystemPromptFileText;
   // WebFetch's preflight calls api.anthropic.com directly, which a VM cannot reach.
   const sdkSettings = vm
@@ -3786,6 +3790,8 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
   readonly skills?: ReadonlyMap<string, ClaudeSkillTarget>;
   readonly skillMentionsFrom?: number;
+  /** A VM thread's guest copies by attachment id: the prompt names these, not host paths. */
+  readonly guestPaths?: ReadonlyMap<string, VmAttachmentPaths>;
 }) {
   if (input.attachments.length === 0) {
     const message = makeClaudeUserMessage({
@@ -3803,15 +3809,20 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
     return message;
   }
 
+  const guestPaths = input.guestPaths;
   const textWithAttachmentPaths = yield* providerMessageTextWithAttachmentPaths({
     text: input.text,
     attachments: input.attachments,
     resolveExtractedTextPath: (path) =>
-      DocumentText.resolveExtractedTextPath(path).pipe(
-        Effect.provideService(FileSystem.FileSystem, input.fileSystem),
-      ),
+      guestPaths === undefined
+        ? DocumentText.resolveExtractedTextPath(path).pipe(
+            Effect.provideService(FileSystem.FileSystem, input.fileSystem),
+          )
+        : Effect.succeed([...guestPaths.values()].find((guest) => guest.path === path)?.extracted),
     resolveAttachmentPath: (attachment) =>
-      resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment }),
+      guestPaths === undefined
+        ? resolveAttachmentPath({ attachmentsDir: input.attachmentsDir, attachment })
+        : (guestPaths.get(attachment.id)?.path ?? null),
   });
 
   const dispatch =
@@ -6800,6 +6811,39 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             : syncClaudeVmMirror(vmExecution, relativePath).pipe(
                 Effect.provideService(Path.Path, path),
               );
+        // A VM thread's uploads are copied into its guest so its prompt can name them there.
+        const stageVmAttachments = Effect.fnUntraced(
+          function* (attachments: ReadonlyArray<ChatAttachment>) {
+            if (vmExecution === undefined || attachments.length === 0) return undefined;
+            const staged = new Map<string, VmAttachmentPaths>();
+            const handle = yield* vmExecution.runtime.ensure(vmExecution.threadId);
+            for (const attachment of attachments) {
+              const hostPath = resolveAttachmentPath({ attachmentsDir, attachment });
+              if (hostPath === null) continue;
+              staged.set(
+                attachment.id,
+                yield* stageVmAttachment({
+                  handle,
+                  attachment,
+                  hostPath,
+                  extractedHostPath: yield* DocumentText.resolveExtractedTextPath(hostPath).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                  ),
+                }),
+              );
+            }
+            return staged;
+          },
+          Effect.mapError(
+            (cause) =>
+              new ProviderAdapter.ProviderAdapterProtocolError({
+                driver: CLAUDE_PROVIDER,
+                detail: "Failed to copy the message's attachments into the thread's VM.",
+                reason: "attachment_unreadable",
+                payload: cause,
+              }),
+          ),
+        );
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         const activeTurn = yield* Ref.make<ActiveClaudeTurnContext | null>(null);
         const taskOutputTails = new Map<
@@ -15064,6 +15108,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const startedAt = yield* DateTime.now;
             const nativeThreadId = yield* getNativeThreadId(turnInput.providerThread);
             const nativeTurnId = `turn:${turnInput.attemptId}`;
+            const guestPaths = yield* stageVmAttachments(turnInput.message.attachments);
             // Use fresh uuids: native sessions can outlive this database, and Claude skips previously recorded prompts.
             const promptUuid = isClaudeProviderContinuationTurn(turnInput)
               ? null
@@ -15185,6 +15230,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                       pdfReservation,
                       ...(skills === undefined ? {} : { skills }),
                       uuid: promptUuid,
+                      ...(guestPaths === undefined ? {} : { guestPaths }),
                     }).pipe(
                       Effect.map((message) => {
                         const withContext = withClaudeAppContext(
@@ -15713,6 +15759,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 providerTurnId: turnInput.providerTurnId,
               });
             }
+            const steerGuestPaths = yield* stageVmAttachments(turnInput.message.attachments);
             // Claude echoes this uuid once it accepts the steer.
             const steerUuid = yield* random.uuidV4().pipe(
               Effect.filterOrFail(isClaudePromptUuid),
@@ -15765,6 +15812,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               attachmentsDir,
               fileSystem,
               pdfReservation,
+              ...(steerGuestPaths === undefined ? {} : { guestPaths: steerGuestPaths }),
             }).pipe(
               Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
               Effect.provideService(Path.Path, path),

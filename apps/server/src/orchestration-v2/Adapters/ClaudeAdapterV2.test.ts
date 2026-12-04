@@ -87,6 +87,8 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -4227,6 +4229,8 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly offer?: (message: SDKUserMessage) => Effect.Effect<void>;
     readonly promptSuggestions?: boolean;
     readonly routeModelCatalog?: ClaudeAdapterV2.ClaudeAdapterV2Options["routeModelCatalog"];
+    /** A VM thread's session; the test provides the VM runtime. */
+    readonly vm?: true;
   }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -4234,6 +4238,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "t3-claude-v2-wake-",
       });
+      const runtimePolicy =
+        options?.vm === true
+          ? ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+              ...CLAUDE_TEST_RUNTIME_POLICY,
+              isolation: "vm",
+            })
+          : CLAUDE_TEST_RUNTIME_POLICY;
       const sdkMessages = yield* Queue.unbounded<SDKMessage>();
       const processQueues: Array<Queue.Queue<SDKMessage>> = [];
       const processedMessages = new WeakMap<SDKMessage, Deferred.Deferred<void>>();
@@ -4293,6 +4304,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         idAllocator,
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
+        ...(options?.vm === true
+          ? { vm: { mirrorsDir: `${attachmentsDir}/mirrors`, guestAuth: "oauth" as const } }
+          : {}),
         continuationRequests: {
           offer: (request) =>
             Effect.sync(() => {
@@ -4419,13 +4433,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         threadId,
         providerSessionId: ProviderSessionId.make("provider-session-claude-wake"),
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+        runtimePolicy,
         promptSuggestions: Effect.succeed(options?.promptSuggestions === true),
       });
       const providerThread = yield* runtime.ensureThread({
         threadId,
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
-        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+        runtimePolicy,
       });
       const events: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
       yield* runtime.events.pipe(
@@ -4469,6 +4483,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       return {
         adapter,
         attachmentsDir,
+        runtimePolicy,
         runtime,
         providerThread,
         threadId,
@@ -4503,6 +4518,61 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       };
     });
   const makeWakeHarness = makeWakeHarnessWithOptions();
+
+  describe("ClaudeAdapterV2 VM attachments", () => {
+    // D8: the agent reads uploads from guest copies outside the clone; no host path reaches it.
+    it.effect("names guest copies of a VM thread's uploads in its prompt", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const vm = yield* FakeVmRuntime;
+        const harness = yield* makeWakeHarnessWithOptions({ vm: true });
+        const attachment = ChatFileAttachment.make({
+          type: "file",
+          id: ChatAttachmentId.make("vm-notes-12345678-1234-1234-1234-123456789abc"),
+          name: "notes.docx",
+          mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          sizeBytes: 5,
+        });
+        const hostPath = path.join(harness.attachmentsDir, attachmentRelativePath(attachment)!);
+        yield* fileSystem.writeFileString(hostPath, "docx!");
+        yield* fileSystem.writeFileString(`${hostPath}.txt`, "notes text");
+        yield* harness.runtime.startTurn(
+          makeClaudeTestTurnInput({
+            threadId: harness.threadId,
+            providerThread: harness.providerThread,
+            now: yield* DateTime.now,
+            attemptId: RunAttemptId.make("vm-attachment"),
+            text: "Summarize the notes.",
+            attachments: [attachment],
+            runtimePolicy: harness.runtimePolicy,
+          }),
+        );
+
+        const guestPath = `/home/agent/.t3/attachments/${attachment.id}/notes.docx`;
+        const prompt = JSON.stringify(harness.offeredMessages[0]?.message.content);
+        assert.include(
+          prompt,
+          `[Attached file \\"notes.docx\\" is saved at: ${guestPath} (text extracted to: ${guestPath}.txt)]`,
+        );
+        assert.notInclude(prompt, harness.attachmentsDir);
+        const decoder = new TextDecoder();
+        const guestFiles = vm.guestFiles(harness.threadId);
+        assert.equal(decoder.decode(guestFiles.get(guestPath)), "docx!");
+        assert.equal(decoder.decode(guestFiles.get(`${guestPath}.txt`)), "notes text");
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+  });
 
   describe("ClaudeAdapterV2 session title sync", () => {
     type TitleSyncHarness = Effect.Success<ReturnType<typeof makeWakeHarnessWithOptions>>;

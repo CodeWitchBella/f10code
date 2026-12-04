@@ -35,6 +35,8 @@ import {
 } from "./Orchestrator.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 
 const dispatchCommand = (command: OrchestrationV2Command, sender = { managesProviders: true }) =>
   ThreadMessageIntake.dispatchCommand(command, sender);
@@ -60,7 +62,7 @@ const layerFailingDispatchHandler =
 
 const noPendingRuntimeRequests: ThreadManagementService.ThreadManagementServiceShape["getThreadRecords"] =
   () =>
-    Effect.succeed({ runtimeRequests: [] } as unknown as Effect.Success<
+    Effect.succeed({ thread: {}, runtimeRequests: [] } as unknown as Effect.Success<
       ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadRecords"]>
     >);
 
@@ -151,6 +153,60 @@ it.effect("claims question uploads and passes readable paths through the V2 requ
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
+// D8: a VM thread's agent reads the file from a guest copy; the answer names only that.
+it.effect("copies a VM thread's question uploads into its VM and answers with guest paths", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const vm = yield* FakeVmRuntime;
+    const id = ChatAttachmentId.make(createPendingAttachmentId()!);
+    NodeFS.writeFileSync(
+      NodePath.join(config.attachmentsDir, `${id}.png`),
+      new Uint8Array([1, 2, 3]),
+    );
+    const threadId = ThreadId.make("thread-vm-answer");
+    const captured: OrchestrationV2ServerCommand[] = [];
+    yield* dispatchCommand({
+      type: "runtime-request.respond",
+      commandId: CommandId.make("answer-vm"),
+      threadId,
+      requestId: RuntimeRequestId.make("request-vm"),
+      answers: { q: ["Selected option"] },
+      attachmentsByQuestionId: {
+        q: [{ type: "image", id, name: "screen.png", mimeType: "image/png", sizeBytes: 3 }],
+      },
+    }).pipe(
+      Effect.provide(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          dispatch: layerFailingDispatchHandler(captured),
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: { isolation: "vm" },
+              runtimeRequests: [],
+            } as unknown as Effect.Success<
+              ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadRecords"]>
+            >),
+        }),
+      ),
+      Effect.result,
+    );
+    const command = captured[0];
+    if (command?.type !== "runtime-request.respond") throw new Error("expected a response");
+    const claimed = command.attachmentsByQuestionId?.q?.[0];
+    const guestPath = `/home/agent/.t3/attachments/${claimed?.id}/screen.png`;
+    expect(command.answers?.q).toEqual([
+      "Selected option",
+      `Attached image "screen.png": ${JSON.stringify(guestPath)}`,
+    ]);
+    expect(Buffer.from(vm.guestFiles(threadId).get(guestPath) ?? [])).toEqual(
+      Buffer.from([1, 2, 3]),
+    );
+  }).pipe(
+    Effect.provide(
+      Layer.merge(layerIntakeTest, VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer))),
+    ),
+  ),
+);
+
 it.effect("leaves an async answer's text alone so its files travel as message attachments", () =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
@@ -177,6 +233,7 @@ it.effect("leaves an async answer's text alone so its files travel as message at
           dispatch: layerFailingDispatchHandler(captured),
           getThreadRecords: () =>
             Effect.succeed({
+              thread: {},
               runtimeRequests: [
                 {
                   id: requestId,

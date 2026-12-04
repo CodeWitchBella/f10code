@@ -1,4 +1,8 @@
-import type { ProviderUserInputAnswers, UserInputAttachments } from "@t3tools/contracts";
+import type {
+  ChatAttachment,
+  ProviderUserInputAnswers,
+  UserInputAttachments,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +25,12 @@ export const appendUserInputAttachmentPaths = Effect.fn("appendUserInputAttachme
     answers: ProviderUserInputAnswers;
     attachmentsByQuestionId?: UserInputAttachments | undefined;
     attachmentsDir: string;
+    /** Copies a file to where the agent reads it, such as a VM thread's guest, and names that. */
+    stage?: (input: {
+      readonly attachment: ChatAttachment;
+      readonly hostPath: string;
+      readonly extractedHostPath: string | undefined;
+    }) => Effect.Effect<{ readonly path: string; readonly extracted: string | undefined }, Error>;
   }) {
     const answers = new Map(Object.entries(input.answers));
     const fs = yield* FileSystem.FileSystem;
@@ -48,9 +58,25 @@ export const appendUserInputAttachmentPaths = Effect.fn("appendUserInputAttachme
             issue: `Attachment '${attachment.name}' is no longer available. Attach it again.`,
           });
         }
-        const extracted = yield* documents.ensure(path);
+        const hostExtracted = yield* documents.ensure(path);
+        const staged =
+          input.stage === undefined
+            ? { path, extracted: hostExtracted }
+            : yield* input
+                .stage({ attachment, hostPath: path, extractedHostPath: hostExtracted })
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new UserInputAttachmentError({
+                        operation: "respondToUserInput",
+                        issue: `Could not copy attachment '${attachment.name}' to the agent.`,
+                        cause,
+                      }),
+                  ),
+                );
+        const extracted = staged.extracted;
         references.push(
-          `Attached ${attachment.type} ${quoteReference(attachment.name)}: ${quoteReference(path)}${extracted ? ` (text extracted to: ${quoteReference(extracted)})` : ""}`,
+          `Attached ${attachment.type} ${quoteReference(attachment.name)}: ${quoteReference(staged.path)}${extracted ? ` (text extracted to: ${quoteReference(extracted)})` : ""}`,
         );
       }
       const answer = answers.get(questionId);

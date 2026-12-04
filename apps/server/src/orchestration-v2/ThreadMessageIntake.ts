@@ -12,6 +12,8 @@ import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { stageVmAttachment } from "../vm/VmAttachments.ts";
 
 import * as AttachmentClaims from "./AttachmentClaims.ts";
 import { isProviderSignOutPrompt } from "./CommandPolicy.ts";
@@ -141,6 +143,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
   const threads = yield* ThreadManagement.ThreadManagementService;
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
+    const vmRuntime = yield* VmRuntime;
     const incomingByQuestionId = command.attachmentsByQuestionId;
     yield* AttachmentClaims.validateAttachmentLimits(Object.values(incomingByQuestionId).flat());
     const claimedPaths: string[] = [];
@@ -158,7 +161,7 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
         });
       }
       // An answer by message carries its files as message attachments, not paths in its text.
-      const { runtimeRequests } = yield* threads
+      const { thread, runtimeRequests } = yield* threads
         .getThreadRecords(command.threadId, ["runtimeRequests"], {
           runtimeRequestStatuses: ["pending"],
         })
@@ -180,6 +183,14 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
             answers: command.answers ?? {},
             attachmentsByQuestionId,
             attachmentsDir: config.attachmentsDir,
+            ...(thread.isolation === "vm"
+              ? {
+                  stage: (staged) =>
+                    vmRuntime
+                      .ensure(command.threadId)
+                      .pipe(Effect.flatMap((handle) => stageVmAttachment({ handle, ...staged }))),
+                }
+              : {}),
           }).pipe(
             Effect.mapError(
               (cause) => new AttachmentClaims.AttachmentClaimError({ message: cause.issue }),
