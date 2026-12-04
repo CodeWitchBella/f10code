@@ -6,7 +6,7 @@ import {
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
-import { ThreadVmDeleteError, VmState, VmThreadInput } from "./vm.ts";
+import { ThreadVmDeleteError, ThreadVmRunActiveError, VmState, VmThreadInput } from "./vm.ts";
 import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
@@ -1999,7 +1999,7 @@ const WsSubscribeVmStateRpc = Rpc.make(WS_METHODS.subscribeVmState, {
 const WsThreadsDeleteVmRpc = Rpc.make(WS_METHODS.threadsDeleteVm, {
   payload: VmThreadInput,
   success: Schema.Void,
-  error: Schema.Union([ThreadVmDeleteError, EnvironmentAuthorizationError]),
+  error: Schema.Union([ThreadVmDeleteError, ThreadVmRunActiveError, EnvironmentAuthorizationError]),
 });
 
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {

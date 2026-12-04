@@ -4884,7 +4884,7 @@ it.effect.each([
       )
       .pipe(Effect.flip);
 
-    assert.equal(refused._tag, "ThreadLaunchVmError");
+    assert.match(refused._tag, /^ThreadLaunchVm/u);
     assert.equal(refused.message, testCase.message);
     assert.isNull(yield* threads.getThreadShell(ThreadId.make("thread:launch:vm-refused")));
     assert.equal(harness.createBranch.mock.calls.length, 0);

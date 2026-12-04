@@ -43,6 +43,7 @@ import {
   type ScheduledTaskId,
   ThreadId,
   ThreadVmDeleteError,
+  ThreadVmRunActiveError,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
@@ -557,7 +558,9 @@ export interface ThreadManagementServiceShape {
    * Frees a VM thread's disk and stops its VM; the thread and its transcript mirror stay, and the
    * next message recreates the VM. Refuses while a run is active.
    */
-  readonly deleteVm: (threadId: ThreadId) => Effect.Effect<void, ThreadVmDeleteError>;
+  readonly deleteVm: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, ThreadVmDeleteError | ThreadVmRunActiveError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -1671,7 +1674,7 @@ const make = Effect.gen(function* () {
           .getThreadRecords(threadId, ["runs"])
           .pipe(Effect.mapError((cause) => new ThreadVmDeleteError({ threadId, cause })));
         if (latestActiveRun(records) !== undefined) {
-          return yield* new ThreadVmDeleteError({ threadId, reason: "run-active" });
+          return yield* new ThreadVmRunActiveError({ threadId });
         }
         yield* vmRuntime
           .delete(threadId)

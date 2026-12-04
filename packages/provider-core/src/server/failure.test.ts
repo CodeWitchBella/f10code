@@ -149,8 +149,12 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
       message: "The VM for thread thread:vm failed to boot (connect). Its serial.log has details.",
     },
     {
-      _tag: "VmThreadPrepareError",
+      _tag: "VmThreadCloneError",
       message: "T3 Code could not clone the thread's branch into its VM.",
+    },
+    {
+      _tag: "VmInUseError",
+      message: "The VM for thread thread:vm is running under another T3 server.",
     },
   ]) {
     assert.equal(

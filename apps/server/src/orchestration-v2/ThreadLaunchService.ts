@@ -18,7 +18,7 @@ import {
   type ProviderInteractionMode,
   type ThreadToolOverrides,
   ProjectId,
-  type ProviderInstanceId,
+  ProviderInstanceId,
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
@@ -28,6 +28,7 @@ import {
   TextGenerationError,
   ThreadId,
   isVmWorkspaceStrategy,
+  VmUnavailableReason,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -258,24 +259,49 @@ export class ThreadLaunchRepositoryUnusableError extends Schema.TaggedError<Thre
   }
 }
 
-/** A VM launch this server cannot start. Launches fail with it rather than fall back to the host. */
-export class ThreadLaunchVmError extends Schema.TaggedError<ThreadLaunchVmError>()(
-  "ThreadLaunchVmError",
-  {
-    projectId: ProjectId,
-    reason: Schema.Literals([
-      "vm-unavailable",
-      "not-repository",
-      "provider-unsupported",
-      "repositories",
-    ]),
-    detail: Schema.String,
-  },
+// A VM launch this server cannot start fails with one of these rather than fall back to the host.
+
+export class ThreadLaunchVmRepositoriesError extends Schema.TaggedError<ThreadLaunchVmRepositoriesError>()(
+  "ThreadLaunchVmRepositoriesError",
+  { projectId: ProjectId },
 ) {
   override get message(): string {
-    return this.detail;
+    return "A VM thread checks out the project's repository only; it takes no repositories.";
   }
 }
+
+export class ThreadLaunchVmUnavailableError extends Schema.TaggedError<ThreadLaunchVmUnavailableError>()(
+  "ThreadLaunchVmUnavailableError",
+  { projectId: ProjectId, reason: Schema.optional(VmUnavailableReason) },
+) {
+  override get message(): string {
+    return `VM threads are not available on this server${this.reason === undefined ? "" : ` (${this.reason})`}.`;
+  }
+}
+
+export class ThreadLaunchVmNotRepositoryError extends Schema.TaggedError<ThreadLaunchVmNotRepositoryError>()(
+  "ThreadLaunchVmNotRepositoryError",
+  { projectId: ProjectId, projectTitle: Schema.optional(Schema.String) },
+) {
+  override get message(): string {
+    return `Project "${this.projectTitle ?? this.projectId}" is not a Git repository, so it cannot start a VM thread.`;
+  }
+}
+
+export class ThreadLaunchVmProviderUnsupportedError extends Schema.TaggedError<ThreadLaunchVmProviderUnsupportedError>()(
+  "ThreadLaunchVmProviderUnsupportedError",
+  { projectId: ProjectId, providerInstanceId: ProviderInstanceId },
+) {
+  override get message(): string {
+    return `Provider instance "${this.providerInstanceId}" cannot run VM threads. Choose one that can.`;
+  }
+}
+
+export type ThreadLaunchVmError =
+  | ThreadLaunchVmRepositoriesError
+  | ThreadLaunchVmUnavailableError
+  | ThreadLaunchVmNotRepositoryError
+  | ThreadLaunchVmProviderUnsupportedError;
 
 export class ThreadLaunchService extends Context.Service<
   ThreadLaunchService,
@@ -638,21 +664,16 @@ const make = Effect.gen(function* () {
               .getByCommandId(input.commandId)
               .pipe(Effect.orElseSucceed(() => Option.none()));
       if (Option.isSome(receipt) && receipt.value.status === "accepted") return strategy;
-      const refuse = (reason: ThreadLaunchVmError["reason"], detail: string) =>
-        new ThreadLaunchVmError({ projectId: input.projectId, reason, detail });
+      const { projectId } = input;
       if (strategy.type === "worktree" && (strategy.repositories ?? []).length > 0) {
-        return yield* refuse(
-          "repositories",
-          "A VM thread checks out the project's repository only; it takes no repositories.",
-        );
+        return yield* new ThreadLaunchVmRepositoriesError({ projectId });
       }
       const availability = yield* vmRuntime.availability;
       if (!availability.available) {
-        const why = [availability.reason, availability.detail].filter(Boolean).join(": ");
-        return yield* refuse(
-          "vm-unavailable",
-          `VM threads are not available on this server${why === "" ? "" : ` (${why})`}.`,
-        );
+        return yield* new ThreadLaunchVmUnavailableError({
+          projectId,
+          ...(availability.reason === undefined ? {} : { reason: availability.reason }),
+        });
       }
       const project = Option.getOrUndefined(
         yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
@@ -664,19 +685,19 @@ const make = Effect.gen(function* () {
           .isGitRepository(project.workspaceRoot)
           .pipe(Effect.orElseSucceed(() => false)));
       if (!isRepository) {
-        return yield* refuse(
-          "not-repository",
-          `Project "${project?.title ?? input.projectId}" is not a Git repository, so it cannot start a VM thread.`,
-        );
+        return yield* new ThreadLaunchVmNotRepositoryError({
+          projectId,
+          ...(project === undefined ? {} : { projectTitle: project.title }),
+        });
       }
       const provider = yield* ProviderInstanceRegistry.checkedSnapshot(input.instanceId).pipe(
         Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providerInstances),
       );
       if (provider?.supportsVmIsolation !== true) {
-        return yield* refuse(
-          "provider-unsupported",
-          `Provider instance "${input.instanceId}" cannot run VM threads. Choose one that can.`,
-        );
+        return yield* new ThreadLaunchVmProviderUnsupportedError({
+          projectId,
+          providerInstanceId: input.instanceId,
+        });
       }
       return strategy;
     });

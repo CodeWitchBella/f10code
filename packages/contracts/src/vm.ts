@@ -97,18 +97,24 @@ export type VmState = typeof VmState.Type;
 
 export const VmThreadInput = Schema.Struct({ threadId: ThreadId });
 
+/** The thread's agent is working in its VM; nothing was deleted. */
+export class ThreadVmRunActiveError extends Schema.TaggedError<ThreadVmRunActiveError>()(
+  "ThreadVmRunActiveError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return "This thread's agent is working in its VM. Stop the turn, then delete the VM.";
+  }
+}
+
 export class ThreadVmDeleteError extends Schema.TaggedError<ThreadVmDeleteError>()(
   "ThreadVmDeleteError",
   {
     threadId: ThreadId,
-    /** `run-active`: the thread's agent is working in the VM; nothing was deleted. */
-    reason: Schema.optional(Schema.Literal("run-active")),
-    cause: Schema.optional(Schema.Defect()),
+    cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return this.reason === "run-active"
-      ? "This thread's agent is working in its VM. Stop the turn, then delete the VM."
-      : "Failed to delete the thread's VM.";
+    return "Failed to delete the thread's VM.";
   }
 }

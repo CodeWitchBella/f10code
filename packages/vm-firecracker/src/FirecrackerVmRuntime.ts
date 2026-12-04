@@ -60,6 +60,7 @@ import {
   shortHash,
   threadDirectoryName,
   VmBootError,
+  VmInUseError,
   VmCommandError,
   VmDeleteError,
   VmNotRunningError,
@@ -392,7 +393,7 @@ const make = Effect.gen(function* () {
         owner.pid !== process.pid &&
         (yield* isAlive(owner))
       ) {
-        return yield* new VmBootError({ threadId, stage: "in-use" });
+        return yield* new VmInUseError({ threadId });
       }
       yield* killRecorded(previous.value.firecracker);
       yield* removeRecord({ file: paths.record, record: previous.value, runtimeRoot });
@@ -915,7 +916,10 @@ const make = Effect.gen(function* () {
           ),
           Effect.tapError((error) =>
             Effect.sync(() => {
-              entry.failure = { stage: error.stage, message: error.message };
+              entry.failure = {
+                stage: error._tag === "VmInUseError" ? "in-use" : error.stage,
+                message: error.message,
+              };
             }),
           ),
           Effect.ensuring(

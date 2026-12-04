@@ -1402,7 +1402,9 @@ it.effect.each([
     // The thread stays as it was: the next message recreates the VM.
     expect(dispatched).toEqual([]);
     if (status === "running") {
-      expect(Result.isFailure(result) ? result.failure.reason : "deleted").toBe("run-active");
+      expect(Result.isFailure(result) ? result.failure._tag : "deleted").toBe(
+        "ThreadVmRunActiveError",
+      );
     } else {
       expect(Result.isSuccess(result)).toBe(true);
     }

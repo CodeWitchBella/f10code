@@ -350,7 +350,10 @@ export const launchThread = Effect.fn("ThreadMessageIntake.launchThread")(functi
       Effect.tapError((error) => {
         if (
           error._tag === "ThreadManagementProviderInstanceDisabledError" ||
-          error._tag === "ThreadLaunchVmError"
+          error._tag === "ThreadLaunchVmRepositoriesError" ||
+          error._tag === "ThreadLaunchVmUnavailableError" ||
+          error._tag === "ThreadLaunchVmNotRepositoryError" ||
+          error._tag === "ThreadLaunchVmProviderUnsupportedError"
         ) {
           return AttachmentClaims.releaseClaimedAttachments(claimed.claimedPaths);
         }

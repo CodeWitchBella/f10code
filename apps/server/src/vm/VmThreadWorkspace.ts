@@ -3,7 +3,7 @@
  * disk gets the thread branch's clone and the host user's git identity, and the transcript mirror
  * goes back into a guest without transcripts, so Claude can resume after its disk was deleted.
  */
-import type { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
 import {
@@ -25,24 +25,37 @@ import * as ProcessRunner from "../processRunner.ts";
 
 const GUEST_CLAUDE_DIR = "/home/agent/.claude";
 
-export class VmThreadPrepareError extends Schema.TaggedError<VmThreadPrepareError>()(
-  "VmThreadPrepareError",
-  {
-    step: Schema.Literals(["no-branch", "clone", "transcripts"]),
-    cause: Schema.optional(Schema.Defect()),
-  },
+export class VmThreadNoBranchError extends Schema.TaggedError<VmThreadNoBranchError>()(
+  "VmThreadNoBranchError",
+  { threadId: ThreadId },
 ) {
   override get message(): string {
-    switch (this.step) {
-      case "no-branch":
-        return "This VM thread has no branch to clone into its VM. Start a new VM thread.";
-      case "clone":
-        return "T3 Code could not clone the thread's branch into its VM. Check that the branch still exists in the project's repository, then try again.";
-      case "transcripts":
-        return "T3 Code could not copy this thread's Claude history into its VM. Try again.";
-    }
+    return "This VM thread has no branch to clone into its VM. Start a new VM thread.";
   }
 }
+
+export class VmThreadCloneError extends Schema.TaggedError<VmThreadCloneError>()(
+  "VmThreadCloneError",
+  { threadId: ThreadId, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "T3 Code could not clone the thread's branch into its VM. Check that the branch still exists in the project's repository, then try again.";
+  }
+}
+
+export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscriptsError>()(
+  "VmThreadTranscriptsError",
+  { threadId: ThreadId, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "T3 Code could not copy this thread's Claude history into its VM. Try again.";
+  }
+}
+
+export type VmThreadPrepareError =
+  | VmThreadNoBranchError
+  | VmThreadCloneError
+  | VmThreadTranscriptsError;
 
 // Clones the thread branch on a fresh disk; its upstream is the git route, where pushes land.
 const PROVISION_SCRIPT = [
@@ -97,7 +110,9 @@ const make = Effect.gen(function* () {
       readonly threadId: ThreadId;
       readonly branch: string | null;
     }) {
-      if (input.branch === null) return yield* new VmThreadPrepareError({ step: "no-branch" });
+      if (input.branch === null) {
+        return yield* new VmThreadNoBranchError({ threadId: input.threadId });
+      }
       const handle = yield* runtime.ensure(input.threadId);
       const identity = yield* hostGitIdentity;
       const provisioned = yield* handle.exec({
@@ -114,7 +129,10 @@ const make = Effect.gen(function* () {
         cwd: "/home/agent",
       });
       if (provisioned.exitCode !== 0) {
-        return yield* new VmThreadPrepareError({ step: "clone", cause: provisioned.stderr });
+        return yield* new VmThreadCloneError({
+          threadId: input.threadId,
+          cause: provisioned.stderr,
+        });
       }
       const mirror = path.join(baseDir, "vm", "mirrors", threadDirectoryName(input.threadId));
       const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
@@ -122,7 +140,9 @@ const make = Effect.gen(function* () {
         yield* handle
           .copyInDirectory({ hostPath: mirror, guestPath: GUEST_CLAUDE_DIR })
           .pipe(
-            Effect.mapError((cause) => new VmThreadPrepareError({ step: "transcripts", cause })),
+            Effect.mapError(
+              (cause) => new VmThreadTranscriptsError({ threadId: input.threadId, cause }),
+            ),
           );
       }
       return handle;

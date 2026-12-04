@@ -2928,10 +2928,9 @@ describe("OrchestratorMcpService provider resolution", () => {
                 Effect.andThen(
                   testCase.refusal !== null
                     ? Effect.fail(
-                        new ThreadLaunchService.ThreadLaunchVmError({
+                        new ThreadLaunchService.ThreadLaunchVmProviderUnsupportedError({
                           projectId,
-                          reason: "provider-unsupported",
-                          detail: testCase.refusal,
+                          providerInstanceId: input.instanceId,
                         }),
                       )
                     : Effect.succeed(

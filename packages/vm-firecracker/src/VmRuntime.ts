@@ -149,15 +149,23 @@ export class VmUnavailableError extends Schema.TaggedError<VmUnavailableError>()
   }
 }
 
+/** Another T3 server sharing this T3 home runs the thread's VM; this one never boots its disk. */
+export class VmInUseError extends Schema.TaggedError<VmInUseError>()("VmInUseError", {
+  threadId: Schema.String,
+}) {
+  override get message(): string {
+    return `The VM for thread ${this.threadId} is running under another T3 server.`;
+  }
+}
+
 export class VmBootError extends Schema.TaggedError<VmBootError>()("VmBootError", {
   threadId: Schema.String,
-  stage: Schema.Literals(["in-use", "disk", "start", "connect"]),
+  /** Diagnostics only: which boot step failed. */
+  stage: Schema.Literals(["disk", "start", "connect"]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return this.stage === "in-use"
-      ? `The VM for thread ${this.threadId} is running under another T3 server.`
-      : `The VM for thread ${this.threadId} failed to boot (${this.stage}). Its serial.log has details.`;
+    return `The VM for thread ${this.threadId} failed to boot (${this.stage}). Its serial.log has details.`;
   }
 }
 
@@ -203,6 +211,7 @@ export class VmDeleteError extends Schema.TaggedError<VmDeleteError>()("VmDelete
 export type VmError =
   | VmUnavailableError
   | VmBootError
+  | VmInUseError
   | VmNotRunningError
   | VmCommandError
   | VmPullError;
