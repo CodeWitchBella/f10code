@@ -483,7 +483,8 @@ const make = Effect.gen(function* () {
         idleTimer: undefined,
         stopping: false,
       };
-      // Watches from the layer scope: closing the VM's scope must not interrupt its own cleanup.
+      // Watches from outside the VM's scope: closing it must not interrupt its own cleanup. The
+      // parent of all VM scopes closes after the stop on layer close, which awaits this watch.
       yield* firecracker.exitCode.pipe(
         Effect.exit,
         Effect.andThen(Deferred.succeed(exited, undefined)),
@@ -501,7 +502,7 @@ const make = Effect.gen(function* () {
                 ),
           ),
         ),
-        Effect.forkIn(layerScope),
+        Effect.forkIn(vmsScope),
       );
 
       const startTime = yield* processIdentity(firecracker.pid);
@@ -978,11 +979,13 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.map((probe) => probe.availability));
 
   // A VM another stop is already ending is left to it.
-  const stopAll = Effect.forEach(
-    Array.from(threads.values()),
-    (entry) =>
-      entry.vm === undefined || entry.vm.stopping ? Effect.void : stopVm(entry, entry.vm),
-    { concurrency: "unbounded", discard: true },
+  const stopAll = Effect.suspend(() =>
+    Effect.forEach(
+      Array.from(threads.values()),
+      (entry) =>
+        entry.vm === undefined || entry.vm.stopping ? Effect.void : stopVm(entry, entry.vm),
+      { concurrency: "unbounded", discard: true },
+    ),
   ).pipe(Effect.timeout("3500 millis"), Effect.ignore);
   // The server can take far longer than D12's few seconds to finish shutting down, so VMs stop
   // as soon as the shutdown signal arrives rather than when this layer closes.

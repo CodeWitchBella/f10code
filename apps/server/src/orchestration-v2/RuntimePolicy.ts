@@ -138,7 +138,14 @@ const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(funct
   maxRuntimeMode: RuntimeMode | undefined,
 ) {
   const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
-  const snapshot = instance === undefined ? undefined : yield* instance.snapshot.getSnapshot;
+  // Right after the server starts, an instance's snapshot is a placeholder that says nothing
+  // about VMs; a turn resumed then waits for the first check instead of being refused.
+  const snapshot =
+    instance === undefined
+      ? undefined
+      : (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false))
+        ? yield* instance.snapshot.refresh
+        : yield* instance.snapshot.getSnapshot;
   if (snapshot?.supportsVmIsolation !== true) {
     return yield* new RuntimePolicyVmUnsupportedError({
       threadId: input.thread.id,

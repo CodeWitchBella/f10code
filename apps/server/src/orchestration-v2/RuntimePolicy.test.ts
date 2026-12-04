@@ -73,6 +73,8 @@ function makeThread(input: {
 const grokInstanceId = ProviderInstanceId.make("grok");
 const antigravityInstanceId = ProviderInstanceId.make("antigravity");
 const vmInstanceId = ProviderInstanceId.make("claude_vm");
+// Not probed yet, as every instance is right after the server starts.
+const uncheckedVmInstanceId = ProviderInstanceId.make("claude_vm_unchecked");
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
@@ -84,6 +86,12 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
         ...(instanceId === vmInstanceId ? { supportsVmIsolation: true } : {}),
       } as ServerProvider),
+      ...(instanceId === uncheckedVmInstanceId
+        ? {
+            isAwaitingFirstCheck: Effect.succeed(true),
+            refresh: Effect.succeed({ supportsVmIsolation: true } as ServerProvider),
+          }
+        : {}),
     },
   }) as ProviderInstance;
 
@@ -231,6 +239,13 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
           cwd: "/workspace",
           isolation: "vm",
         });
+
+        // A turn the server resumes right after starting must not be refused by the placeholder.
+        const unchecked = yield* policy.resolve({
+          thread,
+          modelSelection: { instanceId: uncheckedVmInstanceId, model: "test-model" },
+        });
+        assert.equal(unchecked.isolation, "vm");
 
         const refused = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
         assert.equal(refused._tag, "RuntimePolicyVmUnsupportedError");
