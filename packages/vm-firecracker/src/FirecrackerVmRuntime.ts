@@ -1,0 +1,970 @@
+/**
+ * `VmRuntime` on Firecracker: one VM per thread, a shared read-only rootfs and a
+ * per-thread data disk, guest commands over ssh through the vsock socket.
+ */
+import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
+import type { ThreadId, VmSettings } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import { probeHost, type VmHostFiles, type VmHostTools } from "./availability.ts";
+import {
+  firecrackerConfigJson,
+  guestSshAnswers,
+  PROXY_VSOCK_PORT,
+  sendCtrlAltDel,
+} from "./firecracker.ts";
+import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
+import {
+  isAlive,
+  killRecorded,
+  processIdentity,
+  readRecord,
+  reapOrphans,
+  RECORD_FILE,
+  removeRecord,
+  writeRecord,
+} from "./processRecords.ts";
+import {
+  guestCommandLine,
+  SESSION_MARKER,
+  signalSessionCommand,
+  sshArguments,
+  sshEnvironment,
+  type SshTarget,
+} from "./ssh.ts";
+import {
+  VmBootError,
+  VmCommandError,
+  VmDeleteError,
+  VmNotRunningError,
+  VmProxyHandler,
+  VmPullError,
+  VmRuntime,
+  VmRuntimeConfig,
+  VmUnavailableError,
+  type VmCommand,
+  type VmHandle,
+  type VmProcess,
+  type VmResources,
+  type VmSignal,
+  type VmState,
+} from "./VmRuntime.ts";
+
+const KVM_DEVICE = "/dev/kvm";
+const BOOT_TIMEOUT = Duration.seconds(30);
+const GRACEFUL_STOP = Duration.millis(2500);
+const TERMINATE_GRACE = Duration.seconds(2);
+const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
+// A guest that floods its console must not fill the host disk.
+const SERIAL_LOG_LIMIT = 8 * 1024 * 1024;
+const MAX_UNIX_SOCKET_PATH = 107;
+const GUEST_PATH_MISSING = 66;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const isGuestArchiveError = Schema.is(GuestArchiveError);
+
+/** A host-side boot step failed; the cause of a `VmBootError`. */
+class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepError", {
+  step: Schema.Literals(["ssh-keygen", "mkfs.ext4", "socket-path", "runtime-directory"]),
+  exitCode: Schema.optional(Schema.Number),
+}) {}
+
+interface ThreadPaths {
+  readonly directory: string;
+  readonly dataDisk: string;
+  readonly keys: string;
+  readonly clientKey: string;
+  readonly knownHosts: string;
+  readonly config: string;
+  readonly serialLog: string;
+  readonly record: string;
+  readonly runtime: string;
+  readonly apiSocket: string;
+  readonly vsock: string;
+  readonly proxySocket: string;
+}
+
+interface RunningVm {
+  readonly threadId: ThreadId;
+  readonly paths: ThreadPaths;
+  readonly scope: Scope.Closeable;
+  readonly firecracker: ChildProcessSpawner.ChildProcessHandle;
+  readonly exited: Deferred.Deferred<void>;
+  readonly guestCid: number;
+  readonly ssh: { readonly path: string; readonly target: SshTarget };
+  leases: number;
+  idleTimer: Fiber.Fiber<void> | undefined;
+  stopping: boolean;
+}
+
+interface ThreadEntry {
+  readonly threadId: ThreadId;
+  readonly lock: Semaphore.Semaphore;
+  transition: "starting" | "stopping" | undefined;
+  vm: RunningVm | undefined;
+  failure: VmState["failure"];
+}
+
+// Stable and short: socket paths must fit in 107 bytes, and dev servers share a T3 home.
+function shortHash(text: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of encoder.encode(text)) {
+    hash = ((hash ^ BigInt(byte)) * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+// Thread ids are client-chosen strings; anything but a plain name gets a hashed directory.
+function threadDirectoryName(threadId: ThreadId): string {
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/u.test(threadId)
+    ? threadId
+    : `id-${shortHash(threadId)}`;
+}
+
+function concatBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
+  const joined = new Uint8Array(left.length + right.length);
+  joined.set(left);
+  joined.set(right, left.length);
+  return joined;
+}
+
+const make = Effect.gen(function* () {
+  const config = yield* VmRuntimeConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const ptyAdapter = yield* PtyAdapter.PtyAdapter;
+  const proxyHandler = yield* VmProxyHandler;
+  const environment = yield* HostProcess.Environment;
+  const nodePath = yield* HostProcess.ExecutablePath;
+  const userId = yield* HostProcess.UserId;
+  const hostContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const provideHost = Effect.provideContext(hostContext);
+  const runFork = Effect.runForkWith(hostContext);
+  const layerScope = yield* Effect.scope;
+  // Every VM's scope forks from this one, so the graceful stop below runs before any of them closes.
+  const vmsScope = yield* Scope.fork(layerScope);
+
+  const threadsDirectory = path.join(config.baseDir, "vm", "threads");
+  const xdgRuntime = environment.XDG_RUNTIME_DIR;
+  const runtimeRoot =
+    xdgRuntime !== undefined && path.isAbsolute(xdgRuntime) && (yield* fs.exists(xdgRuntime))
+      ? path.join(xdgRuntime, "t3vm")
+      : `/tmp/t3vm-${userId ?? "user"}`;
+  const ownerStartTime = yield* processIdentity(process.pid);
+
+  yield* reapOrphans({ threadsDirectory, runtimeRoot });
+
+  const threads = new Map<ThreadId, ThreadEntry>();
+  const changes = yield* PubSub.unbounded<ThreadId>();
+  const usedCids = new Set<number>();
+
+  const entryFor = (threadId: ThreadId): ThreadEntry => {
+    let entry = threads.get(threadId);
+    if (entry === undefined) {
+      entry = {
+        threadId,
+        lock: Semaphore.makeUnsafe(1),
+        transition: undefined,
+        vm: undefined,
+        failure: undefined,
+      };
+      threads.set(threadId, entry);
+    }
+    return entry;
+  };
+
+  const pathsFor = (threadId: ThreadId): ThreadPaths => {
+    const directory = path.join(threadsDirectory, threadDirectoryName(threadId));
+    const keys = path.join(directory, "keys");
+    const runtime = path.join(runtimeRoot, shortHash(`${config.stateDir}\0${threadId}`));
+    const vsock = path.join(runtime, "v.sock");
+    return {
+      directory,
+      dataDisk: path.join(directory, "data.ext4"),
+      keys,
+      clientKey: path.join(keys, "client_key"),
+      knownHosts: path.join(keys, "known_hosts"),
+      config: path.join(directory, "firecracker.json"),
+      serialLog: path.join(directory, "serial.log"),
+      record: path.join(directory, RECORD_FILE),
+      runtime,
+      apiSocket: path.join(runtime, "api.sock"),
+      vsock,
+      proxySocket: `${vsock}_${PROXY_VSOCK_PORT}`,
+    };
+  };
+
+  const publish = (threadId: ThreadId) => PubSub.publish(changes, threadId).pipe(Effect.asVoid);
+
+  const deriveState = Effect.fnUntraced(function* (threadId: ThreadId): Effect.fn.Return<VmState> {
+    const entry = threads.get(threadId);
+    if (entry?.transition !== undefined) return { status: entry.transition };
+    if (entry?.vm !== undefined) return { status: "running" };
+    const hasDisk = yield* fs
+      .exists(pathsFor(threadId).dataDisk)
+      .pipe(Effect.orElseSucceed(() => false));
+    return {
+      status: hasDisk ? "stopped" : "absent",
+      ...(entry?.failure === undefined ? {} : { failure: entry.failure }),
+    };
+  });
+
+  const allocateCid = () => {
+    let cid = 3;
+    while (usedCids.has(cid)) cid += 1;
+    usedCids.add(cid);
+    return cid;
+  };
+
+  const runTool = Effect.fnUntraced(function* (
+    step: "ssh-keygen" | "mkfs.ext4",
+    command: string,
+    args: ReadonlyArray<string>,
+  ) {
+    const exitCode = yield* spawner.exitCode(
+      ChildProcess.make(command, args, { env: { PATH: "/usr/bin:/bin" }, extendEnv: false }),
+    );
+    if (exitCode !== 0) return yield* new VmHostStepError({ step, exitCode });
+  });
+
+  // The data disk carries the guest's sshd host key and our client key (the guest
+  // image's init copies them out); the host keeps the client key and pins the host key.
+  const createDisk = Effect.fnUntraced(function* (
+    paths: ThreadPaths,
+    tools: VmHostTools,
+    diskGib: number,
+  ) {
+    const staging = path.join(paths.directory, "staging");
+    const hostKey = path.join(staging, "t3", "ssh_host_ed25519_key");
+    yield* fs.remove(staging, { recursive: true, force: true });
+    yield* fs.remove(paths.keys, { recursive: true, force: true });
+    yield* fs.makeDirectory(path.join(staging, "t3"), { recursive: true, mode: 0o700 });
+    yield* fs.makeDirectory(paths.keys, { recursive: true, mode: 0o700 });
+    const keygen = (file: string, comment: string) =>
+      runTool("ssh-keygen", tools.sshKeygen, [
+        "-q",
+        "-t",
+        "ed25519",
+        "-N",
+        "",
+        "-C",
+        comment,
+        "-f",
+        file,
+      ]);
+    yield* keygen(hostKey, "t3-vm-host");
+    yield* keygen(paths.clientKey, "t3-vm-client");
+    const hostPublic = (yield* fs.readFileString(`${hostKey}.pub`)).trim().split(" ");
+    yield* fs.writeFileString(paths.knownHosts, `t3-vm ${hostPublic[0]} ${hostPublic[1]}\n`);
+    yield* fs.copyFile(`${paths.clientKey}.pub`, path.join(staging, "t3", "authorized_keys"));
+    yield* fs.remove(`${hostKey}.pub`);
+    const pending = `${paths.dataDisk}.pending`;
+    yield* fs.remove(pending, { force: true });
+    yield* runTool("mkfs.ext4", tools.mkfsExt4, [
+      "-q",
+      "-d",
+      staging,
+      "-L",
+      "t3-data",
+      pending,
+      `${diskGib}G`,
+    ]);
+    yield* fs.rename(pending, paths.dataDisk);
+    yield* fs.remove(staging, { recursive: true, force: true });
+  });
+
+  // Sockets live in a short runtime directory only we can enter.
+  const prepareRuntimeDirectory = Effect.fnUntraced(function* (paths: ThreadPaths) {
+    if (encoder.encode(paths.proxySocket).length > MAX_UNIX_SOCKET_PATH) {
+      return yield* new VmHostStepError({ step: "socket-path" });
+    }
+    yield* fs.makeDirectory(runtimeRoot, { recursive: true, mode: 0o700 });
+    const root = yield* fs.lstat(runtimeRoot);
+    const ownedByUs = Option.getOrUndefined(root.uid) === userId;
+    if (root.type !== "Directory" || !ownedByUs || (root.mode & 0o077) !== 0) {
+      return yield* new VmHostStepError({ step: "runtime-directory" });
+    }
+    yield* fs.remove(paths.runtime, { recursive: true, force: true });
+    yield* fs.makeDirectory(paths.runtime, { mode: 0o700 });
+  });
+
+  const stopVm = Effect.fn("VmRuntime.stopVm")(function* (entry: ThreadEntry, vm: RunningVm) {
+    vm.stopping = true;
+    entry.transition = "stopping";
+    yield* publish(entry.threadId);
+    const timer = vm.idleTimer;
+    vm.idleTimer = undefined;
+    if (timer !== undefined) yield* Fiber.interrupt(timer);
+    const exitedInTime = (yield* sendCtrlAltDel(vm.paths.apiSocket))
+      ? Option.isSome(yield* Deferred.await(vm.exited).pipe(Effect.timeoutOption(GRACEFUL_STOP)))
+      : false;
+    if (!exitedInTime) {
+      yield* vm.firecracker.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
+      yield* Deferred.await(vm.exited).pipe(Effect.timeoutOption("1 second"));
+    }
+    yield* Scope.close(vm.scope, Exit.void);
+    const record = yield* readRecord(vm.paths.record);
+    if (Option.isSome(record)) {
+      yield* removeRecord({ file: vm.paths.record, record: record.value, runtimeRoot });
+    }
+    yield* fs.remove(vm.paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
+    usedCids.delete(vm.guestCid);
+    if (entry.vm === vm) entry.vm = undefined;
+    entry.transition = undefined;
+    yield* publish(entry.threadId);
+  }, Effect.uninterruptible);
+
+  const withLock = <A, E, R>(entry: ThreadEntry, effect: Effect.Effect<A, E, R>) =>
+    Semaphore.withPermit(entry.lock, effect);
+
+  const scheduleIdleStop = Effect.fnUntraced(function* (entry: ThreadEntry, vm: RunningVm) {
+    if (vm.leases > 0 || vm.stopping || vm.idleTimer !== undefined) return;
+    const settings = yield* config.settings;
+    vm.idleTimer = yield* Effect.sleep(Duration.minutes(settings.idleTimeoutMinutes)).pipe(
+      // From here on a new lease no longer interrupts this fiber; the check under the lock decides.
+      Effect.andThen(
+        Effect.sync(() => {
+          vm.idleTimer = undefined;
+        }),
+      ),
+      Effect.andThen(
+        withLock(
+          entry,
+          Effect.suspend(() =>
+            entry.vm === vm && vm.leases === 0 && !vm.stopping ? stopVm(entry, vm) : Effect.void,
+          ),
+        ),
+      ),
+      Effect.forkIn(layerScope),
+    );
+  });
+
+  const acquireLease = (vm: RunningVm) =>
+    Effect.suspend(() => {
+      vm.leases += 1;
+      const timer = vm.idleTimer;
+      vm.idleTimer = undefined;
+      return timer === undefined ? Effect.void : Fiber.interrupt(timer);
+    });
+
+  const releaseLease = (entry: ThreadEntry, vm: RunningVm) =>
+    Effect.suspend(() => {
+      vm.leases -= 1;
+      return scheduleIdleStop(entry, vm);
+    });
+
+  const assertRunning = (entry: ThreadEntry, vm: RunningVm) =>
+    entry.vm === vm && !vm.stopping
+      ? Effect.void
+      : Effect.fail(new VmNotRunningError({ threadId: vm.threadId }));
+
+  const boot = Effect.fnUntraced(function* (
+    entry: ThreadEntry,
+    files: VmHostFiles,
+    tools: VmHostTools,
+    settings: VmSettings,
+    resources: VmResources,
+  ) {
+    const threadId = entry.threadId;
+    const paths = pathsFor(threadId);
+    const fail = (stage: VmBootError["stage"]) => (cause: unknown) =>
+      new VmBootError({ threadId, stage, cause });
+
+    const previous = yield* readRecord(paths.record);
+    if (Option.isSome(previous)) {
+      const owner = previous.value.owner;
+      if (
+        (yield* isAlive(previous.value.firecracker)) &&
+        owner.pid !== process.pid &&
+        (yield* isAlive(owner))
+      ) {
+        return yield* new VmBootError({ threadId, stage: "in-use" });
+      }
+      yield* killRecorded(previous.value.firecracker);
+      yield* removeRecord({ file: paths.record, record: previous.value, runtimeRoot });
+    }
+
+    yield* fs
+      .makeDirectory(paths.directory, { recursive: true, mode: 0o700 })
+      .pipe(Effect.mapError(fail("disk")));
+    const createdDisk = !(yield* fs.exists(paths.dataDisk).pipe(Effect.mapError(fail("disk"))));
+    if (createdDisk) {
+      yield* createDisk(paths, tools, resources.diskGib ?? settings.diskGib).pipe(
+        Effect.mapError(fail("disk")),
+      );
+    }
+
+    const guestCid = allocateCid();
+    const scope = yield* Scope.fork(vmsScope);
+    const exited = yield* Deferred.make<void>();
+    const started = Effect.gen(function* () {
+      yield* prepareRuntimeDirectory(paths);
+      yield* fs.writeFileString(
+        paths.config,
+        yield* firecrackerConfigJson({
+          kernel: files.kernel,
+          rootfs: files.rootfs,
+          dataDisk: paths.dataDisk,
+          vcpuCount: resources.vcpuCount ?? settings.vcpuCount,
+          memoryMib: resources.memoryMib ?? settings.memoryMib,
+          guestCid,
+          vsockPath: paths.vsock,
+        }),
+      );
+      if (proxyHandler !== undefined) {
+        const server = yield* NodeSocketServer.make({ path: paths.proxySocket });
+        yield* server
+          .run((socket) => proxyHandler({ threadId, socket }))
+          .pipe(Effect.ignore, Effect.forkScoped);
+      }
+      const firecracker = yield* spawner.spawn(
+        ChildProcess.make(
+          files.firecracker,
+          ["--api-sock", paths.apiSocket, "--config-file", paths.config],
+          {
+            cwd: paths.directory,
+            env: {},
+            extendEnv: false,
+            stdin: "ignore",
+            killSignal: "SIGKILL",
+          },
+        ),
+      );
+      const serialLog = yield* fs.open(paths.serialLog, { flag: "w", mode: 0o600 });
+      yield* firecracker.all.pipe(
+        Stream.mapAccum(
+          () => 0,
+          (written, chunk): readonly [number, ReadonlyArray<Uint8Array>] =>
+            written >= SERIAL_LOG_LIMIT
+              ? [written, []]
+              : [written + chunk.length, [chunk.subarray(0, SERIAL_LOG_LIMIT - written)]],
+        ),
+        Stream.runForEach((chunk) => serialLog.writeAll(chunk).pipe(Effect.ignore)),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
+      return firecracker;
+    }).pipe(Scope.provide(scope), Effect.mapError(fail("start")));
+
+    const cleanup = Effect.gen(function* () {
+      yield* Scope.close(scope, Exit.void);
+      yield* fs.remove(paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
+      yield* fs.remove(paths.record, { force: true }).pipe(Effect.ignore);
+      usedCids.delete(guestCid);
+    });
+
+    return yield* Effect.gen(function* () {
+      const firecracker = yield* started;
+      const vm: RunningVm = {
+        threadId,
+        paths,
+        scope,
+        firecracker,
+        exited,
+        guestCid,
+        ssh: {
+          path: tools.ssh,
+          target: {
+            identityFile: paths.clientKey,
+            knownHostsFile: paths.knownHosts,
+            vsockPath: paths.vsock,
+            nodePath,
+          },
+        },
+        leases: 0,
+        idleTimer: undefined,
+        stopping: false,
+      };
+      // Watches from the layer scope: closing the VM's scope must not interrupt its own cleanup.
+      yield* firecracker.exitCode.pipe(
+        Effect.exit,
+        Effect.andThen(Deferred.succeed(exited, undefined)),
+        Effect.andThen(
+          Effect.suspend(() =>
+            vm.stopping || entry.vm !== vm
+              ? Effect.void
+              : withLock(
+                  entry,
+                  Effect.suspend(() => {
+                    if (vm.stopping || entry.vm !== vm) return Effect.void;
+                    entry.failure = { stage: "exited", message: "The VM stopped by itself." };
+                    return stopVm(entry, vm);
+                  }),
+                ),
+          ),
+        ),
+        Effect.forkIn(layerScope),
+      );
+
+      const startTime = yield* processIdentity(firecracker.pid);
+      if (startTime === undefined || ownerStartTime === undefined) {
+        return yield* new VmBootError({ threadId, stage: "start" });
+      }
+      yield* writeRecord(paths.record, {
+        version: 1,
+        stateDir: config.stateDir,
+        owner: { pid: process.pid, startTime: ownerStartTime },
+        firecracker: { pid: firecracker.pid, startTime },
+        runtimeDirectory: paths.runtime,
+      }).pipe(Effect.mapError(fail("start")));
+
+      const ready = yield* guestSshAnswers(paths.vsock).pipe(
+        Effect.repeat({ until: (answered) => answered, schedule: Schedule.spaced("50 millis") }),
+        Effect.raceFirst(Deferred.await(exited).pipe(Effect.as(false))),
+        Effect.timeoutOption(BOOT_TIMEOUT),
+      );
+      if (Option.getOrElse(ready, () => false) !== true) {
+        return yield* new VmBootError({ threadId, stage: "connect" });
+      }
+      return { vm, createdDisk };
+    }).pipe(Effect.onError(() => cleanup));
+  });
+
+  // The guest command runs as its ssh session's leader; it reports its pid first on stderr.
+  const spawnGuest = Effect.fn("VmRuntime.spawnGuest")(function* (
+    entry: ThreadEntry,
+    vm: RunningVm,
+    input: VmCommand,
+    operation: VmCommandError["operation"],
+  ) {
+    const commandError = (cause: unknown) =>
+      new VmCommandError({ threadId: vm.threadId, operation, cause });
+    yield* Effect.acquireRelease(acquireLease(vm), () => releaseLease(entry, vm));
+    yield* assertRunning(entry, vm);
+    const remote = yield* Effect.try({
+      try: () => guestCommandLine({ ...input, reportSession: true }),
+      catch: commandError,
+    });
+    const child = yield* spawner
+      .spawn(
+        ChildProcess.make(vm.ssh.path, [...sshArguments(vm.ssh.target, { tty: false }), remote], {
+          cwd: vm.paths.directory,
+          env: sshEnvironment(),
+          extendEnv: false,
+          forceKillAfter: "1 second",
+        }),
+      )
+      .pipe(Effect.mapError(commandError));
+
+    const session = yield* Deferred.make<number | undefined>();
+    const stderr = yield* Queue.sliding<Uint8Array, VmCommandError | Cause.Done>(256);
+    let pending: Uint8Array = new Uint8Array();
+    let found = false;
+    const forward = (chunk: Uint8Array) =>
+      chunk.length === 0 ? Effect.void : Queue.offer(stderr, chunk).pipe(Effect.asVoid);
+    yield* child.stderr.pipe(
+      Stream.runForEach(
+        Effect.fnUntraced(function* (chunk) {
+          if (found) return yield* forward(chunk);
+          pending = concatBytes(pending, chunk);
+          for (let end = pending.indexOf(10); end >= 0 && !found; end = pending.indexOf(10)) {
+            const line = decoder.decode(pending.subarray(0, end));
+            if (line.startsWith(SESSION_MARKER)) {
+              found = true;
+              const pid = Number.parseInt(line.slice(SESSION_MARKER.length), 10);
+              yield* Deferred.succeed(session, Number.isSafeInteger(pid) ? pid : undefined);
+            } else {
+              yield* forward(pending.subarray(0, end + 1));
+            }
+            pending = pending.subarray(end + 1);
+          }
+          // ssh's own messages are short lines; anything else means there is no marker.
+          if (!found && pending.length > 65_536) {
+            found = true;
+            yield* Deferred.succeed(session, undefined);
+          }
+          if (found) {
+            yield* forward(pending);
+            pending = new Uint8Array();
+          }
+        }),
+      ),
+      Effect.matchCauseEffect({
+        onFailure: (cause) => Queue.fail(stderr, commandError(Cause.squash(cause))),
+        onSuccess: () => forward(pending).pipe(Effect.andThen(Queue.end(stderr))),
+      }),
+      Effect.ensuring(Deferred.succeed(session, undefined)),
+      Effect.forkScoped,
+    );
+
+    const exitCode = child.exitCode.pipe(Effect.map(Number), Effect.mapError(commandError));
+    const kill = Effect.fn("VmRuntime.kill")(function* (signal: VmSignal = "SIGTERM") {
+      const leader = yield* Deferred.await(session);
+      if (leader === undefined || vm.stopping) {
+        yield* child.kill({ killSignal: signal }).pipe(Effect.ignore);
+        return;
+      }
+      yield* runInternal(entry, vm, signalSessionCommand(leader, signal), "kill");
+    });
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        if (!(yield* child.isRunning.pipe(Effect.orElseSucceed(() => false)))) return;
+        yield* kill("SIGTERM").pipe(Effect.ignore);
+        const ended = yield* exitCode.pipe(
+          Effect.timeoutOption(TERMINATE_GRACE),
+          Effect.orElseSucceed(() => Option.some(-1)),
+        );
+        if (Option.isNone(ended)) yield* kill("SIGKILL").pipe(Effect.ignore);
+      }).pipe(Effect.ignore),
+    );
+
+    return {
+      stdin: child.stdin.pipe(Sink.mapError(commandError)),
+      stdout: child.stdout.pipe(Stream.mapError(commandError)),
+      stderr: Stream.fromQueue(stderr),
+      exitCode,
+      kill,
+    } satisfies VmProcess;
+  });
+
+  // Host-side helper commands (kill, copy, pull); they hold no idle lease of their own.
+  const runInternal = (
+    entry: ThreadEntry,
+    vm: RunningVm,
+    command: ReadonlyArray<string>,
+    operation: VmCommandError["operation"],
+  ) =>
+    spawner
+      .spawn(
+        ChildProcess.make(
+          vm.ssh.path,
+          [
+            ...sshArguments(vm.ssh.target, { tty: false }),
+            guestCommandLine({ command, reportSession: false }),
+          ],
+          { cwd: vm.paths.directory, env: sshEnvironment(), extendEnv: false, stdin: "ignore" },
+        ),
+      )
+      .pipe(
+        Effect.flatMap((child) => child.exitCode),
+        Effect.scoped,
+        Effect.asVoid,
+        Effect.mapError(
+          (cause) => new VmCommandError({ threadId: entry.threadId, operation, cause }),
+        ),
+      );
+
+  const collect = (stream: Stream.Stream<Uint8Array, VmCommandError>) =>
+    stream.pipe(
+      Stream.runFold(
+        () => ({ chunks: [] as Uint8Array[], size: 0 }),
+        (state, chunk) => {
+          if (state.size < MAX_EXEC_OUTPUT) {
+            const kept = chunk.subarray(0, MAX_EXEC_OUTPUT - state.size);
+            state.chunks.push(kept);
+            state.size += kept.length;
+          }
+          return state;
+        },
+      ),
+      Effect.map((state) => {
+        const textDecoder = new TextDecoder();
+        return (
+          state.chunks.map((chunk) => textDecoder.decode(chunk, { stream: true })).join("") +
+          textDecoder.decode()
+        );
+      }),
+    );
+
+  const runGuest = (
+    entry: ThreadEntry,
+    vm: RunningVm,
+    input: VmCommand,
+    stdin: Stream.Stream<Uint8Array, VmCommandError>,
+    operation: VmCommandError["operation"],
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const child = yield* spawnGuest(entry, vm, input, operation);
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [
+            collect(child.stdout),
+            collect(child.stderr),
+            Stream.run(stdin, child.stdin).pipe(Effect.andThen(child.exitCode)),
+          ],
+          { concurrency: "unbounded" },
+        );
+        return { exitCode, stdout, stderr };
+      }),
+    );
+
+  const makeHandle = (entry: ThreadEntry, vm: RunningVm, createdDisk: boolean): VmHandle => ({
+    threadId: vm.threadId,
+    createdDisk,
+    spawn: (input) => spawnGuest(entry, vm, input, "spawn").pipe(provideHost),
+    exec: Effect.fn("VmRuntime.exec")(function* (input: Parameters<VmHandle["exec"]>[0]) {
+      const stdin =
+        input.stdin === undefined
+          ? Stream.empty
+          : Stream.make(
+              typeof input.stdin === "string" ? encoder.encode(input.stdin) : input.stdin,
+            );
+      return yield* runGuest(entry, vm, input, stdin, "exec");
+    }, provideHost),
+    openPty: Effect.fn("VmRuntime.openPty")(function* (input: Parameters<VmHandle["openPty"]>[0]) {
+      yield* acquireLease(vm);
+      const released = Effect.suspend(() => releaseLease(entry, vm));
+      const opened = Effect.gen(function* () {
+        yield* assertRunning(entry, vm);
+        const remote = yield* Effect.try({
+          try: () =>
+            guestCommandLine({
+              command: input.command ?? ["/bin/bash", "-l"],
+              env: { TERM: "xterm-256color", ...input.env },
+              cwd: input.cwd,
+              reportSession: false,
+            }),
+          catch: (cause) =>
+            new VmCommandError({ threadId: vm.threadId, operation: "openPty", cause }),
+        });
+        // A host PTY around ssh -tt: resizing it reaches the guest as a window change.
+        const pty = yield* ptyAdapter
+          .spawn({
+            shell: vm.ssh.path,
+            args: [...sshArguments(vm.ssh.target, { tty: true }), remote],
+            cwd: vm.paths.directory,
+            cols: input.cols,
+            rows: input.rows,
+            env: sshEnvironment(),
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) => new VmCommandError({ threadId: vm.threadId, operation: "openPty", cause }),
+            ),
+          );
+        pty.onExit(() => {
+          runFork(released);
+        });
+        return pty;
+      });
+      return yield* opened.pipe(Effect.onError(() => released));
+    }, provideHost),
+    copyIn: Effect.fn("VmRuntime.copyIn")(function* (input: Parameters<VmHandle["copyIn"]>[0]) {
+      const data =
+        "data" in input
+          ? Stream.make(input.data)
+          : fs
+              .stream(input.hostPath)
+              .pipe(
+                Stream.mapError(
+                  (cause) =>
+                    new VmCommandError({ threadId: vm.threadId, operation: "copyIn", cause }),
+                ),
+              );
+      const result = yield* runGuest(
+        entry,
+        vm,
+        {
+          command: [
+            "/bin/sh",
+            "-c",
+            'set -e; mkdir -p -- "$(dirname -- "$1")"; cat > "$1.t3-copy"; mv -f -- "$1.t3-copy" "$1"',
+            "sh",
+            input.guestPath,
+          ],
+        },
+        data,
+        "copyIn",
+      );
+      if (result.exitCode !== 0) {
+        return yield* new VmCommandError({
+          threadId: vm.threadId,
+          operation: "copyIn",
+          exitCode: result.exitCode,
+        });
+      }
+    }, provideHost),
+    pull: Effect.fn("VmRuntime.pull")(function* (input: Parameters<VmHandle["pull"]>[0]) {
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const child = yield* spawnGuest(
+            entry,
+            vm,
+            {
+              command: [
+                "/bin/sh",
+                "-c",
+                `cd -- "$1" 2>/dev/null || exit ${GUEST_PATH_MISSING}; exec tar --format=pax --ignore-failed-read --warning=no-file-changed -cf - .`,
+                "sh",
+                input.guestPath,
+              ],
+            },
+            "pull",
+          );
+          yield* Stream.run(Stream.empty, child.stdin);
+          const extracted = yield* Effect.exit(
+            replaceDirectoryFromTar({ archive: child.stdout, hostPath: input.hostPath }),
+          );
+          const archiveError = Exit.isFailure(extracted)
+            ? Option.getOrUndefined(Cause.findErrorOption(extracted.cause))
+            : undefined;
+          if (isGuestArchiveError(archiveError) && archiveError.reason !== "invalid-archive") {
+            return yield* new VmPullError({ threadId: vm.threadId, reason: archiveError.reason });
+          }
+          const exitCode = yield* child.exitCode;
+          if (exitCode === GUEST_PATH_MISSING) {
+            return yield* new VmPullError({ threadId: vm.threadId, reason: "guest-path-missing" });
+          }
+          // tar exits 1 when a file changed while it was read, as transcripts do mid-turn.
+          if (exitCode !== 0 && exitCode !== 1) {
+            return yield* new VmCommandError({
+              threadId: vm.threadId,
+              operation: "pull",
+              exitCode,
+            });
+          }
+          if (Exit.isSuccess(extracted)) return extracted.value;
+          return yield* isGuestArchiveError(archiveError)
+            ? new VmPullError({ threadId: vm.threadId, reason: archiveError.reason })
+            : new VmCommandError({
+                threadId: vm.threadId,
+                operation: "pull",
+                cause: Cause.squash(extracted.cause),
+              });
+        }),
+      );
+    }, provideHost),
+  });
+
+  const ensure = Effect.fn("VmRuntime.ensure")(function* (
+    threadId: ThreadId,
+    resources: VmResources = {},
+  ) {
+    yield* Effect.annotateCurrentSpan({ threadId });
+    const entry = entryFor(threadId);
+    return yield* withLock(
+      entry,
+      Effect.gen(function* () {
+        if (entry.vm !== undefined && !entry.vm.stopping) {
+          return makeHandle(entry, entry.vm, false);
+        }
+        const settings = yield* config.settings;
+        const probe = yield* probeHost({
+          settings,
+          baseDir: config.baseDir,
+          kvmDevice: KVM_DEVICE,
+          searchPath: environment.PATH,
+        });
+        if (!probe.availability.available || !("files" in probe)) {
+          return yield* new VmUnavailableError({
+            reason: probe.availability.reason ?? "unsupported-platform",
+            detail: probe.availability.detail,
+          });
+        }
+        entry.transition = "starting";
+        entry.failure = undefined;
+        yield* publish(threadId);
+        const booted = yield* boot(entry, probe.files, probe.tools, settings, resources).pipe(
+          Effect.tap(({ vm }) =>
+            Effect.sync(() => {
+              entry.vm = vm;
+            }),
+          ),
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              entry.failure = { stage: error.stage, message: error.message };
+            }),
+          ),
+          Effect.ensuring(
+            Effect.suspend(() => {
+              entry.transition = undefined;
+              return publish(threadId);
+            }),
+          ),
+        );
+        yield* scheduleIdleStop(entry, booted.vm);
+        return makeHandle(entry, booted.vm, booted.createdDisk);
+      }),
+    );
+  }, provideHost);
+
+  const stop = Effect.fn("VmRuntime.stop")(function* (threadId: ThreadId) {
+    yield* Effect.annotateCurrentSpan({ threadId });
+    const entry = entryFor(threadId);
+    yield* withLock(
+      entry,
+      Effect.suspend(() => (entry.vm === undefined ? Effect.void : stopVm(entry, entry.vm))),
+    );
+  }, provideHost);
+
+  const deleteVm = Effect.fn("VmRuntime.delete")(function* (threadId: ThreadId) {
+    yield* Effect.annotateCurrentSpan({ threadId });
+    const entry = entryFor(threadId);
+    yield* withLock(
+      entry,
+      Effect.gen(function* () {
+        if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
+        yield* fs
+          .remove(pathsFor(threadId).directory, { recursive: true, force: true })
+          .pipe(Effect.mapError((cause) => new VmDeleteError({ threadId, cause })));
+        entry.failure = undefined;
+        yield* publish(threadId);
+      }),
+    );
+  }, provideHost);
+
+  const state = (threadId: ThreadId) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(changes);
+        return Stream.concat(
+          Stream.make(threadId),
+          Stream.fromSubscription(subscription).pipe(Stream.filter((id) => id === threadId)),
+        ).pipe(
+          Stream.mapEffect(deriveState),
+          Stream.changesWith(
+            (left, right) =>
+              left.status === right.status && left.failure?.message === right.failure?.message,
+          ),
+        );
+      }),
+    );
+
+  const availabilityOf = (settings: VmSettings) =>
+    probeHost({
+      settings,
+      baseDir: config.baseDir,
+      kvmDevice: KVM_DEVICE,
+      searchPath: environment.PATH,
+    }).pipe(Effect.map((probe) => probe.availability));
+
+  yield* Effect.addFinalizer(() =>
+    Effect.forEach(
+      Array.from(threads.values()),
+      (entry) => (entry.vm === undefined ? Effect.void : stopVm(entry, entry.vm)),
+      { concurrency: "unbounded", discard: true },
+    ).pipe(Effect.timeout("3500 millis"), Effect.ignore),
+  );
+
+  return {
+    availability: config.settings.pipe(Effect.flatMap(availabilityOf), provideHost),
+    ensure,
+    stop,
+    delete: deleteVm,
+    state,
+  };
+});
+
+export const layer = Layer.effect(VmRuntime, make);

@@ -1,0 +1,104 @@
+import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+/**
+ * The guest image's contract (`scripts/vm-image/t3-init`): no NIC, the shared rootfs
+ * read-only as vda, the thread's data disk as vdb. `reboot=k` makes Firecracker exit
+ * when the guest shuts down; the i8042 keyboard must stay for SendCtrlAltDel.
+ */
+const BOOT_ARGS =
+  "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/sbin/t3-init";
+
+/** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */
+export const PROXY_VSOCK_PORT = 3128;
+
+const FirecrackerConfig = Schema.Struct({
+  "boot-source": Schema.Struct({ kernel_image_path: Schema.String, boot_args: Schema.String }),
+  drives: Schema.Array(
+    Schema.Struct({
+      drive_id: Schema.String,
+      path_on_host: Schema.String,
+      is_root_device: Schema.Boolean,
+      is_read_only: Schema.Boolean,
+    }),
+  ),
+  "machine-config": Schema.Struct({ vcpu_count: Schema.Int, mem_size_mib: Schema.Int }),
+  vsock: Schema.Struct({ guest_cid: Schema.Int, uds_path: Schema.String }),
+});
+
+const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(FirecrackerConfig));
+
+export const firecrackerConfigJson = (input: {
+  readonly kernel: string;
+  readonly rootfs: string;
+  readonly dataDisk: string;
+  readonly vcpuCount: number;
+  readonly memoryMib: number;
+  readonly guestCid: number;
+  readonly vsockPath: string;
+}) =>
+  encodeConfig({
+    "boot-source": { kernel_image_path: input.kernel, boot_args: BOOT_ARGS },
+    drives: [
+      { drive_id: "rootfs", path_on_host: input.rootfs, is_root_device: true, is_read_only: true },
+      {
+        drive_id: "data",
+        path_on_host: input.dataDisk,
+        is_root_device: false,
+        is_read_only: false,
+      },
+    ],
+    "machine-config": { vcpu_count: input.vcpuCount, mem_size_mib: input.memoryMib },
+    vsock: { guest_cid: input.guestCid, uds_path: input.vsockPath },
+  }).pipe(Effect.orDie);
+
+const decoder = new TextDecoder();
+
+// Writes one request on a Unix socket and reads until `isComplete` or the peer closes.
+const converse = (socketPath: string, request: string, isComplete: (text: string) => boolean) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const socket = yield* NodeSocket.makeNet({ path: socketPath, openTimeout: "1 second" });
+      const reader = yield* socket.reader;
+      const writer = yield* socket.writer;
+      yield* writer.write(request);
+      let text = "";
+      while (!isComplete(text)) {
+        for (const chunk of yield* reader.pull) {
+          text += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+        }
+      }
+      return text;
+    }),
+  );
+
+/**
+ * Whether the guest's sshd answers through the vsock handshake. Before the guest
+ * listens, Firecracker closes the connection without `OK`.
+ */
+export const guestSshAnswers = (vsockPath: string) =>
+  converse(vsockPath, "CONNECT 22\n", (text) => text.includes("SSH-")).pipe(
+    Effect.map((text) => text.startsWith("OK ")),
+    Effect.timeout("2 seconds"),
+    Effect.orElseSucceed(() => false),
+  );
+
+/** Asks the guest to shut down cleanly; Firecracker exits once it has. */
+export const sendCtrlAltDel = (apiSocket: string) => {
+  const body = '{"action_type":"SendCtrlAltDel"}';
+  const request = [
+    "PUT /actions HTTP/1.1",
+    "Host: localhost",
+    "Content-Type: application/json",
+    `Content-Length: ${body.length}`,
+    "Connection: close",
+    "",
+    body,
+  ].join("\r\n");
+  return converse(apiSocket, request, (text) => text.includes("\r\n")).pipe(
+    Effect.map((text) => /^HTTP\/1\.[01] 2\d\d/u.test(text)),
+    Effect.timeout("1 second"),
+    Effect.orElseSucceed(() => false),
+  );
+};

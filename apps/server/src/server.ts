@@ -138,6 +138,8 @@ import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts"
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
+import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
+import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -304,6 +306,27 @@ const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
+);
+
+const layerVmRuntime = FirecrackerVmRuntime.layer.pipe(
+  Layer.provide(
+    Layer.effect(
+      VmRuntimeConfig,
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        return {
+          baseDir: config.baseDir,
+          stateDir: config.stateDir,
+          settings: settings.getSettings.pipe(
+            Effect.map((current) => current.vm),
+            Effect.orDie,
+          ),
+        };
+      }),
+    ),
+  ),
+  Layer.provide(layerServerSettings),
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
@@ -822,8 +845,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-  // reference, so the runtime layer shares it.
-  Layer.provideMerge(ProviderInstallationGate.layer),
+  // reference, so the runtime layer shares it. VMs sit there too, for VM threads' Claude runs,
+  // and so they stop only after the provider sessions above them have shut down.
+  Layer.provideMerge(Layer.merge(ProviderInstallationGate.layer, layerVmRuntime)),
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),

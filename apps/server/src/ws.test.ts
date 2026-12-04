@@ -5,6 +5,7 @@ import { WebSocket } from "@effect/platform-node/NodeWS";
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
@@ -276,6 +277,33 @@ it.effect("resends a reveal kind and remote targets that outlast the snapshot ti
       assert.deepEqual(remote.config.remoteOpenTargets, targets);
       assert.equal(remote.config.shellRevealInFileManagerKind, "file-explorer");
     }
+  }),
+);
+
+it.effect("resends the config when VM availability changes after a settings change", () =>
+  Effect.gen(function* () {
+    const events = yield* withLateConfigDiscovery(
+      snapshotConfig({ vmAvailability: { available: false, reason: "rootfs-missing" } }),
+      Stream.empty,
+      {
+        resolveAvailableEditors: () => Effect.succeed([]),
+        resolveFileManagerRevealKind: () => Effect.undefined,
+      },
+      { resolveTargets: () => Effect.succeed([]) },
+      { resolve: () => Effect.succeed([]) },
+      Stream.make(
+        { available: false, reason: "rootfs-missing" } as const,
+        { available: true } as const,
+        { available: true } as const,
+      ),
+    ).pipe(Stream.runCollect);
+
+    assert.deepEqual(
+      Array.from(events).map((event) =>
+        event.type === "snapshot" ? event.config.vmAvailability : event.type,
+      ),
+      [{ available: true }],
+    );
   }),
 );
 
@@ -1226,6 +1254,9 @@ it.effect.each([
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
       const configRpcServices = Layer.mergeAll(
         layerUnusedConfigRpcServices,
+        VmRuntimeFake.layer({ availability: { available: false, reason: "kvm-unavailable" } }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
         Layer.mock(ExternalLauncher.ExternalLauncher)({
           // An expired cache answers stale at once; only the settled read sees its refresh.
           resolveAvailableEditors: () =>
@@ -1361,6 +1392,10 @@ it.effect.each([
         discovery === "direct-cached" ? endpoints : bound,
       );
       assert.isFalse(snapshot.config.settings.defaultAutoPull);
+      assert.deepEqual(snapshot.config.vmAvailability, {
+        available: false,
+        reason: "kvm-unavailable",
+      });
       assert.deepEqual(snapshot.config.keybindings, omitKeybindings ? [] : initialKeybindings);
       const duringDiscovery = yield* settings.updateSettings({ defaultAutoPull: true });
       const duringAck = yield* keybindings.upsertKeybindingRule({

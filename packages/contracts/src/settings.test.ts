@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
+import { AuthProvidersManageScope } from "./auth.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -17,6 +18,7 @@ import {
   idleCompactionPatch,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -401,6 +403,35 @@ describe("ServerSettings worktree defaults", () => {
     expect(
       encode(decodeServerSettings({ defaultThreadEnvMode: "worktree" })).defaultThreadEnvMode,
     ).toBe("worktree");
+  });
+});
+
+describe("ServerSettings VM isolation", () => {
+  it("defaults to the images in the T3 home and 2 vCPU, 4 GiB, 20 GiB VMs", () => {
+    expect(decodeServerSettings({}).vm).toEqual({
+      imagesDirectory: "",
+      rootfsPath: "",
+      kernelPath: "",
+      firecrackerPath: "",
+      vcpuCount: 2,
+      memoryMib: 4096,
+      diskGib: 20,
+      idleTimeoutMinutes: 10,
+    });
+    expect(decodeServerSettings({ vm: { vcpuCount: 4 } }).vm).toMatchObject({
+      vcpuCount: 4,
+      memoryMib: 4096,
+    });
+    expect(() => decodeServerSettingsPatch({ vm: { idleTimeoutMinutes: 0 } })).toThrow();
+  });
+
+  it("needs provider management to change, since it picks the binary T3 runs", () => {
+    expect(requiredScopesForServerSettingsPatch({ vm: { idleTimeoutMinutes: 5 } })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({ vm: { firecrackerPath: "/opt/firecracker" } }),
+    ).toEqual([AuthProvidersManageScope]);
   });
 });
 

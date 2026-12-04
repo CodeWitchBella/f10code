@@ -1,0 +1,35 @@
+{
+  "name": "@t3tools/vm-firecracker",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./runtime": {
+      "types": "./src/VmRuntime.ts",
+      "import": "./src/VmRuntime.ts"
+    },
+    "./firecracker": {
+      "types": "./src/FirecrackerVmRuntime.ts",
+      "import": "./src/FirecrackerVmRuntime.ts"
+    },
+    "./testing": {
+      "types": "./src/VmRuntimeFake.ts",
+      "import": "./src/VmRuntimeFake.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "node-pty": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}

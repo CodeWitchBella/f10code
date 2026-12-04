@@ -1,0 +1,229 @@
+/**
+ * One VM per VM-isolated thread. Callers get a handle from `ensure` and run guest
+ * commands through it; how the host reaches the guest (ssh over vsock in v1) stays
+ * behind this interface.
+ */
+import {
+  type ThreadId,
+  type VmAvailability,
+  type VmSettings,
+  VmUnavailableReason,
+} from "@t3tools/contracts";
+import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import type * as Sink from "effect/Sink";
+import type * as Socket from "effect/socket/Socket";
+import * as Stream from "effect/Stream";
+
+/** D2 states. `absent`: no data disk (never created, or deleted). */
+export type VmStatus = "absent" | "stopped" | "starting" | "running" | "stopping";
+
+export interface VmState {
+  readonly status: VmStatus;
+  /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
+  readonly failure?: {
+    readonly stage: VmBootStage | "exited";
+    readonly message: string;
+  };
+}
+
+export type VmBootStage = "in-use" | "disk" | "start" | "connect";
+
+export interface VmResources {
+  readonly vcpuCount?: number;
+  readonly memoryMib?: number;
+  /** Only applies when the data disk is created. */
+  readonly diskGib?: number;
+}
+
+export interface VmCommand {
+  /** Runs as the guest user `agent`. */
+  readonly command: ReadonlyArray<string>;
+  /**
+   * Added to the guest's base environment (HOME, USER, LOGNAME, SHELL, PATH, LANG).
+   * Nothing is inherited from the host.
+   */
+  readonly env?: Readonly<Record<string, string>>;
+  /** A guest directory; defaults to `/workspace`. */
+  readonly cwd?: string;
+}
+
+export type VmSignal = "SIGTERM" | "SIGKILL" | "SIGINT" | "SIGHUP";
+
+/** A guest process with stdio pipes. Closing its scope ends the guest process's whole session. */
+export interface VmProcess {
+  readonly stdin: Sink.Sink<void, Uint8Array, never, VmCommandError>;
+  readonly stdout: Stream.Stream<Uint8Array, VmCommandError>;
+  /** Kept in a small buffer that drops the oldest output when nothing reads it. */
+  readonly stderr: Stream.Stream<Uint8Array, VmCommandError>;
+  /** The guest command's exit code; 255 when the connection failed or a signal ended it. */
+  readonly exitCode: Effect.Effect<number, VmCommandError>;
+  /** Signals every process in the guest command's session. */
+  readonly kill: (signal?: VmSignal) => Effect.Effect<void, VmCommandError>;
+}
+
+export interface VmExecResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+export interface VmHandle {
+  readonly threadId: ThreadId;
+  /** This `ensure` created the data disk: `/workspace` and `/home/agent` start empty. */
+  readonly createdDisk: boolean;
+  readonly spawn: (input: VmCommand) => Effect.Effect<VmProcess, VmError, Scope.Scope>;
+  /** Output beyond 4 MiB per stream is dropped. */
+  readonly exec: (
+    input: VmCommand & { readonly stdin?: Uint8Array | string },
+  ) => Effect.Effect<VmExecResult, VmError>;
+  /** A login shell (or `command`) on a guest PTY; killing the returned process ends it. */
+  readonly openPty: (input: {
+    readonly cols: number;
+    readonly rows: number;
+    readonly command?: ReadonlyArray<string>;
+    readonly env?: Readonly<Record<string, string>>;
+    readonly cwd?: string;
+  }) => Effect.Effect<PtyAdapter.PtyProcess, VmError>;
+  /** Writes a file in the guest, replacing it, and creates its parent directories. */
+  readonly copyIn: (
+    input: { readonly guestPath: string } & (
+      | { readonly data: Uint8Array }
+      | { readonly hostPath: string }
+    ),
+  ) => Effect.Effect<void, VmError>;
+  /**
+   * Replaces `hostPath` with the guest directory's regular files and folders. Guest
+   * symlinks, links and special files are skipped; names leaving the target fail it.
+   */
+  readonly pull: (input: {
+    readonly guestPath: string;
+    readonly hostPath: string;
+  }) => Effect.Effect<{ readonly files: number; readonly bytes: number }, VmError>;
+}
+
+export class VmUnavailableError extends Schema.TaggedError<VmUnavailableError>()(
+  "VmUnavailableError",
+  {
+    reason: VmUnavailableReason,
+    detail: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    return `VM isolation is not available on this server (${this.reason}).`;
+  }
+}
+
+export class VmBootError extends Schema.TaggedError<VmBootError>()("VmBootError", {
+  threadId: Schema.String,
+  stage: Schema.Literals(["in-use", "disk", "start", "connect"]),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.stage === "in-use"
+      ? `The VM for thread ${this.threadId} is running under another T3 server.`
+      : `The VM for thread ${this.threadId} failed to boot (${this.stage}). Its serial.log has details.`;
+  }
+}
+
+export class VmNotRunningError extends Schema.TaggedError<VmNotRunningError>()(
+  "VmNotRunningError",
+  { threadId: Schema.String },
+) {
+  override get message(): string {
+    return `The VM for thread ${this.threadId} is no longer running.`;
+  }
+}
+
+export class VmCommandError extends Schema.TaggedError<VmCommandError>()("VmCommandError", {
+  threadId: Schema.String,
+  operation: Schema.Literals(["spawn", "exec", "openPty", "copyIn", "pull", "kill"]),
+  exitCode: Schema.optional(Schema.Number),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    const exit = this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`;
+    return `A ${this.operation} in the VM for thread ${this.threadId} failed${exit}.`;
+  }
+}
+
+export class VmPullError extends Schema.TaggedError<VmPullError>()("VmPullError", {
+  threadId: Schema.String,
+  reason: Schema.Literals(["guest-path-missing", "unsafe-path", "too-large", "invalid-archive"]),
+}) {
+  override get message(): string {
+    return `Copying files out of the VM for thread ${this.threadId} failed (${this.reason}).`;
+  }
+}
+
+export class VmDeleteError extends Schema.TaggedError<VmDeleteError>()("VmDeleteError", {
+  threadId: Schema.String,
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return `The VM for thread ${this.threadId} could not be deleted.`;
+  }
+}
+
+export type VmError =
+  | VmUnavailableError
+  | VmBootError
+  | VmNotRunningError
+  | VmCommandError
+  | VmPullError;
+
+/** What the server tells the runtime: where VM state lives and the current VM settings. */
+export class VmRuntimeConfig extends Context.Service<
+  VmRuntimeConfig,
+  {
+    /** The T3 home: images default to `<baseDir>/vm/images`, thread VMs live in `<baseDir>/vm/threads`. */
+    readonly baseDir: string;
+    /** Identifies the owning server in pid records, since dev servers can share a T3 home. */
+    readonly stateDir: string;
+    readonly settings: Effect.Effect<VmSettings>;
+  }
+>()("@t3tools/vm-firecracker/VmRuntime/VmRuntimeConfig") {}
+
+/**
+ * Receives guest-initiated connections on the proxy vsock port (the guest's forwarders
+ * on 127.0.0.1:3128 and :80). Without one, the runtime does not listen and the guest's
+ * connections are refused.
+ */
+export const VmProxyHandler = Context.Reference<
+  ((connection: VmProxyConnection) => Effect.Effect<void>) | undefined
+>("t3/vm/VmProxyHandler", { defaultValue: () => undefined });
+
+export interface VmProxyConnection {
+  readonly threadId: ThreadId;
+  readonly socket: Socket.Socket;
+}
+
+const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
+
+export class VmRuntime extends Context.Reference<{
+  /** Checked on each read: KVM, the image files and host tools can change at any time. */
+  readonly availability: Effect.Effect<VmAvailability>;
+  /** Boots the thread's VM, or reuses it, creating its data disk on first use. */
+  readonly ensure: (
+    threadId: ThreadId,
+    resources?: VmResources,
+  ) => Effect.Effect<VmHandle, VmError>;
+  /** Shuts the VM down; its disk stays. */
+  readonly stop: (threadId: ThreadId) => Effect.Effect<void>;
+  /** Stops the VM and removes its disk and keys. The next `ensure` starts from scratch. */
+  readonly delete: (threadId: ThreadId) => Effect.Effect<void, VmDeleteError>;
+  /** The current state, then every change. */
+  readonly state: (threadId: ThreadId) => Stream.Stream<VmState>;
+}>("t3/vm/VmRuntime", {
+  // Fails closed: a server or test harness without the real runtime runs no VM.
+  defaultValue: () => ({
+    availability: Effect.succeed({ available: false, reason: "unsupported-platform" }),
+    ensure: () => Effect.fail(notProvided),
+    stop: () => Effect.void,
+    delete: () => Effect.void,
+    state: () => Stream.make({ status: "absent" }),
+  }),
+}) {}

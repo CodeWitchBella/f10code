@@ -1,0 +1,328 @@
+// @effect-diagnostics nodeBuiltinImport:off - gating reads the host's KVM device and images once, before any Effect runs.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { DEFAULT_SERVER_SETTINGS, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as NodePty from "node-pty";
+
+import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
+import {
+  isAlive,
+  processIdentity,
+  readRecord,
+  RECORD_FILE,
+  writeRecord,
+} from "./processRecords.ts";
+import { VmProxyHandler, VmRuntime, VmRuntimeConfig, type VmProxyConnection } from "./VmRuntime.ts";
+
+const IMAGES = NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
+const hasKvmAndImages = (() => {
+  try {
+    NodeFS.accessSync("/dev/kvm", NodeFS.constants.R_OK | NodeFS.constants.W_OK);
+    for (const file of ["rootfs.ext4", "vmlinux", "firecracker"]) {
+      NodeFS.accessSync(NodePath.join(IMAGES, file), NodeFS.constants.R_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+// Stands in for the proxy: answers one line from the guest with the thread it came from.
+const echoProxy = ({ threadId, socket }: VmProxyConnection) =>
+  Effect.gen(function* () {
+    const reader = yield* socket.reader;
+    const writer = yield* socket.writer;
+    let line = "";
+    while (!line.includes("\n")) {
+      for (const chunk of yield* reader.pull) {
+        line += typeof chunk === "string" ? chunk : decoder.decode(chunk);
+      }
+    }
+    yield* writer.write(`pong ${threadId} ${line}`);
+  }).pipe(Effect.scoped, Effect.ignore);
+
+const layerNodePty = Layer.succeed(PtyAdapter.PtyAdapter, {
+  spawn: (input) =>
+    Effect.try({
+      try: (): PtyAdapter.PtyProcess => {
+        const pty = NodePty.spawn(input.shell, input.args ?? [], {
+          cwd: input.cwd,
+          cols: input.cols,
+          rows: input.rows,
+          env: input.env,
+          name: "xterm-256color",
+        });
+        return {
+          pid: pty.pid,
+          write: (data) => pty.write(data),
+          resize: (cols, rows) => pty.resize(cols, rows),
+          kill: (signal) => pty.kill(signal),
+          onData: (listener) => {
+            const subscription = pty.onData(listener);
+            return () => subscription.dispose();
+          },
+          onExit: (listener) => {
+            const subscription = pty.onExit((event) =>
+              listener({ exitCode: event.exitCode, signal: event.signal ?? null }),
+            );
+            return () => subscription.dispose();
+          },
+        };
+      },
+      catch: (cause) => new PtyAdapter.PtySpawnError({ adapter: "node-pty", cause }),
+    }),
+});
+
+const buildRuntime = (input: {
+  readonly baseDir: string;
+  readonly idleTimeoutMinutes?: number;
+  readonly scope: Scope.Scope;
+}) =>
+  Layer.buildWithScope(
+    FirecrackerVmRuntime.layer.pipe(
+      Layer.provide(
+        Layer.succeed(VmRuntimeConfig, {
+          baseDir: input.baseDir,
+          stateDir: NodePath.join(input.baseDir, "userdata"),
+          settings: Effect.succeed({
+            ...DEFAULT_SERVER_SETTINGS.vm,
+            imagesDirectory: IMAGES,
+            memoryMib: 1024,
+            idleTimeoutMinutes: input.idleTimeoutMinutes ?? 10,
+          }),
+        }),
+      ),
+      Layer.provide(layerNodePty),
+      Layer.provide(Layer.succeed(VmProxyHandler, echoProxy)),
+    ),
+    input.scope,
+  ).pipe(Effect.map((context) => Context.get(context, VmRuntime)));
+
+// Reads PTY output until it contains `expected`; the shell's echo arrives as it is typed.
+const awaitOutput = (output: Queue.Queue<string>, expected: RegExp) =>
+  Stream.fromQueue(output).pipe(
+    Stream.scan(
+      () => "",
+      (seen: string, chunk) => seen + chunk,
+    ),
+    Stream.takeUntil((seen) => expected.test(seen)),
+    Stream.runLast,
+  );
+
+describe("FirecrackerVmRuntime", () => {
+  it.live.runIf(HostProcess.Platform.defaultValue() === "linux")(
+    "stops VMs a dead server left behind when it starts",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-reap-" });
+        const threadDirectory = path.join(baseDir, "vm", "threads", "orphan");
+        yield* fs.makeDirectory(threadDirectory, { recursive: true });
+        const leftover = yield* spawner.spawn(ChildProcess.make("sleep", ["1000"]));
+        const startTime = yield* processIdentity(leftover.pid);
+        assert.isDefined(startTime);
+        const firecracker = { pid: leftover.pid, startTime: startTime ?? "" };
+        yield* writeRecord(path.join(threadDirectory, RECORD_FILE), {
+          version: 1,
+          stateDir: path.join(baseDir, "userdata"),
+          owner: { pid: 999_999_999, startTime: "gone" },
+          firecracker,
+          runtimeDirectory: path.join(baseDir, "elsewhere"),
+        });
+
+        // Closed even when an assertion fails, so no VM outlives the test.
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        yield* buildRuntime({ baseDir, scope });
+
+        assert.isFalse(yield* isAlive(firecracker));
+        assert.isFalse(yield* fs.exists(path.join(threadDirectory, RECORD_FILE)));
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(hasKvmAndImages)(
+    "boots a VM, runs guest commands and keeps its disk across a stop",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-runtime-" });
+        // Closed even when an assertion fails, so no VM outlives the test.
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const runtime = yield* buildRuntime({ baseDir, scope, idleTimeoutMinutes: 0.1 });
+        const threadId = ThreadId.make("vm-runtime-test");
+        assert.deepEqual(yield* runtime.availability, { available: true });
+
+        const states = yield* Queue.unbounded<string>();
+        yield* runtime.state(threadId).pipe(
+          Stream.runForEach((state) => Queue.offer(states, state.status)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const awaitState = (status: string) =>
+          Stream.fromQueue(states).pipe(
+            Stream.takeUntil((next) => next === status),
+            Stream.runDrain,
+          );
+        yield* awaitState("absent");
+
+        const vm = yield* runtime.ensure(threadId);
+        assert.isTrue(vm.createdDisk);
+        yield* awaitState("running");
+
+        const id = yield* vm.exec({ command: ["id"] });
+        assert.equal(id.exitCode, 0);
+        assert.match(id.stdout, /^uid=1000\(agent\) gid=1000\(agent\)/u);
+        const proxied = yield* vm.exec({
+          command: [
+            "bash",
+            "-c",
+            "exec 3<>/dev/tcp/127.0.0.1/3128 && printf 'ping\\n' >&3 && head -n 1 <&3",
+          ],
+        });
+        assert.equal(proxied.stdout, "pong vm-runtime-test ping\n");
+        const environment = yield* vm.exec({
+          command: ["sh", "-c", "pwd; env | sort"],
+          env: { T3_PROBE: "it's here" },
+          cwd: "/tmp",
+        });
+        assert.deepEqual(environment.stdout.trim().split("\n"), [
+          "/tmp",
+          "HOME=/home/agent",
+          "LANG=C.UTF-8",
+          "LOGNAME=agent",
+          "PATH=/usr/local/bin:/usr/bin:/bin",
+          "PWD=/tmp",
+          "SHELL=/bin/bash",
+          "T3_PROBE=it's here",
+          "USER=agent",
+        ]);
+
+        const echoed = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const cat = yield* vm.spawn({ command: ["cat"] });
+            yield* Stream.run(Stream.make(encoder.encode("round trip\n")), cat.stdin);
+            const stdout = yield* cat.stdout.pipe(Stream.decodeText(), Stream.mkString);
+            return { stdout, exitCode: yield* cat.exitCode };
+          }),
+        );
+        assert.deepEqual(echoed, { stdout: "round trip\n", exitCode: 0 });
+
+        const killedExit = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const sleeper = yield* vm.spawn({
+              command: ["sh", "-c", "sleep 1000 & echo started; exec sleep 1001"],
+            });
+            yield* sleeper.stdout.pipe(Stream.decodeText(), Stream.take(1), Stream.runDrain);
+            yield* sleeper.kill();
+            return yield* sleeper.exitCode;
+          }),
+        );
+        assert.notEqual(killedExit, 0);
+        const leftovers = yield* vm.exec({ command: ["pgrep", "-c", "-x", "sleep"] });
+        assert.equal(leftovers.stdout.trim(), "0");
+
+        const ptyOutput = yield* Queue.unbounded<string>();
+        const ptyExit = yield* Queue.unbounded<number>();
+        const pty = yield* vm.openPty({ cols: 100, rows: 30 });
+        pty.onData((data) => Queue.offerUnsafe(ptyOutput, data));
+        pty.onExit((event) => Queue.offerUnsafe(ptyExit, event.exitCode));
+        pty.write("stty size; tty\r");
+        const firstSize = yield* awaitOutput(ptyOutput, /30 100\r\n\/dev\/pts\//u);
+        assert.isTrue(Option.isSome(firstSize));
+        pty.resize(120, 40);
+        pty.write("stty size\r");
+        yield* awaitOutput(ptyOutput, /40 120/u);
+        pty.write("exit\r");
+        assert.equal(yield* Queue.take(ptyExit), 0);
+
+        yield* vm.copyIn({ guestPath: "/workspace/sub/notes.txt", data: encoder.encode("kept") });
+        const hostFile = path.join(baseDir, "session.jsonl");
+        yield* fs.writeFileString(hostFile, '{"type":"user"}\n');
+        yield* vm.copyIn({
+          guestPath: "/home/agent/.claude/projects/-workspace/session.jsonl",
+          hostPath: hostFile,
+        });
+        yield* vm.exec({
+          command: [
+            "sh",
+            "-c",
+            "ln -s /etc /home/agent/.claude/projects/etc && ln -s /etc/passwd /home/agent/.claude/passwd",
+          ],
+        });
+        const mirror = path.join(baseDir, "mirror");
+        const pulled = yield* vm.pull({ guestPath: "/home/agent/.claude", hostPath: mirror });
+        assert.deepEqual(pulled, { files: 1, bytes: 16 });
+        assert.equal(
+          yield* fs.readFileString(path.join(mirror, "projects/-workspace/session.jsonl")),
+          '{"type":"user"}\n',
+        );
+        assert.isFalse(yield* fs.exists(path.join(mirror, "projects/etc")));
+        assert.isFalse(yield* fs.exists(path.join(mirror, "passwd")));
+        const missing = yield* vm
+          .pull({ guestPath: "/home/agent/nowhere", hostPath: mirror })
+          .pipe(Effect.flip);
+        assert.equal(missing._tag === "VmPullError" && missing.reason, "guest-path-missing");
+
+        yield* runtime.stop(threadId);
+        yield* awaitState("stopped");
+        const stale = yield* vm.exec({ command: ["true"] }).pipe(Effect.flip);
+        assert.equal(stale._tag, "VmNotRunningError");
+
+        const again = yield* runtime.ensure(threadId);
+        assert.isFalse(again.createdDisk);
+        yield* awaitState("running");
+        const kept = yield* again.exec({ command: ["cat", "/workspace/sub/notes.txt"] });
+        assert.equal(kept.stdout, "kept");
+        // Nothing runs now, so the VM stops after the idle timeout.
+        yield* awaitState("stopping");
+        yield* awaitState("stopped");
+
+        const record = path.join(baseDir, "vm", "threads", threadId, RECORD_FILE);
+        yield* runtime.ensure(threadId);
+        const running = yield* readRecord(record);
+        assert.isTrue(Option.isSome(running));
+        yield* runtime.delete(threadId);
+        yield* awaitState("absent");
+        assert.isFalse(yield* fs.exists(path.join(baseDir, "vm", "threads", threadId)));
+        if (Option.isSome(running)) {
+          assert.isFalse(yield* isAlive(running.value.firecracker));
+          assert.isFalse(yield* fs.exists(running.value.runtimeDirectory));
+        }
+
+        // Closing the runtime stops the VMs it still runs.
+        yield* runtime.ensure(threadId);
+        const live = yield* readRecord(record);
+        yield* Scope.close(scope, Exit.void);
+        assert.isTrue(Option.isSome(live));
+        if (Option.isSome(live)) assert.isFalse(yield* isAlive(live.value.firecracker));
+        assert.isFalse(yield* fs.exists(record));
+        yield* fs.remove(path.join(baseDir, "vm"), { recursive: true });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
