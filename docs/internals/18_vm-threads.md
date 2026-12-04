@@ -4,7 +4,8 @@ A VM thread runs its agent and terminals in a Firecracker microVM on the server'
 ([user guide](../user/vm-threads.md)). Treat the guest as hostile. Everything it can reach on the
 host is a route the server built for it, and each route decides from the thread, never from what
 the guest sends. The runtime and proxy live in [`packages/vm-firecracker`](../../packages/vm-firecracker);
-the server wires them in [`apps/server/src/vm`](../../apps/server/src/vm).
+the server wires them in [`apps/server/src/vm`](../../apps/server/src/vm). Why the design rejected
+other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md).
 
 ## The boundary
 
