@@ -79,7 +79,10 @@ export const VmAvailability = Schema.Struct({
 });
 export type VmAvailability = typeof VmAvailability.Type;
 
-/** A thread's VM, derived from its disk and process (D2). `absent`: no disk, never made or deleted. */
+/**
+ * A thread's VM, derived from its disk and process, never persisted (see
+ * `docs/internals/18_vm-threads.md`). `absent`: no disk, never made or deleted.
+ */
 export const VmState = Schema.Struct({
   status: Schema.Literals(["absent", "stopped", "starting", "running", "stopping"]),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */

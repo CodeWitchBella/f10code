@@ -153,7 +153,7 @@ it.effect("claims question uploads and passes readable paths through the V2 requ
   }).pipe(Effect.provide(layerIntakeTest)),
 );
 
-// D8: a VM thread's agent reads the file from a guest copy; the answer names only that.
+// A VM thread's agent reads the file from a guest copy outside its clone; the answer names only that.
 it.effect("copies a VM thread's question uploads into its VM and answers with guest paths", () =>
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;

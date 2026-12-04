@@ -1382,7 +1382,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     Effect.catchTags({ VmProveSetupError: (error) => Effect.succeed(error) }),
   );
 
-  // The server stops its VMs on SIGTERM (D12); nothing it started may outlive it.
+  // The server stops its VMs on SIGTERM; nothing it started may outlive it.
   const records = yield* readVmRecords(base);
   const stopping = yield* Clock.currentTimeMillis;
   yield* server.child

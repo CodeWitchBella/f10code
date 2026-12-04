@@ -4638,7 +4638,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
     );
 
-    // D8: the agent reads uploads from guest copies outside the clone; no host path reaches it.
+    // The agent reads uploads from guest copies outside the clone; no host path reaches it.
     it.effect("names guest copies of a VM thread's uploads, and no host file, in its prompt", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;

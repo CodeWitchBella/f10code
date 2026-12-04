@@ -994,8 +994,8 @@ const make = Effect.gen(function* () {
       { concurrency: "unbounded", discard: true },
     ),
   ).pipe(Effect.timeout("3500 millis"), Effect.ignore);
-  // The server can take far longer than D12's few seconds to finish shutting down, so VMs stop
-  // as soon as the shutdown signal arrives rather than when this layer closes.
+  // The server can take far longer than the few seconds VMs get to finish shutting down, so VMs
+  // stop as soon as the shutdown signal arrives rather than when this layer closes.
   let signalStop: Fiber.Fiber<void> | undefined;
   const onShutdownSignal = () => {
     signalStop ??= runFork(Effect.suspend(() => stopAll));
