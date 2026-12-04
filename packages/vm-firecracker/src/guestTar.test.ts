@@ -179,26 +179,30 @@ describe("replaceDirectoryFromTar", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("rejects a truncated or corrupted archive", () =>
+  const file = tar([{ name: "a", data: "x".repeat(2000) }]);
+  const corrupted = file.slice();
+  corrupted[0] = 98;
+  const withPaxSize = (size: string) =>
+    tar([
+      { name: "PaxHeaders/x", type: "x", data: paxRecord("size", size) },
+      { name: "a", data: "x".repeat(2000) },
+    ]);
+  it.effect.each([
+    { case: "a truncated archive", archive: file.subarray(0, 1024) },
+    { case: "a corrupted header", archive: corrupted },
+    { case: "a negative pax size", archive: withPaxSize("-5") },
+    { case: "a pax size that is not a number", archive: withPaxSize("ten") },
+    { case: "a pax size that is not an integer", archive: withPaxSize("1e3") },
+  ])("rejects $case", ({ archive }) =>
     Effect.gen(function* () {
-      const { target } = yield* setup;
-      const archive = tar([{ name: "a", data: "x".repeat(2000) }]);
-      const truncated = yield* replaceDirectoryFromTar({
-        archive: chunked(archive.subarray(0, 1024)),
-        hostPath: target,
-      }).pipe(Effect.flip);
-      const corrupted = archive.slice();
-      corrupted[0] = 98;
-      const badChecksum = yield* replaceDirectoryFromTar({
-        archive: chunked(corrupted),
+      const { fs, target } = yield* setup;
+      const error = yield* replaceDirectoryFromTar({
+        archive: chunked(archive),
         hostPath: target,
       }).pipe(Effect.flip);
 
-      assert.equal(truncated._tag === "GuestArchiveError" && truncated.reason, "invalid-archive");
-      assert.equal(
-        badChecksum._tag === "GuestArchiveError" && badChecksum.reason,
-        "invalid-archive",
-      );
+      assert.equal(error._tag === "GuestArchiveError" && error.reason, "invalid-archive");
+      assert.deepEqual(yield* fs.readDirectory(target), ["previous.jsonl"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

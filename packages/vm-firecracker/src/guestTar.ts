@@ -29,9 +29,11 @@ const MAX_HEADER_DATA = 1024 * 1024;
 const MAX_ENTRIES = 100_000;
 const DEFAULT_MAX_BYTES = 1024 * 1024 * 1024;
 
-type TarEntry =
+/** A file's data follows its `file` event as `data` events, in order, before the next entry. */
+type TarEvent =
   | { readonly kind: "directory"; readonly segments: ReadonlyArray<string> }
-  | { readonly kind: "file"; readonly segments: ReadonlyArray<string>; readonly data: Uint8Array };
+  | { readonly kind: "file"; readonly segments: ReadonlyArray<string> }
+  | { readonly kind: "data"; readonly data: Uint8Array };
 
 const decoder = new TextDecoder();
 
@@ -87,12 +89,52 @@ function safeSegments(name: string): ReadonlyArray<string> | undefined {
   return segments.length === 0 ? undefined : segments;
 }
 
-/** A push parser: feed it chunks as they arrive, then `finish`. */
+/** Chunks as they arrive; reads copy only what a header needs, file data is passed through. */
+class ByteQueue {
+  private chunks: Uint8Array[] = [];
+  private offset = 0;
+  size = 0;
+
+  push(chunk: Uint8Array): void {
+    if (chunk.length === 0) return;
+    this.chunks.push(chunk);
+    this.size += chunk.length;
+  }
+
+  /** Up to `max` bytes from the front of one chunk, without copying. Needs `size > 0`. */
+  takeSome(max: number): Uint8Array {
+    const first = this.chunks[0]!;
+    const piece = first.subarray(this.offset, this.offset + max);
+    this.offset += piece.length;
+    this.size -= piece.length;
+    if (this.offset === first.length) {
+      this.chunks.shift();
+      this.offset = 0;
+    }
+    return piece;
+  }
+
+  /** Exactly `length` bytes, or `undefined` until that many have arrived. */
+  take(length: number): Uint8Array | undefined {
+    if (this.size < length) return undefined;
+    const joined = new Uint8Array(length);
+    for (let filled = 0; filled < length;) {
+      const piece = this.takeSome(length - filled);
+      joined.set(piece, filled);
+      filled += piece.length;
+    }
+    return joined;
+  }
+}
+
+type Body =
+  | { readonly kind: "metadata"; readonly type: string; readonly size: number }
+  | { readonly kind: "file" | "skip"; remaining: number; padding: number };
+
+/** A push parser: feed it chunks as they arrive, then `finish`. Holds at most one header's data. */
 class TarReader {
-  private buffered: Uint8Array[] = [];
-  private bufferedBytes = 0;
-  private header: Uint8Array | undefined;
-  private name: string | undefined;
+  private readonly queue = new ByteQueue();
+  private body: Body | undefined;
   private paxName: string | undefined;
   private paxSize: number | undefined;
   private longName: string | undefined;
@@ -106,13 +148,13 @@ class TarReader {
     this.maxBytes = maxBytes;
   }
 
-  push(chunk: Uint8Array): TarEntry[] {
-    this.buffered.push(chunk);
-    this.bufferedBytes += chunk.length;
-    const ready: TarEntry[] = [];
+  push(chunk: Uint8Array): TarEvent[] {
+    this.queue.push(chunk);
+    const events: TarEvent[] = [];
     while (!this.ended) {
-      if (this.header === undefined) {
-        const block = this.take(BLOCK);
+      const body = this.body;
+      if (body === undefined) {
+        const block = this.queue.take(BLOCK);
         if (block === undefined) break;
         if (block.every((byte) => byte === 0)) {
           this.ended = true;
@@ -120,53 +162,83 @@ class TarReader {
         }
         if (!checksumMatches(block)) throw new GuestArchiveError({ reason: "invalid-archive" });
         if (++this.entries > MAX_ENTRIES) throw new GuestArchiveError({ reason: "too-large" });
-        this.header = block;
-      }
-      const header = this.header;
-      const type = String.fromCharCode(header[156] ?? 0);
-      const size =
-        (type === "x" || type === "g" ? undefined : this.paxSize) ?? octal(header, 124, 12);
-      const isMetadata = type === "x" || type === "g" || type === "L";
-      if (isMetadata && size > MAX_HEADER_DATA)
-        throw new GuestArchiveError({ reason: "too-large" });
-      // Counted before buffering, for skipped entries too, so a huge entry is never held.
-      if (this.totalBytes + size > this.maxBytes) {
-        throw new GuestArchiveError({ reason: "too-large" });
-      }
-      const padded = Math.ceil(size / BLOCK) * BLOCK;
-      if (this.bufferedBytes < padded) break;
-      const data = this.take(padded)?.subarray(0, size) ?? new Uint8Array();
-      this.header = undefined;
-      this.totalBytes += size;
-      const isFile = type === "0" || type === "\0" || type === "7";
-
-      if (type === "x") {
-        const records = paxRecords(data);
-        this.paxName = records.get("path") ?? this.paxName;
-        const paxSize = records.get("size");
-        this.paxSize = paxSize === undefined ? undefined : Number.parseInt(paxSize, 10);
+        this.body = this.startEntry(block, events);
         continue;
       }
-      if (type === "g") continue;
-      if (type === "L") {
-        this.longName = cString(data, 0, data.length);
+      if (body.kind === "metadata") {
+        const data = this.queue.take(paddedSize(body.size));
+        if (data === undefined) break;
+        this.readMetadata(body.type, data.subarray(0, body.size));
+        this.body = undefined;
         continue;
       }
-
-      const name = this.paxName ?? this.longName ?? this.ustarName(header);
-      this.paxName = undefined;
-      this.paxSize = undefined;
-      this.longName = undefined;
-      const segments = safeSegments(name);
-      // Links, devices and FIFOs are dropped: the host never creates what the guest points at.
-      if (segments === undefined || (!isFile && type !== "5")) continue;
-      ready.push(type === "5" ? { kind: "directory", segments } : { kind: "file", segments, data });
+      if (body.remaining === 0 && body.padding === 0) {
+        this.body = undefined;
+        continue;
+      }
+      if (this.queue.size === 0) break;
+      if (body.remaining > 0) {
+        const data = this.queue.takeSome(body.remaining);
+        body.remaining -= data.length;
+        if (body.kind === "file") events.push({ kind: "data", data });
+      } else {
+        body.padding -= this.queue.takeSome(body.padding).length;
+      }
     }
-    return ready;
+    return events;
   }
 
   finish(): void {
     if (!this.ended) throw new GuestArchiveError({ reason: "invalid-archive" });
+  }
+
+  private startEntry(header: Uint8Array, events: TarEvent[]): Body {
+    const type = String.fromCharCode(header[156] ?? 0);
+    const isMetadata = type === "x" || type === "g" || type === "L";
+    const size = (isMetadata ? undefined : this.paxSize) ?? octal(header, 124, 12);
+    if (isMetadata && size > MAX_HEADER_DATA) throw new GuestArchiveError({ reason: "too-large" });
+    // Counted before any data is read, for skipped entries too.
+    if (this.totalBytes + size > this.maxBytes) {
+      throw new GuestArchiveError({ reason: "too-large" });
+    }
+    this.totalBytes += size;
+    if (isMetadata) return { kind: "metadata", type, size };
+
+    const name = this.paxName ?? this.longName ?? this.ustarName(header);
+    this.paxName = undefined;
+    this.paxSize = undefined;
+    this.longName = undefined;
+    const segments = safeSegments(name);
+    const padding = paddedSize(size) - size;
+    const isFile = type === "0" || type === "\0" || type === "7";
+    // Links, devices and FIFOs are dropped: the host never creates what the guest points at.
+    if (segments === undefined || (!isFile && type !== "5")) {
+      return { kind: "skip", remaining: size, padding };
+    }
+    if (type === "5") {
+      events.push({ kind: "directory", segments });
+      return { kind: "skip", remaining: size, padding };
+    }
+    events.push({ kind: "file", segments });
+    return { kind: "file", remaining: size, padding };
+  }
+
+  private readMetadata(type: string, data: Uint8Array): void {
+    if (type === "L") {
+      this.longName = cString(data, 0, data.length);
+      return;
+    }
+    if (type !== "x") return;
+    const records = paxRecords(data);
+    this.paxName = records.get("path") ?? this.paxName;
+    const paxSize = records.get("size");
+    if (paxSize === undefined) {
+      this.paxSize = undefined;
+      return;
+    }
+    const size = /^[0-9]+$/u.test(paxSize) ? Number(paxSize) : Number.NaN;
+    if (!Number.isSafeInteger(size)) throw new GuestArchiveError({ reason: "invalid-archive" });
+    this.paxSize = size;
   }
 
   private ustarName(header: Uint8Array): string {
@@ -175,20 +247,9 @@ class TarReader {
     const prefix = isUstar ? cString(header, 345, 155) : "";
     return prefix === "" ? name : `${prefix}/${name}`;
   }
-
-  private take(length: number): Uint8Array | undefined {
-    if (this.bufferedBytes < length) return undefined;
-    const joined = new Uint8Array(this.bufferedBytes);
-    let offset = 0;
-    for (const chunk of this.buffered) {
-      joined.set(chunk, offset);
-      offset += chunk.length;
-    }
-    this.buffered = length < joined.length ? [joined.subarray(length)] : [];
-    this.bufferedBytes = joined.length - length;
-    return joined.subarray(0, length);
-  }
 }
+
+const paddedSize = (size: number) => Math.ceil(size / BLOCK) * BLOCK;
 
 /**
  * Replaces `hostPath` with the archive's regular files and directories. The previous
@@ -210,18 +271,27 @@ export const replaceDirectoryFromTar = Effect.fn("guestTar.replaceDirectory")(fu
   const reader = new TarReader(input.maxBytes ?? DEFAULT_MAX_BYTES);
   let files = 0;
   let bytes = 0;
+  let file: string | undefined;
 
-  const write = Effect.fnUntraced(function* (entry: TarEntry) {
-    const target = path.join(staging, ...entry.segments);
-    if (entry.kind === "directory") {
+  // Once per tar event, inside the pull's span.
+  const write = Effect.fnUntraced(function* (event: TarEvent) {
+    if (event.kind === "data") {
+      if (file === undefined) return;
+      yield* fs.writeFile(file, event.data, { flag: "a" });
+      bytes += event.data.length;
+      return;
+    }
+    const target = path.join(staging, ...event.segments);
+    if (event.kind === "directory") {
+      file = undefined;
       yield* fs.makeDirectory(target, { recursive: true, mode: 0o755 });
       return;
     }
     yield* fs.makeDirectory(path.dirname(target), { recursive: true, mode: 0o755 });
     // `wx` never reuses a path: a duplicate entry fails instead of replacing anything.
-    yield* fs.writeFile(target, entry.data, { flag: "wx", mode: 0o644 });
+    yield* fs.writeFile(target, new Uint8Array(), { flag: "wx", mode: 0o644 });
+    file = target;
     files += 1;
-    bytes += entry.data.length;
   });
 
   const extract = Effect.gen(function* () {
@@ -233,7 +303,7 @@ export const replaceDirectoryFromTar = Effect.fn("guestTar.replaceDirectory")(fu
             isGuestArchiveError(cause)
               ? cause
               : new GuestArchiveError({ reason: "invalid-archive" }),
-        }).pipe(Effect.flatMap((entries) => Effect.forEach(entries, write, { discard: true }))),
+        }).pipe(Effect.flatMap((events) => Effect.forEach(events, write, { discard: true }))),
       ),
     );
     yield* Effect.try({
