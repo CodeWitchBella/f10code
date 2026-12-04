@@ -142,6 +142,7 @@ import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
+import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
@@ -311,7 +312,7 @@ const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );
 
-const layerVmRuntime = VmThreadWorkspace.layer.pipe(
+const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracker.layer).pipe(
   Layer.provideMerge(FirecrackerVmRuntime.layer),
   Layer.provide(VmNetworkProxy.layerHandler),
   // Out to the reactors too: they bind the proxy's policy and report what it blocks.

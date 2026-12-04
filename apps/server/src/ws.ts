@@ -316,6 +316,7 @@ import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -366,7 +367,6 @@ export const withLateConfigDiscovery = <E, R>(
   launcher: EditorDiscovery,
   remoteOpenTargets: RemoteOpenTargets.RemoteOpenTargets["Service"],
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
-  // Rechecked after settings changes, since VM settings decide which files must exist.
   vmAvailability: Stream.Stream<VmAvailability, E, R> = Stream.empty,
 ) => {
   const lateEditorConfig = Stream.fromEffect(launcher.resolveAvailableEditors()).pipe(
@@ -1637,6 +1637,7 @@ export const layerWsRpc = (
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const vmRuntime = yield* VmRuntime;
+      const vmAvailabilityTracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -1950,7 +1951,7 @@ export const layerWsRpc = (
             auth: serverAuth.getDescriptor(),
             scratchWorkspaceRoot: managedFolders.scratchRoot,
             lastEventLoopStall: eventLoopMonitor.latestNoticeableStall,
-            vmAvailability: vmRuntime.availability,
+            vmAvailability: vmAvailabilityTracker.refresh,
           },
           { concurrency: "unbounded" },
         );
@@ -2699,6 +2700,8 @@ export const layerWsRpc = (
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
+            // A VM image built since the last check shows up with the providers it can run.
+            yield* vmAvailabilityTracker.refresh;
             if (input.modelCatalogOnly === true) {
               yield* providerRegistry.refreshModelCatalog;
               return { providers: [] };
@@ -3805,7 +3808,7 @@ export const layerWsRpc = (
               const keybindingsChanges =
                 input.omitKeybindings === true ? Stream.empty : yield* keybindings.subscribeChanges;
               const settingsChanges = yield* serverSettings.subscribeChanges;
-              const vmSettingsChanges = yield* serverSettings.subscribeChanges;
+              const vmAvailabilityChanges = yield* vmAvailabilityTracker.subscribe;
               const remoteTargets = yield* Effect.forkScoped(remoteOpenTargets.resolveTargets(), {
                 startImmediately: true,
               });
@@ -3958,7 +3961,7 @@ export const layerWsRpc = (
                   resolveTargets: () => Fiber.join(remoteTargets),
                 },
                 { resolve: () => Fiber.join(directResult) },
-                vmSettingsChanges.pipe(Stream.mapEffect(() => vmRuntime.availability)),
+                vmAvailabilityChanges,
               );
               return Stream.concat(
                 rpcInitialItems([

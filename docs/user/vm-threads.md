@@ -28,7 +28,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
 - A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, Vertex, or an `apiKeyHelper` can't run VM threads.
 
-Check **Settings → Worktrees → VM isolation → Availability** to see whether the server is ready and, if not, what is missing. It checks again after a settings change or a reconnect.
+Check **Settings → Worktrees → VM isolation → Availability** to see whether the server is ready and, if not, what is missing. It checks again after a settings change, when an app connects, and when you open the model picker or refresh providers.
 
 ## Build the VM image
 
