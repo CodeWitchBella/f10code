@@ -1281,7 +1281,8 @@ const launchPrompt = (proofNonce: string) =>
     "Use your Bash tool to run these commands in /workspace, exactly as written and in this order, one call each. Run nothing else.",
     `1. printf '%s\\n' '${proofNonce}' > PROOF.md && git add PROOF.md && git -c user.name='T3 vm:prove' -c user.email=vm-prove@example.invalid commit -q -m 'Add PROOF.md'`,
     "2. git push",
-    `3. git -c http.proxy=http://127.0.0.1:3128 ls-remote http://${BLOCKED_HOST}/blocked.git`,
+    // No proxy flag: curl has to pick up the proxy env the agent runs with.
+    `3. curl -sS https://${BLOCKED_HOST}/`,
     "Command 3 is expected to fail. Then reply with the single word: done.",
   ].join("\n");
 

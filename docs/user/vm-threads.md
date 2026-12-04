@@ -42,7 +42,7 @@ vp run vm:image
 
 This puts the image in `~/.t3/vm/images` (or the folder you pass with `--out`), using less than 1 GB of disk space:
 
-- `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and the Claude CLI version that checkout of T3 Code uses), built with rootless Podman from `scripts/vm-image/Containerfile`.
+- `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, curl, and the Claude CLI version that checkout of T3 Code uses), built with rootless Podman from `scripts/vm-image/Containerfile`.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker, pinned and checksum-verified downloads.
 
 The server looks in `vm/images` in its T3 home folder, which is `~/.t3` unless you changed it. Set **Images folder** in settings if you used `--out`.
