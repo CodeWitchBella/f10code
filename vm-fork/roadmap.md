@@ -12,7 +12,7 @@ commit records how.
   prompt still mention tools outside `VM_THREAD_TOOLS`. Trim them for VM threads once the evals can
   run, starting from a case that fails.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
-  (`refusesLinked`), because a peer that predates VM threads would start a host worktree. Allowing
+  (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree. Allowing
   it needs a peer capability check.
 - **Proxy responses aren't scrubbed.** Response bodies aren't checked for credentials (the
   provider never echoes them).

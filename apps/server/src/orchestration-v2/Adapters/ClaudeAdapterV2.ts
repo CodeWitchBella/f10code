@@ -6728,6 +6728,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const hostClaudeReads = {
     readClaudeLaunchArgSettings,
     readClaudeAppendSystemPromptFile,
+    resolveToolSearchOverride,
     resolveSubagentPromptCacheTtl,
     userInvocableSkills,
     routeModelCatalog,
@@ -6833,6 +6834,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         const {
           readClaudeLaunchArgSettings,
           readClaudeAppendSystemPromptFile,
+          resolveToolSearchOverride,
           resolveSubagentPromptCacheTtl,
           userInvocableSkills,
           routeModelCatalog,

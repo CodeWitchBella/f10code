@@ -165,6 +165,7 @@ export function claudeVmMcpOverrides(
 export const claudeVmHostReads = {
   readClaudeLaunchArgSettings: () => Effect.undefined,
   readClaudeAppendSystemPromptFile: () => Effect.undefined,
+  resolveToolSearchOverride: () => Effect.undefined,
   resolveSubagentPromptCacheTtl: () => Effect.undefined,
   userInvocableSkills: () => Effect.succeed(new Map<string, never>()),
   routeModelCatalog: <Catalog>(catalog: Catalog) => Effect.succeed(catalog),

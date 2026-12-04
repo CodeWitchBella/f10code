@@ -4707,6 +4707,70 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
       ),
     );
+    it.effect("names guest copies of a VM thread's uploads in a steer, and no host file", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const vm = yield* FakeVmRuntime;
+        const harness = yield* makeWakeHarnessWithOptions({ vm: true });
+        const input = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("vm-attachment-steer"),
+          text: "Start the long task.",
+          attachments: [],
+          runtimePolicy: harness.runtimePolicy,
+        });
+        yield* harness.runtime.startTurn(input);
+        const attachment = ChatFileAttachment.make({
+          type: "file",
+          id: ChatAttachmentId.make("vm-steer-12345678-1234-1234-1234-123456789abc"),
+          name: "log.txt",
+          mimeType: "text/plain",
+          sizeBytes: 4,
+        });
+        const hostPath = path.join(harness.attachmentsDir, attachmentRelativePath(attachment)!);
+        yield* fileSystem.writeFileString(hostPath, "log!");
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        yield* harness.runtime.steerTurn({
+          threadId: harness.threadId,
+          runId: input.runId,
+          providerThread: harness.providerThread,
+          providerTurnId: idAllocator.derive.providerTurn({
+            driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+            nativeTurnId: `turn:${input.attemptId}`,
+          }),
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: MessageId.make("vm-attachment-steer"),
+            text: "Also read this log.",
+            attachments: [attachment],
+          },
+        });
+
+        const guestPath = `/home/agent/.t3/attachments/${attachment.id}/log.txt`;
+        const prompt = JSON.stringify(harness.offeredMessages[1]?.message.content);
+        assert.include(prompt, guestPath);
+        assert.notInclude(prompt, harness.attachmentsDir);
+        assert.equal(
+          new TextDecoder().decode(vm.guestFiles(harness.threadId).get(guestPath)),
+          "log!",
+        );
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
     // The proxy adds T3's token per request, so the guest's CLI never holds it, and a rotated
     // token needs no new process.
     it.effect(

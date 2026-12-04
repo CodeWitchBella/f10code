@@ -68,14 +68,14 @@ refused.
   adapter's [`ClaudeVm.ts`](../../apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts) is the
   reference. Its session shadows the adapter's readers of the host's Claude config with VM
   stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
-  join it, since nothing else keeps it from a VM thread. An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
+  join it, since nothing else keeps it from a VM thread. Two host reads stay outside on purpose: bypass availability (a host ban on bypass or auto mode still restricts VM threads) and the auto-compact window (it only sets the context meter). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
 - **A VM request never becomes a host worktree.** Launch fails when the server, project, or
   provider can't run a VM, and the web composer refuses to send. `worktreeMeansVm` counts as on
   when the settings can't be read and the server can run VMs. Code that rebuilds a strategy, such
   as the scheduled-task editors (`scheduledTaskWorkspaceStrategy`), must carry `isolation`. MCP
-  refuses a VM request bound for a linked environment (`McpToolAccess.refusesLinked`): a peer that
+  refuses a VM request bound for a linked environment (`McpToolAccess.routed`): a peer that
   predates VM threads drops the unknown field and starts a host worktree.
 - **Defaults refuse.** `VmRuntime` and `VmThreadWorkspace` are `Context.Reference`s whose defaults
   fail, and the proxy policy denies everything when the thread or settings can't be read. The one
