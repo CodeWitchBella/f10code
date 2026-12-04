@@ -1241,9 +1241,11 @@ const make = Effect.gen(function* () {
                     }),
                   ),
                 );
+              // A VM thread has no host worktree for other threads to share.
+              if (worktreeCwd === null) return;
               // Update parents first so children inherit names; reread each pass for newly updated descendants.
               const visited = new Set([threadId]);
-              while (worktreeCwd !== null) {
+              while (true) {
                 const snapshot = yield* threads.getShellSnapshot({ worktreePath: worktreeCwd });
                 const sharing = [...snapshot.threads, ...snapshot.archivedThreads].filter(
                   (thread) => !visited.has(thread.id) && thread.branch === oldBranch,
