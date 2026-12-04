@@ -36,6 +36,10 @@ function recordEffect(action: string) {
 }
 
 vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/chat/deleteThreadVm", () => ({
+  confirmAndDeleteThreadVm: async () => recordEffect("delete-vm"),
+  readCanDeleteThreadVm: () => true,
+}));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
@@ -186,6 +190,7 @@ describe("thread menu permissions", () => {
     "settle",
     "archive",
     "move-workspace",
+    "delete-vm",
   ] as const)("%s rechecks after the native menu closes", async (action) => {
     state.granted.add("secondary");
     const choice = deferred<ThreadActionMenuId | null>();

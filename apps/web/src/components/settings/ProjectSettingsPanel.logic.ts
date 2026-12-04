@@ -51,3 +51,13 @@ export function hasDefaultProjectIcon(
     icon.color === SCRATCH_PROJECT_ICON.color
   );
 }
+
+/** `vmAllowHost` prefills the project's VM network allowlist editor, from a blocked-request notice. */
+export function validateProjectsSettingsSearch(raw: Record<string, unknown>): {
+  vmAllowHost?: string | undefined;
+} {
+  if (!Object.hasOwn(raw, "vmAllowHost")) return {};
+  const host = typeof raw.vmAllowHost === "string" ? raw.vmAllowHost.trim() : "";
+  // A present but unusable value decodes to explicit undefined so the router drops the raw one.
+  return { vmAllowHost: host.length > 0 && host.length <= 253 ? host : undefined };
+}

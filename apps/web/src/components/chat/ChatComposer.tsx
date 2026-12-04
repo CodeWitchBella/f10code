@@ -212,7 +212,7 @@ import {
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, useIsVmThread } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
@@ -1281,6 +1281,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const vmThread = useIsVmThread(routeThreadRef);
   const {
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
@@ -1289,7 +1290,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTrigger,
     environmentId,
     linkedEnvironments,
-    gitCwd,
+    // `@` file search reads the host folder, which is not a VM thread's workspace.
+    gitCwd: vmThread ? null : gitCwd,
     activeThreadId,
     pullRequestProjectId,
     pullRequestRepository,

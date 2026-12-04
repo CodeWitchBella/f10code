@@ -2980,16 +2980,24 @@ describe("composerDraftStore checkout pull request", () => {
     store().setDraftThreadContext(draftId, {
       checkoutPullRequest: checkout,
       worktreeRepositories: ["/work/api"],
+      isolation: "vm",
     });
     // An unrelated change keeps the repository choice; an empty choice is still a choice.
     store().setDraftThreadContext(draftId, { envMode: "worktree" });
     expect(store().getDraftSession(draftId)?.worktreeRepositories).toEqual(["/work/api"]);
+    expect(store().getDraftSession(draftId)?.isolation).toBe("vm");
     store().setDraftThreadContext(draftId, { worktreeRepositories: [] });
     expect(store().getDraftSession(draftId)?.worktreeRepositories).toEqual([]);
 
     store().setDraftThreadContext(draftId, { projectRef: otherProjectRef });
     expect(store().getDraftSession(draftId)?.checkoutPullRequest).toBeUndefined();
     expect(store().getDraftSession(draftId)?.worktreeRepositories).toBeUndefined();
+    // Another project may have no VM support, so the choice is made again there.
+    expect(store().getDraftSession(draftId)?.isolation).toBeUndefined();
+
+    store().setDraftThreadContext(draftId, { isolation: "vm" });
+    store().setDraftThreadContext(draftId, { isolation: null });
+    expect(store().getDraftSession(draftId)).not.toHaveProperty("isolation");
   });
 
   it("persists the pull request and still restores drafts saved without one", async () => {
@@ -3022,6 +3030,7 @@ describe("composerDraftStore checkout pull request", () => {
               ...persistedDraftThread(threadId),
               checkoutPullRequest: checkout,
               worktreeRepositories: ["/work/api"],
+              isolation: "vm",
             },
             [legacyDraftId]: persistedDraftThread(ThreadId.make("thread-legacy")),
           },
@@ -3040,8 +3049,13 @@ describe("composerDraftStore checkout pull request", () => {
       expect(checkoutPullRequestUrlToLink(legacy)).toBeNull();
       expect(
         partializeComposerDraftStoreState(store()).draftThreadsByThreadKey[draftId],
-      ).toMatchObject({ checkoutPullRequest: checkout, worktreeRepositories: ["/work/api"] });
+      ).toMatchObject({
+        checkoutPullRequest: checkout,
+        worktreeRepositories: ["/work/api"],
+        isolation: "vm",
+      });
       expect(legacy).not.toHaveProperty("worktreeRepositories");
+      expect(legacy).not.toHaveProperty("isolation");
     } finally {
       await useComposerDraftStore.persist.clearStorage();
       vi.useRealTimers();

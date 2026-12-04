@@ -104,6 +104,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
 
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const onToggleDiff = () => {
+    // The keybinding gets no menu that would show why, so an unavailable diff stays closed.
+    if (!diffOpen && !diffAvailable) return;
     if (!diffOpen) {
       onDiffPanelOpen?.();
     }

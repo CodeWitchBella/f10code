@@ -12,7 +12,8 @@ export interface ActiveProjectTarget {
   readonly threadRef: ScopedThreadRef;
 }
 
-export function useActiveProjectTarget(): ActiveProjectTarget | null {
+/** `vm-thread`: the thread's agent works in a VM, so the project folder is not its workspace. */
+export function useActiveProjectTarget(): ActiveProjectTarget | "vm-thread" | null {
   const { activeDraftThread, activeThread } = useHandleNewThread();
   const projects = useProjects();
   const thread = activeThread ?? activeDraftThread;
@@ -26,6 +27,7 @@ export function useActiveProjectTarget(): ActiveProjectTarget | null {
   const cwd = thread?.worktreePath ?? project?.workspaceRoot;
 
   if (!thread || !threadId || !project || !cwd) return null;
+  if (activeThread?.isolation === "vm") return "vm-thread";
 
   return {
     environmentId: project.environmentId,

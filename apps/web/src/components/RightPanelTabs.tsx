@@ -188,6 +188,8 @@ export interface RightPanelTabsProps {
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
+  /** The thread runs in a VM, so browser, files, diff and devices would show the host instead. */
+  vmThread?: boolean;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -216,6 +218,8 @@ const SURFACE_DISABLED_REASONS = {
   device: msg("Devices are only available from a thread."),
   sideChat: msg("Side chats start after the first message."),
 } as const;
+
+const VM_THREAD_SURFACE_REASON = msg("Not available in VM threads.");
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
@@ -371,10 +375,13 @@ function RightPanelEmptyState(props: {
   deviceAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
+  vmThread: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const [highlight, setHighlight] = useState(-1);
+  const hostSurfaceHint = (hint: string) =>
+    messages(props.vmThread ? VM_THREAD_SURFACE_REASON : hint);
 
   const actions = [
     {
@@ -382,7 +389,7 @@ function RightPanelEmptyState(props: {
       icon: Globe2,
       shortcut: "B",
       available: props.browserAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.browser),
+      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.browser),
       onClick: props.onAddBrowser,
     },
     {
@@ -398,7 +405,7 @@ function RightPanelEmptyState(props: {
       icon: Files,
       shortcut: "F",
       available: props.filesAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
+      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.files),
       onClick: props.onAddFiles,
     },
     {
@@ -406,7 +413,7 @@ function RightPanelEmptyState(props: {
       icon: FileDiff,
       shortcut: "D",
       available: props.diffAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.diff),
+      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.diff),
       onClick: props.onAddDiff,
     },
     {
@@ -431,7 +438,7 @@ function RightPanelEmptyState(props: {
       icon: Smartphone,
       shortcut: "M",
       available: props.deviceAvailable,
-      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
     ...(props.onAddSideChat
@@ -1285,7 +1292,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       icon: Globe2,
       shortcut: "B",
       available: props.browserAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.browser),
+      disabledReason: messages(
+        props.vmThread ? VM_THREAD_SURFACE_REASON : SURFACE_DISABLED_REASONS.browser,
+      ),
       onClick: props.onAddBrowser,
     },
     {
@@ -1301,7 +1310,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       icon: Files,
       shortcut: "F",
       available: props.filesAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.files),
+      disabledReason: messages(
+        props.vmThread ? VM_THREAD_SURFACE_REASON : SURFACE_DISABLED_REASONS.files,
+      ),
       onClick: props.onAddFiles,
     },
     {
@@ -1309,7 +1320,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       icon: FileDiff,
       shortcut: "D",
       available: props.diffAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.diff),
+      disabledReason: messages(
+        props.vmThread ? VM_THREAD_SURFACE_REASON : SURFACE_DISABLED_REASONS.diff,
+      ),
       onClick: props.onAddDiff,
     },
     {
@@ -1333,7 +1346,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       icon: Smartphone,
       shortcut: "M",
       available: props.deviceAvailable,
-      disabledReason: messages(SURFACE_DISABLED_REASONS.device),
+      disabledReason: messages(
+        props.vmThread ? VM_THREAD_SURFACE_REASON : SURFACE_DISABLED_REASONS.device,
+      ),
       onClick: props.onAddDevice,
     },
     ...(props.onAddSideChat
@@ -1861,6 +1876,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             deviceAvailable={props.deviceAvailable}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
+            vmThread={props.vmThread === true}
           />
         ) : (
           props.children

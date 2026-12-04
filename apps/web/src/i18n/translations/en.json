@@ -22137,5 +22137,54 @@
         "other": [["count"], " more wait outside this filter."]
       }
     ]
-  ]
+  ],
+  "fcf0e95b35573821": "VM",
+  "54299c617e21f4cb": "New VM",
+  "48f1d2eac7fb8ae5": "Side chats are not available in VM threads.",
+  "9f881f982b483cf0": "Not available in VM threads.",
+  "a5eaba17ec6991c4": "New VM",
+  "d0fbfb9a2e3e49b8": "Not available in VM threads",
+  "896482405bd18f66": "Delete VM…",
+  "3cd808a818689822": "VM threads need a Linux x86-64 server.",
+  "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
+  "fa266ef1c5bd58f2": ["The VM root filesystem image is missing: ", ["path"]],
+  "8fb9ebc9ce431103": "The VM root filesystem image is missing on this server.",
+  "f6c31799ebe6902c": ["The VM kernel is missing: ", ["path"]],
+  "042a28f97b6d16d4": "The VM kernel is missing on this server.",
+  "1cd46d84183769d4": ["Firecracker is missing: ", ["path"]],
+  "d88222de9d868ea0": "Firecracker is missing on this server.",
+  "c9283e84cafdf092": ["VM threads need ", ["tool"], " on this server."],
+  "a6d525935c3f4d23": "VM threads need a tool this server is missing.",
+  "e3a31c288850fc23": "This server can't run VM threads.",
+  "38941c74399044a6": "VM threads need the project folder to be a Git repository.",
+  "a1b9d01f56ac23f5": "The selected provider can't run VM threads.",
+  "65a7ee5cf0a82e22": [["provider"], " can't run VM threads."],
+  "25c8762a4f50ed3e": "This thread runs in a VM.",
+  "af416923e278e9d3": "Stopped unexpectedly",
+  "434454a0d31e8eab": "Failed to start",
+  "4a5bb1ce78f7c00a": "The next turn or terminal tries to start the VM again.",
+  "a62e88fcbc2722b0": "Running",
+  "f3417232f4ef1cd7": "The agent and this thread's terminals run in this VM.",
+  "acfbdfd2ce614d67": "Starting",
+  "fcee111e8e777e20": "The VM is starting.",
+  "a6b85203c8577fe8": "Stopping",
+  "0330e587193c6888": "The VM is stopping.",
+  "5c649ff7bd1b9004": "Stopped",
+  "ed55dfa140b3f621": "The VM is stopped and keeps its disk. The next turn or terminal starts it.",
+  "79eb0f309323ba20": "Not created",
+  "57413ec43603cf94": "This thread has no VM yet, or it was deleted. The next turn or terminal creates one from the thread's branch.",
+  "f9ba6be88621ff70": ["Add ", ["host"], " to this project's VM network allowlist"],
+  "905ac49d7cd797d7": "Allow host",
+  "8d383d702e9bc121": "VM",
+  "255bcbd73286a48b": [
+    "VM · ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "f68d7823ecd41bf8": ["Delete the VM of \"", ["title"], "\"?"],
+  "7eb789eaa4cf050c": "Uncommitted or unpushed work in the VM is lost. The conversation stays, and the next turn or terminal starts a fresh VM from the thread's branch.",
+  "f5a5558bbc827947": "Could not delete the VM",
+  "65a3bad3783a1b15": "Files are not available in VM threads."
 }

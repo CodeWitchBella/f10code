@@ -850,7 +850,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     discardComposerDraft(threadRef);
   };
 
-  const gitCwd = thread.worktreePath ?? props.project?.workspaceRoot ?? null;
+  // The project folder's branch and changes are not a VM thread's.
+  const gitCwd =
+    thread.isolation === "vm"
+      ? null
+      : (thread.worktreePath ?? props.project?.workspaceRoot ?? null);
   const linkedPullRequestStatus = useLinkedThreadPullRequestWithSupport(
     thread.environmentId,
     thread.linkedPullRequest,
@@ -2206,7 +2210,11 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     setDragNodeRef(row);
     return leaseRowRef(row);
   };
-  const gitCwd = thread.worktreePath ?? props.project?.workspaceRoot ?? null;
+  // The project folder's branch and changes are not a VM thread's.
+  const gitCwd =
+    thread.isolation === "vm"
+      ? null
+      : (thread.worktreePath ?? props.project?.workspaceRoot ?? null);
   const branchTarget =
     leaseLiveStatus && (thread.branch != null || thread.worktreePath !== null) && gitCwd !== null
       ? { environmentId: thread.environmentId, cwd: gitCwd }

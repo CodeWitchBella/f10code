@@ -30,6 +30,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
+import type { WorkspaceChoice } from "../BranchToolbar.logic";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
@@ -53,7 +54,7 @@ interface ComposerSelectionInput {
   readonly isLocalDraftThread: boolean;
   readonly canOverrideServerThreadEnvMode: boolean;
   readonly setPendingServerThreadEnvModeEntry: Dispatch<
-    SetStateAction<{ readonly threadId: ThreadId; readonly mode: DraftThreadEnvMode } | null>
+    SetStateAction<{ readonly threadId: ThreadId; readonly mode: WorkspaceChoice } | null>
   >;
   readonly setPendingServerThreadStartFromOriginByThreadId: Dispatch<
     SetStateAction<Record<string, boolean>>
@@ -240,17 +241,22 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
   const onProviderModelSelectStable = useStableCallback(onProviderModelSelect);
-  const onEnvModeChange = (mode: DraftThreadEnvMode) => {
+  const onEnvModeChange = (choice: WorkspaceChoice) => {
     if (multipleModelSelections !== null) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     if (canOverrideServerThreadEnvMode) {
-      if (activeThread) setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode });
+      if (activeThread) {
+        setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode: choice });
+      }
       scheduleComposerFocus();
       return;
     }
     if (isLocalDraftThread) {
+      // A VM thread is a new worktree request marked for a VM (D1).
+      const mode: DraftThreadEnvMode = choice === "vm" ? "worktree" : choice;
       setDraftThreadContext(composerDraftTarget, {
         envMode: mode,
+        isolation: choice === "vm" ? "vm" : null,
         workspaceExplicit: true,
         startFromOrigin: resolveNewDraftStartFromOrigin({
           envMode: mode,

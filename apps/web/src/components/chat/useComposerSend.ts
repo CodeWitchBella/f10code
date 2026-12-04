@@ -240,6 +240,10 @@ interface ComposerSendInput {
   readonly sendEnvMode: DraftThreadEnvMode;
   /** Tracked repositories a new worktree takes; undefined leaves the choice to the server. */
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
+  /** The new worktree thread runs in a VM. */
+  readonly vmRequested: boolean;
+  /** Why the chosen VM can't start now; the send refuses rather than start a host worktree. */
+  readonly vmDisabledReason: string | null;
   readonly startFromOrigin: boolean;
   readonly localCheckoutBranchMismatch: {
     readonly threadBranch: string;
@@ -343,6 +347,8 @@ export function useComposerSend(input: ComposerSendInput) {
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
+    vmRequested,
+    vmDisabledReason,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
@@ -1091,10 +1097,15 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
+    if (vmRequested && vmDisabledReason !== null) {
+      setThreadError(threadIdForSend, vmDisabledReason);
+      return;
+    }
+    const isolation = vmRequested && baseBranchForWorktree ? ("vm" as const) : undefined;
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
-    // across it like any other wait before a send.
-    if (baseBranchForWorktree || multipleModelSelections !== null) {
+    // across it like any other wait before a send. A VM thread runs no setup commands.
+    if ((baseBranchForWorktree && isolation === undefined) || multipleModelSelections !== null) {
       const draftBeforeApproval = useComposerDraftStore
         .getState()
         .getComposerDraft(composerDraftTarget);
@@ -1614,7 +1625,11 @@ export function useComposerSend(input: ComposerSendInput) {
                       projectCwd: activeProject.workspaceRoot,
                       baseBranch: baseBranchForWorktree,
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
-                      ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
+                      ...(isolation
+                        ? { isolation }
+                        : worktreeRepositories
+                          ? { repositories: worktreeRepositories }
+                          : {}),
                     },
                     runSetupScript: true,
                   }
