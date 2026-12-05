@@ -5,10 +5,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildGuestImage,
-  decodeClaudeManifest,
   findGuestImageBuildTools,
   GUEST_IMAGE_FILES,
-  guestClaudeFromManifest,
   guestImageInputs,
   guestImageSources,
   staleGuestImageFiles,
@@ -16,7 +14,6 @@ import {
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -52,7 +49,6 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   readonly out: Option.Option<string>;
   readonly force: boolean;
 }) {
-  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
@@ -66,17 +62,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     onSome: (out) => path.resolve(out),
   });
   const sources = yield* guestImageSources;
-  // The server's Agent SDK pins the guest's Claude CLI (apps/server/src/vm/guestClaude.ts).
-  const manifest = yield* path.fromFileUrl(
-    new URL(
-      "../apps/server/node_modules/@anthropic-ai/claude-agent-sdk/manifest.json",
-      import.meta.url,
-    ),
-  );
-  const claude = guestClaudeFromManifest(
-    yield* decodeClaudeManifest(yield* fs.readFileString(manifest)),
-  );
-  const inputs = yield* guestImageInputs({ sources, claude });
+  const inputs = yield* guestImageInputs(sources);
   const files = input.force ? GUEST_IMAGE_FILES : yield* staleGuestImageFiles(directory, inputs);
   const found = files.includes("rootfs.ext4")
     ? yield* findGuestImageBuildTools(env.PATH)
@@ -89,7 +75,6 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     files,
     inputs,
     sources,
-    claude,
     tools: found?.tools,
     output: (chunk) => Effect.sync(() => process.stdout.write(chunk)),
   });

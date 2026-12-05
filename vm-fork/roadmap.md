@@ -68,6 +68,10 @@ every 10 minutes.
 - **Servers sharing a T3 home rebuild each other's image.** Two packaged servers of different
   versions on one home (the desktop app and `npx t3`) each rebuild `vm/images` from their own guest
   files, back and forth.
+- **Claude releases are trusted over HTTPS.** A VM's Claude is checked against the checksum in
+  its release's `manifest.json`, but the manifest's signature (`manifest.json.sig`) isn't verified.
+  The SDK's own pin is the exception: its checksum ships with the server. A VM that boots before
+  its instance's first version check after a server start runs the pin.
 - **A stale image boots while it rebuilds.** Nothing checks that an image's `t3-init` matches the
   server's. When a change breaks that contract (as layers did), record a contract version in the
   image's inputs and refuse older images.
@@ -87,7 +91,7 @@ every 10 minutes.
   Claude settings. `packages/vm-firecracker` calls `process` directly. The git route passes the host
   environment to all of receive-pack as prefixed variables, not only to the upstream push. VM
   terminals never count as busy when a thread settles. **Delete VM** on an idle Claude session logs
-  a harmless warning. Every image update downloads the Claude binary (about 340 MB) again.
+  a harmless warning.
 
 ## Ideas
 

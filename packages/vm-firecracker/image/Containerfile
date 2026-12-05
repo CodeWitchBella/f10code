@@ -1,10 +1,10 @@
 # Guest root filesystem for VM-isolated threads. Build it with `vp run vm:image`,
-# which provides the `claude` build context and turns the result into a
-# read-only ext4 image shared by every VM.
+# which turns the result into a read-only ext4 image shared by every VM.
 #
 # Add the toolchains your projects need to the package list or as extra steps.
 # At runtime only /workspace, /home/agent, /tmp and /run are writable. A project's
-# files come from its project layer, not the image.
+# files come from its project layer and Claude from its own drive at /opt/claude,
+# not the image.
 FROM docker.io/library/node:26.13.1-trixie-slim
 
 RUN apt-get update \
@@ -23,6 +23,8 @@ RUN apt-get update \
   && usermod --password '*' agent \
   && install -d -o agent -g agent -m 0755 /home/agent /workspace \
   && install -d -m 0700 /mnt/data /mnt/layer \
+  && install -d -m 0755 /opt/claude \
+  && ln -s /opt/claude/claude /usr/local/bin/claude \
   && rm -rf /var/tmp && ln -s /tmp /var/tmp \
   && for name in halt poweroff reboot; do ln -s /bin/busybox "/usr/local/sbin/$name"; done
 
@@ -30,4 +32,3 @@ COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0644 resolv.conf /etc/resolv.conf
 COPY --chmod=0644 sshd_config /etc/ssh/sshd_config
 COPY --chmod=0755 t3-init /sbin/t3-init
-COPY --from=claude --chmod=0755 claude /usr/local/bin/claude

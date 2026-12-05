@@ -26,7 +26,6 @@ const FIRECRACKER = "firecracker binary\n";
 const FIRECRACKER_SHA256 = "bda7209ed83acd121c1b7d22cc8d344a37fee9c0e55197f21a8f32cac3b5d6a3";
 const kernelPin = { url: "https://example.test/vmlinux", sha256: KERNEL_SHA256, mode: 0o644 };
 const quiet = () => Effect.void;
-const CLAUDE = { version: "2.1.0", sha256: "c".repeat(64) };
 const SOURCES = [
   { name: "Containerfile", content: "FROM scratch\n" },
   { name: "t3-init", content: "#!/bin/sh\n" },
@@ -170,22 +169,17 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
       }),
     );
 
-    it.effect("changes only the root filesystem's inputs with its sources or Claude", () =>
+    it.effect("changes only the root filesystem's inputs with its sources", () =>
       Effect.gen(function* () {
-        const inputs = yield* guestImageInputs({ sources: SOURCES, claude: CLAUDE });
-        const edited = yield* guestImageInputs({
-          sources: [SOURCES[0]!, { name: "t3-init", content: "#!/bin/sh\nexit 1\n" }],
-          claude: CLAUDE,
-        });
-        const newClaude = yield* guestImageInputs({
-          sources: SOURCES,
-          claude: { ...CLAUDE, version: "2.1.1" },
-        });
+        const inputs = yield* guestImageInputs(SOURCES);
+        const edited = yield* guestImageInputs([
+          SOURCES[0]!,
+          { name: "t3-init", content: "#!/bin/sh\nexit 1\n" },
+        ]);
 
         assert.notEqual(edited["rootfs.ext4"], inputs["rootfs.ext4"]);
-        assert.notEqual(newClaude["rootfs.ext4"], inputs["rootfs.ext4"]);
         assert.equal(edited.vmlinux, inputs.vmlinux);
-        assert.equal(newClaude.firecracker, inputs.firecracker);
+        assert.equal(edited.firecracker, inputs.firecracker);
       }),
     );
 
@@ -194,7 +188,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const dir = yield* tempDir;
-        const inputs = yield* guestImageInputs({ sources: SOURCES, claude: CLAUDE });
+        const inputs = yield* guestImageInputs(SOURCES);
         assert.deepStrictEqual(yield* staleGuestImageFiles(dir, inputs), [...GUEST_IMAGE_FILES]);
 
         for (const name of GUEST_IMAGE_FILES) {
@@ -224,9 +218,8 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         yield* buildGuestImage({
           directory: dir,
           files: [],
-          inputs: yield* guestImageInputs({ sources: SOURCES, claude: CLAUDE }),
+          inputs: yield* guestImageInputs(SOURCES),
           sources: SOURCES,
-          claude: CLAUDE,
           tools: undefined,
           output: quiet,
         }).pipe(Effect.provide(serving("").layer));

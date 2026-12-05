@@ -1,7 +1,7 @@
 /**
  * The VM image: the pinned Firecracker binary and guest kernel, and `rootfs.ext4`, built with
- * rootless Podman from `../image` and the Claude CLI the server's Agent SDK pins. Beside each file,
- * `<name>.inputs` records what it was made from, so a stale file is found without reading it.
+ * rootless Podman from `../image`. Beside each file, `<name>.inputs` records what it was made from,
+ * so a stale file is found without reading it. The guest's Claude comes on its own drive.
  */
 import type { VmSettings } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
@@ -22,26 +22,6 @@ export interface GuestImageSource {
 }
 
 declare const __T3CODE_VM_GUEST_IMAGE__: ReadonlyArray<GuestImageSource> | undefined;
-
-/** The Claude CLI the guest gets: the version the server's Agent SDK was built against. */
-export interface GuestClaude {
-  readonly version: string;
-  readonly sha256: string;
-}
-
-const ClaudeManifest = Schema.Struct({
-  version: Schema.String,
-  platforms: Schema.Struct({ "linux-x64": Schema.Struct({ checksum: Schema.String }) }),
-});
-export const decodeClaudeManifest = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(ClaudeManifest),
-);
-
-/** The guest's Claude CLI, from the Agent SDK's `manifest.json`. */
-export const guestClaudeFromManifest = (manifest: typeof ClaudeManifest.Type): GuestClaude => ({
-  version: manifest.version,
-  sha256: manifest.platforms["linux-x64"].checksum,
-});
 
 export interface PinnedFile {
   readonly url: string;
@@ -89,7 +69,6 @@ export const managedImagesDirectory = (
     ? path.join(baseDir, "vm", "images")
     : undefined;
 
-const CLAUDE_DOWNLOAD_BASE = "https://downloads.claude.ai/claude-code-releases";
 // Extracting into a 64 GiB sparse file costs only the blocks written; resize2fs -M then shrinks it.
 const ROOTFS_STAGING_SIZE = "64G";
 
@@ -142,17 +121,16 @@ const sha256Hex = Effect.fnUntraced(function* (data: string | Uint8Array) {
 
 const pinInputs = (pin: PinnedFile) => `${pin.url} ${pin.sha256}\n`;
 
-export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (input: {
-  readonly sources: ReadonlyArray<GuestImageSource>;
-  readonly claude: GuestClaude;
-}) {
-  const sourceLines = yield* Effect.forEach(input.sources, (source) =>
+export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
+  sources: ReadonlyArray<GuestImageSource>,
+) {
+  const sourceLines = yield* Effect.forEach(sources, (source) =>
     sha256Hex(source.content).pipe(Effect.map((hash) => `${hash}  ${source.name}\n`)),
   );
   return {
     firecracker: pinInputs(PINNED_FILES.firecracker),
     vmlinux: pinInputs(PINNED_FILES.vmlinux),
-    "rootfs.ext4": `${sourceLines.join("")}claude ${input.claude.version} ${input.claude.sha256}\n`,
+    "rootfs.ext4": sourceLines.join(""),
   } satisfies GuestImageInputs;
 });
 
@@ -197,7 +175,7 @@ export type GuestImageOutput = (chunk: Uint8Array) => Effect.Effect<void>;
 const say = (output: GuestImageOutput, line: string) =>
   output(new TextEncoder().encode(`${line}\n`));
 
-const exec = Effect.fnUntraced(function* (
+export const runImageCommand = Effect.fnUntraced(function* (
   output: GuestImageOutput,
   command: string,
   args: ReadonlyArray<string>,
@@ -253,7 +231,14 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   let file = download;
   if (pin.archive) {
     yield* verify(download, pin.url, pin.archive.sha256);
-    yield* exec(output, "tar", ["-xzf", download, "-C", staging, "--", pin.archive.member]);
+    yield* runImageCommand(output, "tar", [
+      "-xzf",
+      download,
+      "-C",
+      staging,
+      "--",
+      pin.archive.member,
+    ]);
     file = path.join(staging, pin.archive.member);
   }
   yield* verify(file, pin.url, pin.sha256);
@@ -273,7 +258,6 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   readonly files: ReadonlyArray<GuestImageFile>;
   readonly inputs: GuestImageInputs;
   readonly sources: ReadonlyArray<GuestImageSource>;
-  readonly claude: GuestClaude;
   /** Needed only to build `rootfs.ext4`. */
   readonly tools: GuestImageBuildTools | undefined;
   readonly output: GuestImageOutput;
@@ -281,7 +265,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const run = (command: string, args: ReadonlyArray<string>, capture = false) =>
-    exec(input.output, command, args, capture);
+    runImageCommand(input.output, command, args, capture);
 
   const buildRootfs = Effect.fnUntraced(function* (target: string, tools: GuestImageBuildTools) {
     const { podman } = tools;
@@ -294,16 +278,6 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     for (const source of input.sources) {
       yield* fs.writeFileString(path.join(context, source.name), source.content);
     }
-    yield* fs.makeDirectory(path.join(staging, "claude"));
-    yield* ensurePinnedFile(
-      path.join(staging, "claude", "claude"),
-      {
-        url: `${CLAUDE_DOWNLOAD_BASE}/${input.claude.version}/linux-x64/claude`,
-        sha256: input.claude.sha256,
-        mode: 0o755,
-      },
-      input.output,
-    );
 
     // An image a killed build left behind.
     yield* run(podman, ["image", "prune", "--force", "--filter", `label=${IMAGE_LABEL}`], true);
@@ -316,8 +290,6 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
         "--layers=false",
         "--force-rm",
         "--pull=missing",
-        "--build-context",
-        `claude=${path.join(staging, "claude")}`,
         "--iidfile",
         imageIdFile,
         "--file",

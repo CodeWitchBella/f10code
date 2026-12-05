@@ -149,7 +149,7 @@ The server keeps its default images folder (`<T3 home>/vm/images`) current
 [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)). Each file's `<name>.inputs`
 records what it was made from: the guest files in
 [`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), which the server bundle
-inlines, the Claude CLI the server's Agent SDK pins, and the Firecracker and kernel pins.
+inlines, and the Firecracker and kernel pins.
 
 - **Only packaged servers update it.** A dev server in the main checkout shares the installed
   app's T3 home. Building the checkout's image there would undo the app's, and the app would build
@@ -158,6 +158,17 @@ inlines, the Claude CLI the server's Agent SDK pins, and the Firecracker and ker
   nobody set up VM threads never downloads and builds an image.
 - **A folder the user points at is theirs.** Setting the images folder or any image file turns
   updates off.
+
+Claude isn't in the image: each VM boots with a read-only drive (`vdd`) for one Claude version
+from `<T3 home>/vm/claude` ([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)), so a Claude
+update needs no Podman and no image rebuild.
+
+- **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
+  the provider's existing update path updates both. A release whose `manifest.json` doesn't list
+  the server's Agent SDK among its tested versions falls back to the SDK's own pin.
+- **Drives are named by version and never change.** Servers sharing a T3 home only ever add the
+  same files. A VM opens its drive at boot and isn't bound to it like a disk to its layer, so a
+  version no instance runs can be removed at any time without reference counting.
 
 ## T3 MCP in VM threads
 

@@ -173,9 +173,14 @@ export class VmBootError extends Schema.TaggedError<VmBootError>()("VmBootError"
   /** Diagnostics only: which boot step failed. */
   stage: Schema.Literals(["disk", "start", "connect"]),
   cause: Schema.optional(Schema.Defect()),
+  /** Replaces the message when the cause says more than serial.log would. */
+  detail: Schema.optional(Schema.String),
 }) {
   override get message(): string {
-    return `The VM for thread ${this.threadId} failed to boot (${this.stage}). Its serial.log has details.`;
+    return (
+      this.detail ??
+      `The VM for thread ${this.threadId} failed to boot (${this.stage}). Its serial.log has details.`
+    );
   }
 }
 
@@ -265,6 +270,14 @@ export interface VmThreadRepository {
 export const VmRepositorySource = Context.Reference<
   (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>
 >("t3/vm/VmRepositorySource", { defaultValue: () => () => Effect.undefined });
+
+/**
+ * The Claude drive a thread's VM boots with: a read-only squashfs holding `claude`, mounted at
+ * /opt/claude. Without one (the default) the VM has no Claude. A failure's message is the boot's.
+ */
+export const VmClaudeSource = Context.Reference<
+  (threadId: ThreadId) => Effect.Effect<string | undefined, { readonly message: string }>
+>("t3/vm/VmClaudeSource", { defaultValue: () => () => Effect.undefined });
 
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 

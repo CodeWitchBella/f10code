@@ -15,6 +15,10 @@
       "types": "./src/guestImage.ts",
       "import": "./src/guestImage.ts"
     },
+    "./claude": {
+      "types": "./src/claudeDrives.ts",
+      "import": "./src/claudeDrives.ts"
+    },
     "./proxy": {
       "types": "./src/VmProxy.ts",
       "import": "./src/VmProxy.ts"

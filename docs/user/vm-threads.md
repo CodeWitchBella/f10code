@@ -42,12 +42,14 @@ vp run vm:image
 
 This puts the image in `~/.t3/vm/images` (or the folder you pass with `--out`), using less than 1 GB of disk space:
 
-- `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, curl, and the Claude CLI version that checkout of T3 Code uses), built with rootless Podman from `packages/vm-firecracker/image/Containerfile`.
+- `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built with rootless Podman from `packages/vm-firecracker/image/Containerfile`.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker, pinned and checksum-verified downloads.
 
 The server looks in `vm/images` in its T3 home folder, which is `~/.t3` unless you changed it. Set **Images folder** in settings if you used `--out`.
 
 After the first build, the server keeps the image in `vm/images` up to date. When an update to T3 Code changes what the image is made from, the server rebuilds the changed files in the background with rootless Podman, writing the output to `build.log` in that folder. VMs keep the current image until the new one is ready and pick it up the next time they start. **Availability** in the VM isolation settings shows an update in progress, a failed one (the server tries again after a restart), or a missing tool that stops it. The server doesn't update an images folder or file you set in settings, and neither does a development server run from a checkout (`vp run dev`); run `vp run vm:image` for those. It rebuilds only what changed (`--force` rebuilds everything).
+
+Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts.
 
 To add toolchains your projects need, edit the Containerfile, build into a folder of your own with `--out`, and set **Images folder** to it, so the server doesn't replace your image with its own. In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. Podman keeps the `node` base image the Containerfile names to speed up rebuilds; remove it with `podman rmi` to reclaim about 250 MB.
 

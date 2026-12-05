@@ -141,6 +141,7 @@ import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.t
 import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
@@ -314,9 +315,16 @@ const layerServerSettings = ServerSettings.layer.pipe(
 
 const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracker.layer).pipe(
   Layer.provideMerge(FirecrackerVmRuntime.layer),
-  Layer.provide(Layer.merge(VmNetworkProxy.layerHandler, VmNetworkProxy.layerRepositorySource)),
-  // Out to the reactors too: they bind the proxy's policy and report what it blocks.
-  Layer.provideMerge(VmNetworkProxy.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      VmNetworkProxy.layerHandler,
+      VmNetworkProxy.layerRepositorySource,
+      VmClaude.layerSource,
+    ),
+  ),
+  // Out to the reactors too: they bind the proxy's policy, report what it blocks, and bind
+  // which Claude each VM runs.
+  Layer.provideMerge(Layer.merge(VmNetworkProxy.layer, VmClaude.layer)),
   Layer.provide(
     Layer.effect(
       VmRuntimeConfig,
@@ -829,6 +837,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer, IdAllocator.layer),
     ),
   ),
+  VmClaude.layerBind.pipe(Layer.provide(ProjectionStoreV2.layer)),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.

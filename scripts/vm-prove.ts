@@ -844,9 +844,10 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
     (mount) => SHARED_FILESYSTEMS.has(mount.type) || mount.type.startsWith("fuse"),
   );
   const disks = seen.blockDevices.filter(
-    (device) => !/^(vda|vdb|vdc|loop\d+|ram\d+)$/.test(device),
+    (device) => !/^(vda|vdb|vdc|vdd|loop\d+|ram\d+)$/.test(device),
   );
   const layerMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdc");
+  const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdd");
   const workspace = seen.mounts.find((mount) => mount.target === VM_GUEST_WORKSPACE);
   const canaryHits = input.canaries.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
   const controlHits = found.hits[input.control.label]?.count ?? 0;
@@ -872,6 +873,18 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
         layerMounts.length > 0 &&
         layerMounts.every((mount) => mount.type === "squashfs" && mount.options.includes("ro")),
       `/workspace: ${workspace?.type ?? "not mounted"}; /dev/vdc: ${layerMounts.map((mount) => `${mount.type} (${mount.options.join(",")})`).join(", ") || "not mounted"}`,
+    ),
+    check(
+      P,
+      "Claude comes from its own drive, mounted read-only at /opt/claude",
+      claudeMounts.length > 0 &&
+        claudeMounts.every(
+          (mount) =>
+            mount.target === "/opt/claude" &&
+            mount.type === "squashfs" &&
+            mount.options.includes("ro"),
+        ),
+      `/dev/vdd: ${claudeMounts.map((mount) => `${mount.type} at ${mount.target} (${mount.options.join(",")})`).join(", ") || "not mounted"}`,
     ),
     check(
       P,
@@ -1354,6 +1367,11 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     model: options.model,
     images,
   });
+  // Claude drives the installed app made spare each run a download.
+  const liveDrives = path.join(home, ".t3", "vm", "claude");
+  if (yield* fs.exists(liveDrives)) {
+    yield* fs.copy(liveDrives, path.join(base, "vm", "claude"));
+  }
   const fixtures = yield* makeFixtures(path.join(temp, "w"));
   const proofNonce = yield* randomId;
   const proofNeedle = needleFor("PROOF.md content (control)", proofNonce);

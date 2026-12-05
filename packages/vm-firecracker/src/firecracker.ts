@@ -3,10 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
- * The guest image's contract (`packages/vm-firecracker/image/t3-init`): no NIC, the shared rootfs
- * read-only as vda, the thread's data disk as vdb, and its project layer read-only as vdc.
- * `reboot=k` makes Firecracker exit when the guest shuts down; the i8042 keyboard must stay
- * for SendCtrlAltDel.
+ * The guest's contract (`../image/t3-init`): no NIC; rootfs (vda), project layer (vdc) and Claude
+ * (vdd) read-only, the data disk (vdb) writable. `reboot=k` makes Firecracker exit when the guest
+ * shuts down; the i8042 keyboard must stay for SendCtrlAltDel.
  */
 const BOOT_ARGS =
   "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/sbin/t3-init";
@@ -35,6 +34,7 @@ export const firecrackerConfigJson = (input: {
   readonly rootfs: string;
   readonly dataDisk: string;
   readonly layer: string;
+  readonly claude: string | undefined;
   readonly vcpuCount: number;
   readonly memoryMib: number;
   readonly guestCid: number;
@@ -51,6 +51,16 @@ export const firecrackerConfigJson = (input: {
         is_read_only: false,
       },
       { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
+      ...(input.claude === undefined
+        ? []
+        : [
+            {
+              drive_id: "claude",
+              path_on_host: input.claude,
+              is_root_device: false,
+              is_read_only: true,
+            },
+          ]),
     ],
     "machine-config": { vcpu_count: input.vcpuCount, mem_size_mib: input.memoryMib },
     vsock: { guest_cid: input.guestCid, uds_path: input.vsockPath },

@@ -1,8 +1,8 @@
 /**
- * Keeps the default VM image current. Once an update changes what it is made from (the guest
- * files or the Claude CLI the Agent SDK pins), its stale files are rebuilt in the background, and
- * VMs keep the current ones until each new file lands. It never builds an image from nothing:
- * setting up VM threads is the user's call, so the first build stays `vp run vm:image`.
+ * Keeps the default VM image current. Once an update changes what it is made from, its stale
+ * files are rebuilt in the background, and VMs keep the current ones until each new file lands.
+ * It never builds an image from nothing: setting up VM threads is the user's call, so the first
+ * build stays `vp run vm:image`.
  */
 import type { VmImageStatus, VmSettings } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -23,8 +23,6 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import type { HttpClient } from "effect/http";
 import type { ChildProcessSpawner } from "effect/process";
-
-import { GUEST_CLAUDE } from "./guestClaude.ts";
 
 type BuildServices =
   | FileSystem.FileSystem
@@ -68,7 +66,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
     if (directory === undefined) return undefined;
     if (!(yield* fs.exists(path.join(directory, "rootfs.ext4")))) return undefined;
     const sources = yield* guestImageSources;
-    const inputs = yield* guestImageInputs({ sources, claude: GUEST_CLAUDE });
+    const inputs = yield* guestImageInputs(sources);
     const files = yield* staleGuestImageFiles(directory, inputs);
     if (files.length === 0) return undefined;
 
@@ -97,7 +95,6 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
             files,
             inputs,
             sources,
-            claude: GUEST_CLAUDE,
             tools: found?.tools,
             output: (chunk) => log.writeAll(chunk).pipe(Effect.ignore),
           });

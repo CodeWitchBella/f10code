@@ -18,7 +18,6 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import { FetchHttpClient } from "effect/http";
 
-import { GUEST_CLAUDE } from "./guestClaude.ts";
 import * as VmImageUpdater from "./VmImageUpdater.ts";
 
 const VM = DEFAULT_SERVER_SETTINGS.vm;
@@ -32,10 +31,7 @@ const staleHome = Effect.fn(function* (tools: ReadonlyArray<string>) {
   const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "vm-image-updater-test-" });
   const images = path.join(baseDir, "vm", "images");
   yield* fs.makeDirectory(images, { recursive: true });
-  const inputs = yield* guestImageInputs({
-    sources: yield* guestImageSources,
-    claude: GUEST_CLAUDE,
-  });
+  const inputs = yield* guestImageInputs(yield* guestImageSources);
   for (const name of ["firecracker", "vmlinux", "rootfs.ext4"] as const) {
     yield* fs.writeFileString(path.join(images, name), "file\n");
     yield* fs.writeFileString(

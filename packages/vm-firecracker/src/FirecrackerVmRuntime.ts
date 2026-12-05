@@ -67,6 +67,7 @@ import {
   VmNotRunningError,
   VmProxyHandler,
   VmPullError,
+  VmClaudeSource,
   VmRepositorySource,
   VmRuntime,
   VmRuntimeConfig,
@@ -157,6 +158,7 @@ const make = Effect.gen(function* () {
   const agentScope = yield* AgentScope;
   const proxyHandler = yield* VmProxyHandler;
   const repositoryFor = yield* VmRepositorySource;
+  const claudeFor = yield* VmClaudeSource;
   const environment = yield* HostProcess.Environment;
   const nodePath = yield* HostProcess.ExecutablePath;
   const userId = yield* HostProcess.UserId;
@@ -435,6 +437,11 @@ const make = Effect.gen(function* () {
         yield* createDisk(paths, tools, settings.diskGib);
       }).pipe(Effect.mapError(fail("disk")));
     }
+    const claude = yield* claudeFor(threadId).pipe(
+      Effect.mapError(
+        (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
+      ),
+    );
 
     const guestCid = allocateCid();
     const scope = yield* Scope.fork(vmsScope);
@@ -448,6 +455,7 @@ const make = Effect.gen(function* () {
           rootfs: files.rootfs,
           dataDisk: paths.dataDisk,
           layer: paths.layer,
+          claude,
           vcpuCount: settings.vcpuCount,
           memoryMib: settings.memoryMib,
           guestCid,
