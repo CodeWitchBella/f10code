@@ -34,6 +34,7 @@
   enableVmThreads ? stdenv.hostPlatform.isLinux && stdenv.hostPlatform.isx86_64,
   openssh,
   e2fsprogs,
+  squashfsTools,
   t3code-unwrapped,
   t3code-resource-monitor ? callPackage ./resource-monitor.nix { inherit t3code-unwrapped; },
 }:
@@ -65,8 +66,8 @@ let
       ":"
       (lib.makeBinPath runtimePackages)
     ]
-    # VM threads look up ssh, ssh-keygen and mkfs.ext4 on PATH. Appended, so the
-    # host's own OpenSSH, which Git also uses, keeps precedence.
+    # VM threads look up ssh, ssh-keygen, mkfs.ext4, git and mksquashfs on PATH.
+    # Appended, so the host's own OpenSSH, which Git also uses, keeps precedence.
     ++ lib.optionals enableVmThreads [
       "--suffix"
       "PATH"
@@ -74,6 +75,8 @@ let
       (lib.makeBinPath [
         openssh
         e2fsprogs
+        git
+        squashfsTools
       ])
     ]
     # Use nixpkgs cloudflared for T3 Connect instead of downloading a copy at runtime.
