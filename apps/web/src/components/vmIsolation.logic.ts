@@ -36,6 +36,37 @@ export function resolveVmUnavailableReason(
   }
 }
 
+/** The server's upkeep of its default VM image, when there is something to say about it. */
+export function resolveVmImageStatus(
+  availability: VmAvailability,
+  resolve: MessageResolver = m,
+): { readonly message: string; readonly problem: boolean } | null {
+  const image = availability.image;
+  if (image === undefined) return null;
+  const detail = image.detail ?? "";
+  switch (image.status) {
+    case "updating":
+      return {
+        message: resolve(msg("Updating the VM image. VMs use the current one until it's ready.")),
+        problem: false,
+      };
+    case "failed":
+      return {
+        message: resolve(
+          msg`Updating the VM image failed: ${{ error: detail }} build.log in the images folder has the details. The server tries again after a restart.`,
+        ),
+        problem: true,
+      };
+    case "outdated":
+      return {
+        message: resolve(
+          msg`The VM image is out of date, and updating it needs ${{ tool: detail }} on this server.`,
+        ),
+        problem: true,
+      };
+  }
+}
+
 /** A VM workspace choice on offer, disabled while `disabledReason` says why. */
 export interface VmWorkspaceOption {
   readonly disabledReason: string | null;

@@ -24190,5 +24190,16 @@
   "3c9ff94c844ffe1a": "Czy ten serwer może teraz uruchamiać wątki VM. Sprawdzane ponownie po zmianie ustawień, po połączeniu aplikacji i po odświeżeniu dostawców.",
   "1267c29c1d40bf6f": "Usunięta",
   "d2cc02a47b8d4e4a": "VM tego wątku została usunięta. Następna tura lub terminal utworzy nową z gałęzi wątku.",
-  "1d8634924b7cebf2": "Ten wątek nie ma jeszcze VM. Następna tura lub terminal utworzy ją z gałęzi wątku."
+  "1d8634924b7cebf2": "Ten wątek nie ma jeszcze VM. Następna tura lub terminal utworzy ją z gałęzi wątku.",
+  "aa3229d8aa2fb2f1": "Aktualizowanie obrazu VM. Do tego czasu maszyny VM używają obecnego.",
+  "25503a198cb8e363": [
+    "Nie udało się zaktualizować obrazu VM: ",
+    ["error"],
+    " Szczegóły są w pliku build.log w folderze obrazów. Serwer spróbuje ponownie po restarcie."
+  ],
+  "42f5e593876b1a46": [
+    "Obraz VM jest nieaktualny, a jego aktualizacja wymaga narzędzia ",
+    ["tool"],
+    " na tym serwerze."
+  ]
 }

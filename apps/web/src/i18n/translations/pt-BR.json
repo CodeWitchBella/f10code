@@ -22593,5 +22593,16 @@
   "3c9ff94c844ffe1a": "Indica se este servidor pode iniciar threads em VM agora. A verificação é refeita após uma mudança nas configurações, quando um app se conecta e quando os provedores são atualizados.",
   "1267c29c1d40bf6f": "Excluída",
   "d2cc02a47b8d4e4a": "A VM desta thread foi excluída. O próximo turno ou terminal cria uma nova a partir do branch da thread.",
-  "1d8634924b7cebf2": "Esta thread ainda não tem VM. O próximo turno ou terminal cria uma a partir do branch da thread."
+  "1d8634924b7cebf2": "Esta thread ainda não tem VM. O próximo turno ou terminal cria uma a partir do branch da thread.",
+  "aa3229d8aa2fb2f1": "Atualizando a imagem da VM. As VMs usam a atual até que ela fique pronta.",
+  "25503a198cb8e363": [
+    "Não foi possível atualizar a imagem da VM: ",
+    ["error"],
+    " O build.log na pasta de imagens tem os detalhes. O servidor tentará de novo após reiniciar."
+  ],
+  "42f5e593876b1a46": [
+    "A imagem da VM está desatualizada, e atualizá-la exige ",
+    ["tool"],
+    " neste servidor."
+  ]
 }

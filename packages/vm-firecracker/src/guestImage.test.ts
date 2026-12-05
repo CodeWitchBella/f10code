@@ -9,7 +9,13 @@ import * as Path from "effect/Path";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { ensurePinnedFile } from "./vm-image.ts";
+import {
+  ensurePinnedFile,
+  GUEST_IMAGE_FILES,
+  guestImageInputs,
+  guestImageSources,
+  staleGuestImageFiles,
+} from "./guestImage.ts";
 
 const KERNEL = "kernel image v1\n";
 const KERNEL_SHA256 = "fa082f4d0b4a6a8b7b335f103f6d09238d9b360af58d3996d3ca834198a6cf19";
@@ -18,6 +24,12 @@ const TAMPERED_SHA256 = "92e78d0b032962f47792a9fa95fd981ef63e1e3ef074d536d6304c7
 const FIRECRACKER = "firecracker binary\n";
 const FIRECRACKER_SHA256 = "bda7209ed83acd121c1b7d22cc8d344a37fee9c0e55197f21a8f32cac3b5d6a3";
 const kernelPin = { url: "https://example.test/vmlinux", sha256: KERNEL_SHA256, mode: 0o644 };
+const quiet = () => Effect.void;
+const CLAUDE = { version: "2.1.0", sha256: "c".repeat(64) };
+const SOURCES = [
+  { name: "Containerfile", content: "FROM scratch\n" },
+  { name: "t3-init", content: "#!/bin/sh\n" },
+];
 
 const serving = (body: string | Uint8Array<ArrayBuffer>) => {
   const requests: Array<string> = [];
@@ -37,7 +49,7 @@ const tempDir = Effect.gen(function* () {
 });
 
 describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFile", () => {
-  it.layer(NodeServices.layer)((it) => {
+  it.layer(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))((it) => {
     it.effect("downloads a missing file, verifies it and installs it", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -46,7 +58,9 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const target = path.join(dir, "vmlinux");
         const http = serving(KERNEL);
 
-        const result = yield* ensurePinnedFile(target, kernelPin).pipe(Effect.provide(http.layer));
+        const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
+          Effect.provide(http.layer),
+        );
 
         assert.equal(result, "downloaded");
         assert.deepStrictEqual(http.requests, ["https://example.test/vmlinux"]);
@@ -64,7 +78,9 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         yield* fs.writeFileString(target, KERNEL);
         const http = serving(KERNEL);
 
-        const result = yield* ensurePinnedFile(target, kernelPin).pipe(Effect.provide(http.layer));
+        const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
+          Effect.provide(http.layer),
+        );
 
         assert.equal(result, "verified");
         assert.deepStrictEqual(http.requests, []);
@@ -79,7 +95,9 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         yield* fs.writeFileString(target, TAMPERED);
         const http = serving(KERNEL);
 
-        const result = yield* ensurePinnedFile(target, kernelPin).pipe(Effect.provide(http.layer));
+        const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
+          Effect.provide(http.layer),
+        );
 
         assert.equal(result, "downloaded");
         assert.equal(yield* fs.readFileString(target), KERNEL);
@@ -93,7 +111,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const dir = yield* tempDir;
         const http = serving(TAMPERED);
 
-        const error = yield* ensurePinnedFile(path.join(dir, "vmlinux"), kernelPin).pipe(
+        const error = yield* ensurePinnedFile(path.join(dir, "vmlinux"), kernelPin, quiet).pipe(
           Effect.provide(http.layer),
           Effect.flip,
         );
@@ -119,24 +137,75 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
           ChildProcess.make("tar", ["-czf", archivePath, "-C", source, "release"]),
         );
         const archive = yield* fs.readFile(archivePath);
-        const archiveSha256 = yield* Effect.gen(function* () {
-          const digest = yield* Digest.Digest;
-          return yield* digest.digestHex(Digest.sha256, archive);
-        }).pipe(Effect.provide(Digest.layerWebCrypto));
+        const digest = yield* Digest.Digest;
+        const archiveSha256 = yield* digest.digestHex(Digest.sha256, archive);
         const dir = yield* tempDir;
         const target = path.join(dir, "firecracker");
 
-        const result = yield* ensurePinnedFile(target, {
-          url: "https://example.test/release.tgz",
-          sha256: FIRECRACKER_SHA256,
-          mode: 0o755,
-          archive: { sha256: archiveSha256, member: "release/firecracker" },
-        }).pipe(Effect.provide(serving(new Uint8Array(archive)).layer));
+        const result = yield* ensurePinnedFile(
+          target,
+          {
+            url: "https://example.test/release.tgz",
+            sha256: FIRECRACKER_SHA256,
+            mode: 0o755,
+            archive: { sha256: archiveSha256, member: "release/firecracker" },
+          },
+          quiet,
+        ).pipe(Effect.provide(serving(new Uint8Array(archive)).layer));
 
         assert.equal(result, "downloaded");
         assert.equal(yield* fs.readFileString(target), FIRECRACKER);
         assert.equal((yield* fs.stat(target)).mode & 0o777, 0o755);
         assert.deepStrictEqual(yield* fs.readDirectory(dir), ["firecracker"]);
+      }),
+    );
+
+    it.effect("reads the build context from the package's image folder", () =>
+      Effect.gen(function* () {
+        const sources = yield* guestImageSources;
+        const names = sources.map((source) => source.name);
+        assert.deepStrictEqual(names, names.toSorted());
+        assert.includeMembers(names, ["Containerfile", "t3-init"]);
+      }),
+    );
+
+    it.effect("changes only the root filesystem's inputs with its sources or Claude", () =>
+      Effect.gen(function* () {
+        const inputs = yield* guestImageInputs({ sources: SOURCES, claude: CLAUDE });
+        const edited = yield* guestImageInputs({
+          sources: [SOURCES[0]!, { name: "t3-init", content: "#!/bin/sh\nexit 1\n" }],
+          claude: CLAUDE,
+        });
+        const newClaude = yield* guestImageInputs({
+          sources: SOURCES,
+          claude: { ...CLAUDE, version: "2.1.1" },
+        });
+
+        assert.notEqual(edited["rootfs.ext4"], inputs["rootfs.ext4"]);
+        assert.notEqual(newClaude["rootfs.ext4"], inputs["rootfs.ext4"]);
+        assert.equal(edited.vmlinux, inputs.vmlinux);
+        assert.equal(newClaude.firecracker, inputs.firecracker);
+      }),
+    );
+
+    it.effect("finds files that are missing, unrecorded or made from other inputs", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* tempDir;
+        const inputs = yield* guestImageInputs({ sources: SOURCES, claude: CLAUDE });
+        assert.deepStrictEqual(yield* staleGuestImageFiles(dir, inputs), [...GUEST_IMAGE_FILES]);
+
+        for (const name of GUEST_IMAGE_FILES) {
+          yield* fs.writeFileString(path.join(dir, name), "file\n");
+        }
+        yield* fs.writeFileString(path.join(dir, "firecracker.inputs"), inputs.firecracker);
+        yield* fs.writeFileString(path.join(dir, "rootfs.ext4.inputs"), "older inputs\n");
+
+        assert.deepStrictEqual(yield* staleGuestImageFiles(dir, inputs), [
+          "vmlinux",
+          "rootfs.ext4",
+        ]);
       }),
     );
   });

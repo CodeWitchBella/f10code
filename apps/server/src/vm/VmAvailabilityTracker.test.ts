@@ -2,12 +2,15 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, type VmAvailability } from "@t3tools/contracts";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import { FetchHttpClient } from "effect/http";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VmAvailabilityTracker from "./VmAvailabilityTracker.ts";
 
@@ -23,12 +26,16 @@ it.effect(
         ),
         Layer.provide(
           Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
             subscribeChanges: PubSub.subscribe(settingsChanges).pipe(
               Effect.map(Stream.fromSubscription),
             ),
           }),
         ),
-        Layer.provide(NodeServices.layer),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "vm-availability-test-" })),
+        Layer.provide(
+          Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto),
+        ),
       );
       yield* Effect.gen(function* () {
         const tracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;

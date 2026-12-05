@@ -142,6 +142,23 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
   compacted on the host (no `e2fsck`, `debugfs`, or hole punching). Firecracker has no discard, so
   disks only grow until **Delete VM**.
 
+## The VM image
+
+The server keeps its default images folder (`<T3 home>/vm/images`) current
+([`VmImageUpdater`](../../apps/server/src/vm/VmImageUpdater.ts),
+[`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)). Each file's `<name>.inputs`
+records what it was made from: the guest files in
+[`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), which the server bundle
+inlines, the Claude CLI the server's Agent SDK pins, and the Firecracker and kernel pins.
+
+- **Only packaged servers update it.** A dev server in the main checkout shares the installed
+  app's T3 home. Building the checkout's image there would undo the app's, and the app would build
+  its own back.
+- **Never from nothing.** The first build is the user's (`vp run vm:image`), so a home where
+  nobody set up VM threads never downloads and builds an image.
+- **A folder the user points at is theirs.** Setting the images folder or any image file turns
+  updates off.
+
 ## T3 MCP in VM threads
 
 - **Default deny.** A VM thread's MCP caller is marked `vm` (also when its thread can't be read),

@@ -11,6 +11,10 @@
       "types": "./src/FirecrackerVmRuntime.ts",
       "import": "./src/FirecrackerVmRuntime.ts"
     },
+    "./image": {
+      "types": "./src/guestImage.ts",
+      "import": "./src/guestImage.ts"
+    },
     "./proxy": {
       "types": "./src/VmProxy.ts",
       "import": "./src/VmProxy.ts"

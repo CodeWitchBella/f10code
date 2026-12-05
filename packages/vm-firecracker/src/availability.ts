@@ -27,7 +27,27 @@ export type VmHostProbe =
     };
 
 // e2fsprogs lives in sbin, which Debian leaves off user PATHs.
-const SBIN_DIRECTORIES = ["/usr/sbin", "/sbin"];
+export const SBIN_DIRECTORIES = ["/usr/sbin", "/sbin"];
+
+/** The executable `name` in the first directory of `searchPath`, then of `extra`, that has one. */
+export const findHostTool = Effect.fnUntraced(function* (
+  name: string,
+  searchPath: string | undefined,
+  extra: ReadonlyArray<string> = [],
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directories = (searchPath ?? "").split(":").filter(path.isAbsolute);
+  for (const directory of [...directories, ...extra]) {
+    const candidate = path.join(directory, name);
+    const executable = yield* fs.stat(candidate).pipe(
+      Effect.map((info) => info.type === "File" && (info.mode & 0o111) !== 0),
+      Effect.orElseSucceed(() => false),
+    );
+    if (executable) return candidate;
+  }
+  return undefined;
+});
 
 const unavailable = (
   reason: NonNullable<VmAvailability["reason"]>,
@@ -84,14 +104,8 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
     return unavailable("firecracker-missing", files.firecracker);
   }
 
-  const searchDirectories = (input.searchPath ?? "").split(":").filter(path.isAbsolute);
-  const findTool = Effect.fnUntraced(function* (name: string, extra: ReadonlyArray<string>) {
-    for (const directory of [...searchDirectories, ...extra]) {
-      const candidate = path.join(directory, name);
-      if (yield* isFile(candidate, true)) return candidate;
-    }
-    return undefined;
-  });
+  const findTool = (name: string, extra: ReadonlyArray<string>) =>
+    findHostTool(name, input.searchPath, extra);
   const ssh = yield* findTool("ssh", []);
   if (ssh === undefined) return unavailable("host-tool-missing", "ssh");
   const sshKeygen = yield* findTool("ssh-keygen", []);

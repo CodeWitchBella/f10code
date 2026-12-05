@@ -84,11 +84,22 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "t3_background_wait",
 ]);
 
+/**
+ * The server's upkeep of its default VM image, absent while it is current or the images are the
+ * user's own. VMs keep the current image meanwhile. `detail`: the error, or the missing tool.
+ */
+export const VmImageStatus = Schema.Struct({
+  status: Schema.Literals(["updating", "failed", "outdated"]),
+  detail: Schema.optionalKey(Schema.String),
+});
+export type VmImageStatus = typeof VmImageStatus.Type;
+
 /** Whether this server can run VM threads; `detail` names the missing file, tool or device. */
 export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,
   reason: Schema.optionalKey(VmUnavailableReason),
   detail: Schema.optionalKey(Schema.String),
+  image: Schema.optionalKey(VmImageStatus),
 });
 export type VmAvailability = typeof VmAvailability.Type;
 

@@ -22691,5 +22691,16 @@
   "3c9ff94c844ffe1a": "Indique si ce serveur peut démarrer des fils en VM maintenant. La vérification est refaite après une modification des paramètres, quand une app se connecte et quand les fournisseurs sont actualisés.",
   "1267c29c1d40bf6f": "Supprimée",
   "d2cc02a47b8d4e4a": "La VM de ce fil a été supprimée. Le prochain tour ou terminal en créera une nouvelle à partir de la branche du fil.",
-  "1d8634924b7cebf2": "Ce fil n’a pas encore de VM. Le prochain tour ou terminal en créera une à partir de la branche du fil."
+  "1d8634924b7cebf2": "Ce fil n’a pas encore de VM. Le prochain tour ou terminal en créera une à partir de la branche du fil.",
+  "aa3229d8aa2fb2f1": "Mise à jour de l’image de la VM. Les VM utilisent l’actuelle jusqu’à ce qu’elle soit prête.",
+  "25503a198cb8e363": [
+    "La mise à jour de l’image de la VM a échoué : ",
+    ["error"],
+    " Le fichier build.log du dossier des images contient les détails. Le serveur réessaiera après un redémarrage."
+  ],
+  "42f5e593876b1a46": [
+    "L’image de la VM est obsolète, et sa mise à jour nécessite ",
+    ["tool"],
+    " sur ce serveur."
+  ]
 }

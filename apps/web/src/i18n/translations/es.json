@@ -22577,5 +22577,16 @@
   "3c9ff94c844ffe1a": "Indica si este servidor puede iniciar hilos en VM ahora. Se vuelve a comprobar tras un cambio de ajustes, cuando se conecta una app y cuando se actualizan los proveedores.",
   "1267c29c1d40bf6f": "Eliminada",
   "d2cc02a47b8d4e4a": "La VM de este hilo se eliminó. El próximo turno o la próxima terminal crea una nueva a partir de la rama del hilo.",
-  "1d8634924b7cebf2": "Este hilo aún no tiene VM. El próximo turno o la próxima terminal crea una a partir de la rama del hilo."
+  "1d8634924b7cebf2": "Este hilo aún no tiene VM. El próximo turno o la próxima terminal crea una a partir de la rama del hilo.",
+  "aa3229d8aa2fb2f1": "Actualizando la imagen de la VM. Las VM usan la actual hasta que esté lista.",
+  "25503a198cb8e363": [
+    "No se pudo actualizar la imagen de la VM: ",
+    ["error"],
+    " El archivo build.log de la carpeta de imágenes tiene los detalles. El servidor lo reintentará tras reiniciarse."
+  ],
+  "42f5e593876b1a46": [
+    "La imagen de la VM está desactualizada y actualizarla requiere ",
+    ["tool"],
+    " en este servidor."
+  ]
 }

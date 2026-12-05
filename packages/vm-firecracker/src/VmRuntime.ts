@@ -22,7 +22,7 @@ import * as Stream from "effect/Stream";
 const encoder = new TextEncoder();
 
 /**
- * The image's layout (`scripts/vm-image`): the repository lives here, an overlay of the thread's
+ * The image's layout (`packages/vm-firecracker/image`): the repository lives here, an overlay of the thread's
  * data disk over its read-only project layer.
  */
 export const VM_GUEST_WORKSPACE = "/workspace";

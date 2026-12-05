@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
- * The guest image's contract (`scripts/vm-image/t3-init`): no NIC, the shared rootfs
+ * The guest image's contract (`packages/vm-firecracker/image/t3-init`): no NIC, the shared rootfs
  * read-only as vda, the thread's data disk as vdb, and its project layer read-only as vdc.
  * `reboot=k` makes Firecracker exit when the guest shuts down; the i8042 keyboard must stay
  * for SendCtrlAltDel.

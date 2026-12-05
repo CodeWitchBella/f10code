@@ -1,4 +1,6 @@
 import "vite-plus/test/config";
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- the VM guest image files are read with this config.
+import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
@@ -20,6 +22,14 @@ import {
 export { shouldBundleCliDependency };
 
 const repoEnv = loadRepoEnv();
+// The server builds VM images from these (`guestImageSources`); a packaged one has no checkout.
+const vmGuestImageDir = NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/image");
+const vmGuestImage = NodeFS.readdirSync(vmGuestImageDir)
+  .toSorted()
+  .map((name) => ({
+    name,
+    content: NodeFS.readFileSync(NodePath.join(vmGuestImageDir, name), "utf8"),
+  }));
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -169,6 +179,7 @@ export default mergeConfig(
         __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
           repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
         ),
+        __T3CODE_VM_GUEST_IMAGE__: JSON.stringify(vmGuestImage),
       },
     },
     test: {

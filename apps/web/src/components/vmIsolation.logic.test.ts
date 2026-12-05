@@ -1,7 +1,11 @@
 import type { VmAvailability, VmState } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveVmStatus, resolveVmWorkspaceOption } from "./vmIsolation.logic";
+import {
+  resolveVmImageStatus,
+  resolveVmStatus,
+  resolveVmWorkspaceOption,
+} from "./vmIsolation.logic";
 
 describe("resolveVmWorkspaceOption", () => {
   const ready = {
@@ -114,5 +118,34 @@ describe("resolveVmStatus", () => {
       ).failure,
     ).toBe("guest panicked");
     expect(resolveVmStatus({ status: "running" }, { ranTurn: true }).failure).toBeNull();
+  });
+});
+
+describe("resolveVmImageStatus", () => {
+  it("says nothing while the image is current or the user's own", () => {
+    expect(resolveVmImageStatus({ available: true })).toBeNull();
+  });
+
+  it("reports an update in progress as no problem, and a failed or blocked one as one", () => {
+    expect(resolveVmImageStatus({ available: true, image: { status: "updating" } })).toEqual({
+      message: "Updating the VM image. VMs use the current one until it's ready.",
+      problem: false,
+    });
+    expect(
+      resolveVmImageStatus({
+        available: true,
+        image: { status: "failed", detail: "`podman` exited with code 125." },
+      }),
+    ).toEqual({
+      message:
+        "Updating the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. The server tries again after a restart.",
+      problem: true,
+    });
+    expect(
+      resolveVmImageStatus({ available: true, image: { status: "outdated", detail: "podman" } }),
+    ).toEqual({
+      message: "The VM image is out of date, and updating it needs podman on this server.",
+      problem: true,
+    });
   });
 });

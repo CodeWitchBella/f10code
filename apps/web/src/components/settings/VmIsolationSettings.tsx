@@ -6,11 +6,11 @@ import {
 } from "@t3tools/contracts";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon, CircleCheckIcon } from "lucide-react";
+import { CircleAlertIcon, CircleCheckIcon, RefreshCwIcon } from "lucide-react";
 import { useRef } from "react";
 
 import { useEnvironmentsWithScope } from "../../state/session";
-import { resolveVmUnavailableReason } from "../vmIsolation.logic";
+import { resolveVmImageStatus, resolveVmUnavailableReason } from "../vmIsolation.logic";
 import { Input } from "../ui/input";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { IntegerSettingField } from "./IntegerSettingField";
@@ -193,6 +193,7 @@ function VmIsolationSection({
       environmentId: environment.environmentId,
       label: environment.label,
       reason: availability ? resolveVmUnavailableReason(availability, m) : null,
+      image: availability ? resolveVmImageStatus(availability, m) : null,
     };
   });
 
@@ -206,7 +207,7 @@ function VmIsolationSection({
         description={gt`Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.`}
         status={
           <ul className="space-y-1">
-            {statuses.map((status) => (
+            {statuses.flatMap((status) => [
               <li key={status.environmentId} className="flex items-start gap-1.5">
                 {status.reason === null ? (
                   <CircleCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" />
@@ -217,8 +218,27 @@ function VmIsolationSection({
                   {statuses.length > 1 ? `${status.label}: ` : null}
                   {status.reason ?? gt`Ready to run VM threads.`}
                 </span>
-              </li>
-            ))}
+              </li>,
+              status.image === null ? null : (
+                <li key={`${status.environmentId}:image`} className="flex items-start gap-1.5">
+                  {status.image.problem ? (
+                    <CircleAlertIcon
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0 text-warning"
+                    />
+                  ) : (
+                    <RefreshCwIcon
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                    />
+                  )}
+                  <span className="min-w-0 break-words">
+                    {statuses.length > 1 ? `${status.label}: ` : null}
+                    {status.image.message}
+                  </span>
+                </li>
+              ),
+            ])}
           </ul>
         }
       />

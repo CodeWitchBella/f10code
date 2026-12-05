@@ -63,8 +63,9 @@ commit records how.
   networking proves too limiting (SSH remotes, raw TCP, UDP), behind the same host policy.
 - **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
   per VM.
-- **Images.** A published base image downloaded on first use; per-project images built from a
-  Dockerfile in the repository.
+- **Images.** A first build started from the app (the server already keeps an image current, but
+  a packaged install still needs a checkout for the first `vp run vm:image`). A published base
+  image downloaded on first use; per-project images built from a Dockerfile in the repository.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.

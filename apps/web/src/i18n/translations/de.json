@@ -22640,5 +22640,16 @@
   "3c9ff94c844ffe1a": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung, beim Verbinden einer App und beim Aktualisieren der Anbieter erneut geprüft.",
   "1267c29c1d40bf6f": "Gelöscht",
   "d2cc02a47b8d4e4a": "Die VM dieses Threads wurde gelöscht. Die nächste Runde oder das nächste Terminal erstellt eine neue aus dem Branch des Threads.",
-  "1d8634924b7cebf2": "Dieser Thread hat noch keine VM. Die nächste Runde oder das nächste Terminal erstellt eine aus dem Branch des Threads."
+  "1d8634924b7cebf2": "Dieser Thread hat noch keine VM. Die nächste Runde oder das nächste Terminal erstellt eine aus dem Branch des Threads.",
+  "aa3229d8aa2fb2f1": "Das VM-Image wird aktualisiert. VMs nutzen bis dahin das aktuelle.",
+  "25503a198cb8e363": [
+    "Das VM-Image konnte nicht aktualisiert werden: ",
+    ["error"],
+    " Details stehen in build.log im Image-Ordner. Der Server versucht es nach einem Neustart erneut."
+  ],
+  "42f5e593876b1a46": [
+    "Das VM-Image ist veraltet, und zum Aktualisieren wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ]
 }
