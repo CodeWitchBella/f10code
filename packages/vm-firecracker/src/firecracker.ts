@@ -34,8 +34,7 @@ export const firecrackerConfigJson = (input: {
   readonly kernel: string;
   readonly rootfs: string;
   readonly dataDisk: string;
-  /** Absent for a disk made before project layers, which holds its whole clone. */
-  readonly layer: string | undefined;
+  readonly layer: string;
   readonly vcpuCount: number;
   readonly memoryMib: number;
   readonly guestCid: number;
@@ -51,16 +50,7 @@ export const firecrackerConfigJson = (input: {
         is_root_device: false,
         is_read_only: false,
       },
-      ...(input.layer === undefined
-        ? []
-        : [
-            {
-              drive_id: "layer",
-              path_on_host: input.layer,
-              is_root_device: false,
-              is_read_only: true,
-            },
-          ]),
+      { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
     ],
     "machine-config": { vcpu_count: input.vcpuCount, mem_size_mib: input.memoryMib },
     vsock: { guest_cid: input.guestCid, uds_path: input.vsockPath },

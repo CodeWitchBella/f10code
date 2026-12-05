@@ -1,7 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
-import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as Effect from "effect/Effect";
@@ -22,7 +21,7 @@ const layer = VmThreadWorkspace.layer.pipe(
 );
 
 it.effect(
-  "gives a fresh disk the branch's clone and the mirror, again after the VM is deleted",
+  "gives a fresh disk the thread's branch and the mirror, again after the VM is deleted",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -43,10 +42,7 @@ it.effect(
         Effect.gen(function* () {
           const calls = yield* fake.calls;
           const exec = calls.findLast((call) => call.type === "exec");
-          assert.includeMembers(exec?.type === "exec" ? [...exec.command] : [], [
-            "t3/vm-thread",
-            VM_GIT_REMOTE_URL,
-          ]);
+          assert.include(exec?.type === "exec" ? exec.command : [], "t3/vm-thread");
           assert.isTrue(fake.guestFiles(threadId).has(guestTranscript));
         });
 

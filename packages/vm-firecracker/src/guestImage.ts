@@ -262,6 +262,8 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   return "downloaded" as const;
 }, Effect.scoped);
 
+const IMAGE_LABEL = "t3code-vm-image";
+
 /**
  * Makes each of `files` in `directory` from `inputs`, then records them. Commands' output and
  * progress lines go to `output`. Running VMs keep the files they opened: each lands by rename.
@@ -285,7 +287,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     const { podman } = tools;
     const staging = yield* fs.makeTempDirectoryScoped({
       directory: input.directory,
-      prefix: ".rootfs-",
+      prefix: ".rootfs.ext4-",
     });
     const context = path.join(staging, "context");
     yield* fs.makeDirectory(context);
@@ -303,10 +305,14 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
       input.output,
     );
 
+    // An image a killed build left behind.
+    yield* run(podman, ["image", "prune", "--force", "--filter", `label=${IMAGE_LABEL}`], true);
     const imageIdFile = path.join(staging, "image-id");
     const imageId = yield* Effect.acquireRelease(
       run(podman, [
         "build",
+        "--label",
+        IMAGE_LABEL,
         "--layers=false",
         "--force-rm",
         "--pull=missing",
@@ -355,6 +361,12 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   }, Effect.scoped);
 
   yield* fs.makeDirectory(input.directory, { recursive: true });
+  // Staging folders a killed build left behind.
+  for (const entry of yield* fs.readDirectory(input.directory)) {
+    if (GUEST_IMAGE_FILES.some((name) => entry.startsWith(`.${name}-`))) {
+      yield* fs.remove(path.join(input.directory, entry), { recursive: true });
+    }
+  }
   const results: Partial<Record<GuestImageFile, "verified" | "downloaded" | "built">> = {};
   for (const name of input.files) {
     const target = path.join(input.directory, name);

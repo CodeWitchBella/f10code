@@ -11,8 +11,6 @@
 #   t3/authorized_keys        per-VM client key the host connects with, as `agent`
 #   upper/, work/, home/      created here on first boot; /workspace is upper/
 #                             over the layer, and only valid over that layer
-#   workspace/                instead of upper/ on disks made before layers: the
-#                             whole clone, kept as it is
 #
 # Firecracker exits when the guest reboots (`reboot=k`), so every way out of
 # this script ends in `reboot -f`: the host's SendCtrlAltDel (SIGINT), and
@@ -82,21 +80,11 @@ busybox ip link set lo up || fail "cannot bring up lo"
 
 mount -t ext4 -o nosuid,nodev /dev/vdb "$DATA" || fail "cannot mount the data disk /dev/vdb"
 chown 0:0 "$DATA" && chmod 0700 "$DATA"
-# An old disk keeps its clone; a disk with upper/ needs the layer it was made over.
-if [ -d "$DATA/workspace" ]; then
-  mount --bind "$DATA/workspace" /workspace || fail "cannot mount /workspace"
-elif [ -b /dev/vdc ]; then
-  mount -t squashfs -o ro,nosuid,nodev /dev/vdc /mnt/layer || fail "cannot mount the project layer /dev/vdc"
-  [ -d "$DATA/upper" ] || install -d -o 1000 -g 1000 -m 0755 "$DATA/upper"
-  [ -d "$DATA/work" ] || install -d -m 0700 "$DATA/work"
-  mount -t overlay -o nosuid,nodev,lowerdir=/mnt/layer,upperdir="$DATA/upper",workdir="$DATA/work" \
-    overlay /workspace || fail "cannot mount /workspace"
-elif [ -d "$DATA/upper" ]; then
-  fail "the data disk's project layer /dev/vdc is missing"
-else
-  install -d -o 1000 -g 1000 -m 0755 "$DATA/workspace"
-  mount --bind "$DATA/workspace" /workspace || fail "cannot mount /workspace"
-fi
+mount -t squashfs -o ro,nosuid,nodev /dev/vdc /mnt/layer || fail "cannot mount the project layer /dev/vdc"
+[ -d "$DATA/upper" ] || install -d -o 1000 -g 1000 -m 0755 "$DATA/upper"
+[ -d "$DATA/work" ] || install -d -m 0700 "$DATA/work"
+mount -t overlay -o nosuid,nodev,lowerdir=/mnt/layer,upperdir="$DATA/upper",workdir="$DATA/work" \
+  overlay /workspace || fail "cannot mount /workspace"
 if [ ! -d "$DATA/home" ]; then
   rm -rf "$DATA/home.new"
   cp -R /etc/skel "$DATA/home.new" &&

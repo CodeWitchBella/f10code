@@ -10,6 +10,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
+  buildGuestImage,
   ensurePinnedFile,
   GUEST_IMAGE_FILES,
   guestImageInputs,
@@ -206,6 +207,31 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
           "vmlinux",
           "rootfs.ext4",
         ]);
+      }),
+    );
+
+    it.effect("clears the staging folders a killed build left behind", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* tempDir;
+        yield* fs.makeDirectory(path.join(dir, ".rootfs.ext4-a1b2c3", "context"), {
+          recursive: true,
+        });
+        yield* fs.makeDirectory(path.join(dir, ".vmlinux-d4e5f6"));
+        yield* fs.writeFileString(path.join(dir, "rootfs.ext4"), "file\n");
+
+        yield* buildGuestImage({
+          directory: dir,
+          files: [],
+          inputs: yield* guestImageInputs({ sources: SOURCES, claude: CLAUDE }),
+          sources: SOURCES,
+          claude: CLAUDE,
+          tools: undefined,
+          output: quiet,
+        }).pipe(Effect.provide(serving("").layer));
+
+        assert.deepStrictEqual(yield* fs.readDirectory(dir), ["rootfs.ext4"]);
       }),
     );
   });

@@ -6,7 +6,6 @@
  */
 import { ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
 import {
   VM_GUEST_HOME,
   type VmError,
@@ -60,18 +59,15 @@ export type VmThreadPrepareError =
   | VmThreadTranscriptsError;
 
 // A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
-// and check out the thread's branch, with the git route (where pushes land) as its upstream. The
-// clone is for a fresh disk in a guest image from before layers, which leaves /workspace empty.
+// and check out the thread's branch, with the git route (where pushes land) as its upstream.
 const PROVISION_SCRIPT = [
   "set -e",
-  "if [ ! -d /workspace/.git ]; then",
-  '  git clone --quiet --branch "$1" -- "$2" /workspace >&2',
-  'elif ! git -C /workspace rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
+  'if ! git -C /workspace rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
   "  git -C /workspace fetch --quiet --prune origin >&2",
   '  git -C /workspace checkout --quiet -B "$1" --track "origin/$1" >&2',
   "fi",
-  '[ -z "$3" ] || git config --global user.name "$3"',
-  '[ -z "$4" ] || git config --global user.email "$4"',
+  '[ -z "$2" ] || git config --global user.name "$2"',
+  '[ -z "$3" ] || git config --global user.email "$3"',
   `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
 ].join("\n");
 
@@ -131,7 +127,6 @@ const make = Effect.gen(function* () {
           PROVISION_SCRIPT,
           "sh",
           input.branch,
-          VM_GIT_REMOTE_URL,
           identity.name ?? "",
           identity.email ?? "",
         ],

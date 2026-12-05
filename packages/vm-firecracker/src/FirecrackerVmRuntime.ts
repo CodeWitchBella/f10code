@@ -435,9 +435,6 @@ const make = Effect.gen(function* () {
         yield* createDisk(paths, tools, settings.diskGib);
       }).pipe(Effect.mapError(fail("disk")));
     }
-    const layer = (yield* fs.exists(paths.layer).pipe(Effect.mapError(fail("disk"))))
-      ? paths.layer
-      : undefined;
 
     const guestCid = allocateCid();
     const scope = yield* Scope.fork(vmsScope);
@@ -450,7 +447,7 @@ const make = Effect.gen(function* () {
           kernel: files.kernel,
           rootfs: files.rootfs,
           dataDisk: paths.dataDisk,
-          layer,
+          layer: paths.layer,
           vcpuCount: settings.vcpuCount,
           memoryMib: settings.memoryMib,
           guestCid,
