@@ -22431,6 +22431,7 @@
     ]
   ],
   "fcf0e95b35573821": "VM",
+  "93e413898ff4a07c": "Se aplica dentro de la VM de este hilo, aislada de tus archivos, inicios de sesión y red.",
   "54299c617e21f4cb": "Nueva VM",
   "48f1d2eac7fb8ae5": "Los chats laterales no están disponibles en los hilos en VM.",
   "9f881f982b483cf0": "No disponible en los hilos en VM.",

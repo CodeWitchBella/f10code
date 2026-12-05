@@ -27,6 +27,7 @@ import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFo
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
 import { DockedPickerContext } from "./ProviderModelPicker";
+import { VmAccessMark } from "./VmAccess";
 import {
   getTraitsSectionVisibility,
   type TraitsSelectionInput,
@@ -703,6 +704,7 @@ function PermissionsMenu(props: {
       >
         <CurrentIcon aria-hidden="true" className="size-3.5" />
         {current.label}
+        <VmAccessMark />
         <ChevronUpIcon aria-hidden="true" className="size-3" />
       </MenuTrigger>
       <MenuPopup

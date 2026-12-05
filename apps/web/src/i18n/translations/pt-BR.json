@@ -22447,6 +22447,7 @@
     ]
   ],
   "fcf0e95b35573821": "VM",
+  "93e413898ff4a07c": "Vale dentro da VM desta thread, isolada dos seus arquivos, logins e rede.",
   "54299c617e21f4cb": "Nova VM",
   "48f1d2eac7fb8ae5": "Os chats paralelos não estão disponíveis nas threads em VM.",
   "9f881f982b483cf0": "Indisponível nas threads em VM.",
