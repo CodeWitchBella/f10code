@@ -24,9 +24,11 @@ every 10 minutes.
   restore until sshd answers 36 ms and first exec 87 ms, against a 303–406 ms cold boot. Background
   processes, in-guest connections and the page cache survived. A connection held to the host closed
   at restore, and a command running over ssh during the snapshot lived on without its connection.
-  Waking an idle-stopped VM takes 2.0 s to the first reply against 1.4 s with the VM still running;
-  most of that gap is the boot and a cold page cache, which a restore skips (not measured end to
-  end).
+  The first reply to a message takes 2.0 s from an idle-stopped VM and 1.4 s from a running VM whose
+  Claude session was released (Claude starting in the guest about 0.4 s, the model about 0.8 s). A
+  hibernated VM always has a released session, so a restore should land near 1.5 s (not measured end
+  to end). Getting to the warm 0.95 s would need the Claude process to survive hibernation, which
+  needs stdio that can be reattached after a restore, not ssh.
 - **Open before it ships:**
   - **Snapshot size.** A full snapshot writes all of the guest's RAM (4096 MiB on disk for 260 MiB
     used), and each hibernated VM keeps the file. Diff snapshots with dirty-page tracking are
@@ -61,7 +63,14 @@ every 10 minutes.
 - **Exec cost.** Every exec, spawn and terminal starts its own ssh client and Node proxy command
   (about 40 MB and 50 ms). An ssh ControlMaster per VM or a guest agent would cut that.
 - **Untested surfaces.** The packaged desktop app (the ssh proxy command runs the server's Node with
-  `ELECTRON_RUN_AS_NODE`), and aarch64 hosts (the image pins are x86_64 only).
+  `ELECTRON_RUN_AS_NODE`, and the image updater needs Podman on its `PATH`), and aarch64 hosts
+  (the image pins are x86_64 only).
+- **Servers sharing a T3 home rebuild each other's image.** Two packaged servers of different
+  versions on one home (the desktop app and `npx t3`) each rebuild `vm/images` from their own guest
+  files, back and forth.
+- **A stale image boots while it rebuilds.** Nothing checks that an image's `t3-init` matches the
+  server's. When a change breaks that contract (as layers did), record a contract version in the
+  image's inputs and refuse older images.
 - **Disks only grow.** Firecracker's virtio-blk has no discard (its PR was closed unmerged in 2026),
   so files a VM deletes keep their space until **Delete VM**. Reclaiming it must happen in the guest
   (`fstrim` once discard lands), never by parsing a disk on the host.
@@ -78,7 +87,7 @@ every 10 minutes.
   Claude settings. `packages/vm-firecracker` calls `process` directly. The git route passes the host
   environment to all of receive-pack as prefixed variables, not only to the upstream push. VM
   terminals never count as busy when a thread settles. **Delete VM** on an idle Claude session logs
-  a harmless warning. Image rebuilds download the Claude binary (about 340 MB) again.
+  a harmless warning. Every image update downloads the Claude binary (about 340 MB) again.
 
 ## Ideas
 
