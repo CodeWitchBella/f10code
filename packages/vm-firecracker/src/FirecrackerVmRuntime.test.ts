@@ -5,18 +5,21 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ThreadId, type VmState } from "@t3tools/contracts";
 import { AgentScope, agentScopeCommand, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -33,6 +36,7 @@ import {
 import * as VmProxy from "./VmProxy.ts";
 import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
 import {
+  VmImageGate,
   VmProxyHandler,
   VmRepositorySource,
   VmRuntime,
@@ -111,6 +115,10 @@ const buildRuntime = (input: {
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly agentScope?: AgentScopeShape;
+  readonly imageGate?: Effect.Effect<
+    Effect.Effect<void, { readonly message: string }> | undefined,
+    { readonly message: string }
+  >;
   readonly scope: Scope.Scope;
 }) =>
   Layer.buildWithScope(
@@ -133,6 +141,7 @@ const buildRuntime = (input: {
       Layer.provide(
         Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),
       ),
+      Layer.provide(Layer.succeed(VmImageGate, input.imageGate ?? Effect.undefined)),
     ),
     input.scope,
   ).pipe(Effect.map((context) => Context.get(context, VmRuntime)));
@@ -180,6 +189,51 @@ describe("FirecrackerVmRuntime", () => {
         assert.isFalse(yield* isAlive(firecracker));
         assert.isFalse(yield* fs.exists(path.join(threadDirectory, RECORD_FILE)));
         yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(hasKvmAndImages)(
+    "holds a start while the image is rebuilt, and fails it when the image can't be",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-runtime-" });
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const rebuilt = yield* Deferred.make<void>();
+        const refuse = yield* Ref.make(false);
+        const runtime = yield* buildRuntime({
+          baseDir,
+          scope,
+          imageGate: Ref.get(refuse).pipe(
+            Effect.flatMap((refused) =>
+              refused
+                ? Effect.fail({ message: "The VM image is out of date." })
+                : Effect.succeed(Deferred.await(rebuilt)),
+            ),
+          ),
+        });
+        const threadId = ThreadId.make("vm-image-gate-test");
+        const states = yield* Queue.unbounded<VmState>();
+        yield* runtime.state(threadId).pipe(
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        const awaitState = (matches: (state: VmState) => boolean) =>
+          Stream.fromQueue(states).pipe(Stream.takeUntil(matches), Stream.runDrain);
+
+        const start = yield* runtime.ensure(threadId).pipe(Effect.flip, Effect.forkScoped);
+        yield* awaitState((state) => state.status === "starting" && state.waitingFor === "image");
+        yield* Deferred.succeed(rebuilt, undefined);
+        // The boot goes on once the image is current: here as far as the disk, which needs a repository.
+        const booted = yield* Fiber.join(start);
+        assert.equal(booted._tag === "VmBootError" ? booted.stage : booted._tag, "disk");
+
+        yield* Ref.set(refuse, true);
+        const refused = yield* Effect.flip(runtime.ensure(threadId));
+        assert.equal(refused.message, "The VM image is out of date.");
+        yield* awaitState((state) => state.failure?.message === "The VM image is out of date.");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

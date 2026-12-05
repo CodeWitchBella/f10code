@@ -4,7 +4,6 @@
  * again, and a changed answer reaches every config subscriber without a reconnect.
  */
 import type { VmAvailability } from "@t3tools/contracts";
-import { GUEST_IMAGE_BUNDLED } from "@t3tools/vm-firecracker/image";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -14,7 +13,6 @@ import type * as Scope from "effect/Scope";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
-import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VmImageUpdater from "./VmImageUpdater.ts";
 
@@ -37,30 +35,20 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const runtime = yield* VmRuntime;
     const settings = yield* ServerSettings.ServerSettingsService;
-    const config = yield* ServerConfig.ServerConfig;
     const changes = yield* PubSub.unbounded<VmAvailability>();
     const last = yield* Ref.make<string | undefined>(undefined);
-    // Only a packaged server keeps the image current. A dev server in the main checkout shares the
-    // installed app's T3 home, and building the checkout's image there would undo the app's.
-    const updater = GUEST_IMAGE_BUNDLED
-      ? yield* VmImageUpdater.make({
-          baseDir: config.baseDir,
-          onSettled: Effect.suspend(() => refresh),
-        })
-      : undefined;
+    const updater = yield* VmImageUpdater.VmImageUpdater;
     const refresh: Effect.Effect<VmAvailability> = Effect.gen(function* () {
       const availability = yield* runtime.availability;
       // A host that can never run a VM never builds an image.
       if (
-        updater === undefined ||
         availability.reason === "unsupported-platform" ||
         availability.reason === "kvm-unavailable"
       ) {
         return availability;
       }
       const image = yield* settings.getSettings.pipe(
-        Effect.flatMap((current) => updater.check(current.vm)),
-        Effect.tapCause((cause) => Effect.logWarning("Checking the VM image failed", cause)),
+        Effect.flatMap((current) => updater.status(current.vm)),
         Effect.orElseSucceed(() => undefined),
       );
       return image === undefined ? availability : { ...availability, image };
@@ -77,7 +65,7 @@ export const layer = Layer.effect(
       Effect.withSpan("VmAvailabilityTracker.refresh"),
     );
     // Settings name the image files, so a change can make VMs available or not.
-    yield* (yield* settings.subscribeChanges).pipe(
+    yield* Stream.merge(yield* settings.subscribeChanges, yield* updater.subscribeChanges).pipe(
       Stream.runForEach(() => refresh),
       Effect.forkScoped,
     );

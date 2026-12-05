@@ -13,6 +13,7 @@ import { FetchHttpClient } from "effect/http";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as VmAvailabilityTracker from "./VmAvailabilityTracker.ts";
+import * as VmImageUpdater from "./VmImageUpdater.ts";
 
 // Story 7: a client that stays connected while the image is built learns it can start VM threads.
 it.effect(
@@ -32,6 +33,7 @@ it.effect(
             ),
           }),
         ),
+        Layer.provide(VmImageUpdater.layer),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "vm-availability-test-" })),
         Layer.provide(
           Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto),

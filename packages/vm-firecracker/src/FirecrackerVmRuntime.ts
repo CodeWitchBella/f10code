@@ -68,6 +68,7 @@ import {
   VmProxyHandler,
   VmPullError,
   VmClaudeSource,
+  VmImageGate,
   VmRepositorySource,
   VmRuntime,
   VmRuntimeConfig,
@@ -138,6 +139,7 @@ interface ThreadEntry {
   readonly threadId: ThreadId;
   readonly lock: Semaphore.Semaphore;
   transition: "starting" | "stopping" | undefined;
+  waitingFor: VmState["waitingFor"];
   vm: RunningVm | undefined;
   failure: VmState["failure"];
 }
@@ -159,6 +161,7 @@ const make = Effect.gen(function* () {
   const proxyHandler = yield* VmProxyHandler;
   const repositoryFor = yield* VmRepositorySource;
   const claudeFor = yield* VmClaudeSource;
+  const imageGate = yield* VmImageGate;
   const environment = yield* HostProcess.Environment;
   const nodePath = yield* HostProcess.ExecutablePath;
   const userId = yield* HostProcess.UserId;
@@ -195,6 +198,7 @@ const make = Effect.gen(function* () {
         threadId,
         lock: Semaphore.makeUnsafe(1),
         transition: undefined,
+        waitingFor: undefined,
         vm: undefined,
         failure: undefined,
       };
@@ -229,7 +233,12 @@ const make = Effect.gen(function* () {
 
   const deriveState = Effect.fnUntraced(function* (threadId: ThreadId): Effect.fn.Return<VmState> {
     const entry = threads.get(threadId);
-    if (entry?.transition !== undefined) return { status: entry.transition };
+    if (entry?.transition !== undefined) {
+      return {
+        status: entry.transition,
+        ...(entry.waitingFor === undefined ? {} : { waitingFor: entry.waitingFor }),
+      };
+    }
     if (entry?.vm !== undefined) return { status: "running" };
     const hasDisk = yield* fs
       .exists(pathsFor(threadId).dataDisk)
@@ -941,7 +950,26 @@ const make = Effect.gen(function* () {
         entry.transition = "starting";
         entry.failure = undefined;
         yield* publish(threadId);
-        const booted = yield* boot(entry, probe.files, probe.tools, settings).pipe(
+        // The image a rebuild replaces lands under the same paths, so the probe's files stay valid.
+        const waitForImage = Effect.gen(function* () {
+          const wait = yield* imageGate;
+          if (wait === undefined) return;
+          entry.waitingFor = "image";
+          yield* publish(threadId);
+          yield* wait.pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                entry.waitingFor = undefined;
+              }),
+            ),
+          );
+        }).pipe(
+          Effect.mapError(
+            (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
+          ),
+        );
+        const booted = yield* waitForImage.pipe(
+          Effect.andThen(boot(entry, probe.files, probe.tools, settings)),
           Effect.tap(({ vm }) =>
             Effect.sync(() => {
               entry.vm = vm;
@@ -1009,7 +1037,9 @@ const make = Effect.gen(function* () {
           Stream.mapEffect(deriveState),
           Stream.changesWith(
             (left, right) =>
-              left.status === right.status && left.failure?.message === right.failure?.message,
+              left.status === right.status &&
+              left.waitingFor === right.waitingFor &&
+              left.failure?.message === right.failure?.message,
           ),
         );
       }),

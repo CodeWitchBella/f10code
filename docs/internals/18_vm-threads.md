@@ -158,6 +158,8 @@ inlines, and the Firecracker and kernel pins.
   nobody set up VM threads never downloads and builds an image.
 - **A folder the user points at is theirs.** Setting the images folder or any image file turns
   updates off.
+- **VM starts wait for it.** A start holds while the image is rebuilt and refuses an image the
+  server can't update, so a guest never runs a `t3-init` from another server version.
 
 Claude isn't in the image: each VM boots with a read-only drive (`vdd`) for one Claude version
 from `<T3 home>/vm/claude` ([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)), so a Claude

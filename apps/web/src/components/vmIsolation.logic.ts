@@ -47,13 +47,13 @@ export function resolveVmImageStatus(
   switch (image.status) {
     case "updating":
       return {
-        message: resolve(msg("Updating the VM image. VMs use the current one until it's ready.")),
+        message: resolve(msg("Updating the VM image. VMs start once it's ready.")),
         problem: false,
       };
     case "failed":
       return {
         message: resolve(
-          msg`Updating the VM image failed: ${{ error: detail }} build.log in the images folder has the details. The server tries again after a restart.`,
+          msg`Updating the VM image failed: ${{ error: detail }} build.log in the images folder has the details. Starting a VM tries again.`,
         ),
         problem: true,
       };
@@ -108,6 +108,9 @@ export function resolveVmWorkspaceOption(
   }
   const disabledReason =
     resolveVmUnavailableReason(availability, resolve) ??
+    (availability.image?.status === "outdated"
+      ? (resolveVmImageStatus(availability, resolve)?.message ?? null)
+      : null) ??
     (!input.projectIsGitRepo
       ? resolve(msg("VM threads need the project folder to be a Git repository."))
       : input.multipleModels
@@ -160,7 +163,10 @@ export function resolveVmStatus(
     case "starting":
       return {
         label: resolve(msg({ context: "VM status" })`Starting`),
-        description: resolve(msg("The VM is starting.")),
+        description:
+          state.waitingFor === "image"
+            ? resolve(msg("Updating the VM image first. The VM starts once it's ready."))
+            : resolve(msg("The VM is starting.")),
         failure: null,
       };
     case "stopping":

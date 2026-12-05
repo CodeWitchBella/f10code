@@ -142,6 +142,7 @@ import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as VmClaude from "./vm/VmClaude.ts";
+import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
@@ -320,11 +321,12 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
       VmNetworkProxy.layerHandler,
       VmNetworkProxy.layerRepositorySource,
       VmClaude.layerSource,
+      VmImageUpdater.layerGate,
     ),
   ),
   // Out to the reactors too: they bind the proxy's policy, report what it blocks, and bind
   // which Claude each VM runs.
-  Layer.provideMerge(Layer.merge(VmNetworkProxy.layer, VmClaude.layer)),
+  Layer.provideMerge(Layer.mergeAll(VmNetworkProxy.layer, VmClaude.layer, VmImageUpdater.layer)),
   Layer.provide(
     Layer.effect(
       VmRuntimeConfig,

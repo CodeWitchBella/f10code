@@ -72,9 +72,10 @@ every 10 minutes.
   its release's `manifest.json`, but the manifest's signature (`manifest.json.sig`) isn't verified.
   The SDK's own pin is the exception: its checksum ships with the server. A VM that boots before
   its instance's first version check after a server start runs the pin.
-- **A stale image boots while it rebuilds.** Nothing checks that an image's `t3-init` matches the
-  server's. When a change breaks that contract (as layers did), record a contract version in the
-  image's inputs and refuse older images.
+- **Images the server doesn't manage aren't checked.** VM starts wait for the server's own image,
+  but an images folder the user set, or a dev server's, boots whatever is there, even with a
+  `t3-init` older than the server's. When a change breaks that contract (as layers did), record a
+  contract version in the image's inputs and refuse older images.
 - **Disks only grow.** Firecracker's virtio-blk has no discard (its PR was closed unmerged in 2026),
   so files a VM deletes keep their space until **Delete VM**. Reclaiming it must happen in the guest
   (`fstrim` once discard lands), never by parsing a disk on the host.

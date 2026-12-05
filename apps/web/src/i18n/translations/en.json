@@ -22282,11 +22282,12 @@
   "1267c29c1d40bf6f": "Deleted",
   "d2cc02a47b8d4e4a": "This thread's VM was deleted. The next turn or terminal creates a new one from the thread's branch.",
   "1d8634924b7cebf2": "This thread has no VM yet. The next turn or terminal creates one from the thread's branch.",
-  "aa3229d8aa2fb2f1": "Updating the VM image. VMs use the current one until it's ready.",
-  "25503a198cb8e363": [
+  "373f09891a6b7876": "Updating the VM image. VMs start once it's ready.",
+  "3bdfa52292a30e73": "Updating the VM image first. The VM starts once it's ready.",
+  "9fc24178ccacea16": [
     "Updating the VM image failed: ",
     ["error"],
-    " build.log in the images folder has the details. The server tries again after a restart."
+    " build.log in the images folder has the details. Starting a VM tries again."
   ],
   "42f5e593876b1a46": [
     "The VM image is out of date, and updating it needs ",

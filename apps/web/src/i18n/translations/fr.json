@@ -22692,11 +22692,12 @@
   "1267c29c1d40bf6f": "Supprimée",
   "d2cc02a47b8d4e4a": "La VM de ce fil a été supprimée. Le prochain tour ou terminal en créera une nouvelle à partir de la branche du fil.",
   "1d8634924b7cebf2": "Ce fil n’a pas encore de VM. Le prochain tour ou terminal en créera une à partir de la branche du fil.",
-  "aa3229d8aa2fb2f1": "Mise à jour de l’image de la VM. Les VM utilisent l’actuelle jusqu’à ce qu’elle soit prête.",
-  "25503a198cb8e363": [
+  "373f09891a6b7876": "Mise à jour de l’image de la VM. Les VM démarrent dès qu’elle est prête.",
+  "3bdfa52292a30e73": "Mise à jour de l’image de la VM d’abord. La VM démarre dès qu’elle est prête.",
+  "9fc24178ccacea16": [
     "La mise à jour de l’image de la VM a échoué : ",
     ["error"],
-    " Le fichier build.log du dossier des images contient les détails. Le serveur réessaiera après un redémarrage."
+    " Le fichier build.log du dossier des images contient les détails. Démarrer une VM relance la mise à jour."
   ],
   "42f5e593876b1a46": [
     "L’image de la VM est obsolète, et sa mise à jour nécessite ",

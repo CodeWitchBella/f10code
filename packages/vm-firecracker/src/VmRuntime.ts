@@ -279,6 +279,17 @@ export const VmClaudeSource = Context.Reference<
   (threadId: ThreadId) => Effect.Effect<string | undefined, { readonly message: string }>
 >("t3/vm/VmClaudeSource", { defaultValue: () => () => Effect.undefined });
 
+/**
+ * What a VM start waits for before it boots: undefined while the image is current, otherwise the
+ * image's rebuild. Fails, as the build can, when the image can't be made current.
+ */
+export const VmImageGate = Context.Reference<
+  Effect.Effect<
+    Effect.Effect<void, { readonly message: string }> | undefined,
+    { readonly message: string }
+  >
+>("t3/vm/VmImageGate", { defaultValue: () => Effect.undefined });
+
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 
 export class VmRuntime extends Context.Reference<{

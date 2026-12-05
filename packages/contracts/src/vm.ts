@@ -86,7 +86,8 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * The server's upkeep of its default VM image, absent while it is current or the images are the
- * user's own. VMs keep the current image meanwhile. `detail`: the error, or the missing tool.
+ * user's own. VM starts wait for an update; the next start retries a `failed` one, and none can
+ * start while it is `outdated`. `detail`: the error, or the missing tool.
  */
 export const VmImageStatus = Schema.Struct({
   status: Schema.Literals(["updating", "failed", "outdated"]),
@@ -109,6 +110,8 @@ export type VmAvailability = typeof VmAvailability.Type;
  */
 export const VmState = Schema.Struct({
   status: Schema.Literals(["absent", "stopped", "starting", "running", "stopping"]),
+  /** What a start waits for: `image`, the server rebuilding the VM image. */
+  waitingFor: Schema.optionalKey(Schema.Literals(["image"])),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({

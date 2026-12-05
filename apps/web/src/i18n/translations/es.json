@@ -22578,11 +22578,12 @@
   "1267c29c1d40bf6f": "Eliminada",
   "d2cc02a47b8d4e4a": "La VM de este hilo se eliminó. El próximo turno o la próxima terminal crea una nueva a partir de la rama del hilo.",
   "1d8634924b7cebf2": "Este hilo aún no tiene VM. El próximo turno o la próxima terminal crea una a partir de la rama del hilo.",
-  "aa3229d8aa2fb2f1": "Actualizando la imagen de la VM. Las VM usan la actual hasta que esté lista.",
-  "25503a198cb8e363": [
+  "373f09891a6b7876": "Actualizando la imagen de la VM. Las VM arrancan cuando esté lista.",
+  "3bdfa52292a30e73": "Primero se actualiza la imagen de la VM. La VM arranca cuando esté lista.",
+  "9fc24178ccacea16": [
     "No se pudo actualizar la imagen de la VM: ",
     ["error"],
-    " El archivo build.log de la carpeta de imágenes tiene los detalles. El servidor lo reintentará tras reiniciarse."
+    " El archivo build.log de la carpeta de imágenes tiene los detalles. Al iniciar una VM se vuelve a intentar."
   ],
   "42f5e593876b1a46": [
     "La imagen de la VM está desactualizada y actualizarla requiere ",

@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as Ref from "effect/Ref";
 import { FetchHttpClient } from "effect/http";
 
@@ -71,6 +71,8 @@ const fakeBuild = Effect.fn(function* (outcome: "succeed" | "fail") {
 
 const layer = Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto);
 
+const PODMAN_FAILED = "`podman` exited with code 125.";
+
 describe("VmImageUpdater", () => {
   it.layer(layer)((it) => {
     it.effect("rebuilds a stale default image once, in the background, and logs the build", () =>
@@ -79,60 +81,71 @@ describe("VmImageUpdater", () => {
         const path = yield* Path.Path;
         const home = yield* staleHome(["podman", "mkfs.ext4", "resize2fs"]);
         const fake = yield* fakeBuild("succeed");
-        const settled = yield* Queue.unbounded<void>();
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
-          onSettled: Queue.offer(settled, undefined),
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
+        const changes = yield* updater.subscribeChanges;
 
-        assert.deepEqual(yield* updater.check(VM), { status: "updating" });
-        assert.deepEqual(yield* updater.check(VM), { status: "updating" });
+        assert.deepEqual(yield* updater.status(VM), { status: "updating" });
+        assert.deepEqual(yield* updater.status(VM), { status: "updating" });
+        const wait = yield* updater.gate(VM);
         yield* Deferred.succeed(fake.release, undefined);
-        yield* Queue.take(settled);
+        yield* wait ?? Effect.die("the start didn't wait for the build");
 
         const builds = yield* Ref.get(fake.builds);
         assert.equal(builds.length, 1);
         assert.deepEqual(builds[0]?.files, ["rootfs.ext4"]);
         assert.equal(builds[0]?.tools?.podman, path.join(home.bin, "podman"));
         assert.equal(yield* fs.readFileString(path.join(home.images, "build.log")), "building\n");
-        assert.isUndefined(yield* updater.check(VM));
+        assert.equal((yield* changes.pipe(Stream.take(2), Stream.runCollect)).length, 2);
+        assert.isUndefined(yield* updater.status(VM));
+        assert.isUndefined(yield* updater.gate(VM));
       }).pipe(Effect.scoped),
     );
 
-    it.effect("keeps a failure until the server restarts", () =>
+    it.effect("keeps a failure for availability checks, and a VM start retries it", () =>
       Effect.gen(function* () {
         const home = yield* staleHome(["podman", "mkfs.ext4", "resize2fs"]);
         const fake = yield* fakeBuild("fail");
-        const settled = yield* Queue.unbounded<void>();
+        yield* Deferred.succeed(fake.release, undefined);
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
-          onSettled: Queue.offer(settled, undefined),
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
 
-        yield* updater.check(VM);
-        yield* Deferred.succeed(fake.release, undefined);
-        yield* Queue.take(settled);
-
-        const failed = { status: "failed", detail: "`podman` exited with code 125." } as const;
-        assert.deepEqual(yield* updater.check(VM), failed);
-        assert.deepEqual(yield* updater.check(VM), failed);
+        const first = yield* updater.gate(VM);
+        const error = yield* Effect.flip(first ?? Effect.die("the start didn't wait"));
+        assert.equal(
+          error.message,
+          `Updating the VM image failed: ${PODMAN_FAILED} build.log in the images folder has the details.`,
+        );
+        const failed = { status: "failed", detail: PODMAN_FAILED } as const;
+        assert.deepEqual(yield* updater.status(VM), failed);
+        assert.deepEqual(yield* updater.status(VM), failed);
         assert.equal((yield* Ref.get(fake.builds)).length, 1);
+
+        const retry = yield* updater.gate(VM);
+        yield* Effect.flip(retry ?? Effect.die("the start didn't retry"));
+        assert.equal((yield* Ref.get(fake.builds)).length, 2);
       }).pipe(Effect.scoped),
     );
 
-    it.effect("says what is missing instead of building without Podman", () =>
+    it.effect("refuses a VM start without Podman, and says what is missing", () =>
       Effect.gen(function* () {
         const home = yield* staleHome([]);
         const fake = yield* fakeBuild("succeed");
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
-          onSettled: Effect.void,
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
 
-        assert.deepEqual(yield* updater.check(VM), { status: "outdated", detail: "podman" });
+        assert.deepEqual(yield* updater.status(VM), { status: "outdated", detail: "podman" });
+        const error = yield* updater.gate(VM).pipe(Effect.asVoid, Effect.flip);
+        assert.equal(
+          error.message,
+          "The VM image is out of date, and updating it needs podman on this server.",
+        );
         assert.equal((yield* Ref.get(fake.builds)).length, 0);
       }).pipe(Effect.scoped),
     );
@@ -141,20 +154,24 @@ describe("VmImageUpdater", () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const home = yield* staleHome(["podman", "mkfs.ext4", "resize2fs"]);
+        const home = yield* staleHome([]);
         const fake = yield* fakeBuild("succeed");
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
-          onSettled: Effect.void,
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
+        const theirs = [
+          { ...VM, imagesDirectory: home.images },
+          { ...VM, rootfsPath: path.join(home.images, "rootfs.ext4") },
+        ];
 
-        assert.isUndefined(yield* updater.check({ ...VM, imagesDirectory: home.images }));
-        assert.isUndefined(
-          yield* updater.check({ ...VM, rootfsPath: path.join(home.images, "rootfs.ext4") }),
-        );
+        for (const settings of theirs) {
+          assert.isUndefined(yield* updater.status(settings));
+          assert.isUndefined(yield* updater.gate(settings));
+        }
         yield* fs.remove(path.join(home.images, "rootfs.ext4"));
-        assert.isUndefined(yield* updater.check(VM));
+        assert.isUndefined(yield* updater.status(VM));
+        assert.isUndefined(yield* updater.gate(VM));
         assert.equal((yield* Ref.get(fake.builds)).length, 0);
       }).pipe(Effect.scoped),
     );

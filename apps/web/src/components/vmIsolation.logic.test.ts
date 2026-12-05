@@ -65,6 +65,17 @@ describe("resolveVmWorkspaceOption", () => {
       { provider: { displayName: "Codex" } },
       "Codex can't run VM threads.",
     ],
+    [
+      // VM starts refuse an image they can't update; a failed update is retried by the next one.
+      "the image is out of date and can't be updated",
+      { availability: { available: true, image: { status: "outdated", detail: "podman" } } },
+      "The VM image is out of date, and updating it needs podman on this server.",
+    ],
+    [
+      "the image is being updated",
+      { availability: { available: true, image: { status: "updating" } } },
+      null,
+    ],
     ["no provider is selected", { provider: null }, "The selected provider can't run VM threads."],
     [
       // Each model of a multiple-model send starts its own thread, and the send must not quietly
@@ -119,6 +130,12 @@ describe("resolveVmStatus", () => {
     ).toBe("guest panicked");
     expect(resolveVmStatus({ status: "running" }, { ranTurn: true }).failure).toBeNull();
   });
+
+  it("says when a start waits for the VM image", () => {
+    expect(
+      resolveVmStatus({ status: "starting", waitingFor: "image" }, { ranTurn: true }).description,
+    ).toBe("Updating the VM image first. The VM starts once it's ready.");
+  });
 });
 
 describe("resolveVmImageStatus", () => {
@@ -128,7 +145,7 @@ describe("resolveVmImageStatus", () => {
 
   it("reports an update in progress as no problem, and a failed or blocked one as one", () => {
     expect(resolveVmImageStatus({ available: true, image: { status: "updating" } })).toEqual({
-      message: "Updating the VM image. VMs use the current one until it's ready.",
+      message: "Updating the VM image. VMs start once it's ready.",
       problem: false,
     });
     expect(
@@ -138,7 +155,7 @@ describe("resolveVmImageStatus", () => {
       }),
     ).toEqual({
       message:
-        "Updating the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. The server tries again after a restart.",
+        "Updating the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. Starting a VM tries again.",
       problem: true,
     });
     expect(

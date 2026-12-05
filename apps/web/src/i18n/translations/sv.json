@@ -22431,11 +22431,12 @@
   "1267c29c1d40bf6f": "Borttagen",
   "d2cc02a47b8d4e4a": "Den här trådens VM har tagits bort. Nästa omgång eller terminal skapar en ny från trådens gren.",
   "1d8634924b7cebf2": "Den här tråden har ingen VM än. Nästa omgång eller terminal skapar en från trådens gren.",
-  "aa3229d8aa2fb2f1": "VM-avbildningen uppdateras. VM:ar använder den nuvarande tills den är klar.",
-  "25503a198cb8e363": [
+  "373f09891a6b7876": "VM-avbildningen uppdateras. VM:ar startar när den är klar.",
+  "3bdfa52292a30e73": "VM-avbildningen uppdateras först. VM:en startar när den är klar.",
+  "9fc24178ccacea16": [
     "Det gick inte att uppdatera VM-avbildningen: ",
     ["error"],
-    " Detaljerna finns i build.log i avbildningsmappen. Servern försöker igen efter en omstart."
+    " Detaljerna finns i build.log i avbildningsmappen. Att starta en VM försöker igen."
   ],
   "42f5e593876b1a46": [
     "VM-avbildningen är inaktuell, och för att uppdatera den krävs ",
