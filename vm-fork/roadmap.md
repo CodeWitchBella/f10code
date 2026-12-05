@@ -3,6 +3,47 @@
 Open work for [VM threads](../docs/internals/18_vm-threads.md) on this fork. Remove an item when it ships; the
 commit records how.
 
+## Next: hibernate idle VMs
+
+Snapshot an idle VM's memory instead of stopping it, so a database or dev server the agent started
+is still there next turn, and idle VMs give back their RAM much sooner than the 10-minute idle stop.
+A Firecracker or image upgrade still loses that state through a cold boot, which beats losing it
+every 10 minutes.
+
+- **The idle stop is what kills an agent's services today.** Claude Code runs each Bash call in its
+  own session, so the `pkill --session` that stops Claude on session release never reaches them:
+  `&`, `nohup` and `setsid` processes all survived it in a test. (On the host, the release killed
+  all three.)
+- **Hibernate only when nothing would break.** A restore resets vsock, which drops ssh sessions
+  (commands, terminals, the Claude process) and guest-to-host connections through the proxy socket.
+  Connections inside the guest survive. Both kinds cross a socket the server owns: ssh sessions hold
+  runtime leases, and `VmProxy` already counts each VM's connections. Pause the VM, then check both
+  (a paused guest opens nothing new); if either is in use, resume and retry later. An open terminal
+  or a live Claude session keeps the VM running, as it does today.
+- **Measured** on one VM (4 GiB RAM, about 260 MiB used): pause 7 ms; full snapshot 2.6–3.4 s;
+  restore until sshd answers 36 ms and first exec 87 ms, against a 303–406 ms cold boot. Background
+  processes, in-guest connections and the page cache survived. A connection held to the host closed
+  at restore, and a command running over ssh during the snapshot lived on without its connection.
+  Waking an idle-stopped VM takes 2.0 s to the first reply against 1.4 s with the VM still running;
+  most of that gap is the boot and a cold page cache, which a restore skips (not measured end to
+  end).
+- **Open before it ships:**
+  - **Snapshot size.** A full snapshot writes all of the guest's RAM (4096 MiB on disk for 260 MiB
+    used), and each hibernated VM keeps the file. Diff snapshots with dirty-page tracking are
+    untested; punching holes over zero pages afterwards took 1.5 s and left 267 MiB.
+  - **Guest clock.** It stops while hibernated (25 s behind after 20 s). Nothing in the guest
+    resyncs it, and the agent user can't set it.
+  - **Invalidation.** A snapshot only fits the Firecracker binary, image and VM config it was taken
+    with. Record them with it and cold-boot on any change; **Delete VM** removes it.
+  - **State.** `VmRuntime.state` derives a hibernated status from the snapshot files, like the
+    others.
+  - **Claude background tasks.** A `run_in_background` task pins the Claude session for up to 4
+    silent hours, which keeps its VM running under the connection rule. Whether VM threads should
+    cap that is open.
+  - **Server stop.** Hibernated VMs outlive a restart as files. Hibernating running idle VMs at stop
+    would cost a snapshot each, which [design.md](design.md) rejects for slowing shutdown.
+  - When it ships, rewrite the hibernation bullet in [design.md](design.md).
+
 ## Known gaps
 
 - **Evals never ran.** The model-facing text for the VM options of `t3_thread_launch`,
@@ -42,9 +83,9 @@ commit records how.
 ## Ideas
 
 - **Speed.** Snapshot-based thread creation: boot a template VM once, snapshot it, restore it per
-  thread; the same mechanism gives fast resume after an idle stop. Hibernation on server stop, or
-  reattaching to running VMs after a restart, for VMs with no turn in flight. Auto-deleting idle VM
-  disks (the transcript mirror keeps the thread readable and the next message recreates the VM).
+  thread. Reattaching to running VMs after a restart, for VMs with no turn in flight. Auto-deleting
+  idle VM disks (the transcript mirror keeps the thread readable and the next message recreates the
+  VM).
 - **Dependency layers.** A second shared read-only layer per project for installed dependencies
   (`node_modules` and the like), keyed by the lockfile, so threads don't each install them.
 - **Guest agent.** Replace sshd with a T3 guest binary for exec, stdio, PTYs and files over vsock,
