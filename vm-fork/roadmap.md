@@ -28,24 +28,11 @@ every 10 minutes.
   Claude session was released (Claude starting in the guest about 0.4 s, the model about 0.8 s). A
   hibernated VM always has a released session, so a restore should land near 1.5 s (not measured end
   to end). In the runtime (4 GiB guest, snapshot on tmpfs): a hibernate took 3.0 s (guest `sync`
-  0.1 s, snapshot 2.75 s), and a restore until sshd answered 58 ms. Getting to the warm 0.95 s would need the Claude process to survive hibernation, which
-  needs stdio that can be reattached after a restore, not ssh.
-- **Open before it ships:**
-  - **Snapshot size.** A full snapshot writes all of the guest's RAM (4096 MiB on disk for 260 MiB
-    used), and each hibernated VM keeps the file. Diff snapshots with dirty-page tracking are
-    untested; punching holes over zero pages afterwards took 1.5 s and left 267 MiB.
-  - **Guest clock.** It stops while hibernated (25 s behind after 20 s). Nothing in the guest
-    resyncs it, and the agent user can't set it.
-  - **Invalidation.** A snapshot only fits the Firecracker binary, image and VM config it was taken
-    with. Record them with it and cold-boot on any change; **Delete VM** removes it.
-  - **State.** `VmRuntime.state` derives a hibernated status from the snapshot files, like the
-    others.
-  - **Claude background tasks.** A `run_in_background` task pins the Claude session for up to 4
-    silent hours, which keeps its VM running under the connection rule. Whether VM threads should
-    cap that is open.
-  - **Server stop.** Hibernated VMs outlive a restart as files. Hibernating running idle VMs at stop
-    would cost a snapshot each, which [design.md](design.md) rejects for slowing shutdown.
-  - When it ships, rewrite the hibernation bullet in [design.md](design.md).
+  0.1 s, snapshot 2.75 s), and a restore until sshd answered 58 ms. Getting to the warm 0.95 s
+  would need the Claude process to survive hibernation, which needs stdio that can be reattached
+  after a restore, not ssh.
+- **What's left:** an MVP is on the `vm-hibernate` branch; [hibernation.md](hibernation.md) lists
+  what it needs before it ships and the open questions.
 
 ## Known gaps
 

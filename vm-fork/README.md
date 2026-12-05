@@ -12,6 +12,7 @@ VM threads let an agent work on input you don't trust (issues from strangers, ne
 - [Internals](../docs/internals/18_vm-threads.md): the invariants VM code must keep. Read it before changing anything VM threads touch.
 - [design.md](design.md): the alternatives v1 rejected, and why.
 - [roadmap.md](roadmap.md): known gaps and ideas.
+- [hibernation.md](hibernation.md): what's left for hibernating idle VMs.
 
 ## Keeping the fork healthy
 
