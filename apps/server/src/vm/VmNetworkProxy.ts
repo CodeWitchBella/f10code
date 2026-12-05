@@ -8,7 +8,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as VmProxy from "@t3tools/vm-firecracker/proxy";
-import { VmProxyHandler } from "@t3tools/vm-firecracker/runtime";
+import { VmProxyHandler, VmRepositorySource } from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -42,6 +42,7 @@ export class VmNetworkProxy extends Context.Service<
   {
     readonly handle: VmProxy.VmProxy["handle"];
     readonly blocked: VmProxy.VmProxy["blocked"];
+    readonly repository: VmProxy.VmProxy["repository"];
     readonly bindPolicy: (policy: PolicyFor) => Effect.Effect<void>;
   }
 >()("t3/vm/VmNetworkProxy") {}
@@ -68,6 +69,14 @@ export const layerHandler = Layer.effect(
   VmProxyHandler,
   Effect.gen(function* () {
     return (yield* VmNetworkProxy).handle;
+  }),
+);
+
+/** New data disks are layered over what the git route serves their thread. */
+export const layerRepositorySource = Layer.effect(
+  VmRepositorySource,
+  Effect.gen(function* () {
+    return (yield* VmNetworkProxy).repository;
   }),
 );
 

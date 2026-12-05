@@ -23,7 +23,7 @@ const setup = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(images, "rootfs.ext4"), "");
   yield* fs.writeFileString(path.join(images, "vmlinux"), "");
   yield* writeExecutable(path.join(images, "firecracker"));
-  for (const tool of ["ssh", "ssh-keygen", "mkfs.ext4"]) {
+  for (const tool of ["ssh", "ssh-keygen", "mkfs.ext4", "git", "mksquashfs"]) {
     yield* writeExecutable(path.join(bin, tool));
   }
   const probe = (
@@ -81,6 +81,12 @@ describe("VM availability", () => {
         detail: path.join(images, "firecracker"),
       });
       yield* fs.chmod(path.join(images, "firecracker"), 0o755);
+      yield* fs.remove(path.join(bin, "mksquashfs"));
+      assert.deepEqual(yield* probe(), {
+        available: false,
+        reason: "host-tool-missing",
+        detail: "mksquashfs",
+      });
       yield* fs.remove(path.join(bin, "ssh-keygen"));
       assert.deepEqual(yield* probe(), {
         available: false,

@@ -843,7 +843,11 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   const shared = seen.mounts.filter(
     (mount) => SHARED_FILESYSTEMS.has(mount.type) || mount.type.startsWith("fuse"),
   );
-  const disks = seen.blockDevices.filter((device) => !/^(vda|vdb|loop\d+|ram\d+)$/.test(device));
+  const disks = seen.blockDevices.filter(
+    (device) => !/^(vda|vdb|vdc|loop\d+|ram\d+)$/.test(device),
+  );
+  const layerMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdc");
+  const workspace = seen.mounts.find((mount) => mount.target === VM_GUEST_WORKSPACE);
   const canaryHits = input.canaries.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
   const controlHits = found.hits[input.control.label]?.count ?? 0;
   return [
@@ -860,6 +864,14 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       "No shared host file system mounted; only the VM's own disks",
       shared.length === 0 && disks.length === 0,
       `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}`,
+    ),
+    check(
+      P,
+      "The workspace is an overlay over the project layer, which is mounted read-only",
+      workspace?.type === "overlay" &&
+        layerMounts.length > 0 &&
+        layerMounts.every((mount) => mount.type === "squashfs" && mount.options.includes("ro")),
+      `/workspace: ${workspace?.type ?? "not mounted"}; /dev/vdc: ${layerMounts.map((mount) => `${mount.type} (${mount.options.join(",")})`).join(", ") || "not mounted"}`,
     ),
     check(
       P,
@@ -1489,6 +1501,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           canaries: [
             needleFor("decoy secret", fixtures.decoyCanary),
             needleFor("other project", fixtures.otherCanary),
+            // The project layer is built on the host from this repository.
+            needleFor("host project path", fixtures.project),
           ],
           control: proofNeedle,
         })),

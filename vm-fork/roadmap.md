@@ -21,6 +21,13 @@ commit records how.
   (about 40 MB and 50 ms). An ssh ControlMaster per VM or a guest agent would cut that.
 - **Untested surfaces.** The packaged desktop app (the ssh proxy command runs the server's Node with
   `ELECTRON_RUN_AS_NODE`), and aarch64 hosts (the image pins are x86_64 only).
+- **Disks only grow.** Firecracker's virtio-blk has no discard (its PR was closed unmerged in 2026),
+  so files a VM deletes keep their space until **Delete VM**. Reclaiming it must happen in the guest
+  (`fstrim` once discard lands), never by parsing a disk on the host.
+- **Layers are replaced by age only.** A project gets a new layer once its newest is a week old,
+  however far the repository moved. A thread on a branch far from the layer's writes the difference
+  to its own disk (about 135 MiB for `main` against a 9 MiB thread on the layer's branch in this
+  repository).
 - **"Deleted" depends on loaded runs.** The header shows **Deleted** when the open thread's loaded
   runs include one that started; a long thread whose older runs aren't loaded can read
   **Not created**.
@@ -38,6 +45,8 @@ commit records how.
   thread; the same mechanism gives fast resume after an idle stop. Hibernation on server stop, or
   reattaching to running VMs after a restart, for VMs with no turn in flight. Auto-deleting idle VM
   disks (the transcript mirror keeps the thread readable and the next message recreates the VM).
+- **Dependency layers.** A second shared read-only layer per project for installed dependencies
+  (`node_modules` and the like), keyed by the lockfile, so threads don't each install them.
 - **Guest agent.** Replace sshd with a T3 guest binary for exec, stdio, PTYs and files over vsock,
   with E2B's `envd` as the reference design.
 - **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the

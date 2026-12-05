@@ -29,8 +29,8 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { answerText, pipeUpstream } from "./http.ts";
-import { GIT_ROUTE_HOST, makeGitRoute } from "./gitRoute.ts";
-import type { VmProxyConnection } from "./VmRuntime.ts";
+import { GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
+import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
 
 export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
 
@@ -112,6 +112,8 @@ export interface VmProxy {
   readonly handle: (connection: VmProxyConnection) => Effect.Effect<void>;
   /** Every denial, as it happens. Events published while nobody subscribes are dropped. */
   readonly blocked: Stream.Stream<VmBlockedRequest>;
+  /** What the git route serves the thread now; `undefined` without a repository or a branch. */
+  readonly repository: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
 }
 
 // Bounded so a guest that floods denials cannot grow host memory; the oldest events go first.
@@ -475,15 +477,10 @@ export const make = Effect.fnUntraced(function* (
       ),
   );
 
+  const hostEnv = options.hostEnv ?? (yield* HostProcess.Environment);
   const routes = new Map<string, Route>([
     [PROVIDER_ROUTE_HOST, providerRoute],
-    [
-      GIT_ROUTE_HOST,
-      yield* makeGitRoute({
-        policy: options.policy,
-        hostEnv: options.hostEnv ?? (yield* HostProcess.Environment),
-      }),
-    ],
+    [GIT_ROUTE_HOST, yield* makeGitRoute({ policy: options.policy, hostEnv })],
     [MCP_ROUTE_HOST, mcpRoute],
   ]);
 
@@ -600,8 +597,16 @@ export const make = Effect.fnUntraced(function* (
     });
   });
 
+  const repository = Effect.fn("VmProxy.repository")(function* (threadId: ThreadId) {
+    const { git } = yield* options.policy(threadId);
+    if (git === undefined || git.branch === null) return undefined;
+    const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
+    return gitDirectory === undefined ? undefined : { gitDirectory, branch: git.branch };
+  });
+
   return {
     handle,
     blocked: Stream.fromPubSub(blockedEvents),
+    repository,
   };
 });

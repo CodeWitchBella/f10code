@@ -3,7 +3,8 @@
 # read-only ext4 image shared by every VM.
 #
 # Add the toolchains your projects need to the package list or as extra steps.
-# At runtime only /workspace, /home/agent, /tmp and /run are writable.
+# At runtime only /workspace, /home/agent, /tmp and /run are writable. A project's
+# files come from its project layer, not the image.
 FROM docker.io/library/node:26.13.1-trixie-slim
 
 RUN apt-get update \
@@ -21,7 +22,7 @@ RUN apt-get update \
   && useradd --uid 1000 --user-group --shell /bin/bash --home-dir /home/agent --no-create-home agent \
   && usermod --password '*' agent \
   && install -d -o agent -g agent -m 0755 /home/agent /workspace \
-  && install -d -m 0700 /mnt/data \
+  && install -d -m 0700 /mnt/data /mnt/layer \
   && rm -rf /var/tmp && ln -s /tmp /var/tmp \
   && for name in halt poweroff reboot; do ln -s /bin/busybox "/usr/local/sbin/$name"; done
 

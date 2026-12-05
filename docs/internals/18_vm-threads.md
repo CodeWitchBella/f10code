@@ -117,6 +117,31 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   the route turns each one off by name; a guest's push must never start the user's hooks.
   Only receive-pack requests carry the host environment, for the upstream push to `origin`.
 
+## Project layers
+
+A thread's `/workspace` is an overlay in the guest: a read-only squashfs of the project's
+repository with a checkout (`vdc`, the project layer) below, the thread's data disk (`vdb`) above.
+A project's threads share its layers in `<T3 home>/vm/layers`, so a thread's disk holds only what
+it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/projectLayers.ts).
+
+- **A layer holds only what the git route serves.** The host builds it by fetching through
+  upload-pack with the route's hidden refs, never a local clone or a copy of `.git`. The build
+  runs with no system or user config, so no hooks or filters, and it leaves out anything that names
+  the host. A change to what the route hides must change the build too.
+- **A disk is bound to its layer for life.** An overlay's upper layer is only valid over the lower
+  layer it was made over, so a layer never changes once built. Each thread directory holds a hard
+  link to its layer (`layer.sqfs`), made before the data disk and removed after it. New disks get
+  the newest layer until it is a week old; after that a new one is built, and existing disks keep
+  theirs.
+- **The link count is the reference count.** A sweep removes a layer's name in the store only when
+  it is the last name (link count 1) and new disks wouldn't get that layer. Removing a name can't
+  take a layer from a disk that links it, so nothing drifts or needs reconciling after a crash.
+  Servers sharing a T3 home need no shared lock either: `link` retries once if another server
+  swept the layer first. Don't add counters, database rows, or copies of layers.
+- **The host never parses a disk the guest wrote.** Data disks are never mounted, checked, or
+  compacted on the host (no `e2fsck`, `debugfs`, or hole punching). Firecracker has no discard, so
+  disks only grow until **Delete VM**.
+
 ## T3 MCP in VM threads
 
 - **Default deny.** A VM thread's MCP caller is marked `vm` (also when its thread can't be read),

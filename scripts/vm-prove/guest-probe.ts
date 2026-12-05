@@ -199,8 +199,8 @@ function inspect(input: InspectInput) {
       .trim()
       .split("\n")
       .map((line) => {
-        const [source = "", target = "", type = ""] = line.split(" ");
-        return { source, target, type };
+        const [source = "", target = "", type = "", options = ""] = line.split(" ");
+        return { source, target, type, options: options.split(",") };
       }),
     blockDevices: NodeFS.readdirSync("/sys/block"),
     interfaces: NodeFS.readdirSync("/sys/class/net"),
@@ -416,7 +416,10 @@ if (import.meta.main) {
   let result: unknown;
   try {
     const probe = PROBES[name as keyof GuestProbes] as (input: unknown) => unknown;
-    result = await probe(JSON.parse(NodeFS.readFileSync(inputPath, "utf8")));
+    const input: unknown = JSON.parse(NodeFS.readFileSync(inputPath, "utf8"));
+    // It names host paths, which a later search must not find in the guest.
+    NodeFS.rmSync(inputPath, { force: true });
+    result = await probe(input);
   } catch (error) {
     result = { probeError: error instanceof Error ? error.message : String(error) };
   }

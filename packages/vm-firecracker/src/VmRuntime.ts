@@ -21,7 +21,10 @@ import * as Stream from "effect/Stream";
 
 const encoder = new TextEncoder();
 
-/** The image's layout (`scripts/vm-image`): the clone lives here, on the thread's data disk. */
+/**
+ * The image's layout (`scripts/vm-image`): the repository lives here, an overlay of the thread's
+ * data disk over its read-only project layer.
+ */
 export const VM_GUEST_WORKSPACE = "/workspace";
 /** The guest user `agent`'s home, also on the data disk. */
 export const VM_GUEST_HOME = "/home/agent";
@@ -102,7 +105,10 @@ export interface VmExecResult {
 
 export interface VmHandle {
   readonly threadId: ThreadId;
-  /** This `ensure` created the data disk: `/workspace` and `/home/agent` start empty. */
+  /**
+   * This `ensure` created the data disk: `/home/agent` starts empty, and `/workspace` shows the
+   * project layer's detached checkout until the thread's branch is checked out.
+   */
   readonly createdDisk: boolean;
   readonly spawn: (input: VmCommand) => Effect.Effect<VmProcess, VmError, Scope.Scope>;
   /** Output beyond 4 MiB per stream is dropped. */
@@ -246,16 +252,35 @@ export interface VmProxyConnection {
   readonly socket: Socket.Socket;
 }
 
+/** What the git route serves a thread: the repository's git directory and the thread's branch. */
+export interface VmThreadRepository {
+  readonly gitDirectory: string;
+  readonly branch: string;
+}
+
+/**
+ * The repository a thread's new data disk is layered over. Without one (the default) the runtime
+ * creates no disk.
+ */
+export const VmRepositorySource = Context.Reference<
+  (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>
+>("t3/vm/VmRepositorySource", { defaultValue: () => () => Effect.undefined });
+
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 
 export class VmRuntime extends Context.Reference<{
   /** Checked on each read: KVM, the image files and host tools can change at any time. */
   readonly availability: Effect.Effect<VmAvailability>;
-  /** Boots the thread's VM, or reuses it, creating its data disk on first use. */
+  /**
+   * Boots the thread's VM, or reuses it, creating its data disk on first use over its project's
+   * layer (from `VmRepositorySource`).
+   */
   readonly ensure: (threadId: ThreadId) => Effect.Effect<VmHandle, VmError>;
   /** Shuts the VM down; its disk stays. */
   readonly stop: (threadId: ThreadId) => Effect.Effect<void>;
-  /** Stops the VM and removes its disk and keys. The next `ensure` starts from scratch. */
+  /**
+   * Stops the VM and removes its disk, keys and layer link. The next `ensure` starts from scratch.
+   */
   readonly delete: (threadId: ThreadId) => Effect.Effect<void, VmDeleteError>;
   /** The current state, then every change. */
   readonly state: (threadId: ThreadId) => Stream.Stream<VmState>;

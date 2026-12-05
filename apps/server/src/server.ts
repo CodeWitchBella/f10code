@@ -314,7 +314,7 @@ const layerServerSettings = ServerSettings.layer.pipe(
 
 const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracker.layer).pipe(
   Layer.provideMerge(FirecrackerVmRuntime.layer),
-  Layer.provide(VmNetworkProxy.layerHandler),
+  Layer.provide(Layer.merge(VmNetworkProxy.layerHandler, VmNetworkProxy.layerRepositorySource)),
   // Out to the reactors too: they bind the proxy's policy and report what it blocks.
   Layer.provideMerge(VmNetworkProxy.layer),
   Layer.provide(

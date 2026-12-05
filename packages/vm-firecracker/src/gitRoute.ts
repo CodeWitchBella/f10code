@@ -28,9 +28,19 @@ const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin";
 // handoff and review refs, and whatever else lives outside them can't be fetched, seen or pushed to.
 const VISIBLE_REF_PREFIXES = ["refs/heads", "refs/remotes"];
 
+/**
+ * The refs a guest may see, as git config: `transfer` for the route (upload and receive pack),
+ * `uploadpack` for a host fetch that must get no more than a guest could.
+ */
+export const hiddenRefsConfig = (
+  section: "transfer" | "uploadpack",
+): ReadonlyArray<readonly [string, string]> => [
+  [`${section}.hideRefs`, "refs"],
+  ...VISIBLE_REF_PREFIXES.map((prefix) => [`${section}.hideRefs`, `!${prefix}`] as const),
+];
+
 const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
-  ["transfer.hideRefs", "refs"],
-  ...VISIBLE_REF_PREFIXES.map((prefix) => ["transfer.hideRefs", `!${prefix}`] as const),
+  ...hiddenRefsConfig("transfer"),
   ["http.getanyfile", "false"],
   ["http.receivepack", "true"],
   ["receive.fsckObjects", "true"],
@@ -120,7 +130,7 @@ const NON_INTERACTIVE_ENV = {
 };
 const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
-const configEnv = (entries: ReadonlyArray<readonly [string, string]>) => {
+export const configEnv = (entries: ReadonlyArray<readonly [string, string]>) => {
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
   entries.forEach(([key, value], index) => {
     env[`GIT_CONFIG_KEY_${index}`] = key;
@@ -277,6 +287,12 @@ const revParse = Effect.fn("VmProxy.gitRoute.revParse")(function* (
   return result.exitCode === 0 && directory !== "" ? directory : undefined;
 });
 
+/** The git directory the route serves for a project directory; `undefined` when it has none. */
+export const servedGitDirectory = (
+  workspaceRoot: string,
+  hostEnv: Readonly<Record<string, string | undefined>>,
+) => revParse(workspaceRoot, { PATH: hostEnv.PATH ?? DEFAULT_PATH }, "--git-common-dir");
+
 /**
  * Turns off every hook the repository's config defines (`hook.<name>.command`), so a guest's push
  * runs only T3's hooks; `undefined` when the config can't be read.
@@ -333,9 +349,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
       }
       const { git } = yield* options.policy(threadId);
       const repository =
-        git === undefined
-          ? undefined
-          : yield* revParse(git.workspaceRoot, baseEnv, "--git-common-dir");
+        git === undefined ? undefined : yield* servedGitDirectory(git.workspaceRoot, baseEnv);
       if (git === undefined || repository === undefined) {
         return yield* answerText(response, 404, "This thread's project has no git repository.\n");
       }

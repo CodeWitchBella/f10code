@@ -17,7 +17,21 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
   through DNS or SNI inspection. It is the upgrade path if proxy-only networking proves too
   limiting, behind the same host-side policy.
 - **A shared workspace folder** (NFS, SSHFS; Firecracker has no virtiofs). Live sharing would be a
-  large hole. The guest clones over the git route, and the host sees the work when it is pushed.
+  large hole. The guest starts from the read-only project layer and fetches over the git route,
+  and the host sees the work when it is pushed.
+- **Per-thread disk copies for workspaces** (reflinks, or a full copy of a template disk). Reflinks
+  need btrfs or XFS, and Ubuntu installs ext4, also under its disk encryption. A full copy costs a
+  whole checkout per thread. A shared read-only project layer under an overlay in the guest works
+  on any host file system.
+- **Block-level layering** (qcow2 backing files, dm-snapshot, a vhost-user-blk backend).
+  Firecracker takes raw files only, dm-snapshot needs root, and a block backend adds a component to
+  every disk read. A file-level layer can also be built from exactly what the git route serves.
+- **Building project layers in a VM.** The build reads only the host repository through upload-pack,
+  as the git route does, with no config, hooks or filters. A VM would add a boot to every build and
+  protect nothing the route doesn't already expose.
+- **Compacting data disks on the host** (`e2fsck -E discard`, `zerofree`, hole punching). It parses
+  a file system the guest wrote, with host tools, as the server's user. Compaction has to happen in
+  the guest.
 - **A mirror of the remote for the git route.** Serving the project's own `.git` needs no fetch
   credentials or mirror upkeep, works for projects without a remote, and lets a thread start from
   unpushed local commits.

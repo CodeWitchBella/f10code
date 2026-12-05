@@ -1,13 +1,18 @@
 #!/bin/sh
 # PID 1 of a T3 Code VM. The root filesystem is read-only and shared by every
-# VM; per-VM state lives on the data disk (/dev/vdb). There is no NIC: the host
-# reaches sshd over vsock port 22, and the guest reaches the host proxy through
-# forwarders on 127.0.0.1:3128 and 127.0.0.1:80 (vsock CID 2, PROXY_PORT).
+# VM; per-VM state lives on the data disk (/dev/vdb), over the project layer
+# (/dev/vdc), a read-only squashfs of the repository shared by the project's VMs.
+# There is no NIC: the host reaches sshd over vsock port 22, and the guest
+# reaches the host proxy through forwarders on 127.0.0.1:3128 and 127.0.0.1:80
+# (vsock CID 2, PROXY_PORT).
 #
 # Data disk contract (the host creates it with `mkfs.ext4 -d`):
 #   t3/ssh_host_ed25519_key   per-VM sshd host key (the host pins its public half)
 #   t3/authorized_keys        per-VM client key the host connects with, as `agent`
-#   workspace/, home/         created here on first boot, owned by agent (1000)
+#   upper/, work/, home/      created here on first boot; /workspace is upper/
+#                             over the layer, and only valid over that layer
+#   workspace/                instead of upper/ on disks made before layers: the
+#                             whole clone, kept as it is
 #
 # Firecracker exits when the guest reboots (`reboot=k`), so every way out of
 # this script ends in `reboot -f`: the host's SendCtrlAltDel (SIGINT), and
@@ -43,6 +48,7 @@ shutdown_now() {
   kill -KILL -1 2>/dev/null
   sync
   umount /workspace /home/agent 2>/dev/null
+  umount /mnt/layer 2>/dev/null
   umount "$DATA" 2>/dev/null || mount -o remount,ro "$DATA" 2>/dev/null
   sync
   busybox reboot -f
@@ -76,8 +82,20 @@ busybox ip link set lo up || fail "cannot bring up lo"
 
 mount -t ext4 -o nosuid,nodev /dev/vdb "$DATA" || fail "cannot mount the data disk /dev/vdb"
 chown 0:0 "$DATA" && chmod 0700 "$DATA"
-if [ ! -d "$DATA/workspace" ]; then
+# An old disk keeps its clone; a disk with upper/ needs the layer it was made over.
+if [ -d "$DATA/workspace" ]; then
+  mount --bind "$DATA/workspace" /workspace || fail "cannot mount /workspace"
+elif [ -b /dev/vdc ]; then
+  mount -t squashfs -o ro,nosuid,nodev /dev/vdc /mnt/layer || fail "cannot mount the project layer /dev/vdc"
+  [ -d "$DATA/upper" ] || install -d -o 1000 -g 1000 -m 0755 "$DATA/upper"
+  [ -d "$DATA/work" ] || install -d -m 0700 "$DATA/work"
+  mount -t overlay -o nosuid,nodev,lowerdir=/mnt/layer,upperdir="$DATA/upper",workdir="$DATA/work" \
+    overlay /workspace || fail "cannot mount /workspace"
+elif [ -d "$DATA/upper" ]; then
+  fail "the data disk's project layer /dev/vdc is missing"
+else
   install -d -o 1000 -g 1000 -m 0755 "$DATA/workspace"
+  mount --bind "$DATA/workspace" /workspace || fail "cannot mount /workspace"
 fi
 if [ ! -d "$DATA/home" ]; then
   rm -rf "$DATA/home.new"
@@ -86,7 +104,6 @@ if [ ! -d "$DATA/home" ]; then
     chmod 0755 "$DATA/home.new" &&
     mv "$DATA/home.new" "$DATA/home" || fail "cannot create /home/agent"
 fi
-mount --bind "$DATA/workspace" /workspace || fail "cannot mount /workspace"
 mount --bind "$DATA/home" /home/agent || fail "cannot mount /home/agent"
 
 [ -f "$DATA/t3/ssh_host_ed25519_key" ] || fail "data disk has no t3/ssh_host_ed25519_key"

@@ -1,6 +1,6 @@
 /**
- * `VmRuntime` on Firecracker: one VM per thread, a shared read-only rootfs and a
- * per-thread data disk, guest commands over ssh through the vsock socket.
+ * `VmRuntime` on Firecracker: one VM per thread, a shared read-only rootfs, a per-thread
+ * data disk over a shared project layer, guest commands over ssh through the vsock socket.
  */
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import type { ThreadId, VmSettings, VmState } from "@t3tools/contracts";
@@ -37,6 +37,7 @@ import {
   sendCtrlAltDel,
 } from "./firecracker.ts";
 import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
+import { makeProjectLayers, THREAD_LAYER_FILE } from "./projectLayers.ts";
 import {
   isAlive,
   killRecorded,
@@ -66,6 +67,7 @@ import {
   VmNotRunningError,
   VmProxyHandler,
   VmPullError,
+  VmRepositorySource,
   VmRuntime,
   VmRuntimeConfig,
   VmUnavailableError,
@@ -91,13 +93,21 @@ const isGuestArchiveError = Schema.is(GuestArchiveError);
 
 /** A host-side boot step failed; the cause of a `VmBootError`. */
 class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepError", {
-  step: Schema.Literals(["ssh-keygen", "mkfs.ext4", "socket-path", "runtime-directory"]),
+  // `repository`: the thread has no repository and branch to layer a new disk over.
+  step: Schema.Literals([
+    "ssh-keygen",
+    "mkfs.ext4",
+    "repository",
+    "socket-path",
+    "runtime-directory",
+  ]),
   exitCode: Schema.optional(Schema.Number),
 }) {}
 
 interface ThreadPaths {
   readonly directory: string;
   readonly dataDisk: string;
+  readonly layer: string;
   readonly keys: string;
   readonly clientKey: string;
   readonly knownHosts: string;
@@ -146,6 +156,7 @@ const make = Effect.gen(function* () {
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const agentScope = yield* AgentScope;
   const proxyHandler = yield* VmProxyHandler;
+  const repositoryFor = yield* VmRepositorySource;
   const environment = yield* HostProcess.Environment;
   const nodePath = yield* HostProcess.ExecutablePath;
   const userId = yield* HostProcess.UserId;
@@ -165,6 +176,11 @@ const make = Effect.gen(function* () {
   const ownerStartTime = yield* processIdentity(process.pid);
 
   yield* reapOrphans({ threadsDirectory, runtimeRoot });
+  const layers = yield* makeProjectLayers({
+    directory: path.join(config.baseDir, "vm", "layers"),
+    searchPath: environment.PATH,
+  });
+  yield* layers.sweep;
 
   const threads = new Map<ThreadId, ThreadEntry>();
   const changes = yield* PubSub.unbounded<ThreadId>();
@@ -193,6 +209,7 @@ const make = Effect.gen(function* () {
     return {
       directory,
       dataDisk: path.join(directory, "data.ext4"),
+      layer: path.join(directory, THREAD_LAYER_FILE),
       keys,
       clientKey: path.join(keys, "client_key"),
       knownHosts: path.join(keys, "known_hosts"),
@@ -272,14 +289,21 @@ const make = Effect.gen(function* () {
     yield* fs.remove(`${hostKey}.pub`);
     const pending = `${paths.dataDisk}.pending`;
     yield* fs.remove(pending, { force: true });
+    // Sized first, mkfs discards it and trusts the zeros, so neither it nor the guest's lazy init
+    // writes the inode tables (about 320 MiB at 20 GiB); a small, unzeroed journal for the same.
+    yield* fs.writeFile(pending, new Uint8Array());
+    yield* fs.truncate(pending, diskGib * 1024 ** 3);
     yield* runTool("mkfs.ext4", tools.mkfsExt4, [
       "-q",
+      "-E",
+      "lazy_journal_init=1",
+      "-J",
+      "size=32",
       "-d",
       staging,
       "-L",
       "t3-data",
       pending,
-      `${diskGib}G`,
     ]);
     yield* fs.rename(pending, paths.dataDisk);
     yield* fs.remove(staging, { recursive: true, force: true });
@@ -401,9 +425,19 @@ const make = Effect.gen(function* () {
       .makeDirectory(paths.directory, { recursive: true, mode: 0o700 })
       .pipe(Effect.mapError(fail("disk")));
     const createdDisk = !(yield* fs.exists(paths.dataDisk).pipe(Effect.mapError(fail("disk"))));
+    // The layer link first: an overlay is only valid over the layer it was made over, so a disk
+    // never exists without its link, and the link never changes while the disk does.
     if (createdDisk) {
-      yield* createDisk(paths, tools, settings.diskGib).pipe(Effect.mapError(fail("disk")));
+      yield* Effect.gen(function* () {
+        const repository = yield* repositoryFor(threadId);
+        if (repository === undefined) return yield* new VmHostStepError({ step: "repository" });
+        yield* layers.link({ repository, target: paths.layer, tools });
+        yield* createDisk(paths, tools, settings.diskGib);
+      }).pipe(Effect.mapError(fail("disk")));
     }
+    const layer = (yield* fs.exists(paths.layer).pipe(Effect.mapError(fail("disk"))))
+      ? paths.layer
+      : undefined;
 
     const guestCid = allocateCid();
     const scope = yield* Scope.fork(vmsScope);
@@ -416,6 +450,7 @@ const make = Effect.gen(function* () {
           kernel: files.kernel,
           rootfs: files.rootfs,
           dataDisk: paths.dataDisk,
+          layer,
           vcpuCount: settings.vcpuCount,
           memoryMib: settings.memoryMib,
           guestCid,
@@ -944,13 +979,18 @@ const make = Effect.gen(function* () {
       entry,
       Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
-        yield* fs
-          .remove(pathsFor(threadId).directory, { recursive: true, force: true })
-          .pipe(Effect.mapError((cause) => new VmDeleteError({ threadId, cause })));
+        const paths = pathsFor(threadId);
+        // The disk before its layer link, which must outlive it.
+        yield* fs.remove(paths.dataDisk, { force: true }).pipe(
+          Effect.andThen(fs.remove(paths.directory, { recursive: true, force: true })),
+          Effect.mapError((cause) => new VmDeleteError({ threadId, cause })),
+        );
         entry.failure = undefined;
         yield* publish(threadId);
       }),
     );
+    // Outside the thread's lock: it waits for any build of the same project.
+    yield* layers.sweep;
   }, provideHost);
 
   const state = (threadId: ThreadId) =>

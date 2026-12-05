@@ -32,7 +32,14 @@ import {
 } from "./processRecords.ts";
 import * as VmProxy from "./VmProxy.ts";
 import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
-import { VmProxyHandler, VmRuntime, VmRuntimeConfig, type VmProxyConnection } from "./VmRuntime.ts";
+import {
+  VmProxyHandler,
+  VmRepositorySource,
+  VmRuntime,
+  VmRuntimeConfig,
+  type VmProxyConnection,
+  type VmThreadRepository,
+} from "./VmRuntime.ts";
 
 const IMAGES = NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
 const hasKvmAndImages = (() => {
@@ -102,6 +109,7 @@ const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
+  readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly agentScope?: AgentScopeShape;
   readonly scope: Scope.Scope;
 }) =>
@@ -122,6 +130,9 @@ const buildRuntime = (input: {
       ),
       Layer.provide(layerNodePty),
       Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
+      Layer.provide(
+        Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),
+      ),
     ),
     input.scope,
   ).pipe(Effect.map((context) => Context.get(context, VmRuntime)));
@@ -229,6 +240,7 @@ describe("FirecrackerVmRuntime", () => {
           scope,
           idleTimeoutMinutes: 0.1,
           proxy: proxy.handle,
+          repository: proxy.repository,
           agentScope: {
             ...AgentScope.defaultValue(),
             wrap: (launch) =>
@@ -255,6 +267,17 @@ describe("FirecrackerVmRuntime", () => {
         const vm = yield* runtime.ensure(threadId);
         assert.isTrue(vm.createdDisk);
         yield* awaitState("running");
+        // The disk is an overlay over the project's layer, which its thread directory links.
+        const layerLink = path.join(baseDir, "vm", "threads", threadId, "layer.sqfs");
+        assert.equal(Option.getOrUndefined((yield* fs.stat(layerLink)).nlink), 2n);
+        const workspace = yield* vm.exec({
+          command: ["sh", "-c", "stat -f -c %T /workspace; git rev-parse HEAD"],
+        });
+        const threadHead = yield* runGit(project, ["rev-parse", "refs/heads/t3/vm"], hostEnv);
+        assert.deepEqual(workspace.stdout.trim().split("\n"), [
+          "overlayfs",
+          threadHead.stdout.trim(),
+        ]);
 
         const id = yield* vm.exec({ command: ["id"] });
         assert.equal(id.exitCode, 0);
@@ -457,6 +480,13 @@ describe("FirecrackerVmRuntime", () => {
         yield* runtime.delete(threadId);
         yield* awaitState("absent");
         assert.isFalse(yield* fs.exists(path.join(baseDir, "vm", "threads", threadId)));
+        // Unlinked, the newest layer stays for the next disk.
+        const [layerStore] = yield* fs.readDirectory(path.join(baseDir, "vm", "layers"));
+        const [layerFile] = yield* fs.readDirectory(
+          path.join(baseDir, "vm", "layers", layerStore ?? ""),
+        );
+        const stored = path.join(baseDir, "vm", "layers", layerStore ?? "", layerFile ?? "");
+        assert.equal(Option.getOrUndefined((yield* fs.stat(stored)).nlink), 1n);
         if (Option.isSome(running)) {
           assert.isFalse(yield* isAlive(running.value.firecracker));
           assert.isFalse(yield* fs.exists(running.value.runtimeDirectory));

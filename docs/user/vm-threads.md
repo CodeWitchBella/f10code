@@ -23,7 +23,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
 - KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise.
-- `ssh` and `ssh-keygen` (OpenSSH client) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`.
+- `ssh` and `ssh-keygen` (OpenSSH client), `git`, and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`.
 - The [VM image](#build-the-vm-image). Building it needs rootless Podman and e2fsprogs.
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
 - A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, Vertex, or an `apiKeyHelper` can't run VM threads.
@@ -53,7 +53,7 @@ Run `vp run vm:image` again after updating your checkout. It rebuilds only what 
 
 1. Start a new thread in a Git project and open the composer's workspace picker.
 2. Choose **New VM**. The base branch and **Start from remote** work as for **New worktree**, so a local branch with unpushed commits works too. If **New VM** is disabled, it says why.
-3. Send your first message. T3 Code creates the thread's branch in your project's repository (without a worktree folder), starts the VM, and clones the branch into `/workspace`.
+3. Send your first message. T3 Code creates the thread's branch in your project's repository (without a worktree folder), starts the VM, and checks out the branch in `/workspace`. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
 
 A thread is a VM thread from creation to deletion; it can't move into or out of a VM. You can switch to models of any Claude instance that can run VM threads; others are disabled in the model picker. Sending to several models at once can't start a VM thread.
 
@@ -132,4 +132,6 @@ The mobile app has no VM controls yet. Turn on **Worktree means VM** to start VM
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 10 minutes).
 
-Each VM's disk is in `vm/threads` in the T3 home folder, and **Delete VM** frees it. T3 Code also keeps a copy of each VM thread's Claude history in `vm/mirrors`, so the conversation survives **Delete VM**; it's removed with the thread.
+Each VM's disk is in `vm/threads` in the T3 home folder, and **Delete VM** frees it. A disk doesn't shrink when the VM deletes files, only when you delete the VM.
+
+A project's VM threads share a read-only copy of its repository in `vm/layers`, so a VM's disk holds only the files the agent changes and those that differ on its branch. Once a copy is a week old, new VM threads get a fresh one. A copy is removed when no VM uses it any more. T3 Code also keeps a copy of each VM thread's Claude history in `vm/mirrors`, so the conversation survives **Delete VM**; it's removed with the thread.
