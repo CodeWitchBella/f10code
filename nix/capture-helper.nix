@@ -6,15 +6,21 @@
   dbus,
   backend,
   src,
-  version,
 }:
 
+let
+  # Only the crate's own files, so app commits don't rebuild it.
+  crateSrc = builtins.path {
+    name = "source";
+    path = "${src}/native/${backend}-snap-shot";
+  };
+in
 rustPlatform.buildRustPackage {
   pname = "t3code-${backend}-snap-shot";
-  inherit src version;
+  inherit ((lib.importTOML "${crateSrc}/Cargo.toml").package) version;
+  src = crateSrc;
 
-  sourceRoot = "source/native/${backend}-snap-shot";
-  cargoLock.lockFile = "${src}/native/${backend}-snap-shot/Cargo.lock";
+  cargoLock.lockFile = "${crateSrc}/Cargo.lock";
 
   nativeBuildInputs = lib.optionals (backend == "hyprland") [ pkg-config ];
   buildInputs = lib.optionals (backend == "hyprland") [ wayland ];

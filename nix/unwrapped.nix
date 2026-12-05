@@ -42,7 +42,7 @@ stdenv.mkDerivation (
       backend:
       callPackage ./capture-helper.nix {
         inherit backend;
-        inherit (finalAttrs) src version;
+        inherit (finalAttrs) src;
       }
     );
     desktopIcon =

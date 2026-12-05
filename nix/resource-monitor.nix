@@ -6,13 +6,19 @@
   t3code-unwrapped,
 }:
 
+let
+  # Only the crate's own files, so app commits don't rebuild it.
+  crateSrc = builtins.path {
+    name = "source";
+    path = "${t3code-unwrapped.src}/native/resource-monitor";
+  };
+in
 rustPlatform.buildRustPackage {
   pname = "t3code-resource-monitor";
-  inherit (t3code-unwrapped) version src;
+  inherit ((lib.importTOML "${crateSrc}/Cargo.toml").package) version;
+  src = crateSrc;
 
-  sourceRoot = "source/native/resource-monitor";
-
-  cargoLock.lockFile = "${t3code-unwrapped.src}/native/resource-monitor/Cargo.lock";
+  cargoLock.lockFile = "${crateSrc}/Cargo.lock";
 
   nativeCheckInputs = lib.optionals stdenv.hostPlatform.isDarwin [ ps ];
 
