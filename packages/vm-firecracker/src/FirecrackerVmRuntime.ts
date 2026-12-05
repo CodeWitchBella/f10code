@@ -31,10 +31,15 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { probeHost, type VmHostFiles, type VmHostTools } from "./availability.ts";
 import {
+  apiAnswers,
+  createSnapshot,
   firecrackerConfigJson,
   guestSshAnswers,
+  loadSnapshot,
   PROXY_VSOCK_PORT,
   sendCtrlAltDel,
+  setVmPaused,
+  type VmSnapshotFiles,
 } from "./firecracker.ts";
 import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
 import { makeProjectLayers, THREAD_LAYER_FILE } from "./projectLayers.ts";
@@ -82,6 +87,7 @@ import {
 const KVM_DEVICE = "/dev/kvm";
 const BOOT_TIMEOUT = Duration.seconds(30);
 const GRACEFUL_STOP = Duration.millis(2500);
+const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
 const TERMINATE_GRACE = Duration.seconds(2);
 const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
 // A guest that floods its console must not fill the host disk.
@@ -116,6 +122,9 @@ interface ThreadPaths {
   readonly config: string;
   readonly serialLog: string;
   readonly record: string;
+  /** A hibernated VM's snapshot. Its directory only ever exists complete and unused. */
+  readonly hibernation: string;
+  readonly hibernationPending: string;
   readonly runtime: string;
   readonly apiSocket: string;
   readonly vsock: string;
@@ -130,8 +139,12 @@ interface RunningVm {
   readonly exited: Deferred.Deferred<void>;
   readonly guestCid: number;
   readonly ssh: { readonly path: string; readonly target: SshTarget };
+  /** Guest connections open through the proxy socket; a restore would close them. */
+  readonly proxyConnections: { open: number };
   leases: number;
   idleTimer: Fiber.Fiber<void> | undefined;
+  /** Set while a hibernate holds the VM paused; done once it runs again or is stopping. */
+  paused: Deferred.Deferred<void> | undefined;
   stopping: boolean;
 }
 
@@ -222,6 +235,8 @@ const make = Effect.gen(function* () {
       config: path.join(directory, "firecracker.json"),
       serialLog: path.join(directory, "serial.log"),
       record: path.join(directory, RECORD_FILE),
+      hibernation: path.join(directory, "hibernation"),
+      hibernationPending: path.join(directory, "hibernation.pending"),
       runtime,
       apiSocket: path.join(runtime, "api.sock"),
       vsock,
@@ -337,6 +352,7 @@ const make = Effect.gen(function* () {
     yield* fs.makeDirectory(paths.runtime, { mode: 0o700 });
   });
 
+  // A paused guest never sees the shutdown request, so it is killed straight away.
   const stopVm = Effect.fn("VmRuntime.stopVm")(function* (entry: ThreadEntry, vm: RunningVm) {
     vm.stopping = true;
     entry.transition = "stopping";
@@ -344,9 +360,10 @@ const make = Effect.gen(function* () {
     const timer = vm.idleTimer;
     vm.idleTimer = undefined;
     if (timer !== undefined) yield* Fiber.interrupt(timer);
-    const exitedInTime = (yield* sendCtrlAltDel(vm.paths.apiSocket))
-      ? Option.isSome(yield* Deferred.await(vm.exited).pipe(Effect.timeoutOption(GRACEFUL_STOP)))
-      : false;
+    const exitedInTime =
+      vm.paused === undefined && (yield* sendCtrlAltDel(vm.paths.apiSocket))
+        ? Option.isSome(yield* Deferred.await(vm.exited).pipe(Effect.timeoutOption(GRACEFUL_STOP)))
+        : false;
     if (!exitedInTime) {
       yield* vm.firecracker.kill({ killSignal: "SIGKILL" }).pipe(Effect.ignore);
       yield* Deferred.await(vm.exited).pipe(Effect.timeoutOption("1 second"));
@@ -366,7 +383,97 @@ const make = Effect.gen(function* () {
   const withLock = <A, E, R>(entry: ThreadEntry, effect: Effect.Effect<A, E, R>) =>
     Semaphore.withPermit(entry.lock, effect);
 
-  const scheduleIdleStop = Effect.fnUntraced(function* (entry: ThreadEntry, vm: RunningVm) {
+  const snapshotFiles = (directory: string): VmSnapshotFiles => ({
+    state: path.join(directory, "vmstate"),
+    memory: path.join(directory, "memory"),
+  });
+
+  // A snapshot is only valid over the disk as the guest left it, so none may outlive a cold boot.
+  const discardHibernation = (paths: ThreadPaths) =>
+    fs
+      .remove(paths.hibernation, { recursive: true, force: true })
+      .pipe(Effect.andThen(fs.remove(paths.hibernationPending, { recursive: true, force: true })));
+
+  /**
+   * Snapshots an idle VM's memory and stops it, so what the agent left running is still there
+   * next start. A restore resets vsock, so ssh sessions (leases) and guest connections through
+   * the proxy must not span it: a VM that has either keeps running. Under the thread's lock.
+   */
+  const hibernate = Effect.fn("VmRuntime.hibernate")(function* (entry: ThreadEntry, vm: RunningVm) {
+    const threadId = entry.threadId;
+    yield* Effect.annotateCurrentSpan({ threadId });
+    const paths = vm.paths;
+    const inUse = () => vm.leases > 0 || vm.proxyConnections.open > 0;
+    // A cold boot after a failed restore then finds the disk as a clean shutdown leaves it.
+    yield* runHelperCommand(vm, ["sync"], "exec").pipe(
+      Effect.timeout(GUEST_SYNC_TIMEOUT),
+      Effect.ignore,
+    );
+    const awake = yield* Deferred.make<void>();
+    vm.paused = awake;
+    const wake = Effect.suspend(() => {
+      if (vm.paused === awake) vm.paused = undefined;
+      return Deferred.succeed(awake, undefined);
+    });
+    const dropPending = fs
+      .remove(paths.hibernationPending, { recursive: true, force: true })
+      .pipe(Effect.ignore);
+
+    yield* Effect.gen(function* () {
+      // A paused guest opens nothing new; a request from here on waits for the outcome.
+      const paused = !vm.stopping && (yield* setVmPaused(paths.apiSocket, true));
+      const idle = paused && !inUse();
+      if (idle) yield* Effect.logDebug("Snapshotting an idle VM", { threadId });
+      const created =
+        idle &&
+        (yield* discardHibernation(paths).pipe(
+          Effect.andThen(fs.makeDirectory(paths.hibernationPending, { mode: 0o700 })),
+          Effect.andThen(createSnapshot(paths.apiSocket, snapshotFiles(paths.hibernationPending))),
+          Effect.orElseSucceed(() => false),
+        ));
+      // The server is shutting down and kills the VM.
+      if (vm.stopping) return yield* dropPending;
+      if (created && !inUse()) {
+        vm.stopping = true;
+        // The guest never runs again, so the snapshot matches the disk it leaves.
+        const kept = yield* fs.rename(paths.hibernationPending, paths.hibernation).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("Could not keep a hibernated VM's snapshot", { threadId, cause }),
+          ),
+          Effect.isSuccess,
+        );
+        yield* stopVm(entry, vm);
+        if (!kept) return yield* dropPending;
+        return yield* Effect.logInfo("Hibernated an idle VM", { threadId });
+      }
+      yield* dropPending;
+      // Also after a failed pause, which may have paused it anyway.
+      const resumed = yield* setVmPaused(paths.apiSocket, false);
+      if (paused && !resumed) {
+        yield* Effect.logWarning("Could not resume a VM after a hibernate; stopping it", {
+          threadId,
+        });
+        return yield* stopVm(entry, vm);
+      }
+      yield* wake;
+      // As the idle stop did before hibernation; a VM in use retries at its next idle timeout.
+      if ((!paused || (idle && !created)) && !inUse()) {
+        yield* Effect.logWarning("Could not hibernate an idle VM; stopping it", { threadId });
+        return yield* stopVm(entry, vm);
+      }
+      yield* Effect.logInfo("Kept an idle VM running: it has open sessions or connections", {
+        threadId,
+        sessions: vm.leases,
+        connections: vm.proxyConnections.open,
+      });
+      yield* scheduleIdleStop(entry, vm);
+    }).pipe(Effect.ensuring(wake));
+  });
+
+  const scheduleIdleStop = Effect.fnUntraced(function* (
+    entry: ThreadEntry,
+    vm: RunningVm,
+  ): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
     if (vm.leases > 0 || vm.stopping || vm.idleTimer !== undefined) return;
     const settings = yield* config.settings;
     vm.idleTimer = yield* Effect.sleep(Duration.minutes(settings.idleTimeoutMinutes)).pipe(
@@ -380,7 +487,7 @@ const make = Effect.gen(function* () {
         withLock(
           entry,
           Effect.suspend(() =>
-            entry.vm === vm && vm.leases === 0 && !vm.stopping ? stopVm(entry, vm) : Effect.void,
+            entry.vm === vm && vm.leases === 0 && !vm.stopping ? hibernate(entry, vm) : Effect.void,
           ),
         ),
       ),
@@ -402,10 +509,18 @@ const make = Effect.gen(function* () {
       return scheduleIdleStop(entry, vm);
     });
 
-  const assertRunning = (entry: ThreadEntry, vm: RunningVm) =>
-    entry.vm === vm && !vm.stopping
-      ? Effect.void
-      : Effect.fail(new VmNotRunningError({ threadId: vm.threadId }));
+  // Called holding a lease: a request that meets a hibernate waits for it, and its lease makes
+  // the hibernate resume the VM unless the VM was already stopping.
+  const awaitRunning = (entry: ThreadEntry, vm: RunningVm) =>
+    Effect.suspend(() => (vm.paused === undefined ? Effect.void : Deferred.await(vm.paused))).pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          entry.vm === vm && !vm.stopping
+            ? Effect.void
+            : Effect.fail(new VmNotRunningError({ threadId: vm.threadId })),
+        ),
+      ),
+    );
 
   const boot = Effect.fn("VmRuntime.boot")(function* (
     entry: ThreadEntry,
@@ -452,137 +567,210 @@ const make = Effect.gen(function* () {
       ),
     );
 
-    const guestCid = allocateCid();
-    const scope = yield* Scope.fork(vmsScope);
-    const exited = yield* Deferred.make<void>();
-    const started = Effect.gen(function* () {
-      yield* prepareRuntimeDirectory(paths);
-      yield* fs.writeFileString(
-        paths.config,
-        yield* firecrackerConfigJson({
-          kernel: files.kernel,
-          rootfs: files.rootfs,
-          dataDisk: paths.dataDisk,
-          layer: paths.layer,
-          claude,
-          vcpuCount: settings.vcpuCount,
-          memoryMib: settings.memoryMib,
-          guestCid,
-          vsockPath: paths.vsock,
-        }),
-      );
-      if (proxyHandler !== undefined) {
-        const server = yield* NodeSocketServer.make({ path: paths.proxySocket });
-        yield* server
-          .run((socket) => proxyHandler({ threadId, socket }))
-          .pipe(Effect.ignore, Effect.forkScoped);
-      }
-      // In the server's own agent slice, under its memory limits; never a thread's scope, which a
-      // session reopen forgets. Every launch step execs, so the pid stays Firecracker's.
-      const launch = yield* agentScope.wrap({
-        command: files.firecracker,
-        args: ["--api-sock", paths.apiSocket, "--config-file", paths.config],
-        name: "firecracker",
-        env: {},
-      });
-      const firecracker = yield* spawner.spawn(
-        ChildProcess.make(launch.command, launch.args, {
-          cwd: paths.directory,
+    // From its config (a cold boot) or from the thread's hibernation, which names the same paths.
+    const launch = Effect.fnUntraced(function* (restore: VmSnapshotFiles | undefined) {
+      const guestCid = allocateCid();
+      const scope = yield* Scope.fork(vmsScope);
+      const exited = yield* Deferred.make<void>();
+      const proxyConnections = { open: 0 };
+      const started = Effect.gen(function* () {
+        yield* prepareRuntimeDirectory(paths);
+        if (restore === undefined) {
+          yield* fs.writeFileString(
+            paths.config,
+            yield* firecrackerConfigJson({
+              kernel: files.kernel,
+              rootfs: files.rootfs,
+              dataDisk: paths.dataDisk,
+              layer: paths.layer,
+              claude,
+              vcpuCount: settings.vcpuCount,
+              memoryMib: settings.memoryMib,
+              guestCid,
+              vsockPath: paths.vsock,
+            }),
+          );
+        }
+        // Listening before the guest runs: a restored guest may connect at once.
+        if (proxyHandler !== undefined) {
+          const server = yield* NodeSocketServer.make({ path: paths.proxySocket });
+          yield* server
+            .run((socket) =>
+              Effect.acquireUseRelease(
+                Effect.sync(() => {
+                  proxyConnections.open += 1;
+                }),
+                () => proxyHandler({ threadId, socket }),
+                () =>
+                  Effect.sync(() => {
+                    proxyConnections.open -= 1;
+                  }),
+              ),
+            )
+            .pipe(Effect.ignore, Effect.forkScoped);
+        }
+        // In the server's own agent slice, under its memory limits; never a thread's scope, which a
+        // session reopen forgets. Every launch step execs, so the pid stays Firecracker's.
+        const wrapped = yield* agentScope.wrap({
+          command: files.firecracker,
+          args:
+            restore === undefined
+              ? ["--api-sock", paths.apiSocket, "--config-file", paths.config]
+              : ["--api-sock", paths.apiSocket],
+          name: "firecracker",
           env: {},
-          extendEnv: false,
-          stdin: "ignore",
-          killSignal: "SIGKILL",
-        }),
-      );
-      const serialLog = yield* fs.open(paths.serialLog, { flag: "w", mode: 0o600 });
-      yield* firecracker.all.pipe(
-        Stream.mapAccum(
-          () => 0,
-          (written, chunk): readonly [number, ReadonlyArray<Uint8Array>] =>
-            written >= SERIAL_LOG_LIMIT
-              ? [written, []]
-              : [written + chunk.length, [chunk.subarray(0, SERIAL_LOG_LIMIT - written)]],
-        ),
-        Stream.runForEach((chunk) => serialLog.writeAll(chunk).pipe(Effect.ignore)),
-        Effect.ignore,
-        Effect.forkScoped,
-      );
-      return firecracker;
-    }).pipe(Scope.provide(scope), Effect.mapError(fail("start")));
+        });
+        const firecracker = yield* spawner.spawn(
+          ChildProcess.make(wrapped.command, wrapped.args, {
+            cwd: paths.directory,
+            env: {},
+            extendEnv: false,
+            stdin: "ignore",
+            killSignal: "SIGKILL",
+          }),
+        );
+        const serialLog = yield* fs.open(paths.serialLog, { flag: "w", mode: 0o600 });
+        yield* firecracker.all.pipe(
+          Stream.mapAccum(
+            () => 0,
+            (written, chunk): readonly [number, ReadonlyArray<Uint8Array>] =>
+              written >= SERIAL_LOG_LIMIT
+                ? [written, []]
+                : [written + chunk.length, [chunk.subarray(0, SERIAL_LOG_LIMIT - written)]],
+          ),
+          Stream.runForEach((chunk) => serialLog.writeAll(chunk).pipe(Effect.ignore)),
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+        return firecracker;
+      }).pipe(Scope.provide(scope), Effect.mapError(fail("start")));
 
-    const cleanup = Effect.gen(function* () {
-      yield* Scope.close(scope, Exit.void);
-      yield* fs.remove(paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
-      yield* fs.remove(paths.record, { force: true }).pipe(Effect.ignore);
-      usedCids.delete(guestCid);
+      // Closing the scope waits for Firecracker to exit, so a cold boot after a failed restore
+      // never shares the disk with it.
+      const cleanup = Effect.gen(function* () {
+        yield* Scope.close(scope, Exit.void);
+        yield* fs.remove(paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
+        yield* fs.remove(paths.record, { force: true }).pipe(Effect.ignore);
+        usedCids.delete(guestCid);
+      });
+
+      return yield* Effect.gen(function* () {
+        const firecracker = yield* started;
+        const vm: RunningVm = {
+          threadId,
+          paths,
+          scope,
+          firecracker,
+          exited,
+          guestCid,
+          ssh: {
+            path: tools.ssh,
+            target: {
+              identityFile: paths.clientKey,
+              knownHostsFile: paths.knownHosts,
+              vsockPath: paths.vsock,
+              nodePath,
+            },
+          },
+          proxyConnections,
+          leases: 0,
+          idleTimer: undefined,
+          paused: undefined,
+          stopping: false,
+        };
+        // Watches from outside the VM's scope: closing it must not interrupt its own cleanup. The
+        // parent of all VM scopes closes after the stop on layer close, which awaits this watch.
+        yield* firecracker.exitCode.pipe(
+          Effect.exit,
+          Effect.andThen(Deferred.succeed(exited, undefined)),
+          Effect.andThen(
+            Effect.suspend(() =>
+              vm.stopping || entry.vm !== vm
+                ? Effect.void
+                : withLock(
+                    entry,
+                    Effect.suspend(() => {
+                      if (vm.stopping || entry.vm !== vm) return Effect.void;
+                      entry.failure = { stage: "exited", message: "The VM stopped by itself." };
+                      return stopVm(entry, vm);
+                    }),
+                  ),
+            ),
+          ),
+          Effect.forkIn(vmsScope),
+        );
+
+        const startTime = yield* processIdentity(firecracker.pid);
+        if (startTime === undefined || ownerStartTime === undefined) {
+          return yield* new VmBootError({ threadId, stage: "start" });
+        }
+        yield* writeRecord(paths.record, {
+          version: 1,
+          stateDir: config.stateDir,
+          owner: { pid: process.pid, startTime: ownerStartTime },
+          firecracker: { pid: firecracker.pid, startTime },
+          runtimeDirectory: paths.runtime,
+        }).pipe(Effect.mapError(fail("start")));
+
+        const untilExit = <A>(effect: Effect.Effect<A>, gone: A) =>
+          effect.pipe(
+            Effect.raceFirst(Deferred.await(exited).pipe(Effect.as(gone))),
+            Effect.timeoutOption(BOOT_TIMEOUT),
+            Effect.map(Option.getOrElse(() => gone)),
+          );
+        if (restore !== undefined) {
+          const apiUp = yield* untilExit(
+            apiAnswers(paths.apiSocket).pipe(
+              Effect.repeat({ until: (up) => up, schedule: Schedule.spaced("5 millis") }),
+            ),
+            false,
+          );
+          if (!apiUp || !(yield* loadSnapshot(paths.apiSocket, restore))) {
+            return yield* new VmBootError({ threadId, stage: "start" });
+          }
+          // Used once: gone before the guest runs, so it never outlives the disk it matches.
+          yield* fs
+            .remove(paths.hibernation, { recursive: true })
+            .pipe(Effect.mapError(fail("start")));
+          if (!(yield* setVmPaused(paths.apiSocket, false))) {
+            return yield* new VmBootError({ threadId, stage: "start" });
+          }
+        }
+
+        const ready = yield* untilExit(
+          guestSshAnswers(paths.vsock).pipe(
+            Effect.repeat({
+              until: (answered) => answered,
+              schedule: Schedule.spaced("50 millis"),
+            }),
+          ),
+          false,
+        );
+        if (!ready) return yield* new VmBootError({ threadId, stage: "connect" });
+        return vm;
+      }).pipe(Effect.onError(() => cleanup));
     });
 
-    return yield* Effect.gen(function* () {
-      const firecracker = yield* started;
-      const vm: RunningVm = {
-        threadId,
-        paths,
-        scope,
-        firecracker,
-        exited,
-        guestCid,
-        ssh: {
-          path: tools.ssh,
-          target: {
-            identityFile: paths.clientKey,
-            knownHostsFile: paths.knownHosts,
-            vsockPath: paths.vsock,
-            nodePath,
-          },
-        },
-        leases: 0,
-        idleTimer: undefined,
-        stopping: false,
-      };
-      // Watches from outside the VM's scope: closing it must not interrupt its own cleanup. The
-      // parent of all VM scopes closes after the stop on layer close, which awaits this watch.
-      yield* firecracker.exitCode.pipe(
-        Effect.exit,
-        Effect.andThen(Deferred.succeed(exited, undefined)),
-        Effect.andThen(
-          Effect.suspend(() =>
-            vm.stopping || entry.vm !== vm
-              ? Effect.void
-              : withLock(
-                  entry,
-                  Effect.suspend(() => {
-                    if (vm.stopping || entry.vm !== vm) return Effect.void;
-                    entry.failure = { stage: "exited", message: "The VM stopped by itself." };
-                    return stopVm(entry, vm);
-                  }),
-                ),
-          ),
+    if (
+      !createdDisk &&
+      (yield* fs.exists(paths.hibernation).pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      const restored = yield* launch(snapshotFiles(paths.hibernation)).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Could not restore a hibernated VM; booting it instead", {
+            threadId,
+            cause,
+          }),
         ),
-        Effect.forkIn(vmsScope),
+        Effect.option,
       );
-
-      const startTime = yield* processIdentity(firecracker.pid);
-      if (startTime === undefined || ownerStartTime === undefined) {
-        return yield* new VmBootError({ threadId, stage: "start" });
+      if (Option.isSome(restored)) {
+        yield* Effect.logInfo("Restored a hibernated VM", { threadId });
+        return { vm: restored.value, createdDisk };
       }
-      yield* writeRecord(paths.record, {
-        version: 1,
-        stateDir: config.stateDir,
-        owner: { pid: process.pid, startTime: ownerStartTime },
-        firecracker: { pid: firecracker.pid, startTime },
-        runtimeDirectory: paths.runtime,
-      }).pipe(Effect.mapError(fail("start")));
-
-      const ready = yield* guestSshAnswers(paths.vsock).pipe(
-        Effect.repeat({ until: (answered) => answered, schedule: Schedule.spaced("50 millis") }),
-        Effect.raceFirst(Deferred.await(exited).pipe(Effect.as(false))),
-        Effect.timeoutOption(BOOT_TIMEOUT),
-      );
-      if (Option.getOrElse(ready, () => false) !== true) {
-        return yield* new VmBootError({ threadId, stage: "connect" });
-      }
-      return { vm, createdDisk };
-    }).pipe(Effect.onError(() => cleanup));
+    }
+    yield* discardHibernation(paths).pipe(Effect.mapError(fail("start")));
+    return { vm: yield* launch(undefined), createdDisk };
   });
 
   // The guest command runs as its ssh session's leader; it reports its pid first on stderr.
@@ -595,7 +783,7 @@ const make = Effect.gen(function* () {
     const commandError = (cause: unknown) =>
       new VmCommandError({ threadId: vm.threadId, operation, cause });
     yield* Effect.acquireRelease(acquireLease(vm), () => releaseLease(entry, vm));
-    yield* assertRunning(entry, vm);
+    yield* awaitRunning(entry, vm);
     const remote = yield* Effect.try({
       try: () => guestCommandLine({ ...input, reportSession: true }),
       catch: commandError,
@@ -763,7 +951,7 @@ const make = Effect.gen(function* () {
       yield* acquireLease(vm);
       const released = Effect.suspend(() => releaseLease(entry, vm));
       const opened = Effect.gen(function* () {
-        yield* assertRunning(entry, vm);
+        yield* awaitRunning(entry, vm);
         const remote = yield* Effect.try({
           try: () =>
             guestCommandLine({
@@ -1001,7 +1189,15 @@ const make = Effect.gen(function* () {
     const entry = entryFor(threadId);
     yield* withLock(
       entry,
-      Effect.suspend(() => (entry.vm === undefined ? Effect.void : stopVm(entry, entry.vm))),
+      Effect.gen(function* () {
+        if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
+        // A stop ends everything the agent started, hibernated or not.
+        yield* discardHibernation(pathsFor(threadId)).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not discard a hibernated VM", { threadId, cause }),
+          ),
+        );
+      }),
     );
   }, provideHost);
 

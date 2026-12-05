@@ -28,6 +28,7 @@ const FirecrackerConfig = Schema.Struct({
 });
 
 const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(FirecrackerConfig));
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const firecrackerConfigJson = (input: {
   readonly kernel: string;
@@ -101,22 +102,97 @@ export const guestSshAnswers = Effect.fnUntraced(
   Effect.orElseSucceed(() => false),
 );
 
+const encoder = new TextEncoder();
+
+// Firecracker sends a body (a JSON fault message) only with a refusal, sized by its Content-Length.
+const fullAnswer = (text: string) => {
+  const headersEnd = text.indexOf("\r\n\r\n");
+  if (headersEnd < 0) return false;
+  const length = /\r\ncontent-length: *(\d+)/iu.exec(text.slice(0, headersEnd))?.[1];
+  return encoder.encode(text.slice(headersEnd + 4)).length >= Number(length ?? 0);
+};
+
+/** One call to Firecracker's API socket: whether it answered 2xx. A refusal's answer is logged. */
+const callApi = Effect.fnUntraced(function* (
+  apiSocket: string,
+  method: "PUT" | "PATCH",
+  route: string,
+  payload: object,
+) {
+  const body = yield* encodeJson(payload).pipe(Effect.orDie);
+  const request = [
+    `${method} ${route} HTTP/1.1`,
+    "Host: localhost",
+    "Content-Type: application/json",
+    `Content-Length: ${encoder.encode(body).length}`,
+    "Connection: close",
+    "",
+    body,
+  ].join("\r\n");
+  const answer = yield* converse(apiSocket, request, fullAnswer);
+  if (/^HTTP\/1\.[01] 2\d\d/u.test(answer)) return true;
+  yield* Effect.logWarning("Firecracker refused an API call", {
+    route,
+    answer: answer.slice(answer.indexOf("\r\n\r\n") + 4),
+  });
+  return false;
+});
+
+/** Whether Firecracker's API socket takes requests yet. Untraced like `converse`. */
+export const apiAnswers = Effect.fnUntraced(
+  function* (apiSocket: string) {
+    const request = "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    return yield* converse(apiSocket, request, fullAnswer);
+  },
+  Effect.as(true),
+  Effect.timeout("1 second"),
+  Effect.orElseSucceed(() => false),
+);
+
 /** Asks the guest to shut down cleanly; Firecracker exits once it has. */
 export const sendCtrlAltDel = Effect.fn("VmRuntime.sendCtrlAltDel")(
-  function* (apiSocket: string) {
-    const body = '{"action_type":"SendCtrlAltDel"}';
-    const request = [
-      "PUT /actions HTTP/1.1",
-      "Host: localhost",
-      "Content-Type: application/json",
-      `Content-Length: ${body.length}`,
-      "Connection: close",
-      "",
-      body,
-    ].join("\r\n");
-    const text = yield* converse(apiSocket, request, (answer) => answer.includes("\r\n"));
-    return /^HTTP\/1\.[01] 2\d\d/u.test(text);
-  },
+  (apiSocket: string) => callApi(apiSocket, "PUT", "/actions", { action_type: "SendCtrlAltDel" }),
   Effect.timeout("1 second"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** Stops or restarts the guest's vCPUs; a paused guest runs nothing and opens no connection. */
+export const setVmPaused = Effect.fn("VmRuntime.setVmPaused")(
+  (apiSocket: string, paused: boolean) =>
+    callApi(apiSocket, "PATCH", "/vm", { state: paused ? "Paused" : "Resumed" }),
+  Effect.timeout("5 seconds"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** A hibernated VM: its device state and all of its memory, as Firecracker wrote them. */
+export interface VmSnapshotFiles {
+  readonly state: string;
+  readonly memory: string;
+}
+
+/** Writes a paused VM's full snapshot; it takes about a second per GiB of guest memory. */
+export const createSnapshot = Effect.fn("VmRuntime.createSnapshot")(
+  (apiSocket: string, files: VmSnapshotFiles) =>
+    callApi(apiSocket, "PUT", "/snapshot/create", {
+      snapshot_type: "Full",
+      snapshot_path: files.state,
+      mem_file_path: files.memory,
+    }),
+  Effect.timeout("5 minutes"),
+  Effect.orElseSucceed(() => false),
+);
+
+/**
+ * Loads a snapshot into a Firecracker started without a config, leaving the guest paused. The
+ * memory file is mapped lazily, so it may be unlinked as soon as this returns.
+ */
+export const loadSnapshot = Effect.fn("VmRuntime.loadSnapshot")(
+  (apiSocket: string, files: VmSnapshotFiles) =>
+    callApi(apiSocket, "PUT", "/snapshot/load", {
+      snapshot_path: files.state,
+      mem_backend: { backend_type: "File", backend_path: files.memory },
+      resume_vm: false,
+    }),
+  Effect.timeout("30 seconds"),
   Effect.orElseSucceed(() => false),
 );

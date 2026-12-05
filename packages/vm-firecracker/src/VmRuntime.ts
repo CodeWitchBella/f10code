@@ -300,7 +300,7 @@ export class VmRuntime extends Context.Reference<{
    * layer (from `VmRepositorySource`).
    */
   readonly ensure: (threadId: ThreadId) => Effect.Effect<VmHandle, VmError>;
-  /** Shuts the VM down; its disk stays. */
+  /** Shuts the VM down, and drops what a hibernated one kept in memory; its disk stays. */
   readonly stop: (threadId: ThreadId) => Effect.Effect<void>;
   /**
    * Stops the VM and removes its disk, keys and layer link. The next `ensure` starts from scratch.

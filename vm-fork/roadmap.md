@@ -27,7 +27,8 @@ every 10 minutes.
   The first reply to a message takes 2.0 s from an idle-stopped VM and 1.4 s from a running VM whose
   Claude session was released (Claude starting in the guest about 0.4 s, the model about 0.8 s). A
   hibernated VM always has a released session, so a restore should land near 1.5 s (not measured end
-  to end). Getting to the warm 0.95 s would need the Claude process to survive hibernation, which
+  to end). In the runtime (4 GiB guest, snapshot on tmpfs): a hibernate took 3.0 s (guest `sync`
+  0.1 s, snapshot 2.75 s), and a restore until sshd answered 58 ms. Getting to the warm 0.95 s would need the Claude process to survive hibernation, which
   needs stdio that can be reattached after a restore, not ssh.
 - **Open before it ships:**
   - **Snapshot size.** A full snapshot writes all of the guest's RAM (4096 MiB on disk for 260 MiB

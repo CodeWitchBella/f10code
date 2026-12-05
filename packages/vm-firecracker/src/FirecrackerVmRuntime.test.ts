@@ -16,10 +16,12 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as References from "effect/References";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -41,6 +43,7 @@ import {
   VmRepositorySource,
   VmRuntime,
   VmRuntimeConfig,
+  type VmHandle,
   type VmProxyConnection,
   type VmThreadRepository,
 } from "./VmRuntime.ts";
@@ -112,6 +115,7 @@ const layerNodePty = Layer.succeed(PtyAdapter.PtyAdapter, {
 const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
+  readonly memoryMib?: number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly agentScope?: AgentScopeShape;
@@ -131,7 +135,7 @@ const buildRuntime = (input: {
           settings: Effect.succeed({
             ...DEFAULT_SERVER_SETTINGS.vm,
             imagesDirectory: IMAGES,
-            memoryMib: 1024,
+            memoryMib: input.memoryMib ?? 1024,
             idleTimeoutMinutes: input.idleTimeoutMinutes ?? 10,
           }),
         }),
@@ -234,6 +238,151 @@ describe("FirecrackerVmRuntime", () => {
         const refused = yield* Effect.flip(runtime.ensure(threadId));
         assert.equal(refused.message, "The VM image is out of date.");
         yield* awaitState((state) => state.failure?.message === "The VM image is out of date.");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(hasKvmAndImages)(
+    "hibernates an idle VM unless it is in use, and restores its snapshot once",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-hibernate-" });
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const hostEnv = { PATH: HOST_PATH, HOME: baseDir, GIT_CONFIG_NOSYSTEM: "1" };
+        const project = path.join(baseDir, "project");
+        for (const args of [
+          ["init", "-q", "-b", "main", project],
+          ["-C", project, "commit", "-q", "--allow-empty", "-m", "init"],
+        ]) {
+          const result = yield* runGit(
+            baseDir,
+            ["-c", "user.name=host", "-c", "user.email=host@example.com", ...args],
+            hostEnv,
+          );
+          assert.equal(result.exitCode, 0, result.stderr);
+        }
+        const logs = yield* Queue.unbounded<string>();
+        // One line at a time: a batch taken from the queue would drop lines after the match.
+        const awaitLog = (prefixes: ReadonlyArray<string>): Effect.Effect<string> =>
+          Queue.take(logs).pipe(
+            Effect.filterOrElse(
+              (line) => prefixes.some((prefix) => line.startsWith(prefix)),
+              () => awaitLog(prefixes),
+            ),
+          );
+        const logger = Logger.make(({ message }) => {
+          const [text] = Array.isArray(message) ? message : [message];
+          if (typeof text === "string") Queue.offerUnsafe(logs, text);
+        });
+        // The proxy holds each guest connection open until released.
+        const connected = yield* Queue.unbounded<void>();
+        const release = yield* Deferred.make<void>();
+
+        yield* Effect.gen(function* () {
+          const runtime = yield* buildRuntime({
+            baseDir,
+            scope,
+            idleTimeoutMinutes: 0.02,
+            memoryMib: 512,
+            proxy: () =>
+              Queue.offer(connected, undefined).pipe(Effect.andThen(Deferred.await(release))),
+            repository: () =>
+              Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+          });
+          const threadId = ThreadId.make("vm-hibernate-test");
+          const hibernation = path.join(baseDir, "vm", "threads", threadId, "hibernation");
+          const states = yield* Queue.unbounded<string>();
+          yield* runtime.state(threadId).pipe(
+            Stream.runForEach((state) => Queue.offer(states, state.status)),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          const awaitState = (status: string) =>
+            Stream.fromQueue(states).pipe(
+              Stream.takeUntil((next) => next === status),
+              Stream.runDrain,
+            );
+          const sleeper = (handle: VmHandle) =>
+            handle
+              .exec({ command: ["pgrep", "-x", "-f", "sleep 9999"] })
+              .pipe(Effect.map((result) => result.stdout.trim()));
+
+          const booted = yield* runtime.ensure(threadId);
+          // A detached process the agent leaves behind, and a connection a guest process holds
+          // to the host.
+          yield* booted.exec({
+            command: [
+              "sh",
+              "-c",
+              "setsid sleep 9999 >/dev/null 2>&1 </dev/null & " +
+                "setsid bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128; cat <&3' >/dev/null 2>&1 </dev/null &",
+            ],
+          });
+          const pid = yield* sleeper(booted);
+          assert.match(pid, /^\d+$/u);
+          yield* Queue.take(connected);
+          assert.equal(
+            yield* awaitLog(["Kept an idle VM running", "Hibernated"]),
+            "Kept an idle VM running: it has open sessions or connections",
+          );
+          assert.isFalse(yield* fs.exists(hibernation));
+
+          // Once the connection closes, the VM hibernates and its next start restores it.
+          yield* Deferred.succeed(release, undefined);
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+          yield* awaitState("stopped");
+          assert.isTrue(yield* fs.exists(hibernation));
+          const restored = yield* runtime.ensure(threadId);
+          assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
+          assert.isFalse(restored.createdDisk);
+          assert.isFalse(yield* fs.exists(hibernation));
+          assert.equal(yield* sleeper(restored), pid);
+          const stale = yield* booted.exec({ command: ["true"] }).pipe(Effect.flip);
+          assert.equal(stale._tag, "VmNotRunningError");
+
+          // A request during the snapshot waits for it; the VM then resumes and the snapshot goes.
+          yield* awaitLog(["Snapshotting an idle VM"]);
+          const during = yield* restored.exec({ command: ["echo", "awake"] });
+          assert.deepEqual([during.exitCode, during.stdout], [0, "awake\n"]);
+          assert.equal(
+            yield* awaitLog(["Kept an idle VM running", "Hibernated"]),
+            "Kept an idle VM running: it has open sessions or connections",
+          );
+          assert.isFalse(yield* fs.exists(hibernation));
+          assert.isFalse(yield* fs.exists(`${hibernation}.pending`));
+          assert.equal(yield* sleeper(restored), pid);
+
+          // Force stop drops what a hibernated VM kept.
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+          yield* awaitState("stopped");
+          yield* runtime.stop(threadId);
+          assert.isFalse(yield* fs.exists(hibernation));
+          const fresh = yield* runtime.ensure(threadId);
+          assert.equal(yield* sleeper(fresh), "");
+
+          // A snapshot that won't load is dropped for a cold boot.
+          yield* fresh.exec({
+            command: ["sh", "-c", "setsid sleep 9999 >/dev/null 2>&1 </dev/null &"],
+          });
+          assert.match(yield* sleeper(fresh), /^\d+$/u);
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+          yield* awaitState("stopped");
+          yield* fs.writeFileString(path.join(hibernation, "vmstate"), "not a snapshot");
+          const rebooted = yield* runtime.ensure(threadId);
+          assert.equal(
+            yield* awaitLog(["Restored", "Could not"]),
+            "Could not restore a hibernated VM; booting it instead",
+          );
+          assert.isFalse(yield* fs.exists(hibernation));
+          assert.equal(yield* sleeper(rebooted), "");
+        }).pipe(
+          Effect.provide(Logger.layer([logger])),
+          Effect.provideService(References.MinimumLogLevel, "Debug"),
+        );
+        yield* Scope.close(scope, Exit.void);
+        yield* fs.remove(path.join(baseDir, "vm"), { recursive: true });
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
