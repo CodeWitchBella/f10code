@@ -6,11 +6,12 @@ commit records how.
 ## Known gaps
 
 - **Evals never ran.** The model-facing text for the VM options of `t3_thread_launch`,
-  `schedule_task` and `delegate_task` changed without an eval run, and the three VM eval cases have
-  only built with `--dry-run`. They need an Anthropic API key in `.env` ([evals](../evals/README.md)).
+  `schedule_task` and `delegate_task` changed without an eval run; the three VM eval cases have only
+  built with `--dry-run`. We chose to watch real use instead. Run them ([evals](../evals/README.md))
+  when an agent misses the VM option or asks for a VM unprompted.
 - **T3 instructions describe tools VM threads lack.** The orchestration sections of the system
-  prompt still mention tools outside `VM_THREAD_TOOLS`. Trim them for VM threads once the evals can
-  run, starting from a case that fails.
+  prompt still mention tools outside `VM_THREAD_TOOLS`. Trim them for VM threads when real use shows
+  an agent reaching for a missing tool, starting from an eval case that reproduces it.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree. Allowing
   it needs a peer capability check.
