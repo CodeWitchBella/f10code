@@ -75,6 +75,7 @@ export interface SettingsSearchItem {
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
+  readonly vmIsolationOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -92,6 +93,8 @@ export interface SettingsSearchAvailability {
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
+  /** A connected server that could run VM threads (`offersVmIsolation`). */
+  readonly hasVmIsolationEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -309,6 +312,66 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/worktrees",
     scope: "environment-defaults",
     searchTerms: [msg("worktree location folder directory path drive external disk")],
+  },
+  {
+    id: "vm-isolation",
+    title: msg("VM isolation"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine firecracker kvm sandbox available unavailable status why not"),
+    ],
+  },
+  {
+    id: "vm-worktree-means-vm",
+    title: msg("Worktree means VM"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [msg("every new worktree starts a vm thread mobile agents scheduled tasks")],
+  },
+  {
+    id: "vm-vcpus",
+    title: msg("VM vCPUs"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine cpu cores processors size")],
+  },
+  {
+    id: "vm-memory",
+    title: msg("VM memory"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine ram mib gib size")],
+  },
+  {
+    id: "vm-disk",
+    title: msg("VM disk size"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine storage gib space")],
+  },
+  {
+    id: "vm-idle-timeout",
+    title: msg("VM idle timeout"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine stop sleep idle minutes")],
+  },
+  {
+    id: "vm-network-allowlist",
+    title: msg("VM network allowlist"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine host hostname domain allow block network internet https wildcard"),
+    ],
   },
   {
     id: "storage-artifacts",
@@ -1788,6 +1851,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
+      (!item.vmIsolationOnly || availability.hasVmIsolationEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&

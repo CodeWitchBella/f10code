@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   openLink: vi.fn(),
   projects: undefined as ReadonlyArray<unknown> | undefined,
   threadShells: undefined as
-    | Readonly<Record<string, { projectId: string; worktreePath: string | null }>>
+    | Readonly<Record<string, { projectId: string; worktreePath: string | null; isolation?: "vm" }>>
     | undefined,
 }));
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => state.preview }));
@@ -136,4 +136,40 @@ it("opens a thread's pull request beside it when its project is a folder with no
     surfaces: [{ kind: "pull-request", projectId: "project", number: 86 }],
   });
   expect(state.openLink).not.toHaveBeenCalled();
+});
+
+// A VM thread's commits are in its guest; the host checkout's diff would show another tree.
+it("leaves a VM thread's commit link to the browser instead of the host checkout's Diff pane", async () => {
+  setup();
+  const sha = "a".repeat(40);
+  state.threadShells = {
+    [scopedThreadKey(threadRef)]: { projectId: "project", worktreePath: null, isolation: "vm" },
+  };
+  state.preview.mockResolvedValue(
+    AsyncResult.success({ sources: [{ kind: "commit", headRef: sha }] }),
+  );
+  let handled: boolean | undefined;
+  function VmCommitLink() {
+    const open = useOpenChangeRequestLink(threadRef);
+    return (
+      <a
+        href={commitUrl}
+        onClick={(event) => {
+          handled = open(event, commitUrl);
+          event.preventDefault();
+        }}
+      >
+        Commit
+      </a>
+    );
+  }
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <VmCommitLink />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("link", { name: "Commit" }).click();
+  expect(handled).toBe(false);
+  expect(state.preview).not.toHaveBeenCalled();
+  expect(useRightPanelStore.getState().byThreadKey[scopedThreadKey(threadRef)]).toBeUndefined();
 });

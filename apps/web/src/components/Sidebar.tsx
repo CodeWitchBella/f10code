@@ -176,6 +176,12 @@ import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  confirmAndDeleteThreadVm,
+  confirmAndStopThreadVm,
+  readCanDeleteThreadVm,
+  readCanStopThreadVm,
+} from "./chat/threadVm";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -2904,6 +2910,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 threadCanStartHandoff(thread.handoff) &&
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              vmThread: thread.isolation === "vm",
+              canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
+              canStopVm: readCanStopThreadVm(threadRef.environmentId),
               canRename: !fromSearch,
               supports: {
                 settlement: configLoaded,
@@ -3040,6 +3049,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
+            return;
+          case "stop-vm":
+            await confirmAndStopThreadVm(threadRef, thread.title);
+            return;
+          case "delete-vm":
+            await confirmAndDeleteThreadVm(threadRef, thread.title);
             return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;

@@ -172,6 +172,16 @@ export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThr
   );
 }
 
+const selectIsVmThread = (shell: EnvironmentThreadShell | null) => shell?.isolation === "vm";
+
+/** The agent works in the thread's VM, so host-folder actions don't apply. Ignores streaming ticks. */
+export function useIsVmThread(ref: ScopedThreadRef | null | undefined): boolean {
+  return useAtomValue(
+    ref == null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.quietThreadShellAtom(ref),
+    selectIsVmThread,
+  );
+}
+
 /** Every thread shell, held through streaming ticks and recorded opens unless `live` is set. */
 export function useQuietThreadShells(live = false): ReadonlyArray<EnvironmentThreadShell> {
   return useAtomValue(

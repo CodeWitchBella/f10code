@@ -12,8 +12,9 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
-import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
+import { type EnvMode, type EnvironmentOption, type WorkspaceChoice } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
+import type { VmWorkspaceOption } from "../vmIsolation.logic";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
 import { T } from "gt-react";
@@ -83,8 +84,13 @@ interface ThreadDetailsPanelProps extends Pick<
   autoEnvironmentLabel?: string | undefined;
   onAutoEnvironment?: (() => void) | undefined;
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
-  onEnvModeChange: (mode: EnvMode) => void;
+  onEnvModeChange: (mode: WorkspaceChoice) => void;
   envMode: EnvMode;
+  /** The agent works in the thread's VM, so the project folder's git and servers don't apply. */
+  vmThread?: boolean;
+  /** A VM thread, or a new thread's VM choice. */
+  vmSelected?: boolean;
+  vmOption?: VmWorkspaceOption | null;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -128,6 +134,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
   const offersGit =
+    !props.vmThread &&
     props.gitCwd !== null &&
     serverConfig !== undefined &&
     project !== null &&
@@ -141,6 +148,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     isServerThread: props.isServerThread,
     ...(props.draftId ? { draftId: props.draftId } : {}),
     onEnvModeChange: props.onEnvModeChange,
+    vmSelected: props.vmSelected === true,
+    vmOption: props.vmOption ?? null,
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,
@@ -288,7 +297,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           servers:
-            density === "full" && !props.draftId && visible.servers ? (
+            density === "full" && !props.draftId && !props.vmThread && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
           automations:

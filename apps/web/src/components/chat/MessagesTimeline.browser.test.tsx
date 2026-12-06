@@ -691,6 +691,19 @@ describe("MessagesTimeline work rows", () => {
 });
 
 describe("MessagesTimeline messages", () => {
+  it("keeps Edit from here on show in a VM thread, disabled with the reason", async () => {
+    setup();
+    const onRevertToTurnCount = vi.fn();
+    await using screen = await renderTimeline([message("Fix the parser")], {
+      vmDisabledReason: "Not available in VM threads.",
+      onRevertToTurnCount,
+    });
+    const edit = screen.button("Edit from here");
+    expect(edit.getAttribute("aria-disabled")).toBe("true");
+    await click(edit);
+    expect(onRevertToTurnCount).not.toHaveBeenCalled();
+  });
+
   it("settles when equally long messages have very different rendered heights", async () => {
     const props = baseProps();
     const tall = message("a\n\n".repeat(6000), { role: "assistant" }, "tall");

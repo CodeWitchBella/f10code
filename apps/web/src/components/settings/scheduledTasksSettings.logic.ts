@@ -27,6 +27,10 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  scheduledTaskWorkspaceMode,
+  type ScheduledTaskWorkspaceMode,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
 
@@ -123,7 +127,7 @@ export function validateScheduledTasksSearch(raw: Record<string, unknown>): {
 }
 
 export type ScheduleMode = "fixed" | "once" | "interval" | "webhook";
-export type WorkspaceMode = "root" | "worktree" | "existing_worktree";
+export type WorkspaceMode = ScheduledTaskWorkspaceMode;
 
 export interface DraftState {
   readonly editingId: string | null;
@@ -341,7 +345,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     threadId: task.threadId ?? "",
     savedThreadId: task.threadId ?? "",
     threadMode: scheduledTaskThreadMode(task),
-    workspaceMode: task.workspaceStrategy.type,
+    workspaceMode: scheduledTaskWorkspaceMode(task.workspaceStrategy),
     baseRef: task.workspaceStrategy.type === "worktree" ? task.workspaceStrategy.baseRef : "",
     startFromOrigin:
       task.workspaceStrategy.type === "worktree"

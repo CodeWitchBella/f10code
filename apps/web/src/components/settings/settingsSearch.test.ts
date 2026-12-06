@@ -142,6 +142,10 @@ describe("searchSettings", () => {
       "days-before-auto-settle",
       "linked-environments",
       "agent-feedback",
+      "vm-isolation",
+      "vm-worktree-means-vm",
+      "vm-vcpus",
+      "vm-network-allowlist",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
@@ -154,6 +158,16 @@ describe("searchSettings", () => {
       id: "keybinding-thread.copyReference",
       to: "/settings/keybindings",
     });
+  });
+
+  it("finds the VM settings by the titles shown on their pages", () => {
+    for (const [title, id] of [
+      ["VM isolation", "vm-isolation"],
+      ["Worktree means VM", "vm-worktree-means-vm"],
+      ["VM network allowlist", "vm-network-allowlist"],
+    ] as const) {
+      expect(searchSettings(title)[0]?.id, title).toBe(id);
+    }
   });
 
   it("opens Labs search results under All environments", () => {

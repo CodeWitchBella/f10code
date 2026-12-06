@@ -43,6 +43,7 @@ import { workGroupImageGallery } from "./markdownImageGallery";
 import { McpSignInAction } from "./McpSignInAction";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
+import { NetworkBlockedAllowAction } from "./NetworkBlockedAllowAction";
 import * as DateTime from "effect/DateTime";
 import {
   ChevronRightIcon,
@@ -577,7 +578,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       : null;
   const viewedImagePath = workEntryViewedImagePath(workEntry);
   const payload = workEntry.structuredPayload;
-  const mcpSignIn =
+  const noticeAction =
     payload?.type === "system_notice" &&
     payload.mcpSignIn !== undefined &&
     payload.providerThreadId !== null ? (
@@ -587,6 +588,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         providerThreadId={payload.providerThreadId}
         server={payload.mcpSignIn.server}
         noticeAt={DateTime.toEpochMillis(payload.updatedAt)}
+      />
+    ) : payload?.type === "system_notice" && payload.networkBlocked !== undefined ? (
+      <NetworkBlockedAllowAction
+        threadRef={scopeThreadRef(ctx.activeThreadEnvironmentId, payload.threadId)}
+        hostname={payload.networkBlocked.hostname}
       />
     ) : null;
   const skill =
@@ -737,7 +743,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   : undefined
               }
               className={cn(
-                answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
+                answerPreview || noticeAction ? "min-w-0" : "min-w-0 flex-1",
                 wrapLabel ? "whitespace-pre-wrap select-text! wrap-anywhere" : "truncate",
                 headingClass,
               )}
@@ -774,7 +780,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 {answerPreview}
               </span>
             ) : null}
-            {mcpSignIn}
+            {noticeAction}
           </p>
         </div>
       }

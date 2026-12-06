@@ -26,6 +26,8 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "stop-vm"
+  | "delete-vm"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -132,6 +134,10 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** The agent works in the thread's VM, so host-folder actions don't apply. */
+  readonly vmThread?: boolean;
+  readonly canDeleteVm?: boolean;
+  readonly canStopVm?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -174,6 +180,34 @@ export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  const hostOnly = state.vmThread
+    ? { disabled: true, detail: resolve(msg("Not available in VM threads")) }
+    : {};
+  const vmItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = state.vmThread
+    ? [
+        ...(state.canStopVm
+          ? [
+              {
+                id: "stop-vm" as const,
+                label: resolve(msg("Stop VM…")),
+                icon: "power",
+                disabled: state.isRunning,
+              },
+            ]
+          : []),
+        ...(state.canDeleteVm
+          ? [
+              {
+                id: "delete-vm" as const,
+                label: resolve(msg("Delete VM…")),
+                icon: "trash",
+                destructive: true,
+                disabled: state.isRunning,
+              },
+            ]
+          : []),
+      ]
+    : [];
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
@@ -261,6 +295,7 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Move to project…")),
             icon: "folder",
             disabled: state.isRunning,
+            ...hostOnly,
           },
         ]
       : []),
@@ -272,6 +307,7 @@ export function buildThreadActionMenuItems(
             icon: "monitor-up",
             // A move waits for nothing: the server refuses one while a turn runs.
             disabled: state.isRunning,
+            ...hostOnly,
           },
         ]
       : []),
@@ -323,11 +359,15 @@ export function buildThreadActionMenuItems(
       icon: "copy",
       separatorBefore: true,
       children: [
-        {
-          id: "copy-path",
-          label: resolve(msg({ context: "copy the file path" })`Path`),
-          icon: "folder",
-        },
+        ...(state.vmThread
+          ? []
+          : [
+              {
+                id: "copy-path" as const,
+                label: resolve(msg({ context: "copy the file path" })`Path`),
+                icon: "folder",
+              },
+            ]),
         ...(state.branch
           ? [
               {
@@ -346,12 +386,14 @@ export function buildThreadActionMenuItems(
       ],
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
+    // The server refuses both while the agent works in the VM.
+    ...vmItems.map((item, index) => ({ ...item, separatorBefore: index === 0 })),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),
       icon: "archive",
       disabled: state.isRunning,
-      separatorBefore: true,
+      separatorBefore: vmItems.length === 0,
     },
     {
       id: "delete",

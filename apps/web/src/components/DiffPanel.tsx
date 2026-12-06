@@ -273,7 +273,21 @@ interface DiffPanelProps {
   visible: boolean;
 }
 
-export default function DiffPanel({
+export default function DiffPanel(props: DiffPanelProps) {
+  const gt = useGT();
+  // A VM thread's checkout is in its guest; the host folder is another tree.
+  const vmThread = useQuietThreadShell(useThreadRouteRef())?.isolation === "vm";
+  if (!vmThread) return <DiffPanelContent {...props} />;
+  return (
+    <DiffPanelShell mode={props.mode ?? "inline"} header={null}>
+      <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+        {gt`Not available in VM threads.`}
+      </div>
+    </DiffPanelShell>
+  );
+}
+
+function DiffPanelContent({
   mode = "inline",
   composerDraftTarget,
   workspaceMutationId,

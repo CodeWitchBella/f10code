@@ -78,7 +78,7 @@ function SearchOptionButton(props: {
   );
 }
 
-function EmptyContentSearchDialog() {
+function EmptyContentSearchDialog({ vmThread }: { readonly vmThread: boolean }) {
   const gt = useGT();
   return (
     <CommandPaletteContent
@@ -92,7 +92,11 @@ function EmptyContentSearchDialog() {
       value=""
     >
       <p className="m-auto px-6 text-center text-muted-foreground text-sm">
-        <T>Open a project to search its files.</T>
+        {vmThread ? (
+          <T>Files are not available in VM threads.</T>
+        ) : (
+          <T>Open a project to search its files.</T>
+        )}
       </p>
     </CommandPaletteContent>
   );
@@ -338,13 +342,13 @@ function OpenContentSearchDialog(props: {
 export function ProjectContentSearchDialog(props: ProjectContentSearchDialogProps) {
   const target = useActiveProjectTarget();
 
-  return target ? (
+  return target !== null && target !== "vm-thread" ? (
     <OpenContentSearchDialog
       key={`${target.environmentId}:${target.cwd}`}
       onOpenChange={props.onOpenChange}
       target={target}
     />
   ) : (
-    <EmptyContentSearchDialog />
+    <EmptyContentSearchDialog vmThread={target === "vm-thread"} />
   );
 }

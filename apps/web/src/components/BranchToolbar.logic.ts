@@ -43,6 +43,8 @@ export const ADD_TO_MACHINE_LABEL_CLASS =
 
 export const EnvMode = Schema.Literals(["local", "worktree"]);
 export type EnvMode = typeof EnvMode.Type;
+/** A workspace picker choice. `vm` is a new worktree whose thread runs in a VM, not an env mode. */
+export type WorkspaceChoice = EnvMode | "vm";
 
 const GENERIC_LOCAL_ENVIRONMENT_LABELS = new Set(["local", "local environment"]);
 
@@ -122,6 +124,16 @@ export function resolveContextStripLabelsCompact(input: {
 
 export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = m): string {
   return mode === "worktree" ? resolve(msg("New worktree")) : resolve(msg("Current checkout"));
+}
+
+/** The worktree choice's note while the server's "Worktree means VM" is on. */
+export function resolveWorktreeStartsVmNote(resolve: MessageResolver = m): string {
+  return resolve(msg("Starts a VM thread: Worktree means VM is on."));
+}
+
+/** A new thread's VM choice, or a started VM thread's workspace. */
+export function resolveVmWorkspaceLabel(started: boolean, resolve: MessageResolver = m): string {
+  return started ? resolve(msg({ context: "virtual machine" })`VM`) : resolve(msg("New VM"));
 }
 
 export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {

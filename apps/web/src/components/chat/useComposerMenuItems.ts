@@ -84,6 +84,7 @@ export function useComposerMenuItems({
   workspaceSkillsScanning,
   questionAttachmentTarget,
   modelMentions,
+  vmWorkspace,
 }: {
   readonly composerTrigger: ComposerTrigger | null;
   readonly environmentId: EnvironmentId;
@@ -107,6 +108,8 @@ export function useComposerMenuItems({
     readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
     readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   };
+  /** The agent runs in a VM, which reaches no other thread, machine, or host folder. */
+  readonly vmWorkspace: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -126,12 +129,13 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
-  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
+  const offersHostReferences = isPathTrigger && !vmWorkspace;
+  const environmentThreadShells = useVisibleThreadShells(offersHostReferences);
   const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(
-    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
+    offersHostReferences ? [environmentId, ...linkedEnvironments.keys()] : [],
     pathTriggerQuery,
     { titlesOnly: true },
   );
@@ -213,44 +217,51 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
-      return [
-        ...matchComposerThreadItems(
-          {
-            shells: environmentThreadShells,
-            environmentId,
-            linkedEnvironments,
-            excludeThreadId: activeThreadId,
-            query: composerTrigger.query,
-            now,
-          },
-          messages,
-        ),
-        // An answer to an agent's question carries thread links, not machines.
-        ...(questionAttachmentTarget === null && offersMachines
-          ? matchComposerEnvironmentItems(
+      const hostItems = vmWorkspace
+        ? []
+        : [
+            ...matchComposerThreadItems(
               {
-                environments: mentionableEnvironments,
-                linkedEnvironments,
+                shells: environmentThreadShells,
                 environmentId,
+                linkedEnvironments,
+                excludeThreadId: activeThreadId,
                 query: composerTrigger.query,
+                now,
               },
               messages,
-            )
-          : []),
+            ),
+            // An answer to an agent's question carries thread links, not machines.
+            ...(questionAttachmentTarget === null && offersMachines
+              ? matchComposerEnvironmentItems(
+                  {
+                    environments: mentionableEnvironments,
+                    linkedEnvironments,
+                    environmentId,
+                    query: composerTrigger.query,
+                  },
+                  messages,
+                )
+              : []),
+          ];
+      return [
+        ...hostItems,
         ...matchComposerModelItems({
           instanceEntries: modelMentions.instanceEntries,
           modelOptionsByInstance: modelMentions.modelOptionsByInstance,
           query: composerTrigger.query,
         }),
-        ...matchComposerProjectItems({
-          projects,
-          environmentId,
-          query: composerTrigger.query,
-        }).map((item) => ({
-          ...item,
-          pathKind: "directory" as const,
-          searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
-        })),
+        ...(vmWorkspace
+          ? []
+          : matchComposerProjectItems({
+              projects,
+              environmentId,
+              query: composerTrigger.query,
+            }).map((item) => ({
+              ...item,
+              pathKind: "directory" as const,
+              searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
+            }))),
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,

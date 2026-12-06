@@ -18,7 +18,6 @@ import {
 import { type ReactNode, useRef, useState } from "react";
 import type {
   EnvironmentId,
-  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
   ScheduledTask,
   ScheduledTaskId,
@@ -36,7 +35,10 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import { scheduleTimeZoneLabel } from "@t3tools/client-runtime/scheduled-task-time-zone";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
+  scheduledTaskWorkspaceStrategy,
+  scheduledTaskWorktreeBaseRef,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
@@ -83,6 +85,7 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
+import { resolveVmWorkspaceOption } from "../vmIsolation.logic";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ConnectionStatusDot, connectionPhaseDotClassName } from "../ConnectionStatusDot";
 import { AuthOrchestrationOperateScope, clampManagedRuntimeMode } from "@t3tools/contracts";
@@ -173,6 +176,7 @@ const NEW_THREAD_DESTINATION = " new-thread";
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
   worktree: msg("Create a new worktree"),
+  vm: msg("Create a new VM"),
   root: msg("Use the project checkout"),
   existing_worktree: msg("Use a specific checkout"),
 };
@@ -1563,8 +1567,8 @@ function ScheduledTaskEditorForm({
     : task;
   const selectedProjectId = draft.projectId || projects[0]?.id || "";
   const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const automaticBaseRef =
-    draft.workspaceMode === "worktree" && !trimAsciiWhitespace(draft.baseRef);
+  const startsWorktree = draft.workspaceMode === "worktree" || draft.workspaceMode === "vm";
+  const automaticBaseRef = startsWorktree && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefs = usePaginatedBranches({
     environmentId,
     cwd: automaticBaseRef ? (selectedProject?.workspaceRoot ?? null) : null,
@@ -1609,6 +1613,22 @@ function ScheduledTaskEditorForm({
     providers,
     shownInstanceId,
     shownModel,
+  );
+  const vmOption = resolveVmWorkspaceOption(
+    {
+      availability: environment?.serverConfig?.vmAvailability,
+      // Unknown counts as a repository, as in the composer; the run refuses otherwise.
+      projectIsGitRepo: automaticBaseRefs.data?.isRepo !== false,
+      provider: activeEntry
+        ? {
+            displayName: activeEntry.displayName,
+            supportsVmIsolation: activeEntry.snapshot.supportsVmIsolation,
+          }
+        : null,
+      multipleModels: false,
+      selected: draft.workspaceMode === "vm",
+    },
+    messages,
   );
 
   const reportFailure = (title: string, error: unknown) => {
@@ -1681,16 +1701,16 @@ function ScheduledTaskEditorForm({
       reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
       return;
     }
-    const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
-      draft.workspaceMode === "root"
-        ? { type: "root" }
-        : draft.workspaceMode === "existing_worktree"
-          ? { type: "existing_worktree", worktreePath: draft.existingWorktreePath.trim() }
-          : {
-              type: "worktree",
-              baseRef: worktreeBaseRef,
-              startFromOrigin: draft.startFromOrigin,
-            };
+    if (draft.workspaceMode === "vm" && vmOption?.disabledReason) {
+      reportFailure(gt`Can't run this task in a VM`, vmOption.disabledReason);
+      return;
+    }
+    const workspaceStrategy = scheduledTaskWorkspaceStrategy({
+      mode: draft.workspaceMode,
+      baseRef: worktreeBaseRef,
+      startFromOrigin: draft.startFromOrigin,
+      worktreePath: draft.existingWorktreePath,
+    });
     const input: ScheduledTaskUpsertInput = {
       ...(draft.editingId ? { id: draft.editingId as ScheduledTaskId, requireExisting: true } : {}),
       title: draft.title.trim(),
@@ -1898,6 +1918,18 @@ function ScheduledTaskEditorForm({
                   <SelectItem value="worktree">
                     <T>Create a new worktree</T>
                   </SelectItem>
+                  {vmOption ? (
+                    <SelectItem value="vm" disabled={vmOption.disabledReason !== null}>
+                      <span className="flex min-w-0 flex-col">
+                        <T>Create a new VM</T>
+                        {vmOption.disabledReason ? (
+                          <span className="text-xs text-muted-foreground">
+                            {vmOption.disabledReason}
+                          </span>
+                        ) : null}
+                      </span>
+                    </SelectItem>
+                  ) : null}
                   <SelectItem value="root">
                     <T>Use the project checkout</T>
                   </SelectItem>
@@ -1909,7 +1941,7 @@ function ScheduledTaskEditorForm({
             </Field>
           </div>
 
-          {draft.workspaceMode === "worktree" ? (
+          {startsWorktree ? (
             <Field label={gt`Base branch`} htmlFor="scheduled-task-base-ref">
               <WorktreeBaseBranchPicker
                 key={`${environmentId}:${selectedProjectId}`}

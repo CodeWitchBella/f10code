@@ -219,7 +219,7 @@ import {
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, useIsVmThread } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
@@ -466,6 +466,8 @@ export interface ChatComposerProps {
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
   sideChatDisabledReason?: string | null;
+  /** A new thread's VM choice. Its agent, like a VM thread's, reaches nothing on the host. */
+  vmRequested?: boolean;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   onFreshSession?: (() => void) | undefined;
   environmentUnavailable: {
@@ -1322,6 +1324,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerPreviewAnnotations.length === 0 &&
     composerReviewComments.length === 0;
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const vmThread = useIsVmThread(routeThreadRef);
+  const vmWorkspace = vmThread || props.vmRequested === true;
   const {
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
@@ -1330,7 +1334,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTrigger,
     environmentId,
     linkedEnvironments,
-    gitCwd,
+    // `@` file search reads the host folder, which is not a VM thread's workspace.
+    gitCwd: vmThread ? null : gitCwd,
     activeThreadId,
     pullRequestProjectId,
     pullRequestRepository,
@@ -1346,6 +1351,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     workspaceSkillsScanning,
     questionAttachmentTarget,
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+    vmWorkspace,
   });
 
   const composerMenuOpen = Boolean(composerTrigger);
@@ -3405,6 +3411,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const addComposerFolders = (folders: File[]) => {
+    if (vmWorkspace) {
+      toastManager.add({
+        type: "error",
+        title: gt`Folders can't be referenced in VM threads`,
+        description: gt`The agent works in its VM and can't open folders on the host.`,
+      });
+      return;
+    }
     const target = resolveFolderTarget();
     if (target === "remote") {
       toastManager.add({
@@ -3433,6 +3447,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // folders. It refuses to open while the local environment is off, even for a loopback server.
   const canPickLocalFolder =
     pickFolder !== undefined &&
+    !vmWorkspace &&
     !localEnvironmentDisabledAtMount &&
     folderDropTarget({
       localEnvironmentDisabled: localEnvironmentDisabledAtMount,
@@ -3638,8 +3653,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useThreadContextDrop(composerFormRef, environmentId, attachmentTargetKey, (refs, isActive) => {
     const records = refs.flatMap((ref) => {
       // The agent reads a linked machine's thread itself, like the `@` picker's; any other
-      // machine's comes in as its transcript.
-      if (ref.environmentId !== environmentId && !linkedEnvironments.has(ref.environmentId)) {
+      // machine's comes in as its transcript, as every thread does for a VM's agent.
+      if (
+        vmWorkspace ||
+        (ref.environmentId !== environmentId && !linkedEnvironments.has(ref.environmentId))
+      ) {
         void importDroppedThread(
           ref,
           () => isActive() && attachmentTargetKeyRef.current === attachmentTargetKey,

@@ -89,6 +89,8 @@ export interface TimelineRowSharedState {
     intent?: SideThreadOpenIntent,
   ) => void;
   workflowOpening: WorkflowOpening | null;
+  /** Set in VM threads: "Edit from here" and forks show disabled with it rather than hide. */
+  vmDisabledReason: string | null;
   /** Absent hides "Fork from this response", as in the guest view. */
   onForkFromRun:
     | ((input: { readonly sourceThreadId: ThreadId; readonly runId: RunId }) => Promise<void>)
