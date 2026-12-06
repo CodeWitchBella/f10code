@@ -3,30 +3,6 @@
 Open work for [VM threads](../docs/internals/18_vm-threads.md) on this fork. Remove an item when it ships; the
 commit records how.
 
-## Next: hibernate idle VMs
-
-Snapshot an idle VM's memory instead of stopping it, so a database or dev server the agent started
-is still there next turn, and idle VMs give back their RAM much sooner than the 10-minute idle stop.
-A Firecracker or image upgrade still loses that state through a cold boot, which beats losing it
-every 10 minutes.
-
-- **The idle stop is what kills an agent's services today.** Claude Code runs each Bash call in its
-  own session, so the `pkill --session` that stops Claude on session release never reaches them:
-  `&`, `nohup` and `setsid` processes all survived it in a test. (On the host, the release killed
-  all three.)
-- **Hibernate only when nothing would break.** A restore resets vsock, which drops ssh sessions
-  (commands, terminals, the Claude process) and guest-to-host connections through the proxy socket.
-  Connections inside the guest survive. Both kinds cross a socket the server owns: ssh sessions hold
-  runtime leases, and `VmProxy` already counts each VM's connections. Pause the VM, then check both
-  (a paused guest opens nothing new); if either is in use, resume and retry later. An open terminal
-  or a live Claude session keeps the VM running, as it does today.
-- **Measured** before the MVP, on one VM (4 GiB RAM, about 260 MiB used): pause 7 ms, full
-  snapshot 2.6–3.4 s, restore until sshd answered 36 ms against a 303–406 ms cold boot. Background
-  processes, in-guest connections and the page cache survived; a connection held to the host
-  closed at restore. [hibernation.md](hibernation.md) has the numbers for what's built.
-- **What's left:** it's built on the `vm-hibernate` branch; [hibernation.md](hibernation.md) lists
-  what's built and the follow-ups.
-
 ## Known gaps
 
 - **Evals never ran.** The model-facing text for the VM options of `t3_thread_launch`,

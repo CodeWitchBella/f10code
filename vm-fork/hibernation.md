@@ -1,11 +1,20 @@
 # Hibernating idle VMs
 
 An idle VM thread is saved instead of stopped: the runtime snapshots its memory, and the next start
-restores it, so a database or dev server the agent left running is still there. It is built on the
-`vm-hibernate` branch, not yet in `vm-threads`. This file records what's built and why, and what's
-left; the invariants code must keep are in
-[18_vm-threads.md](../docs/internals/18_vm-threads.md#hibernation), and [roadmap.md](roadmap.md)
-has the measurements that started it.
+restores it, so a database or dev server the agent left running is still there. This file records
+what's built and why, and what's left; the invariants code must keep are in
+[18_vm-threads.md](../docs/internals/18_vm-threads.md#hibernation).
+
+## Why
+
+- **The idle stop was what killed an agent's services.** Claude Code runs each Bash call in its own
+  session, so the `pkill --session` that stops Claude on session release never reaches them: `&`,
+  `nohup` and `setsid` processes all survived it in a test (on the host, the release killed all
+  three). Only the idle stop ended them.
+- **Measured before the MVP**, on one VM (4 GiB RAM, about 260 MiB used): pause 7 ms, full
+  snapshot 2.6–3.4 s, restore until sshd answered 36 ms against a 303–406 ms cold boot. Background
+  processes, in-guest connections and the page cache survived; a connection held to the host
+  closed at restore. What's built writes diffs instead; its numbers are below.
 
 ## What's built
 
