@@ -1,0 +1,200 @@
+import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+/**
+ * Guest contract (`../image/*.mount`): no NIC; vda, vdc, vdd, vde read-only, data disk vdb writable.
+ * `reboot=k` ends Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard. systemd
+ * holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets `SYSTEMD_*` as env.
+ */
+export const BOOT_ARGS =
+  "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100";
+
+/** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */
+export const PROXY_VSOCK_PORT = 3128;
+
+const FirecrackerConfig = Schema.Struct({
+  "boot-source": Schema.Struct({ kernel_image_path: Schema.String, boot_args: Schema.String }),
+  drives: Schema.Array(
+    Schema.Struct({
+      drive_id: Schema.String,
+      path_on_host: Schema.String,
+      is_root_device: Schema.Boolean,
+      is_read_only: Schema.Boolean,
+    }),
+  ),
+  "machine-config": Schema.Struct({
+    vcpu_count: Schema.Int,
+    mem_size_mib: Schema.Int,
+    track_dirty_pages: Schema.Boolean,
+  }),
+  vsock: Schema.Struct({ guest_cid: Schema.Int, uds_path: Schema.String }),
+});
+
+const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(FirecrackerConfig));
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export const firecrackerConfigJson = (input: {
+  readonly kernel: string;
+  readonly rootfs: string;
+  readonly dataDisk: string;
+  readonly layer: string;
+  readonly agent: string;
+  readonly claude: string | undefined;
+  readonly vcpuCount: number;
+  readonly memoryMib: number;
+  readonly guestCid: number;
+  readonly vsockPath: string;
+}) =>
+  encodeConfig({
+    "boot-source": { kernel_image_path: input.kernel, boot_args: BOOT_ARGS },
+    drives: [
+      { drive_id: "rootfs", path_on_host: input.rootfs, is_root_device: true, is_read_only: true },
+      {
+        drive_id: "data",
+        path_on_host: input.dataDisk,
+        is_root_device: false,
+        is_read_only: false,
+      },
+      { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
+      // Before Claude's, which the runtime's own tests leave out: mounts name drives by order.
+      { drive_id: "agent", path_on_host: input.agent, is_root_device: false, is_read_only: true },
+      ...(input.claude === undefined
+        ? []
+        : [
+            {
+              drive_id: "claude",
+              path_on_host: input.claude,
+              is_root_device: false,
+              is_read_only: true,
+            },
+          ]),
+    ],
+    "machine-config": {
+      vcpu_count: input.vcpuCount,
+      mem_size_mib: input.memoryMib,
+      track_dirty_pages: true,
+    },
+    vsock: { guest_cid: input.guestCid, uds_path: input.vsockPath },
+  }).pipe(Effect.orDie);
+
+const decoder = new TextDecoder();
+
+// Writes one request on a Unix socket and reads until `isComplete` or the peer closes. Untraced:
+// a boot polls the guest through it every 50 ms, and the boot's span covers that.
+const converse = Effect.fnUntraced(function* (
+  socketPath: string,
+  request: string,
+  isComplete: (text: string) => boolean,
+) {
+  const socket = yield* NodeSocket.makeNet({ path: socketPath, openTimeout: "1 second" });
+  const reader = yield* socket.reader;
+  const writer = yield* socket.writer;
+  yield* writer.write(request);
+  let text = "";
+  while (!isComplete(text)) {
+    for (const chunk of yield* reader.pull) {
+      text += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+    }
+  }
+  return text;
+}, Effect.scoped);
+
+const encoder = new TextEncoder();
+
+// Firecracker sends a body (a JSON fault message) only with a refusal, sized by its Content-Length.
+const fullAnswer = (text: string) => {
+  const headersEnd = text.indexOf("\r\n\r\n");
+  if (headersEnd < 0) return false;
+  const length = /\r\ncontent-length: *(\d+)/iu.exec(text.slice(0, headersEnd))?.[1];
+  return encoder.encode(text.slice(headersEnd + 4)).length >= Number(length ?? 0);
+};
+
+/** One call to Firecracker's API socket: whether it answered 2xx. A refusal's answer is logged. */
+const callApi = Effect.fnUntraced(function* (
+  apiSocket: string,
+  method: "PUT" | "PATCH",
+  route: string,
+  payload: object,
+) {
+  const body = yield* encodeJson(payload).pipe(Effect.orDie);
+  const request = [
+    `${method} ${route} HTTP/1.1`,
+    "Host: localhost",
+    "Content-Type: application/json",
+    `Content-Length: ${encoder.encode(body).length}`,
+    "Connection: close",
+    "",
+    body,
+  ].join("\r\n");
+  const answer = yield* converse(apiSocket, request, fullAnswer);
+  if (/^HTTP\/1\.[01] 2\d\d/u.test(answer)) return true;
+  yield* Effect.logWarning("Firecracker refused an API call", {
+    route,
+    answer: answer.slice(answer.indexOf("\r\n\r\n") + 4),
+  });
+  return false;
+});
+
+/** Whether Firecracker's API socket takes requests yet. Untraced like `converse`. */
+export const apiAnswers = Effect.fnUntraced(
+  function* (apiSocket: string) {
+    const request = "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    return yield* converse(apiSocket, request, fullAnswer);
+  },
+  Effect.as(true),
+  Effect.timeout("1 second"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** Asks the guest to shut down cleanly; Firecracker exits once it has. */
+export const sendCtrlAltDel = Effect.fn("VmRuntime.sendCtrlAltDel")(
+  (apiSocket: string) => callApi(apiSocket, "PUT", "/actions", { action_type: "SendCtrlAltDel" }),
+  Effect.timeout("1 second"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** Stops or restarts the guest's vCPUs; a paused guest runs nothing and opens no connection. */
+export const setVmPaused = Effect.fn("VmRuntime.setVmPaused")(
+  (apiSocket: string, paused: boolean) =>
+    callApi(apiSocket, "PATCH", "/vm", { state: paused ? "Paused" : "Resumed" }),
+  Effect.timeout("5 seconds"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** A hibernated VM: its device state and its memory, as Firecracker wrote them. */
+export interface VmSnapshotFiles {
+  readonly state: string;
+  readonly memory: string;
+}
+
+/**
+ * Writes a paused VM's snapshot. A `Diff` writes only the pages dirtied since boot or the last
+ * snapshot, so its memory file must be that of the VM's load or last snapshot, or none after a cold boot.
+ */
+export const createSnapshot = Effect.fn("VmRuntime.createSnapshot")(
+  (apiSocket: string, files: VmSnapshotFiles, type: "Full" | "Diff") =>
+    callApi(apiSocket, "PUT", "/snapshot/create", {
+      snapshot_type: type,
+      snapshot_path: files.state,
+      mem_file_path: files.memory,
+    }),
+  Effect.timeout("5 minutes"),
+  Effect.orElseSucceed(() => false),
+);
+
+/**
+ * Loads a snapshot into a Firecracker started without a config, leaving the guest paused. The
+ * memory file is mapped privately: the guest's writes never reach it.
+ */
+export const loadSnapshot = Effect.fn("VmRuntime.loadSnapshot")(
+  (apiSocket: string, files: VmSnapshotFiles) =>
+    callApi(apiSocket, "PUT", "/snapshot/load", {
+      snapshot_path: files.state,
+      mem_backend: { backend_type: "File", backend_path: files.memory },
+      track_dirty_pages: true,
+      resume_vm: false,
+    }),
+  Effect.timeout("30 seconds"),
+  Effect.orElseSucceed(() => false),
+);

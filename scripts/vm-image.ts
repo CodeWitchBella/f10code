@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  buildGuestImage,
+  findGuestImageBuildTools,
+  GUEST_IMAGE_FILES,
+  guestImageInputs,
+  guestImageSources,
+  staleGuestImageFiles,
+  vmImagesDirectory,
+} from "@t3tools/vm-firecracker/image";
+import { buildGuestAgent } from "@t3tools/vm-firecracker/agent";
+import * as Console from "effect/Console";
+import * as Digest from "effect/crypto/Digest";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import { Command, Flag } from "effect/cli";
+import { FetchHttpClient } from "effect/http";
+
+class VmImageUnsupportedHostError extends Schema.TaggedError<VmImageUnsupportedHostError>()(
+  "VmImageUnsupportedHostError",
+  { platform: Schema.String, architecture: Schema.String },
+) {
+  override get message(): string {
+    return `VM images are only built on x86_64 Linux (this host is ${this.platform}/${this.architecture}).`;
+  }
+}
+
+const TOOL_PACKAGES = {
+  podman: "Podman (rootless)",
+  "mkfs.ext4": "e2fsprogs",
+  resize2fs: "e2fsprogs",
+} as const;
+
+class VmImageToolMissingError extends Schema.TaggedError<VmImageToolMissingError>()(
+  "VmImageToolMissingError",
+  { tool: Schema.Literals(["podman", "mkfs.ext4", "resize2fs"]) },
+) {
+  override get message(): string {
+    return `\`${this.tool}\` was not found. Install ${TOOL_PACKAGES[this.tool]} to build the image.`;
+  }
+}
+
+// Rebuilds only what changed; `--force` rebuilds every file.
+const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
+  readonly baseDir: Option.Option<string>;
+  readonly force: boolean;
+}) {
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const architecture = yield* HostProcess.Architecture;
+  if (platform !== "linux" || architecture !== "x64") {
+    return yield* new VmImageUnsupportedHostError({ platform, architecture });
+  }
+  const home = yield* HostProcess.HomeDirectory;
+  const env = yield* HostProcess.Environment;
+  const baseDir = Option.match(input.baseDir, {
+    onNone: () => env.T3CODE_HOME?.trim() || path.join(home, ".t3"),
+    onSome: (baseDir) => path.resolve(baseDir),
+  });
+  const directory = vmImagesDirectory(baseDir, path);
+  const output = (chunk: Uint8Array) => Effect.sync(() => process.stdout.write(chunk));
+  yield* buildGuestAgent(
+    path.resolve(yield* path.fromFileUrl(new URL("..", import.meta.url))),
+    output,
+  );
+  const sources = yield* guestImageSources;
+  const inputs = yield* guestImageInputs(sources);
+  const files = input.force ? GUEST_IMAGE_FILES : yield* staleGuestImageFiles(directory, inputs);
+  const found = files.includes("rootfs.ext4")
+    ? yield* findGuestImageBuildTools(env.PATH)
+    : undefined;
+  if (found !== undefined && "missing" in found) {
+    return yield* new VmImageToolMissingError({ tool: found.missing });
+  }
+  const results = yield* buildGuestImage({
+    directory,
+    files,
+    inputs,
+    sources,
+    tools: found?.tools,
+    output,
+  });
+  yield* Console.log(`VM image ready in ${directory}`);
+  for (const name of GUEST_IMAGE_FILES) {
+    yield* Console.log(`  ${name.padEnd(12)} ${results[name] ?? "up to date"}`);
+  }
+});
+
+const command = Command.make(
+  "vm-image",
+  {
+    baseDir: Flag.String("base-dir").pipe(
+      Flag.withDescription("The server's T3 home (default T3CODE_HOME, then ~/.t3)."),
+      Flag.optional,
+    ),
+    force: Flag.Boolean("force").pipe(
+      Flag.withDescription("Rebuild every file."),
+      Flag.withDefault(false),
+    ),
+  },
+  buildVmImage,
+).pipe(
+  Command.withDescription(
+    "Build the VM thread guest image (rootfs.ext4) with rootless Podman and download the pinned Firecracker binary and guest kernel.",
+  ),
+);
+
+if (import.meta.main) {
+  Command.run(command, { version: "0.0.0" }).pipe(
+    Effect.provide([NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto]),
+    NodeRuntime.runMain,
+  );
+}

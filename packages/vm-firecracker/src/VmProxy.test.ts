@@ -1,0 +1,893 @@
+// @effect-diagnostics nodeBuiltinImport:off - the CONNECT tests dial a local TLS server in place of the internet.
+import * as NodeNet from "node:net";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
+
+import * as VmProxy from "./VmProxy.ts";
+import {
+  fakeUpstream,
+  guestRequest,
+  guestStream,
+  guestTunnel,
+  runGit,
+  serveProxy,
+  serveProxyTcp,
+  TEST_CERT,
+} from "./VmProxy.testkit.ts";
+
+const threadId = ThreadId.make("thread-proxy-test");
+// Public, so CONNECT checks pass it; tests dial a local server instead.
+const PUBLIC_ADDRESS = "93.184.215.14";
+
+const OAUTH = { type: "oauth", accessToken: "sk-ant-oat01-host-secret" } as const;
+const API_KEY = { type: "apiKey", apiKey: "sk-ant-api03-host-secret" } as const;
+
+const denyAll: VmProxy.VmNetworkPolicy = {
+  allowlist: [],
+  providerCredential: () => Effect.undefined,
+  git: undefined,
+  mcp: () => Effect.undefined,
+};
+
+const startProxy = (
+  options: Partial<VmProxy.VmProxyOptions> = {},
+  holdsVm?: (holds: boolean) => void,
+) =>
+  Effect.gen(function* () {
+    const proxy = yield* VmProxy.make({ policy: () => Effect.succeed(denyAll), ...options });
+    const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
+    yield* proxy.blocked.pipe(
+      Stream.runForEach((event) => Queue.offer(blocked, event)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    const socketPath = yield* serveProxy(proxy, threadId, holdsVm);
+    return { socketPath, blocked };
+  });
+
+const statusLine = (response: string) => response.split("\r\n", 1)[0];
+const body = (response: string) => response.slice(response.indexOf("\r\n\r\n") + 4);
+
+describe("VmProxy", () => {
+  it.live("denies requests no route answers and reports the hostname", () =>
+    Effect.gen(function* () {
+      const { socketPath, blocked } = yield* startProxy();
+
+      const absolute = yield* guestRequest(
+        socketPath,
+        "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n",
+      );
+      assert.equal(statusLine(absolute), "HTTP/1.1 403 Forbidden");
+      assert.include(body(absolute), "example.com");
+      assert.include(body(absolute), "T3 Code's VM network policy");
+      assert.deepEqual(yield* Queue.take(blocked), {
+        threadId,
+        hostname: "example.com",
+        method: "GET",
+      });
+
+      const originForm = yield* guestRequest(
+        socketPath,
+        "POST /upload HTTP/1.1\r\nHost: Files.Example.org:8080\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc",
+      );
+      assert.equal(statusLine(originForm), "HTTP/1.1 403 Forbidden");
+      assert.include(body(originForm), "files.example.org");
+      assert.deepEqual(yield* Queue.take(blocked), {
+        threadId,
+        hostname: "files.example.org",
+        method: "POST",
+      });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("tunnels CONNECT to allowlisted hosts on port 443, dialing the checked address", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["tunneled ok"] }));
+      const dialed: Array<unknown> = [];
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({ ...denyAll, allowlist: ["allowed.example", "*.example.net"] }),
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        dial: (input) => {
+          dialed.push(input);
+          return NodeNet.connect(upstream.port, "127.0.0.1");
+        },
+      });
+
+      for (const authority of ["allowed.example:443", "Deep.Sub.Example.Net:443"]) {
+        const result = yield* guestTunnel(socketPath, authority, "allowed.example");
+        assert.equal(statusLine(result.connect), "HTTP/1.1 200 Connection Established");
+        assert.include(result.tunneled, "tunneled ok");
+        assert.equal((yield* Queue.take(upstream.requests)).url, "/through");
+      }
+      assert.deepEqual(dialed, [
+        {
+          hostname: "allowed.example",
+          port: 443,
+          addresses: [{ address: PUBLIC_ADDRESS, family: 4 }],
+        },
+        {
+          hostname: "deep.sub.example.net",
+          port: 443,
+          addresses: [{ address: PUBLIC_ADDRESS, family: 4 }],
+        },
+      ]);
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("denies CONNECT to other hosts, ports, IP literals, T3 routes and local addresses", () =>
+    Effect.gen(function* () {
+      const dialed: Array<unknown> = [];
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            allowlist: ["allowed.example", "*.example.net", "api.t3.internal", "rebind.example"],
+          }),
+        lookup: (hostname) =>
+          Effect.succeed(
+            hostname === "rebind.example"
+              ? [
+                  { address: PUBLIC_ADDRESS, family: 4 },
+                  { address: "10.1.2.3", family: 4 },
+                ]
+              : [{ address: PUBLIC_ADDRESS, family: 4 }],
+          ),
+        dial: (input) => {
+          dialed.push(input);
+          return NodeNet.connect(1, "127.0.0.1");
+        },
+      });
+
+      for (const [authority, hostname] of [
+        ["other.example:443", "other.example"],
+        ["example.net:443", "example.net"],
+        ["allowed.example:22", "allowed.example"],
+        ["93.184.215.14:443", "93.184.215.14"],
+        ["[::1]:443", "::1"],
+        ["api.t3.internal:443", "api.t3.internal"],
+        ["rebind.example:443", "rebind.example"],
+      ] as const) {
+        const result = yield* guestTunnel(socketPath, authority, "allowed.example");
+        assert.equal(statusLine(result.connect), "HTTP/1.1 403 Forbidden", authority);
+        assert.include(body(result.connect), hostname);
+        assert.deepEqual(yield* Queue.take(blocked), { threadId, hostname, method: "CONNECT" });
+      }
+      assert.deepEqual(dialed, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("refuses a VM's connections past its cap until one closes, counting each VM apart", () =>
+    Effect.gen(function* () {
+      const proxy = yield* VmProxy.make({
+        policy: () => Effect.succeed(denyAll),
+        maxConnectionsPerVm: 1,
+      });
+      const socketPath = yield* serveProxy(proxy, threadId);
+      const otherVm = yield* serveProxy(proxy, ThreadId.make("thread-proxy-other"));
+      const request = (connection: string) =>
+        `GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\nConnection: ${connection}\r\n\r\n`;
+
+      // Each closed connection gives its slot back.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const answer = yield* guestRequest(socketPath, request("close"));
+        assert.equal(statusLine(answer), "HTTP/1.1 403 Forbidden");
+      }
+
+      // Kept alive after its answer, this connection holds the VM's only slot.
+      const held = yield* guestStream(socketPath, request("keep-alive"));
+      assert.equal(statusLine(yield* Queue.take(held)), "HTTP/1.1 403 Forbidden");
+      const refused = yield* guestRequest(socketPath, request("close"));
+      assert.equal(statusLine(refused), "HTTP/1.1 503 Service Unavailable");
+      assert.include(body(refused), "already has 1 connections open");
+      const other = yield* guestRequest(otherVm, request("close"));
+      assert.equal(statusLine(other), "HTTP/1.1 403 Forbidden");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "sends provider requests to the API with the host's OAuth token, streaming the answer",
+    () =>
+      Effect.gen(function* () {
+        const release = yield* Deferred.make<void>();
+        const upstream = yield* fakeUpstream(() => ({
+          status: 200,
+          headers: {
+            "content-type": "text/event-stream",
+            "request-id": "req_1",
+            "anthropic-ratelimit-unified-status": "allowed",
+            connection: "keep-alive",
+          },
+          chunks: ["event: message_start\n\n", release, "event: message_stop\n\n"],
+        }));
+        const { socketPath, blocked } = yield* startProxy({
+          policy: () =>
+            Effect.succeed({ ...denyAll, providerCredential: () => Effect.succeed(OAUTH) }),
+          providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+        });
+
+        const payload = '{"model":"claude-haiku-5-5","messages":[]}';
+        const received = yield* guestStream(
+          socketPath,
+          [
+            "POST http://api.t3.internal/v1/messages?beta=true HTTP/1.1",
+            "Host: api.t3.internal",
+            "Authorization: Bearer dummy",
+            "X-Api-Key: guest-key",
+            "Proxy-Authorization: Basic Z3Vlc3Q=",
+            "Proxy-Connection: Keep-Alive",
+            "Cookie: session=guest",
+            "Anthropic-Beta: extended-cache-ttl-2025-04-11",
+            "Anthropic-Version: 2023-06-01",
+            "Content-Type: application/json",
+            `Content-Length: ${payload.length}`,
+            "Connection: close",
+            "",
+            payload,
+          ].join("\r\n"),
+        );
+        // The first event reaches the guest while the API still holds the rest of the stream.
+        const head = yield* Stream.fromQueue(received).pipe(
+          Stream.scan(
+            () => "",
+            (seen: string, chunk) => seen + chunk,
+          ),
+          Stream.takeUntil((seen) => seen.includes("event: message_start")),
+          Stream.runLast,
+        );
+        yield* Deferred.succeed(release, undefined);
+        const rest = yield* Stream.fromQueue(received).pipe(Stream.mkString);
+        const response = Option.getOrElse(head, () => "") + rest;
+
+        assert.equal(statusLine(response), "HTTP/1.1 200 OK");
+        assert.include(response, "request-id: req_1");
+        assert.include(response, "anthropic-ratelimit-unified-status: allowed");
+        assert.include(body(response), "event: message_start\n\n");
+        assert.include(body(response), "event: message_stop\n\n");
+        assert.notInclude(response, OAUTH.accessToken);
+
+        const sent = yield* Queue.take(upstream.requests);
+        assert.equal(sent.method, "POST");
+        assert.equal(sent.url, "/v1/messages?beta=true");
+        assert.equal(sent.body, payload);
+        assert.equal(sent.headers.authorization, `Bearer ${OAUTH.accessToken}`);
+        assert.equal(
+          sent.headers["anthropic-beta"],
+          "extended-cache-ttl-2025-04-11,oauth-2025-04-20",
+        );
+        assert.equal(sent.headers["anthropic-version"], "2023-06-01");
+        for (const header of ["x-api-key", "proxy-authorization", "proxy-connection", "cookie"]) {
+          assert.isUndefined(sent.headers[header], header);
+        }
+        assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("sends an API key instead when that is the host's credential", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ['{"input_tokens":3}'] }));
+      const { socketPath } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({ ...denyAll, providerCredential: () => Effect.succeed(API_KEY) }),
+        providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+      });
+
+      const response = yield* guestRequest(
+        socketPath,
+        "POST /v1/messages/count_tokens HTTP/1.1\r\nHost: api.t3.internal\r\nX-Api-Key: dummy\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+      assert.equal(statusLine(response), "HTTP/1.1 200 OK");
+      assert.include(body(response), '{"input_tokens":3}');
+      assert.notInclude(response, API_KEY.apiKey);
+      const sent = yield* Queue.take(upstream.requests);
+      assert.equal(sent.url, "/v1/messages/count_tokens");
+      assert.equal(sent.headers["x-api-key"], API_KEY.apiKey);
+      assert.isUndefined(sent.headers.authorization);
+      assert.isUndefined(sent.headers["anthropic-beta"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("opens only the Messages API on the provider route", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }));
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({ ...denyAll, providerCredential: () => Effect.succeed(OAUTH) }),
+        providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+      });
+
+      for (const [method, target] of [
+        ["GET", "/v1/models"],
+        ["GET", "/v1/messages"],
+        ["POST", "/api/oauth/claude_cli/create_api_key"],
+        ["POST", "/v1/messages/../../api/oauth/profile"],
+        ["POST", "/v1/messages/%2e%2e/batches"],
+        ["POST", "/v1/files"],
+      ] as const) {
+        const response = yield* guestRequest(
+          socketPath,
+          `${method} ${target} HTTP/1.1\r\nHost: api.t3.internal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
+        );
+        assert.equal(statusLine(response), "HTTP/1.1 403 Forbidden", target);
+        assert.include(body(response), "api.t3.internal only answers the Messages API");
+        assert.deepEqual(yield* Queue.take(blocked), {
+          threadId,
+          hostname: "api.t3.internal",
+          method,
+        });
+      }
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("answers 401 without calling the API when the host has no credential", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }));
+      const { socketPath } = yield* startProxy({
+        providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+      });
+
+      const response = yield* guestRequest(
+        socketPath,
+        "POST /v1/messages HTTP/1.1\r\nHost: api.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+      assert.equal(statusLine(response), "HTTP/1.1 401 Unauthorized");
+      assert.equal(JSON.parse(body(response)).error.type, "authentication_error");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("retries once with a renewed credential after the API rejects the first", () =>
+    Effect.gen(function* () {
+      const renewed = { type: "oauth", accessToken: "sk-ant-oat01-renewed" } as const;
+      const upstream = yield* fakeUpstream((request) =>
+        request.headers.authorization === `Bearer ${renewed.accessToken}`
+          ? { status: 200, chunks: ["answered"] }
+          : { status: 401, chunks: ['{"type":"error"}'] },
+      );
+      const { socketPath } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            providerCredential: ({ refresh }) => Effect.succeed(refresh ? renewed : OAUTH),
+          }),
+        providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+      });
+
+      const response = yield* guestRequest(
+        socketPath,
+        "POST /v1/messages HTTP/1.1\r\nHost: api.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+      assert.equal(statusLine(response), "HTTP/1.1 200 OK");
+      assert.include(body(response), "answered");
+      const first = yield* Queue.take(upstream.requests);
+      const second = yield* Queue.take(upstream.requests);
+      assert.deepEqual([first.body, second.body], ["{}", "{}"]);
+      assert.notInclude(response, renewed.accessToken);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Claude's lease covers its MCP traffic, so its open subscription stream can't pin a sleeping VM.
+  it.live("lets an idle VM hibernate through an open MCP stream, but not other traffic", () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const upstream = yield* fakeUpstream(
+        () => ({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          chunks: ["data: first\n\n", release],
+        }),
+        { plain: true },
+      );
+      const holds: Array<boolean> = [];
+      const { socketPath } = yield* startProxy(
+        {
+          policy: () =>
+            Effect.succeed({
+              ...denyAll,
+              mcp: () =>
+                Effect.succeed({
+                  endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
+                  authorization: "Bearer host-mcp-token",
+                }),
+            }),
+        },
+        (held) => holds.push(held),
+      );
+      const payload = '{"jsonrpc":"2.0","id":"listen:0","method":"subscriptions/listen"}';
+      const listen = yield* guestStream(
+        socketPath,
+        [
+          "POST http://mcp.t3.internal/mcp HTTP/1.1",
+          "Host: mcp.t3.internal",
+          "Accept: application/json, text/event-stream",
+          "Content-Type: application/json",
+          `Content-Length: ${payload.length}`,
+          "",
+          payload,
+        ].join("\r\n"),
+      );
+      yield* Stream.fromQueue(listen).pipe(
+        Stream.scan(
+          () => "",
+          (seen: string, chunk) => seen + chunk,
+        ),
+        Stream.takeUntil((seen) => seen.includes("data: first")),
+        Stream.runDrain,
+      );
+      assert.deepEqual(holds, [false]);
+
+      yield* guestRequest(
+        socketPath,
+        "GET http://example.org/ HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      );
+      yield* guestRequest(
+        socketPath,
+        "CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n",
+      );
+      assert.deepEqual(holds, [false, true, true]);
+      yield* Deferred.succeed(release, undefined);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("forwards MCP requests to the thread's endpoint with its current token", () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const upstream = yield* fakeUpstream(
+        () => ({
+          status: 200,
+          headers: {
+            "content-type": "text/event-stream",
+            "mcp-session-id": "session-1",
+            "set-cookie": "host=1",
+          },
+          chunks: ["event: message\ndata: first\n\n", release, "data: last\n\n"],
+        }),
+        { plain: true },
+      );
+      // Tokens rotate, so the route reads the current one for every request.
+      const token = yield* Ref.make("Bearer host-mcp-token-1");
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            mcp: () =>
+              Ref.get(token).pipe(
+                Effect.map((authorization) => ({
+                  endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
+                  authorization,
+                })),
+              ),
+          }),
+      });
+      const payload = '{"jsonrpc":"2.0","id":2,"method":"tools/list"}';
+      const request = [
+        "POST http://mcp.t3.internal/mcp HTTP/1.1",
+        "Host: mcp.t3.internal",
+        "Authorization: Bearer guest-token",
+        "Proxy-Authorization: Basic Z3Vlc3Q=",
+        "Origin: http://mcp.t3.internal",
+        "Cookie: session=guest",
+        "T3-Tool-Exposure: deferred",
+        "T3-Mode-Limit: full-access",
+        "X-Forwarded-Proto: https",
+        "X-Forwarded-Host: evil.example",
+        "Forwarded: host=evil.example",
+        "Accept: application/json, text/event-stream",
+        "Content-Type: application/json",
+        "Mcp-Session-Id: session-1",
+        "Mcp-Protocol-Version: 2025-06-18",
+        "Last-Event-Id: 7",
+        `Content-Length: ${payload.length}`,
+        "Connection: close",
+        "",
+        payload,
+      ].join("\r\n");
+
+      const received = yield* guestStream(socketPath, request);
+      // The first event reaches the guest while the endpoint still holds the rest of the stream.
+      const head = yield* Stream.fromQueue(received).pipe(
+        Stream.scan(
+          () => "",
+          (seen: string, chunk) => seen + chunk,
+        ),
+        Stream.takeUntil((seen) => seen.includes("data: first")),
+        Stream.runLast,
+      );
+      yield* Deferred.succeed(release, undefined);
+      const response =
+        Option.getOrElse(head, () => "") +
+        (yield* Stream.fromQueue(received).pipe(Stream.mkString));
+      assert.equal(statusLine(response), "HTTP/1.1 200 OK");
+      assert.include(response, "mcp-session-id: session-1");
+      assert.notInclude(response.toLowerCase(), "set-cookie");
+      assert.include(body(response), "data: last");
+      assert.notInclude(response, "host-mcp-token");
+
+      const sent = yield* Queue.take(upstream.requests);
+      assert.equal(sent.method, "POST");
+      assert.equal(sent.url, "/mcp");
+      assert.equal(sent.body, payload);
+      assert.equal(sent.headers.authorization, "Bearer host-mcp-token-1");
+      assert.equal(sent.headers.host, `127.0.0.1:${upstream.port}`);
+      assert.equal(sent.headers["mcp-session-id"], "session-1");
+      assert.equal(sent.headers["mcp-protocol-version"], "2025-06-18");
+      assert.equal(sent.headers["last-event-id"], "7");
+      assert.equal(sent.headers.accept, "application/json, text/event-stream");
+      for (const header of [
+        "proxy-authorization",
+        "origin",
+        "cookie",
+        "t3-tool-exposure",
+        "t3-mode-limit",
+        "x-forwarded-proto",
+        "x-forwarded-host",
+        "forwarded",
+      ]) {
+        assert.isUndefined(sent.headers[header], header);
+      }
+
+      yield* Ref.set(token, "Bearer host-mcp-token-2");
+      yield* guestRequest(
+        socketPath,
+        "DELETE /mcp HTTP/1.1\r\nHost: mcp.t3.internal\r\nMcp-Session-Id: session-1\r\nConnection: close\r\n\r\n",
+      );
+      const deleted = yield* Queue.take(upstream.requests);
+      assert.equal(deleted.method, "DELETE");
+      assert.equal(deleted.headers.authorization, "Bearer host-mcp-token-2");
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("answers only T3's MCP endpoint on the MCP route, and only with a session", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }), {
+        plain: true,
+      });
+      const session = yield* Ref.make(true);
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            mcp: () =>
+              Ref.get(session).pipe(
+                Effect.map((open) =>
+                  open
+                    ? {
+                        endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
+                        authorization: "Bearer host-mcp-token",
+                      }
+                    : undefined,
+                ),
+              ),
+          }),
+      });
+
+      for (const [method, target] of [
+        ["GET", "/.well-known/oauth-protected-resource"],
+        ["GET", "/.well-known/oauth-authorization-server/mcp"],
+        ["POST", "/oauth/token"],
+        ["GET", "/oauth/authorize"],
+        ["POST", "/mcp/../oauth/register"],
+        ["POST", "/api/attachments/upload/signed"],
+        ["PUT", "/mcp"],
+        ["OPTIONS", "/mcp"],
+      ] as const) {
+        const response = yield* guestRequest(
+          socketPath,
+          `${method} ${target} HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
+        );
+        assert.equal(statusLine(response), "HTTP/1.1 403 Forbidden", `${method} ${target}`);
+        assert.include(body(response), "mcp.t3.internal only answers T3 Code's MCP endpoint");
+        assert.deepEqual(yield* Queue.take(blocked), {
+          threadId,
+          hostname: "mcp.t3.internal",
+          method,
+        });
+      }
+
+      yield* Ref.set(session, false);
+      const closed = yield* guestRequest(
+        socketPath,
+        "POST /mcp HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+      assert.equal(statusLine(closed), "HTTP/1.1 503 Service Unavailable");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+};
+const THREAD_BRANCH = "t3/thread";
+const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
+
+/**
+ * A project repository on the host, and git as the guest runs it: through the proxy, by
+ * `http_proxy` like the guest's `HTTP_PROXY`. Neither side reads the developer's git config.
+ */
+const gitFixture = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-git-" });
+  const home = path.join(root, "home");
+  yield* fs.makeDirectory(home);
+  const env = {
+    PATH: HOST_PATH,
+    HOME: home,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TERMINAL_PROMPT: "0",
+    ...GIT_IDENTITY,
+  };
+  const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+    runGit(cwd, args, env).pipe(
+      Effect.flatMap((result) =>
+        result.exitCode === 0
+          ? Effect.succeed(result.stdout.trim())
+          : Effect.die(new Error(`git ${args.join(" ")}: ${result.stderr}`)),
+      ),
+    );
+  const project = path.join(root, "project");
+  yield* git(root, "init", "-q", "-b", "main", project);
+  yield* fs.writeFileString(path.join(project, "README.md"), "hello\n");
+  yield* git(project, "add", "README.md");
+  yield* git(project, "commit", "-q", "-m", "init");
+  yield* git(project, "branch", THREAD_BRANCH);
+
+  const branch = yield* Ref.make<string | null>(THREAD_BRANCH);
+  const proxy = yield* VmProxy.make({
+    policy: () =>
+      Ref.get(branch).pipe(
+        Effect.map((current) => ({ ...denyAll, git: { workspaceRoot: project, branch: current } })),
+      ),
+    hostEnv: { ...env, T3_TEST_HOST_CREDENTIAL: "host-only" },
+  });
+  const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
+  yield* proxy.blocked.pipe(
+    Stream.runForEach((event) => Queue.offer(blocked, event)),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+  const port = yield* serveProxyTcp(proxy, threadId);
+  const guestEnv = { ...env, http_proxy: `http://127.0.0.1:${port}` };
+  return {
+    root,
+    project,
+    branch,
+    blocked,
+    socketPath: yield* serveProxy(proxy, threadId),
+    git,
+    guest: (cwd: string, ...args: ReadonlyArray<string>) => runGit(cwd, args, guestEnv),
+  };
+});
+
+const refNames = (lsRemote: string) => lsRemote.split("\n").map((line) => line.split("\t")[1]);
+
+describe("VmProxy git route", () => {
+  it.live("serves branches and remote-tracking refs, never tags, stash or T3's own refs", () =>
+    Effect.gen(function* () {
+      const { root, project, blocked, socketPath, git, guest } = yield* gitFixture;
+      yield* git(project, "update-ref", "refs/remotes/origin/main", "HEAD");
+      yield* git(project, "tag", "v1");
+      yield* git(project, "update-ref", "refs/t3code/handoff/h1/base", "HEAD");
+      yield* git(project, "switch", "-q", "-c", "scratch");
+      yield* git(project, "commit", "-q", "--allow-empty", "-m", "checkpoint only");
+      const checkpoint = yield* git(project, "rev-parse", "HEAD");
+      yield* git(project, "update-ref", "refs/t3/checkpoints/thread-a/turn/1", checkpoint);
+      yield* git(project, "switch", "-q", "main");
+      yield* git(project, "branch", "-q", "-D", "scratch");
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.writeFileString(`${project}/wip.txt`, "work in progress\n");
+      yield* git(project, "stash", "-q", "--include-untracked");
+
+      const advertised = yield* guest(root, "ls-remote", VmProxy.VM_GIT_REMOTE_URL);
+      assert.equal(advertised.exitCode, 0, advertised.stderr);
+      assert.deepEqual(refNames(advertised.stdout.trim()), [
+        "HEAD",
+        "refs/heads/main",
+        "refs/heads/t3/thread",
+        "refs/remotes/origin/main",
+      ]);
+
+      const cloned = yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+      assert.equal(cloned.exitCode, 0, cloned.stderr);
+      assert.equal(yield* fs.readFileString(`${root}/guest/README.md`), "hello\n");
+      // Hidden refs keep their objects out of reach too, even by id.
+      const byId = yield* guest(`${root}/guest`, "fetch", "-q", "origin", checkpoint);
+      assert.notEqual(byId.exitCode, 0);
+
+      // The dumb protocol would serve the object store as files.
+      for (const target of [
+        "/project.git/HEAD",
+        "/project.git/objects/info/packs",
+        "/other.git/info/refs?service=git-upload-pack",
+      ]) {
+        const response = yield* guestRequest(
+          socketPath,
+          `GET ${target} HTTP/1.1\r\nHost: git.t3.internal\r\nConnection: close\r\n\r\n`,
+        );
+        assert.equal(statusLine(response), "HTTP/1.1 403 Forbidden", target);
+        assert.deepEqual(yield* Queue.take(blocked), {
+          threadId,
+          hostname: "git.t3.internal",
+          method: "GET",
+        });
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "lands a fast-forward of the thread branch locally, then on origin when there is one",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        // A relative URL means the same to the host's push as to a `git push` in the project.
+        for (const origin of ["bare repository", "relative path", "unreachable", "none"] as const) {
+          yield* Effect.gen(function* () {
+            const { root, project, git, guest } = yield* gitFixture;
+            const bare = `${root}/origin.git`;
+            const upstream = origin === "bare repository" || origin === "relative path";
+            if (upstream) {
+              yield* git(root, "init", "-q", "--bare", bare);
+              yield* git(project, "push", "-q", bare, "main", THREAD_BRANCH);
+              // Records what the host's push carried, as a credential helper would read it.
+              yield* fs.writeFileString(
+                `${bare}/hooks/pre-receive`,
+                '#!/bin/sh\nprintf %s "$T3_TEST_HOST_CREDENTIAL" > "$GIT_DIR/credential-seen"\n',
+              );
+              yield* fs.chmod(`${bare}/hooks/pre-receive`, 0o755);
+            }
+            // The repository's own config-defined hooks never run on a guest's push.
+            const hooksRan = `${root}/config-hooks-ran`;
+            yield* git(project, "config", "hook.on-push.command", `echo ran >> ${hooksRan}`);
+            for (const event of [
+              "pre-receive",
+              "update",
+              "reference-transaction",
+              "post-receive",
+              "post-update",
+            ]) {
+              yield* git(project, "config", "--add", "hook.on-push.event", event);
+            }
+            if (origin !== "none") {
+              yield* git(
+                project,
+                "remote",
+                "add",
+                "origin",
+                origin === "unreachable"
+                  ? `${root}/gone.git`
+                  : origin === "relative path"
+                    ? "../origin.git"
+                    : bare,
+              );
+            }
+
+            yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+            const work = `${root}/guest`;
+            yield* guest(work, "switch", "-q", THREAD_BRANCH);
+            yield* fs.writeFileString(`${work}/change.txt`, "from the guest\n");
+            yield* guest(work, "add", "change.txt");
+            yield* guest(work, "commit", "-q", "-m", "guest change");
+            const pushed = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
+
+            const push = yield* guest(work, "push", "origin", THREAD_BRANCH);
+            assert.equal(push.exitCode, 0, push.stderr);
+            assert.equal(yield* git(project, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
+            if (upstream) {
+              assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to origin.`);
+              assert.equal(yield* git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
+              assert.equal(yield* fs.readFileString(`${bare}/credential-seen`), "host-only");
+            } else if (origin === "unreachable") {
+              assert.include(
+                push.stderr,
+                `remote: T3 Code could not push ${THREAD_BRANCH} to origin (git exited with 128). ${THREAD_BRANCH} is updated in the project's repository on the host.`,
+              );
+            } else {
+              assert.include(
+                push.stderr,
+                "It has no origin remote, so nothing was pushed upstream.",
+              );
+            }
+            assert.notInclude(push.stderr, "host-only");
+            assert.isFalse(yield* fs.exists(hooksRan));
+          }).pipe(Effect.scoped);
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "refuses other refs, force-pushes, deletes and malformed objects, reading the branch per push",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { root, project, branch, git, guest } = yield* gitFixture;
+        const refsBefore = yield* git(project, "for-each-ref", "--format=%(refname) %(objectname)");
+        yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+        const work = `${root}/guest`;
+        yield* guest(work, "switch", "-q", THREAD_BRANCH);
+        yield* guest(work, "commit", "-q", "--allow-empty", "-m", "guest change");
+        const tree = (yield* guest(work, "rev-parse", "HEAD^{tree}")).stdout.trim();
+        const parent = (yield* guest(work, "rev-parse", "HEAD")).stdout.trim();
+        yield* fs.writeFileString(
+          `${root}/malformed`,
+          `tree ${tree}\nparent ${parent}\nauthor A <a@b> not-a-date +0000\ncommitter A <a@b> 1 +0000\n\nmalformed\n`,
+        );
+        const malformed = (yield* guest(
+          work,
+          "hash-object",
+          "-t",
+          "commit",
+          "-w",
+          "--literally",
+          `${root}/malformed`,
+        )).stdout.trim();
+        const rewritten = (yield* guest(
+          work,
+          "commit-tree",
+          tree,
+          "-m",
+          "rewritten history",
+        )).stdout.trim();
+
+        for (const [refspec, message] of [
+          [
+            "HEAD:refs/heads/main",
+            "refs/heads/main: a VM thread can only push its own branch, t3/thread.",
+          ],
+          [
+            "HEAD:refs/heads/feature",
+            "refs/heads/feature: a VM thread can only push its own branch, t3/thread.",
+          ],
+          [
+            "HEAD:refs/tags/v1",
+            "refs/tags/v1: a VM thread can only push its own branch, t3/thread.",
+          ],
+          ["HEAD:refs/t3/checkpoints/x/turn/1", "deny updating a hidden ref"],
+          [`+${rewritten}:refs/heads/${THREAD_BRANCH}`, "not a fast-forward"],
+          [`:refs/heads/${THREAD_BRANCH}`, "a VM thread cannot delete its branch."],
+          [`${malformed}:refs/heads/${THREAD_BRANCH}`, "badDate"],
+        ] as const) {
+          const push = yield* guest(work, "push", "origin", refspec);
+          assert.notEqual(push.exitCode, 0, refspec);
+          assert.include(push.stderr, message, refspec);
+        }
+
+        yield* git(project, "worktree", "add", "-q", `${root}/host-checkout`, THREAD_BRANCH);
+        const checkedOut = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.notEqual(checkedOut.exitCode, 0);
+        assert.include(
+          checkedOut.stderr,
+          `${THREAD_BRANCH} is checked out in a work tree on the host. Ask the user to switch that work tree to another branch, then push again.`,
+        );
+        yield* git(project, "worktree", "remove", `${root}/host-checkout`);
+
+        yield* Ref.set(branch, null);
+        const noBranch = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.notEqual(noBranch.exitCode, 0);
+        assert.include(noBranch.stderr, "this thread has no branch to push to.");
+
+        assert.equal(
+          yield* git(project, "for-each-ref", "--format=%(refname) %(objectname)"),
+          refsBefore,
+        );
+        // Refused objects never reach the project's object store.
+        const stored = yield* runGit(project, ["cat-file", "-e", malformed], { PATH: HOST_PATH });
+        assert.notEqual(stored.exitCode, 0);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
