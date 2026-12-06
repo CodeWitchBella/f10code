@@ -93,6 +93,9 @@ import {
 
 const KVM_DEVICE = "/dev/kvm";
 const BOOT_TIMEOUT = Duration.seconds(30);
+// A restored guest's agent is already listening (sshd before it answered within 60 ms in every
+// restore measured), so one silent this long is broken; BOOT_TIMEOUT only delays the cold boot.
+const RESTORE_CONNECT_TIMEOUT = Duration.seconds(5);
 const GRACEFUL_STOP = Duration.millis(2500);
 const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
 const TERMINATE_GRACE = Duration.seconds(2);
@@ -956,10 +959,10 @@ const make = Effect.gen(function* () {
           runtimeDirectory: paths.runtime,
         }).pipe(Effect.mapError(fail("start")));
 
-        const untilExit = <A>(effect: Effect.Effect<A>, gone: A) =>
+        const untilExit = <A>(effect: Effect.Effect<A>, gone: A, timeout = BOOT_TIMEOUT) =>
           effect.pipe(
             Effect.raceFirst(Deferred.await(exited).pipe(Effect.as(gone))),
-            Effect.timeoutOption(BOOT_TIMEOUT),
+            Effect.timeoutOption(timeout),
             Effect.map(Option.getOrElse(() => gone)),
           );
         if (restore !== undefined) {
@@ -1002,6 +1005,7 @@ const make = Effect.gen(function* () {
             Effect.map(Option.getOrUndefined),
           ),
           undefined,
+          restore === undefined ? BOOT_TIMEOUT : RESTORE_CONNECT_TIMEOUT,
         );
         if (version === undefined) return yield* new VmBootError({ threadId, stage: "connect" });
         if (version !== GuestAgent.GUEST_AGENT_PROTOCOL) {

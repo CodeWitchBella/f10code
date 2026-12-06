@@ -30,7 +30,9 @@ what's built and why, and what's left; the invariants code must keep are in
   so no merge step. Tracking cost nothing measurable. A VM's snapshots are full from any failed or
   cut-off one on (it may have consumed the dirty-page bitmap), and whenever `memory` has gone,
   since a diff restores only over its base.
-- A failed restore cold-boots. The rules that keep a snapshot from outliving its disk are in
+- A failed restore cold-boots. A restored guest's agent gets 5 s to answer, not a boot's 30 s: it
+  is already listening, and sshd before it answered within 60 ms in every restore measured.
+  Untested, since no test can silence a restored guest's agent. The rules that keep a snapshot from outliving its disk are in
   [18_vm-threads.md](../docs/internals/18_vm-threads.md#hibernation).
 - Every stop but a hibernate, including Force stop, a crash, and a hibernate that fails or runs out
   of time, deletes `hibernation/`. **Stop VM** in the thread menu is the way back from
@@ -119,9 +121,6 @@ what's built and why, and what's left; the invariants code must keep are in
 
 ## Smaller follow-ups
 
-- **A slow failed restore.** A restored guest whose sshd doesn't answer waits out the 30 s boot
-  timeout before the cold boot. sshd answered within 60 ms in every restore so far, so restores
-  could use a much shorter timeout.
 - **Connections in flight at the pause.** Pausing stops the vCPUs, not Firecracker's device
   thread, so a guest connection already queued could reach the proxy socket after the check. The
   check after the snapshot catches one that lands during it; one landing later is reset by the
