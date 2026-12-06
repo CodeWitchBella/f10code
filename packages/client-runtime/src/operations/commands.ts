@@ -203,6 +203,8 @@ interface StartThreadBootstrap {
     readonly startFromOrigin?: boolean;
     /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
+    /** A VM thread: the server rejects it together with `repositories`. */
+    readonly isolation?: "vm";
   };
   readonly runSetupScript?: boolean;
 }
@@ -877,6 +879,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             ...(prepareWorktree.repositories === undefined
               ? {}
               : { repositories: prepareWorktree.repositories }),
+            ...(prepareWorktree.isolation === undefined
+              ? {}
+              : { isolation: prepareWorktree.isolation }),
           }
         : bootstrap?.worktreePath
           ? {

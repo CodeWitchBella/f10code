@@ -28,6 +28,7 @@ import {
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
+import { VmNetworkAllowlist, VmSettings, VmSettingsPatch } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
@@ -1268,6 +1269,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "speechProjectCustomWords",
   "mcpServers",
   "disabledSkills",
+  "vmNetworkAllowlist",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1312,6 +1314,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
+  // Never in t3.json: the guest can edit and push repository files.
+  vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1709,6 +1713,8 @@ export const ServerSettings = Schema.Struct({
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  vm: VmSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2350,6 +2356,8 @@ export const ServerSettingsPatch = Schema.Struct({
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  vm: Schema.optionalKey(VmSettingsPatch),
+  vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2386,7 +2394,11 @@ export function requiredScopesForServerSettingsPatch(
       key === "textGenerators" ||
       key === "secretProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.
-      key === "mcpServers"
+      key === "mcpServers" ||
+      // VM settings pick the Firecracker binary T3 runs and the image that isolates agents.
+      key === "vm" ||
+      // Hosts on it are reachable from inside every VM thread's sandbox.
+      key === "vmNetworkAllowlist"
     ) {
       changesProviders = true;
     } else {
@@ -2399,10 +2411,13 @@ export function requiredScopesForServerSettingsPatch(
   if (Object.values(patch.secretProviders ?? {}).some((entry) => entry === null)) {
     changesSettings = true;
   }
-  // A project's own server is a command too. Switching an inherited one on or off is a setting.
+  // A project's own server is a command too, and its VM allowlist widens the sandbox. Switching
+  // an inherited server on or off is a setting.
   if (
-    Object.values(patch.projectSettingsOverrides ?? {}).some((entry) =>
-      Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
+    Object.values(patch.projectSettingsOverrides ?? {}).some(
+      (entry) =>
+        entry?.vmNetworkAllowlist !== undefined ||
+        Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
   ) {
     changesProviders = true;

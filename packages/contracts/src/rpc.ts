@@ -7,6 +7,13 @@ import {
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
+  ThreadVmDeleteError,
+  ThreadVmRunActiveError,
+  ThreadVmStopError,
+  VmState,
+  VmThreadInput,
+} from "./vm.ts";
+import {
   AgentMcpServers,
   AgentToolsList,
   AgentToolsListError,
@@ -778,6 +785,9 @@ export const WS_METHODS = {
   vcsRefreshBranch: "vcs.refreshBranch",
   subscribeWorktreeSetup: "subscribeWorktreeSetup",
   worktreeSetupCancel: "worktreeSetup.cancel",
+  subscribeVmState: "subscribeVmState",
+  threadsDeleteVm: "threads.deleteVm",
+  threadsStopVm: "threads.stopVm",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
@@ -2049,6 +2059,25 @@ const WsWorktreeSetupCancelRpc = Rpc.make(WS_METHODS.worktreeSetupCancel, {
   error: EnvironmentAuthorizationError,
 });
 
+const WsSubscribeVmStateRpc = Rpc.make(WS_METHODS.subscribeVmState, {
+  payload: VmThreadInput,
+  success: VmState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsThreadsDeleteVmRpc = Rpc.make(WS_METHODS.threadsDeleteVm, {
+  payload: VmThreadInput,
+  success: Schema.Void,
+  error: Schema.Union([ThreadVmDeleteError, ThreadVmRunActiveError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadsStopVmRpc = Rpc.make(WS_METHODS.threadsStopVm, {
+  payload: VmThreadInput,
+  success: Schema.Void,
+  error: Schema.Union([ThreadVmStopError, ThreadVmRunActiveError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -2890,6 +2919,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRefreshBranchRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
+  WsSubscribeVmStateRpc,
+  WsThreadsDeleteVmRpc,
+  WsThreadsStopVmRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,

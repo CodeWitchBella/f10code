@@ -132,6 +132,31 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
     }).message,
     unanswered.message,
   );
+  // A VM thread's Claude fails before it starts when its VM cannot boot or be prepared.
+  for (const vmError of [
+    {
+      _tag: "VmBootError",
+      message: "The VM for thread thread:vm failed to boot (connect). Its serial.log has details.",
+    },
+    {
+      _tag: "VmThreadCloneError",
+      message: "T3 Code could not clone the thread's branch into its VM.",
+    },
+    {
+      _tag: "VmInUseError",
+      message: "The VM for thread thread:vm is running under another T3 server.",
+    },
+  ]) {
+    assert.equal(
+      makeProviderFailure({
+        cause: Cause.fail({
+          _tag: "ProviderAdapterTurnStartError",
+          cause: { _tag: "ClaudeAgentSdkQueryRunnerError", cause: vmError },
+        }),
+      }).message,
+      vmError.message,
+    );
+  }
 });
 
 it("tells the user to sign in only when an ACP agent answers auth_required", () => {
