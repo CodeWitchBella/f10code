@@ -520,6 +520,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
       readonly initialProviderItemIdentityVersion?: 2;
     }) => Effect.Effect<void>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+    readonly sleep?: Effect.Effect<void>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly hangSessionScopeClose?: boolean;
@@ -646,6 +647,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.hasPendingBackgroundWork === undefined
             ? {}
             : { hasPendingBackgroundWork: options.hasPendingBackgroundWork }),
+          ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
           ...(options.hasPendingBackgroundWorkForThread === undefined
             ? {}
             : {
@@ -722,6 +724,7 @@ function layerTest(input: {
     readonly paused: Deferred.Deferred<void>;
   };
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+  readonly sleep?: Effect.Effect<void>;
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly hangSessionScopeClose?: boolean;
@@ -777,6 +780,7 @@ function layerTest(input: {
       ...(input.hasPendingBackgroundWork === undefined
         ? {}
         : { hasPendingBackgroundWork: input.hasPendingBackgroundWork }),
+      ...(input.sleep === undefined ? {} : { sleep: input.sleep }),
       ...(input.hasPendingBackgroundWorkForThread === undefined
         ? {}
         : { hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread }),
@@ -2400,6 +2404,37 @@ it.effect.each([
 ] as const)(
   "ProviderSessionManagerV2 keeps a session through a $run that outlasts the idle timeout",
   ({ start }) => idleReleaseAroundRun(start),
+);
+
+it.effect("ProviderSessionManagerV2 lets an idle session sleep instead of releasing it", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const sleeps = yield* Ref.make(0);
+    yield* Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const threadId = ThreadId.make("thread-provider-session-manager-sleeps");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+        ],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+      yield* TestClock.adjust("2 seconds");
+      assert.strictEqual(yield* Ref.get(sleeps), 1);
+      assert.isTrue(yield* manager.isLive(providerSessionId));
+    }).pipe(
+      Effect.provide(
+        layerTest({ state, idleTimeoutMs: 1_000, sleep: Ref.update(sleeps, (count) => count + 1) }),
+      ),
+    );
+  }),
 );
 
 it.effect.each(["session metadata", "session status changes", "provider work"] as const)(

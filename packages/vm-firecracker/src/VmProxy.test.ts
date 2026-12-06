@@ -39,7 +39,10 @@ const denyAll: VmProxy.VmNetworkPolicy = {
   mcp: () => Effect.undefined,
 };
 
-const startProxy = (options: Partial<VmProxy.VmProxyOptions> = {}) =>
+const startProxy = (
+  options: Partial<VmProxy.VmProxyOptions> = {},
+  holdsVm?: (holds: boolean) => void,
+) =>
   Effect.gen(function* () {
     const proxy = yield* VmProxy.make({ policy: () => Effect.succeed(denyAll), ...options });
     const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
@@ -47,7 +50,7 @@ const startProxy = (options: Partial<VmProxy.VmProxyOptions> = {}) =>
       Stream.runForEach((event) => Queue.offer(blocked, event)),
       Effect.forkScoped({ startImmediately: true }),
     );
-    const socketPath = yield* serveProxy(proxy, threadId);
+    const socketPath = yield* serveProxy(proxy, threadId, holdsVm);
     return { socketPath, blocked };
   });
 
@@ -371,6 +374,69 @@ describe("VmProxy", () => {
       const second = yield* Queue.take(upstream.requests);
       assert.deepEqual([first.body, second.body], ["{}", "{}"]);
       assert.notInclude(response, renewed.accessToken);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  // Claude's lease covers its MCP traffic, so its open subscription stream can't pin a sleeping VM.
+  it.live("lets an idle VM hibernate through an open MCP stream, but not other traffic", () =>
+    Effect.gen(function* () {
+      const release = yield* Deferred.make<void>();
+      const upstream = yield* fakeUpstream(
+        () => ({
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+          chunks: ["data: first\n\n", release],
+        }),
+        { plain: true },
+      );
+      const holds: Array<boolean> = [];
+      const { socketPath } = yield* startProxy(
+        {
+          policy: () =>
+            Effect.succeed({
+              ...denyAll,
+              mcp: () =>
+                Effect.succeed({
+                  endpoint: `http://127.0.0.1:${upstream.port}/mcp`,
+                  authorization: "Bearer host-mcp-token",
+                }),
+            }),
+        },
+        (held) => holds.push(held),
+      );
+      const payload = '{"jsonrpc":"2.0","id":"listen:0","method":"subscriptions/listen"}';
+      const listen = yield* guestStream(
+        socketPath,
+        [
+          "POST http://mcp.t3.internal/mcp HTTP/1.1",
+          "Host: mcp.t3.internal",
+          "Accept: application/json, text/event-stream",
+          "Content-Type: application/json",
+          `Content-Length: ${payload.length}`,
+          "",
+          payload,
+        ].join("\r\n"),
+      );
+      yield* Stream.fromQueue(listen).pipe(
+        Stream.scan(
+          () => "",
+          (seen: string, chunk) => seen + chunk,
+        ),
+        Stream.takeUntil((seen) => seen.includes("data: first")),
+        Stream.runDrain,
+      );
+      assert.deepEqual(holds, [false]);
+
+      yield* guestRequest(
+        socketPath,
+        "GET http://example.org/ HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\n\r\n",
+      );
+      yield* guestRequest(
+        socketPath,
+        "CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n",
+      );
+      assert.deepEqual(holds, [false, true, true]);
+      yield* Deferred.succeed(release, undefined);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

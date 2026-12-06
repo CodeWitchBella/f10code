@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
@@ -37,7 +39,9 @@ const agent = Effect.gen(function* () {
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-agent-" });
   const target = { path: path.join(directory, "agent.sock") } satisfies GuestAgent.GuestAgentTarget;
   const child = yield* spawner.spawn(
-    ChildProcess.make(agentBinary!, ["--unix", target.path], { stdin: "ignore" }),
+    ChildProcess.make(agentBinary!, ["--unix", target.path, "--reap-after", "1"], {
+      stdin: "ignore",
+    }),
   );
   // It prints `ready` once it accepts connections.
   yield* child.stdout.pipe(Stream.decodeText(), Stream.splitLines, Stream.take(1), Stream.runDrain);
@@ -145,6 +149,94 @@ describe.skipIf(agentBinary === undefined)("guest agent", () => {
         cwd: "/",
       });
       assert.strictEqual(yield* text(waiter.stdout), "free\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "keeps a detachable process across a dropped connection, resending what each missed",
+    () =>
+      Effect.gen(function* () {
+        const { target, directory } = yield* agent;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const encoder = new TextEncoder();
+        // The guest prints while detached, between these two pipes the test drives.
+        const release = path.join(directory, "release");
+        const printed = path.join(directory, "printed");
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const mkfifo = yield* spawner.spawn(ChildProcess.make("mkfifo", [release, printed]));
+        assert.equal(yield* mkfifo.exitCode, 0);
+        const process = yield* GuestAgent.openDetachable(target, {
+          command: [
+            "/bin/sh",
+            "-c",
+            'read a; echo "got $a"; read b < "$1"; echo "$b"; echo > "$2"; read c; echo "got $c"; cat',
+            "sh",
+            release,
+            printed,
+          ],
+          env: baseEnv,
+          cwd: "/",
+        });
+        yield* process.write(encoder.encode("one\n"));
+        const output: string[] = [];
+        const first = yield* Deferred.make<void>();
+        const collected = yield* process.stdout.pipe(
+          Stream.runForEach((chunk) =>
+            Effect.sync(() => output.push(decoder.decode(chunk))).pipe(
+              Effect.andThen(Deferred.succeed(first, undefined)),
+            ),
+          ),
+          Effect.forkScoped,
+        );
+        yield* Deferred.await(first);
+        assert.strictEqual(output.join(""), "got one\n");
+        yield* process.detach;
+        assert.isFalse(yield* process.attached);
+        // Written while detached, so it reaches the guest only on reattach.
+        yield* process.write(encoder.encode("three\n"));
+        yield* fs.writeFileString(release, "two\n");
+        yield* fs.readFileString(printed);
+        yield* process.reattach(target);
+        assert.isTrue(yield* process.attached);
+        yield* process.endInput;
+        yield* Fiber.join(collected);
+        assert.strictEqual(output.join(""), "got one\ntwo\ngot three\n");
+        assert.deepStrictEqual(yield* process.exit, { code: 0, signal: undefined });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("ends a detachable process nobody reattaches, and when its scope closes", () =>
+    Effect.gen(function* () {
+      const { target, directory } = yield* agent;
+      const lock = `${directory}/lock`;
+      const holdLock = Effect.gen(function* () {
+        const holder = yield* GuestAgent.openDetachable(target, {
+          command: ["/usr/bin/flock", lock, "/bin/sh", "-c", "echo locked; exec sleep 100"],
+          env: baseEnv,
+          cwd: "/",
+        });
+        yield* holder.stdout.pipe(Stream.take(1), Stream.runDrain);
+        return holder;
+      });
+      const lockFree = Effect.gen(function* () {
+        const waiter = yield* GuestAgent.open(target, {
+          command: ["/usr/bin/flock", lock, "/bin/echo", "free"],
+          env: baseEnv,
+          cwd: "/",
+        });
+        return yield* text(waiter.stdout);
+      }).pipe(Effect.scoped);
+
+      const abandoned = yield* holdLock;
+      yield* abandoned.detach;
+      assert.strictEqual(yield* lockFree, "free\n");
+      const refused = yield* abandoned.reattach(target).pipe(Effect.flip);
+      assert.strictEqual(refused.reason, "refused");
+      assert.deepStrictEqual(yield* abandoned.exit, { code: 255, signal: undefined });
+
+      yield* Effect.scoped(holdLock);
+      assert.strictEqual(yield* lockFree, "free\n");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

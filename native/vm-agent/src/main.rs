@@ -2,7 +2,8 @@
 //! vsock. systemd starts it as root; each process it runs is switched to the guest user.
 //!
 //! Usage: t3-vm-agent (--vsock-port <port> | --unix <path>) [--uid <uid> --gid <gid>]
-//! `--unix` exists for host tests.
+//!   [--reap-after <seconds>]
+//! `--unix` and `--reap-after` exist for host tests.
 
 mod clock;
 mod frame;
@@ -22,13 +23,18 @@ enum Listen {
     Unix(String),
 }
 
+/// A restore reattaches within a second; one not back by then never will be.
+const REAP_AFTER: u32 = 30;
+
 struct Options {
     listen: Listen,
     identity: Option<Identity>,
+    reap_after: u32,
 }
 
 fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
     let (mut listen, mut uid, mut gid) = (None, None, None);
+    let mut reap_after = REAP_AFTER;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or_else(|| format!("{flag} needs a value"))?;
         let number = || {
@@ -41,6 +47,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
             "--unix" => listen = Some(Listen::Unix(value)),
             "--uid" => uid = Some(number()?),
             "--gid" => gid = Some(number()?),
+            "--reap-after" => reap_after = number()?,
             _ => return Err(format!("unknown option {flag}")),
         }
     }
@@ -52,6 +59,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Result<Options, Stri
     Ok(Options {
         listen: listen.ok_or("--vsock-port or --unix is required")?,
         identity,
+        reap_after,
     })
 }
 
@@ -63,6 +71,7 @@ fn main() {
             std::process::exit(2);
         }
     };
+    session::spawn_reaper(options.reap_after);
     let result = match options.listen {
         Listen::Vsock(port) => serve_vsock(port, options.identity),
         Listen::Unix(path) => serve_unix(&path, options.identity),

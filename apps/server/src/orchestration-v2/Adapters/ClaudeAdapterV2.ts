@@ -217,7 +217,11 @@ import {
 import * as ServerConfig from "../../config.ts";
 import { NativeTelemetryClient } from "../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
-import { VmRuntime, vmMirrorDirectory } from "@t3tools/vm-firecracker/runtime";
+import {
+  type VmPersistentProcess,
+  VmRuntime,
+  vmMirrorDirectory,
+} from "@t3tools/vm-firecracker/runtime";
 import * as ProcessRunner from "../../processRunner.ts";
 import { VmThreadWorkspace } from "../../vm/VmThreadWorkspace.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -847,6 +851,13 @@ export interface ClaudeAgentSdkQueryOpenInput {
 
 export interface ClaudeAgentSdkQuerySession {
   readonly messages: Stream.Stream<SDKMessage, ClaudeAgentSdkQueryRunnerError>;
+  /** A VM thread's process, which sleeps with its hibernating VM instead of ending. */
+  readonly vm?: {
+    /** Starts or restores the VM and holds it for a turn; false when the process is gone. */
+    readonly wake: Effect.Effect<boolean>;
+    /** Lets the VM hibernate now, with the process in it. */
+    readonly idle: Effect.Effect<void>;
+  };
   readonly offer: (
     message: SDKUserMessage,
     onQueued?: () => void,
@@ -1916,6 +1927,7 @@ export const layerQueryRunner: Layer.Layer<
         stderrTail = (stderrTail + text).slice(-CLAUDE_STDERR_TAIL_LENGTH);
       };
       let descendants: ReturnType<typeof trackDescendants> | undefined;
+      const vmProcess: { current: VmPersistentProcess | undefined } = { current: undefined };
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
@@ -1924,6 +1936,7 @@ export const layerQueryRunner: Layer.Layer<
             stderrClosed = new Promise((resolve) => (stderrDone = resolve));
             return spawnClaudeInVm({
               handle: vmHandle,
+              persistent: vmProcess,
               options: spawnOptions,
               guestAuth: vm.execution.guestAuth,
               onStderr: appendStderr,
@@ -2373,6 +2386,18 @@ export const layerQueryRunner: Layer.Layer<
             }),
           ),
         ),
+        ...(vm === undefined
+          ? {}
+          : {
+              vm: {
+                wake: Effect.suspend(() =>
+                  vmProcess.current === undefined
+                    ? Effect.succeed(!processExited)
+                    : vmProcess.current.wake.pipe(Effect.orElseSucceed(() => false)),
+                ),
+                idle: Effect.suspend(() => vmProcess.current?.idle ?? Effect.void),
+              },
+            }),
       } satisfies ClaudeAgentSdkQuerySession;
     });
 
@@ -14606,12 +14631,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
+          // A VM thread's process sleeps in its hibernated VM: wake it before reusing it, and
+          // replace one that a stop or cold boot of its VM ended, background work and all.
+          const vmProcessLost =
+            existing !== null && !existing.stopping && existing.query.vm !== undefined
+              ? !(yield* existing.query.vm.wake)
+              : false;
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
           if (
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
             !existing.stopping &&
+            !vmProcessLost &&
             isClaudeProviderContinuationTurn(turnInput)
           ) {
             const continuationSelection = compileClaudeModelSelection(
@@ -14630,7 +14662,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             return existing;
           }
-          let replaceStaleProcess = false;
+          let replaceStaleProcess = vmProcessLost;
           if (
             !turnInput.resume &&
             existing !== null &&
@@ -14742,6 +14774,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             (existing.nativeThreadId === nativeThreadId ||
               existing.lastTurn?.input.threadId === turnInput.threadId) &&
             !existing.stopping &&
+            !vmProcessLost &&
             (yield* liveProcessRunsBackgroundWork(existing))
           ) {
             return yield* new ClaudeBackgroundWorkBlocksQueryReplacementError();
@@ -15993,6 +16026,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           instanceId: adapterOptions.instanceId,
           driver: CLAUDE_PROVIDER,
           providerSessionId: input.providerSessionId,
+          ...(vmExecution === undefined
+            ? {}
+            : {
+                sleep: Effect.gen(function* () {
+                  const live = yield* Ref.get(queryContext);
+                  if (live !== null && !live.stopping) yield* live.query.vm?.idle ?? Effect.void;
+                }),
+              }),
           get providerSession() {
             const phase = reportedStartupPhase ?? (nextTurnLaunches() ? "launch" : undefined);
             return phase === undefined ? session : { ...session, startupPhase: phase };

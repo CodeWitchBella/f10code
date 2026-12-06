@@ -337,7 +337,7 @@ export const make = Effect.fnUntraced(function* (
   const dial = options.dial ?? systemDial;
   const blockedEvents = yield* PubSub.sliding<VmBlockedRequest>(BLOCKED_EVENT_BUFFER);
   const run = yield* FiberSet.makeRuntime<never>();
-  const threads = new WeakMap<object, ThreadId>();
+  const threads = new WeakMap<object, Pick<VmProxyConnection, "threadId" | "holdsVm">>();
 
   const report = (threadId: ThreadId, hostname: string, method: string) =>
     PubSub.publish(blockedEvents, { threadId, hostname, method });
@@ -552,20 +552,27 @@ export const make = Effect.fnUntraced(function* (
 
   const server = NodeHttp.createServer();
   server.on("request", (request, response) => {
-    const threadId = threads.get(request.socket);
-    if (threadId === undefined) return void response.destroy();
-    run(onRequest(threadId, request, response));
+    const connection = threads.get(request.socket);
+    if (connection === undefined) return void response.destroy();
+    // Only the VM's Claude talks MCP, and its lease covers that; its open subscription stream
+    // must not keep a VM it sleeps in running.
+    const target = requestTarget(request);
+    connection.holdsVm(
+      target === undefined || normalizeHostname(target.hostname) !== MCP_ROUTE_HOST,
+    );
+    run(onRequest(connection.threadId, request, response));
   });
   server.on("connect", (request: NodeHttp.IncomingMessage, socket: NodeStream.Duplex, head) => {
-    const threadId = threads.get(socket);
-    if (threadId === undefined) return void socket.destroy();
-    run(onConnect(threadId, request, socket, head));
+    const connection = threads.get(socket);
+    if (connection === undefined) return void socket.destroy();
+    connection.holdsVm(true);
+    run(onConnect(connection.threadId, request, socket, head));
   });
 
   const maxConnections = options.maxConnectionsPerVm ?? MAX_CONNECTIONS_PER_VM;
   const openConnections = new Map<ThreadId, number>();
 
-  const handle = Effect.fn("VmProxy.handle")(function* ({ threadId }: VmProxyConnection) {
+  const handle = Effect.fn("VmProxy.handle")(function* ({ threadId, holdsVm }: VmProxyConnection) {
     const netSocket = yield* Effect.serviceOption(NodeSocket.NetSocket);
     if (Option.isNone(netSocket)) return;
     const socket = netSocket.value;
@@ -584,7 +591,7 @@ export const make = Effect.fnUntraced(function* (
       if (left === 0) openConnections.delete(threadId);
       else openConnections.set(threadId, left);
     });
-    threads.set(socket, threadId);
+    threads.set(socket, { threadId, holdsVm });
     yield* Effect.callback<void>((resume) => {
       const closed = () => resume(Effect.void);
       socket.once("close", closed);

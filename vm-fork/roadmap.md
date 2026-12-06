@@ -55,10 +55,9 @@ commit records how.
   VM).
 - **Dependency layers.** A second shared read-only layer per project for installed dependencies
   (`node_modules` and the like), keyed by the lockfile, so threads don't each install them.
-- **Reattaching to guest processes.** The guest agent ends a process's session when its connection
-  drops. Keeping it and its output for a while, and letting the host reattach by its id, would let
-  a Claude process survive a restore or a server restart (see "Getting to warm" in
-  [hibernation.md](hibernation.md)).
+- **Keeping Claude across a server restart.** Claude already survives a hibernate in its guest
+  agent session; a server stop still kills it, since restart recovery re-runs interrupted turns.
+  An idle session could keep it if the host recorded the session id with the snapshot.
 - **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
   same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
   forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.

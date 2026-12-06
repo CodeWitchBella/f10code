@@ -88,6 +88,7 @@ import {
   VM_GUEST_WORKSPACE,
   type VmCommand,
   type VmHandle,
+  type VmPersistentProcess,
   type VmProcess,
   type VmSignal,
 } from "./VmRuntime.ts";
@@ -186,9 +187,18 @@ interface ScannedUsage extends HibernationUsage {
   readonly threadId: ThreadId | undefined;
 }
 
+/** A `spawnPersistent` process: it outlives its VM's hibernations, not its stops. */
+interface PersistentProcess {
+  readonly child: GuestAgent.GuestAgentDetachable;
+  readonly lock: Semaphore.Semaphore;
+  /** The VM it keeps running (holding a lease), from a write until its owner says it is idle. */
+  readonly holder: { vm: RunningVm | undefined };
+}
+
 interface ThreadEntry {
   readonly threadId: ThreadId;
   readonly lock: Semaphore.Semaphore;
+  readonly persistent: Set<PersistentProcess>;
   transition: "starting" | "stopping" | undefined;
   waitingFor: VmState["waitingFor"];
   vm: RunningVm | undefined;
@@ -240,6 +250,7 @@ const make = Effect.gen(function* () {
       entry = {
         threadId,
         lock: Semaphore.makeUnsafe(1),
+        persistent: new Set(),
         transition: undefined,
         waitingFor: undefined,
         vm: undefined,
@@ -389,12 +400,27 @@ const make = Effect.gen(function* () {
       yield* removeRecord({ file: vm.paths.record, record: record.value, runtimeRoot });
     }
     yield* fs.remove(vm.paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
-    if (how !== "hibernated") yield* discardHibernation(vm.paths).pipe(Effect.ignore);
+    if (how !== "hibernated") {
+      yield* discardHibernation(vm.paths).pipe(Effect.ignore);
+      yield* losePersistent(entry);
+    }
     usedCids.delete(vm.guestCid);
     if (entry.vm === vm) entry.vm = undefined;
     entry.transition = undefined;
     yield* publish(entry.threadId);
   }, Effect.uninterruptible);
+
+  // Their VM stopped without a snapshot to resume them from.
+  const losePersistent = (entry: ThreadEntry) =>
+    Effect.forEach(
+      Array.from(entry.persistent),
+      (process) =>
+        Effect.suspend(() => {
+          process.holder.vm = undefined;
+          return process.child.lose;
+        }),
+      { discard: true },
+    );
 
   const withLock = <A, E, R>(entry: ThreadEntry, effect: Effect.Effect<A, E, R>) =>
     Semaphore.withPermit(entry.lock, effect);
@@ -475,6 +501,7 @@ const make = Effect.gen(function* () {
           (yield* vmstateTime(paths)) === usage.hibernatedAt;
         if (!unchanged) return false;
         yield* discardHibernation(paths).pipe(Effect.ensuring(publish(threadId)));
+        yield* losePersistent(entryFor(threadId));
         yield* Effect.logInfo("Dropped a hibernated VM's snapshot", { threadId, reason });
         return true;
       }),
@@ -580,10 +607,9 @@ const make = Effect.gen(function* () {
   }, Semaphore.withPermit(roomLock));
 
   /**
-   * Snapshots a VM's memory and stops it, so what the agent left running is still there next
-   * start. A restore resets vsock, so guest agent sessions (leases) and guest connections through the
-   * proxy must not span it: an idle VM that has either keeps running. At shutdown they close
-   * with the server anyway. Under the thread's lock.
+   * Snapshots a VM's memory and stops it, so what the agent left running survives. A restore resets
+   * vsock, so an idle VM with leases or proxied guest connections keeps running; persistent
+   * processes are reattached after it. Under the thread's lock.
    */
   const hibernate = Effect.fn("VmRuntime.hibernate")(function* (
     entry: ThreadEntry,
@@ -602,9 +628,9 @@ const make = Effect.gen(function* () {
       Effect.ignore,
     );
     // Their processes would outlive the restore, beside the ones recovery starts in their place.
-    if (reason === "shutdown" && vm.sessions.size > 0) {
+    if (reason === "shutdown" && vm.sessions.size + entry.persistent.size > 0) {
       yield* Effect.forEach(
-        Array.from(vm.sessions),
+        [...vm.sessions, ...Array.from(entry.persistent, (process) => process.child)],
         (process) => process.signal("SIGKILL").pipe(Effect.ignore),
         { concurrency: "unbounded", discard: true },
       ).pipe(Effect.timeout(GUEST_SYNC_TIMEOUT), Effect.ignore);
@@ -704,13 +730,21 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.ensuring(Effect.andThen(releaseRoom, wake)));
   });
 
+  // `delay` replaces a timer already running; without it the idle timeout applies.
   const scheduleIdleStop = Effect.fnUntraced(function* (
     entry: ThreadEntry,
     vm: RunningVm,
+    delay?: Duration.Duration,
   ): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
-    if (vm.leases > 0 || vm.stopping || vm.idleTimer !== undefined) return;
+    if (vm.leases > 0 || vm.stopping) return;
+    const running = vm.idleTimer;
+    if (running !== undefined) {
+      if (delay === undefined) return;
+      vm.idleTimer = undefined;
+      yield* Fiber.interrupt(running);
+    }
     const settings = yield* config.settings;
-    vm.idleTimer = yield* Effect.sleep(Duration.minutes(settings.idleTimeoutMinutes)).pipe(
+    vm.idleTimer = yield* Effect.sleep(delay ?? Duration.minutes(settings.idleTimeoutMinutes)).pipe(
       // From here on a new lease no longer interrupts this fiber; the check under the lock decides.
       Effect.andThen(
         Effect.sync(() => {
@@ -848,18 +882,18 @@ const make = Effect.gen(function* () {
         if (proxyHandler !== undefined) {
           const server = yield* NodeSocketServer.make({ path: paths.proxySocket });
           yield* server
-            .run((socket) =>
-              Effect.acquireUseRelease(
-                Effect.sync(() => {
-                  proxyConnections.open += 1;
-                }),
-                () => proxyHandler({ threadId, socket }),
-                () =>
-                  Effect.sync(() => {
-                    proxyConnections.open -= 1;
-                  }),
-              ),
-            )
+            .run((socket) => {
+              let holding = false;
+              const holdsVm = (holds: boolean) => {
+                if (holds !== holding) proxyConnections.open += holds ? 1 : -1;
+                holding = holds;
+              };
+              return Effect.acquireUseRelease(
+                Effect.sync(() => holdsVm(true)),
+                () => proxyHandler({ threadId, socket, holdsVm }),
+                () => Effect.sync(() => holdsVm(false)),
+              );
+            })
             .pipe(Effect.ignore, Effect.forkScoped);
         }
         // In the server's own agent slice, under its memory limits; never a thread's scope, which a
@@ -1048,11 +1082,11 @@ const make = Effect.gen(function* () {
       );
       if (Option.isSome(restored)) {
         yield* Effect.logInfo("Restored a hibernated VM", { threadId });
-        return { vm: restored.value, createdDisk };
+        return { vm: restored.value, createdDisk, restored: true };
       }
     }
     yield* discardHibernation(paths).pipe(Effect.mapError(fail("start")));
-    return { vm: yield* launch(undefined), createdDisk };
+    return { vm: yield* launch(undefined), createdDisk, restored: false };
   });
 
   const agentOpen = Effect.fnUntraced(function* (
@@ -1123,6 +1157,133 @@ const make = Effect.gen(function* () {
     } satisfies VmProcess;
   });
 
+  // After a restore, under the thread's lock: one the agent no longer has ends as lost.
+  const reattachPersistent = (entry: ThreadEntry, vm: RunningVm) =>
+    Effect.forEach(
+      Array.from(entry.persistent),
+      (process) =>
+        process.child.reattach(vm.agent).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not reattach a process after a restore", {
+              threadId: entry.threadId,
+              cause,
+            }).pipe(Effect.andThen(process.child.lose)),
+          ),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+
+  // A running VM with a lease taken: starting or restoring it, and retrying when it hibernates
+  // or stops between the start and the lease.
+  const holdVm = Effect.fnUntraced(function* (entry: ThreadEntry) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      yield* ensure(entry.threadId);
+      const vm = entry.vm;
+      if (vm === undefined) continue;
+      yield* acquireLease(vm);
+      if (yield* Effect.isSuccess(awaitRunning(entry, vm))) return vm;
+      yield* releaseLease(entry, vm);
+    }
+    return yield* new VmNotRunningError({ threadId: entry.threadId });
+  });
+
+  // Running and attached, starting or restoring the VM; `hold` also keeps it running until idle.
+  const attachPersistent = Effect.fn("VmRuntime.attachPersistent")(
+    function* (entry: ThreadEntry, persistent: PersistentProcess, hold: boolean) {
+      if (yield* persistent.child.ended) return;
+      const current = entry.vm;
+      const running = current !== undefined && !current.stopping;
+      if (hold) {
+        const held = persistent.holder.vm;
+        if (held === undefined || held !== current || !running) {
+          persistent.holder.vm = yield* holdVm(entry);
+        }
+      } else if (!running || !(yield* persistent.child.attached)) {
+        yield* ensure(entry.threadId);
+      }
+      const vm = entry.vm;
+      if (vm !== undefined && !(yield* persistent.child.attached)) {
+        yield* persistent.child.reattach(vm.agent).pipe(Effect.ignore);
+      }
+    },
+    (effect, _entry, persistent) => persistent.lock.withPermit(effect),
+  );
+
+  // Its owner is idle: the VM hibernates now unless something else holds it.
+  const idlePersistent = Effect.fn("VmRuntime.idlePersistent")(
+    function* (entry: ThreadEntry, persistent: PersistentProcess) {
+      const vm = persistent.holder.vm;
+      persistent.holder.vm = undefined;
+      if (vm === undefined || vm !== entry.vm) return;
+      vm.leases -= 1;
+      yield* scheduleIdleStop(entry, vm, Duration.zero);
+    },
+    (effect, _entry, persistent) => persistent.lock.withPermit(effect),
+  );
+
+  const spawnPersistent = Effect.fn("VmRuntime.spawnPersistent")(function* (
+    entry: ThreadEntry,
+    input: VmCommand,
+  ) {
+    const commandError = (cause: unknown) =>
+      new VmCommandError({ threadId: entry.threadId, operation: "spawn", cause });
+    const holder: PersistentProcess["holder"] = { vm: undefined };
+    const vm = yield* Effect.acquireRelease(
+      holdVm(entry).pipe(Effect.tap((vm) => Effect.sync(() => (holder.vm = vm)))),
+      // Whichever VM it holds then, unless that VM is gone.
+      () =>
+        Effect.suspend(() => {
+          const held = holder.vm;
+          holder.vm = undefined;
+          return held !== undefined && held === entry.vm ? releaseLease(entry, held) : Effect.void;
+        }),
+    );
+    const env = { ...GUEST_BASE_ENV, ...input.env };
+    if (input.command.length === 0) {
+      return yield* commandError(new Error("A guest command needs a program."));
+    }
+    if (!Object.keys(env).every((name) => ENV_NAME.test(name))) {
+      return yield* commandError(new Error("Guest environment names must be shell names."));
+    }
+    const child = yield* GuestAgent.openDetachable(vm.agent, {
+      command: input.command,
+      env,
+      cwd: input.cwd ?? VM_GUEST_WORKSPACE,
+    }).pipe(Effect.mapError(commandError));
+    const persistent: PersistentProcess = { child, lock: Semaphore.makeUnsafe(1), holder };
+    yield* Effect.acquireRelease(
+      Effect.sync(() => entry.persistent.add(persistent)),
+      () => Effect.sync(() => entry.persistent.delete(persistent)),
+    );
+    const attach = (hold: boolean) =>
+      attachPersistent(entry, persistent, hold).pipe(
+        Effect.tapError(() => child.lose),
+        Effect.mapError(commandError),
+        provideHost,
+      );
+    return {
+      // A write restores the VM without holding it: its idle timeout applies again.
+      stdin: Sink.forEach((chunk: Uint8Array) =>
+        attach(false).pipe(Effect.andThen(child.write(chunk))),
+      ).pipe(Sink.mapEffect(() => child.endInput)),
+      stdout: child.stdout.pipe(Stream.mapError(commandError)),
+      stderr: child.stderr.pipe(Stream.mapError(commandError)),
+      exitCode: child.exit.pipe(Effect.map((exit) => exit.code)),
+      // A hibernated one is not woken to be killed: its agent ends it after the next restore.
+      kill: Effect.fn("VmRuntime.killPersistent")(function* (signal: VmSignal = "SIGTERM") {
+        if (yield* child.attached) {
+          return yield* child.signal(signal).pipe(Effect.mapError(commandError));
+        }
+        yield* child.lose;
+      }),
+      wake: attach(true).pipe(
+        Effect.andThen(child.ended),
+        Effect.map((ended) => !ended),
+      ),
+      idle: idlePersistent(entry, persistent).pipe(provideHost),
+    } satisfies VmPersistentProcess;
+  });
+
   // Host-side helper commands (the guest `sync`); they hold no idle lease of their own.
   const runHelperCommand = Effect.fn("VmRuntime.runHelperCommand")(function* (
     vm: RunningVm,
@@ -1178,6 +1339,7 @@ const make = Effect.gen(function* () {
     threadId: vm.threadId,
     createdDisk,
     spawn: (input) => spawnGuest(entry, vm, input, "spawn").pipe(provideHost),
+    spawnPersistent: (input) => spawnPersistent(entry, input).pipe(provideHost),
     exec: Effect.fn("VmRuntime.exec")(function* (input: Parameters<VmHandle["exec"]>[0]) {
       const stdin =
         input.stdin === undefined
@@ -1408,6 +1570,7 @@ const make = Effect.gen(function* () {
             }),
           ),
         );
+        yield* booted.restored ? reattachPersistent(entry, booted.vm) : losePersistent(entry);
         yield* scheduleIdleStop(entry, booted.vm);
         return makeHandle(entry, booted.vm, booted.createdDisk);
       }),
@@ -1427,6 +1590,7 @@ const make = Effect.gen(function* () {
             Effect.logWarning("Could not discard a hibernated VM", { threadId, cause }),
           ),
         );
+        yield* losePersistent(entry);
         yield* publish(threadId);
       }),
     );
@@ -1439,6 +1603,7 @@ const make = Effect.gen(function* () {
       entry,
       Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
+        yield* losePersistent(entry);
         const paths = pathsFor(threadId);
         // The disk before its layer link, which must outlive it.
         yield* fs.remove(paths.dataDisk, { force: true }).pipe(

@@ -98,6 +98,23 @@ export interface VmProcess {
   readonly kill: (signal?: VmSignal) => Effect.Effect<void, VmCommandError>;
 }
 
+/**
+ * A guest process that outlives its VM's hibernations: the runtime reattaches it after each
+ * restore. It ends with exit code 255 when its VM stops or boots without restoring.
+ */
+export interface VmPersistentProcess extends VmProcess {
+  /**
+   * Starts or restores its VM and holds it running until `idle`. False when the process ended,
+   * or was lost because its VM stopped or booted without restoring.
+   */
+  readonly wake: Effect.Effect<boolean, VmCommandError>;
+  /**
+   * Its owner is idle: the process stops holding the VM running, and the VM hibernates now
+   * unless something else holds it. A write restores the VM without holding it.
+   */
+  readonly idle: Effect.Effect<void>;
+}
+
 export interface VmExecResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -112,6 +129,10 @@ export interface VmHandle {
    */
   readonly createdDisk: boolean;
   readonly spawn: (input: VmCommand) => Effect.Effect<VmProcess, VmError, Scope.Scope>;
+  /** Holds the VM running from its start until its `idle`; it survives hibernations. */
+  readonly spawnPersistent: (
+    input: VmCommand,
+  ) => Effect.Effect<VmPersistentProcess, VmError, Scope.Scope>;
   /** Output beyond 4 MiB per stream is dropped. */
   readonly exec: (
     input: VmCommand & { readonly stdin?: Uint8Array | string },
@@ -258,6 +279,8 @@ export const VmProxyHandler = Context.Reference<
 export interface VmProxyConnection {
   readonly threadId: ThreadId;
   readonly socket: Socket.Socket;
+  /** Whether the connection keeps an idle VM from hibernating; it does until told otherwise. */
+  readonly holdsVm: (holds: boolean) => void;
 }
 
 /** What the git route serves a thread: the repository's git directory and the thread's branch. */

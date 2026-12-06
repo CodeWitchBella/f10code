@@ -13,8 +13,7 @@ Before=shutdown.target
 ExecStart=/opt/t3/t3-vm-agent --vsock-port 1024 --uid 1000 --gid 1000
 Restart=always
 RestartSec=1
-# The agent's processes (Claude, terminals, what they left running) outlive an agent restart.
-KillMode=process
+# A restarted agent can't reattach to the sessions it held, so a restart ends everything it started.
 TasksMax=infinity
 
 [Install]

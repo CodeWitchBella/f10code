@@ -81,6 +81,21 @@ what's built and why, and what's left; the invariants code must keep are in
   VMGenID, which only reseeds its RNG. The runtime's KVM hibernate test checks the first command
   after a 1 s gap reads the host's time. Untested: a host whose clocksource isn't `tsc`, such as a
   cloud VM.
+- Claude sleeps in the hibernated VM instead of ending. Its guest agent session is detachable
+  (protocol 2): the agent keeps the process and the last 4 MiB of each output stream when the
+  connection drops, and the host reattaches by session id after a restore, replaying what it
+  missed in both directions. The runtime's persistent process holds a lease from a turn's start
+  until the session manager's idle timeout, which now calls the session's `sleep` in place of
+  releasing it and hibernates the VM at once; writes between turns (a model change, a rename)
+  restore the VM without holding it. A cold boot, **Stop VM**, a dropped snapshot or a server stop
+  ends the process, and the next turn finds it gone and resumes a new one. The agent ends a session
+  nobody reattaches within 30 s of running time (hibernated time doesn't count), and since a
+  restarted agent can't reattach to anything, its unit no longer keeps processes across restarts
+  (`KillMode=process` is gone). Claude Code keeps an MCP `subscriptions/listen` request open
+  through the proxy for its whole life, so connections on the MCP route no longer keep an idle VM
+  running; Claude's lease covers its MCP use. The idle timeout dropped from 10 to 2 minutes, since
+  hibernating is now cheaper than Claude's old restart. `vm:prove` checks that a turn after the
+  hibernate runs in the same Claude process.
 - A request that arrives during an idle hibernate waits for it; the VM then resumes,
   `vmstate.pending` is dropped and `memory` stays the base of the next diff.
 - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size).
@@ -147,6 +162,3 @@ what's built and why, and what's left; the invariants code must keep are in
   after asking it to stop, before the 15 s limit; VMs still hibernating then cold-boot. A stop of
   4 VMs with 1.8 GiB dirtied each took at most 3.2 s, so raise either only if real stops come
   close. Untested through those two paths themselves.
-- **Getting to warm.** A restored VM still starts Claude (about 0.4 s). Keeping the Claude process
-  across hibernation needs the guest agent to keep its process and output when the restore drops
-  the connection, and the host to reattach by its id.

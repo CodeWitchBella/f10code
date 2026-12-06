@@ -1836,6 +1836,27 @@ export const layerWithOptions = (
               pinnedForMs: now - pinnedSinceMs,
             });
           }
+          if (probedRuntime.sleep !== undefined) {
+            // A turn that started during the probes above keeps the process awake.
+            const latest = (yield* Ref.get(sessions)).get(key);
+            if (
+              latest === undefined ||
+              latest.busyTurns.size > 0 ||
+              latest.idleGeneration !== input.generation ||
+              latest.runtime !== probedRuntime
+            ) {
+              return;
+            }
+            yield* probedRuntime.sleep.pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("orchestration-v2.driver-session.idle-sleep-failed", {
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+              ),
+            );
+            return;
+          }
           // Closing skips the threads' own idle unloads, so archive delivered children first.
           yield* Effect.forEach(
             entry.idleThreadUnloads,

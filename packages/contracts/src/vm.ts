@@ -15,7 +15,7 @@ export const VmSettings = Schema.Struct({
   /** Applies when a thread's data disk is created; existing disks keep their size. */
   diskGib: VmDiskGib.pipe(Schema.withDecodingDefault(Effect.succeed(20))),
   /** A VM with no agent, terminal or command running stops after this long. */
-  idleTimeoutMinutes: VmIdleTimeoutMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(10))),
+  idleTimeoutMinutes: VmIdleTimeoutMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
   /** Every worktree launch on this server starts a VM thread, whichever client or agent asked. */
   worktreeMeansVm: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });

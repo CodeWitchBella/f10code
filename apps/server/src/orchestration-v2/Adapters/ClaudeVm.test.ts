@@ -360,7 +360,12 @@ describe("Claude in a thread's VM", () => {
         }
         assert.deepEqual(hostMachinery, { wrapped: 0, registered: 0, listings: 0 });
 
+        // It outlives the VM's hibernations: idle lets the VM sleep, and wake holds it again.
+        assert.isTrue(yield* session.vm!.wake);
+        yield* session.vm!.idle;
         const calls = yield* fake.calls;
+        assert.isTrue(calls.some((call) => call.type === "spawn" && call.persistent === true));
+        assert.isTrue(calls.some((call) => call.type === "idle"));
         const provision = calls.find((call) => call.type === "exec");
         assert.include(provision?.type === "exec" ? provision.command : [], "t3/vm-thread");
         assert.deepEqual(

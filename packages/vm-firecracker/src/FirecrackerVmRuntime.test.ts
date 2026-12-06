@@ -9,6 +9,7 @@ import { DEFAULT_SERVER_SETTINGS, ThreadId, type VmState } from "@t3tools/contra
 import { AgentScope, agentScopeCommand, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -568,6 +569,102 @@ describe("FirecrackerVmRuntime", () => {
         }).pipe(
           Effect.provide(Logger.layer([logger])),
           Effect.provideService(References.MinimumLogLevel, "Debug"),
+        );
+        yield* Scope.close(scope, Exit.void);
+        yield* fs.remove(path.join(baseDir, "vm"), { recursive: true });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(hasKvmAndImages)(
+    "keeps a persistent process across hibernations, restoring the VM when it is written to",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-persistent-" });
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const hostEnv = { PATH: HOST_PATH, HOME: baseDir, GIT_CONFIG_NOSYSTEM: "1" };
+        const project = path.join(baseDir, "project");
+        for (const args of [
+          ["init", "-q", "-b", "main", project],
+          ["-C", project, "commit", "-q", "--allow-empty", "-m", "init"],
+        ]) {
+          const result = yield* runGit(
+            baseDir,
+            ["-c", "user.name=host", "-c", "user.email=host@example.com", ...args],
+            hostEnv,
+          );
+          assert.equal(result.exitCode, 0, result.stderr);
+        }
+        const logs = yield* Queue.unbounded<string>();
+        const awaitLog = (prefixes: ReadonlyArray<string>): Effect.Effect<string> =>
+          Queue.take(logs).pipe(
+            Effect.filterOrElse(
+              (line) => prefixes.some((prefix) => line.startsWith(prefix)),
+              () => awaitLog(prefixes),
+            ),
+          );
+        const logger = Logger.make(({ message }) => {
+          const [text] = Array.isArray(message) ? message : [message];
+          if (typeof text === "string") Queue.offerUnsafe(logs, text);
+        });
+
+        yield* Effect.gen(function* () {
+          const runtime = yield* buildRuntime({
+            baseDir,
+            scope,
+            memoryMib: () => 512,
+            repository: () =>
+              Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+          });
+          const threadId = ThreadId.make("vm-persistent-test");
+          const handle = yield* runtime.ensure(threadId);
+          const process = yield* handle.spawnPersistent({
+            command: ["sh", "-c", 'echo "pid $$"; while read line; do echo "got $line"; done'],
+          });
+          const input = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+          yield* Stream.fromQueue(input).pipe(Stream.run(process.stdin), Effect.forkScoped);
+          const output = yield* Queue.unbounded<string>();
+          yield* process.stdout.pipe(
+            Stream.decodeText(),
+            Stream.runForEach((text) => Queue.offer(output, text)),
+            Effect.forkScoped,
+          );
+          const send = (line: string) => Queue.offer(input, encoder.encode(`${line}\n`));
+
+          yield* send("one");
+          const first = Option.getOrThrow(yield* awaitOutput(output, /got one\n/));
+          const pid = /pid (\d+)/.exec(first)?.[1];
+          assert.isDefined(pid);
+
+          // Idle, it holds the VM no longer, and the VM hibernates straight away.
+          yield* process.idle;
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+
+          // A write restores the VM without holding it, and the same process answers it.
+          yield* send("two");
+          assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
+          const second = Option.getOrThrow(yield* awaitOutput(output, /got two\n/));
+          assert.notInclude(second, "pid");
+          const restored = yield* runtime.ensure(threadId);
+          const alive = yield* restored.exec({ command: ["kill", "-0", pid!] });
+          assert.equal(alive.exitCode, 0);
+
+          // A wake holds the VM until the next idle.
+          assert.isTrue(yield* process.wake);
+          yield* process.idle;
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+
+          // A stop leaves nothing to resume it from.
+          yield* runtime.stop(threadId);
+          assert.equal(yield* process.exitCode, 255);
+          assert.isFalse(yield* process.wake);
+        }).pipe(
+          Effect.provide(Logger.layer([logger])),
+          Effect.provideService(References.MinimumLogLevel, "Debug"),
+          Effect.scoped,
         );
         yield* Scope.close(scope, Exit.void);
         yield* fs.remove(path.join(baseDir, "vm"), { recursive: true });

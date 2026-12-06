@@ -19,6 +19,7 @@ import {
   VM_GUEST_PROXY_ENV,
   VM_GUEST_WORKSPACE,
   type VmHandle,
+  type VmPersistentProcess,
   type VmProcess,
   VmRuntime,
   type VmSignal,
@@ -244,11 +245,13 @@ const vmSignal = (signal: NodeJS.Signals): VmSignal =>
   signal === "SIGKILL" || signal === "SIGINT" || signal === "SIGHUP" ? signal : "SIGTERM";
 
 /**
- * The SDK's process contract over a guest process. Killing with SIGKILL, or the SDK's abort
- * after its grace period, ends the guest command's whole session.
+ * The SDK's process contract over a guest process that outlives its VM's hibernations. Killing
+ * with SIGKILL, or the SDK's abort after its grace period, ends the guest command's whole session.
  */
 export function spawnClaudeInVm(input: {
   readonly handle: VmHandle;
+  /** Set once the guest process started, for waking it and letting its VM hibernate. */
+  readonly persistent: { current: VmPersistentProcess | undefined };
   readonly options: ClaudeSpawnOptions;
   readonly guestAuth: ClaudeVmGuestAuth;
   readonly onStderr: (text: string) => void;
@@ -269,12 +272,13 @@ export function spawnClaudeInVm(input: {
 
   const run = Effect.scoped(
     Effect.gen(function* () {
-      const guest = yield* input.handle.spawn({
+      const guest = yield* input.handle.spawnPersistent({
         command: [input.options.command, ...input.options.args],
         env: claudeVmEnvironment(input.options.env, input.guestAuth),
         cwd: input.options.cwd ?? VM_GUEST_WORKSPACE,
       });
       kill = guest.kill;
+      input.persistent.current = guest;
       if (pendingSignal !== undefined) yield* guest.kill(pendingSignal).pipe(Effect.ignore);
       yield* Stream.fromAsyncIterable(stdin as AsyncIterable<Uint8Array>, (cause) => cause).pipe(
         Stream.run(guest.stdin),

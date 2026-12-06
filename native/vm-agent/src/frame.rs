@@ -3,7 +3,7 @@
 
 use std::io::{self, Read, Write};
 
-pub const PROTOCOL_VERSION: &str = "1";
+pub const PROTOCOL_VERSION: &str = "2";
 pub const MAX_PAYLOAD: usize = 1 << 20;
 
 // Host to guest.
@@ -13,6 +13,11 @@ pub const STDIN_END: u8 = 3;
 pub const RESIZE: u8 = 4;
 pub const SIGNAL: u8 = 5;
 pub const PING: u8 = 6;
+/// Carries a detachable session on a new connection: `{session, stdout, stderr}`, the output
+/// bytes the host already has of each stream.
+pub const ATTACH: u8 = 7;
+/// Ends a detachable session, as a dropped connection ends any other.
+pub const END: u8 = 8;
 
 // Guest to host.
 pub const STARTED: u8 = 0x81;
@@ -21,6 +26,9 @@ pub const STDERR: u8 = 0x83;
 pub const EXIT: u8 = 0x84;
 pub const ERROR: u8 = 0x85;
 pub const PONG: u8 = 0x86;
+/// Answers an attach with the stdin bytes the session received (a big-endian u64), so the host
+/// resends the rest; then the output the host missed follows.
+pub const ATTACHED: u8 = 0x87;
 
 pub struct Frame {
     pub kind: u8,

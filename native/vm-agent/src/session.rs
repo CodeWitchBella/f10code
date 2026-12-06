@@ -1,9 +1,12 @@
 //! One connection runs one guest process as the leader of its own session. Signals reach the whole
-//! session; a connection that drops before the process's exit was sent ends the session.
+//! session. A connection that drops before the process's exit was sent ends the session, unless
+//! the session is detachable: then its process keeps running, its output is kept, and the host
+//! reattaches by its id. A restore drops every connection, so this is how a process outlives a
+//! hibernation. A detachable session nobody reattaches within `reap_after` is ended.
 
 use crate::frame::{self, Frame};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -11,9 +14,9 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
@@ -22,6 +25,9 @@ const DISCONNECT_GRACE: Duration = Duration::from_secs(1);
 // A PTY's background processes can hold it open after the shell exits; ssh stopped reading too.
 const PTY_DRAIN: Duration = Duration::from_millis(200);
 const TTY_GID: u32 = 5;
+// Output the host may not have received when its connection dropped: at most what the socket
+// buffers held, since a pump blocks while the host isn't reading.
+const KEPT_OUTPUT: usize = 4 << 20;
 
 #[derive(Clone, Copy)]
 pub struct Identity {
@@ -36,6 +42,16 @@ struct Open {
     env: BTreeMap<String, String>,
     cwd: String,
     pty: Option<Size>,
+    #[serde(default)]
+    detachable: bool,
+}
+
+#[derive(Deserialize)]
+struct Attach {
+    session: u32,
+    /// Output bytes the host has received of each stream.
+    stdout: u64,
+    stderr: u64,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -44,46 +60,131 @@ struct Size {
     rows: u16,
 }
 
-type Writer = Arc<Mutex<UnixStream>>;
-
-fn send(writer: &Writer, kind: u8, payload: &[u8]) -> io::Result<()> {
-    let mut stream = writer
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    frame::write_frame(&mut *stream, kind, payload)
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn send(stream: &mut UnixStream, kind: u8, payload: &[u8]) -> io::Result<()> {
+    frame::write_frame(stream, kind, payload)
+}
+
+static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+/// Detachable sessions by id, until their exit reaches the host or they are reaped.
+static DETACHABLE: LazyLock<Mutex<HashMap<u32, Arc<Session>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// One stream's output: how much the process wrote, and the tail a reattach may resend.
+#[derive(Default)]
+struct Kept {
+    total: u64,
+    tail: VecDeque<u8>,
+}
+
+struct Output {
+    /// The connection the host reads from, with its id; none while detached.
+    connection: Option<(u64, UnixStream)>,
+    kept: [Kept; 2],
+    exit: Option<[u8; 5]>,
+    /// Reaper ticks spent detached.
+    detached_for: u32,
+}
+
+struct Input {
+    stdin: Option<Box<dyn Write + Send>>,
+    received: u64,
+}
+
+struct Session {
+    id: u32,
+    detachable: bool,
+    master: Option<Arc<File>>,
+    exited: AtomicBool,
+    /// The host asked to end it: its next disconnect ends the session even when detachable.
+    ending: AtomicBool,
+    output: Mutex<Output>,
+    input: Mutex<Input>,
+}
+
+impl Session {
+    /// Sends output to the attached connection and keeps it for a reattach. A failed send
+    /// detaches: the connection is gone, and its reader ends the session or leaves it detached.
+    fn emit(&self, stream: usize, payload: &[u8]) {
+        let mut output = lock(&self.output);
+        if self.detachable {
+            let kept = &mut output.kept[stream];
+            kept.total += payload.len() as u64;
+            kept.tail.extend(payload);
+            let excess = kept.tail.len().saturating_sub(KEPT_OUTPUT);
+            kept.tail.drain(..excess);
+        }
+        let kind = if stream == 0 {
+            frame::STDOUT
+        } else {
+            frame::STDERR
+        };
+        if let Some((_, connection)) = output.connection.as_mut()
+            && send(connection, kind, payload).is_err()
+        {
+            output.connection = None;
+        }
+    }
+
+    fn finish(&self, payload: [u8; 5]) {
+        let mut output = lock(&self.output);
+        output.exit = Some(payload);
+        self.exited.store(true, Ordering::SeqCst);
+        if let Some((_, mut connection)) = output.connection.take() {
+            if send(&mut connection, frame::EXIT, &payload).is_ok() {
+                lock(&DETACHABLE).remove(&self.id);
+            }
+            let _ = connection.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    fn end(&self) {
+        if self.exited.load(Ordering::SeqCst) {
+            return;
+        }
+        signal_session(self.id as i32, libc::SIGHUP);
+        thread::sleep(DISCONNECT_GRACE);
+        if !self.exited.load(Ordering::SeqCst) {
+            signal_session(self.id as i32, libc::SIGKILL);
+        }
+    }
 }
 
 pub fn serve(stream: UnixStream, identity: Option<Identity>) -> io::Result<()> {
     let mut reader = stream.try_clone()?;
-    let writer: Writer = Arc::new(Mutex::new(stream));
+    let mut writer = stream;
     let Some(first) = frame::read_frame(&mut reader)? else {
         return Ok(());
     };
     match first.kind {
-        frame::PING => send(&writer, frame::PONG, frame::PROTOCOL_VERSION.as_bytes()),
+        frame::PING => send(&mut writer, frame::PONG, frame::PROTOCOL_VERSION.as_bytes()),
         frame::OPEN => match serde_json::from_slice::<Open>(&first.payload) {
             Ok(open) if !open.command.is_empty() => run(open, identity, reader, writer),
-            _ => send(&writer, frame::ERROR, b"invalid open request"),
+            _ => send(&mut writer, frame::ERROR, b"invalid open request"),
         },
-        _ => send(&writer, frame::ERROR, b"expected open or ping"),
+        frame::ATTACH => match serde_json::from_slice::<Attach>(&first.payload) {
+            Ok(request) => attach(request, reader, writer),
+            Err(_) => send(&mut writer, frame::ERROR, b"invalid attach request"),
+        },
+        _ => send(&mut writer, frame::ERROR, b"expected open, attach or ping"),
     }
-}
-
-enum Io {
-    Pipes,
-    Pty { master: Arc<File> },
 }
 
 fn run(
     open: Open,
     identity: Option<Identity>,
-    mut reader: UnixStream,
-    writer: Writer,
+    reader: UnixStream,
+    mut writer: UnixStream,
 ) -> io::Result<()> {
     if !Path::new(&open.cwd).is_dir() {
         let message = format!("cd: {}: No such directory\n", open.cwd);
-        send(&writer, frame::STDERR, message.as_bytes())?;
-        return send(&writer, frame::EXIT, &exit_payload(1, 0));
+        send(&mut writer, frame::STDERR, message.as_bytes())?;
+        return send(&mut writer, frame::EXIT, &exit_payload(1, 0));
     }
     let mut command = Command::new(&open.command[0]);
     command
@@ -96,7 +197,7 @@ fn run(
         command.uid(identity.uid).gid(identity.gid);
     }
     let pty = open.pty.is_some();
-    let (io_kind, slave) = match open.pty {
+    let (master, slave) = match open.pty {
         Some(size) => {
             let (master, slave) = open_pty(size, identity)?;
             for stdio in 0..3 {
@@ -107,19 +208,14 @@ fn run(
                     _ => command.stderr(Stdio::from(duplicate)),
                 };
             }
-            (
-                Io::Pty {
-                    master: Arc::new(File::from(master)),
-                },
-                Some(slave),
-            )
+            (Some(Arc::new(File::from(master))), Some(slave))
         }
         None => {
             command
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            (Io::Pipes, None)
+            (None, None)
         }
     };
     // SAFETY: only async-signal-safe calls between fork and exec.
@@ -143,81 +239,185 @@ fn run(
                 127
             };
             let message = format!("{}: {}\n", open.command[0], error);
-            send(&writer, frame::STDERR, message.as_bytes())?;
-            return send(&writer, frame::EXIT, &exit_payload(code, 0));
+            send(&mut writer, frame::STDERR, message.as_bytes())?;
+            return send(&mut writer, frame::EXIT, &exit_payload(code, 0));
         }
     };
     drop(slave);
-    let session = child.id() as i32;
-    send(&writer, frame::STARTED, &(session as u32).to_be_bytes())?;
-
-    let exited = Arc::new(AtomicBool::new(false));
-    let mut stdin: Option<Box<dyn Write + Send>> = match &io_kind {
-        Io::Pipes => child
+    let id = child.id();
+    let stdin: Option<Box<dyn Write + Send>> = match &master {
+        Some(master) => Some(Box::new(master.try_clone()?)),
+        None => child
             .stdin
             .take()
             .map(|pipe| Box::new(pipe) as Box<dyn Write + Send>),
-        Io::Pty { master } => Some(Box::new(master.try_clone()?)),
     };
-    let master = match &io_kind {
-        Io::Pty { master } => Some(master.clone()),
-        Io::Pipes => None,
-    };
-    let streams = child_streams(&mut child, &io_kind)?;
-    spawn_waiter(child, streams, pty, writer.clone(), exited.clone());
-
-    while let Ok(Some(frame)) = frame::read_frame(&mut reader) {
-        // A closed stdin (the process stopped reading) only ends further input.
-        if handle(&frame, &mut stdin, master.as_deref(), session).is_err()
-            && frame.kind == frame::STDIN
-        {
-            stdin = None;
+    let streams = child_streams(&mut child, master.as_ref())?;
+    let connection_id = NEXT_CONNECTION.fetch_add(1, Ordering::SeqCst);
+    let session = Arc::new(Session {
+        id,
+        detachable: open.detachable,
+        master,
+        exited: AtomicBool::new(false),
+        ending: AtomicBool::new(false),
+        output: Mutex::new(Output {
+            connection: Some((connection_id, writer)),
+            kept: Default::default(),
+            exit: None,
+            detached_for: 0,
+        }),
+        input: Mutex::new(Input { stdin, received: 0 }),
+    });
+    {
+        // Under the output lock, so STARTED precedes the first output.
+        let mut output = lock(&session.output);
+        if let Some((_, connection)) = output.connection.as_mut() {
+            send(connection, frame::STARTED, &id.to_be_bytes())?;
         }
     }
-    drop(stdin);
-    if !exited.load(Ordering::SeqCst) {
-        signal_session(session, libc::SIGHUP);
-        thread::sleep(DISCONNECT_GRACE);
-        if !exited.load(Ordering::SeqCst) {
-            signal_session(session, libc::SIGKILL);
-        }
+    if session.detachable {
+        lock(&DETACHABLE).insert(id, session.clone());
     }
+    spawn_waiter(child, streams, pty, session.clone());
+    read_input(&session, reader, connection_id);
     Ok(())
 }
 
-fn handle(
-    frame: &Frame,
-    stdin: &mut Option<Box<dyn Write + Send>>,
-    master: Option<&File>,
-    session: i32,
-) -> io::Result<()> {
-    match frame.kind {
-        frame::STDIN => {
-            if let Some(input) = stdin.as_mut() {
-                input.write_all(&frame.payload)?;
-                input.flush()?;
+/// Resends what the host missed, then carries the session on this connection.
+fn attach(request: Attach, reader: UnixStream, mut writer: UnixStream) -> io::Result<()> {
+    let Some(session) = lock(&DETACHABLE).get(&request.session).cloned() else {
+        return send(&mut writer, frame::ERROR, b"unknown session");
+    };
+    let connection_id = NEXT_CONNECTION.fetch_add(1, Ordering::SeqCst);
+    {
+        let mut output = lock(&session.output);
+        let offsets = [request.stdout, request.stderr];
+        let missed = |stream: usize| {
+            let kept = &output.kept[stream];
+            let start = kept.total - kept.tail.len() as u64;
+            (offsets[stream] >= start && offsets[stream] <= kept.total)
+                .then(|| (offsets[stream] - start) as usize)
+        };
+        let (Some(stdout_from), Some(stderr_from)) = (missed(0), missed(1)) else {
+            return send(&mut writer, frame::ERROR, b"output lost");
+        };
+        let received = lock(&session.input).received;
+        send(&mut writer, frame::ATTACHED, &received.to_be_bytes())?;
+        for (stream, from, kind) in [
+            (0, stdout_from, frame::STDOUT),
+            (1, stderr_from, frame::STDERR),
+        ] {
+            let missing: Vec<u8> = output.kept[stream].tail.range(from..).copied().collect();
+            for chunk in missing.chunks(frame::MAX_PAYLOAD) {
+                send(&mut writer, kind, chunk)?;
             }
         }
-        frame::STDIN_END => *stdin = None,
+        if let Some(payload) = output.exit {
+            send(&mut writer, frame::EXIT, &payload)?;
+            lock(&DETACHABLE).remove(&session.id);
+            let _ = writer.shutdown(std::net::Shutdown::Both);
+            return Ok(());
+        }
+        // The previous connection, if the host never saw it drop, stops getting output.
+        output.connection = Some((connection_id, writer));
+        output.detached_for = 0;
+    }
+    read_input(&session, reader, connection_id);
+    Ok(())
+}
+
+/// Applies the host's frames until its connection ends, then ends the session or detaches it.
+fn read_input(session: &Session, mut reader: UnixStream, connection_id: u64) {
+    while let Ok(Some(frame)) = frame::read_frame(&mut reader) {
+        if frame.kind == frame::END {
+            session.ending.store(true, Ordering::SeqCst);
+            break;
+        }
+        handle(&frame, session);
+    }
+    let mut output = lock(&session.output);
+    let current = output
+        .connection
+        .as_ref()
+        .is_some_and(|(id, _)| *id == connection_id);
+    if session.detachable && !session.ending.load(Ordering::SeqCst) {
+        if current {
+            output.connection = None;
+            output.detached_for = 0;
+        }
+        return;
+    }
+    if current {
+        output.connection = None;
+    }
+    drop(output);
+    lock(&session.input).stdin = None;
+    if session.detachable {
+        lock(&DETACHABLE).remove(&session.id);
+    }
+    session.end();
+}
+
+fn handle(frame: &Frame, session: &Session) {
+    match frame.kind {
+        frame::STDIN => {
+            let mut input = lock(&session.input);
+            let written = input
+                .stdin
+                .as_mut()
+                .map(|stdin| stdin.write_all(&frame.payload).and_then(|()| stdin.flush()));
+            input.received += frame.payload.len() as u64;
+            // A closed stdin (the process stopped reading) only ends further input.
+            if matches!(written, Some(Err(_))) {
+                input.stdin = None;
+            }
+        }
+        frame::STDIN_END => lock(&session.input).stdin = None,
         frame::RESIZE => {
-            if let (Some(master), [c0, c1, r0, r1]) = (master, frame.payload.as_slice()) {
-                set_size(
+            if let (Some(master), [c0, c1, r0, r1]) =
+                (session.master.as_deref(), frame.payload.as_slice())
+            {
+                let _ = set_size(
                     master.as_raw_fd(),
                     Size {
                         cols: u16::from_be_bytes([*c0, *c1]),
                         rows: u16::from_be_bytes([*r0, *r1]),
                     },
-                )?;
+                );
             }
         }
         frame::SIGNAL => {
             if let Some(signal) = parse_signal(&frame.payload) {
-                signal_session(session, signal);
+                signal_session(session.id as i32, signal);
             }
         }
         _ => {}
     }
-    Ok(())
+}
+
+/// Ends detachable sessions left detached for `limit` ticks of one second each. Ticks, not clock
+/// time, so the time a VM spent hibernated never counts.
+pub fn spawn_reaper(limit: u32) {
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(1));
+            let sessions: Vec<Arc<Session>> = lock(&DETACHABLE).values().cloned().collect();
+            for session in sessions {
+                let mut output = lock(&session.output);
+                if output.connection.is_some() {
+                    continue;
+                }
+                output.detached_for += 1;
+                if output.detached_for < limit {
+                    continue;
+                }
+                drop(output);
+                lock(&DETACHABLE).remove(&session.id);
+                lock(&session.input).stdin = None;
+                thread::spawn(move || session.end());
+            }
+        }
+    });
 }
 
 fn parse_signal(name: &[u8]) -> Option<i32> {
@@ -230,50 +430,37 @@ fn parse_signal(name: &[u8]) -> Option<i32> {
     }
 }
 
-struct Streams {
-    out: Vec<(u8, Box<dyn Read + Send>)>,
-}
+type Source = (usize, Box<dyn Read + Send>);
 
-fn child_streams(child: &mut Child, io_kind: &Io) -> io::Result<Streams> {
-    let mut out: Vec<(u8, Box<dyn Read + Send>)> = Vec::new();
-    match io_kind {
-        Io::Pipes => {
+fn child_streams(child: &mut Child, master: Option<&Arc<File>>) -> io::Result<Vec<Source>> {
+    let mut out: Vec<Source> = Vec::new();
+    match master {
+        None => {
             if let Some(stdout) = child.stdout.take() {
-                out.push((frame::STDOUT, Box::new(stdout)));
+                out.push((0, Box::new(stdout)));
             }
             if let Some(stderr) = child.stderr.take() {
-                out.push((frame::STDERR, Box::new(stderr)));
+                out.push((1, Box::new(stderr)));
             }
         }
-        Io::Pty { master } => out.push((frame::STDOUT, Box::new(master.try_clone()?))),
+        Some(master) => out.push((0, Box::new(master.try_clone()?))),
     }
-    Ok(Streams { out })
+    Ok(out)
 }
 
-fn spawn_waiter(
-    mut child: Child,
-    streams: Streams,
-    pty: bool,
-    writer: Writer,
-    exited: Arc<AtomicBool>,
-) {
+fn spawn_waiter(mut child: Child, streams: Vec<Source>, pty: bool, session: Arc<Session>) {
     let (done_sender, done) = mpsc::channel::<()>();
     let pumps: Vec<_> = streams
-        .out
         .into_iter()
-        .map(|(kind, mut source)| {
-            let writer = writer.clone();
+        .map(|(stream, mut source)| {
+            let session = session.clone();
             let done_sender = done_sender.clone();
             thread::spawn(move || {
                 let mut buffer = vec![0u8; CHUNK];
                 loop {
                     match source.read(&mut buffer) {
                         Ok(0) => break,
-                        Ok(n) => {
-                            if send(&writer, kind, &buffer[..n]).is_err() {
-                                break;
-                            }
-                        }
+                        Ok(n) => session.emit(stream, &buffer[..n]),
                         Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                         // A PTY master reads EIO once no process holds the terminal.
                         Err(_) => break,
@@ -306,12 +493,7 @@ fn spawn_waiter(
             },
             Err(_) => (255, 0),
         };
-        exited.store(true, Ordering::SeqCst);
-        let _ = send(&writer, frame::EXIT, &exit_payload(code, signal));
-        let stream = writer
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+        session.finish(exit_payload(code, signal));
     });
 }
 

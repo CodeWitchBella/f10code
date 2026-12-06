@@ -11,6 +11,7 @@ import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import {
   CommandId,
+  MessageId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type OrchestrationV2ThreadProjection,
   ProjectId,
@@ -588,6 +589,7 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
   const log: Array<string> = [];
   // What the runtime decided at each idle timeout, for the hibernation probe.
   const idleDecisions = yield* SubscriptionRef.make<ReadonlyArray<string>>([]);
+  let linesSinceDecision = Infinity;
   const ready = yield* Deferred.make<void>();
   yield* child.all.pipe(
     Stream.decodeText(),
@@ -595,9 +597,18 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     Stream.runForEach((line) => {
       log.push(line.startsWith("Token:") ? "Token: <redacted>" : line);
       if (log.length > 200) log.shift();
+      linesSinceDecision += 1;
       const decision = IDLE_DECISIONS.find((text) => line.includes(text));
       if (decision !== undefined) {
+        linesSinceDecision = 0;
         return SubscriptionRef.update(idleDecisions, (all) => [...all, decision]);
+      }
+      // The pretty logger puts a kept VM's counts on the lines after it; they name what held it.
+      const count = /^\s*(sessions|connections):\s*(\d+)/.exec(line);
+      if (count !== null && linesSinceDecision <= 6) {
+        return SubscriptionRef.update(idleDecisions, (all) =>
+          all.length === 0 ? all : [...all.slice(0, -1), `${all.at(-1)}; ${count[1]} ${count[2]}`],
+        );
       }
       return line.startsWith("Token:") ? Deferred.succeed(ready, undefined) : Effect.void;
     }),
@@ -1371,8 +1382,11 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
   readonly terminal: GuestTerminal;
   readonly reopen: Effect.Effect<GuestTerminal, VmProveTerminalError, Scope.Scope>;
   readonly idleDecisions: SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>;
+  /** Sends the thread's second turn and waits for it; the run's status, or why it has none. */
+  readonly nextTurn: Effect.Effect<string>;
 }) {
   const P = "8 hibernation";
+  const claudeBefore = yield* input.terminal.shell(CLAUDE_PIDS, "the Claude process");
   yield* Console.log(`  probe ${P} (a few minutes of idle timeouts)`);
   yield* input.client["server.updateSettings"]({ patch: { vm: { idleTimeoutMinutes: 1 } } });
   const states: Array<string> = [];
@@ -1430,24 +1444,31 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
     Effect.map(Option.isSome),
   );
 
+  const decisions = yield* SubscriptionRef.get(input.idleDecisions);
   const restored = yield* input.reopen;
   const survivor = yield* restored.shell(
     `kill -0 ${sleeperPid || "-1"} && echo alive`,
     "the background process after the restore",
   );
   yield* restored.close.pipe(Effect.ignore);
+
+  const nextTurn = yield* input.nextTurn;
+  const after = yield* input.reopen;
+  const claudeAfter = yield* after.shell(CLAUDE_PIDS, "the Claude process after the next turn");
+  yield* after.close.pipe(Effect.ignore);
+  const claude = { before: claudeBefore.trim(), after: claudeAfter.trim() };
   return [
     check(
       P,
       "A guest connection through the proxy keeps an idle VM running",
-      held && keptDecision === KEPT_RUNNING && !keptStates.includes("hibernated"),
+      held && keptDecision.startsWith(KEPT_RUNNING) && !keptStates.includes("hibernated"),
       `connection ${held ? "held" : "not held"}; idle timeout: ${keptDecision}; states: ${keptStates}; holder: ${holderEnd.trim().split("\n").join(", ") || "no output"}`,
     ),
     check(
       P,
       "Once nothing uses it, the idle VM hibernates",
-      hibernateDecision === HIBERNATED && reached,
-      `idle timeout: ${hibernateDecision}; states: ${states.join(" → ")}`,
+      hibernateDecision.startsWith(HIBERNATED) && reached,
+      `idle timeout: ${hibernateDecision}; states: ${states.join(" → ")}; decisions: ${decisions.join(" → ")}`,
     ),
     check(
       P,
@@ -1455,8 +1476,18 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
       sleeperPid !== "" && survivor.trim() === "alive",
       `sleep 7777 (pid ${sleeperPid || "unknown"}) ${survivor.trim() === "alive" ? "still runs" : "is gone"} after the restore`,
     ),
+    check(
+      P,
+      "Claude sleeps through hibernation: the next turn runs in the same process",
+      reached && nextTurn === "completed" && claude.before !== "" && claude.after === claude.before,
+      `next turn ${nextTurn}; Claude pid ${claude.before || "none"} before, ${claude.after || "none"} after`,
+    ),
   ];
 });
+
+// The Claude CLI the SDK runs, by its arguments; the guest has no procps.
+const CLAUDE_PIDS =
+  "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q -- '--input-format stream-json' && echo ${p#/proc/}; done; true";
 
 const launchPrompt = (proofNonce: string) =>
   [
@@ -1469,7 +1500,7 @@ const launchPrompt = (proofNonce: string) =>
     "Command 3 is expected to fail. Then reply with the single word: done.",
   ].join("\n");
 
-const awaitSettledRun = (client: T3Client, threadId: ThreadId) =>
+const awaitSettledRun = (client: T3Client, threadId: ThreadId, runs = 1) =>
   client["orchestration.subscribeThread"]({ threadId }).pipe(
     Stream.mapEffect((item) =>
       item.kind === "snapshot"
@@ -1478,7 +1509,7 @@ const awaitSettledRun = (client: T3Client, threadId: ThreadId) =>
     ),
     Stream.filter(
       (projection) =>
-        projection.runs.length > 0 &&
+        projection.runs.length >= runs &&
         projection.runs.every((run) => TERMINAL_RUN_STATUSES.has(run.status)),
     ),
     Stream.runHead,
@@ -1653,7 +1684,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       if (uploaded !== needleFor("", probeSource).sha256) {
         return yield* new VmProveUploadError({});
       }
-      // MCP first: the thread's MCP session ends when its idle Claude session is released.
+      // MCP first, while the turn's Claude session is surely awake.
       checks.push(...(yield* proveMcp(terminal)));
       checks.push(
         ...(yield* proveHostFiles(terminal, {
@@ -1705,6 +1736,22 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           terminal,
           reopen: openTerminal(client, threadId, fixtures.project),
           idleDecisions: server.idleDecisions,
+          nextTurn: Effect.gen(function* () {
+            const id = yield* randomId;
+            yield* client["orchestration.dispatchCommand"]({
+              type: "message.dispatch",
+              commandId: CommandId.make(id),
+              threadId,
+              messageId: MessageId.make(id),
+              text: "Reply with the single word: again. Run no tools.",
+              attachments: [],
+              createdBy: "user",
+              creationSource: "web",
+              dispatchMode: { type: "start_immediately" },
+            });
+            const settled = yield* awaitSettledRun(client, threadId, 2);
+            return settled.runs.at(-1)?.status ?? "missing";
+          }).pipe(Effect.catch((error) => Effect.succeed(`not run (${error._tag})`))),
         })),
       );
     }),

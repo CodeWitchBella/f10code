@@ -784,6 +784,11 @@ export interface ProviderAdapterV2SessionRuntime {
   /** Manager runtimes broadcast independent subscriptions; adapters may expose only a single-consumer stream. */
   readonly subscribeEvents?: Effect.Effect<ProviderAdapterV2EventSubscription>;
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
+  /**
+   * An idle timeout calls it in place of releasing the session: the session stays, and its
+   * process sleeps until the next turn wakes it (a VM thread's Claude, whose VM hibernates).
+   */
+  readonly sleep?: Effect.Effect<void>;
   /** Root-subscription probe; replacement checks opt in to subagents owned by the live process. */
   readonly hasPendingBackgroundWorkForThread?: (
     providerThread: OrchestrationV2ProviderThread,

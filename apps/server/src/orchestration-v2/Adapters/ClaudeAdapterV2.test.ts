@@ -4177,6 +4177,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly routeModelCatalog?: ClaudeAdapterV2.ClaudeAdapterV2Options["routeModelCatalog"];
     /** A VM thread's session; the test provides the VM runtime. */
     readonly vm?: true;
+    readonly vmProcess?: ClaudeAdapterV2.ClaudeAgentSdkQuerySession["vm"];
   }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -4325,6 +4326,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                   stopTask: options?.stopTask ?? (() => Effect.void),
                   interrupt: Effect.void,
                   close: Queue.shutdown(processMessages),
+                  ...(options?.vmProcess === undefined ? {} : { vm: options.vmProcess }),
                 };
               }
               processQueues.push(sdkMessages);
@@ -4371,6 +4373,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 stopTask: options?.stopTask ?? (() => Effect.void),
                 interrupt: options?.interrupt ?? Effect.void,
                 close: options?.close?.(sdkMessages) ?? Effect.void,
+                ...(options?.vmProcess === undefined ? {} : { vm: options.vmProcess }),
               };
             }),
           forkSession: options?.forkSession ?? (() => Effect.die("unused forkSession")),
@@ -4471,6 +4474,70 @@ describe("ClaudeAdapterV2 background wake turns", () => {
   const makeWakeHarness = makeWakeHarnessWithOptions();
 
   describe("ClaudeAdapterV2 VM sessions", () => {
+    it.effect("sleeps a VM thread's process when idle, and replaces one its VM lost", () =>
+      Effect.gen(function* () {
+        let processAlive = true;
+        let wakes = 0;
+        let idles = 0;
+        const harness = yield* makeWakeHarnessWithOptions({
+          vm: true,
+          freshQueueOnReopen: true,
+          vmProcess: {
+            wake: Effect.sync(() => {
+              wakes += 1;
+              return processAlive;
+            }),
+            idle: Effect.sync(() => {
+              idles += 1;
+            }),
+          },
+        });
+        const turn = (ordinal: number) =>
+          Effect.gen(function* () {
+            yield* harness.runtime.startTurn(
+              makeClaudeTestTurnInput({
+                threadId: harness.threadId,
+                providerThread: harness.providerThread,
+                now: DateTime.makeUnsafe(0),
+                attemptId: RunAttemptId.make(`vm-sleep-${ordinal}`),
+                providerTurnOrdinal: ordinal,
+                text: "hello",
+                attachments: [],
+                runtimePolicy: harness.runtimePolicy,
+              }),
+            );
+            yield* harness.offerAndWait(
+              makeResultFrame({ uuid: `vm-sleep-result-${ordinal}`, result: "Done." }),
+            );
+            yield* Queue.take(harness.terminalReceipts);
+          });
+
+        yield* turn(1);
+        yield* harness.runtime.sleep!;
+        assert.equal(idles, 1);
+
+        yield* turn(2);
+        assert.equal(wakes, 1);
+        assert.equal(harness.processQueues.length, 1);
+
+        processAlive = false;
+        yield* turn(3);
+        assert.equal(wakes, 2);
+        assert.equal(harness.processQueues.length, 2);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+    );
+
     // The host builds mirror paths from the session id, so a guest-chosen one must not name a path.
     it.effect("never adopts a session id from the guest that is not a Claude session id", () =>
       Effect.gen(function* () {

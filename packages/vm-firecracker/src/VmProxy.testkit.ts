@@ -103,7 +103,11 @@ export const fakeUpstream = (
   });
 
 /** Serves the proxy on a unix socket, as the VM runtime does on the guest's vsock port. */
-export const serveProxy = (proxy: VmProxy, threadId: ThreadId) =>
+export const serveProxy = (
+  proxy: VmProxy,
+  threadId: ThreadId,
+  holdsVm: (holds: boolean) => void = () => {},
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -111,7 +115,7 @@ export const serveProxy = (proxy: VmProxy, threadId: ThreadId) =>
     const socketPath = path.join(directory, "v.sock_3128");
     const server = yield* NodeSocketServer.make({ path: socketPath });
     yield* server
-      .run((socket) => proxy.handle({ threadId, socket }))
+      .run((socket) => proxy.handle({ threadId, socket, holdsVm }))
       .pipe(Effect.ignore, Effect.forkScoped);
     return socketPath;
   });
@@ -121,7 +125,7 @@ export const serveProxyTcp = (proxy: VmProxy, threadId: ThreadId) =>
   Effect.gen(function* () {
     const server = yield* NodeSocketServer.make({ host: "127.0.0.1", port: 0 });
     yield* server
-      .run((socket) => proxy.handle({ threadId, socket }))
+      .run((socket) => proxy.handle({ threadId, socket, holdsVm: () => {} }))
       .pipe(Effect.ignore, Effect.forkScoped);
     return "port" in server.address ? server.address.port : 0;
   });

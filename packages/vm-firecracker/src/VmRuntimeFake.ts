@@ -31,7 +31,14 @@ import {
 
 export type FakeVmCall =
   | { readonly type: "ensure" | "stop" | "delete"; readonly threadId: ThreadId }
-  | ({ readonly type: "spawn"; readonly threadId: ThreadId } & VmCommand)
+  | ({
+      readonly type: "spawn";
+      readonly threadId: ThreadId;
+      /** From `spawnPersistent`. */
+      readonly persistent?: true;
+    } & VmCommand)
+  /** A persistent process's owner went idle. */
+  | { readonly type: "idle"; readonly threadId: ThreadId }
   | ({
       readonly type: "exec";
       readonly threadId: ThreadId;
@@ -145,9 +152,18 @@ export const layer = (
           ? Effect.void
           : Effect.fail(new VmNotRunningError({ threadId }));
 
-      const spawn = Effect.fnUntraced(function* (threadId: ThreadId, input: VmCommand) {
+      const spawn = Effect.fnUntraced(function* (
+        threadId: ThreadId,
+        input: VmCommand,
+        persistent?: true,
+      ) {
         yield* running(threadId);
-        yield* record({ type: "spawn", threadId, ...input });
+        yield* record({
+          type: "spawn",
+          threadId,
+          ...input,
+          ...(persistent === undefined ? {} : { persistent }),
+        });
         const stdin = yield* Queue.unbounded<Uint8Array, Cause.Done>();
         const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
         const stderr = yield* Queue.unbounded<Uint8Array, Cause.Done>();
@@ -182,6 +198,14 @@ export const layer = (
           exitCode: Deferred.await(exited),
           kill: (signal: VmSignal = "SIGTERM") =>
             Deferred.succeed(killed, signal).pipe(Effect.asVoid),
+          // A persistent process the test ended reads as lost.
+          wake: Effect.gen(function* () {
+            yield* running(threadId);
+            return !(yield* Deferred.isDone(exited));
+          }).pipe(
+            Effect.mapError((cause) => new VmCommandError({ threadId, operation: "spawn", cause })),
+          ),
+          idle: record({ type: "idle", threadId }),
         };
       });
 
@@ -235,6 +259,7 @@ export const layer = (
         threadId,
         createdDisk,
         spawn: (input) => spawn(threadId, input),
+        spawnPersistent: (input) => spawn(threadId, input, true),
         exec: Effect.fnUntraced(function* (input: Parameters<VmHandle["exec"]>[0]) {
           yield* running(threadId);
           const call = { type: "exec" as const, threadId, ...input };

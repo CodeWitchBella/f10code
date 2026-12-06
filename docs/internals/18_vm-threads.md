@@ -213,9 +213,13 @@ memory then belongs to one moment of its data disk.
   the directory first.
 - **A restore resets vsock.** It drops guest agent connections and guest connections through the
   proxy socket, so an idle VM hibernates only when it has neither: agent connections hold runtime
-  leases, and
-  the proxy counts connections. A new channel across vsock must be counted the same way, or
-  hibernation silently cuts it. A server stop kills guest sessions after `sync`, before the
+  leases, and the proxy counts connections. A new channel across vsock must be counted the same
+  way, or hibernation silently cuts it. The exception is a persistent process (VM Claude): its
+  agent session is detachable, so it holds a lease only while awake and is reattached by id after
+  a restore, and connections on the MCP route, only ever Claude's, don't count either (its
+  `subscriptions/listen` stream stays open for as long as it runs). A cold boot or any
+  non-hibernating stop ends it, and so does an agent restart, so the agent's unit kills
+  everything it started. A server stop kills guest sessions after `sync`, before the
   snapshot, because restart recovery re-runs interrupted turns.
 - **A restore keeps the boot's config and reopens its files by path.** Each boot records what it
   ran over ([`hibernationInputs.ts`](../../packages/vm-firecracker/src/hibernationInputs.ts)), and
