@@ -5,30 +5,64 @@
 # At runtime only /workspace, /home/agent, /tmp and /run are writable. A project's
 # files come from its project layer, T3 Code's guest agent from its own drive at
 # /opt/t3 and Claude from another at /opt/claude, not the image.
+#
+# systemd is PID 1. The disks are in `fstab` and `t3-claude-generator`, the
+# guest's services are the `t3-*` units, and the host's SendCtrlAltDel reboots
+# the guest, which ends Firecracker (`reboot=k`).
 FROM docker.io/library/node:26.13.1-trixie-slim
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
-    busybox \
     ca-certificates \
     curl \
     git \
     linuxptp \
     procps \
     socat \
+    systemd \
+    udev \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/log/* \
     /etc/motd \
   && userdel --remove node \
   && useradd --uid 1000 --user-group --shell /bin/bash --home-dir /home/agent --no-create-home agent \
   && usermod --password '*' agent \
-  && useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home clock \
+  && useradd --system --gid clock --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home clock \
   && install -d -o agent -g agent -m 0755 /home/agent /workspace \
   && install -d -m 0700 /mnt/data /mnt/layer \
   && install -d -m 0755 /opt/claude /opt/t3 \
   && ln -s /opt/claude/claude /usr/local/bin/claude \
   && rm -rf /var/tmp && ln -s /tmp /var/tmp \
-  && for name in halt poweroff reboot; do ln -s /bin/busybox "/usr/local/sbin/$name"; done
+  && ln -s /dev/null /etc/tmpfiles.d/tmp.conf \
+  && systemd-tmpfiles --create --prefix=/var \
+  && : > /etc/machine-id
 
 COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0644 resolv.conf /etc/resolv.conf
-COPY --chmod=0755 t3-init /sbin/t3-init
+# Podman manages /etc/hostname during RUN, so it can't be written there.
+COPY --chmod=0644 hostname /etc/hostname
+COPY --chmod=0644 fstab /etc/fstab
+COPY --chmod=0644 journald.conf /etc/systemd/journald.conf.d/t3.conf
+COPY --chmod=0644 system.conf /etc/systemd/system.conf.d/t3.conf
+COPY --chmod=0644 60-t3-ptp.rules /etc/udev/rules.d/60-t3-ptp.rules
+COPY --chmod=0755 t3-data-setup /usr/local/sbin/t3-data-setup
+COPY --chmod=0755 t3-claude-generator /etc/systemd/system-generators/t3-claude-generator
+COPY --chmod=0644 t3-data-setup.service t3-vm-agent.service t3-proxy@.service t3-clock.service \
+  /etc/systemd/system/
+
+# The root file system is read-only and the guest has no logins, so /var is made at build
+# time (/var/tmp links to the /tmp tmpfs), and units that write under /var or /etc, or wait
+# on a console, are masked; so is what the image lacks.
+RUN systemctl enable t3-vm-agent.service t3-proxy@3128.service t3-proxy@80.service \
+  && systemctl set-default multi-user.target \
+  && systemctl mask \
+    getty.target serial-getty@ttyS0.service console-getty.service \
+    systemd-firstboot.service systemd-machine-id-commit.service systemd-random-seed.service \
+    systemd-journal-flush.service systemd-tmpfiles-clean.timer \
+    systemd-update-utmp.service systemd-update-utmp-runlevel.service \
+    apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer \
+    e2scrub_all.timer e2scrub_reap.service fstrim.timer \
+    dev-hugepages.mount dev-mqueue.mount run-lock.mount proc-sys-fs-binfmt_misc.automount \
+    sys-fs-fuse-connections.mount sys-kernel-config.mount sys-kernel-debug.mount \
+    sys-kernel-tracing.mount \
+    modprobe@.service systemd-modules-load.service systemd-pstore.service \
+    systemd-hwdb-update.service systemd-journal-catalog-update.service ldconfig.service

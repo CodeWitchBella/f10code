@@ -29,7 +29,7 @@ commit records how.
   its instance's first version check after a server start runs the pin.
 - **Images the server doesn't manage aren't checked.** VM starts wait for the server's own image,
   but an images folder the user set, or a dev server's, boots whatever is there, even with a
-  `t3-init` older than the server's. When a change breaks that contract (as layers and the agent drive did), record a
+  guest older than the server's. When a change breaks that contract (as layers, the agent drive and systemd did), record a
   contract version in the image's inputs and refuse older images.
 - **Disks only grow.** Firecracker's virtio-blk has no discard (its PR was closed unmerged in 2026),
   so files a VM deletes keep their space until **Delete VM**. Reclaiming it must happen in the guest

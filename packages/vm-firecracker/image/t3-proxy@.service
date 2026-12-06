@@ -1,0 +1,18 @@
+# Guest connections to 127.0.0.1:<port> reach the host proxy (vsock CID 2, port 3128).
+[Unit]
+Description=Forward 127.0.0.1:%i to the host proxy
+
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:%i,bind=127.0.0.1,reuseaddr,fork VSOCK-CONNECT:2:3128
+User=nobody
+Group=nogroup
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+# socat exits with 143 on SIGTERM.
+SuccessExitStatus=143
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

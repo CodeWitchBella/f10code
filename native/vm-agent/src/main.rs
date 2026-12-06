@@ -1,5 +1,5 @@
 //! T3 Code's guest agent: runs commands and terminals in a VM thread's guest for the host, over
-//! vsock. `t3-init` starts it as root; each process it runs is switched to the guest user.
+//! vsock. systemd starts it as root; each process it runs is switched to the guest user.
 //!
 //! Usage: t3-vm-agent (--vsock-port <port> | --unix <path>) [--uid <uid> --gid <gid>]
 //! `--unix` exists for host tests.

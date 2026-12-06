@@ -51,7 +51,7 @@ After the first build, the server keeps the image in `vm/images` up to date. Whe
 
 Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts.
 
-To add toolchains your projects need, edit the Containerfile, build into a folder of your own with `--out`, and set **Images folder** to it, so the server doesn't replace your image with its own. In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. Podman keeps the `node` base image the Containerfile names to speed up rebuilds; remove it with `podman rmi` to reclaim about 250 MB.
+To add toolchains your projects need, edit the Containerfile, build into a folder of your own with `--out`, and set **Images folder** to it, so the server doesn't replace your image with its own. Rebuild it from the new Containerfile after updating T3 Code: a newer server can need guest files an older image lacks, and its VMs then fail to boot. In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. Podman keeps the `node` base image the Containerfile names to speed up rebuilds; remove it with `podman rmi` to reclaim about 250 MB.
 
 ## Start a VM thread
 

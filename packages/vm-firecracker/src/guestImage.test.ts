@@ -28,7 +28,7 @@ const kernelPin = { url: "https://example.test/vmlinux", sha256: KERNEL_SHA256, 
 const quiet = () => Effect.void;
 const SOURCES = [
   { name: "Containerfile", content: "FROM scratch\n" },
-  { name: "t3-init", content: "#!/bin/sh\n" },
+  { name: "fstab", content: "/dev/vdb /mnt/data ext4 defaults 0 0\n" },
 ];
 
 const serving = (body: string | Uint8Array<ArrayBuffer>) => {
@@ -165,7 +165,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const sources = yield* guestImageSources;
         const names = sources.map((source) => source.name);
         assert.deepStrictEqual(names, names.toSorted());
-        assert.includeMembers(names, ["Containerfile", "t3-init"]);
+        assert.includeMembers(names, ["Containerfile", "fstab"]);
       }),
     );
 
@@ -174,7 +174,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const inputs = yield* guestImageInputs(SOURCES);
         const edited = yield* guestImageInputs([
           SOURCES[0]!,
-          { name: "t3-init", content: "#!/bin/sh\nexit 1\n" },
+          { name: "fstab", content: "/dev/vdb /mnt/data ext4 ro 0 0\n" },
         ]);
 
         assert.notEqual(edited["rootfs.ext4"], inputs["rootfs.ext4"]);

@@ -61,20 +61,19 @@ what's built and why, and what's left; the invariants code must keep are in
   snapshot. A boot already under way finishes and hibernates too if time is left. One not done
   15 s after the stop began is killed and its directory dropped, and a server killed mid-snapshot
   leaves only `vmstate.pending`, which the next start discards.
-- The guest's clock, which stops while hibernated, follows the host's: ptp_kvm, built into the
-  guest kernel, gives it `/dev/ptp0`, the host's clock read through KVM, so no route out. `t3-init`
-  runs linuxptp's `phc2sys` as the `clock` user with only `CAP_SYS_TIME`; `/dev/ptp0` is
-  `root:clock 0660`, so the agent can neither open it nor set the time; its warnings go to the
-  serial console. Without a usable `/dev/ptp0` it logs once and skips, since `supervise` would
-  restart a failing service every second. After 65 s hibernated the guest was 65.1 s behind and was
-  stepped 0.45–0.51 s after the restore began, then read the same as after a cold boot (within the
-  ~65 ms ssh round trip measured over); the restore doesn't wait for it. Idle, it used no
-  measurable CPU in 10 s (0.05 % of a core in the prototype). chrony, the first choice, never
-  corrected the clock in 90 s with its defaults (readings from before the snapshot disagree with
-  new ones until they age out), took 1.9 s tuned at three times the CPU, and is 7.5 MB of packages
-  against 1 MB. The runtime's KVM hibernate test checks the guest's clock is stepped after a 1 s
-  gap (the snapshot alone freezes it for less than an exec takes). Untested: a host whose
-  clocksource isn't `tsc`, such as a cloud VM.
+- The guest's clock, which stops while hibernated, follows the host's: ptp_kvm, built into the guest
+  kernel, gives it `/dev/ptp_kvm`, the host's clock read through KVM, so no route out.
+  `t3-clock.service` runs linuxptp's `phc2sys` as the `clock` user with only `CAP_SYS_TIME`; a udev
+  rule makes the device `root:clock 0660`, so the agent can neither open it nor set the time, and
+  starts the unit only when the device exists; its warnings go to the serial console. After 65 s
+  hibernated the guest was 65.1 s behind and was stepped 0.45–0.51 s after the restore began, then
+  read the same as after a cold boot (within the ~65 ms ssh round trip measured over); the restore
+  doesn't wait for it. Idle, it used no measurable CPU in 10 s (0.05 % of a core in the prototype).
+  chrony, the first choice, never corrected the clock in 90 s with its defaults (readings from
+  before the snapshot disagree with new ones until they age out), took 1.9 s tuned at three times
+  the CPU, and is 7.5 MB of packages against 1 MB. The runtime's KVM hibernate test checks the
+  guest's clock is stepped after a 1 s gap (the snapshot alone freezes it for less than an exec
+  takes). Untested: a host whose clocksource isn't `tsc`, such as a cloud VM.
 - A request that arrives during an idle hibernate waits for it; the VM then resumes,
   `vmstate.pending` is dropped and `memory` stays the base of the next diff.
 - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size).

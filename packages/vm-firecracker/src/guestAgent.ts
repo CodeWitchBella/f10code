@@ -13,7 +13,7 @@ import type * as Scope from "effect/Scope";
 import type * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
-/** The guest port `t3-init` starts the agent on. */
+/** The guest port `t3-vm-agent.service` starts the agent on. */
 export const GUEST_AGENT_PORT = 1024;
 /** Must match `PROTOCOL_VERSION` in `native/vm-agent/src/frame.rs`. */
 export const GUEST_AGENT_PROTOCOL = "1";

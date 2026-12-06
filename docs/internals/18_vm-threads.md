@@ -161,7 +161,7 @@ inlines, and the Firecracker and kernel pins.
 - **A folder the user points at is theirs.** Setting the images folder or any image file turns
   updates off.
 - **VM starts wait for it.** A start holds while the image is rebuilt and refuses an image the
-  server can't update, so a guest never runs a `t3-init` from another server version.
+  server can't update, so a guest never runs units or an `fstab` from another server version.
 
 Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
 holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
@@ -173,8 +173,8 @@ no Podman and no image rebuild, and the agent a VM runs is always the server's o
 - **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
   the provider's existing update path updates both. A release whose `manifest.json` doesn't list
   the server's Agent SDK among its tested versions falls back to the SDK's own pin.
-- **The agent's drive comes before Claude's.** `t3-init` finds drives by order, and VMs without
-  Claude (the runtime's own tests) have no `vde`.
+- **The agent's drive comes before Claude's.** The guest's `fstab` names drives by order, and VMs
+  without Claude (the runtime's own tests) have no `vde`.
 - **Drives are named by version (the agent's by its hash) and never change.** Servers sharing a T3 home only ever add the
   same files. A VM opens its drive at boot and isn't bound to it like a disk to its layer, so a
   version no instance runs can be removed at any time without reference counting.
@@ -221,7 +221,7 @@ memory then belongs to one moment of its data disk.
   a different input cold-boots. A new drive, boot argument, or machine setting goes into that
   record, or a restore silently ignores a change to it.
 - **The guest clock stops while hibernated.** The guest steps it back from the host's clock
-  through `/dev/ptp0` (ptp_kvm, built into the guest kernel) and `phc2sys` in `t3-init`. A guest
+  through `/dev/ptp_kvm` (built into the guest kernel) and `phc2sys` in `t3-clock.service`. A guest
   kernel or image without them still boots and restores, with a clock behind by however long it
   slept. The restore doesn't wait for the step, so the first moments after one may read the old
   time.

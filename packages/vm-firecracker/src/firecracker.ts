@@ -3,12 +3,12 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
- * The guest's contract (`../image/t3-init`): no NIC; rootfs (vda), project layer (vdc) and Claude
- * (vdd) read-only, the data disk (vdb) writable. `reboot=k` makes Firecracker exit when the guest
- * shuts down; the i8042 keyboard must stay for SendCtrlAltDel.
+ * Guest contract (`../image/fstab`): no NIC; vda, vdc, vdd, vde read-only, data disk vdb writable.
+ * `reboot=k` ends Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard. systemd
+ * holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets `SYSTEMD_*` as env.
  */
 export const BOOT_ARGS =
-  "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/sbin/t3-init";
+  "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100";
 
 /** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */
 export const PROXY_VSOCK_PORT = 3128;
@@ -57,7 +57,7 @@ export const firecrackerConfigJson = (input: {
         is_read_only: false,
       },
       { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
-      // Before Claude's, which the runtime's own tests leave out: t3-init finds drives by order.
+      // Before Claude's, which the runtime's own tests leave out: `fstab` names drives by order.
       { drive_id: "agent", path_on_host: input.agent, is_root_device: false, is_read_only: true },
       ...(input.claude === undefined
         ? []

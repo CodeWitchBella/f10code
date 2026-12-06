@@ -1,0 +1,15 @@
+# Root, to start each process as `agent` (uid 1000); it accepts only the host (CID 2).
+[Unit]
+Description=T3 Code guest agent
+RequiresMountsFor=/opt/t3 /workspace /home/agent
+
+[Service]
+ExecStart=/opt/t3/t3-vm-agent --vsock-port 1024 --uid 1000 --gid 1000
+Restart=always
+RestartSec=1
+# The agent's processes (Claude, terminals, what they left running) outlive an agent restart.
+KillMode=process
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target
