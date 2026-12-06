@@ -1,6 +1,6 @@
 #!/bin/sh
-# Mounts Claude's drive (vde) at /opt/claude before local-fs.target, so before the guest agent.
-# A VM made without Claude (the runtime's own tests) has no vde; an fstab line would hold its
+# Mounts Claude's drive (vde) at /opt/claude, before local-fs.target and the guest agent.
+# A VM made without Claude (the runtime's own tests) has no vde; a .mount unit would hold its
 # boot until the device timed out. The kernel has probed every drive before systemd starts.
 [ -e /sys/block/vde ] || exit 0
 cat >"$1/opt-claude.mount" <<'UNIT'

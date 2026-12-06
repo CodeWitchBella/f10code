@@ -1,7 +1,13 @@
 # Root, to start each process as `agent` (uid 1000); it accepts only the host (CID 2).
+# Without default dependencies it starts once its mounts are up, not after sysinit.target. A VM
+# without Claude has no opt-claude.mount, which RequiresMountsFor= then skips.
 [Unit]
 Description=T3 Code guest agent
-RequiresMountsFor=/opt/t3 /workspace /home/agent
+DefaultDependencies=no
+RequiresMountsFor=/opt/t3 /opt/claude /workspace /home/agent
+After=tmp.mount systemd-sysctl.service
+Conflicts=shutdown.target
+Before=shutdown.target
 
 [Service]
 ExecStart=/opt/t3/t3-vm-agent --vsock-port 1024 --uid 1000 --gid 1000

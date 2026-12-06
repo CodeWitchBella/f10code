@@ -161,7 +161,7 @@ inlines, and the Firecracker and kernel pins.
 - **A folder the user points at is theirs.** Setting the images folder or any image file turns
   updates off.
 - **VM starts wait for it.** A start holds while the image is rebuilt and refuses an image the
-  server can't update, so a guest never runs units or an `fstab` from another server version.
+  server can't update, so a guest never runs units or scripts from another server version.
 
 Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
 holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
@@ -173,7 +173,7 @@ no Podman and no image rebuild, and the agent a VM runs is always the server's o
 - **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
   the provider's existing update path updates both. A release whose `manifest.json` doesn't list
   the server's Agent SDK among its tested versions falls back to the SDK's own pin.
-- **The agent's drive comes before Claude's.** The guest's `fstab` names drives by order, and VMs
+- **The agent's drive comes before Claude's.** The guest's mount units name drives by order, and VMs
   without Claude (the runtime's own tests) have no `vde`.
 - **Drives are named by version (the agent's by its hash) and never change.** Servers sharing a T3 home only ever add the
   same files. A VM opens its drive at boot and isn't bound to it like a disk to its layer, so a

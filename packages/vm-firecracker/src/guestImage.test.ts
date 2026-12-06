@@ -165,7 +165,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const sources = yield* guestImageSources;
         const names = sources.map((source) => source.name);
         assert.deepStrictEqual(names, names.toSorted());
-        assert.includeMembers(names, ["Containerfile", "fstab"]);
+        assert.includeMembers(names, ["Containerfile", "mnt-data.mount"]);
       }),
     );
 

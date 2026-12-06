@@ -1,8 +1,0 @@
-# The host attaches the drives in this order (`firecracker.ts`); vda is the read-only root.
-# Claude's drive, vde, is mounted by `t3-claude-generator`.
-/dev/vdb        /mnt/data   ext4     nosuid,nodev 0 0
-/dev/vdc        /mnt/layer  squashfs ro,nosuid,nodev 0 0
-/dev/vdd        /opt/t3     squashfs ro,nosuid,nodev 0 0
-# /workspace is the data disk's upper/ over the project layer, and only valid over that layer.
-overlay         /workspace  overlay  nosuid,nodev,lowerdir=/mnt/layer,upperdir=/mnt/data/upper,workdir=/mnt/data/work,x-systemd.requires=t3-data-setup.service,x-systemd.requires-mounts-for=/mnt/layer 0 0
-/mnt/data/home  /home/agent none     bind,x-systemd.requires=t3-data-setup.service 0 0

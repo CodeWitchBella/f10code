@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
- * Guest contract (`../image/fstab`): no NIC; vda, vdc, vdd, vde read-only, data disk vdb writable.
+ * Guest contract (`../image/*.mount`): no NIC; vda, vdc, vdd, vde read-only, data disk vdb writable.
  * `reboot=k` ends Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard. systemd
  * holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets `SYSTEMD_*` as env.
  */
@@ -57,7 +57,7 @@ export const firecrackerConfigJson = (input: {
         is_read_only: false,
       },
       { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
-      // Before Claude's, which the runtime's own tests leave out: `fstab` names drives by order.
+      // Before Claude's, which the runtime's own tests leave out: mounts name drives by order.
       { drive_id: "agent", path_on_host: input.agent, is_root_device: false, is_read_only: true },
       ...(input.claude === undefined
         ? []
