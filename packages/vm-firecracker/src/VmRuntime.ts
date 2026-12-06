@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -240,6 +241,8 @@ export class VmRuntimeConfig extends Context.Service<
     /** Identifies the owning server in pid records, since dev servers can share a T3 home. */
     readonly stateDir: string;
     readonly settings: Effect.Effect<VmSettings>;
+    /** How long the server stop waits for VMs to hibernate (15 seconds by default). */
+    readonly shutdownLimit?: Duration.Duration;
   }
 >()("@t3tools/vm-firecracker/VmRuntime/VmRuntimeConfig") {}
 

@@ -39,7 +39,9 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
   isolation, and `VmRuntime` hides the transport so an agent can replace it.
 - **The jailer.** It must be started as root. Firecracker runs as the server's user with its own
   seccomp filters; the jailer is a later opt-in.
-- **Keeping VMs running or hibernating them across server restarts.** A snapshot restore resets
-  vsock, so the turn in flight needs the resume path anyway; a RAM-sized snapshot per VM slows
-  shutdown; snapshots break across Firecracker upgrades. VMs stop with the server, and interrupted
-  turns resume through recovery.
+- **Keeping VMs running across server restarts.** The proxy socket and every ssh session end with
+  the server, so the turn in flight needs the resume path either way, and a VM with no server has
+  nothing to idle-stop it. The server stop hibernates every VM instead, sessions or not
+  ([hibernation.md](hibernation.md)): a diff snapshot writes only the pages the guest touched, a
+  restore resets vsock just as the restart did, and a snapshot whose Firecracker or image changed
+  cold-boots.

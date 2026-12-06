@@ -21,8 +21,8 @@ and why. This file is what's left; remove an item when it ships.
   when complete, and the next start loads it paused, deletes it, then resumes the guest, so a
   snapshot is used once and never outlives a cold boot; either would corrupt the guest's file
   system. A failed restore cold-boots.
-- A cold boot or Force stop deletes the whole directory. A stop by any other way (a crash, the
-  server stopping, a hibernate that fails) deletes `memory` too. A VM that keeps running after a
+- A cold boot or Force stop deletes the whole directory. A stop by any other way (a crash, a
+  hibernate that fails or runs out of time) deletes `memory` too. A VM that keeps running after a
   failed snapshot writes full ones from then on, since a diff needs `memory` as its base.
 - A restore reopens the boot's files by path and keeps its config, and packaged servers rebuild the
   default image on their own ([`VmImageUpdater`](../apps/server/src/vm/VmImageUpdater.ts)), so
@@ -39,6 +39,17 @@ and why. This file is what's left; remove an item when it ships.
   again while the loaded VM is paused, and a difference fails the restore into a cold boot. Keeping
   old Claude drives or holding image updates back for snapshots was rejected: a cold boot loses
   only what the idle stop lost before hibernation.
+- The server stop (its shutdown signal, or the runtime closing) hibernates every running VM in
+  parallel through the same steps, including those with ssh sessions or proxy connections, which
+  end with the server anyway. After the guest `sync` it SIGKILLs the sessions of spawned commands
+  in the guest, since a mid-turn Claude process would otherwise outlive the restore beside the one
+  recovery starts for the interrupted turn. From the stop on, a start fails instead of taking the
+  snapshot. A boot already under way finishes and hibernates too if time is left. One not done
+  15 s after the stop began is killed and its directory dropped, and a server killed mid-snapshot
+  leaves only `vmstate.pending`, which the next start discards. Room checks run one at a time, and
+  a snapshot that fits reserves its VM's memory size, less what its directory has grown since,
+  until it ends, so VMs hibernating at once never count the same free space. A snapshot cut off
+  part way makes the next one full, since it may have consumed the dirty-page bitmap.
 - A request that arrives during a hibernate waits for it; the VM then resumes, `vmstate.pending`
   is dropped and `memory` stays the base of the next diff.
 - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size).
@@ -77,11 +88,6 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
   7.5 MB of packages against linuxptp's 1 MB. Start it only when `/dev/ptp0` exists: a service
   that exits at once makes `supervise` restart it every second. The restore doesn't wait for the
   clock. Untested: a host whose clocksource isn't `tsc`, such as a cloud VM.
-- **Server stop hibernates every VM.** At shutdown, snapshot all VMs in parallel, including those
-  with open ssh sessions or proxy connections, since those close with the server anyway. VMs not
-  done after 15 s stop the old way. A snapshot is written under a temporary name and renamed when
-  complete, so one cut off by a killed shutdown is never restored. Rewrite the bullet in
-  [design.md](design.md) that rejects hibernating across restarts.
 - **State and UI: a field on `stopped`.** `VmRuntime.state` derives a hibernated flag from
   `<thread>/hibernation/vmstate`, and `VmState`'s `stopped` gets an optional field for it, so a client
   older than the server still decodes it as **Stopped**
@@ -117,5 +123,11 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
   idle timeout (a background process survives, an open connection keeps the VM running) would
   cover it in the real app. The switch to full snapshots after a failed one, and a second diff
   into a cold-booted VM's file, have no test.
+- **A 5 s grace before SIGKILL.** The desktop app
+  ([`DesktopBackendManager`](../apps/desktop/src/backend/DesktopBackendManager.ts)) and the
+  server's update and restart path
+  ([`serviceLauncher.ts`](../apps/server/src/serviceLauncher.ts)) both SIGKILL the server 5 s
+  after asking it to stop, well before the 15 s limit, so a slow shutdown there loses the VMs
+  still hibernating (they cold-boot). Measure a real shutdown before raising either.
 - **Getting to warm.** A restored VM still starts Claude (about 0.4 s). Keeping the Claude process
   across hibernation needs stdio that can be reattached after a restore, not ssh.

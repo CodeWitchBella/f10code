@@ -109,6 +109,7 @@ const SERIAL_LOG_LIMIT = 8 * 1024 * 1024;
 const MAX_UNIX_SOCKET_PATH = 107;
 const GUEST_PATH_MISSING = 66;
 const HIBERNATION_EXPIRY_SWEEP = Duration.hours(1);
+const SHUTDOWN_LIMIT = Duration.seconds(15);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -168,6 +169,8 @@ interface RunningVm {
   readonly inputs: string;
   readonly memoryBytes: number;
   leases: number;
+  /** The guest session ids of open spawned commands. */
+  readonly sessions: Set<number>;
   idleTimer: Fiber.Fiber<void> | undefined;
   /** `Full` once a snapshot failed: its memory file is gone, and a diff needs it as the base. */
   snapshotType: "Full" | "Diff";
@@ -402,7 +405,7 @@ const make = Effect.gen(function* () {
   const stopVm = Effect.fn("VmRuntime.stopVm")(function* (
     entry: ThreadEntry,
     vm: RunningVm,
-    hibernated = false,
+    how: "graceful" | "kill" | "hibernated" = "graceful",
   ) {
     vm.stopping = true;
     entry.transition = "stopping";
@@ -411,7 +414,7 @@ const make = Effect.gen(function* () {
     vm.idleTimer = undefined;
     if (timer !== undefined) yield* Fiber.interrupt(timer);
     const exitedInTime =
-      vm.paused === undefined && (yield* sendCtrlAltDel(vm.paths.apiSocket))
+      how === "graceful" && vm.paused === undefined && (yield* sendCtrlAltDel(vm.paths.apiSocket))
         ? Option.isSome(yield* Deferred.await(vm.exited).pipe(Effect.timeoutOption(GRACEFUL_STOP)))
         : false;
     if (!exitedInTime) {
@@ -424,7 +427,7 @@ const make = Effect.gen(function* () {
       yield* removeRecord({ file: vm.paths.record, record: record.value, runtimeRoot });
     }
     yield* fs.remove(vm.paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
-    if (!hibernated) yield* discardHibernation(vm.paths).pipe(Effect.ignore);
+    if (how !== "hibernated") yield* discardHibernation(vm.paths).pipe(Effect.ignore);
     usedCids.delete(vm.guestCid);
     if (entry.vm === vm) entry.vm = undefined;
     entry.transition = undefined;
@@ -531,9 +534,44 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Under the hibernating thread's lock; false when its snapshot doesn't fit even so. */
+  // Snapshots being written, by directory: each may grow its directory to its VM's memory size,
+  // and the disk shows only what it wrote so far, so VMs hibernating at once would each claim
+  // the same space.
+  const reservedRoom = new Map<
+    string,
+    { readonly bytes: number; readonly allocatedBefore: number }
+  >();
+  const roomLock = Semaphore.makeUnsafe(1);
+  // Set once the server starts stopping; no VM starts after it.
+  let shutdownDeadline: number | undefined;
+
+  /**
+   * Under the hibernating thread's lock; false when its snapshot doesn't fit even so. Once it
+   * fits, the room stays reserved until the hibernate releases it.
+   */
   const makeHibernationRoom = Effect.fnUntraced(function* (threadId: ThreadId, vm: RunningVm) {
-    let usages = yield* hibernationUsages;
+    const directory = threadDirectoryName(threadId);
+    const scanned = yield* hibernationUsages;
+    const allocatedOf = (name: string) =>
+      scanned.find((usage) => usage.directory === name)?.allocated ?? 0;
+    const reserved = Array.from(reservedRoom).filter(([name]) => name !== directory);
+    let usages: ReadonlyArray<ScannedUsage> = [
+      ...scanned.map((usage) => {
+        const reservation = reservedRoom.get(usage.directory);
+        return reservation === undefined
+          ? usage
+          : { ...usage, allocated: Math.max(usage.allocated, reservation.bytes) };
+      }),
+      ...reserved
+        .filter(([name]) => !scanned.some((usage) => usage.directory === name))
+        .map(([name, reservation]) => ({
+          directory: name,
+          threadId: undefined,
+          allocated: reservation.bytes,
+          hibernatedAt: undefined,
+          droppable: false,
+        })),
+    ];
     const disk = yield* Effect.tryPromise({
       try: () => NodeFSP.statfs(threadsDirectory),
       catch: (cause) =>
@@ -545,8 +583,12 @@ const make = Effect.gen(function* () {
           cause,
         }),
     });
-    let freeBytes = disk.bavail * disk.bsize;
-    const directory = threadDirectoryName(threadId);
+    // What a reservation already wrote is gone from the free space; only the rest is still to come.
+    let freeBytes = reserved.reduce(
+      (free, [name, reservation]) =>
+        free - Math.max(0, reservation.bytes - (allocatedOf(name) - reservation.allocatedBefore)),
+      disk.bavail * disk.bsize,
+    );
     while (true) {
       const plan = planHibernationRoom({
         usages,
@@ -557,9 +599,11 @@ const make = Effect.gen(function* () {
       const next = plan.evict[0];
       if (next === undefined) {
         if (!plan.fits) {
-          yield* Effect.logWarning("No room on disk to hibernate an idle VM", {
-            threadId,
-            freeBytes,
+          yield* Effect.logWarning("No room on disk to hibernate a VM", { threadId, freeBytes });
+        } else {
+          reservedRoom.set(directory, {
+            bytes: vm.memoryBytes,
+            allocatedBefore: allocatedOf(directory),
           });
         }
         return plan.fits;
@@ -571,23 +615,38 @@ const make = Effect.gen(function* () {
         ? usages.filter((usage) => usage !== next)
         : usages.map((usage) => (usage === next ? { ...usage, droppable: false } : usage));
     }
-  });
+  }, Semaphore.withPermit(roomLock));
 
   /**
-   * Snapshots an idle VM's memory and stops it, so what the agent left running is still there
-   * next start. A restore resets vsock, so ssh sessions (leases) and guest connections through
-   * the proxy must not span it: a VM that has either keeps running. Under the thread's lock.
+   * Snapshots a VM's memory and stops it, so what the agent left running is still there next
+   * start. A restore resets vsock, so ssh sessions (leases) and guest connections through the
+   * proxy must not span it: an idle VM that has either keeps running. At shutdown they close
+   * with the server anyway. Under the thread's lock.
    */
-  const hibernate = Effect.fn("VmRuntime.hibernate")(function* (entry: ThreadEntry, vm: RunningVm) {
+  const hibernate = Effect.fn("VmRuntime.hibernate")(function* (
+    entry: ThreadEntry,
+    vm: RunningVm,
+    reason: "idle" | "shutdown",
+  ) {
     const threadId = entry.threadId;
-    yield* Effect.annotateCurrentSpan({ threadId });
+    yield* Effect.annotateCurrentSpan({ threadId, reason });
     const paths = vm.paths;
-    const inUse = () => vm.leases > 0 || vm.proxyConnections.open > 0;
+    const inUse = () => reason === "idle" && (vm.leases > 0 || vm.proxyConnections.open > 0);
+    // A shutdown has no time for a graceful stop within its limit.
+    const stopHow = reason === "shutdown" ? "kill" : "graceful";
     // A cold boot after a failed restore then finds the disk as a clean shutdown leaves it.
     yield* runHelperCommand(vm, ["sync"], "exec").pipe(
       Effect.timeout(GUEST_SYNC_TIMEOUT),
       Effect.ignore,
     );
+    // Their processes would outlive the restore, beside the ones recovery starts in their place.
+    if (reason === "shutdown" && vm.sessions.size > 0) {
+      yield* runHelperCommand(
+        vm,
+        signalSessionCommand(Array.from(vm.sessions), "SIGKILL"),
+        "kill",
+      ).pipe(Effect.timeout(GUEST_SYNC_TIMEOUT), Effect.ignore);
+    }
     const awake = yield* Deferred.make<void>();
     vm.paused = awake;
     const wake = Effect.suspend(() => {
@@ -595,17 +654,18 @@ const make = Effect.gen(function* () {
       return Deferred.succeed(awake, undefined);
     });
     const dropPending = fs.remove(paths.pendingState, { force: true }).pipe(Effect.ignore);
+    const releaseRoom = Effect.sync(() => reservedRoom.delete(threadDirectoryName(threadId)));
 
     yield* Effect.gen(function* () {
       // A paused guest opens nothing new; a request from here on waits for the outcome.
       const paused = !vm.stopping && (yield* setVmPaused(paths.apiSocket, true));
       const idle = paused && !inUse();
-      if (idle) yield* Effect.logDebug("Snapshotting an idle VM", { threadId });
+      if (idle) yield* Effect.logDebug("Snapshotting a VM", { threadId, reason });
       const created =
         idle &&
         (yield* makeHibernationRoom(threadId, vm).pipe(
           Effect.catch((cause) =>
-            Effect.logWarning("Could not measure the room to hibernate an idle VM", {
+            Effect.logWarning("Could not measure the room to hibernate a VM", {
               threadId,
               cause,
             }).pipe(Effect.as(false)),
@@ -620,25 +680,39 @@ const make = Effect.gen(function* () {
               paths.apiSocket,
               { state: paths.pendingState, memory: paths.snapshot.memory },
               vm.memoryBase && !hasBase ? "Full" : vm.snapshotType,
+            ).pipe(
+              // Cut off part way, it may have consumed the dirty bitmap the next diff needs.
+              Effect.onExit((exit) =>
+                Exit.isSuccess(exit) && exit.value
+                  ? Effect.void
+                  : Effect.sync(() => {
+                      vm.snapshotType = "Full";
+                    }),
+              ),
             ),
           ),
           Effect.orElseSucceed(() => false),
         ));
       if (created) vm.memoryBase = true;
-      // The server is shutting down and kills the VM.
+      // Another stop is ending the VM.
       if (vm.stopping) return yield* discardHibernation(paths).pipe(Effect.ignore);
       if (created && !inUse()) {
-        vm.stopping = true;
-        // The guest never runs again, so the snapshot matches the disk it leaves.
-        const kept = yield* fs.rename(paths.pendingState, paths.snapshot.state).pipe(
-          Effect.tapError((cause) =>
-            Effect.logWarning("Could not keep a hibernated VM's snapshot", { threadId, cause }),
-          ),
-          Effect.isSuccess,
+        // Whole, so a shutdown's time limit never leaves a kept snapshot of a VM still running.
+        return yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            vm.stopping = true;
+            // The guest never runs again, so the snapshot matches the disk it leaves.
+            const kept = yield* fs.rename(paths.pendingState, paths.snapshot.state).pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning("Could not keep a hibernated VM's snapshot", { threadId, cause }),
+              ),
+              Effect.isSuccess,
+            );
+            yield* stopVm(entry, vm, kept ? "hibernated" : "kill");
+            if (kept && reason === "idle")
+              yield* Effect.logInfo("Hibernated an idle VM", { threadId });
+          }),
         );
-        yield* stopVm(entry, vm, kept);
-        if (kept) yield* Effect.logInfo("Hibernated an idle VM", { threadId });
-        return;
       }
       yield* dropPending;
       if (idle && !created) {
@@ -651,13 +725,13 @@ const make = Effect.gen(function* () {
         yield* Effect.logWarning("Could not resume a VM after a hibernate; stopping it", {
           threadId,
         });
-        return yield* stopVm(entry, vm);
+        return yield* stopVm(entry, vm, stopHow);
       }
       yield* wake;
       // As the idle stop did before hibernation; a VM in use retries at its next idle timeout.
       if ((!paused || (idle && !created)) && !inUse()) {
-        yield* Effect.logWarning("Could not hibernate an idle VM; stopping it", { threadId });
-        return yield* stopVm(entry, vm);
+        yield* Effect.logWarning("Could not hibernate a VM; stopping it", { threadId, reason });
+        return yield* stopVm(entry, vm, stopHow);
       }
       yield* Effect.logInfo("Kept an idle VM running: it has open sessions or connections", {
         threadId,
@@ -665,7 +739,7 @@ const make = Effect.gen(function* () {
         connections: vm.proxyConnections.open,
       });
       yield* scheduleIdleStop(entry, vm);
-    }).pipe(Effect.ensuring(wake));
+    }).pipe(Effect.ensuring(Effect.andThen(releaseRoom, wake)));
   });
 
   const scheduleIdleStop = Effect.fnUntraced(function* (
@@ -685,11 +759,14 @@ const make = Effect.gen(function* () {
         withLock(
           entry,
           Effect.suspend(() =>
-            entry.vm === vm && vm.leases === 0 && !vm.stopping ? hibernate(entry, vm) : Effect.void,
+            entry.vm === vm && vm.leases === 0 && !vm.stopping
+              ? hibernate(entry, vm, "idle")
+              : Effect.void,
           ),
         ),
       ),
-      Effect.forkIn(layerScope),
+      // Closes after the server stop, which then waits on the lock instead of interrupting it.
+      Effect.forkIn(vmsScope),
     );
   });
 
@@ -889,6 +966,7 @@ const make = Effect.gen(function* () {
           inputs,
           memoryBytes: settings.memoryMib * 1024 ** 2,
           leases: 0,
+          sessions: new Set(),
           idleTimer: undefined,
           snapshotType: "Diff",
           memoryBase: restore !== undefined,
@@ -1053,7 +1131,9 @@ const make = Effect.gen(function* () {
             if (line.startsWith(SESSION_MARKER)) {
               found = true;
               const pid = Number.parseInt(line.slice(SESSION_MARKER.length), 10);
-              yield* Deferred.succeed(session, Number.isSafeInteger(pid) ? pid : undefined);
+              const leader = Number.isSafeInteger(pid) ? pid : undefined;
+              if (leader !== undefined) vm.sessions.add(leader);
+              yield* Deferred.succeed(session, leader);
             } else {
               yield* forward(pending.subarray(0, end + 1));
             }
@@ -1075,6 +1155,12 @@ const make = Effect.gen(function* () {
         onSuccess: () => forward(pending).pipe(Effect.andThen(Queue.end(stderr))),
       }),
       Effect.ensuring(Deferred.succeed(session, undefined)),
+      // stderr ends with ssh, so with the session.
+      Effect.ensuring(
+        Deferred.await(session).pipe(
+          Effect.map((leader) => leader !== undefined && vm.sessions.delete(leader)),
+        ),
+      ),
       Effect.forkScoped,
     );
 
@@ -1085,7 +1171,7 @@ const make = Effect.gen(function* () {
         yield* child.kill({ killSignal: signal }).pipe(Effect.ignore);
         return;
       }
-      yield* runHelperCommand(vm, signalSessionCommand(leader, signal), "kill");
+      yield* runHelperCommand(vm, signalSessionCommand([leader], signal), "kill");
     });
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
@@ -1360,6 +1446,14 @@ const make = Effect.gen(function* () {
         if (entry.vm !== undefined && !entry.vm.stopping) {
           return makeHandle(entry, entry.vm, false);
         }
+        // A start now would take the snapshot the server stop is about to write or just wrote.
+        if (shutdownDeadline !== undefined) {
+          return yield* new VmBootError({
+            threadId,
+            stage: "start",
+            detail: "The server is stopping.",
+          });
+        }
         const settings = yield* config.settings;
         const probe = yield* probeHost({
           settings,
@@ -1487,17 +1581,48 @@ const make = Effect.gen(function* () {
       searchPath: environment.PATH,
     }).pipe(Effect.map((probe) => probe.availability));
 
-  // A VM another stop is already ending is left to it.
-  const stopAll = Effect.suspend(() =>
-    Effect.forEach(
-      Array.from(threads.values()),
-      (entry) =>
-        entry.vm === undefined || entry.vm.stopping ? Effect.void : stopVm(entry, entry.vm),
+  // Every running VM hibernates, in use or not, by a deadline set at the first stop; a second
+  // stop only takes VMs whose boot finished since. One another stop is already ending is left to
+  // it, one still booting stops with its scope, and one not hibernated in time is killed, its
+  // unfinished snapshot dropped with it.
+  const stopAll = Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
+    shutdownDeadline ??= startedAt + Duration.toMillis(config.shutdownLimit ?? SHUTDOWN_LIMIT);
+    const running = Array.from(threads.values()).flatMap((entry) =>
+      entry.vm === undefined || entry.vm.stopping ? [] : [{ entry, vm: entry.vm }],
+    );
+    if (running.length === 0) return;
+    yield* Effect.forEach(
+      running,
+      ({ entry, vm }) =>
+        withLock(
+          entry,
+          Effect.suspend(() =>
+            entry.vm === vm && !vm.stopping ? hibernate(entry, vm, "shutdown") : Effect.void,
+          ),
+        ),
       { concurrency: "unbounded", discard: true },
-    ),
-  ).pipe(Effect.timeout("3500 millis"), Effect.ignore);
-  // The server can take far longer than the few seconds VMs get to finish shutting down, so VMs
-  // stop as soon as the shutdown signal arrives rather than when this layer closes.
+    ).pipe(Effect.timeoutOption(Math.max(0, shutdownDeadline - startedAt)));
+    yield* Effect.forEach(
+      running,
+      ({ entry, vm }) =>
+        Effect.suspend(() =>
+          entry.vm === vm && !vm.stopping ? stopVm(entry, vm, "kill") : Effect.void,
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+    // Counted on disk: a hibernate the deadline cut off may still have finished.
+    const hibernated = (yield* Effect.forEach(running, ({ vm }) =>
+      fs.exists(vm.paths.snapshot.state).pipe(Effect.orElseSucceed(() => false)),
+    )).filter(Boolean).length;
+    yield* Effect.logInfo("Stopped VMs with the server", {
+      hibernated,
+      stopped: running.length - hibernated,
+      seconds: ((yield* Clock.currentTimeMillis) - startedAt) / 1000,
+    });
+  }).pipe(Effect.ignore, provideHost);
+  // The server can take far longer than VMs get to finish shutting down, so VMs stop as soon as
+  // the shutdown signal arrives rather than when this layer closes.
   let signalStop: Fiber.Fiber<void> | undefined;
   const onShutdownSignal = () => {
     signalStop ??= runFork(Effect.suspend(() => stopAll));

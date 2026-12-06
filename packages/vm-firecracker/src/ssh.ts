@@ -132,7 +132,10 @@ export function guestCommandLine(input: {
   ].join(" && ");
 }
 
-/** Signals every process in a guest command's session (sshd makes the command its leader). */
-export function signalSessionCommand(sessionId: number, signal: string): ReadonlyArray<string> {
-  return ["pkill", "--signal", signal.replace(/^SIG/u, ""), "--session", String(sessionId)];
+/** Signals every process in guest commands' sessions (sshd makes each command its leader). */
+export function signalSessionCommand(
+  sessionIds: ReadonlyArray<number>,
+  signal: string,
+): ReadonlyArray<string> {
+  return ["pkill", "--signal", signal.replace(/^SIG/u, ""), "--session", sessionIds.join(",")];
 }
