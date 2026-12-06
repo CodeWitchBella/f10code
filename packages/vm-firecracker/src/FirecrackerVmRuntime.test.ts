@@ -532,7 +532,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* blobSum(again), blob);
           assert.equal((yield* again.exec({ command: ["cat", "/dev/shm/late"] })).stdout, "late\n");
 
-          // Force stop drops what a hibernated VM kept.
+          // A stop (Stop VM, Force stop) drops what a hibernated VM kept.
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
           yield* runtime.stop(threadId);

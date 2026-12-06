@@ -232,7 +232,9 @@ with the process.
 
 **Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while the
 thread has an active run, keeps the thread and its mirror, and dispatches nothing; the next
-`ensure` recreates the VM, and the next Claude turn resumes from the mirror. Thread deletion queues
+`ensure` recreates the VM, and the next Claude turn resumes from the mirror. **Stop VM** (`stopVm`)
+takes the same lock and refusal and only stops the VM, dropping a hibernated one's snapshot: the
+way back from **Hibernated** that keeps the disk. Thread deletion queues
 a `vm.delete` outbox effect, which is safe to replay after process loss.
 
 ## Proving a change

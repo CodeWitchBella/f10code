@@ -15,7 +15,7 @@ import { resolveVmStatus } from "../vmIsolation.logic";
 const selectRanTurn = (thread: EnvironmentThreadStructure | null) =>
   thread?.projection.runs.some((run) => run.startedAt !== null) ?? false;
 
-/** Marks a VM thread in the header with its VM's live state. Delete VM is in the thread menu. */
+/** Marks a VM thread in the header with its VM's live state. Stop VM and Delete VM are in the thread menu. */
 export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const m = useMessages();
   const state = useEnvironmentQuery(

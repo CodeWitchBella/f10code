@@ -44,6 +44,7 @@ import {
   ThreadId,
   ThreadVmDeleteError,
   ThreadVmRunActiveError,
+  ThreadVmStopError,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
@@ -561,6 +562,13 @@ export interface ThreadManagementServiceShape {
   readonly deleteVm: (
     threadId: ThreadId,
   ) => Effect.Effect<void, ThreadVmDeleteError | ThreadVmRunActiveError>;
+  /**
+   * Stops a VM thread's VM and discards what a hibernated one saved, keeping its disk; the next
+   * message boots it. Refuses while a run is active.
+   */
+  readonly stopVm: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, ThreadVmStopError | ThreadVmRunActiveError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -1663,23 +1671,39 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  const deleteVm: ThreadManagementServiceShape["deleteVm"] = Effect.fn(
-    "ThreadManagementService.deleteVm",
-  )(function* (threadId) {
-    // Under the thread lock no run can start between the check and the delete.
-    yield* threadDispatch.withLock(
+  // Under the thread lock no run can start between the check and the action.
+  const whenVmIdle = <E>(
+    threadId: ThreadId,
+    action: Effect.Effect<void, E>,
+    onError: (cause: unknown) => E,
+  ) =>
+    threadDispatch.withLock(
       threadId,
       Effect.gen(function* () {
         const records = yield* orchestrator
           .getThreadRecords(threadId, ["runs"])
-          .pipe(Effect.mapError((cause) => new ThreadVmDeleteError({ threadId, cause })));
+          .pipe(Effect.mapError(onError));
         if (latestActiveRun(records) !== undefined) {
           return yield* new ThreadVmRunActiveError({ threadId });
         }
-        yield* vmRuntime
-          .delete(threadId)
-          .pipe(Effect.mapError((cause) => new ThreadVmDeleteError({ threadId, cause })));
+        yield* action;
       }),
+    );
+
+  const deleteVm: ThreadManagementServiceShape["deleteVm"] = Effect.fn(
+    "ThreadManagementService.deleteVm",
+  )(function* (threadId) {
+    const onError = (cause: unknown) => new ThreadVmDeleteError({ threadId, cause });
+    yield* whenVmIdle(threadId, vmRuntime.delete(threadId).pipe(Effect.mapError(onError)), onError);
+  });
+
+  const stopVm: ThreadManagementServiceShape["stopVm"] = Effect.fn(
+    "ThreadManagementService.stopVm",
+  )(function* (threadId) {
+    yield* whenVmIdle(
+      threadId,
+      vmRuntime.stop(threadId),
+      (cause) => new ThreadVmStopError({ threadId, cause }),
     );
   });
 
@@ -2081,6 +2105,7 @@ const make = Effect.gen(function* () {
     stopWorkflow,
     forceStopThread,
     deleteVm,
+    stopVm,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,

@@ -34,7 +34,12 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { openThreadWorkspaceDialog, readCanMoveThreadWorkspace } from "../state/threadWorkspace";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
-import { confirmAndDeleteThreadVm, readCanDeleteThreadVm } from "../components/chat/deleteThreadVm";
+import {
+  confirmAndDeleteThreadVm,
+  confirmAndStopThreadVm,
+  readCanDeleteThreadVm,
+  readCanStopThreadVm,
+} from "../components/chat/threadVm";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
@@ -165,6 +170,7 @@ export function useThreadActionMenu(input: {
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       vmThread: thread.isolation === "vm",
       canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
+      canStopVm: readCanStopThreadVm(threadRef.environmentId),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -288,6 +294,9 @@ export function useThreadActionMenu(input: {
           return;
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
+          return;
+        case "stop-vm":
+          await confirmAndStopThreadVm(threadRef, thread.title);
           return;
         case "delete-vm":
           await confirmAndDeleteThreadVm(threadRef, thread.title);

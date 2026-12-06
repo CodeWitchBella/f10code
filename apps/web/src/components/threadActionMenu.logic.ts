@@ -26,6 +26,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "stop-vm"
   | "delete-vm"
   | "copy"
   | "copy-path"
@@ -136,6 +137,7 @@ export interface ThreadActionMenuState {
   /** The agent works in the thread's VM, so host-folder actions don't apply. */
   readonly vmThread?: boolean;
   readonly canDeleteVm?: boolean;
+  readonly canStopVm?: boolean;
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -181,6 +183,31 @@ export function buildThreadActionMenuItems(
   const hostOnly = state.vmThread
     ? { disabled: true, detail: resolve(msg("Not available in VM threads")) }
     : {};
+  const vmItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = state.vmThread
+    ? [
+        ...(state.canStopVm
+          ? [
+              {
+                id: "stop-vm" as const,
+                label: resolve(msg("Stop VM…")),
+                icon: "power",
+                disabled: state.isRunning,
+              },
+            ]
+          : []),
+        ...(state.canDeleteVm
+          ? [
+              {
+                id: "delete-vm" as const,
+                label: resolve(msg("Delete VM…")),
+                icon: "trash",
+                destructive: true,
+                disabled: state.isRunning,
+              },
+            ]
+          : []),
+      ]
+    : [];
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
@@ -359,25 +386,14 @@ export function buildThreadActionMenuItems(
       ],
     },
     { id: "project-settings", label: resolve(msg("Project settings")), icon: "settings" },
-    ...(state.vmThread && state.canDeleteVm
-      ? [
-          {
-            id: "delete-vm" as const,
-            label: resolve(msg("Delete VM…")),
-            icon: "trash",
-            destructive: true,
-            // The server refuses while the agent works in the VM.
-            disabled: state.isRunning,
-            separatorBefore: true,
-          },
-        ]
-      : []),
+    // The server refuses both while the agent works in the VM.
+    ...vmItems.map((item, index) => ({ ...item, separatorBefore: index === 0 })),
     {
       id: "archive",
       label: resolve(msg("Archive thread")),
       icon: "archive",
       disabled: state.isRunning,
-      separatorBefore: !(state.vmThread && state.canDeleteVm),
+      separatorBefore: vmItems.length === 0,
     },
     {
       id: "delete",

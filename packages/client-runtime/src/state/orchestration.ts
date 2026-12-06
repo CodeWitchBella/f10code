@@ -219,6 +219,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:delete-vm",
       tag: WS_METHODS.threadsDeleteVm,
     }),
+    stopVm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:stop-vm",
+      tag: WS_METHODS.threadsStopVm,
+    }),
     turnItem: (target: {
       readonly environmentId: EnvironmentId;
       readonly input: OrchestrationV2GetTurnItemInput;

@@ -33,7 +33,10 @@ what's built and why, and what's left; the invariants code must keep are in
 - A failed restore cold-boots. The rules that keep a snapshot from outliving its disk are in
   [18_vm-threads.md](../docs/internals/18_vm-threads.md#hibernation).
 - Every stop but a hibernate, including Force stop, a crash, and a hibernate that fails or runs out
-  of time, deletes `hibernation/`.
+  of time, deletes `hibernation/`. **Stop VM** in the thread menu is the way back from
+  **Hibernated** that keeps the disk: it stops a running VM or drops a hibernated one's snapshot,
+  and refuses while a run is active, as Delete VM does. Force stop was no fit, since it's offered
+  only for a run that ignores Stop and settles that run.
 - A restore keeps the boot's config and reopens its files by path, and packaged servers rebuild the
   default image under the same paths on their own
   ([`VmImageUpdater`](../apps/server/src/vm/VmImageUpdater.ts)), so restoring over a changed rootfs
@@ -116,9 +119,6 @@ what's built and why, and what's left; the invariants code must keep are in
 
 ## Smaller follow-ups
 
-- **No way to discard only the saved memory.** Force stop is only offered for a run that ignores
-  Stop, so a hibernated VM's only way out without a turn is Delete VM, which throws the disk away
-  too, so hibernating is a one-way door short of losing the disk (AGENTS.md "Reverse states").
 - **A slow failed restore.** A restored guest whose sshd doesn't answer waits out the 30 s boot
   timeout before the cold boot. sshd answered within 60 ms in every restore so far, so restores
   could use a much shorter timeout.
