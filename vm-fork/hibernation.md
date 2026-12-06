@@ -5,17 +5,31 @@ start restores it, so a database or dev server the agent left running is still t
 the `vm-hibernate` branch, not yet in `vm-threads`. [roadmap.md](roadmap.md) has the measurements
 and why. This file is what's left; remove an item when it ships.
 
-## What the MVP does
+## What's built
 
 - At the idle timeout the runtime syncs the guest's disks and pauses it. A VM with an ssh session
   (a runtime lease) or a guest connection through the proxy socket keeps running, since a restore
-  drops both. Otherwise the runtime writes a full snapshot to `<thread>/hibernation/` and kills
+  drops both. Otherwise the runtime writes a snapshot to `<thread>/hibernation/` and kills
   Firecracker.
-- The next start loads the snapshot paused, deletes it, then resumes the guest. A snapshot is used
-  once and never outlives a cold boot; either would corrupt the guest's file system. A failed
-  restore cold-boots.
-- A request that arrives during a hibernate waits for it; the VM then resumes and the snapshot is
-  dropped. Force stop drops a snapshot too.
+- Snapshots are diffs: VMs boot and load with `track_dirty_pages`, and a snapshot writes only the
+  pages dirtied since the boot or the last snapshot into `hibernation/memory`. After a cold boot
+  that's a sparse file of the touched pages (0.1–0.3 s, 0.2–0.6 GiB, against 1.9 s for a full
+  4 GiB). A restored VM keeps `memory` mapped, and its next diff is written into that same file
+  (0.05–0.6 s): Firecracker maps it private and doesn't truncate a file of the right size, so no
+  merge step. Tracking cost nothing measurable.
+- `hibernation/vmstate` alone makes a VM restorable. It's written as `vmstate.pending` and renamed
+  when complete, and the next start loads it paused, deletes it, then resumes the guest, so a
+  snapshot is used once and never outlives a cold boot; either would corrupt the guest's file
+  system. A failed restore cold-boots.
+- A cold boot or Force stop deletes the whole directory. A stop by any other way (a crash, the
+  server stopping, a hibernate that fails) deletes `memory` too. A VM that keeps running after a
+  failed snapshot writes full ones from then on, since a diff needs `memory` as its base.
+- A request that arrives during a hibernate waits for it; the VM then resumes, `vmstate.pending`
+  is dropped and `memory` stays the base of the next diff.
+- `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size).
+  Writing into the loaded-from file relies on Firecracker 1.18 code, commented but undocumented,
+  and diff snapshots are a developer preview. A Firecracker change cold-boots through
+  invalidation; the runtime's KVM test runs the cycle, so it catches a bump that changes this.
 
 ## Agreed design
 
@@ -32,7 +46,8 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
   a cold boot (untested).
 - **Limits: 7 days and 32 GiB.** Drop snapshots older than 7 days, and keep all snapshots together
   under 32 GiB by dropping the oldest first. Fixed values, not settings. A dropped VM cold-boots,
-  as it did before hibernation.
+  as it did before hibernation. `memory` exists while a restored VM runs, so the cap counts
+  running VMs' files too.
 - **Free space: evict, then stop.** Before writing, make room for the memory size plus a margin on
   the T3 home's disk, which usually holds T3 Code's database too: drop the oldest other snapshots
   until it fits, and stop the VM the old way when it still doesn't.
@@ -53,24 +68,8 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
   done after 15 s stop the old way. A snapshot is written under a temporary name and renamed when
   complete, so one cut off by a killed shutdown is never restored. Rewrite the bullet in
   [design.md](design.md) that rejects hibernating across restarts.
-- **Diff snapshots.** A full snapshot writes all of the guest's RAM on every hibernate (4 GiB
-  for about 260 MiB used, 1.9 s on the T3 home's disk). Prototyped on Firecracker 1.18:
-  - Boot and load with `track_dirty_pages`, and always create `Diff` snapshots into
-    `hibernation/memory`. After a cold boot that writes a sparse file of the touched pages
-    (0.1–0.3 s, 0.2–0.6 GiB). A restored VM keeps `memory` mapped, and its next diff is written into
-    that same file (0.05–0.6 s): Firecracker maps it private and doesn't truncate a file of the
-    right size, so no merge step. Tracking cost nothing measurable.
-  - `hibernation/vmstate` alone makes a VM restorable. It's written as `vmstate.pending` and renamed
-    when complete, and deleted at load, before the guest runs, so the used-once rule holds:
-    `memory` is never restorable without a fresh `vmstate`. A cold boot or Force stop deletes the
-    whole directory. A snapshot that fails, or a stop by any other way, deletes `memory` too.
-  - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size),
-    and it exists while a restored VM runs, so the size cap counts running VMs' files too.
-  - Writing into the loaded-from file relies on v1.18 code, commented but undocumented, and diff
-    snapshots are a developer preview. A Firecracker change cold-boots through invalidation; a
-    KVM test of the cycle catches a bump that changes this.
 - **State and UI: a field on `stopped`.** `VmRuntime.state` derives a hibernated flag from
-  `<thread>/hibernation/`, and `VmState`'s `stopped` gets an optional field for it, so a client
+  `<thread>/hibernation/vmstate`, and `VmState`'s `stopped` gets an optional field for it, so a client
   older than the server still decodes it as **Stopped**
   ([`contracts/src/vm.ts`](../packages/contracts/src/vm.ts)). New copy needs translations.
 - **Measure on a real disk.** The 2.5–2.75 s snapshot was written to tmpfs. Measure it, and a
@@ -105,6 +104,7 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 - **Coverage.** The runtime's hibernate test needs KVM, so CI skips it, and it waits on log lines
   because nothing can stand in for Firecracker. `vm:prove` never hibernates; a probe with a short
   idle timeout (a background process survives, an open connection keeps the VM running) would
-  cover it in the real app.
+  cover it in the real app. The switch to full snapshots after a failed one, and a second diff
+  into a cold-booted VM's file, have no test.
 - **Getting to warm.** A restored VM still starts Claude (about 0.4 s). Keeping the Claude process
   across hibernation needs stdio that can be reattached after a restore, not ssh.

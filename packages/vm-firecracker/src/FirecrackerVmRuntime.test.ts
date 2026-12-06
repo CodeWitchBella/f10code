@@ -242,7 +242,7 @@ describe("FirecrackerVmRuntime", () => {
   );
 
   it.live.runIf(hasKvmAndImages)(
-    "hibernates an idle VM unless it is in use, and restores its snapshot once",
+    "hibernates an idle VM unless it is in use, and restores its diff snapshots once",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -294,6 +294,8 @@ describe("FirecrackerVmRuntime", () => {
           });
           const threadId = ThreadId.make("vm-hibernate-test");
           const hibernation = path.join(baseDir, "vm", "threads", threadId, "hibernation");
+          const vmstate = path.join(hibernation, "vmstate");
+          const memory = path.join(hibernation, "memory");
           const states = yield* Queue.unbounded<string>();
           yield* runtime.state(threadId).pipe(
             Stream.runForEach((state) => Queue.offer(states, state.status)),
@@ -304,10 +306,15 @@ describe("FirecrackerVmRuntime", () => {
               Stream.takeUntil((next) => next === status),
               Stream.runDrain,
             );
-          const sleeper = (handle: VmHandle) =>
+          const sleeper = (handle: VmHandle, command = "sleep 9999") =>
             handle
-              .exec({ command: ["pgrep", "-x", "-f", "sleep 9999"] })
+              .exec({ command: ["pgrep", "-x", "-f", command] })
               .pipe(Effect.map((result) => result.stdout.trim()));
+          // Lives only in the guest's memory, so it survives only through the snapshots.
+          const blobSum = (handle: VmHandle) =>
+            handle
+              .exec({ command: ["sha256sum", "/dev/shm/blob"] })
+              .pipe(Effect.map((result) => result.stdout));
 
           const booted = yield* runtime.ensure(threadId);
           // A detached process the agent leaves behind, and a connection a guest process holds
@@ -333,16 +340,34 @@ describe("FirecrackerVmRuntime", () => {
           yield* Deferred.succeed(release, undefined);
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("stopped");
-          assert.isTrue(yield* fs.exists(hibernation));
+          assert.isTrue(yield* fs.exists(vmstate));
+          // A diff after a cold boot holds only the pages the guest touched.
+          const info = yield* fs.stat(memory);
+          assert.isBelow(Number(Option.getOrThrow(info.blocks)) * 512, Number(info.size) / 2);
           const restored = yield* runtime.ensure(threadId);
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
           assert.isFalse(restored.createdDisk);
-          assert.isFalse(yield* fs.exists(hibernation));
+          assert.isFalse(yield* fs.exists(vmstate));
+          assert.isTrue(yield* fs.exists(memory));
           assert.equal(yield* sleeper(restored), pid);
           const stale = yield* booted.exec({ command: ["true"] }).pipe(Effect.flip);
           assert.equal(stale._tag, "VmNotRunningError");
 
-          // A request during the snapshot waits for it; the VM then resumes and the snapshot goes.
+          // What the restored guest changes reaches the next diff, written into the loaded file.
+          const changed = yield* restored.exec({
+            command: [
+              "sh",
+              "-c",
+              "head -c 4M /dev/urandom > /dev/shm/blob && " +
+                "setsid sleep 8888 >/dev/null 2>&1 </dev/null &",
+            ],
+          });
+          assert.equal(changed.exitCode, 0, changed.stderr);
+          const blob = yield* blobSum(restored);
+          const second = yield* sleeper(restored, "sleep 8888");
+          assert.match(second, /^\d+$/u);
+
+          // A request during the snapshot waits for it; the VM then resumes and keeps `memory`.
           yield* awaitLog(["Snapshotting an idle VM"]);
           const during = yield* restored.exec({ command: ["echo", "awake"] });
           assert.deepEqual([during.exitCode, during.stdout], [0, "awake\n"]);
@@ -350,9 +375,22 @@ describe("FirecrackerVmRuntime", () => {
             yield* awaitLog(["Kept an idle VM running", "Hibernated"]),
             "Kept an idle VM running: it has open sessions or connections",
           );
-          assert.isFalse(yield* fs.exists(hibernation));
-          assert.isFalse(yield* fs.exists(`${hibernation}.pending`));
+          assert.isFalse(yield* fs.exists(vmstate));
+          assert.isFalse(yield* fs.exists(`${vmstate}.pending`));
+          assert.isTrue(yield* fs.exists(memory));
           assert.equal(yield* sleeper(restored), pid);
+          // Dirtied only after the kept snapshot, so only the final diff carries it.
+          const late = yield* restored.exec({ command: ["sh", "-c", "echo late > /dev/shm/late"] });
+          assert.equal(late.exitCode, 0, late.stderr);
+
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+          yield* awaitState("stopped");
+          const again = yield* runtime.ensure(threadId);
+          assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
+          assert.equal(yield* sleeper(again), pid);
+          assert.equal(yield* sleeper(again, "sleep 8888"), second);
+          assert.equal(yield* blobSum(again), blob);
+          assert.equal((yield* again.exec({ command: ["cat", "/dev/shm/late"] })).stdout, "late\n");
 
           // Force stop drops what a hibernated VM kept.
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");

@@ -23,7 +23,11 @@ const FirecrackerConfig = Schema.Struct({
       is_read_only: Schema.Boolean,
     }),
   ),
-  "machine-config": Schema.Struct({ vcpu_count: Schema.Int, mem_size_mib: Schema.Int }),
+  "machine-config": Schema.Struct({
+    vcpu_count: Schema.Int,
+    mem_size_mib: Schema.Int,
+    track_dirty_pages: Schema.Boolean,
+  }),
   vsock: Schema.Struct({ guest_cid: Schema.Int, uds_path: Schema.String }),
 });
 
@@ -63,7 +67,11 @@ export const firecrackerConfigJson = (input: {
             },
           ]),
     ],
-    "machine-config": { vcpu_count: input.vcpuCount, mem_size_mib: input.memoryMib },
+    "machine-config": {
+      vcpu_count: input.vcpuCount,
+      mem_size_mib: input.memoryMib,
+      track_dirty_pages: true,
+    },
     vsock: { guest_cid: input.guestCid, uds_path: input.vsockPath },
   }).pipe(Effect.orDie);
 
@@ -164,17 +172,20 @@ export const setVmPaused = Effect.fn("VmRuntime.setVmPaused")(
   Effect.orElseSucceed(() => false),
 );
 
-/** A hibernated VM: its device state and all of its memory, as Firecracker wrote them. */
+/** A hibernated VM: its device state and its memory, as Firecracker wrote them. */
 export interface VmSnapshotFiles {
   readonly state: string;
   readonly memory: string;
 }
 
-/** Writes a paused VM's full snapshot; it takes about a second per GiB of guest memory. */
+/**
+ * Writes a paused VM's snapshot. A `Diff` writes only the pages dirtied since boot or the last
+ * snapshot, so its memory file must be that of the VM's load or last snapshot, or none after a cold boot.
+ */
 export const createSnapshot = Effect.fn("VmRuntime.createSnapshot")(
-  (apiSocket: string, files: VmSnapshotFiles) =>
+  (apiSocket: string, files: VmSnapshotFiles, type: "Full" | "Diff") =>
     callApi(apiSocket, "PUT", "/snapshot/create", {
-      snapshot_type: "Full",
+      snapshot_type: type,
       snapshot_path: files.state,
       mem_file_path: files.memory,
     }),
@@ -184,13 +195,14 @@ export const createSnapshot = Effect.fn("VmRuntime.createSnapshot")(
 
 /**
  * Loads a snapshot into a Firecracker started without a config, leaving the guest paused. The
- * memory file is mapped lazily, so it may be unlinked as soon as this returns.
+ * memory file is mapped privately: the guest's writes never reach it.
  */
 export const loadSnapshot = Effect.fn("VmRuntime.loadSnapshot")(
   (apiSocket: string, files: VmSnapshotFiles) =>
     callApi(apiSocket, "PUT", "/snapshot/load", {
       snapshot_path: files.state,
       mem_backend: { backend_type: "File", backend_path: files.memory },
+      track_dirty_pages: true,
       resume_vm: false,
     }),
   Effect.timeout("30 seconds"),

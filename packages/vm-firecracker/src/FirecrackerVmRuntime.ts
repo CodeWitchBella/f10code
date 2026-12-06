@@ -122,9 +122,13 @@ interface ThreadPaths {
   readonly config: string;
   readonly serialLog: string;
   readonly record: string;
-  /** A hibernated VM's snapshot. Its directory only ever exists complete and unused. */
+  /**
+   * `snapshot.state` makes the VM restorable and only exists complete and unused. `snapshot.memory`
+   * stays while the VM that loaded or last snapshotted it runs, as the file its next diff writes into.
+   */
   readonly hibernation: string;
-  readonly hibernationPending: string;
+  readonly snapshot: VmSnapshotFiles;
+  readonly pendingState: string;
   readonly runtime: string;
   readonly apiSocket: string;
   readonly vsock: string;
@@ -143,6 +147,8 @@ interface RunningVm {
   readonly proxyConnections: { open: number };
   leases: number;
   idleTimer: Fiber.Fiber<void> | undefined;
+  /** `Full` once a snapshot failed: its memory file is gone, and a diff needs it as the base. */
+  snapshotType: "Full" | "Diff";
   /** Set while a hibernate holds the VM paused; done once it runs again or is stopping. */
   paused: Deferred.Deferred<void> | undefined;
   stopping: boolean;
@@ -225,6 +231,7 @@ const make = Effect.gen(function* () {
     const keys = path.join(directory, "keys");
     const runtime = path.join(runtimeRoot, shortHash(`${config.stateDir}\0${threadId}`));
     const vsock = path.join(runtime, "v.sock");
+    const hibernation = path.join(directory, "hibernation");
     return {
       directory,
       dataDisk: path.join(directory, "data.ext4"),
@@ -235,8 +242,12 @@ const make = Effect.gen(function* () {
       config: path.join(directory, "firecracker.json"),
       serialLog: path.join(directory, "serial.log"),
       record: path.join(directory, RECORD_FILE),
-      hibernation: path.join(directory, "hibernation"),
-      hibernationPending: path.join(directory, "hibernation.pending"),
+      hibernation,
+      snapshot: {
+        state: path.join(hibernation, "vmstate"),
+        memory: path.join(hibernation, "memory"),
+      },
+      pendingState: path.join(hibernation, "vmstate.pending"),
       runtime,
       apiSocket: path.join(runtime, "api.sock"),
       vsock,
@@ -352,8 +363,17 @@ const make = Effect.gen(function* () {
     yield* fs.makeDirectory(paths.runtime, { mode: 0o700 });
   });
 
-  // A paused guest never sees the shutdown request, so it is killed straight away.
-  const stopVm = Effect.fn("VmRuntime.stopVm")(function* (entry: ThreadEntry, vm: RunningVm) {
+  // A snapshot is only valid over the disk as the guest left it, so none may outlive a cold boot.
+  const discardHibernation = (paths: ThreadPaths) =>
+    fs.remove(paths.hibernation, { recursive: true, force: true });
+
+  // A paused guest never sees the shutdown request, so it is killed straight away. Any stop but a
+  // hibernate drops `memory`: the guest ran on past it, so it no longer matches the disk.
+  const stopVm = Effect.fn("VmRuntime.stopVm")(function* (
+    entry: ThreadEntry,
+    vm: RunningVm,
+    hibernated = false,
+  ) {
     vm.stopping = true;
     entry.transition = "stopping";
     yield* publish(entry.threadId);
@@ -374,6 +394,7 @@ const make = Effect.gen(function* () {
       yield* removeRecord({ file: vm.paths.record, record: record.value, runtimeRoot });
     }
     yield* fs.remove(vm.paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
+    if (!hibernated) yield* discardHibernation(vm.paths).pipe(Effect.ignore);
     usedCids.delete(vm.guestCid);
     if (entry.vm === vm) entry.vm = undefined;
     entry.transition = undefined;
@@ -382,17 +403,6 @@ const make = Effect.gen(function* () {
 
   const withLock = <A, E, R>(entry: ThreadEntry, effect: Effect.Effect<A, E, R>) =>
     Semaphore.withPermit(entry.lock, effect);
-
-  const snapshotFiles = (directory: string): VmSnapshotFiles => ({
-    state: path.join(directory, "vmstate"),
-    memory: path.join(directory, "memory"),
-  });
-
-  // A snapshot is only valid over the disk as the guest left it, so none may outlive a cold boot.
-  const discardHibernation = (paths: ThreadPaths) =>
-    fs
-      .remove(paths.hibernation, { recursive: true, force: true })
-      .pipe(Effect.andThen(fs.remove(paths.hibernationPending, { recursive: true, force: true })));
 
   /**
    * Snapshots an idle VM's memory and stops it, so what the agent left running is still there
@@ -415,9 +425,7 @@ const make = Effect.gen(function* () {
       if (vm.paused === awake) vm.paused = undefined;
       return Deferred.succeed(awake, undefined);
     });
-    const dropPending = fs
-      .remove(paths.hibernationPending, { recursive: true, force: true })
-      .pipe(Effect.ignore);
+    const dropPending = fs.remove(paths.pendingState, { force: true }).pipe(Effect.ignore);
 
     yield* Effect.gen(function* () {
       // A paused guest opens nothing new; a request from here on waits for the outcome.
@@ -426,27 +434,36 @@ const make = Effect.gen(function* () {
       if (idle) yield* Effect.logDebug("Snapshotting an idle VM", { threadId });
       const created =
         idle &&
-        (yield* discardHibernation(paths).pipe(
-          Effect.andThen(fs.makeDirectory(paths.hibernationPending, { mode: 0o700 })),
-          Effect.andThen(createSnapshot(paths.apiSocket, snapshotFiles(paths.hibernationPending))),
+        (yield* fs.makeDirectory(paths.hibernation, { recursive: true, mode: 0o700 }).pipe(
+          Effect.andThen(
+            createSnapshot(
+              paths.apiSocket,
+              { state: paths.pendingState, memory: paths.snapshot.memory },
+              vm.snapshotType,
+            ),
+          ),
           Effect.orElseSucceed(() => false),
         ));
       // The server is shutting down and kills the VM.
-      if (vm.stopping) return yield* dropPending;
+      if (vm.stopping) return yield* discardHibernation(paths).pipe(Effect.ignore);
       if (created && !inUse()) {
         vm.stopping = true;
         // The guest never runs again, so the snapshot matches the disk it leaves.
-        const kept = yield* fs.rename(paths.hibernationPending, paths.hibernation).pipe(
+        const kept = yield* fs.rename(paths.pendingState, paths.snapshot.state).pipe(
           Effect.tapError((cause) =>
             Effect.logWarning("Could not keep a hibernated VM's snapshot", { threadId, cause }),
           ),
           Effect.isSuccess,
         );
-        yield* stopVm(entry, vm);
-        if (!kept) return yield* dropPending;
-        return yield* Effect.logInfo("Hibernated an idle VM", { threadId });
+        yield* stopVm(entry, vm, kept);
+        if (kept) yield* Effect.logInfo("Hibernated an idle VM", { threadId });
+        return;
       }
       yield* dropPending;
+      if (idle && !created) {
+        vm.snapshotType = "Full";
+        yield* discardHibernation(paths).pipe(Effect.ignore);
+      }
       // Also after a failed pause, which may have paused it anyway.
       const resumed = yield* setVmPaused(paths.apiSocket, false);
       if (paused && !resumed) {
@@ -675,6 +692,7 @@ const make = Effect.gen(function* () {
           proxyConnections,
           leases: 0,
           idleTimer: undefined,
+          snapshotType: "Diff",
           paused: undefined,
           stopping: false,
         };
@@ -728,10 +746,9 @@ const make = Effect.gen(function* () {
           if (!apiUp || !(yield* loadSnapshot(paths.apiSocket, restore))) {
             return yield* new VmBootError({ threadId, stage: "start" });
           }
-          // Used once: gone before the guest runs, so it never outlives the disk it matches.
-          yield* fs
-            .remove(paths.hibernation, { recursive: true })
-            .pipe(Effect.mapError(fail("start")));
+          // Used once: gone before the guest runs, so the snapshot never outlives the disk it
+          // matches. `memory` without it is only the next diff's base, never restorable.
+          yield* fs.remove(paths.snapshot.state).pipe(Effect.mapError(fail("start")));
           if (!(yield* setVmPaused(paths.apiSocket, false))) {
             return yield* new VmBootError({ threadId, stage: "start" });
           }
@@ -753,9 +770,9 @@ const make = Effect.gen(function* () {
 
     if (
       !createdDisk &&
-      (yield* fs.exists(paths.hibernation).pipe(Effect.orElseSucceed(() => false)))
+      (yield* fs.exists(paths.snapshot.state).pipe(Effect.orElseSucceed(() => false)))
     ) {
-      const restored = yield* launch(snapshotFiles(paths.hibernation)).pipe(
+      const restored = yield* launch(paths.snapshot).pipe(
         Effect.tapError((cause) =>
           Effect.logWarning("Could not restore a hibernated VM; booting it instead", {
             threadId,
