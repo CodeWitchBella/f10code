@@ -70,6 +70,15 @@ and why. This file is what's left; remove an item when it ships.
   Writing into the loaded-from file relies on Firecracker 1.18 code, commented but undocumented,
   and diff snapshots are a developer preview. A Firecracker change cold-boots through
   invalidation; the runtime's KVM test runs the cycle, so it catches a bump that changes this.
+- Measured on the T3 home's disk (btrfs on LUKS), 4 GiB guest, through the runtime (medians of 5):
+  a hibernate takes 0.24 s after a cold boot (214 MiB written), 0.16 s after a restore and a light
+  turn, 0.37 s after 500 MiB of guest writes; the guest `sync` (one ssh round trip, about 85 ms) is
+  its largest fixed cost. A restore answers its first exec 0.12 s after the start (0.18 s with the
+  memory file out of the host's page cache), against 0.42 s for a cold boot; restored memory is
+  faulted in on first touch, so reading 500 MiB of it takes about 0.4 s. A server stop with 4 VMs
+  hibernated all of them in 0.75–0.95 s (300–800 MiB dirtied each) and 2.1–3.2 s (1.8 GiB each).
+  In the real app with Haiku, the first reply came 1.4 s after sending to a running VM whose Claude
+  session was released, 1.6 s to a restored one, and 2.5 s to a cold-booted one (medians of 7).
 - Limits, fixed in [`hibernationLimits.ts`](../packages/vm-firecracker/src/hibernationLimits.ts):
   at server start and hourly, snapshots older than 7 days are dropped, and so is a `memory` no
   snapshot or running VM needs any more. Before a snapshot, all hibernation directories stay
@@ -95,9 +104,6 @@ and why. This file is what's left; remove an item when it ships.
 
 Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 
-- **Measure on a real disk.** The 2.5–2.75 s snapshot was written to tmpfs. Measure it, and a
-  shutdown of several VMs, on the T3 home's disk. Also measure the first reply after a restore
-  against an idle-stopped VM and a running one; the roadmap expects about 1.5 s.
 - **Docs.** Add the snapshot rule (used once, never alongside a cold boot) and the connection rule
   to [18_vm-threads.md](../docs/internals/18_vm-threads.md), since code that touches the data disk
   or vsock must keep them.
@@ -120,7 +126,7 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
   check after the snapshot catches one that lands during it; one landing later is reset by the
   restore and fails one request in the guest. Untested.
 - **Many VMs at once.** VMs that go idle together each write their snapshots at the same time,
-  and nothing spaces those writes out. Diff snapshots shrink this.
+  and nothing spaces those writes out: four at once took 0.43–0.76 s each against 0.1–0.2 s alone.
 - **Coverage.** The runtime's hibernate test needs KVM, so CI skips it, and it waits on log lines
   because nothing can stand in for Firecracker. `vm:prove` never hibernates; a probe with a short
   idle timeout (a background process survives, an open connection keeps the VM running) would
@@ -130,7 +136,8 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
   ([`DesktopBackendManager`](../apps/desktop/src/backend/DesktopBackendManager.ts)) and the
   server's update and restart path
   ([`serviceLauncher.ts`](../apps/server/src/serviceLauncher.ts)) both SIGKILL the server 5 s
-  after asking it to stop, well before the 15 s limit, so a slow shutdown there loses the VMs
-  still hibernating (they cold-boot). Measure a real shutdown before raising either.
+  after asking it to stop, before the 15 s limit; VMs still hibernating then cold-boot. A stop of
+  4 VMs with 1.8 GiB dirtied each took at most 3.2 s, so raise either only if real stops come
+  close. Untested through those two paths themselves.
 - **Getting to warm.** A restored VM still starts Claude (about 0.4 s). Keeping the Claude process
   across hibernation needs stdio that can be reattached after a restore, not ssh.

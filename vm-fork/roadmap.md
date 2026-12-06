@@ -20,17 +20,10 @@ every 10 minutes.
   runtime leases, and `VmProxy` already counts each VM's connections. Pause the VM, then check both
   (a paused guest opens nothing new); if either is in use, resume and retry later. An open terminal
   or a live Claude session keeps the VM running, as it does today.
-- **Measured** on one VM (4 GiB RAM, about 260 MiB used): pause 7 ms; full snapshot 2.6–3.4 s;
-  restore until sshd answers 36 ms and first exec 87 ms, against a 303–406 ms cold boot. Background
-  processes, in-guest connections and the page cache survived. A connection held to the host closed
-  at restore, and a command running over ssh during the snapshot lived on without its connection.
-  The first reply to a message takes 2.0 s from an idle-stopped VM and 1.4 s from a running VM whose
-  Claude session was released (Claude starting in the guest about 0.4 s, the model about 0.8 s). A
-  hibernated VM always has a released session, so a restore should land near 1.5 s (not measured end
-  to end). In the runtime (4 GiB guest, snapshot on tmpfs): a hibernate took 3.0 s (guest `sync`
-  0.1 s, snapshot 2.75 s), and a restore until sshd answered 58 ms. Getting to the warm 0.95 s
-  would need the Claude process to survive hibernation, which needs stdio that can be reattached
-  after a restore, not ssh.
+- **Measured** before the MVP, on one VM (4 GiB RAM, about 260 MiB used): pause 7 ms, full
+  snapshot 2.6–3.4 s, restore until sshd answered 36 ms against a 303–406 ms cold boot. Background
+  processes, in-guest connections and the page cache survived; a connection held to the host
+  closed at restore. [hibernation.md](hibernation.md) has the numbers for what's built.
 - **What's left:** an MVP is on the `vm-hibernate` branch; [hibernation.md](hibernation.md) lists
   what it needs before it ships and the open questions.
 
