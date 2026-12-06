@@ -36,25 +36,39 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 - **Free space: evict, then stop.** Before writing, make room for the memory size plus a margin on
   the T3 home's disk, which usually holds T3 Code's database too: drop the oldest other snapshots
   until it fits, and stop the VM the old way when it still doesn't.
-- **Guest clock: chrony on ptp_kvm.** The clock stops while hibernated (after a weekend the guest is
-  two days behind: old commit dates, failing certificate checks). Add chrony to the rootfs with
-  `/dev/ptp0` as its only source, tuned to sample often and step at any offset. ptp_kvm (built into
-  the guest kernel) reads the host's clock through KVM itself, so it opens no route out of the
-  guest, and it also fixes drift in a running VM. The restore doesn't wait for the clock: the first
-  second or two after a restore may still have the old time. Unverified: that `/dev/ptp0` appears
-  under Firecracker, and how long the step takes.
+- **Guest clock: phc2sys on ptp_kvm.** The clock stops while hibernated (after a weekend the guest
+  is two days behind: old commit dates, failing certificate checks). ptp_kvm, built into the guest
+  kernel, gives the guest `/dev/ptp0`: the host's clock read through KVM itself, so no route out of
+  the guest. linuxptp's `phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -O 0 -S 0.1 -R 4` steps the clock
+  within 0.5 s of a restore, at about 0.05 % of a core while idle, running as its own user with only
+  `CAP_SYS_TIME`; it also fixes the ~20 ms a fresh boot starts behind. The prototype also ran
+  chrony, the first choice: its defaults never corrected the clock in 90 s, since readings from
+  before the snapshot disagree with new ones until they age out; tuned
+  (`poll -1 dpoll -3 filter 2 maxsamples 4`) it took 1.9 s at three times the CPU, and it pulls in
+  7.5 MB of packages against linuxptp's 1 MB. Start it only when `/dev/ptp0` exists: a service
+  that exits at once makes `supervise` restart it every second. The restore doesn't wait for the
+  clock. Untested: a host whose clocksource isn't `tsc`, such as a cloud VM.
 - **Server stop hibernates every VM.** At shutdown, snapshot all VMs in parallel, including those
   with open ssh sessions or proxy connections, since those close with the server anyway. VMs not
   done after 15 s stop the old way. A snapshot is written under a temporary name and renamed when
   complete, so one cut off by a killed shutdown is never restored. Rewrite the bullet in
   [design.md](design.md) that rejects hibernating across restarts.
-- **Diff snapshots.** A full snapshot writes all of the guest's RAM (4 GiB by default, for about
-  260 MiB used) on every hibernate, which also tightens the size cap and the shutdown limit. Use
-  Firecracker's dirty-page tracking and diff snapshots. Open points for the prototype: a diff needs
-  its base memory file, which today's rule deletes before the guest runs, so the base must stay on
-  disk under a name that is never restored without its diff; the first hibernate after a cold boot
-  is still a full write (punching holes over zero pages took 1.5 s and left 267 MiB); and the cost
-  of dirty-page tracking on a running guest.
+- **Diff snapshots.** A full snapshot writes all of the guest's RAM on every hibernate (4 GiB
+  for about 260 MiB used, 1.9 s on the T3 home's disk). Prototyped on Firecracker 1.18:
+  - Boot and load with `track_dirty_pages`, and always create `Diff` snapshots into
+    `hibernation/memory`. After a cold boot that writes a sparse file of the touched pages
+    (0.1–0.3 s, 0.2–0.6 GiB). A restored VM keeps `memory` mapped, and its next diff is written into
+    that same file (0.05–0.6 s): Firecracker maps it private and doesn't truncate a file of the
+    right size, so no merge step. Tracking cost nothing measurable.
+  - `hibernation/vmstate` alone makes a VM restorable. It's written as `vmstate.pending` and renamed
+    when complete, and deleted at load, before the guest runs, so the used-once rule holds:
+    `memory` is never restorable without a fresh `vmstate`. A cold boot or Force stop deletes the
+    whole directory. A snapshot that fails, or a stop by any other way, deletes `memory` too.
+  - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size),
+    and it exists while a restored VM runs, so the size cap counts running VMs' files too.
+  - Writing into the loaded-from file relies on v1.18 code, commented but undocumented, and diff
+    snapshots are a developer preview. A Firecracker change cold-boots through invalidation; a
+    KVM test of the cycle catches a bump that changes this.
 - **State and UI: a field on `stopped`.** `VmRuntime.state` derives a hibernated flag from
   `<thread>/hibernation/`, and `VmState`'s `stopped` gets an optional field for it, so a client
   older than the server still decodes it as **Stopped**
