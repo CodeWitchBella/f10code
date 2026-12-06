@@ -42,6 +42,9 @@ import {
   RunId,
   type ScheduledTaskId,
   ThreadId,
+  ThreadVmDeleteError,
+  ThreadVmRunActiveError,
+  ThreadVmStopError,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
@@ -49,6 +52,7 @@ import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2Pend
 import { latestUnheldRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -99,9 +103,15 @@ export function withCreationProvenance(
         delegatedFrom: _delegatedFrom,
         initialMessage: _initialMessage,
         workflowRun: _workflowRun,
+        isolation: _isolation,
         ...rest
       } = command;
       return { ...rest, ...provenance };
+    }
+    case "thread.metadata.update": {
+      // A launch marks the thread it claims as a VM thread, after creating its branch.
+      const { isolation: _isolation, ...rest } = command;
+      return rest;
     }
     case "message.dispatch":
     case "thread.fork":
@@ -543,6 +553,20 @@ export interface ThreadManagementServiceShape {
   readonly forceStopThread: (
     input: OrchestrationV2ForceStopThreadInput,
   ) => Effect.Effect<OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError>;
+  /**
+   * Frees a VM thread's disk and stops its VM; the thread and its transcript mirror stay, and the
+   * next message recreates the VM. Refuses while a run is active.
+   */
+  readonly deleteVm: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, ThreadVmDeleteError | ThreadVmRunActiveError>;
+  /**
+   * Stops a VM thread's VM and discards what a hibernated one saved, keeping its disk; the next
+   * message boots it. Refuses while a run is active.
+   */
+  readonly stopVm: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, ThreadVmStopError | ThreadVmRunActiveError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -637,6 +661,7 @@ const make = Effect.gen(function* () {
   const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const layerScope = yield* Effect.scope;
   const agentScope = yield* AgentScope;
+  const vmRuntime = yield* VmRuntime;
   const legacyImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
@@ -1533,8 +1558,12 @@ const make = Effect.gen(function* () {
                 })).providerTurns.findLast(
                   (turn) => !isActiveRun(target) || turn.status === "running",
                 );
+          // A VM thread's agent and everything it started run in its VM, so the VM stops.
           // Shared scopes are never tracked per thread, so this only kills the thread's own agent.
-          const killed = yield* agentScope.kill(input.threadId);
+          const killed =
+            records.thread.isolation === "vm"
+              ? yield* vmRuntime.stop(input.threadId).pipe(Effect.as(true))
+              : yield* agentScope.kill(input.threadId);
           return { providerThreads: records.providerThreads, providerTurn, target, killed };
         }),
       );
@@ -1674,6 +1703,42 @@ const make = Effect.gen(function* () {
         ),
       ),
   );
+
+  // Under the thread lock no run can start between the check and the action.
+  const whenVmIdle = <E>(
+    threadId: ThreadId,
+    action: Effect.Effect<void, E>,
+    onError: (cause: unknown) => E,
+  ) =>
+    threadDispatch.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const records = yield* orchestrator
+          .getThreadRecords(threadId, ["runs"])
+          .pipe(Effect.mapError(onError));
+        if (latestActiveRun(records) !== undefined) {
+          return yield* new ThreadVmRunActiveError({ threadId });
+        }
+        yield* action;
+      }),
+    );
+
+  const deleteVm: ThreadManagementServiceShape["deleteVm"] = Effect.fn(
+    "ThreadManagementService.deleteVm",
+  )(function* (threadId) {
+    const onError = (cause: unknown) => new ThreadVmDeleteError({ threadId, cause });
+    yield* whenVmIdle(threadId, vmRuntime.delete(threadId).pipe(Effect.mapError(onError)), onError);
+  });
+
+  const stopVm: ThreadManagementServiceShape["stopVm"] = Effect.fn(
+    "ThreadManagementService.stopVm",
+  )(function* (threadId) {
+    yield* whenVmIdle(
+      threadId,
+      vmRuntime.stop(threadId),
+      (cause) => new ThreadVmStopError({ threadId, cause }),
+    );
+  });
 
   const stopWorkflow: ThreadManagementServiceShape["stopWorkflow"] = Effect.fn(
     "ThreadManagementService.stopWorkflow",
@@ -2074,6 +2139,8 @@ const make = Effect.gen(function* () {
     stopDelegatedTasks,
     stopWorkflow,
     forceStopThread,
+    deleteVm,
+    stopVm,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,

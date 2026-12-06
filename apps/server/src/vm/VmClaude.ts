@@ -1,0 +1,183 @@
+/**
+ * The Claude a VM thread runs: its provider instance's version on the host, as a host thread
+ * would, when that release lists this server's Agent SDK as tested; otherwise the SDK's own pin.
+ * A version's drive is made at the first boot that needs it, and ahead of time when an instance's
+ * version changes (a provider update) on a server whose VM threads already run.
+ */
+import { ProviderDriverKind, type ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  CLAUDE_VERSION,
+  claudeRelease,
+  type GuestClaude,
+  makeClaudeDrives,
+} from "@t3tools/vm-firecracker/claude";
+import { VmClaudeSource } from "@t3tools/vm-firecracker/runtime";
+import * as Context from "effect/Context";
+import type * as Digest from "effect/crypto/Digest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import type * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import type { HttpClient } from "effect/http";
+import type { ChildProcessSpawner } from "effect/process";
+
+import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { forkParked } from "../serverActivation.ts";
+import { AGENT_SDK_VERSION, SDK_CLAUDE } from "./guestClaude.ts";
+
+const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+
+export class VmClaudeUnavailableError extends Schema.TaggedError<VmClaudeUnavailableError>()(
+  "VmClaudeUnavailableError",
+  { version: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return `T3 Code could not get Claude Code ${this.version} for this VM. Check that this server can reach downloads.claude.ai, then try again.`;
+  }
+}
+
+/** What the provider layers above the VMs tell them. */
+export interface VmClaudeProviders {
+  /** The Claude version the thread's provider instance runs on the host, when known. */
+  readonly versionFor: (threadId: ThreadId) => Effect.Effect<string | null>;
+  /** Every Claude instance's host version, now and after each change. */
+  readonly versions: Stream.Stream<ReadonlyArray<string>>;
+}
+
+export class VmClaude extends Context.Service<
+  VmClaude,
+  {
+    /** The drive a thread's VM boots with; waits until `bind`. */
+    readonly driveFor: (threadId: ThreadId) => Effect.Effect<string, VmClaudeUnavailableError>;
+    readonly bind: (providers: VmClaudeProviders) => Effect.Effect<void, never, Scope.Scope>;
+  }
+>()("t3/vm/VmClaude") {}
+
+type DriveServices =
+  | FileSystem.FileSystem
+  | Path.Path
+  | HttpClient.HttpClient
+  | ChildProcessSpawner.ChildProcessSpawner
+  | Digest.Digest;
+
+export const make = Effect.gen(function* () {
+  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  const environment = yield* HostProcess.Environment;
+  const context = yield* Effect.context<DriveServices>();
+  const drives = yield* makeClaudeDrives({
+    directory: path.join(baseDir, "vm", "claude"),
+    searchPath: environment.PATH,
+  });
+  const bound = yield* Deferred.make<VmClaudeProviders>();
+  // Per host version: the release to run, or null when it wasn't tested with this SDK.
+  const releases = new Map<string, GuestClaude | null>();
+
+  const releaseFor = Effect.fnUntraced(function* (version: string) {
+    const known = releases.get(version);
+    if (known !== undefined) return known;
+    const release = (yield* claudeRelease(version, AGENT_SDK_VERSION)) ?? null;
+    releases.set(version, release);
+    return release;
+  });
+
+  const driveForVersion = Effect.fn("VmClaude.driveForVersion")(function* (version: string | null) {
+    if (version !== null && version !== SDK_CLAUDE.version && CLAUDE_VERSION.test(version)) {
+      // A drive is only made for a release that passed the check below.
+      const made = yield* drives.find(version);
+      if (made !== undefined) return made;
+      const drive = yield* releaseFor(version).pipe(
+        Effect.flatMap((release) => (release === null ? Effect.undefined : drives.ensure(release))),
+        Effect.tapCause((cause) =>
+          Effect.logWarning("Getting the host's Claude for VMs failed; using the SDK's", cause),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
+      if (drive !== undefined) return drive;
+    }
+    return yield* drives
+      .ensure(SDK_CLAUDE)
+      .pipe(
+        Effect.mapError(
+          (cause) => new VmClaudeUnavailableError({ version: SDK_CLAUDE.version, cause }),
+        ),
+      );
+  }, Effect.provideContext(context));
+
+  // Ahead of the next boot, only where VM threads already run: the first drive comes with the
+  // first VM. Running VMs keep a removed version's drive open.
+  const prepare = Effect.fn("VmClaude.prepare")(function* (versions: ReadonlyArray<string>) {
+    if ((yield* drives.versions.pipe(Effect.provideContext(context))).length === 0) return;
+    for (const version of versions) yield* driveForVersion(version).pipe(Effect.ignore);
+    yield* drives
+      .sweep(new Set([SDK_CLAUDE.version, ...versions]))
+      .pipe(Effect.provideContext(context));
+  });
+
+  return VmClaude.of({
+    driveFor: Effect.fn("VmClaude.driveFor")(function* (threadId: ThreadId) {
+      const providers = yield* Deferred.await(bound);
+      return yield* driveForVersion(yield* providers.versionFor(threadId));
+    }),
+    bind: Effect.fn("VmClaude.bind")(function* (providers: VmClaudeProviders) {
+      yield* Deferred.succeed(bound, providers);
+      yield* providers.versions.pipe(
+        Stream.changesWith((a, b) => a.join(" ") === b.join(" ")),
+        Stream.runForEach(prepare),
+        forkParked,
+      );
+    }),
+  });
+});
+
+export const layer = Layer.effect(VmClaude, make);
+
+/** Gives VMs their Claude drive; provide it to the VM runtime layer. */
+export const layerSource = Layer.effect(
+  VmClaudeSource,
+  Effect.gen(function* () {
+    return (yield* VmClaude).driveFor;
+  }),
+);
+
+/** Binds the thread's provider instance and its host version, from the layers above the VMs. */
+export const layerBind = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
+    const claudeVersions = (all: ReadonlyArray<{ driver: string; version: string | null }>) =>
+      [
+        ...new Set(
+          all.flatMap((provider) =>
+            provider.driver === CLAUDE_DRIVER && provider.version !== null
+              ? [provider.version]
+              : [],
+          ),
+        ),
+      ].toSorted();
+    yield* (yield* VmClaude).bind({
+      versionFor: Effect.fn("VmClaude.versionFor")(
+        function* (threadId: ThreadId) {
+          const thread = yield* projections.findThread(threadId);
+          if (thread === null) return null;
+          const provider = (yield* providers.getProviders).find(
+            (candidate) => candidate.instanceId === thread.providerInstanceId,
+          );
+          return provider?.driver === CLAUDE_DRIVER ? provider.version : null;
+        },
+        Effect.orElseSucceed(() => null),
+      ),
+      versions: Stream.concat(
+        Stream.fromEffect(providers.getProviders),
+        providers.streamChanges,
+      ).pipe(Stream.map(claudeVersions)),
+    });
+  }),
+);

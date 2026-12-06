@@ -563,6 +563,9 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  // A move packs the thread's host checkout; a VM thread's work is in its VM on this machine.
+  const VM_THREAD_STAYS = "A VM thread's work is in its VM on this machine, so it cannot move.";
+
   const options: ThreadHandoff["Service"]["options"] = Effect.fn("ThreadHandoff.options")(
     function* (threadId) {
       const records = yield* threads
@@ -583,6 +586,9 @@ const make = Effect.gen(function* () {
         (link) =>
           Effect.gen(function* () {
             const destination = { environmentId: link.environmentId, label: link.label };
+            if (records.thread.isolation === "vm") {
+              return { ...destination, projectId: null, reason: VM_THREAD_STAYS };
+            }
             if (link.status !== "reachable" || link.access === "read-only") {
               return {
                 ...destination,
@@ -693,6 +699,9 @@ const make = Effect.gen(function* () {
           message: "Unarchive the thread to move it.",
         });
       }
+      if (thread.isolation === "vm") {
+        return yield* new ThreadHandoffError({ reason: "refused", message: VM_THREAD_STAYS });
+      }
       // Moving on over a broader link would shed the limit this thread arrived with.
       if (thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin)) {
         return yield* new ThreadHandoffError({ reason: "refused", message: STILL_FENCED });
@@ -760,6 +769,9 @@ const make = Effect.gen(function* () {
           reason: "refused",
           message: "Unarchive the thread to move it.",
         });
+      }
+      if (thread.isolation === "vm") {
+        return yield* new ThreadHandoffError({ reason: "refused", message: VM_THREAD_STAYS });
       }
       // Moving on over a broader link would shed the limit this thread arrived with.
       if (thread.linkOrigin !== undefined && linkOriginIsFenced(thread.linkOrigin)) {

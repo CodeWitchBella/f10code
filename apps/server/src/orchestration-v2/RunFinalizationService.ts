@@ -169,11 +169,13 @@ export const layerObserver = Layer.effect(
       }),
       refresh: Effect.fn("RunFinalizationService.refresh")(
         function* ({ cwd, threadId, runId }) {
+          const thread = yield* projections.getThreadShell(threadId);
+          // A VM thread's cwd is a guest path; a host folder of that name is someone else's.
+          if (thread?.isolation === "vm") return;
           const [, local] = yield* Effect.all(
             [workspaceEntries.refresh(cwd, "passive"), vcsStatus.refreshLocalStatus(cwd)],
             { concurrency: "unbounded" },
           );
-          const thread = yield* projections.getThreadShell(threadId);
           if (!thread) return;
           // Forge discovery probes can take seconds; like the PR lookup, the next turn must not wait.
           yield* refreshMissingRepositoryIdentity(thread.projectId).pipe(

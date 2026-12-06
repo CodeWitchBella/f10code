@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { VM_GUEST_WORKSPACE } from "@t3tools/vm-firecracker/runtime";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -54,9 +55,23 @@ export class RuntimePolicyAboveCeilingError extends Schema.TaggedError<RuntimePo
 
 export const isRuntimePolicyAboveCeilingError = Schema.is(RuntimePolicyAboveCeilingError);
 
+/** A VM thread's turn would start on a provider that cannot run inside the thread's VM. */
+class RuntimePolicyVmUnsupportedError extends Schema.TaggedError<RuntimePolicyVmUnsupportedError>()(
+  "RuntimePolicyVmUnsupportedError",
+  {
+    threadId: ThreadId,
+    providerInstanceId: ProviderInstanceId,
+  },
+) {
+  override get message(): string {
+    return `This thread runs in a VM, and provider instance "${this.providerInstanceId}" cannot run there. Choose a provider that supports VM threads.`;
+  }
+}
+
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
+  RuntimePolicyVmUnsupportedError,
 ]);
 export type RuntimePolicyV2Error = typeof RuntimePolicyV2Error.Type;
 
@@ -72,6 +87,11 @@ export interface RuntimePolicyV2Shape {
   readonly resolve: (input: {
     readonly thread: OrchestrationV2AppThread;
     readonly modelSelection: ModelSelection;
+    /**
+     * Wait for the first check of a VM thread's provider instance, a probe, rather than letting a
+     * startup placeholder through. Turn starts set it; command decisions must not.
+     */
+    readonly awaitProviderCheck?: boolean;
   }) => Effect.Effect<ProviderAdapter.ProviderAdapterV2RuntimePolicy, RuntimePolicyV2Error>;
 }
 
@@ -108,6 +128,70 @@ const refuseAboveCeiling = (
       )
     : Effect.void;
 };
+
+/**
+ * A VM thread runs in its guest's workspace and nowhere else: no host folder, no fallback to the
+ * project root, and only on an instance whose snapshot says it can run inside a VM. A startup
+ * placeholder snapshot refuses nothing until a turn start waits for the real check.
+ */
+const resolveVmThreadPolicy = Effect.fn("RuntimePolicyV2.resolveVmThread")(function* (
+  input: Parameters<RuntimePolicyV2Shape["resolve"]>[0],
+  maxRuntimeMode: RuntimeMode | undefined,
+) {
+  const instanceId = input.modelSelection.instanceId;
+  const instance = yield* (yield* ProviderInstanceRegistry.ProviderInstanceRegistry).getInstance(
+    instanceId,
+  );
+  const pending =
+    input.awaitProviderCheck !== true &&
+    instance !== undefined &&
+    (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false));
+  const snapshot =
+    input.awaitProviderCheck === true
+      ? yield* ProviderInstanceRegistry.checkedSnapshot(instanceId)
+      : yield* instance?.snapshot.getSnapshot ?? Effect.undefined;
+  if (!pending && snapshot?.supportsVmIsolation !== true) {
+    return yield* new RuntimePolicyVmUnsupportedError({
+      threadId: input.thread.id,
+      providerInstanceId: instanceId,
+    });
+  }
+  return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    runtimeMode: providerRuntimeMode(input.thread.runtimeMode, snapshot?.supportedRuntimeModes),
+    interactionMode: input.thread.interactionMode,
+    cwd: VM_GUEST_WORKSPACE,
+    isolation: "vm",
+    ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+  });
+});
+
+/** Resolves VM threads over another runtime policy, as `layerFromProjectStore` does. */
+export const layerEnforcingVmIsolation: Layer.Layer<
+  RuntimePolicyV2,
+  never,
+  | RuntimePolicyV2
+  | ProviderInstanceRegistry.ProviderInstanceRegistry
+  | ServerSettings.ServerSettingsService
+> = Layer.effect(
+  RuntimePolicyV2,
+  Effect.gen(function* () {
+    const base = yield* RuntimePolicyV2;
+    const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    return RuntimePolicyV2.of({
+      resolve: Effect.fn("RuntimePolicyV2.resolveWithVmIsolation")(function* (input) {
+        if (input.thread.isolation !== "vm") return yield* base.resolve(input);
+        yield* refuseAboveCeiling(managedPolicy, input.thread);
+        return yield* resolveVmThreadPolicy(input, managedPolicy?.limits?.maxRuntimeMode).pipe(
+          Effect.provideService(
+            ProviderInstanceRegistry.ProviderInstanceRegistry,
+            providerInstances,
+          ),
+        );
+      }),
+    });
+  }),
+);
 
 /** Lays the policy's ceiling over another runtime policy, as `layerFromProjectStore` does. */
 export const layerEnforcingCeiling: Layer.Layer<
@@ -147,6 +231,14 @@ export const layerFromProjectStore: Layer.Layer<
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
+        if (input.thread.isolation === "vm") {
+          return yield* resolveVmThreadPolicy(input, maxRuntimeMode).pipe(
+            Effect.provideService(
+              ProviderInstanceRegistry.ProviderInstanceRegistry,
+              providerInstances,
+            ),
+          );
+        }
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined

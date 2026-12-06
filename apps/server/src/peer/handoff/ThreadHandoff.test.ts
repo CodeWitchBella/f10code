@@ -878,6 +878,47 @@ it.live("a thread still held to a limited link cannot be moved on until it is ad
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("a VM thread stays on its machine: no destination is offered and a move is refused", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:create:vm"),
+        threadId,
+        projectId: ProjectId.make("project:laptop"),
+        title: "Runs in a VM",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: "t3code/vm-thread",
+        worktreePath: null,
+        isolation: "vm",
+      });
+
+      expect(yield* a.handoff.options(threadId)).toMatchObject([
+        {
+          environmentId: box.environmentId,
+          projectId: null,
+          reason: expect.stringContaining("VM"),
+        },
+      ]);
+      const refused = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect(refused.message).toContain("VM thread");
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live.each(["branch diverged"] as const)(
   "a move refused because the %s releases the source thread",
   (reason) =>

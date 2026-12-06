@@ -2,6 +2,7 @@ import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
+  PreviewUnavailableError,
 } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -119,6 +120,7 @@ import {
   diffServerSettingsWire,
   encodeSparseServerSettings,
   serverProviderCheckStamps,
+  type VmAvailability,
   serverProviderDeltas,
   type UsageLimitSourceSnapshot,
   usageLimitSourceCheckStamps,
@@ -158,6 +160,7 @@ import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadLaunchVmErrors from "./orchestration-v2/ThreadLaunchVmErrors.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
@@ -343,6 +346,8 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -390,14 +395,17 @@ const resolveEditorConfig = Effect.fn("ws.resolveEditorConfig")(function* <E, R>
   };
 });
 
-const withLateConfigDiscovery = <E, R>(
+export const withLateConfigDiscovery = <E, R>(
   config: ClientServerConfig,
   liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
   launcher: EditorDiscovery,
   remoteOpenTargets: Pick<RemoteOpenTargets.RemoteOpenTargets["Service"], "resolveTargets">,
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
   environmentLabel: Effect.Effect<string>,
-  options?: { readonly discoveryDeltas?: boolean },
+  options?: {
+    readonly discoveryDeltas?: boolean;
+    readonly vmAvailability?: Stream.Stream<VmAvailability, E, R>;
+  },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
   // A settings change can rename the environment; its label rides along to the accumulator.
@@ -453,8 +461,12 @@ const withLateConfigDiscovery = <E, R>(
     Stream.map((endpoints) => ({ type: "directEndpointsResolved" as const, endpoints })),
   );
 
+  const lateVmAvailability = (options?.vmAvailability ?? Stream.empty).pipe(
+    Stream.map((availability) => ({ type: "vmAvailabilityResolved" as const, availability })),
+  );
+
   return Stream.merge(
-    labelledUpdates,
+    Stream.merge(labelledUpdates, lateVmAvailability),
     Stream.merge(lateEditorConfig, Stream.merge(lateRemoteOpenTargets, lateDirectEndpoints)),
   ).pipe(
     Stream.mapAccum(
@@ -510,6 +522,13 @@ const withLateConfigDiscovery = <E, R>(
                   : { version: 1, type: "snapshot", config: next },
               ],
             ];
+          }
+          case "vmAvailabilityResolved": {
+            if (JSON.stringify(current.vmAvailability) === JSON.stringify(event.availability)) {
+              return [current, []];
+            }
+            const next = { ...current, vmAvailability: event.availability };
+            return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "keybindingsUpdated":
             return [{ ...current, ...event.payload }, [event]];
@@ -2122,6 +2141,8 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const vmRuntime = yield* VmRuntime;
+      const vmAvailabilityTracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -2424,6 +2445,7 @@ export const layerWsRpc = (
           auth,
           scratchWorkspaceRoot,
           lastEventLoopStall,
+          vmAvailability,
         } = yield* Effect.all(
           {
             keybindingsConfig: options.omitKeybindings
@@ -2435,6 +2457,7 @@ export const layerWsRpc = (
             auth: serverAuth.getDescriptor(),
             scratchWorkspaceRoot: managedFolders.scratchRoot,
             lastEventLoopStall: eventLoopMonitor.latestNoticeableStall,
+            vmAvailability: vmAvailabilityTracker.refresh,
           },
           { concurrency: "unbounded" },
         );
@@ -2535,6 +2558,7 @@ export const layerWsRpc = (
           }),
           newProjectsRoot: managedFolders.namedProjectsRoot,
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
+          vmAvailability,
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
       });
@@ -2636,6 +2660,13 @@ export const layerWsRpc = (
           return { ...input, skills };
         },
       );
+      // Host features act on the project root for a thread without a worktree; a VM thread's work
+      // is in its VM. A thread that cannot be read is treated as one.
+      const threadRunsInVm = (threadId: ThreadId) =>
+        threadManagement.getThreadShell(threadId).pipe(
+          Effect.map((shell) => shell?.isolation === "vm"),
+          Effect.orElseSucceed(() => true),
+        );
 
       const handlers = ServerWsRpcGroup.of({
         [WS_METHODS.issuesList]: (input) => issues.list(input),
@@ -3005,7 +3036,11 @@ export const layerWsRpc = (
                       : analytics
                           .record("client.thread.started", {
                             ...originProps,
-                            workspaceStrategy: input.workspaceStrategy.type,
+                            // "vm" also counts worktrees that "worktree means VM" made VM threads.
+                            workspaceStrategy:
+                              result.projection.thread.isolation === "vm"
+                                ? "vm"
+                                : input.workspaceStrategy.type,
                           })
                           .pipe(
                             Effect.andThen(
@@ -3020,6 +3055,16 @@ export const layerWsRpc = (
                     ...result,
                     projection: projectThreadProjectionForWire(result.projection),
                   })),
+                  Effect.catchIf(
+                    ThreadLaunchVmErrors.isThreadLaunchVmError,
+                    (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                  ),
                   Effect.catchTags({
                     AttachmentClaimError: (cause) =>
                       new OrchestrationV2ThreadLaunchError({
@@ -3311,6 +3356,8 @@ export const layerWsRpc = (
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
+            // A VM image built since the last check shows up with the providers it can run.
+            yield* vmAvailabilityTracker.refresh;
             if (input.modelCatalogOnly === true) {
               yield* providerRegistry.refreshModelCatalog;
               return { providers: [] };
@@ -4112,7 +4159,8 @@ export const layerWsRpc = (
                   }),
               ),
             );
-            if (Option.isNone(project)) {
+            // A VM thread's files are in its VM; the project root would serve the host's.
+            if (Option.isNone(project) || thread.thread.isolation === "vm") {
               return yield* new AssetWorkspaceContextNotFoundError({
                 resource: input.resource,
               });
@@ -4129,6 +4177,9 @@ export const layerWsRpc = (
           vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
         [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
         [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
+        [WS_METHODS.subscribeVmState]: (input) => vmRuntime.state(input.threadId),
+        [WS_METHODS.threadsDeleteVm]: (input) => threadManagement.deleteVm(input.threadId),
+        [WS_METHODS.threadsStopVm]: (input) => threadManagement.stopVm(input.threadId),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
           worktreeSetupTracker
             .cancel(input.threadId)
@@ -4289,7 +4340,10 @@ export const layerWsRpc = (
             Effect.flatMap((launch) =>
               terminalManager
                 .open(launch.input)
-                .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                .pipe(
+                  Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
+                  Effect.provideService(TerminalManager.TerminalPtyOverride, launch.pty),
+                ),
             ),
           ),
         [WS_METHODS.terminalAttach]: (input, metadata) =>
@@ -4298,7 +4352,10 @@ export const layerWsRpc = (
               Effect.map((launch) =>
                 terminalManager
                   .attachOutputStream(launch.input, terminalViewerId(metadata))
-                  .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                  .pipe(
+                    Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
+                    Stream.provideService(TerminalManager.TerminalPtyOverride, launch.pty),
+                  ),
               ),
             ),
           ),
@@ -4322,7 +4379,13 @@ export const layerWsRpc = (
               (unsubscribe) => Effect.sync(unsubscribe),
             ),
           ),
-        [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
+        [WS_METHODS.previewOpen]: (input) =>
+          // Its localhost is this machine's, not the VM's.
+          threadRunsInVm(input.threadId).pipe(
+            Effect.flatMap((vm) =>
+              vm ? Effect.fail(new PreviewUnavailableError({})) : previewManager.open(input),
+            ),
+          ),
         [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
         [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
         [WS_METHODS.previewClose]: (input) => previewManager.close(input),
@@ -4419,6 +4482,7 @@ export const layerWsRpc = (
                 ? Stream.empty
                 : yield* keybindings.subscribeChanges;
               const settingsChanges = yield* serverSettings.subscribeChanges;
+              const vmAvailabilityChanges = yield* vmAvailabilityTracker.subscribe;
               const remoteTargets = yield* Effect.forkScoped(remoteOpenTargets.resolveTargets(), {
                 startImmediately: true,
               });
@@ -4564,7 +4628,10 @@ export const layerWsRpc = (
                 { resolveTargets: () => remoteOpenTargets.resolveSettledTargets() },
                 { resolve: () => directDiscovery.settled },
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
-                { discoveryDeltas: input.discoveryDeltas === true },
+                {
+                  discoveryDeltas: input.discoveryDeltas === true,
+                  vmAvailability: vmAvailabilityChanges,
+                },
               );
               const events = Stream.concat(
                 rpcInitialItems([

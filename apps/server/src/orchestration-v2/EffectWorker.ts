@@ -691,6 +691,17 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          case "vm.delete":
+            return resourceCleanup.cleanupVm(effect.threadId).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
           case "attachment.cleanup": {
             const request = effect.request;
             return Effect.gen(function* () {

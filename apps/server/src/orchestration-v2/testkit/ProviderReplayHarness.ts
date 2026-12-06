@@ -386,8 +386,16 @@ export function layerWithRegistry<Error>(
   const layerEventSinkProvided = EventSink.layerFromStores.pipe(
     Layer.provide(Layer.mergeAll(layerStores, layerDatabase, ThreadViewers.layer)),
   );
-  const layerRuntime = RuntimePolicy.layerEnforcingCeiling.pipe(
-    Layer.provide(Layer.merge(layerRuntimeBase, layerServerSettings)),
+  const layerProviderInstances = Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
+    options.providerInstances ?? { getInstance: () => Effect.undefined },
+  );
+  const layerRuntime = RuntimePolicy.layerEnforcingVmIsolation.pipe(
+    Layer.provide(
+      RuntimePolicy.layerEnforcingCeiling.pipe(
+        Layer.provide(Layer.merge(layerRuntimeBase, layerServerSettings)),
+      ),
+    ),
+    Layer.provide(Layer.merge(layerProviderInstances, layerServerSettings)),
   );
   const layerCommandReceiptStoreProvided = CommandReceiptStore.layer.pipe(
     Layer.provide(layerDatabase),
@@ -395,9 +403,7 @@ export function layerWithRegistry<Error>(
   const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(
-          options.providerInstances ?? { getInstance: () => Effect.undefined },
-        ),
+        layerProviderInstances,
         layerStores,
         layerEventSinkProvided,
         IdAllocator.layer,

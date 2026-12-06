@@ -125,6 +125,10 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("preview.cleanup"),
   }),
+  /** Deletes the thread's VM and its transcript mirror. */
+  Schema.Struct({
+    type: Schema.Literal("vm.delete"),
+  }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
     attachmentIds: Schema.Array(Schema.String),
@@ -155,6 +159,7 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "scheduled-tasks.cleanup",
   "terminal.cleanup",
   "preview.cleanup",
+  "vm.delete",
   "attachment.cleanup",
   "thread-content.purge",
   "thread-title.generate",

@@ -4643,6 +4643,22 @@ export const make = Effect.gen(function* () {
 
   const runStackedAction: GitManager["Service"]["runStackedAction"] = Effect.fn("runStackedAction")(
     function* (input, options) {
+      // A VM thread's null worktree would mean the host's project root; its agent pushes from
+      // its VM. A thread that can't be read counts as one.
+      if (
+        input.threadId !== undefined &&
+        (yield* threads.getThreadShell(input.threadId).pipe(
+          Effect.map((thread) => thread?.isolation === "vm"),
+          Effect.orElseSucceed(() => true),
+        ))
+      ) {
+        return yield* new GitManagerError({
+          operation: "runStackedAction",
+          cwd: input.cwd,
+          detail:
+            "Git actions from the host are not available in VM threads. The agent pushes its branch from its VM.",
+        });
+      }
       const progress = yield* createProgressEmitter(input, options);
       const currentPhase = yield* Ref.make<Option.Option<GitActionProgressPhase>>(Option.none());
       const createdBranch = yield* Ref.make<string | undefined>(undefined);

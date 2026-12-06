@@ -192,6 +192,19 @@ function promptTitle(prompt: string): string {
   return title;
 }
 
+const SCHEDULED_VM_NEEDS_NEW_THREADS =
+  'isolation "vm" runs each in a new thread, and this task posts in one. Pass bindToCurrentThread: false, or omit isolation.';
+
+/** Applies `schedule_task`'s `isolation` to a new-thread task's worktree; absent keeps it. */
+function withScheduledTaskIsolation(
+  strategy: ScheduledTask["workspaceStrategy"],
+  isolation: "worktree" | "vm" | undefined,
+): ScheduledTask["workspaceStrategy"] {
+  if (strategy.type !== "worktree" || isolation === undefined) return strategy;
+  const { isolation: _isolation, ...worktree } = strategy;
+  return isolation === "vm" ? { ...worktree, isolation } : worktree;
+}
+
 interface ResolvedTarget {
   readonly modelSelection: ModelSelection;
   readonly supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined;
@@ -2607,6 +2620,9 @@ const make = Effect.gen(function* () {
             : "bindToCurrentThread binds to this thread, which belongs to a different project.",
         );
       }
+      if (input.isolation === "vm" && bindToCurrentThread) {
+        return yield* failure("invalid_request", SCHEDULED_VM_NEEDS_NEW_THREADS);
+      }
       const modelSelection =
         parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
@@ -2634,7 +2650,10 @@ const make = Effect.gen(function* () {
           : bindToCurrentThread
             ? "continue"
             : "new_thread",
-        workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+        workspaceStrategy: withScheduledTaskIsolation(
+          yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
+          input.isolation,
+        ),
         modelSelection,
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
@@ -2721,11 +2740,16 @@ const make = Effect.gen(function* () {
             : input.bindToCurrentThread && parent !== undefined
               ? parent.thread.id
               : null;
+        if (input.isolation === "vm" && threadId !== null) {
+          return yield* failure("invalid_request", SCHEDULED_VM_NEEDS_NEW_THREADS);
+        }
         // Reset the workspace only when the binding flips, so unbinding cannot leave runs in the shared checkout.
-        const workspaceStrategy =
+        const workspaceStrategy = withScheduledTaskIsolation(
           (threadId === null) === (existing.threadId === null)
             ? existing.workspaceStrategy
-            : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
+            : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId),
+          input.isolation,
+        );
         const upsertInput: ScheduledTaskUpsertInput = {
           id: existing.id,
           requireExisting: true,
@@ -3169,7 +3193,10 @@ const make = Effect.gen(function* () {
           baseRef: parent.thread.branch ?? "HEAD",
           ...(repositories === undefined ? {} : { repositories }),
         };
-      } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
+      } else if (
+        (input.isolation === "worktree" || input.isolation === "vm") &&
+        !isRetryOfAcceptedDelegation
+      ) {
         const project = yield* requireProject(parent.thread.projectId);
         const base = yield* gitDriver
           .resolveCommit({
@@ -3211,7 +3238,18 @@ const make = Effect.gen(function* () {
           type: "worktree",
           baseRef: branchAtBase ? branch : base.commitSha,
           startFromOrigin: false,
+          ...(input.isolation === "vm" ? { isolation: "vm" } : {}),
         };
+      }
+      if (workspaceStrategy !== undefined) {
+        // "Worktree means VM" applies here as at every launch, and a VM must be able to start.
+        workspaceStrategy = yield* threadLaunch
+          .resolveWorkspaceIsolation({
+            projectId: parent.thread.projectId,
+            instanceId: target.modelSelection.instanceId,
+            workspaceStrategy,
+          })
+          .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
       }
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call

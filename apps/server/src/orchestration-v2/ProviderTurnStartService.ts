@@ -1147,17 +1147,27 @@ export const layer: Layer.Layer<
         .resolve({
           thread: projection.thread,
           modelSelection: run.modelSelection,
+          awaitProviderCheck: true,
         })
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {
         const error = resolvedPolicy.failure;
-        if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
-        yield* settleStartFailure({
-          signal: "runtime-mode-above-ceiling",
-          title: "Thread mode is above the policy limit",
-          error,
-          message: error.message,
-        });
+        if (error._tag === "RuntimePolicyResolveError") return yield* error;
+        yield* settleStartFailure(
+          error._tag === "RuntimePolicyVmUnsupportedError"
+            ? {
+                signal: "vm-provider-unsupported",
+                title: "This provider can't run in a VM",
+                error,
+                message: error.message,
+              }
+            : {
+                signal: "runtime-mode-above-ceiling",
+                title: "Thread mode is above the policy limit",
+                error,
+                message: error.message,
+              },
+        );
         return;
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;

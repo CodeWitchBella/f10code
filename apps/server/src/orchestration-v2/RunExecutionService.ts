@@ -1098,7 +1098,8 @@ export const layer: Layer.Layer<
       input: RunBaselineInput,
     ) {
       // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
-      if (input.appThread.lineage.sideChat === true) return;
+      // A VM thread's workspace is in its guest; the host has nothing of it to snapshot.
+      if (input.appThread.lineage.sideChat === true || input.appThread.isolation === "vm") return;
       yield* checkpointService
         .captureBaseline({
           scope: input.checkpointScope,

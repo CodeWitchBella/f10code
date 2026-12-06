@@ -1,0 +1,157 @@
+/**
+ * A VM thread's guest, made ready for whoever works in it: its agent or a terminal. A fresh data
+ * disk gets the thread's branch checked out over its project layer and the host user's git
+ * identity, and the transcript mirror goes back into a guest without transcripts, so Claude can
+ * resume after its disk was deleted.
+ */
+import { ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  VM_GUEST_HOME,
+  type VmError,
+  type VmHandle,
+  VmRuntime,
+  VmUnavailableError,
+  vmMirrorDirectory,
+} from "@t3tools/vm-firecracker/runtime";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import * as ServerConfig from "../config.ts";
+import * as ProcessRunner from "../processRunner.ts";
+
+const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
+
+export class VmThreadNoBranchError extends Schema.TaggedError<VmThreadNoBranchError>()(
+  "VmThreadNoBranchError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return "This VM thread has no branch to clone into its VM. Start a new VM thread.";
+  }
+}
+
+export class VmThreadCloneError extends Schema.TaggedError<VmThreadCloneError>()(
+  "VmThreadCloneError",
+  { threadId: ThreadId, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "T3 Code could not clone the thread's branch into its VM. Check that the branch still exists in the project's repository, then try again.";
+  }
+}
+
+export class VmThreadTranscriptsError extends Schema.TaggedError<VmThreadTranscriptsError>()(
+  "VmThreadTranscriptsError",
+  { threadId: ThreadId, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "T3 Code could not copy this thread's Claude history into its VM. Try again.";
+  }
+}
+
+export type VmThreadPrepareError =
+  | VmThreadNoBranchError
+  | VmThreadCloneError
+  | VmThreadTranscriptsError;
+
+// A fresh disk shows its layer's detached checkout: fetch what changed since the layer was built
+// and check out the thread's branch, with the git route (where pushes land) as its upstream.
+const PROVISION_SCRIPT = [
+  "set -e",
+  'if ! git -C /workspace rev-parse --verify --quiet "refs/heads/$1" >/dev/null; then',
+  "  git -C /workspace fetch --quiet --prune origin >&2",
+  '  git -C /workspace checkout --quiet -B "$1" --track "origin/$1" >&2',
+  "fi",
+  '[ -z "$2" ] || git config --global user.name "$2"',
+  '[ -z "$3" ] || git config --global user.email "$3"',
+  `if [ -d ${GUEST_CLAUDE_DIR}/projects ]; then echo transcripts; fi`,
+].join("\n");
+
+const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
+
+export class VmThreadWorkspace extends Context.Reference<{
+  /** Boots the thread's VM, or reuses it, and provisions what its disk is missing. */
+  readonly prepare: (input: {
+    readonly threadId: ThreadId;
+    readonly branch: string | null;
+  }) => Effect.Effect<VmHandle, VmError | VmThreadPrepareError>;
+}>("t3/vm/VmThreadWorkspace", {
+  // Fails closed, like the runtime: a server or harness without it prepares no guest.
+  defaultValue: () => ({ prepare: () => Effect.fail(notProvided) }),
+}) {}
+
+const make = Effect.gen(function* () {
+  const runtime = yield* VmRuntime;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const processRunner = yield* ProcessRunner.make();
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const hostEnvironment = yield* HostProcess.Environment;
+  const readGitConfig = Effect.fn("VmThreadWorkspace.readGitConfig")(
+    function* (key: string) {
+      const result = yield* processRunner.run({
+        command: "git",
+        args: ["config", "--get", key],
+        cwd: homeDirectory,
+        env: hostEnvironment,
+        timeout: "5 seconds",
+      });
+      return result.code === 0 ? result.stdout.trim() || undefined : undefined;
+    },
+    Effect.orElseSucceed(() => undefined),
+  );
+  // A guest commit carries the host user's identity, as a host thread's commit would.
+  const hostGitIdentity = yield* Effect.cached(
+    Effect.all({ name: readGitConfig("user.name"), email: readGitConfig("user.email") }),
+  );
+
+  return {
+    prepare: Effect.fn("VmThreadWorkspace.prepare")(function* (input: {
+      readonly threadId: ThreadId;
+      readonly branch: string | null;
+    }) {
+      if (input.branch === null) {
+        return yield* new VmThreadNoBranchError({ threadId: input.threadId });
+      }
+      const handle = yield* runtime.ensure(input.threadId);
+      const identity = yield* hostGitIdentity;
+      const provisioned = yield* handle.exec({
+        command: [
+          "/bin/sh",
+          "-c",
+          PROVISION_SCRIPT,
+          "sh",
+          input.branch,
+          identity.name ?? "",
+          identity.email ?? "",
+        ],
+        cwd: VM_GUEST_HOME,
+      });
+      if (provisioned.exitCode !== 0) {
+        return yield* new VmThreadCloneError({
+          threadId: input.threadId,
+          cause: provisioned.stderr,
+        });
+      }
+      const mirror = vmMirrorDirectory(path, baseDir, input.threadId);
+      const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
+      if (mirrored && provisioned.stdout.trim() !== "transcripts") {
+        yield* handle
+          .copyInDirectory({ hostPath: mirror, guestPath: GUEST_CLAUDE_DIR })
+          .pipe(
+            Effect.mapError(
+              (cause) => new VmThreadTranscriptsError({ threadId: input.threadId, cause }),
+            ),
+          );
+      }
+      return handle;
+    }),
+  };
+});
+
+export const layer = Layer.effect(VmThreadWorkspace, make);

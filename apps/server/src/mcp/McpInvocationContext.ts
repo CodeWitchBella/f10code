@@ -10,6 +10,7 @@ import {
   type OrchestrationV2LinkedSender,
   type RuntimeMode,
   type ThreadId,
+  VM_THREAD_TOOLS,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
@@ -35,6 +36,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** A VM thread: it lists and calls only `VM_THREAD_TOOLS`. */
+  readonly vm?: boolean;
 }
 
 export interface McpClientCaller {
@@ -204,6 +207,10 @@ export class McpInvocationContext extends Context.Service<
 
 export const pendingUploadOwner = (scope: McpInvocationScope): string =>
   scope.thread?.threadId ?? scope.requestNamespace;
+
+/** Whether the caller may list or call a tool: any, unless it is a VM thread. */
+export const allowsTool = (scope: McpInvocationScope | undefined, name: string): boolean =>
+  scope?.thread?.vm !== true || VM_THREAD_TOOLS.has(name);
 
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.

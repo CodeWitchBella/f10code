@@ -150,6 +150,14 @@ import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as VendorCliInstallation from "./provider/VendorCliInstallation.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
+import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
+import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as VmClaude from "./vm/VmClaude.ts";
+import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
+import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
+import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
+import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
@@ -261,7 +269,6 @@ import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as RunFinalizationService from "./orchestration-v2/RunFinalizationService.ts";
 import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
@@ -312,6 +319,39 @@ const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
+);
+
+const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracker.layer).pipe(
+  Layer.provideMerge(FirecrackerVmRuntime.layer),
+  Layer.provide(
+    Layer.mergeAll(
+      VmNetworkProxy.layerHandler,
+      VmNetworkProxy.layerRepositorySource,
+      VmClaude.layerSource,
+      VmImageUpdater.layerGate,
+    ),
+  ),
+  // Out to the reactors too: they bind the proxy's policy, report what it blocks, and bind
+  // which Claude each VM runs.
+  Layer.provideMerge(Layer.mergeAll(VmNetworkProxy.layer, VmClaude.layer, VmImageUpdater.layer)),
+  Layer.provide(
+    Layer.effect(
+      VmRuntimeConfig,
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        return {
+          baseDir: config.baseDir,
+          stateDir: config.stateDir,
+          settings: settings.getSettings.pipe(
+            Effect.map((current) => current.vm),
+            Effect.orDie,
+          ),
+        };
+      }),
+    ),
+  ),
+  Layer.provide(layerServerSettings),
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
@@ -804,6 +844,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
+  VmNetworkProxy.layerPolicy.pipe(
+    Layer.provide(
+      Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer, IdAllocator.layer),
+    ),
+  ),
+  VmClaude.layerBind.pipe(Layer.provide(ProjectionStoreV2.layer)),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
@@ -833,8 +879,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-  // reference, so the runtime layer shares it.
-  Layer.provideMerge(ProviderInstallationGate.layer),
+  // reference, so the runtime layer shares it. VMs sit there too, for VM threads' Claude runs,
+  // and so they stop only after the provider sessions above them have shut down.
+  Layer.provideMerge(Layer.merge(ProviderInstallationGate.layer, layerVmRuntime)),
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
