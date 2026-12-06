@@ -15,6 +15,10 @@
       "types": "./src/guestImage.ts",
       "import": "./src/guestImage.ts"
     },
+    "./agent": {
+      "types": "./src/guestAgentDrive.ts",
+      "import": "./src/guestAgentDrive.ts"
+    },
     "./claude": {
       "types": "./src/claudeDrives.ts",
       "import": "./src/claudeDrives.ts"

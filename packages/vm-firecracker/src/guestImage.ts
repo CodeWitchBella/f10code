@@ -5,11 +5,9 @@
  */
 import type { VmSettings } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
-import * as Base64 from "effect/encoding/Base64";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
@@ -20,23 +18,10 @@ import { findHostTool, SBIN_DIRECTORIES } from "./availability.ts";
 /** A file of the image's build context. */
 export interface GuestImageSource {
   readonly name: string;
-  readonly content: string | Uint8Array;
-}
-
-/** The server bundle's form of a source: the guest agent travels gzipped and base64-encoded. */
-export interface BundledGuestImageSource {
-  readonly name: string;
   readonly content: string;
-  readonly gzipBase64?: true;
 }
 
-declare const __T3CODE_VM_GUEST_IMAGE__: ReadonlyArray<BundledGuestImageSource> | undefined;
-
-/** The guest agent's name in the build context; the Containerfile copies it in. */
-export const GUEST_AGENT_SOURCE = "t3-vm-agent";
-/** Where `cargo build --release --target x86_64-unknown-linux-musl` in native/vm-agent puts it. */
-export const GUEST_AGENT_BUILD_PATH =
-  "native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent";
+declare const __T3CODE_VM_GUEST_IMAGE__: ReadonlyArray<GuestImageSource> | undefined;
 
 export interface PinnedFile {
   readonly url: string;
@@ -96,15 +81,6 @@ export class VmImageChecksumError extends Schema.TaggedError<VmImageChecksumErro
   }
 }
 
-export class VmGuestAgentMissingError extends Schema.TaggedError<VmGuestAgentMissingError>()(
-  "VmGuestAgentMissingError",
-  { path: Schema.String },
-) {
-  override get message(): string {
-    return `The guest agent isn't built (${this.path}). \`vp run vm:image\` builds it.`;
-  }
-}
-
 export class VmImageCommandError extends Schema.TaggedError<VmImageCommandError>()(
   "VmImageCommandError",
   {
@@ -121,50 +97,17 @@ export class VmImageCommandError extends Schema.TaggedError<VmImageCommandError>
 /** Whether this is a packaged server, whose bundle fixed the image's sources. */
 export const GUEST_IMAGE_BUNDLED = typeof __T3CODE_VM_GUEST_IMAGE__ !== "undefined";
 
-const gunzipBase64 = (content: string) =>
-  Effect.promise(async () => {
-    const compressed = new Uint8Array(Result.getOrThrow(Base64.decode(content)));
-    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  });
-
-/**
- * `../image` and the guest agent's static binary, which the server bundle inlines
- * (`apps/server/vite.config.ts`). Sorted by name.
- */
+/** `../image`, which the server bundle inlines (`apps/server/vite.config.ts`). */
 export const guestImageSources = Effect.gen(function* () {
-  if (typeof __T3CODE_VM_GUEST_IMAGE__ !== "undefined") {
-    if (!__T3CODE_VM_GUEST_IMAGE__.some((source) => source.name === GUEST_AGENT_SOURCE)) {
-      return yield* new VmGuestAgentMissingError({ path: GUEST_AGENT_BUILD_PATH });
-    }
-    return yield* Effect.forEach(
-      __T3CODE_VM_GUEST_IMAGE__,
-      (source): Effect.Effect<GuestImageSource> =>
-        source.gzipBase64
-          ? gunzipBase64(source.content).pipe(
-              Effect.map((content) => ({ name: source.name, content })),
-            )
-          : Effect.succeed(source),
-    );
-  }
+  if (typeof __T3CODE_VM_GUEST_IMAGE__ !== "undefined") return __T3CODE_VM_GUEST_IMAGE__;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* path.fromFileUrl(new URL("../image", import.meta.url));
-  const names = yield* fs.readDirectory(directory);
-  const files = yield* Effect.forEach(names, (name) =>
+  const names = (yield* fs.readDirectory(directory)).toSorted();
+  return yield* Effect.forEach(names, (name) =>
     fs
       .readFileString(path.join(directory, name))
-      .pipe(Effect.map((content): GuestImageSource => ({ name, content }))),
-  );
-  const agentPath = path.join(
-    yield* path.fromFileUrl(new URL("../../..", import.meta.url)),
-    GUEST_AGENT_BUILD_PATH,
-  );
-  const agent = yield* fs
-    .readFile(agentPath)
-    .pipe(Effect.mapError(() => new VmGuestAgentMissingError({ path: agentPath })));
-  return [...files, { name: GUEST_AGENT_SOURCE, content: agent }].toSorted((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+      .pipe(Effect.map((content) => ({ name, content }))),
   );
 });
 
@@ -256,26 +199,6 @@ export const runImageCommand = Effect.fnUntraced(function* (
   return stdout;
 }, Effect.scoped);
 
-/**
- * Compiles the guest agent with cargo into `GUEST_AGENT_BUILD_PATH` (a no-op when current), for
- * `vp run vm:image` and the server build. Needs the `x86_64-unknown-linux-musl` Rust target.
- */
-export const buildGuestAgent = Effect.fn("guestImage.buildGuestAgent")(function* (
-  repoRoot: string,
-  output: GuestImageOutput,
-) {
-  const path = yield* Path.Path;
-  yield* runImageCommand(output, "cargo", [
-    "build",
-    "--release",
-    "--locked",
-    "--target",
-    "x86_64-unknown-linux-musl",
-    "--manifest-path",
-    path.join(repoRoot, "native/vm-agent/Cargo.toml"),
-  ]);
-});
-
 const verify = Effect.fnUntraced(function* (file: string, url: string, expected: string) {
   const fs = yield* FileSystem.FileSystem;
   const actual = yield* sha256Hex(yield* fs.readFile(file));
@@ -353,10 +276,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     const context = path.join(staging, "context");
     yield* fs.makeDirectory(context);
     for (const source of input.sources) {
-      const file = path.join(context, source.name);
-      yield* typeof source.content === "string"
-        ? fs.writeFileString(file, source.content)
-        : fs.writeFile(file, source.content);
+      yield* fs.writeFileString(path.join(context, source.name), source.content);
     }
 
     // An image a killed build left behind.

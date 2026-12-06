@@ -80,7 +80,7 @@ const buildCmd = Command.make(
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
 
-      // The bundle inlines the guest agent for VM images; only x86_64 Linux runs VM threads.
+      // The bundle inlines the guest agent VMs boot with; only x86_64 Linux runs VM threads.
       if ((yield* HostProcess.Platform) === "linux")
         yield* runCommand(
           ChildProcess.make(

@@ -24,7 +24,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
 - KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise.
 - `git` and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`.
-- The [VM image](#build-the-vm-image). Building it from a checkout needs rootless Podman, e2fsprogs, and Rust with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`).
+- The [VM image](#build-the-vm-image). Building it needs rootless Podman and e2fsprogs. From a checkout, `vp run vm:image` also builds T3 Code's guest agent, which needs Rust with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`).
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
 - A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, Vertex, or an `apiKeyHelper` can't run VM threads.
 
@@ -42,7 +42,7 @@ vp run vm:image
 
 This puts the image in `~/.t3/vm/images` (or the folder you pass with `--out`), using less than 1 GB of disk space:
 
-- `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl, plus T3 Code's guest agent), built with rootless Podman from `packages/vm-firecracker/image/Containerfile`.
+- `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built with rootless Podman from `packages/vm-firecracker/image/Containerfile`.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker, pinned and checksum-verified downloads.
 
 The server looks in `vm/images` in its T3 home folder, which is `~/.t3` unless you changed it. Set **Images folder** in settings if you used `--out`.

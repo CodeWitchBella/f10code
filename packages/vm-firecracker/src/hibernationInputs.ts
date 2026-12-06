@@ -17,6 +17,7 @@ const HibernationInputs = Schema.Struct({
   kernel: Schema.String,
   rootfs: Schema.String,
   layer: Schema.String,
+  agent: Schema.String,
   claude: Schema.NullOr(Schema.String),
   dataDisk: Schema.String,
   vsockPath: Schema.String,
@@ -60,6 +61,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
   readonly kernel: string;
   readonly rootfs: string;
   readonly layer: string;
+  readonly agent: string;
   readonly claude: string | undefined;
   readonly dataDisk: string;
   readonly vsockPath: string;
@@ -72,6 +74,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
     kernel: yield* fileIdentity(fs, input.kernel),
     rootfs: yield* fileIdentity(fs, input.rootfs),
     layer: yield* fileIdentity(fs, input.layer),
+    agent: yield* fileIdentity(fs, input.agent),
     claude: input.claude === undefined ? null : yield* fileIdentity(fs, input.claude),
     dataDisk: input.dataDisk,
     vsockPath: input.vsockPath,

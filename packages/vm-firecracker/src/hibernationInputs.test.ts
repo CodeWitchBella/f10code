@@ -19,7 +19,14 @@ describe("hibernationInputs", () => {
         const path = yield* Path.Path;
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hibernation-inputs-" });
         const file = (name: string) => path.join(directory, name);
-        for (const name of ["firecracker", "vmlinux", "rootfs.ext4", "layer", "2.1.0.sqfs"]) {
+        for (const name of [
+          "firecracker",
+          "vmlinux",
+          "rootfs.ext4",
+          "layer",
+          "agent.sqfs",
+          "2.1.0.sqfs",
+        ]) {
           yield* fs.writeFileString(file(name), name);
         }
         const input: Parameters<typeof hibernationInputs>[0] = {
@@ -27,6 +34,7 @@ describe("hibernationInputs", () => {
           kernel: file("vmlinux"),
           rootfs: file("rootfs.ext4"),
           layer: file("layer"),
+          agent: file("agent.sqfs"),
           claude: file("2.1.0.sqfs"),
           dataDisk: file("data.ext4"),
           vsockPath: "/run/t3/v.sock",
@@ -50,6 +58,8 @@ describe("hibernationInputs", () => {
           "vsockPath",
         ]);
         assert.deepStrictEqual(yield* changed({ ...input, claude: undefined }), ["claude"]);
+        // A server update brings another agent build, in a drive of its own.
+        assert.deepStrictEqual(yield* changed({ ...input, agent: file("2.1.0.sqfs") }), ["agent"]);
         assert.deepStrictEqual(
           yield* changed(input).pipe(Effect.provideService(HostProcess.KernelRelease, "6.0.0")),
           ["hostKernel"],

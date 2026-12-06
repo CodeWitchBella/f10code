@@ -25,29 +25,21 @@ export { shouldBundleCliDependency };
 const repoEnv = loadRepoEnv();
 // The server builds VM images from these (`guestImageSources`); a packaged one has no checkout.
 const vmGuestImageDir = NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/image");
-// The guest agent's static binary (`node scripts/cli.ts build` compiles it); a bundle without one
-// can't build VM images, as `guestImageSources` then reports.
+const vmGuestImage = NodeFS.readdirSync(vmGuestImageDir)
+  .toSorted()
+  .map((name) => ({
+    name,
+    content: NodeFS.readFileSync(NodePath.join(vmGuestImageDir, name), "utf8"),
+  }));
+// The guest agent's static binary (`node scripts/cli.ts build` compiles it), which VMs get on a
+// drive of its own (`guestAgentDrive.ts`); a bundle without it runs no VM.
 const vmGuestAgentPath = NodePath.join(
   import.meta.dirname,
   "../../native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent",
 );
-const vmGuestImage = [
-  ...NodeFS.readdirSync(vmGuestImageDir).map((name) => ({
-    name,
-    content: NodeFS.readFileSync(NodePath.join(vmGuestImageDir, name), "utf8"),
-  })),
-  ...(NodeFS.existsSync(vmGuestAgentPath)
-    ? [
-        {
-          name: "t3-vm-agent",
-          content: NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString(
-            "base64",
-          ),
-          gzipBase64: true,
-        },
-      ]
-    : []),
-].toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+const vmGuestAgent = NodeFS.existsSync(vmGuestAgentPath)
+  ? NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString("base64")
+  : null;
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -198,6 +190,7 @@ export default mergeConfig(
           repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
         ),
         __T3CODE_VM_GUEST_IMAGE__: JSON.stringify(vmGuestImage),
+        __T3CODE_VM_GUEST_AGENT__: JSON.stringify(vmGuestAgent),
       },
     },
     test: {

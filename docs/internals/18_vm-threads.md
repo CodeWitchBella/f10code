@@ -163,14 +163,19 @@ inlines, and the Firecracker and kernel pins.
 - **VM starts wait for it.** A start holds while the image is rebuilt and refuses an image the
   server can't update, so a guest never runs a `t3-init` from another server version.
 
-Claude isn't in the image: each VM boots with a read-only drive (`vdd`) for one Claude version
-from `<T3 home>/vm/claude` ([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)), so a Claude
-update needs no Podman and no image rebuild.
+Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
+holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
+([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one (`vde`)
+for one Claude version from `<T3 home>/vm/claude`
+([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update or a T3 Code update needs
+no Podman and no image rebuild, and the agent a VM runs is always the server's own.
 
 - **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
   the provider's existing update path updates both. A release whose `manifest.json` doesn't list
   the server's Agent SDK among its tested versions falls back to the SDK's own pin.
-- **Drives are named by version and never change.** Servers sharing a T3 home only ever add the
+- **The agent's drive comes before Claude's.** `t3-init` finds drives by order, and VMs without
+  Claude (the runtime's own tests) have no `vde`.
+- **Drives are named by version (the agent's by its hash) and never change.** Servers sharing a T3 home only ever add the
   same files. A VM opens its drive at boot and isn't bound to it like a disk to its layer, so a
   version no instance runs can be removed at any time without reference counting.
 

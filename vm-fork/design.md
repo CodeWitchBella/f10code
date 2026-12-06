@@ -38,8 +38,9 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
 - **sshd over vsock for exec and PTYs** (v1's transport). It needed no guest code to prove
   isolation, but cost an ssh client and a vsock proxy process per command on the host, keys on
   every disk, and OpenSSH on the host. The guest agent is a static Rust binary the server ships
-  (so the image copies it in rather than compiling it), and its protocol carries process ids, so
-  reattaching to a process after a restore can come later without a new transport.
+  and hands each VM on its own drive, so it always matches the server and a new build needs no
+  image rebuild. Its protocol carries process ids, so reattaching to a process after a restore can
+  come later without a new transport.
 - **The jailer.** It must be started as root. Firecracker runs as the server's user with its own
   seccomp filters; the jailer is a later opt-in.
 - **Keeping VMs running across server restarts.** The proxy socket and every agent connection end with

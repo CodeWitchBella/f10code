@@ -2,7 +2,8 @@
 # PID 1 of a T3 Code VM. The root filesystem is read-only and shared by every
 # VM; per-VM state lives on the data disk (/dev/vdb), over the project layer
 # (/dev/vdc), a read-only squashfs of the repository shared by the project's VMs.
-# Claude comes on its own read-only squashfs (/dev/vdd), mounted at /opt/claude.
+# T3 Code's guest agent comes on its own read-only squashfs (/dev/vdd), mounted at
+# /opt/t3, and Claude on another (/dev/vde), mounted at /opt/claude.
 # There is no NIC: the host runs commands through the guest agent on vsock port
 # AGENT_PORT, and the guest reaches the host proxy through forwarders on
 # 127.0.0.1:3128 and 127.0.0.1:80 (vsock CID 2, PROXY_PORT).
@@ -46,7 +47,7 @@ shutdown_now() {
   kill -KILL -1 2>/dev/null
   sync
   umount /workspace /home/agent 2>/dev/null
-  umount /mnt/layer /opt/claude 2>/dev/null
+  umount /mnt/layer /opt/t3 /opt/claude 2>/dev/null
   umount "$DATA" 2>/dev/null || mount -o remount,ro "$DATA" 2>/dev/null
   sync
   busybox reboot -f
@@ -85,9 +86,10 @@ mount -t squashfs -o ro,nosuid,nodev /dev/vdc /mnt/layer || fail "cannot mount t
 [ -d "$DATA/work" ] || install -d -m 0700 "$DATA/work"
 mount -t overlay -o nosuid,nodev,lowerdir=/mnt/layer,upperdir="$DATA/upper",workdir="$DATA/work" \
   overlay /workspace || fail "cannot mount /workspace"
-# A VM made without Claude (the runtime's own tests) has no vdd.
-if [ -b /dev/vdd ]; then
-  mount -t squashfs -o ro,nosuid,nodev /dev/vdd /opt/claude || fail "cannot mount Claude /dev/vdd"
+mount -t squashfs -o ro,nosuid,nodev /dev/vdd /opt/t3 || fail "cannot mount the guest agent /dev/vdd"
+# A VM made without Claude (the runtime's own tests) has no vde.
+if [ -b /dev/vde ]; then
+  mount -t squashfs -o ro,nosuid,nodev /dev/vde /opt/claude || fail "cannot mount Claude /dev/vde"
 fi
 if [ ! -d "$DATA/home" ]; then
   rm -rf "$DATA/home.new"
@@ -116,7 +118,7 @@ else
   log "no usable /dev/ptp0, the clock will not follow the host's"
 fi
 # Root, to start each process as `agent` (uid 1000); it accepts only the host (CID 2).
-supervise t3-vm-agent --vsock-port "$AGENT_PORT" --uid 1000 --gid 1000 &
+supervise /opt/t3/t3-vm-agent --vsock-port "$AGENT_PORT" --uid 1000 --gid 1000 &
 supervise setpriv --reuid=nobody --regid=nogroup --clear-groups \
   socat TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork VSOCK-CONNECT:2:"$PROXY_PORT" &
 supervise setpriv --reuid=nobody --regid=nogroup --clear-groups \

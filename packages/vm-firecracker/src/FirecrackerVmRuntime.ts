@@ -66,6 +66,7 @@ import {
   writeRecord,
 } from "./processRecords.ts";
 import * as GuestAgent from "./guestAgent.ts";
+import { makeGuestAgentDrives } from "./guestAgentDrive.ts";
 import { makeGuestPty } from "./guestPty.ts";
 import {
   shortHash,
@@ -218,6 +219,7 @@ const make = Effect.gen(function* () {
   const vmsScope = yield* Scope.fork(layerScope);
 
   const threadsDirectory = path.join(config.baseDir, "vm", "threads");
+  const agentDrives = yield* makeGuestAgentDrives(path.join(config.baseDir, "vm", "agents"));
   const runtimeRoot = yield* vmRuntimeRoot;
   const ownerStartTime = yield* processIdentity(process.pid);
 
@@ -796,17 +798,17 @@ const make = Effect.gen(function* () {
         yield* createDisk(paths, tools, settings.diskGib);
       }).pipe(Effect.mapError(fail("disk")));
     }
-    const claude = yield* claudeFor(threadId).pipe(
-      Effect.mapError(
-        (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
-      ),
-    );
+    const startFailure = (cause: { readonly message: string }) =>
+      new VmBootError({ threadId, stage: "start", cause, detail: cause.message });
+    const agent = yield* agentDrives.ensure(tools.mksquashfs).pipe(Effect.mapError(startFailure));
+    const claude = yield* claudeFor(threadId).pipe(Effect.mapError(startFailure));
 
     const currentInputs = hibernationInputs({
       firecracker: files.firecracker,
       kernel: files.kernel,
       rootfs: files.rootfs,
       layer: paths.layer,
+      agent,
       claude,
       dataDisk: paths.dataDisk,
       vsockPath: paths.vsock,
@@ -833,6 +835,7 @@ const make = Effect.gen(function* () {
               rootfs: files.rootfs,
               dataDisk: paths.dataDisk,
               layer: paths.layer,
+              agent,
               claude,
               vcpuCount: settings.vcpuCount,
               memoryMib: settings.memoryMib,

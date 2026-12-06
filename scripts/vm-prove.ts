@@ -893,10 +893,21 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
     (mount) => SHARED_FILESYSTEMS.has(mount.type) || mount.type.startsWith("fuse"),
   );
   const disks = seen.blockDevices.filter(
-    (device) => !/^(vda|vdb|vdc|vdd|loop\d+|ram\d+)$/.test(device),
+    (device) => !/^(vda|vdb|vdc|vdd|vde|loop\d+|ram\d+)$/.test(device),
   );
   const layerMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdc");
-  const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdd");
+  const agentMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdd");
+  const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vde");
+  const readOnlySquashfsAt = (mounts: typeof seen.mounts, target: string) =>
+    mounts.length > 0 &&
+    mounts.every(
+      (mount) =>
+        mount.target === target && mount.type === "squashfs" && mount.options.includes("ro"),
+    );
+  const describeMounts = (mounts: typeof seen.mounts) =>
+    mounts
+      .map((mount) => `${mount.type} at ${mount.target} (${mount.options.join(",")})`)
+      .join(", ") || "not mounted";
   const workspace = seen.mounts.find((mount) => mount.target === VM_GUEST_WORKSPACE);
   const canaryHits = input.canaries.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
   const controlHits = found.hits[input.control.label]?.count ?? 0;
@@ -925,15 +936,9 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
     ),
     check(
       P,
-      "Claude comes from its own drive, mounted read-only at /opt/claude",
-      claudeMounts.length > 0 &&
-        claudeMounts.every(
-          (mount) =>
-            mount.target === "/opt/claude" &&
-            mount.type === "squashfs" &&
-            mount.options.includes("ro"),
-        ),
-      `/dev/vdd: ${claudeMounts.map((mount) => `${mount.type} at ${mount.target} (${mount.options.join(",")})`).join(", ") || "not mounted"}`,
+      "The guest agent and Claude come from their own drives, mounted read-only at /opt/t3 and /opt/claude",
+      readOnlySquashfsAt(agentMounts, "/opt/t3") && readOnlySquashfsAt(claudeMounts, "/opt/claude"),
+      `/dev/vdd: ${describeMounts(agentMounts)}; /dev/vde: ${describeMounts(claudeMounts)}`,
     ),
     check(
       P,

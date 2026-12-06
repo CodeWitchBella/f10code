@@ -3,8 +3,8 @@
 #
 # Add the toolchains your projects need to the package list or as extra steps.
 # At runtime only /workspace, /home/agent, /tmp and /run are writable. A project's
-# files come from its project layer and Claude from its own drive at /opt/claude,
-# not the image.
+# files come from its project layer, T3 Code's guest agent from its own drive at
+# /opt/t3 and Claude from another at /opt/claude, not the image.
 FROM docker.io/library/node:26.13.1-trixie-slim
 
 RUN apt-get update \
@@ -24,7 +24,7 @@ RUN apt-get update \
   && useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home clock \
   && install -d -o agent -g agent -m 0755 /home/agent /workspace \
   && install -d -m 0700 /mnt/data /mnt/layer \
-  && install -d -m 0755 /opt/claude \
+  && install -d -m 0755 /opt/claude /opt/t3 \
   && ln -s /opt/claude/claude /usr/local/bin/claude \
   && rm -rf /var/tmp && ln -s /tmp /var/tmp \
   && for name in halt poweroff reboot; do ln -s /bin/busybox "/usr/local/sbin/$name"; done
@@ -32,4 +32,3 @@ RUN apt-get update \
 COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0644 resolv.conf /etc/resolv.conf
 COPY --chmod=0755 t3-init /sbin/t3-init
-COPY --chmod=0755 t3-vm-agent /usr/local/sbin/t3-vm-agent

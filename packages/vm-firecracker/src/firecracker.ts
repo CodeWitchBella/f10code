@@ -39,6 +39,7 @@ export const firecrackerConfigJson = (input: {
   readonly rootfs: string;
   readonly dataDisk: string;
   readonly layer: string;
+  readonly agent: string;
   readonly claude: string | undefined;
   readonly vcpuCount: number;
   readonly memoryMib: number;
@@ -56,6 +57,8 @@ export const firecrackerConfigJson = (input: {
         is_read_only: false,
       },
       { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
+      // Before Claude's, which the runtime's own tests leave out: t3-init finds drives by order.
+      { drive_id: "agent", path_on_host: input.agent, is_root_device: false, is_read_only: true },
       ...(input.claude === undefined
         ? []
         : [

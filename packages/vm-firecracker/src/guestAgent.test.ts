@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as GuestAgent from "./guestAgent.ts";
-import { GUEST_AGENT_BUILD_PATH } from "./guestImage.ts";
+import { GUEST_AGENT_BUILD_PATH } from "./guestAgentDrive.ts";
 
 // Built by `cargo build` in native/vm-agent (`vp run vm:image` builds it).
 const agentBinary = await Effect.gen(function* () {
