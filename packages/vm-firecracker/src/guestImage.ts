@@ -3,7 +3,6 @@
  * rootless Podman from `../image`. Beside each file, `<name>.inputs` records what it was made from,
  * so a stale file is found without reading it. The guest's Claude comes on its own drive.
  */
-import type { VmSettings } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -14,6 +13,8 @@ import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { findHostTool, SBIN_DIRECTORIES } from "./availability.ts";
+
+export { vmImagesDirectory } from "./availability.ts";
 
 /** A file of the image's build context. */
 export interface GuestImageSource {
@@ -55,19 +56,6 @@ export const PINNED_FILES = {
 export const GUEST_IMAGE_FILES = ["firecracker", "vmlinux", "rootfs.ext4"] as const;
 export type GuestImageFile = (typeof GUEST_IMAGE_FILES)[number];
 export type GuestImageInputs = Readonly<Record<GuestImageFile, string>>;
-
-/** The images folder T3 Code keeps current: the default one, while no setting points elsewhere. */
-export const managedImagesDirectory = (
-  settings: Pick<VmSettings, "imagesDirectory" | "rootfsPath" | "kernelPath" | "firecrackerPath">,
-  baseDir: string,
-  path: Path.Path,
-) =>
-  settings.imagesDirectory === "" &&
-  settings.rootfsPath === "" &&
-  settings.kernelPath === "" &&
-  settings.firecrackerPath === ""
-    ? path.join(baseDir, "vm", "images")
-    : undefined;
 
 // Extracting into a 64 GiB sparse file costs only the blocks written; resize2fs -M then shrinks it.
 const ROOTFS_STAGING_SIZE = "64G";

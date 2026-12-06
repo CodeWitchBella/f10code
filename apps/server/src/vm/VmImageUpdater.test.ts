@@ -1,6 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   type buildGuestImage,
@@ -20,7 +19,6 @@ import { FetchHttpClient } from "effect/http";
 
 import * as VmImageUpdater from "./VmImageUpdater.ts";
 
-const VM = DEFAULT_SERVER_SETTINGS.vm;
 type BuildInput = Parameters<typeof buildGuestImage>[0];
 
 // A T3 home whose default image has current pinned files and a root filesystem built from older
@@ -87,9 +85,9 @@ describe("VmImageUpdater", () => {
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
         const changes = yield* updater.subscribeChanges;
 
-        assert.deepEqual(yield* updater.status(VM), { status: "updating" });
-        assert.deepEqual(yield* updater.status(VM), { status: "updating" });
-        const wait = yield* updater.gate(VM);
+        assert.deepEqual(yield* updater.status, { status: "updating" });
+        assert.deepEqual(yield* updater.status, { status: "updating" });
+        const wait = yield* updater.gate;
         yield* Deferred.succeed(fake.release, undefined);
         yield* wait ?? Effect.die("the start didn't wait for the build");
 
@@ -99,8 +97,8 @@ describe("VmImageUpdater", () => {
         assert.equal(builds[0]?.tools?.podman, path.join(home.bin, "podman"));
         assert.equal(yield* fs.readFileString(path.join(home.images, "build.log")), "building\n");
         assert.equal((yield* changes.pipe(Stream.take(2), Stream.runCollect)).length, 2);
-        assert.isUndefined(yield* updater.status(VM));
-        assert.isUndefined(yield* updater.gate(VM));
+        assert.isUndefined(yield* updater.status);
+        assert.isUndefined(yield* updater.gate);
       }).pipe(Effect.scoped),
     );
 
@@ -114,18 +112,18 @@ describe("VmImageUpdater", () => {
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
 
-        const first = yield* updater.gate(VM);
+        const first = yield* updater.gate;
         const error = yield* Effect.flip(first ?? Effect.die("the start didn't wait"));
         assert.equal(
           error.message,
           `Updating the VM image failed: ${PODMAN_FAILED} build.log in the images folder has the details.`,
         );
         const failed = { status: "failed", detail: PODMAN_FAILED } as const;
-        assert.deepEqual(yield* updater.status(VM), failed);
-        assert.deepEqual(yield* updater.status(VM), failed);
+        assert.deepEqual(yield* updater.status, failed);
+        assert.deepEqual(yield* updater.status, failed);
         assert.equal((yield* Ref.get(fake.builds)).length, 1);
 
-        const retry = yield* updater.gate(VM);
+        const retry = yield* updater.gate;
         yield* Effect.flip(retry ?? Effect.die("the start didn't retry"));
         assert.equal((yield* Ref.get(fake.builds)).length, 2);
       }).pipe(Effect.scoped),
@@ -140,8 +138,8 @@ describe("VmImageUpdater", () => {
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
 
-        assert.deepEqual(yield* updater.status(VM), { status: "outdated", detail: "podman" });
-        const error = yield* updater.gate(VM).pipe(Effect.asVoid, Effect.flip);
+        assert.deepEqual(yield* updater.status, { status: "outdated", detail: "podman" });
+        const error = yield* updater.gate.pipe(Effect.asVoid, Effect.flip);
         assert.equal(
           error.message,
           "The VM image is out of date, and updating it needs podman on this server.",
@@ -150,7 +148,7 @@ describe("VmImageUpdater", () => {
       }).pipe(Effect.scoped),
     );
 
-    it.effect("leaves images the user points at, and a missing image, to the user", () =>
+    it.effect("leaves a missing image to the user", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -160,18 +158,10 @@ describe("VmImageUpdater", () => {
           baseDir: home.baseDir,
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
-        const theirs = [
-          { ...VM, imagesDirectory: home.images },
-          { ...VM, rootfsPath: path.join(home.images, "rootfs.ext4") },
-        ];
 
-        for (const settings of theirs) {
-          assert.isUndefined(yield* updater.status(settings));
-          assert.isUndefined(yield* updater.gate(settings));
-        }
         yield* fs.remove(path.join(home.images, "rootfs.ext4"));
-        assert.isUndefined(yield* updater.status(VM));
-        assert.isUndefined(yield* updater.gate(VM));
+        assert.isUndefined(yield* updater.status);
+        assert.isUndefined(yield* updater.gate);
         assert.equal((yield* Ref.get(fake.builds)).length, 0);
       }).pipe(Effect.scoped),
     );

@@ -40,18 +40,18 @@ cd t3code && vp i
 vp run vm:image
 ```
 
-This puts the image in `~/.t3/vm/images` (or the folder you pass with `--out`), using less than 1 GB of disk space:
+This puts the image in `~/.t3/vm/images`, using less than 1 GB of disk space:
 
 - `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built with rootless Podman from `packages/vm-firecracker/image/Containerfile`.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker, pinned and checksum-verified downloads.
 
-The server looks in `vm/images` in its T3 home folder, which is `~/.t3` unless you changed it. Set **Images folder** in settings if you used `--out`.
+The server looks in `vm/images` in its T3 home folder, which is `~/.t3` unless you changed it; pass `--base-dir` to build into another one.
 
-After the first build, the server keeps the image in `vm/images` up to date. When an update to T3 Code changes what the image is made from, the server rebuilds the changed files in the background with rootless Podman, writing the output to `build.log` in that folder. A VM that starts during an update waits for it, and VMs already running pick up the new image the next time they start. **Availability** in the VM isolation settings shows an update in progress, a failed one (the next VM start tries again), or a missing tool that stops it. Until that tool is installed, VMs can't start. The server doesn't update an images folder or file you set in settings, and neither does a development server run from a checkout (`vp run dev`); run `vp run vm:image` for those. It rebuilds only what changed (`--force` rebuilds everything).
+After the first build, the server keeps the image in `vm/images` up to date. When an update to T3 Code changes what the image is made from, the server rebuilds the changed files in the background with rootless Podman, writing the output to `build.log` in that folder. A VM that starts during an update waits for it, and VMs already running pick up the new image the next time they start. **Availability** in the VM isolation settings shows an update in progress, a failed one (the next VM start tries again), or a missing tool that stops it. Until that tool is installed, VMs can't start. A development server run from a checkout (`vp run dev`) doesn't update it; run `vp run vm:image` there. It rebuilds only what changed (`--force` rebuilds everything).
 
 Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts.
 
-To add toolchains your projects need, edit the Containerfile, build into a folder of your own with `--out`, and set **Images folder** to it, so the server doesn't replace your image with its own. Rebuild it from the new Containerfile after updating T3 Code: a newer server can need guest files an older image lacks, and its VMs then fail to boot. In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. Podman keeps the `node` base image the Containerfile names to speed up rebuilds; remove it with `podman rmi` to reclaim about 250 MB.
+Every VM runs T3 Code's image; you can't swap in your own. Toolchains a project needs can be installed in the VM itself, into `/workspace` or `/home/agent`, which stay on its disk. In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. Podman keeps the `node` base image the Containerfile names to speed up rebuilds; remove it with `podman rmi` to reclaim about 250 MB.
 
 ## Start a VM thread
 
@@ -134,7 +134,6 @@ The mobile app has no VM controls yet. Turn on **Worktree means VM** to start VM
 **Settings → Worktrees → VM isolation** applies to one environment or all of them, and changing it needs provider management permission:
 
 - **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
-- **Images folder**: where `rootfs.ext4`, `vmlinux`, and `firecracker` are. Under **Advanced**, each file can have its own path.
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 10 minutes).

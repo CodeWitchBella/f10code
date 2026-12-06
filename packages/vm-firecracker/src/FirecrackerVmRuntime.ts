@@ -1355,7 +1355,6 @@ const make = Effect.gen(function* () {
         }
         const settings = yield* config.settings;
         const probe = yield* probeHost({
-          settings,
           baseDir: config.baseDir,
           kvmDevice: KVM_DEVICE,
           searchPath: environment.PATH,
@@ -1474,13 +1473,11 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const availabilityOf = (settings: VmSettings) =>
-    probeHost({
-      settings,
-      baseDir: config.baseDir,
-      kvmDevice: KVM_DEVICE,
-      searchPath: environment.PATH,
-    }).pipe(Effect.map((probe) => probe.availability));
+  const availability = probeHost({
+    baseDir: config.baseDir,
+    kvmDevice: KVM_DEVICE,
+    searchPath: environment.PATH,
+  }).pipe(Effect.map((probe) => probe.availability));
 
   // Every running VM hibernates, in use or not, by a deadline set at the first stop; a second
   // stop only takes VMs whose boot finished since. One another stop is already ending is left to
@@ -1553,7 +1550,7 @@ const make = Effect.gen(function* () {
   );
 
   return {
-    availability: config.settings.pipe(Effect.flatMap(availabilityOf), provideHost),
+    availability: availability.pipe(provideHost),
     ensure,
     stop,
     delete: deleteVm,

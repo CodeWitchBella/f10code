@@ -27,10 +27,8 @@ commit records how.
   its release's `manifest.json`, but the manifest's signature (`manifest.json.sig`) isn't verified.
   The SDK's own pin is the exception: its checksum ships with the server. A VM that boots before
   its instance's first version check after a server start runs the pin.
-- **Images the server doesn't manage aren't checked.** VM starts wait for the server's own image,
-  but an images folder the user set, or a dev server's, boots whatever is there, even with a
-  guest older than the server's. When a change breaks that contract (as layers, the agent drive and systemd did), record a
-  contract version in the image's inputs and refuse older images.
+- **Dev servers don't check the image.** A dev server never updates `vm/images`, so it boots
+  whatever is there, even an image built from older guest files than the checkout's.
 - **Disks only grow.** Firecracker's virtio-blk has no discard (its PR was closed unmerged in 2026),
   so files a VM deletes keep their space until **Delete VM**. Reclaiming it must happen in the guest
   (`fstrim` once discard lands), never by parsing a disk on the host.
@@ -75,7 +73,8 @@ commit records how.
   networking proves too limiting (SSH remotes, raw TCP, UDP), behind the same host policy.
 - **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
   per VM.
-- **Images.** A first build started from the app (the server already keeps an image current, but
+- **Images.** Project toolchains through a user setup script that runs over the base image, the
+  server's only customization point (the images folder and per-file paths are gone). A first build started from the app (the server already keeps an image current, but
   a packaged install still needs a checkout for the first `vp run vm:image`). A published base
   image downloaded on first use; per-project images built from a Dockerfile in the repository.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits

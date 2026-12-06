@@ -231,7 +231,6 @@ describe("searchSettings", () => {
       "agent-feedback",
       "vm-isolation",
       "vm-worktree-means-vm",
-      "vm-images-directory",
       "vm-vcpus",
       "vm-network-allowlist",
     ]);
@@ -321,7 +320,6 @@ describe("searchSettings", () => {
       ["Your dictionary", "speech-dictionary"],
       ["VM isolation", "vm-isolation"],
       ["Worktree means VM", "vm-worktree-means-vm"],
-      ["Firecracker binary", "vm-firecracker-path"],
       ["VM network allowlist", "vm-network-allowlist"],
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);

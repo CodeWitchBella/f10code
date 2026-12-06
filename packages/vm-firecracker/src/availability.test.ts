@@ -1,6 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, type VmSettings } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -27,7 +26,6 @@ const setup = Effect.gen(function* () {
     yield* writeExecutable(path.join(bin, tool));
   }
   const probe = (
-    settings: Partial<VmSettings> = {},
     kvmDevice = kvm,
     host: { platform: NodeJS.Platform; architecture: NodeJS.Architecture } = {
       platform: "linux",
@@ -35,7 +33,6 @@ const setup = Effect.gen(function* () {
     },
   ) =>
     probeHost({
-      settings: { ...DEFAULT_SERVER_SETTINGS.vm, ...settings },
       baseDir,
       kvmDevice,
       searchPath: bin,
@@ -58,22 +55,25 @@ describe("VM availability", () => {
   it.effect("names the first thing missing", () =>
     Effect.gen(function* () {
       const { fs, path, baseDir, images, bin, probe } = yield* setup;
-      const elsewhere = path.join(baseDir, "elsewhere");
-      assert.deepEqual(yield* probe({}, path.join(baseDir, "no-kvm")), {
+      assert.deepEqual(yield* probe(path.join(baseDir, "no-kvm")), {
         available: false,
         reason: "kvm-unavailable",
         detail: path.join(baseDir, "no-kvm"),
       });
-      assert.deepEqual(yield* probe({ imagesDirectory: elsewhere }), {
+      yield* fs.rename(path.join(images, "rootfs.ext4"), path.join(baseDir, "rootfs.ext4"));
+      assert.deepEqual(yield* probe(), {
         available: false,
         reason: "rootfs-missing",
-        detail: path.join(elsewhere, "rootfs.ext4"),
+        detail: path.join(images, "rootfs.ext4"),
       });
-      assert.deepEqual(yield* probe({ kernelPath: "vmlinux" }), {
+      yield* fs.rename(path.join(baseDir, "rootfs.ext4"), path.join(images, "rootfs.ext4"));
+      yield* fs.remove(path.join(images, "vmlinux"));
+      assert.deepEqual(yield* probe(), {
         available: false,
         reason: "kernel-missing",
-        detail: "vmlinux",
+        detail: path.join(images, "vmlinux"),
       });
+      yield* fs.writeFileString(path.join(images, "vmlinux"), "");
       yield* fs.chmod(path.join(images, "firecracker"), 0o644);
       assert.deepEqual(yield* probe(), {
         available: false,
@@ -96,15 +96,6 @@ describe("VM availability", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("uses per-file paths over the images directory", () =>
-    Effect.gen(function* () {
-      const { fs, path, baseDir, images, probe } = yield* setup;
-      const custom = path.join(baseDir, "custom-rootfs.ext4");
-      yield* fs.rename(path.join(images, "rootfs.ext4"), custom);
-      assert.deepEqual(yield* probe({ rootfsPath: custom }), { available: true });
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  );
-
   it.effect.each([
     { platform: "darwin", architecture: "arm64" },
     { platform: "win32", architecture: "x64" },
@@ -112,7 +103,7 @@ describe("VM availability", () => {
   ] as const)("is unsupported on $platform $architecture", ({ platform, architecture }) =>
     Effect.gen(function* () {
       const { probe, kvm } = yield* setup;
-      const availability = yield* probe({}, kvm, { platform, architecture });
+      const availability = yield* probe(kvm, { platform, architecture });
       assert.deepEqual(availability, { available: false, reason: "unsupported-platform" });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

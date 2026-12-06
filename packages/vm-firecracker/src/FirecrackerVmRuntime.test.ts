@@ -48,7 +48,7 @@ import {
   type VmThreadRepository,
 } from "./VmRuntime.ts";
 
-// T3_VM_TEST_IMAGES tests an image built elsewhere (`vp run vm:image --out`).
+// T3_VM_TEST_IMAGES tests an image other than ~/.t3's; each runtime's T3 home links to it.
 const IMAGES =
   process.env.T3_VM_TEST_IMAGES ?? NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
 const hasKvmAndImages = (() => {
@@ -96,30 +96,40 @@ const buildRuntime = (input: {
   >;
   readonly scope: Scope.Scope;
 }) =>
-  Layer.buildWithScope(
-    FirecrackerVmRuntime.layer.pipe(
-      Layer.provide(Layer.succeed(AgentScope, input.agentScope ?? AgentScope.defaultValue())),
-      Layer.provide(
-        Layer.succeed(VmRuntimeConfig, {
-          baseDir: input.baseDir,
-          stateDir: NodePath.join(input.baseDir, "userdata"),
-          settings: Effect.sync(() => ({
-            ...DEFAULT_SERVER_SETTINGS.vm,
-            imagesDirectory: IMAGES,
-            memoryMib: input.memoryMib?.() ?? 1024,
-            idleTimeoutMinutes: input.idleTimeoutMinutes ?? 10,
-          })),
-          ...(input.shutdownLimit === undefined ? {} : { shutdownLimit: input.shutdownLimit }),
-        }),
+  Effect.sync(() => {
+    const vm = NodePath.join(input.baseDir, "vm");
+    NodeFS.mkdirSync(vm, { recursive: true });
+    if (!NodeFS.existsSync(NodePath.join(vm, "images"))) {
+      NodeFS.symlinkSync(IMAGES, NodePath.join(vm, "images"));
+    }
+  }).pipe(
+    Effect.andThen(
+      Layer.buildWithScope(
+        FirecrackerVmRuntime.layer.pipe(
+          Layer.provide(Layer.succeed(AgentScope, input.agentScope ?? AgentScope.defaultValue())),
+          Layer.provide(
+            Layer.succeed(VmRuntimeConfig, {
+              baseDir: input.baseDir,
+              stateDir: NodePath.join(input.baseDir, "userdata"),
+              settings: Effect.sync(() => ({
+                ...DEFAULT_SERVER_SETTINGS.vm,
+                memoryMib: input.memoryMib?.() ?? 1024,
+                idleTimeoutMinutes: input.idleTimeoutMinutes ?? 10,
+              })),
+              ...(input.shutdownLimit === undefined ? {} : { shutdownLimit: input.shutdownLimit }),
+            }),
+          ),
+          Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
+          Layer.provide(
+            Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),
+          ),
+          Layer.provide(Layer.succeed(VmImageGate, input.imageGate ?? Effect.undefined)),
+        ),
+        input.scope,
       ),
-      Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
-      Layer.provide(
-        Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),
-      ),
-      Layer.provide(Layer.succeed(VmImageGate, input.imageGate ?? Effect.undefined)),
     ),
-    input.scope,
-  ).pipe(Effect.map((context) => Context.get(context, VmRuntime)));
+    Effect.map((context) => Context.get(context, VmRuntime)),
+  );
 
 // Reads PTY output until it contains `expected`; the shell's echo arrives as it is typed.
 const awaitOutput = (output: Queue.Queue<string>, expected: RegExp) =>

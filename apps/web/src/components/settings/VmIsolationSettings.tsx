@@ -4,15 +4,11 @@ import {
   type ServerSettingsPatch,
   type VmSettings,
 } from "@t3tools/contracts";
-import { resolvePastedPath } from "@t3tools/shared/path";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon, CircleCheckIcon, RefreshCwIcon } from "lucide-react";
-import { useRef } from "react";
 
 import { useEnvironmentsWithScope } from "../../state/session";
 import { resolveVmImageStatus, resolveVmUnavailableReason } from "../vmIsolation.logic";
-import { Input } from "../ui/input";
-import { AdvancedSettings } from "./AdvancedSettings";
 import { IntegerSettingField } from "./IntegerSettingField";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -21,7 +17,6 @@ import { type SettingsSearchItemId, useSearchableSetting } from "./settingsSearc
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { offersVmIsolation, vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
 
-type VmPathKey = "imagesDirectory" | "rootfsPath" | "kernelPath" | "firecrackerPath";
 type VmNumberKey = "vcpuCount" | "memoryMib" | "diskGib" | "idleTimeoutMinutes";
 
 function useUpdateVmSettings() {
@@ -30,79 +25,6 @@ function useUpdateVmSettings() {
     patch: NonNullable<ServerSettingsPatch["vm"]>,
     options?: { readonly onFailed?: () => void },
   ) => updateSettings({ vm: patch }, options);
-}
-
-/** A path on the server, typed: a file picker would browse this device, not the server. */
-function VmPathRow({
-  id,
-  settingKey,
-  title,
-  description,
-  inputLabel,
-  resetLabel,
-}: {
-  id: SettingsSearchItemId;
-  settingKey: VmPathKey;
-  title: string;
-  description: string;
-  inputLabel: string;
-  resetLabel: string;
-}) {
-  const gt = useGT();
-  const setting = useSearchableSetting();
-  const { targets } = useSettingsScope();
-  const value = useScopedSettings((settings) => settings.vm[settingKey]);
-  const updateVmSettings = useUpdateVmSettings();
-  const edited = useRef(false);
-  const draft = useRef("");
-  const scopeKey = targets.map((target) => target.environmentId).join(",");
-  return (
-    <SettingsRow
-      {...setting(id)}
-      title={title}
-      description={description}
-      serverScoped
-      settingKeys={["vm"]}
-      writeScope={AuthProvidersManageScope}
-      resetAction={
-        value !== "" ? (
-          <SettingResetButton
-            ariaLabel={resetLabel}
-            onClick={() => updateVmSettings({ [settingKey]: "" })}
-          />
-        ) : null
-      }
-      control={
-        <Input
-          key={`${scopeKey}:${value}`}
-          size="sm"
-          className="w-full @min-[32rem]/settings-row:w-72"
-          aria-label={inputLabel}
-          autoCapitalize="none"
-          spellCheck={false}
-          placeholder={gt`Default`}
-          defaultValue={value}
-          onFocus={(event) => {
-            draft.current = event.target.value;
-          }}
-          onChange={(event) => {
-            edited.current = true;
-            draft.current = resolvePastedPath(draft.current, event.target.value);
-            event.target.value = draft.current;
-          }}
-          onBlur={(event) => {
-            const next = event.target.value.trim();
-            if (edited.current && next !== value) updateVmSettings({ [settingKey]: next });
-            edited.current = false;
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-        />
-      }
-    />
-  );
 }
 
 function VmNumberRow({
@@ -257,14 +179,6 @@ function VmIsolationSection({
           />
         }
       />
-      <VmPathRow
-        id="vm-images-directory"
-        settingKey="imagesDirectory"
-        title={gt`Images folder`}
-        description={gt`Folder on the server with rootfs.ext4, vmlinux and firecracker. Leave empty to use vm/images in the T3 home folder.`}
-        inputLabel={gt`VM images folder`}
-        resetLabel={gt`Reset VM images folder to default`}
-      />
       <VmNumberRow
         id="vm-vcpus"
         settingKey="vcpuCount"
@@ -329,38 +243,6 @@ function VmIsolationSection({
         max={10_080}
         step={1}
       />
-      <AdvancedSettings
-        targetIds={[
-          setting("vm-rootfs-path").id,
-          setting("vm-kernel-path").id,
-          setting("vm-firecracker-path").id,
-        ]}
-      >
-        <VmPathRow
-          id="vm-rootfs-path"
-          settingKey="rootfsPath"
-          title={gt`Root filesystem image`}
-          description={gt`Leave empty to use rootfs.ext4 in the images folder.`}
-          inputLabel={gt`VM root filesystem image`}
-          resetLabel={gt`Reset VM root filesystem image to default`}
-        />
-        <VmPathRow
-          id="vm-kernel-path"
-          settingKey="kernelPath"
-          title={gt`Kernel`}
-          description={gt`Leave empty to use vmlinux in the images folder.`}
-          inputLabel={gt`VM kernel`}
-          resetLabel={gt`Reset VM kernel to default`}
-        />
-        <VmPathRow
-          id="vm-firecracker-path"
-          settingKey="firecrackerPath"
-          title={gt`Firecracker binary`}
-          description={gt`Leave empty to use firecracker in the images folder.`}
-          inputLabel={gt`Firecracker binary`}
-          resetLabel={gt`Reset Firecracker binary to default`}
-        />
-      </AdvancedSettings>
     </SettingsSection>
   );
 }

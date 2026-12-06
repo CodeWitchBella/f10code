@@ -369,7 +369,7 @@ const base64Url = (value: string) => Buffer.from(value, "utf8").toString("base64
 const fromBase64Url = (value: string) => Buffer.from(value, "base64url").toString("utf8");
 
 /**
- * Writes the temporary server's settings: only `instanceId` enabled, VM images from `images`.
+ * Writes the temporary server's settings: only `instanceId` enabled.
  * Copies that instance's stored secrets (never anything else from the live install) and returns
  * a needle for each secret the instance could leak: its stored env secrets, its Claude login and
  * the host's GitHub CLI token.
@@ -378,7 +378,6 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
   readonly base: string;
   readonly instanceId: string;
   readonly model: string;
-  readonly images: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -457,7 +456,6 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
         [input.instanceId]: { ...entry, enabled: true },
       },
       defaultModelSelection: { instanceId: input.instanceId, model: input.model },
-      vm: { imagesDirectory: input.images },
     }),
   );
   return needles;
@@ -1516,8 +1514,10 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     base,
     instanceId: options.claudeInstance,
     model: options.model,
-    images,
   });
+  // The server always boots `<T3 home>/vm/images`, and a dev server never writes there.
+  yield* fs.makeDirectory(path.join(base, "vm"), { recursive: true });
+  yield* fs.symlink(path.resolve(images), path.join(base, "vm", "images"));
   // Claude drives the installed app made spare each run a download.
   const liveDrives = path.join(home, ".t3", "vm", "claude");
   if (yield* fs.exists(liveDrives)) {

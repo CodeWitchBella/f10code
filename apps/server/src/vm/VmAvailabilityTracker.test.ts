@@ -27,7 +27,6 @@ it.effect(
         ),
         Layer.provide(
           Layer.mock(ServerSettings.ServerSettingsService)({
-            getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
             subscribeChanges: PubSub.subscribe(settingsChanges).pipe(
               Effect.map(Stream.fromSubscription),
             ),

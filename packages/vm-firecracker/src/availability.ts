@@ -1,4 +1,4 @@
-import type { VmAvailability, VmSettings } from "@t3tools/contracts";
+import type { VmAvailability } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -23,6 +23,10 @@ export type VmHostProbe =
       readonly files: VmHostFiles;
       readonly tools: VmHostTools;
     };
+
+/** Where the VM image is: `vp run vm:image` writes it, and a packaged server keeps it current. */
+export const vmImagesDirectory = (baseDir: string, path: Path.Path) =>
+  path.join(baseDir, "vm", "images");
 
 // e2fsprogs lives in sbin, which Debian leaves off user PATHs.
 export const SBIN_DIRECTORIES = ["/usr/sbin", "/sbin"];
@@ -56,7 +60,6 @@ const unavailable = (
 
 /** Checks what a VM needs on this host, in the order a user would fix it. */
 export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
-  readonly settings: VmSettings;
   readonly baseDir: string;
   readonly kvmDevice: string;
   readonly searchPath: string | undefined;
@@ -87,14 +90,11 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
     return unavailable("kvm-unavailable", input.kvmDevice);
   }
 
-  const images =
-    input.settings.imagesDirectory === ""
-      ? path.join(input.baseDir, "vm", "images")
-      : input.settings.imagesDirectory;
+  const images = vmImagesDirectory(input.baseDir, path);
   const files: VmHostFiles = {
-    rootfs: input.settings.rootfsPath || path.join(images, "rootfs.ext4"),
-    kernel: input.settings.kernelPath || path.join(images, "vmlinux"),
-    firecracker: input.settings.firecrackerPath || path.join(images, "firecracker"),
+    rootfs: path.join(images, "rootfs.ext4"),
+    kernel: path.join(images, "vmlinux"),
+    firecracker: path.join(images, "firecracker"),
   };
   if (!(yield* usable(files.rootfs, false))) return unavailable("rootfs-missing", files.rootfs);
   if (!(yield* usable(files.kernel, false))) return unavailable("kernel-missing", files.kernel);

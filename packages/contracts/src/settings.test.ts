@@ -407,12 +407,8 @@ describe("ServerSettings worktree defaults", () => {
 });
 
 describe("ServerSettings VM isolation", () => {
-  it("defaults to the images in the T3 home and 4 vCPU, 4 GiB, 20 GiB VMs", () => {
+  it("defaults to 4 vCPU, 4 GiB, 20 GiB VMs", () => {
     expect(decodeServerSettings({}).vm).toEqual({
-      imagesDirectory: "",
-      rootfsPath: "",
-      kernelPath: "",
-      firecrackerPath: "",
       vcpuCount: 4,
       memoryMib: 4096,
       diskGib: 20,
@@ -426,13 +422,16 @@ describe("ServerSettings VM isolation", () => {
     expect(() => decodeServerSettingsPatch({ vm: { idleTimeoutMinutes: 0 } })).toThrow();
   });
 
-  it("needs provider management to change, since it picks the binary T3 runs and what isolates agents", () => {
+  it("drops the image paths older servers saved", () => {
+    expect(
+      decodeServerSettings({ vm: { imagesDirectory: "/opt/images", vcpuCount: 8 } }).vm,
+    ).not.toHaveProperty("imagesDirectory");
+  });
+
+  it("needs provider management to change, since it decides what isolates agents", () => {
     expect(requiredScopesForServerSettingsPatch({ vm: { idleTimeoutMinutes: 5 } })).toEqual([
       AuthProvidersManageScope,
     ]);
-    expect(
-      requiredScopesForServerSettingsPatch({ vm: { firecrackerPath: "/opt/firecracker" } }),
-    ).toEqual([AuthProvidersManageScope]);
     expect(requiredScopesForServerSettingsPatch({ vm: { worktreeMeansVm: false } })).toEqual([
       AuthProvidersManageScope,
     ]);

@@ -10,6 +10,7 @@ import {
   guestImageInputs,
   guestImageSources,
   staleGuestImageFiles,
+  vmImagesDirectory,
 } from "@t3tools/vm-firecracker/image";
 import { buildGuestAgent } from "@t3tools/vm-firecracker/agent";
 import * as Console from "effect/Console";
@@ -47,7 +48,7 @@ class VmImageToolMissingError extends Schema.TaggedError<VmImageToolMissingError
 
 // Rebuilds only what changed; `--force` rebuilds every file.
 const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
-  readonly out: Option.Option<string>;
+  readonly baseDir: Option.Option<string>;
   readonly force: boolean;
 }) {
   const path = yield* Path.Path;
@@ -58,10 +59,11 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   }
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
-  const directory = Option.match(input.out, {
-    onNone: () => path.join(home, ".t3", "vm", "images"),
-    onSome: (out) => path.resolve(out),
+  const baseDir = Option.match(input.baseDir, {
+    onNone: () => env.T3CODE_HOME?.trim() || path.join(home, ".t3"),
+    onSome: (baseDir) => path.resolve(baseDir),
   });
+  const directory = vmImagesDirectory(baseDir, path);
   const output = (chunk: Uint8Array) => Effect.sync(() => process.stdout.write(chunk));
   yield* buildGuestAgent(
     path.resolve(yield* path.fromFileUrl(new URL("..", import.meta.url))),
@@ -93,8 +95,8 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
 const command = Command.make(
   "vm-image",
   {
-    out: Flag.String("out").pipe(
-      Flag.withDescription("Images directory (default ~/.t3/vm/images)."),
+    baseDir: Flag.String("base-dir").pipe(
+      Flag.withDescription("The server's T3 home (default T3CODE_HOME, then ~/.t3)."),
       Flag.optional,
     ),
     force: Flag.Boolean("force").pipe(

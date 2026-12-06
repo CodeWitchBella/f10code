@@ -146,7 +146,7 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
 
 ## The VM image
 
-The server keeps its default images folder (`<T3 home>/vm/images`) current
+The server keeps its images folder (`<T3 home>/vm/images`) current
 ([`VmImageUpdater`](../../apps/server/src/vm/VmImageUpdater.ts),
 [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)). Each file's `<name>.inputs`
 records what it was made from: the guest files in
@@ -158,8 +158,9 @@ inlines, and the Firecracker and kernel pins.
   its own back.
 - **Never from nothing.** The first build is the user's (`vp run vm:image`), so a home where
   nobody set up VM threads never downloads and builds an image.
-- **A folder the user points at is theirs.** Setting the images folder or any image file turns
-  updates off.
+- **There is one image, and it is the server's.** No setting points elsewhere, so every image a
+  packaged server boots is one it can rebuild. Customization is to come as a user script run over
+  this image, never as a replacement image the server can't keep in step with its guest files.
 - **VM starts wait for it.** A start holds while the image is rebuilt and refuses an image the
   server can't update, so a guest never runs units or scripts from another server version.
 

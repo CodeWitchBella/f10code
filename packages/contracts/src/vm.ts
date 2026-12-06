@@ -1,20 +1,15 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TrimmedString } from "./baseSchemas.ts";
+import { ThreadId } from "./baseSchemas.ts";
 
 const VmVcpuCount = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
 const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1_048_576 }));
 const VmDiskGib = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16_384 }));
 const VmIdleTimeoutMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }));
 
-/** Firecracker VMs for VM-isolated threads. Empty paths use the images directory's default file names. */
+/** Firecracker VMs for VM-isolated threads. The image is always the server's, in `<T3 home>/vm/images`. */
 export const VmSettings = Schema.Struct({
-  /** Empty uses `<T3 home>/vm/images`, where `vp run vm:image` writes. */
-  imagesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  rootfsPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  kernelPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  firecrackerPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   vcpuCount: VmVcpuCount.pipe(Schema.withDecodingDefault(Effect.succeed(4))),
   memoryMib: VmMemoryMib.pipe(Schema.withDecodingDefault(Effect.succeed(4096))),
   /** Applies when a thread's data disk is created; existing disks keep their size. */
@@ -27,10 +22,6 @@ export const VmSettings = Schema.Struct({
 export type VmSettings = typeof VmSettings.Type;
 
 export const VmSettingsPatch = Schema.Struct({
-  imagesDirectory: Schema.optionalKey(TrimmedString),
-  rootfsPath: Schema.optionalKey(TrimmedString),
-  kernelPath: Schema.optionalKey(TrimmedString),
-  firecrackerPath: Schema.optionalKey(TrimmedString),
   vcpuCount: Schema.optionalKey(VmVcpuCount),
   memoryMib: Schema.optionalKey(VmMemoryMib),
   diskGib: Schema.optionalKey(VmDiskGib),
@@ -85,8 +76,8 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The server's upkeep of its default VM image, absent while it is current or the images are the
- * user's own. VM starts wait for an update; the next start retries a `failed` one, and none can
+ * The server's upkeep of its VM image, absent while it is current or the server doesn't update it
+ * (a development server). VM starts wait for an update; the next start retries a `failed` one, and none can
  * start while it is `outdated`. `detail`: the error, or the missing tool.
  */
 export const VmImageStatus = Schema.Struct({

@@ -1,10 +1,10 @@
 /**
- * Keeps the default VM image current. Once an update changes what it is made from, its stale
+ * Keeps the VM image current. Once an update changes what it is made from, its stale
  * files are rebuilt in the background and VM starts wait for the build, so a server never boots
  * an image made for another version. It never builds from nothing: setting up VM threads is the
  * user's call, so the first build stays `vp run vm:image`.
  */
-import type { VmImageStatus, VmSettings } from "@t3tools/contracts";
+import type { VmImageStatus } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildGuestImage,
@@ -15,8 +15,8 @@ import {
   type GuestImageFile,
   guestImageInputs,
   guestImageSources,
-  managedImagesDirectory,
   staleGuestImageFiles,
+  vmImagesDirectory,
 } from "@t3tools/vm-firecracker/image";
 import { VmImageGate } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
@@ -36,7 +36,6 @@ import type { HttpClient } from "effect/http";
 import type { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
-import * as ServerSettings from "../serverSettings.ts";
 
 type BuildServices =
   | FileSystem.FileSystem
@@ -70,14 +69,15 @@ export class VmImageUpdater extends Context.Service<
   VmImageUpdater,
   {
     /** The image's status for availability, starting a build when a file is stale. */
-    readonly status: (settings: VmSettings) => Effect.Effect<VmImageStatus | undefined>;
+    readonly status: Effect.Effect<VmImageStatus | undefined>;
     /**
-     * What a VM start waits for: nothing while the image is current or isn't the server's,
-     * otherwise its build (a failed one runs again). Fails when no build can run.
+     * What a VM start waits for: nothing while the image is current or missing, otherwise its
+     * build (a failed one runs again). Fails when no build can run.
      */
-    readonly gate: (
-      settings: VmSettings,
-    ) => Effect.Effect<Effect.Effect<void, VmImageUpdateError> | undefined, VmImageUpdateError>;
+    readonly gate: Effect.Effect<
+      Effect.Effect<void, VmImageUpdateError> | undefined,
+      VmImageUpdateError
+    >;
     /** Each build's start and end, from now on. */
     readonly subscribeChanges: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
   }
@@ -103,10 +103,9 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
   const state = yield* Ref.make<State>({ _tag: "idle" });
   const changes = yield* PubSub.unbounded<void>();
 
-  // What the default folder needs: undefined when it isn't the server's to update or is current.
-  const inspect = Effect.fnUntraced(function* (settings: VmSettings) {
-    const directory = managedImagesDirectory(settings, options.baseDir, path);
-    if (directory === undefined) return undefined;
+  // What the image needs: undefined when it is current, or missing (the first build is the user's).
+  const inspect = Effect.gen(function* () {
+    const directory = vmImagesDirectory(options.baseDir, path);
     if (!(yield* fs.exists(path.join(directory, "rootfs.ext4")))) return undefined;
     const sources = yield* guestImageSources;
     const inputs = yield* guestImageInputs(sources);
@@ -123,8 +122,8 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
       key: GUEST_IMAGE_FILES.map((name) => inputs[name]).join(""),
       tools: found === undefined || "tools" in found ? { tools: found?.tools } : found,
     };
-  }, Effect.provideContext(buildContext));
-  type Stale = NonNullable<Effect.Success<ReturnType<typeof inspect>>>;
+  }).pipe(Effect.provideContext(buildContext));
+  type Stale = NonNullable<Effect.Success<typeof inspect>>;
 
   // Starts a build unless one runs; either way, the build to wait for.
   const start = Effect.fnUntraced(function* (
@@ -176,26 +175,26 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
   });
 
   return VmImageUpdater.of({
-    status: Effect.fn("VmImageUpdater.status")(
-      function* (settings: VmSettings) {
-        const stale = yield* inspect(settings);
-        if (stale === undefined) return undefined;
-        const current = yield* Ref.get(state);
-        if (current._tag === "building") return { status: "updating" } satisfies VmImageStatus;
-        if (current._tag === "failed" && current.inputs === stale.key) {
-          return { status: "failed", detail: current.detail } satisfies VmImageStatus;
-        }
-        if ("missing" in stale.tools) {
-          return { status: "outdated", detail: stale.tools.missing } satisfies VmImageStatus;
-        }
-        yield* start(stale, stale.tools.tools, stale.files);
-        return { status: "updating" } satisfies VmImageStatus;
-      },
+    status: Effect.gen(function* () {
+      const stale = yield* inspect;
+      if (stale === undefined) return undefined;
+      const current = yield* Ref.get(state);
+      if (current._tag === "building") return { status: "updating" } satisfies VmImageStatus;
+      if (current._tag === "failed" && current.inputs === stale.key) {
+        return { status: "failed", detail: current.detail } satisfies VmImageStatus;
+      }
+      if ("missing" in stale.tools) {
+        return { status: "outdated", detail: stale.tools.missing } satisfies VmImageStatus;
+      }
+      yield* start(stale, stale.tools.tools, stale.files);
+      return { status: "updating" } satisfies VmImageStatus;
+    }).pipe(
       Effect.tapCause((cause) => Effect.logWarning("Checking the VM image failed", cause)),
       Effect.orElseSucceed(() => undefined),
+      Effect.withSpan("VmImageUpdater.status"),
     ),
-    gate: Effect.fn("VmImageUpdater.gate")(function* (settings: VmSettings) {
-      const stale = yield* inspect(settings).pipe(
+    gate: Effect.gen(function* () {
+      const stale = yield* inspect.pipe(
         Effect.tapCause((cause) => Effect.logWarning("Checking the VM image failed", cause)),
         Effect.orElseSucceed(() => undefined),
       );
@@ -206,14 +205,14 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
         return yield* new VmImageUpdateError({ detail: stale.tools.missing, missingTool: true });
       }
       return Deferred.await(yield* start(stale, stale.tools.tools, stale.files));
-    }),
+    }).pipe(Effect.withSpan("VmImageUpdater.gate")),
     subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
   });
 });
 
 const inert = VmImageUpdater.of({
-  status: Effect.fn("VmImageUpdater.status")(() => Effect.undefined),
-  gate: Effect.fn("VmImageUpdater.gate")(() => Effect.undefined),
+  status: Effect.undefined,
+  gate: Effect.undefined,
   subscribeChanges: Effect.succeed(Stream.empty),
 });
 
@@ -233,13 +232,6 @@ export const layer = Layer.effect(
 export const layerGate = Layer.effect(
   VmImageGate,
   Effect.gen(function* () {
-    const updater = yield* VmImageUpdater;
-    const settings = yield* ServerSettings.ServerSettingsService;
-    return settings.getSettings.pipe(
-      Effect.orElseSucceed(() => undefined),
-      Effect.flatMap((current) =>
-        current === undefined ? Effect.undefined : updater.gate(current.vm),
-      ),
-    );
+    return (yield* VmImageUpdater).gate;
   }),
 );

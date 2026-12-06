@@ -1,6 +1,6 @@
 /**
- * Whether this server can run VM threads now, with its default image's upkeep, as every client
- * sees it. Config loads, provider refreshes, settings changes and finished image builds check
+ * Whether this server can run VM threads now, with its image's upkeep, as every client sees it.
+ * Config loads, provider refreshes, settings changes and image builds starting or ending check
  * again, and a changed answer reaches every config subscriber without a reconnect.
  */
 import type { VmAvailability } from "@t3tools/contracts";
@@ -47,10 +47,7 @@ export const layer = Layer.effect(
       ) {
         return availability;
       }
-      const image = yield* settings.getSettings.pipe(
-        Effect.flatMap((current) => updater.status(current.vm)),
-        Effect.orElseSucceed(() => undefined),
-      );
+      const image = yield* updater.status;
       return image === undefined ? availability : { ...availability, image };
     }).pipe(
       Effect.tap((availability) =>
@@ -64,7 +61,7 @@ export const layer = Layer.effect(
       ),
       Effect.withSpan("VmAvailabilityTracker.refresh"),
     );
-    // Settings name the image files, so a change can make VMs available or not.
+    // Settings say a change is checked again: saving any is how a user asks for a fresh check.
     yield* Stream.merge(yield* settings.subscribeChanges, yield* updater.subscribeChanges).pipe(
       Stream.runForEach(() => refresh),
       Effect.forkScoped,
