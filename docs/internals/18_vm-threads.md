@@ -27,9 +27,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   regular files and directories and refuses absolute or `..` names; host code that reads the
   mirror must still parse it as untrusted.
 - **Firecracker processes are killed by recorded identity only.** The runtime records each VM's
-  PID and start time in its thread directory, stops VMs on shutdown, and at startup reaps only
-  records whose owning server is gone and whose PID still has the recorded start time. Servers
-  that share a T3 home share `vm/threads`; `ensure` refuses a VM another live server runs.
+  PID and start time in its thread directory, hibernates VMs on shutdown, and at startup reaps
+  only records whose owning server is gone and whose PID still has the recorded start time.
+  Servers that share a T3 home share `vm/threads`; `ensure` refuses a VM another live server runs.
 
 ## Wire shape
 
@@ -189,14 +189,43 @@ update needs no Podman and no image rebuild.
   only if the registry says it was issued to that thread as a VM thread; a host-thread credential
   would open every tool.
 
+## Hibernation
+
+An idle VM, and every VM at server stop, is snapshotted into `<thread>/hibernation/` and restored
+by its next start, so what the agent left running survives
+([`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts)). Its
+memory then belongs to one moment of its data disk.
+
+- **A snapshot is used once and never outlives a cold boot.** Restoring memory over a disk that
+  moved on since corrupts the guest's file system. `vmstate` alone makes a VM restorable: it lands
+  by rename when complete and is deleted at load, before the guest runs. `memory` stays as the
+  file the running VM's next diff snapshot writes into, never restorable without a new `vmstate`.
+  A cold boot, and every stop but a hibernate, deletes the whole directory, and a boot never
+  restores over a disk it just created; anything that rewrites the data disk in place must delete
+  the directory first.
+- **A restore resets vsock.** It drops ssh sessions and guest connections through the proxy
+  socket, so an idle VM hibernates only when it has neither: ssh sessions hold runtime leases, and
+  the proxy counts connections. A new channel across vsock must be counted the same way, or
+  hibernation silently cuts it. A server stop kills guest sessions after `sync`, before the
+  snapshot, because restart recovery re-runs interrupted turns.
+- **A restore keeps the boot's config and reopens its files by path.** Each boot records what it
+  ran over ([`hibernationInputs.ts`](../../packages/vm-firecracker/src/hibernationInputs.ts)), and
+  a different input cold-boots. A new drive, boot argument, or machine setting goes into that
+  record, or a restore silently ignores a change to it.
+- **The guest clock stops while hibernated.** The guest steps it back from the host's clock
+  through `/dev/ptp0` (ptp_kvm, built into the guest kernel) and `phc2sys` in `t3-init`. A guest
+  kernel or image without them still boots and restores, with a clock behind by however long it
+  slept. The restore doesn't wait for the step, so the first moments after one may read the old
+  time.
+
 ## VM state is derived, not persisted
 
 `VmRuntime.state` derives a thread's VM status (absent, stopped, starting, running, stopping, and
 why the last boot failed) from its directory and the live Firecracker process, and clients stream
 it with `subscribeVmState`. There are no orchestration events for it. A VM changes state without
-any command (idle stops, crashes, host reboots, startup reaping), so a persisted status would be
-wrong after each of them until something reconciled it. A derived value can't disagree with the
-process.
+any command (idle hibernation, crashes, host reboots, startup reaping), so a persisted status
+would be wrong after each of them until something reconciled it. A derived value can't disagree
+with the process.
 
 **Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while the
 thread has an active run, keeps the thread and its mirror, and dispatches nothing; the next

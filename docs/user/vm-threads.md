@@ -70,8 +70,8 @@ Other ways to start one:
 ## While a VM thread runs
 
 - The thread header shows the VM's state: **VM · Running**, **Starting**, **Stopping**, **Stopped**, **Hibernated** (saved, see below), **Not created** (before the thread's first turn), or **Deleted** (after **Delete VM**). **Failed to start** and **Stopped unexpectedly** show the reason on hover; the next turn or terminal tries again.
-- The VM starts with the first turn or terminal. It stops once nothing has used it for the **Idle timeout** (10 minutes by default): no agent session, open terminal, running command, or connection a process in the VM holds open to the internet or to T3 Code. Claude keeps its session for a couple of minutes after a turn, and background work the agent waits on keeps the VM running. A stopped VM keeps its disk and starts again on the next turn.
-- An idle VM is saved before it stops: T3 Code writes its memory to disk (as much as the VM's **Memory** setting) and stops it, and the next turn or terminal resumes it in well under a second, with whatever the agent left running, such as a database or a dev server. Its clock catches up with the host's within a second of resuming. A saved VM shows **VM · Hibernated** and stays saved across a T3 Code server restart, for up to 7 days (less when disk space runs short). **Delete VM**, **Force stop**, or a VM that can't be resumed starts it fresh instead.
+- The VM starts with the first turn or terminal. It hibernates once nothing has used it for the **Idle timeout** (10 minutes by default): no agent session, open terminal, running command, or connection a process in the VM holds open to the internet or to T3 Code. Claude keeps its session for a couple of minutes after a turn, and background work the agent waits on keeps the VM running. A stopped VM keeps its disk and starts again on the next turn.
+- Hibernating writes the memory the VM has used to disk (up to its **Memory** setting) and stops it, and the next turn or terminal resumes it in well under a second, with whatever the agent left running, such as a database or a dev server. Its clock catches up with the host's within a second of resuming. A saved VM shows **VM · Hibernated** and stays saved across a T3 Code server restart, for up to 7 days (less when disk space runs short). A VM starts fresh instead after **Delete VM**, after an update that changes the VM image or a change to its vCPUs or Memory, or when it can't be resumed or there isn't room on disk to save it.
 - **Stop** interrupts the agent in the VM. **Force stop** stops the whole VM with everything the agent started in it; the disk stays.
 - Stopping the T3 Code server saves its running VMs the same way, even ones with an open terminal or a running turn, which end with the server. A VM that takes too long to save is stopped and starts fresh. A turn the restart interrupted [continues](./updating.md#continue-threads-after-restarts) as in other threads.
 - Images and PDFs you attach reach Claude as usual. Other files are copied into the VM under `/home/agent/.t3/attachments`, and the agent gets that path.
@@ -133,7 +133,7 @@ The mobile app has no VM controls yet. Turn on **Worktree means VM** to start VM
 
 - **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
 - **Images folder**: where `rootfs.ext4`, `vmlinux`, and `firecracker` are. Under **Advanced**, each file can have its own path.
-- **vCPUs** (default 2) and **Memory** (default 4096 MiB): per VM, from its next start.
+- **vCPUs** (default 2) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 10 minutes).
 

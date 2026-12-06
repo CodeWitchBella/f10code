@@ -24,8 +24,8 @@ every 10 minutes.
   snapshot 2.6–3.4 s, restore until sshd answered 36 ms against a 303–406 ms cold boot. Background
   processes, in-guest connections and the page cache survived; a connection held to the host
   closed at restore. [hibernation.md](hibernation.md) has the numbers for what's built.
-- **What's left:** an MVP is on the `vm-hibernate` branch; [hibernation.md](hibernation.md) lists
-  what it needs before it ships and the open questions.
+- **What's left:** it's built on the `vm-hibernate` branch; [hibernation.md](hibernation.md) lists
+  what's built and the follow-ups.
 
 ## Known gaps
 
