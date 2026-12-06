@@ -79,18 +79,6 @@ for (const url of process.argv.slice(1)) {
   }
 }
 `;
-// Exits 0 once the clock, less the uptime since the start, is within 50 ms of the host's.
-const GUEST_CLOCK_CAUGHT_UP = `
-const fs = require("node:fs");
-const uptimeMs = () => Number(fs.readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000;
-const hostMs = Number(process.argv[1]);
-const start = uptimeMs();
-for (let elapsed = 0; elapsed < 2000; elapsed = uptimeMs() - start) {
-  if (Date.now() - elapsed >= hostMs - 50) process.exit(0);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-}
-process.exit(1);
-`;
 const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
 const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
 
@@ -479,19 +467,19 @@ describe("FirecrackerVmRuntime", () => {
           // A diff after a cold boot holds only the pages the guest touched.
           const info = yield* fs.stat(memory);
           assert.isBelow(Number(Option.getOrThrow(info.blocks)) * 512, Number(info.size) / 2);
-          // The guest's clock stands still while hibernated; only a step to the host's catches it
-          // up, since the check takes off the uptime that passes. The snapshot alone freezes it for
-          // less than the exec and node's start take.
+          // The guest's clock stands still while hibernated, so the restore steps it to the host's
+          // before the first command can read it.
           // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the host's time passing while hibernated is what the guest's clock must catch up with.
           yield* Effect.sleep("1 second");
           const restored = yield* runtime.ensure(threadId);
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
           yield* awaitState("running");
-          const hostMs = yield* Clock.currentTimeMillis;
-          const clock = yield* restored.exec({
-            command: ["node", "-e", GUEST_CLOCK_CAUGHT_UP, String(hostMs)],
-          });
-          assert.equal(clock.exitCode, 0, "the guest's clock stayed behind the host's");
+          const before = yield* Clock.currentTimeMillis;
+          const clock = yield* restored.exec({ command: ["date", "+%s%3N"] });
+          const after = yield* Clock.currentTimeMillis;
+          const guestMs = Number(clock.stdout);
+          assert.isAtLeast(guestMs, before - 100, "the guest's clock stayed behind the host's");
+          assert.isAtMost(guestMs, after + 100);
           assert.isFalse(restored.createdDisk);
           assert.isFalse(yield* fs.exists(vmstate));
           assert.isTrue(yield* fs.exists(memory));

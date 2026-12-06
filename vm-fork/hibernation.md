@@ -62,18 +62,25 @@ what's built and why, and what's left; the invariants code must keep are in
   15 s after the stop began is killed and its directory dropped, and a server killed mid-snapshot
   leaves only `vmstate.pending`, which the next start discards.
 - The guest's clock, which stops while hibernated, follows the host's: ptp_kvm, built into the guest
-  kernel, gives it `/dev/ptp_kvm`, the host's clock read through KVM, so no route out.
-  `t3-clock.service` runs linuxptp's `phc2sys` as the `clock` user with only `CAP_SYS_TIME`; a udev
-  rule makes the device `root:clock 0660`, so the agent can neither open it nor set the time, and
-  starts the unit only when the device exists; its warnings go to the serial console. After 65 s
-  hibernated the guest was 65.1 s behind and was stepped 0.45–0.51 s after the restore began, then
-  read the same as after a cold boot (within the ~65 ms ssh round trip measured over); the restore
-  doesn't wait for it. Idle, it used no measurable CPU in 10 s (0.05 % of a core in the prototype).
-  chrony, the first choice, never corrected the clock in 90 s with its defaults (readings from
-  before the snapshot disagree with new ones until they age out), took 1.9 s tuned at three times
-  the CPU, and is 7.5 MB of packages against 1 MB. The runtime's KVM hibernate test checks the
-  guest's clock is stepped after a 1 s gap (the snapshot alone freezes it for less than an exec
-  takes). Untested: a host whose clocksource isn't `tsc`, such as a cloud VM.
+  kernel, gives it `/dev/ptp_kvm`, the host's clock read through KVM, so no route out. At each
+  restore Firecracker's VMClock device wakes a `poll` on `/dev/vmclock0`, and the guest agent
+  ([`clock.rs`](../native/vm-agent/src/clock.rs)) steps the clock from `/dev/ptp_kvm` there and
+  then. Before that, the first command after a restore read a clock behind by the whole hibernation
+  (5.1 s after 5 s) until `phc2sys` stepped it 0.45–0.51 s in, after the host's first commands and
+  Claude's start; now it reads within a few ms of the host's. Nothing makes the host wait for the
+  step, but it lands at the resume and the first command comes ~0.1 s later. The device's counters
+  stayed 0 and its flags read 0 after a restore, so only the `poll` is relied on. Between restores
+  `t3-clock.service` keeps the clock on the host's: linuxptp's `phc2sys` as the `clock` user with
+  only `CAP_SYS_TIME`; a udev rule makes the device `root:clock 0660`, so the `agent` user can
+  neither open it nor set the time, and starts the unit only when the device exists; its warnings go
+  to the serial console. Idle, it used no measurable CPU in 10 s (0.05 % of a core in the
+  prototype). chrony, the first choice, never corrected the clock in 90 s with its defaults
+  (readings from before the snapshot disagree with new ones until they age out), took 1.9 s tuned at
+  three times the CPU, and is 7.5 MB of packages against 1 MB. systemd has no hook for this: a
+  snapshot is invisible to the guest's systemd, and the guest kernel (6.18) sends no uevent for
+  VMGenID, which only reseeds its RNG. The runtime's KVM hibernate test checks the first command
+  after a 1 s gap reads the host's time. Untested: a host whose clocksource isn't `tsc`, such as a
+  cloud VM.
 - A request that arrives during an idle hibernate waits for it; the VM then resumes,
   `vmstate.pending` is dropped and `memory` stays the base of the next diff.
 - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size).

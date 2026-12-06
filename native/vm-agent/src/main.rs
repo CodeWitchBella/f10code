@@ -4,6 +4,7 @@
 //! Usage: t3-vm-agent (--vsock-port <port> | --unix <path>) [--uid <uid> --gid <gid>]
 //! `--unix` exists for host tests.
 
+mod clock;
 mod frame;
 mod session;
 
@@ -113,6 +114,7 @@ fn serve_vsock(port: u32, identity: Option<Identity>) -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
         announce_ready();
+        clock::spawn_restore_watch();
         loop {
             let mut peer: libc::sockaddr_vm = std::mem::zeroed();
             let mut peer_length = length;

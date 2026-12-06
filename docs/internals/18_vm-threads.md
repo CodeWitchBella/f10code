@@ -220,11 +220,12 @@ memory then belongs to one moment of its data disk.
   ran over ([`hibernationInputs.ts`](../../packages/vm-firecracker/src/hibernationInputs.ts)), and
   a different input cold-boots. A new drive, boot argument, or machine setting goes into that
   record, or a restore silently ignores a change to it.
-- **The guest clock stops while hibernated.** The guest steps it back from the host's clock
-  through `/dev/ptp_kvm` (built into the guest kernel) and `phc2sys` in `t3-clock.service`. A guest
-  kernel or image without them still boots and restores, with a clock behind by however long it
-  slept. The restore doesn't wait for the step, so the first moments after one may read the old
-  time.
+- **The guest clock stops while hibernated.** The guest agent steps it to the host's clock
+  (`/dev/ptp_kvm`, built into the guest kernel) when Firecracker's VMClock device signals the
+  restore through `/dev/vmclock0`, before the host's first command; `phc2sys` in
+  `t3-clock.service` keeps it there between restores. The host never waits for the step. A guest
+  kernel, image or Firecracker without these devices still boots and restores, with a clock behind
+  by however long it slept until `phc2sys` catches it, or for good without it.
 
 ## VM state is derived, not persisted
 
