@@ -15,7 +15,7 @@ export const VmSettings = Schema.Struct({
   rootfsPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   kernelPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   firecrackerPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  vcpuCount: VmVcpuCount.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
+  vcpuCount: VmVcpuCount.pipe(Schema.withDecodingDefault(Effect.succeed(4))),
   memoryMib: VmMemoryMib.pipe(Schema.withDecodingDefault(Effect.succeed(4096))),
   /** Applies when a thread's data disk is created; existing disks keep their size. */
   diskGib: VmDiskGib.pipe(Schema.withDecodingDefault(Effect.succeed(20))),

@@ -407,20 +407,20 @@ describe("ServerSettings worktree defaults", () => {
 });
 
 describe("ServerSettings VM isolation", () => {
-  it("defaults to the images in the T3 home and 2 vCPU, 4 GiB, 20 GiB VMs", () => {
+  it("defaults to the images in the T3 home and 4 vCPU, 4 GiB, 20 GiB VMs", () => {
     expect(decodeServerSettings({}).vm).toEqual({
       imagesDirectory: "",
       rootfsPath: "",
       kernelPath: "",
       firecrackerPath: "",
-      vcpuCount: 2,
+      vcpuCount: 4,
       memoryMib: 4096,
       diskGib: 20,
       idleTimeoutMinutes: 10,
       worktreeMeansVm: false,
     });
-    expect(decodeServerSettings({ vm: { vcpuCount: 4 } }).vm).toMatchObject({
-      vcpuCount: 4,
+    expect(decodeServerSettings({ vm: { vcpuCount: 8 } }).vm).toMatchObject({
+      vcpuCount: 8,
       memoryMib: 4096,
     });
     expect(() => decodeServerSettingsPatch({ vm: { idleTimeoutMinutes: 0 } })).toThrow();

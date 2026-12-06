@@ -135,7 +135,7 @@ The mobile app has no VM controls yet. Turn on **Worktree means VM** to start VM
 
 - **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
 - **Images folder**: where `rootfs.ext4`, `vmlinux`, and `firecracker` are. Under **Advanced**, each file can have its own path.
-- **vCPUs** (default 2) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
+- **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 10 minutes).
 
