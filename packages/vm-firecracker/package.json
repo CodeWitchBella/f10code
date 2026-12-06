@@ -45,7 +45,6 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
-    "node-pty": "catalog:",
     "vite-plus": "catalog:"
   }
 }

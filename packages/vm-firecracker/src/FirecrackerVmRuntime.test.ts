@@ -8,7 +8,6 @@ import { assert, describe, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, ThreadId, type VmState } from "@t3tools/contracts";
 import { AgentScope, agentScopeCommand, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -27,7 +26,6 @@ import * as References from "effect/References";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import * as NodePty from "node-pty";
 
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
 import {
@@ -50,7 +48,9 @@ import {
   type VmThreadRepository,
 } from "./VmRuntime.ts";
 
-const IMAGES = NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
+// T3_VM_TEST_IMAGES tests an image built elsewhere (`vp run vm:image --out`).
+const IMAGES =
+  process.env.T3_VM_TEST_IMAGES ?? NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
 const hasKvmAndImages = (() => {
   try {
     NodeFS.accessSync("/dev/kvm", NodeFS.constants.R_OK | NodeFS.constants.W_OK);
@@ -94,38 +94,6 @@ process.exit(1);
 const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
 const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
 
-const layerNodePty = Layer.succeed(PtyAdapter.PtyAdapter, {
-  spawn: (input) =>
-    Effect.try({
-      try: (): PtyAdapter.PtyProcess => {
-        const pty = NodePty.spawn(input.shell, input.args ?? [], {
-          cwd: input.cwd,
-          cols: input.cols,
-          rows: input.rows,
-          env: input.env,
-          name: "xterm-256color",
-        });
-        return {
-          pid: pty.pid,
-          write: (data) => pty.write(data),
-          resize: (cols, rows) => pty.resize(cols, rows),
-          kill: (signal) => pty.kill(signal),
-          onData: (listener) => {
-            const subscription = pty.onData(listener);
-            return () => subscription.dispose();
-          },
-          onExit: (listener) => {
-            const subscription = pty.onExit((event) =>
-              listener({ exitCode: event.exitCode, signal: event.signal ?? null }),
-            );
-            return () => subscription.dispose();
-          },
-        };
-      },
-      catch: (cause) => new PtyAdapter.PtySpawnError({ adapter: "node-pty", cause }),
-    }),
-});
-
 const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
@@ -156,7 +124,6 @@ const buildRuntime = (input: {
           ...(input.shutdownLimit === undefined ? {} : { shutdownLimit: input.shutdownLimit }),
         }),
       ),
-      Layer.provide(layerNodePty),
       Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
       Layer.provide(
         Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),

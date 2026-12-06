@@ -166,7 +166,7 @@ export const ping = Effect.fn("GuestAgent.ping")(function* (target: GuestAgentTa
 export type GuestSignal = "SIGTERM" | "SIGKILL" | "SIGINT" | "SIGHUP";
 
 export interface GuestExit {
-  /** 255 when a signal ended the process or the connection dropped first, as with ssh. */
+  /** 255 when a signal ended the process or the connection dropped first. */
   readonly code: number;
   readonly signal: number | undefined;
 }

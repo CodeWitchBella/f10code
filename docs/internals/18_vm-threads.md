@@ -18,8 +18,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   through `AgentScope.wrap` with no thread id: the session manager forgets a thread's scope on
   every session open, and force stop and VM stops go through `VmRuntime`, not the scope. The
   launch script execs at every step, so the pid the runtime records is Firecracker's own.
-- **Two channels, both vsock.** The host reaches the guest's sshd (vsock port 22) to run commands,
-  terminals and file copies. The guest reaches the host only through the proxy socket
+- **Two channels, both vsock.** The host reaches the guest agent
+  ([`native/vm-agent`](../../native/vm-agent), vsock port 1024) to run commands, terminals and file
+  copies, one connection per process. The agent runs as guest root to start processes as `agent`,
+  so it refuses every peer but the host (CID 2); a guest process must never reach it. The guest reaches the host only through the proxy socket
   (`<vsock uds>_3128`). Firecracker turns a guest connect to _any_ host port into a connect to
   `<vsock uds>_<port>`, so listening on another such socket opens a new route for every guest.
 - **What comes out of the guest is untrusted input.** That covers the transcript mirror pulled
@@ -203,8 +205,9 @@ memory then belongs to one moment of its data disk.
   A cold boot, and every stop but a hibernate, deletes the whole directory, and a boot never
   restores over a disk it just created; anything that rewrites the data disk in place must delete
   the directory first.
-- **A restore resets vsock.** It drops ssh sessions and guest connections through the proxy
-  socket, so an idle VM hibernates only when it has neither: ssh sessions hold runtime leases, and
+- **A restore resets vsock.** It drops guest agent connections and guest connections through the
+  proxy socket, so an idle VM hibernates only when it has neither: agent connections hold runtime
+  leases, and
   the proxy counts connections. A new channel across vsock must be counted the same way, or
   hibernation silently cuts it. A server stop kills guest sessions after `sync`, before the
   snapshot, because restart recovery re-runs interrupted turns.

@@ -4,6 +4,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
+  buildGuestAgent,
   buildGuestImage,
   findGuestImageBuildTools,
   GUEST_IMAGE_FILES,
@@ -61,6 +62,11 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     onNone: () => path.join(home, ".t3", "vm", "images"),
     onSome: (out) => path.resolve(out),
   });
+  const output = (chunk: Uint8Array) => Effect.sync(() => process.stdout.write(chunk));
+  yield* buildGuestAgent(
+    path.resolve(yield* path.fromFileUrl(new URL("..", import.meta.url))),
+    output,
+  );
   const sources = yield* guestImageSources;
   const inputs = yield* guestImageInputs(sources);
   const files = input.force ? GUEST_IMAGE_FILES : yield* staleGuestImageFiles(directory, inputs);
@@ -76,7 +82,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     inputs,
     sources,
     tools: found?.tools,
-    output: (chunk) => Effect.sync(() => process.stdout.write(chunk)),
+    output,
   });
   yield* Console.log(`VM image ready in ${directory}`);
   for (const name of GUEST_IMAGE_FILES) {

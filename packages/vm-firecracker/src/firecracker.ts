@@ -97,19 +97,6 @@ const converse = Effect.fnUntraced(function* (
   return text;
 }, Effect.scoped);
 
-/**
- * Whether the guest's sshd answers through the vsock handshake. Before the guest
- * listens, Firecracker closes the connection without `OK`. Untraced like `converse`.
- */
-export const guestSshAnswers = Effect.fnUntraced(
-  function* (vsockPath: string) {
-    const text = yield* converse(vsockPath, "CONNECT 22\n", (answer) => answer.includes("SSH-"));
-    return text.startsWith("OK ");
-  },
-  Effect.timeout("2 seconds"),
-  Effect.orElseSucceed(() => false),
-);
-
 const encoder = new TextEncoder();
 
 // Firecracker sends a body (a JSON fault message) only with a refusal, sized by its Content-Length.

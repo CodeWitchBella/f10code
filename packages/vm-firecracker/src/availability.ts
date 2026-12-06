@@ -11,8 +11,6 @@ export interface VmHostFiles {
 }
 
 export interface VmHostTools {
-  readonly ssh: string;
-  readonly sshKeygen: string;
   readonly mkfsExt4: string;
   readonly git: string;
   readonly mksquashfs: string;
@@ -106,10 +104,6 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
 
   const findTool = (name: string, extra: ReadonlyArray<string>) =>
     findHostTool(name, input.searchPath, extra);
-  const ssh = yield* findTool("ssh", []);
-  if (ssh === undefined) return unavailable("host-tool-missing", "ssh");
-  const sshKeygen = yield* findTool("ssh-keygen", []);
-  if (sshKeygen === undefined) return unavailable("host-tool-missing", "ssh-keygen");
   const mkfsExt4 = yield* findTool("mkfs.ext4", SBIN_DIRECTORIES);
   if (mkfsExt4 === undefined) return unavailable("host-tool-missing", "mkfs.ext4");
   const git = yield* findTool("git", []);
@@ -120,6 +114,6 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   return {
     availability: { available: true },
     files,
-    tools: { ssh, sshKeygen, mkfsExt4, git, mksquashfs },
+    tools: { mkfsExt4, git, mksquashfs },
   } satisfies VmHostProbe;
 });

@@ -14,11 +14,10 @@ RUN apt-get update \
     curl \
     git \
     linuxptp \
-    openssh-server \
     procps \
     socat \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/log/* \
-    /etc/ssh/ssh_host_* /etc/ssh/sshd_config.d /etc/motd \
+    /etc/motd \
   && userdel --remove node \
   && useradd --uid 1000 --user-group --shell /bin/bash --home-dir /home/agent --no-create-home agent \
   && usermod --password '*' agent \
@@ -32,5 +31,5 @@ RUN apt-get update \
 
 COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0644 resolv.conf /etc/resolv.conf
-COPY --chmod=0644 sshd_config /etc/ssh/sshd_config
 COPY --chmod=0755 t3-init /sbin/t3-init
+COPY --chmod=0755 t3-vm-agent /usr/local/sbin/t3-vm-agent

@@ -3,13 +3,11 @@
 # VM; per-VM state lives on the data disk (/dev/vdb), over the project layer
 # (/dev/vdc), a read-only squashfs of the repository shared by the project's VMs.
 # Claude comes on its own read-only squashfs (/dev/vdd), mounted at /opt/claude.
-# There is no NIC: the host reaches sshd over vsock port 22, and the guest
-# reaches the host proxy through forwarders on 127.0.0.1:3128 and 127.0.0.1:80
-# (vsock CID 2, PROXY_PORT).
+# There is no NIC: the host runs commands through the guest agent on vsock port
+# AGENT_PORT, and the guest reaches the host proxy through forwarders on
+# 127.0.0.1:3128 and 127.0.0.1:80 (vsock CID 2, PROXY_PORT).
 #
-# Data disk contract (the host creates it with `mkfs.ext4 -d`):
-#   t3/ssh_host_ed25519_key   per-VM sshd host key (the host pins its public half)
-#   t3/authorized_keys        per-VM client key the host connects with, as `agent`
+# Data disk contract (the host creates it with `mkfs.ext4`):
 #   upper/, work/, home/      created here on first boot; /workspace is upper/
 #                             over the layer, and only valid over that layer
 #
@@ -22,6 +20,7 @@ export PATH
 umask 022
 
 PROXY_PORT=3128
+AGENT_PORT=1024
 DATA=/mnt/data
 
 log() { echo "t3-init: $*"; }
@@ -99,12 +98,6 @@ if [ ! -d "$DATA/home" ]; then
 fi
 mount --bind "$DATA/home" /home/agent || fail "cannot mount /home/agent"
 
-[ -f "$DATA/t3/ssh_host_ed25519_key" ] || fail "data disk has no t3/ssh_host_ed25519_key"
-[ -f "$DATA/t3/authorized_keys" ] || fail "data disk has no t3/authorized_keys"
-install -d -m 0755 /run/sshd /run/t3
-install -m 0600 "$DATA/t3/ssh_host_ed25519_key" /run/t3/ssh_host_ed25519_key
-install -m 0644 "$DATA/t3/authorized_keys" /run/t3/authorized_keys
-
 supervise() {
   while :; do
     "$@"
@@ -122,7 +115,8 @@ if [ -c /dev/ptp0 ] && chown root:clock /dev/ptp0 && chmod 0660 /dev/ptp0; then
 else
   log "no usable /dev/ptp0, the clock will not follow the host's"
 fi
-supervise socat VSOCK-LISTEN:22,reuseaddr,fork EXEC:"/usr/sbin/sshd -i -e" &
+# Root, to start each process as `agent` (uid 1000); it accepts only the host (CID 2).
+supervise t3-vm-agent --vsock-port "$AGENT_PORT" --uid 1000 --gid 1000 &
 supervise setpriv --reuid=nobody --regid=nogroup --clear-groups \
   socat TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork VSOCK-CONNECT:2:"$PROXY_PORT" &
 supervise setpriv --reuid=nobody --regid=nogroup --clear-groups \

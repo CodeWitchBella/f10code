@@ -1,6 +1,6 @@
 /**
  * `VmRuntime` on Firecracker: one VM per thread, a shared read-only rootfs, a per-thread
- * data disk over a shared project layer, guest commands over ssh through the vsock socket.
+ * data disk over a shared project layer, guest commands through the guest agent on the vsock socket.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem has no statfs.
 import * as NodeFSP from "node:fs/promises";
@@ -9,7 +9,6 @@ import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import { ThreadId, type VmSettings, type VmState } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -24,7 +23,6 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
-import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -38,7 +36,6 @@ import {
   apiAnswers,
   createSnapshot,
   firecrackerConfigJson,
-  guestSshAnswers,
   loadSnapshot,
   PROXY_VSOCK_PORT,
   sendCtrlAltDel,
@@ -68,14 +65,8 @@ import {
   vmRuntimeRoot,
   writeRecord,
 } from "./processRecords.ts";
-import {
-  guestCommandLine,
-  SESSION_MARKER,
-  signalSessionCommand,
-  sshArguments,
-  sshEnvironment,
-  type SshTarget,
-} from "./ssh.ts";
+import * as GuestAgent from "./guestAgent.ts";
+import { makeGuestPty } from "./guestPty.ts";
 import {
   shortHash,
   threadDirectoryName,
@@ -92,6 +83,8 @@ import {
   VmRuntime,
   VmRuntimeConfig,
   VmUnavailableError,
+  VM_GUEST_HOME,
+  VM_GUEST_WORKSPACE,
   type VmCommand,
   type VmHandle,
   type VmProcess,
@@ -110,9 +103,21 @@ const MAX_UNIX_SOCKET_PATH = 107;
 const GUEST_PATH_MISSING = 66;
 const HIBERNATION_EXPIRY_SWEEP = Duration.hours(1);
 const SHUTDOWN_LIMIT = Duration.seconds(15);
+// Answers within 50 ms once listening; until then Firecracker refuses the connection at once.
+const AGENT_PING_TIMEOUT = Duration.seconds(2);
+
+/** Every guest process starts with exactly this plus its command's own `env`. */
+const GUEST_BASE_ENV: Readonly<Record<string, string>> = {
+  HOME: VM_GUEST_HOME,
+  USER: "agent",
+  LOGNAME: "agent",
+  SHELL: "/bin/bash",
+  PATH: "/usr/local/bin:/usr/bin:/bin",
+  LANG: "C.UTF-8",
+};
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const isGuestArchiveError = Schema.is(GuestArchiveError);
 const isThreadId = Schema.is(ThreadId);
 const HASHED_DIRECTORY = /^id-[0-9a-f]{16}$/u;
@@ -120,13 +125,7 @@ const HASHED_DIRECTORY = /^id-[0-9a-f]{16}$/u;
 /** A host-side boot step failed; the cause of a `VmBootError`. */
 class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepError", {
   // `repository`: the thread has no repository and branch to layer a new disk over.
-  step: Schema.Literals([
-    "ssh-keygen",
-    "mkfs.ext4",
-    "repository",
-    "socket-path",
-    "runtime-directory",
-  ]),
+  step: Schema.Literals(["mkfs.ext4", "repository", "socket-path", "runtime-directory"]),
   exitCode: Schema.optional(Schema.Number),
 }) {}
 
@@ -134,9 +133,6 @@ interface ThreadPaths {
   readonly directory: string;
   readonly dataDisk: string;
   readonly layer: string;
-  readonly keys: string;
-  readonly clientKey: string;
-  readonly knownHosts: string;
   readonly config: string;
   readonly serialLog: string;
   readonly record: string;
@@ -162,15 +158,15 @@ interface RunningVm {
   readonly firecracker: ChildProcessSpawner.ChildProcessHandle;
   readonly exited: Deferred.Deferred<void>;
   readonly guestCid: number;
-  readonly ssh: { readonly path: string; readonly target: SshTarget };
+  readonly agent: GuestAgent.GuestAgentTarget;
   /** Guest connections open through the proxy socket; a restore would close them. */
   readonly proxyConnections: { open: number };
   /** Its encoded `HibernationInputs`, recorded beside each snapshot. */
   readonly inputs: string;
   readonly memoryBytes: number;
   leases: number;
-  /** The guest session ids of open spawned commands. */
-  readonly sessions: Set<number>;
+  /** Open spawned commands, which a server stop kills before it snapshots. */
+  readonly sessions: Set<GuestAgent.GuestAgentProcess>;
   idleTimer: Fiber.Fiber<void> | undefined;
   /** `Full` once a snapshot failed: its memory file is gone, and a diff needs it as the base. */
   snapshotType: "Full" | "Diff";
@@ -195,26 +191,17 @@ interface ThreadEntry {
   failure: VmState["failure"];
 }
 
-function concatBytes(left: Uint8Array, right: Uint8Array): Uint8Array {
-  const joined = new Uint8Array(left.length + right.length);
-  joined.set(left);
-  joined.set(right, left.length);
-  return joined;
-}
-
 const make = Effect.gen(function* () {
   const config = yield* VmRuntimeConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const agentScope = yield* AgentScope;
   const proxyHandler = yield* VmProxyHandler;
   const repositoryFor = yield* VmRepositorySource;
   const claudeFor = yield* VmClaudeSource;
   const imageGate = yield* VmImageGate;
   const environment = yield* HostProcess.Environment;
-  const nodePath = yield* HostProcess.ExecutablePath;
   const userId = yield* HostProcess.UserId;
   const layerContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   // Only these: the full layer context carries the layer's Scope, which would replace a caller's
@@ -260,7 +247,6 @@ const make = Effect.gen(function* () {
 
   const pathsFor = (threadId: ThreadId): ThreadPaths => {
     const directory = path.join(threadsDirectory, threadDirectoryName(threadId));
-    const keys = path.join(directory, "keys");
     const runtime = path.join(runtimeRoot, shortHash(`${config.stateDir}\0${threadId}`));
     const vsock = path.join(runtime, "v.sock");
     const hibernation = path.join(directory, "hibernation");
@@ -268,9 +254,6 @@ const make = Effect.gen(function* () {
       directory,
       dataDisk: path.join(directory, "data.ext4"),
       layer: path.join(directory, THREAD_LAYER_FILE),
-      keys,
-      clientKey: path.join(keys, "client_key"),
-      knownHosts: path.join(keys, "known_hosts"),
       config: path.join(directory, "firecracker.json"),
       serialLog: path.join(directory, "serial.log"),
       record: path.join(directory, RECORD_FILE),
@@ -318,7 +301,7 @@ const make = Effect.gen(function* () {
   };
 
   const runTool = Effect.fn("VmRuntime.runTool")(function* (
-    step: "ssh-keygen" | "mkfs.ext4",
+    step: "mkfs.ext4",
     command: string,
     args: ReadonlyArray<string>,
   ) {
@@ -328,37 +311,12 @@ const make = Effect.gen(function* () {
     if (exitCode !== 0) return yield* new VmHostStepError({ step, exitCode });
   });
 
-  // The data disk carries the guest's sshd host key and our client key (the guest
-  // image's init copies them out); the host keeps the client key and pins the host key.
+  // An empty file system: the guest image's init lays out its folders on first boot.
   const createDisk = Effect.fn("VmRuntime.createDisk")(function* (
     paths: ThreadPaths,
     tools: VmHostTools,
     diskGib: number,
   ) {
-    const staging = path.join(paths.directory, "staging");
-    const hostKey = path.join(staging, "t3", "ssh_host_ed25519_key");
-    yield* fs.remove(staging, { recursive: true, force: true });
-    yield* fs.remove(paths.keys, { recursive: true, force: true });
-    yield* fs.makeDirectory(path.join(staging, "t3"), { recursive: true, mode: 0o700 });
-    yield* fs.makeDirectory(paths.keys, { recursive: true, mode: 0o700 });
-    const keygen = (file: string, comment: string) =>
-      runTool("ssh-keygen", tools.sshKeygen, [
-        "-q",
-        "-t",
-        "ed25519",
-        "-N",
-        "",
-        "-C",
-        comment,
-        "-f",
-        file,
-      ]);
-    yield* keygen(hostKey, "t3-vm-host");
-    yield* keygen(paths.clientKey, "t3-vm-client");
-    const hostPublic = (yield* fs.readFileString(`${hostKey}.pub`)).trim().split(" ");
-    yield* fs.writeFileString(paths.knownHosts, `t3-vm ${hostPublic[0]} ${hostPublic[1]}\n`);
-    yield* fs.copyFile(`${paths.clientKey}.pub`, path.join(staging, "t3", "authorized_keys"));
-    yield* fs.remove(`${hostKey}.pub`);
     const pending = `${paths.dataDisk}.pending`;
     yield* fs.remove(pending, { force: true });
     // Sized first, mkfs discards it and trusts the zeros, so neither it nor the guest's lazy init
@@ -371,14 +329,11 @@ const make = Effect.gen(function* () {
       "lazy_journal_init=1",
       "-J",
       "size=32",
-      "-d",
-      staging,
       "-L",
       "t3-data",
       pending,
     ]);
     yield* fs.rename(pending, paths.dataDisk);
-    yield* fs.remove(staging, { recursive: true, force: true });
   });
 
   // Sockets live in a short runtime directory only we can enter.
@@ -621,7 +576,7 @@ const make = Effect.gen(function* () {
 
   /**
    * Snapshots a VM's memory and stops it, so what the agent left running is still there next
-   * start. A restore resets vsock, so ssh sessions (leases) and guest connections through the
+   * start. A restore resets vsock, so guest agent sessions (leases) and guest connections through the
    * proxy must not span it: an idle VM that has either keeps running. At shutdown they close
    * with the server anyway. Under the thread's lock.
    */
@@ -643,10 +598,10 @@ const make = Effect.gen(function* () {
     );
     // Their processes would outlive the restore, beside the ones recovery starts in their place.
     if (reason === "shutdown" && vm.sessions.size > 0) {
-      yield* runHelperCommand(
-        vm,
-        signalSessionCommand(Array.from(vm.sessions), "SIGKILL"),
-        "kill",
+      yield* Effect.forEach(
+        Array.from(vm.sessions),
+        (process) => process.signal("SIGKILL").pipe(Effect.ignore),
+        { concurrency: "unbounded", discard: true },
       ).pipe(Effect.timeout(GUEST_SYNC_TIMEOUT), Effect.ignore);
     }
     const awake = yield* Deferred.make<void>();
@@ -955,15 +910,7 @@ const make = Effect.gen(function* () {
           firecracker,
           exited,
           guestCid,
-          ssh: {
-            path: tools.ssh,
-            target: {
-              identityFile: paths.clientKey,
-              knownHostsFile: paths.knownHosts,
-              vsockPath: paths.vsock,
-              nodePath,
-            },
-          },
+          agent: { path: paths.vsock, vsockPort: GuestAgent.GUEST_AGENT_PORT },
           proxyConnections,
           inputs,
           memoryBytes: settings.memoryMib * 1024 ** 2,
@@ -1044,16 +991,26 @@ const make = Effect.gen(function* () {
           }
         }
 
-        const ready = yield* untilExit(
-          guestSshAnswers(paths.vsock).pipe(
+        const version = yield* untilExit(
+          GuestAgent.ping(vm.agent).pipe(
+            Effect.timeout(AGENT_PING_TIMEOUT),
+            Effect.option,
             Effect.repeat({
-              until: (answered) => answered,
+              until: Option.isSome,
               schedule: Schedule.spaced("50 millis"),
             }),
+            Effect.map(Option.getOrUndefined),
           ),
-          false,
+          undefined,
         );
-        if (!ready) return yield* new VmBootError({ threadId, stage: "connect" });
+        if (version === undefined) return yield* new VmBootError({ threadId, stage: "connect" });
+        if (version !== GuestAgent.GUEST_AGENT_PROTOCOL) {
+          return yield* new VmBootError({
+            threadId,
+            stage: "connect",
+            detail: `The VM image's guest agent speaks protocol ${version}, and this server needs ${GuestAgent.GUEST_AGENT_PROTOCOL}. Rebuild the image with \`vp run vm:image\`.`,
+          });
+        }
         return vm;
       }).pipe(Effect.onError(() => cleanup));
     });
@@ -1091,7 +1048,30 @@ const make = Effect.gen(function* () {
     return { vm: yield* launch(undefined), createdDisk };
   });
 
-  // The guest command runs as its ssh session's leader; it reports its pid first on stderr.
+  const agentOpen = Effect.fnUntraced(function* (
+    vm: RunningVm,
+    input: VmCommand,
+    operation: VmCommandError["operation"],
+    pty?: { readonly cols: number; readonly rows: number },
+  ) {
+    const commandError = (cause: unknown) =>
+      new VmCommandError({ threadId: vm.threadId, operation, cause });
+    const env = { ...GUEST_BASE_ENV, ...input.env };
+    if (input.command.length === 0) {
+      return yield* commandError(new Error("A guest command needs a program."));
+    }
+    if (!Object.keys(env).every((name) => ENV_NAME.test(name))) {
+      return yield* commandError(new Error("Guest environment names must be shell names."));
+    }
+    return yield* GuestAgent.open(vm.agent, {
+      command: input.command,
+      env,
+      cwd: input.cwd ?? VM_GUEST_WORKSPACE,
+      ...(pty === undefined ? {} : { pty }),
+    }).pipe(Effect.mapError(commandError));
+  });
+
+  // The guest command runs as the leader of its own session, which signals reach whole.
   const spawnGuest = Effect.fn("VmRuntime.spawnGuest")(function* (
     entry: ThreadEntry,
     vm: RunningVm,
@@ -1102,121 +1082,48 @@ const make = Effect.gen(function* () {
       new VmCommandError({ threadId: vm.threadId, operation, cause });
     yield* Effect.acquireRelease(acquireLease(vm), () => releaseLease(entry, vm));
     yield* awaitRunning(entry, vm);
-    const remote = yield* Effect.try({
-      try: () => guestCommandLine({ ...input, reportSession: true }),
-      catch: commandError,
-    });
-    const child = yield* spawner
-      .spawn(
-        ChildProcess.make(vm.ssh.path, [...sshArguments(vm.ssh.target, { tty: false }), remote], {
-          cwd: vm.paths.directory,
-          env: sshEnvironment(),
-          extendEnv: false,
-          forceKillAfter: "1 second",
-        }),
-      )
-      .pipe(Effect.mapError(commandError));
-
-    const session = yield* Deferred.make<number | undefined>();
-    const stderr = yield* Queue.sliding<Uint8Array, VmCommandError | Cause.Done>(256);
-    let pending: Uint8Array = new Uint8Array();
-    let found = false;
-    const forward = (chunk: Uint8Array) =>
-      chunk.length === 0 ? Effect.void : Queue.offer(stderr, chunk).pipe(Effect.asVoid);
-    yield* child.stderr.pipe(
-      Stream.runForEach(
-        Effect.fnUntraced(function* (chunk) {
-          if (found) return yield* forward(chunk);
-          pending = concatBytes(pending, chunk);
-          for (let end = pending.indexOf(10); end >= 0 && !found; end = pending.indexOf(10)) {
-            const line = decoder.decode(pending.subarray(0, end));
-            if (line.startsWith(SESSION_MARKER)) {
-              found = true;
-              const pid = Number.parseInt(line.slice(SESSION_MARKER.length), 10);
-              const leader = Number.isSafeInteger(pid) ? pid : undefined;
-              if (leader !== undefined) vm.sessions.add(leader);
-              yield* Deferred.succeed(session, leader);
-            } else {
-              yield* forward(pending.subarray(0, end + 1));
-            }
-            pending = pending.subarray(end + 1);
-          }
-          // ssh's own messages are short lines; anything else means there is no marker.
-          if (!found && pending.length > 65_536) {
-            found = true;
-            yield* Deferred.succeed(session, undefined);
-          }
-          if (found) {
-            yield* forward(pending);
-            pending = new Uint8Array();
-          }
-        }),
-      ),
-      Effect.matchCauseEffect({
-        onFailure: (cause) => Queue.fail(stderr, commandError(Cause.squash(cause))),
-        onSuccess: () => forward(pending).pipe(Effect.andThen(Queue.end(stderr))),
-      }),
-      Effect.ensuring(Deferred.succeed(session, undefined)),
-      // stderr ends with ssh, so with the session.
-      Effect.ensuring(
-        Deferred.await(session).pipe(
-          Effect.map((leader) => leader !== undefined && vm.sessions.delete(leader)),
-        ),
-      ),
+    const child = yield* agentOpen(vm, input, operation);
+    yield* Effect.acquireRelease(
+      Effect.sync(() => vm.sessions.add(child)),
+      () => Effect.sync(() => vm.sessions.delete(child)),
+    );
+    const exited = yield* Deferred.make<number>();
+    yield* child.exit.pipe(
+      Effect.flatMap((exit) => Deferred.succeed(exited, exit.code)),
       Effect.forkScoped,
     );
-
-    const exitCode = child.exitCode.pipe(Effect.map(Number), Effect.mapError(commandError));
-    const kill = Effect.fn("VmRuntime.kill")(function* (signal: VmSignal = "SIGTERM") {
-      const leader = yield* Deferred.await(session);
-      if (leader === undefined || vm.stopping) {
-        yield* child.kill({ killSignal: signal }).pipe(Effect.ignore);
-        return;
-      }
-      yield* runHelperCommand(vm, signalSessionCommand([leader], signal), "kill");
-    });
+    const kill = (signal: VmSignal = "SIGTERM") =>
+      child.signal(signal).pipe(Effect.mapError(commandError));
+    // Closing the connection also ends the session, after the agent's own grace.
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
-        if (!(yield* child.isRunning.pipe(Effect.orElseSucceed(() => false)))) return;
+        if (yield* Deferred.isDone(exited)) return;
         yield* kill("SIGTERM").pipe(Effect.ignore);
-        const ended = yield* exitCode.pipe(
-          Effect.timeoutOption(TERMINATE_GRACE),
-          Effect.orElseSucceed(() => Option.some(-1)),
-        );
+        const ended = yield* Deferred.await(exited).pipe(Effect.timeoutOption(TERMINATE_GRACE));
         if (Option.isNone(ended)) yield* kill("SIGKILL").pipe(Effect.ignore);
-      }).pipe(Effect.ignore),
+      }),
     );
 
     return {
-      stdin: child.stdin.pipe(Sink.mapError(commandError)),
+      stdin: Sink.forEach((chunk: Uint8Array) => child.write(chunk)).pipe(
+        Sink.mapEffect(() => child.endInput),
+        Sink.mapError(commandError),
+      ),
       stdout: child.stdout.pipe(Stream.mapError(commandError)),
-      stderr: Stream.fromQueue(stderr),
-      exitCode,
+      stderr: child.stderr.pipe(Stream.mapError(commandError)),
+      exitCode: Deferred.await(exited),
       kill,
     } satisfies VmProcess;
   });
 
-  // Host-side helper commands (kill, copy, pull); they hold no idle lease of their own.
+  // Host-side helper commands (the guest `sync`); they hold no idle lease of their own.
   const runHelperCommand = Effect.fn("VmRuntime.runHelperCommand")(function* (
     vm: RunningVm,
     command: ReadonlyArray<string>,
     operation: VmCommandError["operation"],
   ) {
-    const commandError = (cause: PlatformError.PlatformError) =>
-      new VmCommandError({ threadId: vm.threadId, operation, cause });
-    const child = yield* spawner
-      .spawn(
-        ChildProcess.make(
-          vm.ssh.path,
-          [
-            ...sshArguments(vm.ssh.target, { tty: false }),
-            guestCommandLine({ command, reportSession: false }),
-          ],
-          { cwd: vm.paths.directory, env: sshEnvironment(), extendEnv: false, stdin: "ignore" },
-        ),
-      )
-      .pipe(Effect.mapError(commandError));
-    yield* child.exitCode.pipe(Effect.mapError(commandError));
+    const child = yield* agentOpen(vm, { command }, operation);
+    yield* child.exit;
   }, Effect.scoped);
 
   const collect = (stream: Stream.Stream<Uint8Array, VmCommandError>) =>
@@ -1276,40 +1183,23 @@ const make = Effect.gen(function* () {
     openPty: Effect.fn("VmRuntime.openPty")(function* (input: Parameters<VmHandle["openPty"]>[0]) {
       yield* acquireLease(vm);
       const released = Effect.suspend(() => releaseLease(entry, vm));
+      const scope = yield* Scope.make();
+      const closed = Scope.close(scope, Exit.void).pipe(Effect.andThen(released));
       const opened = Effect.gen(function* () {
         yield* awaitRunning(entry, vm);
-        const remote = yield* Effect.try({
-          try: () =>
-            guestCommandLine({
-              command: ["/bin/bash", "-l"],
-              env: { TERM: "xterm-256color", ...input.env },
-              cwd: input.cwd,
-              reportSession: false,
-            }),
-          catch: (cause) =>
-            new VmCommandError({ threadId: vm.threadId, operation: "openPty", cause }),
-        });
-        // A host PTY around ssh -tt: resizing it reaches the guest as a window change.
-        const pty = yield* ptyAdapter
-          .spawn({
-            shell: vm.ssh.path,
-            args: [...sshArguments(vm.ssh.target, { tty: true }), remote],
-            cwd: vm.paths.directory,
-            cols: input.cols,
-            rows: input.rows,
-            env: sshEnvironment(),
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) => new VmCommandError({ threadId: vm.threadId, operation: "openPty", cause }),
-            ),
-          );
-        pty.onExit(() => {
-          runFork(released);
-        });
-        return pty;
+        const child = yield* agentOpen(
+          vm,
+          {
+            command: ["/bin/bash", "-l"],
+            env: { TERM: "xterm-256color", ...input.env },
+            ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+          },
+          "openPty",
+          { cols: input.cols, rows: input.rows },
+        ).pipe(Scope.provide(scope));
+        return yield* makeGuestPty(child, provideHost(closed), scope);
       });
-      return yield* opened.pipe(Effect.onError(() => released));
+      return yield* opened.pipe(Effect.onError(() => closed));
     }, provideHost),
     copyIn: Effect.fn("VmRuntime.copyIn")(function* (input: Parameters<VmHandle["copyIn"]>[0]) {
       const data =

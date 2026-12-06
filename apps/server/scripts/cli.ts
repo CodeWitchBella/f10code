@@ -80,6 +80,30 @@ const buildCmd = Command.make(
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
 
+      // The bundle inlines the guest agent for VM images; only x86_64 Linux runs VM threads.
+      if ((yield* HostProcess.Platform) === "linux")
+        yield* runCommand(
+          ChildProcess.make(
+            "cargo",
+            [
+              "build",
+              "--release",
+              "--locked",
+              "--target",
+              "x86_64-unknown-linux-musl",
+              "--manifest-path",
+              path.join(repoRoot, "native/vm-agent/Cargo.toml"),
+            ],
+            { stdout: config.verbose ? "inherit" : "ignore", stderr: "inherit", shell: false },
+          ),
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning(
+              `[cli] The VM guest agent didn't build, so this bundle can't build VM images: ${error.message}`,
+            ),
+          ),
+        );
+
       yield* Effect.log("[cli] Running tsdown...");
       yield* runCommand(
         ChildProcess.make(process.execPath, ["--run", "build:bundle"], {

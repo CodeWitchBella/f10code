@@ -1,6 +1,6 @@
 /**
  * One VM per VM-isolated thread. Callers get a handle from `ensure` and run guest
- * commands through it; how the host reaches the guest (ssh over vsock in v1) stays
+ * commands through it; how the host reaches the guest (the guest agent over vsock) stays
  * behind this interface.
  */
 import {

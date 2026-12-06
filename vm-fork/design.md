@@ -35,11 +35,14 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
 - **A mirror of the remote for the git route.** Serving the project's own `.git` needs no fetch
   credentials or mirror upkeep, works for projects without a remote, and lets a thread start from
   unpushed local commits.
-- **A custom guest agent for exec, PTYs and files.** sshd over vsock needed no guest code to prove
-  isolation, and `VmRuntime` hides the transport so an agent can replace it.
+- **sshd over vsock for exec and PTYs** (v1's transport). It needed no guest code to prove
+  isolation, but cost an ssh client and a vsock proxy process per command on the host, keys on
+  every disk, and OpenSSH on the host. The guest agent is a static Rust binary the server ships
+  (so the image copies it in rather than compiling it), and its protocol carries process ids, so
+  reattaching to a process after a restore can come later without a new transport.
 - **The jailer.** It must be started as root. Firecracker runs as the server's user with its own
   seccomp filters; the jailer is a later opt-in.
-- **Keeping VMs running across server restarts.** The proxy socket and every ssh session end with
+- **Keeping VMs running across server restarts.** The proxy socket and every agent connection end with
   the server, so the turn in flight needs the resume path either way, and a VM with no server has
   nothing to idle-stop it. The server stop hibernates every VM instead, sessions or not
   ([hibernation.md](hibernation.md)): a diff snapshot writes only the pages the guest touched, a

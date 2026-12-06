@@ -3,6 +3,7 @@ import "vite-plus/test/config";
 import * as NodeFS from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
@@ -24,12 +25,29 @@ export { shouldBundleCliDependency };
 const repoEnv = loadRepoEnv();
 // The server builds VM images from these (`guestImageSources`); a packaged one has no checkout.
 const vmGuestImageDir = NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/image");
-const vmGuestImage = NodeFS.readdirSync(vmGuestImageDir)
-  .toSorted()
-  .map((name) => ({
+// The guest agent's static binary (`node scripts/cli.ts build` compiles it); a bundle without one
+// can't build VM images, as `guestImageSources` then reports.
+const vmGuestAgentPath = NodePath.join(
+  import.meta.dirname,
+  "../../native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent",
+);
+const vmGuestImage = [
+  ...NodeFS.readdirSync(vmGuestImageDir).map((name) => ({
     name,
     content: NodeFS.readFileSync(NodePath.join(vmGuestImageDir, name), "utf8"),
-  }));
+  })),
+  ...(NodeFS.existsSync(vmGuestAgentPath)
+    ? [
+        {
+          name: "t3-vm-agent",
+          content: NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString(
+            "base64",
+          ),
+          gzipBase64: true,
+        },
+      ]
+    : []),
+].toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
