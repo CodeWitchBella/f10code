@@ -472,7 +472,9 @@ describe("FirecrackerVmRuntime", () => {
           const memory = path.join(hibernation, "memory");
           const states = yield* Queue.unbounded<string>();
           yield* runtime.state(threadId).pipe(
-            Stream.runForEach((state) => Queue.offer(states, state.status)),
+            Stream.runForEach((state) =>
+              Queue.offer(states, state.hibernated === true ? "hibernated" : state.status),
+            ),
             Effect.forkScoped({ startImmediately: true }),
           );
           const awaitState = (status: string) =>
@@ -505,7 +507,7 @@ describe("FirecrackerVmRuntime", () => {
           // Once the connection closes, the VM hibernates and its next start restores it.
           yield* Deferred.succeed(release, undefined);
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
-          yield* awaitState("stopped");
+          yield* awaitState("hibernated");
           assert.isTrue(yield* fs.exists(vmstate));
           // A diff after a cold boot holds only the pages the guest touched.
           const info = yield* fs.stat(memory);
@@ -517,6 +519,7 @@ describe("FirecrackerVmRuntime", () => {
           yield* Effect.sleep("1 second");
           const restored = yield* runtime.ensure(threadId);
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
+          yield* awaitState("running");
           const hostMs = yield* Clock.currentTimeMillis;
           const clock = yield* restored.exec({
             command: ["node", "-e", GUEST_CLOCK_CAUGHT_UP, String(hostMs)],
@@ -554,7 +557,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(late.exitCode, 0, late.stderr);
 
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
-          yield* awaitState("stopped");
+          yield* awaitState("hibernated");
           const again = yield* runtime.ensure(threadId);
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
           assert.equal(yield* sleeper(again), pid);
@@ -564,8 +567,9 @@ describe("FirecrackerVmRuntime", () => {
 
           // Force stop drops what a hibernated VM kept.
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
-          yield* awaitState("stopped");
+          yield* awaitState("hibernated");
           yield* runtime.stop(threadId);
+          yield* awaitState("stopped");
           assert.isFalse(yield* fs.exists(hibernation));
           const fresh = yield* runtime.ensure(threadId);
           assert.equal(yield* sleeper(fresh), "");
@@ -573,7 +577,7 @@ describe("FirecrackerVmRuntime", () => {
           // A snapshot that won't load is dropped for a cold boot.
           yield* startDetached(fresh, "sleep 9999");
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
-          yield* awaitState("stopped");
+          yield* awaitState("hibernated");
           yield* fs.writeFileString(path.join(hibernation, "vmstate"), "not a snapshot");
           const rebooted = yield* runtime.ensure(threadId);
           assert.equal(
@@ -586,7 +590,7 @@ describe("FirecrackerVmRuntime", () => {
           // A snapshot of a VM sized otherwise than a cold boot would be is dropped unused.
           yield* startDetached(rebooted, "sleep 9999");
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
-          yield* awaitState("stopped");
+          yield* awaitState("hibernated");
           assert.isTrue(yield* fs.exists(path.join(hibernation, "inputs")));
           memoryMib = 640;
           const resized = yield* runtime.ensure(threadId);

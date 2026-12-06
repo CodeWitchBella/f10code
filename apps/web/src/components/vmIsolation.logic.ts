@@ -176,13 +176,23 @@ export function resolveVmStatus(
         failure: null,
       };
     case "stopped":
-      return {
-        label: resolve(msg({ context: "VM status" })`Stopped`),
-        description: resolve(
-          msg("The VM is stopped and keeps its disk. The next turn or terminal starts it."),
-        ),
-        failure: null,
-      };
+      return state.hibernated === true
+        ? {
+            label: resolve(msg({ context: "VM status" })`Hibernated`),
+            description: resolve(
+              msg(
+                "The VM is saved with what it was running. The next turn or terminal resumes it.",
+              ),
+            ),
+            failure: null,
+          }
+        : {
+            label: resolve(msg({ context: "VM status" })`Stopped`),
+            description: resolve(
+              msg("The VM is stopped and keeps its disk. The next turn or terminal starts it."),
+            ),
+            failure: null,
+          };
     case "absent":
       return ranTurn
         ? {

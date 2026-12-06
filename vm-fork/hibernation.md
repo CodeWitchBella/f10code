@@ -85,15 +85,16 @@ and why. This file is what's left; remove an item when it ships.
   lock it checks again that the VM isn't running and `vmstate` is the one measured. An `id-<hash>`
   directory no thread on this server resolves to has no lock to take, so it only counts. As a
   guard, a VM whose `memory` base has gone writes a full snapshot instead of a diff.
+- `VmState`'s `stopped` carries `hibernated: true` while `hibernation/vmstate` exists, optional so
+  an older client still shows **Stopped**. The runtime publishes a change wherever `vmstate` comes
+  or goes (hibernate, restore, cold boot, Force stop, expiry and eviction), and the thread header
+  shows **VM · Hibernated**. Force stop is only offered for a run that ignores Stop, so a
+  hibernated VM's way out without a turn is Delete VM.
 
 ## Agreed design
 
 Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 
-- **State and UI: a field on `stopped`.** `VmRuntime.state` derives a hibernated flag from
-  `<thread>/hibernation/vmstate`, and `VmState`'s `stopped` gets an optional field for it, so a client
-  older than the server still decodes it as **Stopped**
-  ([`contracts/src/vm.ts`](../packages/contracts/src/vm.ts)). New copy needs translations.
 - **Measure on a real disk.** The 2.5–2.75 s snapshot was written to tmpfs. Measure it, and a
   shutdown of several VMs, on the T3 home's disk. Also measure the first reply after a restore
   against an idle-stopped VM and a running one; the roadmap expects about 1.5 s.

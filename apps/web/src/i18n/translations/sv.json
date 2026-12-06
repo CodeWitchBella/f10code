@@ -22316,6 +22316,8 @@
   "0330e587193c6888": "VM:en stoppas.",
   "5c649ff7bd1b9004": "Stoppad",
   "ed55dfa140b3f621": "VM:en är stoppad och behåller sin disk. Nästa omgång eller terminal startar den.",
+  "cd671f1978aa27e5": "I viloläge",
+  "1531b27fd259f593": "VM:en är sparad med det som körde i den. Nästa omgång eller terminal återupptar den.",
   "79eb0f309323ba20": "Inte skapad",
   "f9ba6be88621ff70": [
     "Lägg till ",
@@ -22376,7 +22378,7 @@
   "4b7b8e33955313a1": "Öka diskstorlek för VM",
   "ac5c1fdf5e7886ca": "Återställ diskstorlek för VM till standard",
   "0f794b7a6f460b56": "Tidsgräns vid inaktivitet",
-  "8b2a1b77c01d185f": "En VM där ingen agent, terminal eller något kommando körs stoppas efter så här lång tid och behåller sin disk. Kortare sparar minne; längre startar nästa omgång snabbare.",
+  "6dda1a2715708459": "En VM utan agent, terminal eller kommando som körs sparas och stoppas efter så här lång tid. Kortare frigör dess minne tidigare.",
   "3079611f0353811f": "minuter",
   "56979b78d75c0db6": "Minska tidsgräns vid inaktivitet för VM",
   "54d9135258ff21b6": "Tidsgräns vid inaktivitet för VM i minuter",

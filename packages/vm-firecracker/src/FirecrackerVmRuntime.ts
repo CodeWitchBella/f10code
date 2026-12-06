@@ -299,11 +299,13 @@ const make = Effect.gen(function* () {
       };
     }
     if (entry?.vm !== undefined) return { status: "running" };
-    const hasDisk = yield* fs
-      .exists(pathsFor(threadId).dataDisk)
-      .pipe(Effect.orElseSucceed(() => false));
+    const paths = pathsFor(threadId);
+    const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
+    const hasDisk = yield* exists(paths.dataDisk);
+    const hibernated = hasDisk && (yield* exists(paths.snapshot.state));
     return {
       status: hasDisk ? "stopped" : "absent",
+      ...(hibernated ? { hibernated } : {}),
       ...(entry?.failure === undefined ? {} : { failure: entry.failure }),
     };
   });
@@ -512,7 +514,7 @@ const make = Effect.gen(function* () {
           !(yield* isRunning(threadId, paths)) &&
           (yield* vmstateTime(paths)) === usage.hibernatedAt;
         if (!unchanged) return false;
-        yield* discardHibernation(paths);
+        yield* discardHibernation(paths).pipe(Effect.ensuring(publish(threadId)));
         yield* Effect.logInfo("Dropped a hibernated VM's snapshot", { threadId, reason });
         return true;
       }),
@@ -1529,6 +1531,7 @@ const make = Effect.gen(function* () {
             Effect.logWarning("Could not discard a hibernated VM", { threadId, cause }),
           ),
         );
+        yield* publish(threadId);
       }),
     );
   }, provideHost);
@@ -1567,6 +1570,7 @@ const make = Effect.gen(function* () {
             (left, right) =>
               left.status === right.status &&
               left.waitingFor === right.waitingFor &&
+              left.hibernated === right.hibernated &&
               left.failure?.message === right.failure?.message,
           ),
         );

@@ -112,6 +112,8 @@ export const VmState = Schema.Struct({
   status: Schema.Literals(["absent", "stopped", "starting", "running", "stopping"]),
   /** What a start waits for: `image`, the server rebuilding the VM image. */
   waitingFor: Schema.optionalKey(Schema.Literals(["image"])),
+  /** On `stopped`: it saved its memory, and the next start resumes what it was running. */
+  hibernated: Schema.optionalKey(Schema.Literal(true)),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({

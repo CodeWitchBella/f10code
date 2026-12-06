@@ -22577,6 +22577,8 @@
   "0330e587193c6888": "La VM s’arrête.",
   "5c649ff7bd1b9004": "Arrêtée",
   "ed55dfa140b3f621": "La VM est arrêtée et conserve son disque. Le prochain tour ou terminal la démarrera.",
+  "cd671f1978aa27e5": "En veille prolongée",
+  "1531b27fd259f593": "La VM est enregistrée avec ce qu'elle exécutait. Le prochain tour ou terminal la reprendra.",
   "79eb0f309323ba20": "Non créée",
   "f9ba6be88621ff70": [
     "Ajouter ",
@@ -22637,7 +22639,7 @@
   "4b7b8e33955313a1": "Augmenter la taille du disque de la VM",
   "ac5c1fdf5e7886ca": "Réinitialiser la taille du disque de la VM à la valeur par défaut",
   "0f794b7a6f460b56": "Délai d’inactivité",
-  "8b2a1b77c01d185f": "Une VM sans agent, terminal ni commande en cours s’arrête après ce délai et conserve son disque. Un délai plus court économise de la mémoire ; un délai plus long accélère le démarrage du tour suivant.",
+  "6dda1a2715708459": "Une VM sans agent, terminal ni commande en cours est enregistrée et s'arrête après ce délai. Plus court libère sa mémoire plus tôt.",
   "3079611f0353811f": "minutes",
   "56979b78d75c0db6": "Diminuer le délai d’inactivité de la VM",
   "54d9135258ff21b6": "Délai d’inactivité de la VM en minutes",

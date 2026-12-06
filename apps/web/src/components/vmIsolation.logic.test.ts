@@ -107,6 +107,8 @@ describe("resolveVmStatus", () => {
       false,
       "Starting",
     ],
+    [{ status: "stopped" }, true, "Stopped"],
+    [{ status: "stopped", hibernated: true }, true, "Hibernated"],
     // Without a disk, only the thread's history tells a deleted VM from one not made yet.
     [{ status: "absent" }, false, "Not created"],
     [{ status: "absent" }, true, "Deleted"],

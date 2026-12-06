@@ -317,7 +317,7 @@ function VmIsolationSection({
         id="vm-idle-timeout"
         settingKey="idleTimeoutMinutes"
         title={gt`Idle timeout`}
-        description={gt`A VM with no agent, terminal or command running stops after this long and keeps its disk. Shorter saves memory; longer starts the next turn sooner.`}
+        description={gt`A VM with no agent, terminal or command running is saved and stops after this long. Shorter frees its memory sooner.`}
         unit={gt`minutes`}
         labels={{
           decrease: gt`Decrease VM idle timeout`,

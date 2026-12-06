@@ -22479,6 +22479,8 @@
   "0330e587193c6888": "A VM está parando.",
   "5c649ff7bd1b9004": "Parada",
   "ed55dfa140b3f621": "A VM está parada e mantém o disco. O próximo turno ou terminal a inicia.",
+  "cd671f1978aa27e5": "Hibernada",
+  "1531b27fd259f593": "A VM está salva com o que estava executando. O próximo turno ou terminal a retoma.",
   "79eb0f309323ba20": "Não criada",
   "f9ba6be88621ff70": [
     "Adicionar ",
@@ -22539,7 +22541,7 @@
   "4b7b8e33955313a1": "Aumentar o tamanho do disco da VM",
   "ac5c1fdf5e7886ca": "Redefinir o tamanho do disco da VM para o padrão",
   "0f794b7a6f460b56": "Tempo limite de ociosidade",
-  "8b2a1b77c01d185f": "Uma VM sem agente, terminal ou comando em execução para depois desse tempo e mantém o disco. Um valor menor economiza memória; um maior faz o próximo turno começar mais rápido.",
+  "6dda1a2715708459": "Uma VM sem agente, terminal ou comando em execução é salva e parada após esse tempo. Um valor menor libera a memória dela mais cedo.",
   "3079611f0353811f": "minutos",
   "56979b78d75c0db6": "Diminuir o tempo limite de ociosidade da VM",
   "54d9135258ff21b6": "Tempo limite de ociosidade da VM em minutos",

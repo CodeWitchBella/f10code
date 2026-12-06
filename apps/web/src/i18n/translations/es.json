@@ -22463,6 +22463,8 @@
   "0330e587193c6888": "La VM se está deteniendo.",
   "5c649ff7bd1b9004": "Detenida",
   "ed55dfa140b3f621": "La VM está detenida y conserva su disco. El próximo turno o la próxima terminal la inicia.",
+  "cd671f1978aa27e5": "Hibernada",
+  "1531b27fd259f593": "La VM está guardada con lo que estaba ejecutando. El próximo turno o la próxima terminal la reanuda.",
   "79eb0f309323ba20": "Sin crear",
   "f9ba6be88621ff70": [
     "Añadir ",
@@ -22523,7 +22525,7 @@
   "4b7b8e33955313a1": "Aumentar el tamaño del disco de la VM",
   "ac5c1fdf5e7886ca": "Restablecer el tamaño del disco de la VM al valor predeterminado",
   "0f794b7a6f460b56": "Límite de inactividad",
-  "8b2a1b77c01d185f": "Una VM sin agente, terminal ni comando en ejecución se detiene tras este tiempo y conserva su disco. Un valor más corto ahorra memoria; uno más largo hace que el próximo turno empiece antes.",
+  "6dda1a2715708459": "Una VM sin agente, terminal ni comando en ejecución se guarda y se detiene tras este tiempo. Un valor menor libera su memoria antes.",
   "3079611f0353811f": "minutos",
   "56979b78d75c0db6": "Reducir el límite de inactividad de la VM",
   "54d9135258ff21b6": "Límite de inactividad de la VM en minutos",
