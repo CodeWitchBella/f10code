@@ -1,6 +1,6 @@
 ---
 name: rebase-vm-threads
-description: Rebase the fork's vm-threads branch onto upstream main, then re-prove VM isolation (independent subagent review plus vm:prove) before force-pushing.
+description: Back up the fork's vm-threads branch to a dated fork branch, rebase it onto upstream main, then re-prove VM isolation (independent subagent review plus vm:prove) before force-pushing.
 disable-model-invocation: true
 ---
 
@@ -10,16 +10,29 @@ disable-model-invocation: true
 
 Upstream **drift** is the main risk. Upstream doesn't know VM threads exist, so every new feature that reads a thread's folder, starts a process, or adds an MCP tool is a hole until the branch closes it, and a clean merge says nothing about that. The rebase is done when the branch sits on upstream `main`, checks are green, an independent reviewer finds no hole, and `vm:prove` passes.
 
-## 1. Pin the refs
+## 1. Back up, then pin the refs
 
-Fetch upstream `main` (the remote pointing at `pingdotgg/t3code`) and the fork's `vm-threads` (the remote `vm-threads` tracks). Local `vm-threads` must equal the fork's copy; if they differ, stop and ask the user. Record:
+Fetch upstream `main` with `--tags` (the remote pointing at `pingdotgg/t3code`; the tags name the version below) and the fork's `vm-threads` (the remote `vm-threads` tracks).
+
+Before anything else, back up the local `vm-threads` tip to a fork branch named for today's date and the upstream version the branch sits on:
+
+```sh
+version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$(git merge-base vm-threads <upstream>/main)")
+backup="vm-threads-backup/$(date +%F)-$version"
+git branch "$backup" vm-threads
+git push <fork remote> "$backup"
+```
+
+Push it plainly, without force. If the name already holds a different commit, locally or on the fork, add `-2` and retry.
+
+Then local `vm-threads` must equal the fork's copy; if they differ, stop and ask the user. Record:
 
 - `OLD_BASE`: `git merge-base vm-threads <upstream>/main`
 - `NEW_BASE`: `<upstream>/main`
 - `FORK_TIP`: the fork's `vm-threads` commit, for the push lease
-- `BACKUP`: a local tag `vm-threads-pre-rebase-<YYYY-MM-DD>` on the current tip, the rollback
+- `BACKUP`: the backup branch, the rollback
 
-Done when all four are recorded and you know how far upstream moved (`git log --oneline OLD_BASE..NEW_BASE | wc -l`).
+Done when `git ls-remote <fork remote> "refs/heads/$backup"` shows the `vm-threads` tip, all four are recorded, and you know how far upstream moved (`git log --oneline OLD_BASE..NEW_BASE | wc -l`).
 
 ## 2. Rebase in a worktree
 
@@ -78,4 +91,4 @@ Show the user a summary: how far upstream moved, each conflict and how you resol
 
 1. Move `vm-threads` to the rebased tip. If a checkout has `vm-threads` checked out, confirm it is clean and run `git reset --keep vm-threads-rebase` there; otherwise `git branch -f vm-threads vm-threads-rebase`. Tell the user to restart anything running from that checkout.
 2. `git push --force-with-lease=vm-threads:FORK_TIP <fork remote> vm-threads`.
-3. Remove the worktree and the `vm-threads-rebase` branch. Keep `BACKUP` until the user drops it.
+3. Remove the worktree and the `vm-threads-rebase` branch. Keep `BACKUP`, locally and on the fork, until the user drops it.
