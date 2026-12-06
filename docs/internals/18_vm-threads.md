@@ -241,7 +241,7 @@ a `vm.delete` outbox effect, which is safe to replay after process loss.
 
 `vp run vm:prove` starts a throwaway server, runs one real Claude turn in a VM thread, then probes
 from inside the guest through the thread's VM terminal: host files, network, allowlist,
-credentials, push policy, MCP, and shutdown. Run it after changing the runtime, proxy, git route,
+credentials, push policy, MCP, hibernation (with a 1-minute idle timeout, so it takes a few minutes), and shutdown. Run it after changing the runtime, proxy, git route,
 guest image, MCP allowlist, or a provider's VM mode. It needs KVM and `vp run vm:image`, and
 spends one cheap Claude turn. From `~/.t3/userdata` it copies only the chosen instance's settings
 and secrets, read-only; it also reads that instance's Claude login and `gh auth token` to search

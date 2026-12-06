@@ -129,10 +129,10 @@ what's built and why, and what's left; the invariants code must keep are in
   and nothing spaces those writes out: four at once took 0.43–0.76 s each to write against 0.1–0.2 s
   alone.
 - **Coverage.** The runtime's hibernate test needs KVM, so CI skips it, and it waits on log lines
-  because nothing can stand in for Firecracker. `vm:prove` never hibernates; a probe with a short
-  idle timeout (a background process survives, an open connection keeps the VM running) would
-  cover it in the real app. The switch to full snapshots after a failed one, and a second diff
-  into a cold-booted VM's file, have no test.
+  because nothing can stand in for Firecracker. `vm:prove` hibernates the real app's VM with a
+  1-minute idle timeout: a polling TLS connection through the proxy keeps it running, and once that
+  ends a background process survives the hibernate and restore. The switch to full snapshots after
+  a failed one, and a second diff into a cold-booted VM's file, have no test.
 - **A 5 s grace before SIGKILL.** The desktop app
   ([`DesktopBackendManager`](../apps/desktop/src/backend/DesktopBackendManager.ts)) and the
   server's update and restart path

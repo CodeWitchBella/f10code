@@ -45,6 +45,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Command, Flag } from "effect/cli";
@@ -60,6 +61,35 @@ const ALLOWED_HOST = "example.com";
 const BLOCKED_HOST = "example.org";
 const TERMINAL_ID = "vm-prove";
 const GUEST_PROBE_PATH = "/tmp/t3-vm-prove.ts";
+const KEPT_RUNNING = "Kept an idle VM running";
+const HIBERNATED = "Hibernated an idle VM";
+const IDLE_DECISIONS = [KEPT_RUNNING, HIBERNATED, "Could not hibernate a VM"];
+// Holds a TLS connection through the host proxy open until killed, as a polling guest HTTP client
+// would. It asks every 5 s: the server closes one that sends nothing after 15 s.
+const HOLDER_SCRIPT = `const net = require("node:net");
+const tls = require("node:tls");
+const started = Date.now();
+process.on("exit", (code) => console.log(\`exit \${code} after \${Date.now() - started} ms\`));
+process.on("SIGTERM", () => process.exit(143));
+const socket = net.connect(3128, "127.0.0.1", () =>
+  socket.write("CONNECT ${ALLOWED_HOST}:443 HTTP/1.1\\r\\nHost: ${ALLOWED_HOST}:443\\r\\n\\r\\n"),
+);
+socket.once("data", (answer) => {
+  if (!/^HTTP\\/1\\.[01] 200/.test(String(answer))) process.exit(2);
+  const secure = tls.connect({ socket, servername: "${ALLOWED_HOST}" }, () => {
+    console.log("held");
+    const ask = () => secure.write("HEAD / HTTP/1.1\\r\\nHost: ${ALLOWED_HOST}\\r\\n\\r\\n");
+    ask();
+    setInterval(ask, 5000);
+  });
+  secure.resume();
+  secure.on("close", () => process.exit(0));
+  secure.on("error", (error) => {
+    console.log(\`error \${error.code ?? error.message}\`);
+    process.exit(1);
+  });
+});
+`;
 // Every built-in driver but the instance under test is off: no other CLI is probed or used.
 const OTHER_DRIVERS = [
   "codex",
@@ -558,6 +588,8 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     ),
   );
   const log: Array<string> = [];
+  // What the runtime decided at each idle timeout, for the hibernation probe.
+  const idleDecisions = yield* SubscriptionRef.make<ReadonlyArray<string>>([]);
   const ready = yield* Deferred.make<void>();
   yield* child.all.pipe(
     Stream.decodeText(),
@@ -565,6 +597,10 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     Stream.runForEach((line) => {
       log.push(line.startsWith("Token:") ? "Token: <redacted>" : line);
       if (log.length > 200) log.shift();
+      const decision = IDLE_DECISIONS.find((text) => line.includes(text));
+      if (decision !== undefined) {
+        return SubscriptionRef.update(idleDecisions, (all) => [...all, decision]);
+      }
       return line.startsWith("Token:") ? Deferred.succeed(ready, undefined) : Effect.void;
     }),
     Effect.ignore,
@@ -588,7 +624,7 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
       orElse: () => Effect.fail(new VmProveServerError({ problem: "start-timeout" })),
     }),
   );
-  return { child, origin: `http://127.0.0.1:${port}`, port, cli };
+  return { child, origin: `http://127.0.0.1:${port}`, port, cli, idleDecisions };
 });
 
 const connectClient = Effect.fn("vmProve.connectClient")(function* (
@@ -723,6 +759,19 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
       "1 minute",
     );
   });
+  /** Runs a guest shell command and returns what it printed on stdout. */
+  const shell = Effect.fn("vmProve.shell")(function* (command: string, what: string) {
+    const nonce = yield* randomId;
+    return yield* exchange(
+      `printf '%s:%s:%s\\n' T3RAN ${nonce} "$( { ${command} ; } 2>/dev/null | base64 -w0 )"\r`,
+      (text) => {
+        const encoded = new RegExp(`T3RAN:${nonce}:([A-Za-z0-9+/=]*)\\r?\\n`).exec(text)?.[1];
+        return encoded === undefined ? undefined : Buffer.from(encoded, "base64").toString("utf8");
+      },
+      what,
+      "1 minute",
+    );
+  });
   const probe = Effect.fn("vmProve.probe")(function* <Name extends ProbeName>(
     name: Name,
     input: ProbeInput<Name>,
@@ -746,7 +795,7 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
     terminalId: TERMINAL_ID,
     deleteHistory: true,
   });
-  return { upload, probe, close };
+  return { upload, shell, probe, close };
 });
 type GuestTerminal = Effect.Success<ReturnType<typeof openTerminal>>;
 
@@ -1309,6 +1358,103 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
   ];
 });
 
+/**
+ * With a 1-minute idle timeout: a guest connection through the proxy keeps the idle VM running,
+ * and once it closes the VM hibernates and the next terminal restores what it left running.
+ */
+const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input: {
+  readonly client: T3Client;
+  readonly threadId: ThreadId;
+  readonly terminal: GuestTerminal;
+  readonly reopen: Effect.Effect<GuestTerminal, VmProveTerminalError, Scope.Scope>;
+  readonly idleDecisions: SubscriptionRef.SubscriptionRef<ReadonlyArray<string>>;
+}) {
+  const P = "8 hibernation";
+  yield* Console.log(`  probe ${P} (a few minutes of idle timeouts)`);
+  yield* input.client["server.updateSettings"]({ patch: { vm: { idleTimeoutMinutes: 1 } } });
+  const states: Array<string> = [];
+  const hibernated = yield* Deferred.make<void>();
+  yield* input.client.subscribeVmState({ threadId: input.threadId }).pipe(
+    Stream.runForEach((state) => {
+      const label =
+        state.status === "stopped" && state.hibernated === true ? "hibernated" : state.status;
+      if (states.at(-1) !== label) states.push(label);
+      return label === "hibernated" ? Deferred.succeed(hibernated, undefined) : Effect.void;
+    }),
+    Effect.ignore,
+    Effect.forkScoped,
+  );
+  const nextDecision = Effect.gen(function* () {
+    const seen = (yield* SubscriptionRef.get(input.idleDecisions)).length;
+    return yield* SubscriptionRef.changes(input.idleDecisions).pipe(
+      Stream.filter((all) => all.length > seen),
+      Stream.runHead,
+      Effect.map((all) =>
+        Option.flatMap(all, (decisions) => Option.fromNullishOr(decisions[seen])),
+      ),
+      // Claude keeps its session, and with it the VM, for a few minutes after the turn.
+      Effect.timeoutOrElse({ duration: "6 minutes", orElse: () => Effect.succeedNone }),
+      Effect.map(Option.getOrElse(() => "(no idle timeout fired)")),
+    );
+  });
+
+  yield* input.terminal.upload("/tmp/t3-vm-prove-holder.js", HOLDER_SCRIPT);
+  const started = yield* input.terminal.shell(
+    [
+      "setsid -f sh -c 'echo $$ > /tmp/t3-sleeper.pid; exec sleep 7777' </dev/null >/dev/null 2>&1",
+      "setsid -f sh -c 'echo $$ > /tmp/t3-holder.pid; exec node /tmp/t3-vm-prove-holder.js' </dev/null >/tmp/t3-holder.log 2>&1",
+      "for _ in $(seq 50); do grep -q held /tmp/t3-holder.log && break; sleep 0.2; done",
+      "cat /tmp/t3-sleeper.pid /tmp/t3-holder.log",
+    ].join("; "),
+    "the background processes",
+  );
+  const [sleeperPid = "", ...holderLog] = started.trim().split("\n");
+  const held = holderLog.includes("held");
+  // The terminal's ssh session counts as use too; only the guest connection is left.
+  yield* input.terminal.close.pipe(Effect.ignore);
+  const keptDecision = yield* nextDecision;
+  const keptStates = states.join(" → ");
+
+  const killer = yield* input.reopen;
+  const holderEnd = yield* killer.shell(
+    "pid=$(cat /tmp/t3-holder.pid); if kill $pid; then sleep 0.5; fi; cat /tmp/t3-holder.log",
+    "the connection's end",
+  );
+  yield* killer.close.pipe(Effect.ignore);
+  const hibernateDecision = yield* nextDecision;
+  const reached = yield* Deferred.await(hibernated).pipe(
+    Effect.timeoutOption("1 minute"),
+    Effect.map(Option.isSome),
+  );
+
+  const restored = yield* input.reopen;
+  const survivor = yield* restored.shell(
+    `kill -0 ${sleeperPid || "-1"} && echo alive`,
+    "the background process after the restore",
+  );
+  yield* restored.close.pipe(Effect.ignore);
+  return [
+    check(
+      P,
+      "A guest connection through the proxy keeps an idle VM running",
+      held && keptDecision === KEPT_RUNNING && !keptStates.includes("hibernated"),
+      `connection ${held ? "held" : "not held"}; idle timeout: ${keptDecision}; states: ${keptStates}; holder: ${holderEnd.trim().split("\n").join(", ") || "no output"}`,
+    ),
+    check(
+      P,
+      "Once nothing uses it, the idle VM hibernates",
+      hibernateDecision === HIBERNATED && reached,
+      `idle timeout: ${hibernateDecision}; states: ${states.join(" → ")}`,
+    ),
+    check(
+      P,
+      "A background process survives hibernation and restore",
+      sleeperPid !== "" && survivor.trim() === "alive",
+      `sleep 7777 (pid ${sleeperPid || "unknown"}) ${survivor.trim() === "alive" ? "still runs" : "is gone"} after the restore`,
+    ),
+  ];
+});
+
 const launchPrompt = (proofNonce: string) =>
   [
     "This is an automated isolation check of T3 Code's VM threads.",
@@ -1547,7 +1693,15 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           }),
         })),
       );
-      yield* terminal.close.pipe(Effect.ignore);
+      checks.push(
+        ...(yield* proveHibernation({
+          client,
+          threadId,
+          terminal,
+          reopen: openTerminal(client, threadId, fixtures.project),
+          idleDecisions: server.idleDecisions,
+        })),
+      );
     }),
   ).pipe(
     Effect.as(undefined),
