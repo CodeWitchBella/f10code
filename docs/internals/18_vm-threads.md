@@ -1,0 +1,265 @@
+# VM threads
+
+A VM thread runs its agent and terminals in a Firecracker microVM on the server's host
+([user guide](../user/vm-threads.md)). Treat the guest as hostile. Everything it can reach on the
+host is a route the server built for it, and each route decides from the thread, never from what
+the guest sends. The runtime and proxy live in [`packages/vm-firecracker`](../../packages/vm-firecracker);
+the server wires them in [`apps/server/src/vm`](../../apps/server/src/vm). Why the design rejected
+other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md).
+
+## The boundary
+
+- **The VM is the only boundary.** `FirecrackerVmRuntime` spawns Firecracker itself, as the
+  server's OS user, with an empty environment and without the jailer. Firecracker's default
+  seccomp filters are its only hardening; the systemd agent scope it runs in only limits memory.
+  A VM escape lands as the server's user; [SECURITY.md](../../SECURITY.md) records this as
+  intended partial hardening.
+- **Firecracker runs in the server's own agent slice, never a thread's scope.** It is launched
+  through `AgentScope.wrap` with no thread id: the session manager forgets a thread's scope on
+  every session open, and force stop and VM stops go through `VmRuntime`, not the scope. The
+  launch script execs at every step, so the pid the runtime records is Firecracker's own.
+- **Two channels, both vsock.** The host reaches the guest agent
+  ([`native/vm-agent`](../../native/vm-agent), vsock port 1024) to run commands, terminals and file
+  copies, one connection per process. The agent runs as guest root to start processes as `agent`,
+  so it refuses every peer but the host (CID 2); a guest process must never reach it. The guest reaches the host only through the proxy socket
+  (`<vsock uds>_3128`). Firecracker turns a guest connect to _any_ host port into a connect to
+  `<vsock uds>_<port>`, so listening on another such socket opens a new route for every guest.
+- **What comes out of the guest is untrusted input.** That covers the transcript mirror pulled
+  into `<T3 home>/vm/mirrors/<thread>`, pushed objects and refs, and tool output. `pull` keeps only
+  regular files and directories and refuses absolute or `..` names; host code that reads the
+  mirror must still parse it as untrusted.
+- **Firecracker processes are killed by recorded identity only.** The runtime records each VM's
+  PID and start time in its thread directory, hibernates VMs on shutdown, and at startup reaps
+  only records whose owning server is gone and whose PID still has the recorded start time.
+  Servers that share a T3 home share `vm/threads`; `ensure` refuses a VM another live server runs.
+
+## Wire shape
+
+A VM launch is the existing `worktree` workspace strategy plus `isolation: "vm"`
+(`isVmWorkspaceStrategy`), and a VM thread carries `isolation?: "vm"` on its app thread and shell.
+Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadEnvMode`, or any
+other existing union. Older clients skip unknown event and turn-item types and ignore unknown
+struct keys, but fail on a known event whose payload holds an unknown union member. The
+unmodified mobile app is the client **Worktree means VM** exists for, so it must keep decoding VM
+threads and their runs. New event types and new optional fields are fine.
+
+`isolation` is set by the server when a launch creates or claims an empty thread, and never
+changes. `withCreationProvenance` strips it from client `thread.create` and
+`thread.metadata.update` commands. A VM thread's branch is the only ref its guest may push, so it
+changes only through the launch's own updates, which carry `isolation`; any other branch change is
+refused.
+
+## Fail closed
+
+- **A VM thread has no host checkout, and null means "project root".** Its `worktreePath` is
+  null, which most server and client code reads as "use the project root". Any host feature that
+  reaches a thread's folder must check `isolation` first and refuse; otherwise it acts on the
+  user's host checkout, the data the VM keeps out. Clients resolve a thread's host folder with
+  `threadHostCheckout` (client-runtime). `refuseInVmThread` in the orchestrator is the
+  pattern, and checkpoints, host Git actions, previews, asset URLs, devices, handoff, fork and
+  rewind follow it. When the thread can't be read, treat it as a VM thread.
+- **VM support is a provider capability.** Launch (`ThreadLaunchService.resolveWorkspaceIsolation`)
+  and every runtime policy resolve check the instance snapshot's `supportsVmIsolation`, never the
+  driver; a run whose provider lacks it fails visibly. Right after the server starts, a snapshot
+  is a placeholder until its first check (a probe): command decisions let it through, and the
+  launch and the turn start wait for the check (`awaitProviderCheck`), so no decision does I/O. An adapter that declares it must branch on
+  `runtimePolicy.isolation === "vm"` and then spawn only through the VM handle, pass an allowlisted
+  environment (never the instance's), hand the guest nothing that names or comes from the host
+  (paths, launch arguments, settings files, skills), read guest state only from the mirror, and
+  skip host process tracking. The Claude
+  adapter's [`ClaudeVm.ts`](../../apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts) is the
+  reference. Its session shadows the adapter's readers of the host's Claude config with VM
+  stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
+  join it, since nothing else keeps it from a VM thread. Two host reads stay outside on purpose: bypass availability (a host ban on bypass or auto mode still restricts VM threads) and the auto-compact window (it only sets the context meter). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
+  Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
+  credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
+- **A VM request never becomes a host worktree.** Launch fails when the server, project, or
+  provider can't run a VM, and the web composer refuses to send. `worktreeMeansVm` counts as on
+  when the settings can't be read and the server can run VMs. Code that rebuilds a strategy, such
+  as the scheduled-task editors (`scheduledTaskWorkspaceStrategy`), must carry `isolation`. MCP
+  refuses a VM request bound for a linked environment (`McpToolAccess.routed`): a peer that
+  predates VM threads drops the unknown field and starts a host worktree.
+- **Defaults refuse.** `VmRuntime` and `VmThreadWorkspace` are `Context.Reference`s whose defaults
+  fail, and the proxy policy denies everything when the thread or settings can't be read. The one
+  deliberate exception: a terminal whose thread shell can't be read opens on the host, as before,
+  because the terminal belongs to the user, not the agent.
+
+## Guest proxy
+
+[`VmProxy`](../../packages/vm-firecracker/src/VmProxy.ts) answers every guest connection, with the
+policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
+
+- **Deny by default.** Routes are keyed by host name (`api`, `git`, `mcp` under `t3.internal`).
+  Any other host, any path or method a route doesn't serve, plain HTTP to an allowlisted host, and
+  a `CONNECT` that fails a check get a 403 and a blocked-request event. Routes check the
+  normalized path and forward that path. A new route is a new hole in the VM: give it its own
+  deny rules and tests in `VmProxy.test.ts`.
+- **The connection names the thread.** The thread comes from the VM whose socket the connection
+  arrived on, never from request content, and its policy is read on every request, so allowlist
+  edits and branch changes apply at once.
+- **Credentials are injected on the host.** The guest holds only a placeholder. Routes drop the
+  guest's `authorization`, `x-api-key` and cookies (the MCP route also `origin`, `forwarded` and
+  `t3-*` headers) and add the real credential per request. No credential, token, or host
+  environment variable goes into the guest, its disk, or a response.
+- **The allowlist comes from server settings only.** `vmNetworkAllowlist` is an environment
+  default plus project overrides, and changing it needs `providers:manage`. Never back it with
+  `t3.json` or anything else in the repository: the guest edits and pushes repository files, so
+  that would let the agent widen its own sandbox.
+- **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
+  literals or `*.t3.internal`. The name is resolved once, refused if any address is local
+  (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip
+  in. Tunnels are plain TCP: no TLS interception and no CA in the guest.
+- **The git route serves the thread's repository and takes pushes to its branch only.** It serves smart HTTP only (the dumb
+  protocol would serve the object store as files), hides every ref outside `refs/heads` and
+  `refs/remotes`, and speaks protocol v0 on purpose: v2 lets a client fetch a
+  hidden checkpoint commit by id. Push policy (the thread's branch read at push time,
+  fast-forward only, no deletes, `fsckObjects`, a size cap) runs in T3's own hooks directory, written for each
+  push; Git silently skips a hook it can't execute, so the route refuses pushes when it can't.
+  Hooks the repository's config defines (`hook.<name>.command`) run outside `core.hooksPath`, so
+  the route turns each one off by name; a guest's push must never start the user's hooks.
+  Only receive-pack requests carry the host environment, for the upstream push to `origin`.
+
+## Project layers
+
+A thread's `/workspace` is an overlay in the guest: a read-only squashfs of the project's
+repository with a checkout (`vdc`, the project layer) below, the thread's data disk (`vdb`) above.
+A project's threads share its layers in `<T3 home>/vm/layers`, so a thread's disk holds only what
+it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/projectLayers.ts).
+
+- **A layer holds only what the git route serves.** The host builds it by fetching through
+  upload-pack with the route's hidden refs, never a local clone or a copy of `.git`. The build
+  runs with no system or user config, so no hooks or filters, and it leaves out anything that names
+  the host. A change to what the route hides must change the build too.
+- **A disk is bound to its layer for life.** An overlay's upper layer is only valid over the lower
+  layer it was made over, so a layer never changes once built. Each thread directory holds a hard
+  link to its layer (`layer.sqfs`), made before the data disk and removed after it. New disks get
+  the newest layer until it is a week old; after that a new one is built, and existing disks keep
+  theirs.
+- **The link count is the reference count.** A sweep removes a layer's name in the store only when
+  it is the last name (link count 1) and new disks wouldn't get that layer. Removing a name can't
+  take a layer from a disk that links it, so nothing drifts or needs reconciling after a crash.
+  Servers sharing a T3 home need no shared lock either: `link` retries once if another server
+  swept the layer first. Don't add counters, database rows, or copies of layers.
+- **The host never parses a disk the guest wrote.** Data disks are never mounted, checked, or
+  compacted on the host (no `e2fsck`, `debugfs`, or hole punching). Firecracker has no discard, so
+  disks only grow until **Delete VM**.
+
+## The VM image
+
+The server keeps its images folder (`<T3 home>/vm/images`) current
+([`VmImageUpdater`](../../apps/server/src/vm/VmImageUpdater.ts),
+[`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)). Each file's `<name>.inputs`
+records what it was made from: the guest files in
+[`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), which the server bundle
+inlines, and the Firecracker and kernel pins.
+
+- **Only packaged servers update it.** A dev server in the main checkout shares the installed
+  app's T3 home. Building the checkout's image there would undo the app's, and the app would build
+  its own back.
+- **Never from nothing.** The first build is the user's (`vp run vm:image`), so a home where
+  nobody set up VM threads never downloads and builds an image.
+- **There is one image, and it is the server's.** No setting points elsewhere, so every image a
+  packaged server boots is one it can rebuild. Customization is to come as a user script run over
+  this image, never as a replacement image the server can't keep in step with its guest files.
+- **VM starts wait for it.** A start holds while the image is rebuilt and refuses an image the
+  server can't update, so a guest never runs units or scripts from another server version.
+
+Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
+holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
+([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one (`vde`)
+for one Claude version from `<T3 home>/vm/claude`
+([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update or a T3 Code update needs
+no Podman and no image rebuild, and the agent a VM runs is always the server's own.
+
+- **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
+  the provider's existing update path updates both. A release whose `manifest.json` doesn't list
+  the server's Agent SDK among its tested versions falls back to the SDK's own pin.
+- **The agent's drive comes before Claude's.** The guest's mount units name drives by order, and VMs
+  without Claude (the runtime's own tests) have no `vde`.
+- **Drives are named by version (the agent's by its hash) and never change.** Servers sharing a T3 home only ever add the
+  same files. A VM opens its drive at boot and isn't bound to it like a disk to its layer, so a
+  version no instance runs can be removed at any time without reference counting.
+
+## T3 MCP in VM threads
+
+- **Default deny.** A VM thread's MCP caller is marked `vm` (also when its thread can't be read),
+  and a VM caller lists and calls only the tools in `VM_THREAD_TOOLS`
+  ([`contracts/src/vm.ts`](../../packages/contracts/src/vm.ts), enforced in
+  [`McpInvocationContext.ts`](../../apps/server/src/mcp/McpInvocationContext.ts)). The gate is a
+  global visibility on the MCP HTTP transport, covering list and call, `tool_search`, `tool_call`,
+  resources and prompts, plus a refusal in `McpToolAccess.routed`. Every tool, including any added
+  later, is denied to VM threads until it is added there.
+- **Add a tool only if it acts on the calling thread alone and reads nothing on the host.** Other
+  threads, projects, files, previews, devices, settings, and forge credentials are all ways out.
+  [`scripts/vm-prove.ts`](../../scripts/vm-prove.ts) checks from the guest that only these are listed.
+- **The guest never holds a T3 token.** The guest's MCP config names `mcp.t3.internal` with no
+  headers. For each request the proxy reads the thread's current MCP session and injects its token
+  only if the registry says it was issued to that thread as a VM thread; a host-thread credential
+  would open every tool.
+
+## Hibernation
+
+An idle VM, and every VM at server stop, is snapshotted into `<thread>/hibernation/` and restored
+by its next start, so what the agent left running survives
+([`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts)). Its
+memory then belongs to one moment of its data disk.
+
+- **A snapshot is used once and never outlives a cold boot.** Restoring memory over a disk that
+  moved on since corrupts the guest's file system. `vmstate` alone makes a VM restorable: it lands
+  by rename when complete and is deleted at load, before the guest runs. `memory` stays as the
+  file the running VM's next diff snapshot writes into, never restorable without a new `vmstate`.
+  A cold boot, and every stop but a hibernate, deletes the whole directory, and a boot never
+  restores over a disk it just created; anything that rewrites the data disk in place must delete
+  the directory first.
+- **A restore resets vsock.** It drops guest agent connections and guest connections through the
+  proxy socket, so an idle VM hibernates only when it has neither: agent connections hold runtime
+  leases, and the proxy counts connections. A new channel across vsock must be counted the same
+  way, or hibernation silently cuts it. The exception is a persistent process (VM Claude): its
+  agent session is detachable, so it holds a lease only while awake and is reattached by id after
+  a restore, and connections on the MCP route, only ever Claude's, don't count either (its
+  `subscriptions/listen` stream stays open for as long as it runs). A cold boot or any
+  non-hibernating stop ends it, and so does an agent restart, so the agent's unit kills
+  everything it started. A server stop kills guest sessions after `sync`, before the
+  snapshot, because restart recovery re-runs interrupted turns.
+- **A restore keeps the boot's config and reopens its files by path.** Each boot records what it
+  ran over ([`hibernationInputs.ts`](../../packages/vm-firecracker/src/hibernationInputs.ts)), and
+  a different input cold-boots. A new drive, boot argument, or machine setting goes into that
+  record, or a restore silently ignores a change to it.
+- **The guest clock stops while hibernated.** The guest agent steps it to the host's clock
+  (`/dev/ptp_kvm`, built into the guest kernel) when Firecracker's VMClock device signals the
+  restore through `/dev/vmclock0`, before the host's first command; `phc2sys` in
+  `t3-clock.service` keeps it there between restores. The host never waits for the step. A guest
+  kernel, image or Firecracker without these devices still boots and restores, with a clock behind
+  by however long it slept until `phc2sys` catches it, or for good without it.
+
+## VM state is derived, not persisted
+
+`VmRuntime.state` derives a thread's VM status (absent, stopped, starting, running, stopping, and
+why the last boot failed) from its directory and the live Firecracker process, and clients stream
+it with `subscribeVmState`. There are no orchestration events for it. A VM changes state without
+any command (idle hibernation, crashes, host reboots, startup reaping), so a persisted status
+would be wrong after each of them until something reconciled it. A derived value can't disagree
+with the process.
+
+**Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while the
+thread has an active run, keeps the thread and its mirror, and dispatches nothing; the next
+`ensure` recreates the VM, and the next Claude turn resumes from the mirror. **Stop VM** (`stopVm`)
+takes the same lock and refusal and only stops the VM, dropping a hibernated one's snapshot: the
+way back from **Hibernated** that keeps the disk. Thread deletion queues
+a `vm.delete` outbox effect, which is safe to replay after process loss.
+
+## Proving a change
+
+`vp run vm:prove` starts a throwaway server, runs one real Claude turn in a VM thread, then probes
+from inside the guest through the thread's VM terminal: host files, network, allowlist,
+credentials, push policy, MCP, hibernation (with a 1-minute idle timeout, so it takes a few minutes), and shutdown. Run it after changing the runtime, proxy, git route,
+guest image, MCP allowlist, or a provider's VM mode. It needs KVM and `vp run vm:image`, and
+spends one cheap Claude turn. From `~/.t3/userdata` it copies only the chosen instance's settings
+and secrets, read-only; it also reads that instance's Claude login and `gh auth token` to search
+the guest for them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
+instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an
+isolation gap), and 2 when it couldn't run. Replay (dev) can't run in a VM, so there is no free
+variant.
+
+Proxy and git route policy tests run without KVM; tests that boot a VM are gated on KVM and the
+image.
