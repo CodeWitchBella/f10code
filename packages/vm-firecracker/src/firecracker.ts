@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
  * (vdd) read-only, the data disk (vdb) writable. `reboot=k` makes Firecracker exit when the guest
  * shuts down; the i8042 keyboard must stay for SendCtrlAltDel.
  */
-const BOOT_ARGS =
+export const BOOT_ARGS =
   "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/sbin/t3-init";
 
 /** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */

@@ -24,6 +24,21 @@ and why. This file is what's left; remove an item when it ships.
 - A cold boot or Force stop deletes the whole directory. A stop by any other way (a crash, the
   server stopping, a hibernate that fails) deletes `memory` too. A VM that keeps running after a
   failed snapshot writes full ones from then on, since a diff needs `memory` as its base.
+- A restore reopens the boot's files by path and keeps its config, and packaged servers rebuild the
+  default image on their own ([`VmImageUpdater`](../apps/server/src/vm/VmImageUpdater.ts)), so
+  restoring over a changed rootfs would run the guest over a disk that changed under its page
+  cache. Each boot records what it ran over in `hibernation/inputs`, written before the snapshot:
+  the Firecracker binary, kernel, rootfs, project layer and Claude drive, each by path, inode,
+  size and mtime (image files and drives land by rename, so a change is a new inode; no hashing a
+  1.2 GiB rootfs; no device number, which btrfs, overlay and NFS may change across reboots), plus
+  the data disk and vsock paths, boot args, VM size, and the host kernel and CPU model, since
+  Firecracker restores onto neither a changed kernel nor a changed CPU. The vsock path comes from
+  the server's state directory, so another server sharing the T3 home cold-boots it. A start whose
+  record is missing or differs from what a cold boot would use now, including a removed Claude
+  drive, logs which inputs changed and cold-boots. The load reopens the files, so the check runs
+  again while the loaded VM is paused, and a difference fails the restore into a cold boot. Keeping
+  old Claude drives or holding image updates back for snapshots was rejected: a cold boot loses
+  only what the idle stop lost before hibernation.
 - A request that arrives during a hibernate waits for it; the VM then resumes, `vmstate.pending`
   is dropped and `memory` stays the base of the next diff.
 - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size).
@@ -35,15 +50,6 @@ and why. This file is what's left; remove an item when it ships.
 
 Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 
-- **Invalidation: cold-boot on any change.** Record the Firecracker binary, kernel, rootfs, Claude
-  drive and VM size next to the snapshot, like the image's `.inputs` files. On any difference at
-  restore, delete the snapshot and cold-boot. A restore reopens those files by path, and packaged
-  servers rebuild the default image on their own
-  ([`VmImageUpdater`](../apps/server/src/vm/VmImageUpdater.ts)), so restoring over a changed rootfs
-  would run the guest over a disk that changed under its page cache. Keeping old Claude drives or
-  holding image updates back for snapshots was rejected: a cold boot loses only what the idle stop
-  lost before hibernation. A Claude drive the server removed should already fail the restore into
-  a cold boot (untested).
 - **Limits: 7 days and 32 GiB.** Drop snapshots older than 7 days, and keep all snapshots together
   under 32 GiB by dropping the oldest first. Fixed values, not settings. A dropped VM cold-boots,
   as it did before hibernation. `memory` exists while a restored VM runs, so the cap counts
@@ -98,9 +104,6 @@ Decided on 2026-12-06. Each item is still to build; remove it when it ships.
   restore and fails one request in the guest. Untested.
 - **Many VMs at once.** VMs that go idle together each write their snapshots at the same time,
   and nothing spaces those writes out. Diff snapshots shrink this.
-- **Servers sharing a T3 home.** A snapshot names the vsock path of the server that took it,
-  which comes from its state directory. Another server's restore of it should fail and cold-boot,
-  losing what ran but not the disk. Untested.
 - **Coverage.** The runtime's hibernate test needs KVM, so CI skips it, and it waits on log lines
   because nothing can stand in for Firecracker. `vm:prove` never hibernates; a probe with a short
   idle timeout (a background process survives, an open connection keeps the VM running) would

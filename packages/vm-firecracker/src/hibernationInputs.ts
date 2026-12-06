@@ -1,0 +1,91 @@
+/**
+ * What a hibernated VM was booted over. A restore reopens its files by path and keeps its boot
+ * config, so it is only valid while a cold boot would use the same ones. Firecracker restores
+ * only onto the host kernel and CPU that took the snapshot, which a reboot may change.
+ */
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
+
+import { BOOT_ARGS } from "./firecracker.ts";
+
+const HibernationInputs = Schema.Struct({
+  firecracker: Schema.String,
+  kernel: Schema.String,
+  rootfs: Schema.String,
+  layer: Schema.String,
+  claude: Schema.NullOr(Schema.String),
+  dataDisk: Schema.String,
+  vsockPath: Schema.String,
+  bootArgs: Schema.String,
+  vcpuCount: Schema.Int,
+  memoryMib: Schema.Int,
+  hostKernel: Schema.String,
+  cpuModel: Schema.NullOr(Schema.String),
+});
+export type HibernationInputs = typeof HibernationInputs.Type;
+
+const InputsJson = Schema.fromJsonString(HibernationInputs);
+const encodeInputs = Schema.encodeEffect(InputsJson);
+const decodeInputs = Schema.decodeUnknownEffect(InputsJson);
+export const encodeHibernationInputs = (inputs: HibernationInputs) =>
+  encodeInputs(inputs).pipe(Effect.orDie);
+
+/**
+ * A read-only file as a cold boot would open it. Image updates and Claude drives land by rename,
+ * so any change gives a new inode; size and mtime catch a file rewritten in place. No device
+ * number: btrfs, overlay and NFS may renumber it across reboots.
+ */
+const fileIdentity = (fs: FileSystem.FileSystem, file: string) =>
+  fs.stat(file).pipe(
+    Effect.map((info) => {
+      const mtime = Option.getOrUndefined(info.mtime)?.getTime();
+      const inode = Option.getOrUndefined(info.ino);
+      return `${file} ${inode} ${info.size} ${mtime}`;
+    }),
+    Effect.orElseSucceed(() => `${file} missing`),
+  );
+
+const cpuModel = (fs: FileSystem.FileSystem) =>
+  fs.readFileString("/proc/cpuinfo").pipe(
+    Effect.map((text) => /^model name\s*:\s*(.*)$/mu.exec(text)?.[1] ?? null),
+    Effect.orElseSucceed(() => null),
+  );
+
+export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input: {
+  readonly firecracker: string;
+  readonly kernel: string;
+  readonly rootfs: string;
+  readonly layer: string;
+  readonly claude: string | undefined;
+  readonly dataDisk: string;
+  readonly vsockPath: string;
+  readonly vcpuCount: number;
+  readonly memoryMib: number;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  return {
+    firecracker: yield* fileIdentity(fs, input.firecracker),
+    kernel: yield* fileIdentity(fs, input.kernel),
+    rootfs: yield* fileIdentity(fs, input.rootfs),
+    layer: yield* fileIdentity(fs, input.layer),
+    claude: input.claude === undefined ? null : yield* fileIdentity(fs, input.claude),
+    dataDisk: input.dataDisk,
+    vsockPath: input.vsockPath,
+    bootArgs: BOOT_ARGS,
+    vcpuCount: input.vcpuCount,
+    memoryMib: input.memoryMib,
+    hostKernel: yield* HostProcess.KernelRelease,
+    cpuModel: yield* cpuModel(fs),
+  } satisfies HibernationInputs;
+});
+
+/** The inputs that differ from `recorded`, or `record` when it can't be read. */
+export const changedHibernationInputs = (recorded: string, current: HibernationInputs) =>
+  decodeInputs(recorded).pipe(
+    Effect.map((previous) => Struct.keys(current).filter((key) => previous[key] !== current[key])),
+    Effect.orElseSucceed(() => ["record"]),
+  );

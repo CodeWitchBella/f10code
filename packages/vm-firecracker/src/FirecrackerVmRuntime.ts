@@ -42,6 +42,11 @@ import {
   type VmSnapshotFiles,
 } from "./firecracker.ts";
 import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
+import {
+  changedHibernationInputs,
+  encodeHibernationInputs,
+  hibernationInputs,
+} from "./hibernationInputs.ts";
 import { makeProjectLayers, THREAD_LAYER_FILE } from "./projectLayers.ts";
 import {
   isAlive,
@@ -129,6 +134,8 @@ interface ThreadPaths {
   readonly hibernation: string;
   readonly snapshot: VmSnapshotFiles;
   readonly pendingState: string;
+  /** What the snapshot was booted over; written before `snapshot.state`, which needs it to restore. */
+  readonly inputs: string;
   readonly runtime: string;
   readonly apiSocket: string;
   readonly vsock: string;
@@ -145,6 +152,8 @@ interface RunningVm {
   readonly ssh: { readonly path: string; readonly target: SshTarget };
   /** Guest connections open through the proxy socket; a restore would close them. */
   readonly proxyConnections: { open: number };
+  /** Its encoded `HibernationInputs`, recorded beside each snapshot. */
+  readonly inputs: string;
   leases: number;
   idleTimer: Fiber.Fiber<void> | undefined;
   /** `Full` once a snapshot failed: its memory file is gone, and a diff needs it as the base. */
@@ -248,6 +257,7 @@ const make = Effect.gen(function* () {
         memory: path.join(hibernation, "memory"),
       },
       pendingState: path.join(hibernation, "vmstate.pending"),
+      inputs: path.join(hibernation, "inputs"),
       runtime,
       apiSocket: path.join(runtime, "api.sock"),
       vsock,
@@ -435,6 +445,7 @@ const make = Effect.gen(function* () {
       const created =
         idle &&
         (yield* fs.makeDirectory(paths.hibernation, { recursive: true, mode: 0o700 }).pipe(
+          Effect.andThen(fs.writeFileString(paths.inputs, vm.inputs)),
           Effect.andThen(
             createSnapshot(
               paths.apiSocket,
@@ -584,6 +595,21 @@ const make = Effect.gen(function* () {
       ),
     );
 
+    const currentInputs = hibernationInputs({
+      firecracker: files.firecracker,
+      kernel: files.kernel,
+      rootfs: files.rootfs,
+      layer: paths.layer,
+      claude,
+      dataDisk: paths.dataDisk,
+      vsockPath: paths.vsock,
+      vcpuCount: settings.vcpuCount,
+      memoryMib: settings.memoryMib,
+    });
+    // Taken before Firecracker opens the files, so a snapshot records what its VM runs over.
+    const current = yield* currentInputs;
+    const inputs = yield* encodeHibernationInputs(current);
+
     // From its config (a cold boot) or from the thread's hibernation, which names the same paths.
     const launch = Effect.fnUntraced(function* (restore: VmSnapshotFiles | undefined) {
       const guestCid = allocateCid();
@@ -690,6 +716,7 @@ const make = Effect.gen(function* () {
             },
           },
           proxyConnections,
+          inputs,
           leases: 0,
           idleTimer: undefined,
           snapshotType: "Diff",
@@ -746,6 +773,17 @@ const make = Effect.gen(function* () {
           if (!apiUp || !(yield* loadSnapshot(paths.apiSocket, restore))) {
             return yield* new VmBootError({ threadId, stage: "start" });
           }
+          // The load reopened the files: they must still be those checked before the launch.
+          const reopened = yield* currentInputs.pipe(
+            Effect.flatMap((now) => changedHibernationInputs(inputs, now)),
+          );
+          if (reopened.length > 0) {
+            return yield* new VmBootError({
+              threadId,
+              stage: "start",
+              detail: `Inputs changed during the restore: ${reopened.join(", ")}.`,
+            });
+          }
           // Used once: gone before the guest runs, so the snapshot never outlives the disk it
           // matches. `memory` without it is only the next diff's base, never restorable.
           yield* fs.remove(paths.snapshot.state).pipe(Effect.mapError(fail("start")));
@@ -768,10 +806,21 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.onError(() => cleanup));
     });
 
-    if (
+    const changed =
       !createdDisk &&
       (yield* fs.exists(paths.snapshot.state).pipe(Effect.orElseSucceed(() => false)))
-    ) {
+        ? yield* fs.readFileString(paths.inputs).pipe(
+            Effect.orElseSucceed(() => ""),
+            Effect.flatMap((recorded) => changedHibernationInputs(recorded, current)),
+          )
+        : undefined;
+    if (changed !== undefined && changed.length > 0) {
+      yield* Effect.logInfo("Booting a hibernated VM instead of restoring it: its inputs changed", {
+        threadId,
+        changed,
+      });
+    }
+    if (changed !== undefined && changed.length === 0) {
       const restored = yield* launch(paths.snapshot).pipe(
         Effect.tapError((cause) =>
           Effect.logWarning("Could not restore a hibernated VM; booting it instead", {

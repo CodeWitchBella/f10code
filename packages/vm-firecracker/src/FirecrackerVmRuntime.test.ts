@@ -115,7 +115,7 @@ const layerNodePty = Layer.succeed(PtyAdapter.PtyAdapter, {
 const buildRuntime = (input: {
   readonly baseDir: string;
   readonly idleTimeoutMinutes?: number;
-  readonly memoryMib?: number;
+  readonly memoryMib?: () => number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly agentScope?: AgentScopeShape;
@@ -132,12 +132,12 @@ const buildRuntime = (input: {
         Layer.succeed(VmRuntimeConfig, {
           baseDir: input.baseDir,
           stateDir: NodePath.join(input.baseDir, "userdata"),
-          settings: Effect.succeed({
+          settings: Effect.sync(() => ({
             ...DEFAULT_SERVER_SETTINGS.vm,
             imagesDirectory: IMAGES,
-            memoryMib: input.memoryMib ?? 1024,
+            memoryMib: input.memoryMib?.() ?? 1024,
             idleTimeoutMinutes: input.idleTimeoutMinutes ?? 10,
-          }),
+          })),
         }),
       ),
       Layer.provide(layerNodePty),
@@ -280,13 +280,14 @@ describe("FirecrackerVmRuntime", () => {
         // The proxy holds each guest connection open until released.
         const connected = yield* Queue.unbounded<void>();
         const release = yield* Deferred.make<void>();
+        let memoryMib = 512;
 
         yield* Effect.gen(function* () {
           const runtime = yield* buildRuntime({
             baseDir,
             scope,
             idleTimeoutMinutes: 0.02,
-            memoryMib: 512,
+            memoryMib: () => memoryMib,
             proxy: () =>
               Queue.offer(connected, undefined).pipe(Effect.andThen(Deferred.await(release))),
             repository: () =>
@@ -415,6 +416,22 @@ describe("FirecrackerVmRuntime", () => {
           );
           assert.isFalse(yield* fs.exists(hibernation));
           assert.equal(yield* sleeper(rebooted), "");
+
+          // A snapshot of a VM sized otherwise than a cold boot would be is dropped unused.
+          yield* rebooted.exec({
+            command: ["sh", "-c", "setsid sleep 9999 >/dev/null 2>&1 </dev/null &"],
+          });
+          assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
+          yield* awaitState("stopped");
+          assert.isTrue(yield* fs.exists(path.join(hibernation, "inputs")));
+          memoryMib = 640;
+          const resized = yield* runtime.ensure(threadId);
+          assert.equal(
+            yield* awaitLog(["Restored", "Could not", "Booting a hibernated VM"]),
+            "Booting a hibernated VM instead of restoring it: its inputs changed",
+          );
+          assert.isFalse(yield* fs.exists(hibernation));
+          assert.equal(yield* sleeper(resized), "");
         }).pipe(
           Effect.provide(Logger.layer([logger])),
           Effect.provideService(References.MinimumLogLevel, "Debug"),
