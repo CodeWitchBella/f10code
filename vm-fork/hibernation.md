@@ -17,59 +17,62 @@ and why. This file is what's left; remove an item when it ships.
 - A request that arrives during a hibernate waits for it; the VM then resumes and the snapshot is
   dropped. Force stop drops a snapshot too.
 
-## Before it ships
+## Agreed design
 
-- **Invalidation.** A snapshot only fits the Firecracker binary, kernel, rootfs, Claude drive and
-  VM size it was taken with, but a restore reopens those files by path. Packaged servers rebuild
-  the default image on their own ([`VmImageUpdater`](../apps/server/src/vm/VmImageUpdater.ts)), so
-  a restore can run a guest over a rootfs that changed under its page cache without anyone touching
-  the image. A Claude update leaves the restored VM on the old version, and a memory or vCPU change
-  waits for a cold boot. Record the inputs next to the snapshot, like the image's `.inputs` files,
-  and cold-boot on any difference. A Claude drive the server removed should already fail the
-  restore into a cold boot (untested).
-- **Free space.** A snapshot writes the VM's whole memory size into the T3 home, which usually
-  shares a disk with T3 Code's own database. Filling that disk fails the snapshot, which falls back
-  to the old stop, but it also fails the database's writes while it lasts. Check for the memory
-  size plus a margin before writing, and stop the VM the old way when it isn't there.
-- **Expiry.** A hibernated VM keeps its snapshot until its next start; only **Delete VM** and Force
-  stop remove it. Ten idle VM threads at the default size hold about 40 GiB. Drop snapshots after
-  an age limit; the VM then cold-boots, as it did before hibernation.
-- **Guest clock.** It stops while hibernated: a process started before a 6.5-minute hibernate
-  showed 3:05 elapsed after it. After a weekend hibernated the guest is two days behind, so commits
-  the agent makes carry old dates and certificate checks in the guest use the wrong time. Nothing
-  in the guest resyncs it, and the agent user can't set it. The host needs a way to set the guest's
-  time after a restore that opens no new route out of the guest, such as a root-only command over
-  the existing ssh, or the guest agent idea.
-- **State and UI.** `VmRuntime.state` should derive a hibernated status from
-  `<thread>/hibernation/`, like the others; the thread header says **Stopped** today. Clients
-  decode `VmState.status` as a closed list ([`contracts/src/vm.ts`](../packages/contracts/src/vm.ts)),
-  so a client older than the server would fail on a new member; an optional field on `stopped`
-  wouldn't. New copy needs translations.
-- **Snapshot size.** A full snapshot writes all of the guest's RAM (4 GiB by default, for about
-  260 MiB used) on every hibernate. A restored VM also keeps the unlinked file's blocks until it
-  stops, so its next hibernate briefly needs twice the space. Try diff snapshots with dirty-page
-  tracking; punching holes over zero pages took 1.5 s and left 267 MiB.
-- **Measure on a real disk.** The 2.5–2.75 s snapshot was written to tmpfs. Measure it on the T3
-  home's disk. Also measure the first reply after a restore against an idle-stopped VM and a
-  running one; the roadmap expects about 1.5 s.
-- **Docs.** Add the snapshot rule (used once, deleted before the guest runs, never alongside a
-  cold boot) and the connection rule to [18_vm-threads.md](../docs/internals/18_vm-threads.md),
-  since code that touches the data disk or vsock must keep them. Rewrite the bullet in
-  [design.md](design.md) that rejects hibernating across restarts: hibernated VMs now survive a
-  restart as files and restore on their next start.
+Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 
-## Open questions
+- **Invalidation: cold-boot on any change.** Record the Firecracker binary, kernel, rootfs, Claude
+  drive and VM size next to the snapshot, like the image's `.inputs` files. On any difference at
+  restore, delete the snapshot and cold-boot. A restore reopens those files by path, and packaged
+  servers rebuild the default image on their own
+  ([`VmImageUpdater`](../apps/server/src/vm/VmImageUpdater.ts)), so restoring over a changed rootfs
+  would run the guest over a disk that changed under its page cache. Keeping old Claude drives or
+  holding image updates back for snapshots was rejected: a cold boot loses only what the idle stop
+  lost before hibernation. A Claude drive the server removed should already fail the restore into
+  a cold boot (untested).
+- **Limits: 7 days and 32 GiB.** Drop snapshots older than 7 days, and keep all snapshots together
+  under 32 GiB by dropping the oldest first. Fixed values, not settings. A dropped VM cold-boots,
+  as it did before hibernation.
+- **Free space: evict, then stop.** Before writing, make room for the memory size plus a margin on
+  the T3 home's disk, which usually holds T3 Code's database too: drop the oldest other snapshots
+  until it fits, and stop the VM the old way when it still doesn't.
+- **Guest clock: chrony on ptp_kvm.** The clock stops while hibernated (after a weekend the guest is
+  two days behind: old commit dates, failing certificate checks). Add chrony to the rootfs with
+  `/dev/ptp0` as its only source, tuned to sample often and step at any offset. ptp_kvm (built into
+  the guest kernel) reads the host's clock through KVM itself, so it opens no route out of the
+  guest, and it also fixes drift in a running VM. The restore doesn't wait for the clock: the first
+  second or two after a restore may still have the old time. Unverified: that `/dev/ptp0` appears
+  under Firecracker, and how long the step takes.
+- **Server stop hibernates every VM.** At shutdown, snapshot all VMs in parallel, including those
+  with open ssh sessions or proxy connections, since those close with the server anyway. VMs not
+  done after 15 s stop the old way. A snapshot is written under a temporary name and renamed when
+  complete, so one cut off by a killed shutdown is never restored. Rewrite the bullet in
+  [design.md](design.md) that rejects hibernating across restarts.
+- **Diff snapshots.** A full snapshot writes all of the guest's RAM (4 GiB by default, for about
+  260 MiB used) on every hibernate, which also tightens the size cap and the shutdown limit. Use
+  Firecracker's dirty-page tracking and diff snapshots. Open points for the prototype: a diff needs
+  its base memory file, which today's rule deletes before the guest runs, so the base must stay on
+  disk under a name that is never restored without its diff; the first hibernate after a cold boot
+  is still a full write (punching holes over zero pages took 1.5 s and left 267 MiB); and the cost
+  of dirty-page tracking on a running guest.
+- **State and UI: a field on `stopped`.** `VmRuntime.state` derives a hibernated flag from
+  `<thread>/hibernation/`, and `VmState`'s `stopped` gets an optional field for it, so a client
+  older than the server still decodes it as **Stopped**
+  ([`contracts/src/vm.ts`](../packages/contracts/src/vm.ts)). New copy needs translations.
+- **Measure on a real disk.** The 2.5–2.75 s snapshot was written to tmpfs. Measure it, and a
+  shutdown of several VMs, on the T3 home's disk. Also measure the first reply after a restore
+  against an idle-stopped VM and a running one; the roadmap expects about 1.5 s.
+- **Docs.** Add the snapshot rule (used once, never alongside a cold boot) and the connection rule
+  to [18_vm-threads.md](../docs/internals/18_vm-threads.md), since code that touches the data disk
+  or vsock must keep them.
 
-- **Claude background tasks.** A `run_in_background` task pins the Claude session for up to 4
-  silent hours, and the session holds a lease, so its VM never hibernates. Decide whether VM
-  threads cap it.
-- **Server stop.** Running idle VMs still stop with the server and lose what they ran.
-  Hibernating them at stop costs a snapshot each, which [design.md](design.md) rejects for slowing
-  shutdown; a time budget, or hibernating only VMs already idle, could change that.
-- **Connections that never close.** A guest process holding a keep-alive connection through the
-  proxy (an HTTP client pool, a dev server polling an allowlisted host) keeps its VM running for
-  good. The runtime logs "Kept an idle VM running" at each idle timeout; watch for it in real use
-  before adding policy.
+## Watching real use
+
+- **Pinned VMs.** A Claude `run_in_background` task holds its session, and so a lease, for up to 4
+  silent hours, and a guest keep-alive connection through the proxy (an HTTP client pool, a dev
+  server polling an allowlisted host) holds the VM forever; either keeps it from hibernating. No
+  policy yet: the runtime logs "Kept an idle VM running" at each idle timeout, so watch for it
+  before capping background tasks or forcing a hibernate.
 
 ## Smaller follow-ups
 
@@ -80,8 +83,8 @@ and why. This file is what's left; remove an item when it ships.
   thread, so a guest connection already queued could reach the proxy socket after the check. The
   check after the snapshot catches one that lands during it; one landing later is reset by the
   restore and fails one request in the guest. Untested.
-- **Many VMs at once.** VMs that go idle together each write their whole memory size at the same
-  time, and nothing spaces those writes out. Smaller snapshots shrink this too.
+- **Many VMs at once.** VMs that go idle together each write their snapshots at the same time,
+  and nothing spaces those writes out. Diff snapshots shrink this.
 - **Servers sharing a T3 home.** A snapshot names the vsock path of the server that took it,
   which comes from its state directory. Another server's restore of it should fail and cold-boot,
   losing what ran but not the disk. Untested.
