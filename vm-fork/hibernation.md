@@ -18,8 +18,8 @@ what's built and why, and what's left; the invariants code must keep are in
 
 ## What's built
 
-- At the idle timeout the runtime syncs the guest's disks and pauses it. A VM with an ssh session
-  (a runtime lease) or a guest connection through the proxy socket keeps running, since a restore
+- At the idle timeout the runtime syncs the guest's disks and pauses it. A VM with a guest agent
+  connection (a runtime lease) or a guest connection through the proxy socket keeps running, since a restore
   drops both. Otherwise the runtime writes a snapshot to `<thread>/hibernation/` and kills
   Firecracker.
 - Snapshots are diffs: VMs boot and load with `track_dirty_pages`, and a snapshot writes only the
@@ -54,7 +54,7 @@ what's built and why, and what's left; the invariants code must keep are in
   drives or holding image updates back for snapshots was rejected: a cold boot loses only what the
   idle stop lost before hibernation.
 - The server stop (its shutdown signal, or the runtime closing) hibernates every running VM in
-  parallel through the same steps, including those with ssh sessions or proxy connections, which
+  parallel through the same steps, including those with agent connections or proxy connections, which
   end with the server anyway. After the guest `sync` it SIGKILLs the sessions of spawned commands
   in the guest, since a mid-turn Claude process would otherwise outlive the restore beside the one
   recovery starts for the interrupted turn. From the stop on, a start fails instead of taking the
@@ -81,7 +81,8 @@ what's built and why, and what's left; the invariants code must keep are in
   Writing into the loaded-from file relies on Firecracker 1.18 code, commented but undocumented,
   and diff snapshots are a developer preview. A Firecracker change cold-boots through
   invalidation; the runtime's KVM test runs the cycle, so it catches a bump that changes this.
-- Measured on the T3 home's disk (btrfs on LUKS), 4 GiB guest, through the runtime (medians of 5):
+- Measured on the T3 home's disk (btrfs on LUKS), 4 GiB guest, through the runtime (medians of 5,
+  over ssh, before the guest agent):
   a whole hibernate, guest `sync` included, takes 0.24 s after a cold boot (214 MiB written),
   0.16 s after a restore and a light turn, 0.37 s after 500 MiB of guest writes; the `sync` (one
   ssh round trip, about 85 ms) is its largest fixed cost. A restore answers its first exec 0.12 s
@@ -141,4 +142,5 @@ what's built and why, and what's left; the invariants code must keep are in
   4 VMs with 1.8 GiB dirtied each took at most 3.2 s, so raise either only if real stops come
   close. Untested through those two paths themselves.
 - **Getting to warm.** A restored VM still starts Claude (about 0.4 s). Keeping the Claude process
-  across hibernation needs stdio that can be reattached after a restore, not ssh.
+  across hibernation needs the guest agent to keep its process and output when the restore drops
+  the connection, and the host to reattach by its id.

@@ -1410,7 +1410,7 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
   );
   const [sleeperPid = "", ...holderLog] = started.trim().split("\n");
   const held = holderLog.includes("held");
-  // The terminal's ssh session counts as use too; only the guest connection is left.
+  // The terminal's agent connection counts as use too; only the guest connection is left.
   yield* input.terminal.close.pipe(Effect.ignore);
   const keptDecision = yield* nextDecision;
   const keptStates = states.join(" → ");

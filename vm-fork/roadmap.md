@@ -17,11 +17,9 @@ commit records how.
   it needs a peer capability check.
 - **Proxy responses aren't scrubbed.** Response bodies aren't checked for credentials (the
   provider never echoes them).
-- **Exec cost.** Every exec, spawn and terminal starts its own ssh client and Node proxy command
-  (about 40 MB and 50 ms). An ssh ControlMaster per VM or a guest agent would cut that.
-- **Untested surfaces.** The packaged desktop app (the ssh proxy command runs the server's Node with
-  `ELECTRON_RUN_AS_NODE`, and the image updater needs Podman on its `PATH`), and aarch64 hosts
-  (the image pins are x86_64 only).
+- **Untested surfaces.** The packaged desktop app (the image updater needs Podman on its `PATH`,
+  and the bundle carries the guest agent only when built on Linux with the musl Rust target), and
+  aarch64 hosts (the image pins and the agent are x86_64 only).
 - **Servers sharing a T3 home rebuild each other's image.** Two packaged servers of different
   versions on one home (the desktop app and `npx t3`) each rebuild `vm/images` from their own guest
   files, back and forth.
@@ -59,8 +57,10 @@ commit records how.
   VM).
 - **Dependency layers.** A second shared read-only layer per project for installed dependencies
   (`node_modules` and the like), keyed by the lockfile, so threads don't each install them.
-- **Guest agent.** Replace sshd with a T3 guest binary for exec, stdio, PTYs and files over vsock,
-  with E2B's `envd` as the reference design.
+- **Reattaching to guest processes.** The guest agent ends a process's session when its connection
+  drops. Keeping it and its output for a while, and letting the host reattach by its id, would let
+  a Claude process survive a restore or a server restart (see "Getting to warm" in
+  [hibernation.md](hibernation.md)).
 - **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
   same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
   forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
