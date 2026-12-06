@@ -113,6 +113,15 @@ supervise() {
   done
 }
 
+# The clock stops while hibernated. ptp_kvm reads the host's clock through KVM, not a network,
+# and phc2sys steps the guest's to it after a restore.
+if [ -c /dev/ptp0 ] && chown root:clock /dev/ptp0 && chmod 0660 /dev/ptp0; then
+  supervise setpriv --reuid=clock --regid=clock --clear-groups \
+    --inh-caps=+sys_time --ambient-caps=+sys_time \
+    phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -O 0 -S 0.1 -R 4 -m -l 4 &
+else
+  log "no usable /dev/ptp0, the clock will not follow the host's"
+fi
 supervise socat VSOCK-LISTEN:22,reuseaddr,fork EXEC:"/usr/sbin/sshd -i -e" &
 supervise setpriv --reuid=nobody --regid=nogroup --clear-groups \
   socat TCP-LISTEN:3128,bind=127.0.0.1,reuseaddr,fork VSOCK-CONNECT:2:"$PROXY_PORT" &

@@ -79,6 +79,18 @@ for (const url of process.argv.slice(1)) {
   }
 }
 `;
+// Exits 0 once the clock, less the uptime since the start, is within 50 ms of the host's.
+const GUEST_CLOCK_CAUGHT_UP = `
+const fs = require("node:fs");
+const uptimeMs = () => Number(fs.readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000;
+const hostMs = Number(process.argv[1]);
+const start = uptimeMs();
+for (let elapsed = 0; elapsed < 2000; elapsed = uptimeMs() - start) {
+  if (Date.now() - elapsed >= hostMs - 50) process.exit(0);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+}
+process.exit(1);
+`;
 const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
 const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
 
@@ -164,6 +176,18 @@ const awaitOutput = (output: Queue.Queue<string>, expected: RegExp) =>
     Stream.takeUntil((seen) => expected.test(seen)),
     Stream.runLast,
   );
+
+// Starts a process the agent leaves behind and returns its pid, which pgrep could miss until it execs.
+const startDetached = (handle: VmHandle, command: string) =>
+  handle
+    .exec({ command: ["sh", "-c", `setsid ${command} >/dev/null 2>&1 </dev/null & echo $!`] })
+    .pipe(
+      Effect.map((result) => {
+        const pid = result.stdout.trim();
+        assert.match(pid, /^\d+$/u);
+        return pid;
+      }),
+    );
 
 describe("FirecrackerVmRuntime", () => {
   it.live.runIf(HostProcess.Platform.defaultValue() === "linux")(
@@ -354,14 +378,18 @@ describe("FirecrackerVmRuntime", () => {
 
         yield* Effect.gen(function* () {
           const first = yield* start();
-          yield* first.handle.exec({
-            command: ["sh", "-c", "setsid sleep 9999 >/dev/null 2>&1 </dev/null &"],
-          });
-          const pid = yield* sleeper(first.handle);
-          assert.match(pid, /^\d+$/u);
+          const pid = yield* startDetached(first.handle, "sleep 9999");
           // An open session, which would keep an idle VM running; the server stop ends it.
-          yield* first.handle.spawn({ command: ["sleep", "7777"] });
-          assert.match(yield* sleeper(first.handle, "sleep 7777"), /^\d+$/u);
+          const session = yield* first.handle.spawn({
+            command: ["sh", "-c", "echo $$ && exec sleep 7777"],
+          });
+          const sessionPid = yield* session.stdout.pipe(
+            Stream.decodeText(),
+            Stream.splitLines,
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          assert.match(sessionPid, /^\d+$/u);
           yield* Scope.close(first.scope, Exit.void);
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
           assert.isTrue(yield* fs.exists(path.join(hibernation, "vmstate")));
@@ -371,7 +399,8 @@ describe("FirecrackerVmRuntime", () => {
           const second = yield* start(Duration.zero);
           assert.equal(yield* awaitLog(restoring), "Restored a hibernated VM");
           assert.equal(yield* sleeper(second.handle), pid);
-          assert.equal(yield* sleeper(second.handle, "sleep 7777"), "");
+          const ended = yield* second.handle.exec({ command: ["kill", "-0", sessionPid] });
+          assert.notEqual(ended.exitCode, 0);
           // Out of time, the VM stops and its unfinished snapshot is dropped.
           yield* Scope.close(second.scope, Exit.void);
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
@@ -464,16 +493,8 @@ describe("FirecrackerVmRuntime", () => {
           const booted = yield* runtime.ensure(threadId);
           // A detached process the agent leaves behind, and a connection a guest process holds
           // to the host.
-          yield* booted.exec({
-            command: [
-              "sh",
-              "-c",
-              "setsid sleep 9999 >/dev/null 2>&1 </dev/null & " +
-                "setsid bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128; cat <&3' >/dev/null 2>&1 </dev/null &",
-            ],
-          });
-          const pid = yield* sleeper(booted);
-          assert.match(pid, /^\d+$/u);
+          const pid = yield* startDetached(booted, "sleep 9999");
+          yield* startDetached(booted, "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128; cat <&3'");
           yield* Queue.take(connected);
           assert.equal(
             yield* awaitLog(["Kept an idle VM running", "Hibernated"]),
@@ -489,8 +510,18 @@ describe("FirecrackerVmRuntime", () => {
           // A diff after a cold boot holds only the pages the guest touched.
           const info = yield* fs.stat(memory);
           assert.isBelow(Number(Option.getOrThrow(info.blocks)) * 512, Number(info.size) / 2);
+          // The guest's clock stands still while hibernated; only a step to the host's catches it
+          // up, since the check takes off the uptime that passes. The snapshot alone freezes it for
+          // less than the exec and node's start take.
+          // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- the host's time passing while hibernated is what the guest's clock must catch up with.
+          yield* Effect.sleep("1 second");
           const restored = yield* runtime.ensure(threadId);
           assert.equal(yield* awaitLog(["Restored", "Could not"]), "Restored a hibernated VM");
+          const hostMs = yield* Clock.currentTimeMillis;
+          const clock = yield* restored.exec({
+            command: ["node", "-e", GUEST_CLOCK_CAUGHT_UP, String(hostMs)],
+          });
+          assert.equal(clock.exitCode, 0, "the guest's clock stayed behind the host's");
           assert.isFalse(restored.createdDisk);
           assert.isFalse(yield* fs.exists(vmstate));
           assert.isTrue(yield* fs.exists(memory));
@@ -500,17 +531,11 @@ describe("FirecrackerVmRuntime", () => {
 
           // What the restored guest changes reaches the next diff, written into the loaded file.
           const changed = yield* restored.exec({
-            command: [
-              "sh",
-              "-c",
-              "head -c 4M /dev/urandom > /dev/shm/blob && " +
-                "setsid sleep 8888 >/dev/null 2>&1 </dev/null &",
-            ],
+            command: ["sh", "-c", "head -c 4M /dev/urandom > /dev/shm/blob"],
           });
           assert.equal(changed.exitCode, 0, changed.stderr);
           const blob = yield* blobSum(restored);
-          const second = yield* sleeper(restored, "sleep 8888");
-          assert.match(second, /^\d+$/u);
+          const second = yield* startDetached(restored, "sleep 8888");
 
           // A request during the snapshot waits for it; the VM then resumes and keeps `memory`.
           yield* awaitLog(["Snapshotting a VM"]);
@@ -546,10 +571,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* sleeper(fresh), "");
 
           // A snapshot that won't load is dropped for a cold boot.
-          yield* fresh.exec({
-            command: ["sh", "-c", "setsid sleep 9999 >/dev/null 2>&1 </dev/null &"],
-          });
-          assert.match(yield* sleeper(fresh), /^\d+$/u);
+          yield* startDetached(fresh, "sleep 9999");
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("stopped");
           yield* fs.writeFileString(path.join(hibernation, "vmstate"), "not a snapshot");
@@ -562,9 +584,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(yield* sleeper(rebooted), "");
 
           // A snapshot of a VM sized otherwise than a cold boot would be is dropped unused.
-          yield* rebooted.exec({
-            command: ["sh", "-c", "setsid sleep 9999 >/dev/null 2>&1 </dev/null &"],
-          });
+          yield* startDetached(rebooted, "sleep 9999");
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("stopped");
           assert.isTrue(yield* fs.exists(path.join(hibernation, "inputs")));

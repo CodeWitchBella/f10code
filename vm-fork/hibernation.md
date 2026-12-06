@@ -50,6 +50,20 @@ and why. This file is what's left; remove an item when it ships.
   a snapshot that fits reserves its VM's memory size, less what its directory has grown since,
   until it ends, so VMs hibernating at once never count the same free space. A snapshot cut off
   part way makes the next one full, since it may have consumed the dirty-page bitmap.
+- The guest's clock, which stops while hibernated, follows the host's: ptp_kvm, built into the
+  guest kernel, gives it `/dev/ptp0`, the host's clock read through KVM, so no route out. `t3-init`
+  runs linuxptp's `phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -O 0 -S 0.1 -R 4` as the `clock` user
+  with only `CAP_SYS_TIME`; `/dev/ptp0` is `root:clock 0660`, so the agent can neither open it nor
+  set the time; its warnings go to the serial console. Without a usable `/dev/ptp0` it logs once and skips, since `supervise` would restart a
+  failing service every second. After 65 s hibernated the guest was 65.1 s behind and was stepped
+  0.45–0.51 s after the restore began, then read the same as after a cold boot (within the ~65 ms
+  ssh round trip measured over); the restore doesn't wait for it. Idle, it used no measurable CPU
+  in 10 s (0.05 % of a core in the prototype). chrony, the first choice, never corrected the clock
+  in 90 s with its defaults (readings from before the snapshot disagree with new ones until they
+  age out), took 1.9 s tuned at three times the CPU, and is 7.5 MB of packages against 1 MB. The
+  runtime's KVM hibernate test checks the guest's clock is stepped after a 1 s gap (the snapshot
+  alone freezes it for less than an exec takes). Untested: a host whose clocksource isn't `tsc`,
+  such as a cloud VM.
 - A request that arrives during a hibernate waits for it; the VM then resumes, `vmstate.pending`
   is dropped and `memory` stays the base of the next diff.
 - `memory` only grows until the next cold boot (1–1.7 GiB after heavy turns, up to the RAM size).
@@ -76,18 +90,6 @@ and why. This file is what's left; remove an item when it ships.
 
 Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 
-- **Guest clock: phc2sys on ptp_kvm.** The clock stops while hibernated (after a weekend the guest
-  is two days behind: old commit dates, failing certificate checks). ptp_kvm, built into the guest
-  kernel, gives the guest `/dev/ptp0`: the host's clock read through KVM itself, so no route out of
-  the guest. linuxptp's `phc2sys -s /dev/ptp0 -c CLOCK_REALTIME -O 0 -S 0.1 -R 4` steps the clock
-  within 0.5 s of a restore, at about 0.05 % of a core while idle, running as its own user with only
-  `CAP_SYS_TIME`; it also fixes the ~20 ms a fresh boot starts behind. The prototype also ran
-  chrony, the first choice: its defaults never corrected the clock in 90 s, since readings from
-  before the snapshot disagree with new ones until they age out; tuned
-  (`poll -1 dpoll -3 filter 2 maxsamples 4`) it took 1.9 s at three times the CPU, and it pulls in
-  7.5 MB of packages against linuxptp's 1 MB. Start it only when `/dev/ptp0` exists: a service
-  that exits at once makes `supervise` restart it every second. The restore doesn't wait for the
-  clock. Untested: a host whose clocksource isn't `tsc`, such as a cloud VM.
 - **State and UI: a field on `stopped`.** `VmRuntime.state` derives a hibernated flag from
   `<thread>/hibernation/vmstate`, and `VmState`'s `stopped` gets an optional field for it, so a client
   older than the server still decodes it as **Stopped**

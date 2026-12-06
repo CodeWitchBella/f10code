@@ -13,6 +13,7 @@ RUN apt-get update \
     ca-certificates \
     curl \
     git \
+    linuxptp \
     openssh-server \
     procps \
     socat \
@@ -21,6 +22,7 @@ RUN apt-get update \
   && userdel --remove node \
   && useradd --uid 1000 --user-group --shell /bin/bash --home-dir /home/agent --no-create-home agent \
   && usermod --password '*' agent \
+  && useradd --system --user-group --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home clock \
   && install -d -o agent -g agent -m 0755 /home/agent /workspace \
   && install -d -m 0700 /mnt/data /mnt/layer \
   && install -d -m 0755 /opt/claude \
