@@ -222,6 +222,14 @@ const sessions = new Map<string, McpThreadInvocationScope>([
   ["session-b", scopeOf(threadB, "credential-b")],
   // Still resolves, but thread A has since been given credential-a.
   ["session-a-old", scopeOf(threadA, "credential-a-old")],
+  // The routed credential, as a VM thread's session would carry it.
+  [
+    "session-a-vm",
+    (() => {
+      const scope = scopeOf(threadA, "credential-a");
+      return { ...scope, thread: { ...scope.thread, vm: true } };
+    })(),
+  ],
 ]);
 
 const registry = Layer.succeed(
@@ -550,6 +558,8 @@ it.live("refuses every request it can't tie to the routed session and current se
     assert.strictEqual(yield* status(handler, "/mcp/up/logs", { bearer: "made-up" }), 401);
     assert.strictEqual(yield* status(handler, "/mcp/up/logs", { bearer: "session-b" }), 404);
     assert.strictEqual(yield* status(handler, "/mcp/up/logs", { bearer: "session-a-old" }), 404);
+    // A VM thread's guest never reaches the user's own MCP servers.
+    assert.strictEqual(yield* status(handler, "/mcp/up/logs", { bearer: "session-a-vm" }), 404);
     assert.strictEqual(yield* status(handler, "/mcp/up/docs", { bearer: "session-a" }), 404);
     assert.strictEqual(yield* status(handler, "/mcp/up/files", { bearer: "session-a" }), 404);
     assert.strictEqual(yield* status(handler, "/mcp/up/logs/extra", { bearer: "session-a" }), 404);

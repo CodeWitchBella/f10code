@@ -817,13 +817,15 @@ export const layerWithOptions = (
                     yield* Effect.gen(function* () {
                       yield* mcpSessions.set({
                         ...existing,
-                        ...gatewaySignInRequiredFor(threadId),
-                        tools: yield* routeThroughGateway(
-                          threadId,
-                          providerInstanceId,
-                          existing,
-                          tools,
-                        ),
+                        ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
+                        tools: vm
+                          ? tools
+                          : yield* routeThroughGateway(
+                              threadId,
+                              providerInstanceId,
+                              existing,
+                              tools,
+                            ),
                       });
                     }).pipe(
                       Effect.onInterrupt(() =>
@@ -858,13 +860,16 @@ export const layerWithOptions = (
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
-                  ...gatewaySignInRequiredFor(threadId),
-                  tools: yield* routeThroughGateway(
-                    threadId,
-                    providerInstanceId,
-                    credential.config,
-                    tools,
-                  ),
+                  // The user's own MCP servers stay on the host; a guest gets no relay to them.
+                  ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
+                  tools: vm
+                    ? tools
+                    : yield* routeThroughGateway(
+                        threadId,
+                        providerInstanceId,
+                        credential.config,
+                        tools,
+                      ),
                   hasPendingWake: projectionStore
                     .getThreadRecords(threadId, ["runs", "subagents"])
                     .pipe(

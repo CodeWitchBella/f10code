@@ -2548,6 +2548,7 @@ it.effect.each([
   ({ thread, vm, preview, staleCredential }) =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
+      const gatewayRoutes: Array<ThreadId> = [];
       const mcpConfigs = yield* Ref.make<
         ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
       >([]);
@@ -2587,6 +2588,8 @@ it.effect.each([
         );
         assert.equal(resolved?.thread.vm, vm);
         assert.equal(resolved?.capabilities.has("preview"), preview);
+        // The guest never gets relays to the user's own MCP servers.
+        assert.deepStrictEqual(gatewayRoutes, vm ? [] : [threadId]);
         if (stale !== undefined) {
           assert.notEqual(captured?.authorizationHeader, stale.config.authorizationHeader);
           assert.isUndefined(
@@ -2595,7 +2598,24 @@ it.effect.each([
         }
       });
 
-      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs }).pipe(
+            Layer.provide(
+              Layer.mock(McpGateway.McpGateway)({
+                route: (input) =>
+                  Effect.sync(() => {
+                    gatewayRoutes.push(input.threadId);
+                    return input.tools;
+                  }),
+                signInRequired: () => Effect.succeed(false),
+                forgetThread: () => Effect.void,
+                revokeCredential: () => Effect.void,
+              }),
+            ),
+          ),
+        ),
+      );
     }),
 );
 
