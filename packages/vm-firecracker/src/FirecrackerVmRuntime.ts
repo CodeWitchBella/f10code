@@ -2,12 +2,16 @@
  * `VmRuntime` on Firecracker: one VM per thread, a shared read-only rootfs, a per-thread
  * data disk over a shared project layer, guest commands over ssh through the vsock socket.
  */
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- FileSystem has no statfs.
+import * as NodeFSP from "node:fs/promises";
+
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
-import type { ThreadId, VmSettings, VmState } from "@t3tools/contracts";
+import { ThreadId, type VmSettings, type VmState } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -18,7 +22,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type * as PlatformError from "effect/PlatformError";
+import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
@@ -47,6 +51,11 @@ import {
   encodeHibernationInputs,
   hibernationInputs,
 } from "./hibernationInputs.ts";
+import {
+  expiredHibernations,
+  planHibernationRoom,
+  type HibernationUsage,
+} from "./hibernationLimits.ts";
 import { makeProjectLayers, THREAD_LAYER_FILE } from "./projectLayers.ts";
 import {
   isAlive,
@@ -99,10 +108,13 @@ const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
 const SERIAL_LOG_LIMIT = 8 * 1024 * 1024;
 const MAX_UNIX_SOCKET_PATH = 107;
 const GUEST_PATH_MISSING = 66;
+const HIBERNATION_EXPIRY_SWEEP = Duration.hours(1);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const isGuestArchiveError = Schema.is(GuestArchiveError);
+const isThreadId = Schema.is(ThreadId);
+const HASHED_DIRECTORY = /^id-[0-9a-f]{16}$/u;
 
 /** A host-side boot step failed; the cause of a `VmBootError`. */
 class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepError", {
@@ -154,13 +166,21 @@ interface RunningVm {
   readonly proxyConnections: { open: number };
   /** Its encoded `HibernationInputs`, recorded beside each snapshot. */
   readonly inputs: string;
+  readonly memoryBytes: number;
   leases: number;
   idleTimer: Fiber.Fiber<void> | undefined;
   /** `Full` once a snapshot failed: its memory file is gone, and a diff needs it as the base. */
   snapshotType: "Full" | "Diff";
+  /** Once it loaded or wrote `memory`, which its next diff then needs as the base. */
+  memoryBase: boolean;
   /** Set while a hibernate holds the VM paused; done once it runs again or is stopping. */
   paused: Deferred.Deferred<void> | undefined;
   stopping: boolean;
+}
+
+interface ScannedUsage extends HibernationUsage {
+  /** Undefined for a directory no thread known to this server resolves to. */
+  readonly threadId: ThreadId | undefined;
 }
 
 interface ThreadEntry {
@@ -414,6 +434,145 @@ const make = Effect.gen(function* () {
   const withLock = <A, E, R>(entry: ThreadEntry, effect: Effect.Effect<A, E, R>) =>
     Semaphore.withPermit(entry.lock, effect);
 
+  // Another server sharing the T3 home may run it; only its record says so.
+  const isRunning = Effect.fnUntraced(function* (threadId: ThreadId, paths: ThreadPaths) {
+    if (threads.get(threadId)?.vm !== undefined) return true;
+    const record = yield* readRecord(paths.record);
+    return Option.isSome(record) && (yield* isAlive(record.value.firecracker));
+  });
+
+  const vmstateTime = (paths: ThreadPaths) =>
+    fs.stat(paths.snapshot.state).pipe(
+      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
+      Effect.orElseSucceed(() => undefined),
+    );
+
+  // A name only resolves to the thread whose lock guards it: `id-<hash>` names belong to threads
+  // this server knows, any other valid name is its thread's id.
+  const threadIdOf = (known: ReadonlyMap<string, ThreadId>, name: string) =>
+    known.get(name) ??
+    (isThreadId(name) && threadDirectoryName(name) === name && !HASHED_DIRECTORY.test(name)
+      ? name
+      : undefined);
+
+  const hibernationUsage = Effect.fnUntraced(function* (
+    known: ReadonlyMap<string, ThreadId>,
+    name: string,
+  ) {
+    const threadId = threadIdOf(known, name);
+    const hibernation = path.join(threadsDirectory, name, "hibernation");
+    const files = yield* fs.readDirectory(hibernation).pipe(Effect.option);
+    if (Option.isNone(files)) return [];
+    let allocated = 0;
+    for (const file of files.value) {
+      const info = yield* fs.stat(path.join(hibernation, file)).pipe(Effect.option);
+      if (Option.isSome(info)) {
+        allocated += Number(Option.getOrElse(info.value.blocks, () => 0)) * 512;
+      }
+    }
+    const paths = threadId === undefined ? undefined : pathsFor(threadId);
+    const usage: ScannedUsage = {
+      directory: name,
+      threadId,
+      allocated,
+      hibernatedAt: paths === undefined ? undefined : yield* vmstateTime(paths),
+      droppable:
+        threadId !== undefined && paths !== undefined && !(yield* isRunning(threadId, paths)),
+    };
+    return [usage];
+  });
+
+  const hibernationUsages = Effect.suspend(() => {
+    const known = new Map(Array.from(threads.keys(), (id) => [threadDirectoryName(id), id]));
+    return fs.readDirectory(threadsDirectory).pipe(
+      Effect.orElseSucceed(() => []),
+      Effect.flatMap((names) =>
+        Effect.forEach(names, (name) => hibernationUsage(known, name), { concurrency: 8 }),
+      ),
+      Effect.map((usages) => usages.flat()),
+    );
+  });
+
+  // Never waits for another thread's lock: one that holds it is starting or hibernating, and a
+  // hibernate holding its own lock would deadlock with another doing the same.
+  const dropSnapshot = (usage: ScannedUsage, reason: "expired" | "disk-space") => {
+    const threadId = usage.threadId;
+    if (threadId === undefined) return Effect.succeed(false);
+    const paths = pathsFor(threadId);
+    return Semaphore.withPermitsIfAvailable(
+      entryFor(threadId).lock,
+      1,
+    )(
+      Effect.gen(function* () {
+        // It may have restored, or restored and hibernated again, since it was measured.
+        const unchanged =
+          !(yield* isRunning(threadId, paths)) &&
+          (yield* vmstateTime(paths)) === usage.hibernatedAt;
+        if (!unchanged) return false;
+        yield* discardHibernation(paths);
+        yield* Effect.logInfo("Dropped a hibernated VM's snapshot", { threadId, reason });
+        return true;
+      }),
+    ).pipe(
+      Effect.map(Option.getOrElse(() => false)),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not drop a hibernated VM's snapshot", { threadId, cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+  };
+
+  const expireHibernations = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const usages = yield* hibernationUsages;
+    yield* Effect.forEach(expiredHibernations(usages, now), (usage) =>
+      dropSnapshot(usage, "expired"),
+    );
+  });
+
+  /** Under the hibernating thread's lock; false when its snapshot doesn't fit even so. */
+  const makeHibernationRoom = Effect.fnUntraced(function* (threadId: ThreadId, vm: RunningVm) {
+    let usages = yield* hibernationUsages;
+    const disk = yield* Effect.tryPromise({
+      try: () => NodeFSP.statfs(threadsDirectory),
+      catch: (cause) =>
+        PlatformError.systemError({
+          _tag: "Unknown",
+          module: "FileSystem",
+          method: "statfs",
+          pathOrDescriptor: threadsDirectory,
+          cause,
+        }),
+    });
+    let freeBytes = disk.bavail * disk.bsize;
+    const directory = threadDirectoryName(threadId);
+    while (true) {
+      const plan = planHibernationRoom({
+        usages,
+        directory,
+        memoryBytes: vm.memoryBytes,
+        freeBytes,
+      });
+      const next = plan.evict[0];
+      if (next === undefined) {
+        if (!plan.fits) {
+          yield* Effect.logWarning("No room on disk to hibernate an idle VM", {
+            threadId,
+            freeBytes,
+          });
+        }
+        return plan.fits;
+      }
+      // One whose lock is taken stays and counts; the next oldest goes instead.
+      const dropped = yield* dropSnapshot(next, "disk-space");
+      if (dropped) freeBytes += next.allocated;
+      usages = dropped
+        ? usages.filter((usage) => usage !== next)
+        : usages.map((usage) => (usage === next ? { ...usage, droppable: false } : usage));
+    }
+  });
+
   /**
    * Snapshots an idle VM's memory and stops it, so what the agent left running is still there
    * next start. A restore resets vsock, so ssh sessions (leases) and guest connections through
@@ -444,17 +603,28 @@ const make = Effect.gen(function* () {
       if (idle) yield* Effect.logDebug("Snapshotting an idle VM", { threadId });
       const created =
         idle &&
+        (yield* makeHibernationRoom(threadId, vm).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not measure the room to hibernate an idle VM", {
+              threadId,
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        )) &&
         (yield* fs.makeDirectory(paths.hibernation, { recursive: true, mode: 0o700 }).pipe(
           Effect.andThen(fs.writeFileString(paths.inputs, vm.inputs)),
-          Effect.andThen(
+          Effect.andThen(fs.exists(paths.snapshot.memory)),
+          // A diff without its base would restore a guest missing every page it left out.
+          Effect.flatMap((hasBase) =>
             createSnapshot(
               paths.apiSocket,
               { state: paths.pendingState, memory: paths.snapshot.memory },
-              vm.snapshotType,
+              vm.memoryBase && !hasBase ? "Full" : vm.snapshotType,
             ),
           ),
           Effect.orElseSucceed(() => false),
         ));
+      if (created) vm.memoryBase = true;
       // The server is shutting down and kills the VM.
       if (vm.stopping) return yield* discardHibernation(paths).pipe(Effect.ignore);
       if (created && !inUse()) {
@@ -717,9 +887,11 @@ const make = Effect.gen(function* () {
           },
           proxyConnections,
           inputs,
+          memoryBytes: settings.memoryMib * 1024 ** 2,
           leases: 0,
           idleTimer: undefined,
           snapshotType: "Diff",
+          memoryBase: restore !== undefined,
           paused: undefined,
           stopping: false,
         };
@@ -1345,6 +1517,13 @@ const make = Effect.gen(function* () {
     Effect.suspend(() =>
       signalStop === undefined ? stopAll : Fiber.await(signalStop).pipe(Effect.andThen(stopAll)),
     ),
+  );
+
+  yield* expireHibernations;
+  yield* Effect.sleep(HIBERNATION_EXPIRY_SWEEP).pipe(
+    Effect.andThen(expireHibernations),
+    Effect.forever,
+    Effect.forkIn(layerScope),
   );
 
   return {

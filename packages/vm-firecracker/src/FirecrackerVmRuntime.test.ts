@@ -9,6 +9,7 @@ import { DEFAULT_SERVER_SETTINGS, ThreadId, type VmState } from "@t3tools/contra
 import { AgentScope, agentScopeCommand, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -193,6 +194,58 @@ describe("FirecrackerVmRuntime", () => {
         assert.isFalse(yield* isAlive(firecracker));
         assert.isFalse(yield* fs.exists(path.join(threadDirectory, RECORD_FILE)));
         yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(HostProcess.Platform.defaultValue() === "linux")(
+    "drops hibernated VMs older than 7 days and leftovers when it starts, unless they run or are unknown",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-expiry-" });
+        const hibernate = Effect.fnUntraced(function* (thread: string, ageDays?: number) {
+          const hibernation = path.join(baseDir, "vm", "threads", thread, "hibernation");
+          yield* fs.makeDirectory(hibernation, { recursive: true });
+          yield* fs.writeFileString(path.join(hibernation, "memory"), "memory");
+          if (ageDays === undefined) return hibernation;
+          const state = path.join(hibernation, "vmstate");
+          yield* fs.writeFileString(state, "state");
+          // In seconds, as Node reads a number.
+          const time = (yield* Clock.currentTimeMillis) / 1000 - ageDays * 86_400;
+          yield* fs.utimes(state, time, time);
+          return hibernation;
+        });
+        const expired = yield* hibernate("expired", 8);
+        const recent = yield* hibernate("recent", 6);
+        const leftover = yield* hibernate("leftover");
+        // No thread this server knows has this hashed name, so nothing can lock it.
+        const unknown = yield* hibernate("id-0123456789abcdef");
+        // Another live server's VM: its record names a live owner and Firecracker.
+        const elsewhere = yield* hibernate("elsewhere", 8);
+        const other = yield* spawner.spawn(ChildProcess.make("sleep", ["1000"]));
+        const startTime = yield* processIdentity(other.pid);
+        assert.isDefined(startTime);
+        const live = { pid: other.pid, startTime: startTime ?? "" };
+        yield* writeRecord(path.join(baseDir, "vm", "threads", "elsewhere", RECORD_FILE), {
+          version: 1,
+          stateDir: path.join(baseDir, "other-userdata"),
+          owner: live,
+          firecracker: live,
+          runtimeDirectory: path.join(baseDir, "elsewhere-runtime"),
+        });
+
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        yield* buildRuntime({ baseDir, scope });
+
+        assert.isFalse(yield* fs.exists(expired));
+        assert.isTrue(yield* fs.exists(path.join(recent, "vmstate")));
+        assert.isFalse(yield* fs.exists(leftover));
+        assert.isTrue(yield* fs.exists(path.join(unknown, "memory")));
+        assert.isTrue(yield* fs.exists(path.join(elsewhere, "vmstate")));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

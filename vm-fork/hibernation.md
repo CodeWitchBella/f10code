@@ -45,18 +45,26 @@ and why. This file is what's left; remove an item when it ships.
   Writing into the loaded-from file relies on Firecracker 1.18 code, commented but undocumented,
   and diff snapshots are a developer preview. A Firecracker change cold-boots through
   invalidation; the runtime's KVM test runs the cycle, so it catches a bump that changes this.
+- Limits, fixed in [`hibernationLimits.ts`](../packages/vm-firecracker/src/hibernationLimits.ts):
+  at server start and hourly, snapshots older than 7 days are dropped, and so is a `memory` no
+  snapshot or running VM needs any more. Before a snapshot, all hibernation directories stay
+  under 32 GiB of allocated blocks with this VM's file at its full memory size, and the T3 home's
+  disk, which usually holds T3 Code's database too, keeps the memory size plus 2 GiB free. That
+  ignores what its `memory` already holds: on btrfs, rewriting a file's extents takes new space.
+  The oldest snapshots by `vmstate` mtime go first, leftovers before them; if it still doesn't
+  fit, the VM stops the old way. A dropped VM cold-boots, as it did before hibernation. Running
+  VMs' `memory` counts but is never dropped, including one another server sharing the T3 home
+  runs (its record names a live Firecracker).
+- A drop takes the other thread's lock only if it's free, and skips it otherwise: one that holds
+  it is starting or hibernating, and waiting would deadlock two VMs hibernating at once. Under the
+  lock it checks again that the VM isn't running and `vmstate` is the one measured. An `id-<hash>`
+  directory no thread on this server resolves to has no lock to take, so it only counts. As a
+  guard, a VM whose `memory` base has gone writes a full snapshot instead of a diff.
 
 ## Agreed design
 
 Decided on 2026-12-06. Each item is still to build; remove it when it ships.
 
-- **Limits: 7 days and 32 GiB.** Drop snapshots older than 7 days, and keep all snapshots together
-  under 32 GiB by dropping the oldest first. Fixed values, not settings. A dropped VM cold-boots,
-  as it did before hibernation. `memory` exists while a restored VM runs, so the cap counts
-  running VMs' files too.
-- **Free space: evict, then stop.** Before writing, make room for the memory size plus a margin on
-  the T3 home's disk, which usually holds T3 Code's database too: drop the oldest other snapshots
-  until it fits, and stop the VM the old way when it still doesn't.
 - **Guest clock: phc2sys on ptp_kvm.** The clock stops while hibernated (after a weekend the guest
   is two days behind: old commit dates, failing certificate checks). ptp_kvm, built into the guest
   kernel, gives the guest `/dev/ptp0`: the host's clock read through KVM itself, so no route out of
