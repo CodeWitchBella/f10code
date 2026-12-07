@@ -51,7 +51,17 @@ grep -qxF 'apps/*/src/i18n/translations/*.json merge=vm-catalog' "$common/info/a
 
 Fold the branch into one commit per area with `bash .agents/skills/rebase-vm-threads/reshape.sh OLD_BASE`. It keeps the tree and lists each folded commit's subject in its area's message, so the rebase stops at most once per area for an upstream hunk, however many commits since the last rebase touched it. It refuses a changed path that no area claims; add that path to an area in the script. Record `RESHAPED` (the new `HEAD`), then run `git -c rerere.enabled=true rebase NEW_BASE`.
 
-Resolve each conflict by keeping upstream's change and re-applying the VM behaviour on top of it. VM checks, `isolation` fields, fail-closed branches and their tests always survive the resolution. When upstream restructured the code, re-implement the VM change on the new structure (read the original commit with `git show`) instead of forcing the old text in. When the commit only wrapped or re-indented upstream code, `git diff -w <commit>~ <commit>` shows its real change: take upstream's side (`git show :2:<path>`) and re-apply that. Prefer re-applying beside upstream's lines (an early return, a separate case, a new file) over editing inside them, so the next rebase conflicts less. Some files have their own resolution:
+Resolve each conflict by keeping upstream's change and re-applying the VM behaviour on top of it. VM checks, `isolation` fields, fail-closed branches and their tests always survive the resolution. When upstream restructured the code, re-implement the VM change on the new structure (read the original commit with `git show`) instead of forcing the old text in. When the commit only wrapped or re-indented upstream code, `git diff -w <commit>~ <commit>` shows its real change: take upstream's side (`git show :2:<path>`) and re-apply that. Prefer re-applying beside upstream's lines (an early return, a separate case, a new file) over editing inside them, so the next rebase conflicts less.
+
+VM tests live in fork-owned files beside the upstream test file, so a resolution cannot drop them. A new VM test goes there too:
+
+- `Foo.vm.test.ts` when the tests need only small helpers; copy those in.
+- `Foo.vm.testkit.ts` when they need `Foo.test.ts`'s harness. `Foo.test.ts` exports those helpers and imports the testkit in one line, so the tests run through that import. Keep that line and the exports when resolving `Foo.test.ts`; knip flags a testkit whose import went missing. The testkit loads before `Foo.test.ts` defines its constants, so read one at the testkit's top level lazily (`Layer.suspend(() => layerTest)`).
+- `Foo.vm.browser.testkit.tsx` for a browser test: it exports a function that registers the tests, and `Foo.browser.test.tsx` calls it last. The import-line form hangs the browser runner under `vi.mock`.
+
+Take helpers from a testkit or a non-test module only: importing a `.test.ts` file registers all its tests a second time.
+
+Some files have their own resolution:
 
 - `pnpm-lock.yaml`: take upstream's, then `vp i`.
 - `apps/server/src/provider/agentContextBudget.json`: set it to the values its test reports as measured.
