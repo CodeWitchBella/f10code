@@ -160,6 +160,7 @@ vi.mock("./useThreadActions", () => ({
 }));
 
 import { useThreadActionMenu } from "./useThreadActionMenu";
+import "./useThreadActionMenu.vm.testkit.ts";
 
 const target = {
   environmentId: EnvironmentId.make("secondary"),
@@ -184,17 +185,16 @@ beforeEach(() => {
 });
 
 describe("thread menu permissions", () => {
-  it.each(["delete", "stop-vm", "delete-vm"] as const)(
-    "%s rechecks after the native menu closes",
-    async (action) => {
-      state.granted.add("secondary");
-      const choice = deferred<ThreadActionMenuId | null>();
-      state.show.mockReturnValue(choice.promise);
-      createMenu().openMenu(position);
-      state.granted.delete("secondary");
-      choice.resolve(action);
-      await state.completed.promise;
-      expect(state.effects).toEqual([]);
-    },
-  );
+  it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
+    createMenu().openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve(action);
+    await state.completed.promise;
+    expect(state.effects).toEqual([]);
+  });
 });
+
+export { createMenu, deferred, position, state };

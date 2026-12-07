@@ -280,6 +280,7 @@ vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
 import { readPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
 import { resolveDefaultProjectRef, useNewThreadHandler } from "./useHandleNewThread";
+import "./useHandleNewThread.vm.testkit.ts";
 
 describe.each([
   ["new", null],
@@ -321,18 +322,6 @@ describe.each([
       envMode: "worktree",
       startFromOrigin: false,
     });
-  });
-  it("keeps the VM choice of a background send for the fresh draft", async () => {
-    testState.reset(draft);
-    const opened = await useNewThreadHandler()(
-      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
-      { envMode: "worktree", branch: "main", startFromOrigin: false, isolation: "vm" },
-    );
-
-    expect(testState.draftStore.setDraftThreadContext).toHaveBeenCalledWith(
-      opened?.draftId,
-      expect.objectContaining({ isolation: "vm" }),
-    );
   });
 });
 
@@ -389,3 +378,5 @@ describe("default project selection", () => {
     ).toEqual({ environmentId: "first", projectId: "project" });
   });
 });
+
+export { testState };

@@ -4,10 +4,7 @@ import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import type { Project } from "../../types";
-import {
-  scopeProjectSettingsGroup,
-  validateProjectsSettingsSearch,
-} from "./ProjectSettingsPanel.logic";
+import { scopeProjectSettingsGroup } from "./ProjectSettingsPanel.logic";
 
 const localEnvironmentId = EnvironmentId.make("local");
 const remoteEnvironmentId = EnvironmentId.make("remote");
@@ -119,18 +116,5 @@ describe("project removal confirmation", () => {
     expect(plan.confirmationMessage).toBe(
       'Remove checkout "Repo" and delete its 1 thread?\nPath: /work/repo\nEnvironment: Local\nThose threads and any archived threads are deleted from T3 Code. Provider sessions are kept.\nOther entries in this grouped project are unaffected.\nThis action cannot be undone.',
     );
-  });
-});
-
-describe("validateProjectsSettingsSearch", () => {
-  it("keeps a blocked host for the VM allowlist editor and drops anything else", () => {
-    expect(validateProjectsSettingsSearch({})).toEqual({});
-    expect(validateProjectsSettingsSearch({ vmAllowHost: " example.org " })).toEqual({
-      vmAllowHost: "example.org",
-    });
-    // Present but unusable overrides a stale value instead of leaving it in the URL state.
-    for (const vmAllowHost of ["", 42, "x".repeat(254)]) {
-      expect(validateProjectsSettingsSearch({ vmAllowHost })).toEqual({ vmAllowHost: undefined });
-    }
   });
 });
