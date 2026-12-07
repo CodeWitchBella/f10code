@@ -76,8 +76,11 @@ const PASSED_THROUGH = [
 /** The guest CLI's whole environment, added to the VM's base HOME, PATH and LANG. */
 export function claudeVmEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
-  guestAuth: ClaudeVmGuestAuth,
-): Record<string, string> {
+  execution: Pick<ClaudeVmExecution, "threadId" | "guestAuth">,
+): Record<string, string> & {
+  readonly [AGENT_THREAD_ENV]: ThreadId;
+  readonly CLAUDE_CODE_TASK_LIST_ID: string;
+} {
   const passed: Record<string, string> = {};
   for (const name of PASSED_THROUGH) {
     const value = environment[name];
@@ -86,7 +89,10 @@ export function claudeVmEnvironment(
   return {
     ...passed,
     ANTHROPIC_BASE_URL: "http://api.t3.internal",
-    [guestAuth === "apiKey" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"]:
+    [AGENT_THREAD_ENV]: execution.threadId,
+    // The host reads the thread's tasks from the mirror under this id.
+    CLAUDE_CODE_TASK_LIST_ID: execution.threadId,
+    [execution.guestAuth === "apiKey" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"]:
       VM_GUEST_CREDENTIAL_PLACEHOLDER,
     // Anything but the Messages API would be blocked and reported as a network notice.
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
@@ -253,7 +259,7 @@ export function spawnClaudeInVm(input: {
   /** Set once the guest process started, for waking it and letting its VM hibernate. */
   readonly persistent: { current: VmPersistentProcess | undefined };
   readonly options: ClaudeSpawnOptions;
-  readonly guestAuth: ClaudeVmGuestAuth;
+  readonly execution: Pick<ClaudeVmExecution, "threadId" | "guestAuth">;
   readonly onStderr: (text: string) => void;
   readonly onStderrClose: () => void;
   readonly runFork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>;
@@ -274,7 +280,7 @@ export function spawnClaudeInVm(input: {
     Effect.gen(function* () {
       const guest = yield* input.handle.spawnPersistent({
         command: [input.options.command, ...input.options.args],
-        env: claudeVmEnvironment(input.options.env, input.guestAuth),
+        env: claudeVmEnvironment(input.options.env, input.execution),
         cwd: input.options.cwd ?? VM_GUEST_WORKSPACE,
       });
       kill = guest.kill;

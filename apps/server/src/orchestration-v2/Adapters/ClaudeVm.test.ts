@@ -344,6 +344,8 @@ describe("Claude in a thread's VM", () => {
           CLAUDE_CODE_ENTRYPOINT: "t3-code",
           CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",
           T3CODE_THREAD_ID: threadId,
+          // The host reads the thread's task list from the mirror under this id.
+          CLAUDE_CODE_TASK_LIST_ID: threadId,
           ANTHROPIC_BASE_URL: "http://api.t3.internal",
           CLAUDE_CODE_OAUTH_TOKEN: "t3-vm-placeholder",
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

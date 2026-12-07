@@ -1964,11 +1964,7 @@ export const layerQueryRunner: Layer.Layer<
       };
       // Never the host's: a VM run gets the guest's allowlist even if a caller passed more.
       if (vm !== undefined) {
-        queryOptions.env = {
-          ...claudeVmEnvironment(queryOptions.env, vm.execution.guestAuth),
-          [PortScanner.AGENT_THREAD_ENV]: input.threadId,
-          CLAUDE_CODE_TASK_LIST_ID: input.threadId,
-        };
+        queryOptions.env = claudeVmEnvironment(queryOptions.env, vm.execution);
       }
       // The SDK can prepend a scope wrapper to native binaries; script entries run through node.
       const binaryPath = queryOptions.pathToClaudeCodeExecutable;
@@ -2017,7 +2013,7 @@ export const layerQueryRunner: Layer.Layer<
               handle: vmHandle,
               persistent: vmProcess,
               options: spawnOptions,
-              guestAuth: vm.execution.guestAuth,
+              execution: vm.execution,
               onStderr: appendStderr,
               onStderrClose: stderrDone,
               runFork,
