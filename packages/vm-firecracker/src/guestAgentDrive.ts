@@ -67,6 +67,30 @@ const gunzipBase64 = (content: string) =>
     return new Uint8Array(await new Response(stream).arrayBuffer());
   });
 
+/** The cargo build a checkout's server reads the agent from. */
+const checkoutGuestAgentPath = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  return path.join(
+    yield* path.fromFileUrl(new URL("../../..", import.meta.url)),
+    GUEST_AGENT_BUILD_PATH,
+  );
+});
+
+/** Why no VM can boot for want of the agent (the missing cargo build's path in a checkout). */
+export const missingGuestAgent: Effect.Effect<
+  { readonly detail?: string } | undefined,
+  never,
+  FileSystem.FileSystem | Path.Path
+> = Effect.gen(function* () {
+  if (typeof __T3CODE_VM_GUEST_AGENT__ !== "undefined") {
+    return __T3CODE_VM_GUEST_AGENT__ === null ? {} : undefined;
+  }
+  const fs = yield* FileSystem.FileSystem;
+  const binary = yield* checkoutGuestAgentPath;
+  const present = yield* fs.exists(binary).pipe(Effect.orElseSucceed(() => false));
+  return present ? undefined : { detail: binary };
+}).pipe(Effect.orElseSucceed(() => undefined));
+
 /** The agent binary: inlined in a server bundle, read from the cargo build in a checkout. */
 const guestAgentBinary = Effect.gen(function* () {
   if (typeof __T3CODE_VM_GUEST_AGENT__ !== "undefined") {
@@ -76,11 +100,7 @@ const guestAgentBinary = Effect.gen(function* () {
     return yield* gunzipBase64(__T3CODE_VM_GUEST_AGENT__);
   }
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const binary = path.join(
-    yield* path.fromFileUrl(new URL("../../..", import.meta.url)),
-    GUEST_AGENT_BUILD_PATH,
-  );
+  const binary = yield* checkoutGuestAgentPath;
   return yield* fs
     .readFile(binary)
     .pipe(Effect.mapError(() => new VmGuestAgentError({ step: "missing", detail: binary })));

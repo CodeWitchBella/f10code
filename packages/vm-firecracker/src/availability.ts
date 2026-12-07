@@ -63,6 +63,8 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   readonly baseDir: string;
   readonly kvmDevice: string;
   readonly searchPath: string | undefined;
+  /** Why the server has no guest agent to give a VM, as `guestAgentDrive.missingGuestAgent`. */
+  readonly missingGuestAgent: Effect.Effect<{ readonly detail?: string } | undefined>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -70,6 +72,8 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   const architecture = yield* HostProcess.Architecture;
   // The guest kernel, Firecracker and the image build are pinned for x86_64 Linux only.
   if (platform !== "linux" || architecture !== "x64") return unavailable("unsupported-platform");
+  const missingAgent = yield* input.missingGuestAgent;
+  if (missingAgent !== undefined) return unavailable("guest-agent-missing", missingAgent.detail);
 
   const accessible = (file: string, writable: boolean) =>
     fs.access(file, { readable: true, writable }).pipe(

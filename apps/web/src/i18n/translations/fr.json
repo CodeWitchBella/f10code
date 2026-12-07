@@ -23314,5 +23314,11 @@
   "2e77d41b8cc1dfbb": "Absent de la liste d’autorisation",
   "2463f10582673beb": "Aucun identifiant. Les requêtes quittent la VM avec uniquement ce que l’agent envoie.",
   "43ab3d34f0c526f2": "Identifiants réseau des VM",
-  "bc473db2ac584880": "machine virtuelle jeton token mot de passe secret en-tête autorisation pypi registre index proxy"
+  "bc473db2ac584880": "machine virtuelle jeton token mot de passe secret en-tête autorisation pypi registre index proxy",
+  "0feeaf20970f55d4": [
+    "L’agent invité de la VM est introuvable : ",
+    ["path"],
+    ". vp run vm:image le construit."
+  ],
+  "f311c0d368fe577b": "Cette version de T3 Code n’inclut pas l’agent invité de la VM, elle ne peut donc pas exécuter de fils en VM."
 }

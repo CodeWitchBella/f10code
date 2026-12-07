@@ -23200,5 +23200,11 @@
   "2e77d41b8cc1dfbb": "No está en la lista de permitidos",
   "2463f10582673beb": "Sin credenciales. Las solicitudes salen de la VM solo con lo que envía el agente.",
   "43ab3d34f0c526f2": "Credenciales de red de VM",
-  "bc473db2ac584880": "máquina virtual token contraseña secreto encabezado cabecera autorización pypi registro índice proxy"
+  "bc473db2ac584880": "máquina virtual token contraseña secreto encabezado cabecera autorización pypi registro índice proxy",
+  "0feeaf20970f55d4": [
+    "Falta el agente invitado de la VM: ",
+    ["path"],
+    ". vp run vm:image lo compila."
+  ],
+  "f311c0d368fe577b": "Esta compilación de T3 Code no incluye el agente invitado de la VM, así que no puede ejecutar hilos en VM."
 }

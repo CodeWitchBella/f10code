@@ -66,7 +66,7 @@ import {
   writeRecord,
 } from "./processRecords.ts";
 import * as GuestAgent from "./guestAgent.ts";
-import { makeGuestAgentDrives } from "./guestAgentDrive.ts";
+import { makeGuestAgentDrives, missingGuestAgent } from "./guestAgentDrive.ts";
 import { makeGuestPty } from "./guestPty.ts";
 import {
   shortHash,
@@ -230,6 +230,7 @@ const make = Effect.gen(function* () {
 
   const threadsDirectory = path.join(config.baseDir, "vm", "threads");
   const agentDrives = yield* makeGuestAgentDrives(path.join(config.baseDir, "vm", "agents"));
+  const guestAgentProbe = missingGuestAgent.pipe(provideHost);
   const runtimeRoot = yield* vmRuntimeRoot;
   const ownerStartTime = yield* processIdentity(process.pid);
 
@@ -1520,6 +1521,7 @@ const make = Effect.gen(function* () {
           baseDir: config.baseDir,
           kvmDevice: KVM_DEVICE,
           searchPath: environment.PATH,
+          missingGuestAgent: guestAgentProbe,
         });
         if (!probe.availability.available || !("files" in probe)) {
           return yield* new VmUnavailableError({
@@ -1642,6 +1644,7 @@ const make = Effect.gen(function* () {
     baseDir: config.baseDir,
     kvmDevice: KVM_DEVICE,
     searchPath: environment.PATH,
+    missingGuestAgent: guestAgentProbe,
   }).pipe(Effect.map((probe) => probe.availability));
 
   // Every running VM hibernates, in use or not, by a deadline set at the first stop; a second

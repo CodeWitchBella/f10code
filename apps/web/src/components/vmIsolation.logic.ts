@@ -13,6 +13,12 @@ export function resolveVmUnavailableReason(
   switch (availability.reason) {
     case "unsupported-platform":
       return resolve(msg("VM threads need a Linux x86-64 server."));
+    case "guest-agent-missing":
+      return detail
+        ? resolve(
+            msg`The VM guest agent is missing: ${{ path: detail }}. vp run vm:image builds it.`,
+          )
+        : resolve(msg("This T3 Code build has no VM guest agent, so it can't run VM threads."));
     case "kvm-unavailable":
       return resolve(msg("VM threads need KVM, and /dev/kvm is not available on this server."));
     case "rootfs-missing":

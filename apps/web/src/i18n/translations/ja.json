@@ -22186,5 +22186,11 @@
   "2e77d41b8cc1dfbb": "許可リストにありません",
   "2463f10582673beb": "資格情報はありません。リクエストはエージェントが送信した内容のみで VM から送出されます。",
   "43ab3d34f0c526f2": "VM ネットワーク資格情報",
-  "bc473db2ac584880": "仮想マシン トークン パスワード シークレット ヘッダー 認証 資格情報 pypi レジストリ インデックス プロキシ virtual machine token password secret header authorization registry index proxy"
+  "bc473db2ac584880": "仮想マシン トークン パスワード シークレット ヘッダー 認証 資格情報 pypi レジストリ インデックス プロキシ virtual machine token password secret header authorization registry index proxy",
+  "0feeaf20970f55d4": [
+    "VM ゲストエージェントがありません: ",
+    ["path"],
+    "。vp run vm:image でビルドできます。"
+  ],
+  "f311c0d368fe577b": "この T3 Code ビルドには VM ゲストエージェントが含まれていないため、VM スレッドを実行できません。"
 }

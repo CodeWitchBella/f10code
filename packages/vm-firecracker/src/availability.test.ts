@@ -31,11 +31,13 @@ const setup = Effect.gen(function* () {
       platform: "linux",
       architecture: "x64",
     },
+    missingGuestAgent?: { readonly detail?: string },
   ) =>
     probeHost({
       baseDir,
       kvmDevice,
       searchPath: bin,
+      missingGuestAgent: Effect.succeed(missingGuestAgent),
     }).pipe(
       Effect.map((probe) => probe.availability),
       Effect.provideService(HostProcess.Platform, host.platform),
@@ -54,7 +56,17 @@ describe("VM availability", () => {
 
   it.effect("names the first thing missing", () =>
     Effect.gen(function* () {
-      const { fs, path, baseDir, images, bin, probe } = yield* setup;
+      const { fs, path, baseDir, images, bin, kvm, probe } = yield* setup;
+      const linux = { platform: "linux", architecture: "x64" } as const;
+      assert.deepEqual(yield* probe(path.join(baseDir, "no-kvm"), linux, {}), {
+        available: false,
+        reason: "guest-agent-missing",
+      });
+      assert.deepEqual(yield* probe(kvm, linux, { detail: "/checkout/t3-vm-agent" }), {
+        available: false,
+        reason: "guest-agent-missing",
+        detail: "/checkout/t3-vm-agent",
+      });
       assert.deepEqual(yield* probe(path.join(baseDir, "no-kvm")), {
         available: false,
         reason: "kvm-unavailable",

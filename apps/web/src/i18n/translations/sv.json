@@ -23049,5 +23049,7 @@
   "2e77d41b8cc1dfbb": "Inte i tillåtelselistan",
   "2463f10582673beb": "Inga autentiseringsuppgifter. Begäranden lämnar VM:en med bara det som agenten skickar.",
   "43ab3d34f0c526f2": "Autentiseringsuppgifter för VM-nätverk",
-  "bc473db2ac584880": "virtuell maskin token lösenord hemlighet rubrik header auktorisering autentiseringsuppgifter pypi register index proxy"
+  "bc473db2ac584880": "virtuell maskin token lösenord hemlighet rubrik header auktorisering autentiseringsuppgifter pypi register index proxy",
+  "0feeaf20970f55d4": ["VM:ens gästagent saknas: ", ["path"], ". vp run vm:image bygger den."],
+  "f311c0d368fe577b": "Det här bygget av T3 Code saknar VM:ens gästagent och kan därför inte köra VM-trådar."
 }

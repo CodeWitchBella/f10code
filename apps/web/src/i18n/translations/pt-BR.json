@@ -23216,5 +23216,11 @@
   "2e77d41b8cc1dfbb": "Fora da lista de permissões",
   "2463f10582673beb": "Nenhuma credencial. As solicitações saem da VM apenas com o que o agente envia.",
   "43ab3d34f0c526f2": "Credenciais de rede de VM",
-  "bc473db2ac584880": "máquina virtual token senha segredo cabeçalho autorização credencial pypi registro índice proxy"
+  "bc473db2ac584880": "máquina virtual token senha segredo cabeçalho autorização credencial pypi registro índice proxy",
+  "0feeaf20970f55d4": [
+    "O agente convidado da VM não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o compila."
+  ],
+  "f311c0d368fe577b": "Esta build do T3 Code não inclui o agente convidado da VM, então não pode executar threads em VM."
 }
