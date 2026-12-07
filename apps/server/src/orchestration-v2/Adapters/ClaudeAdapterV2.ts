@@ -32,6 +32,7 @@ import {
   initialWorkflowAgentTranscriptCursor,
   readWorkflowAgentTranscript,
   type WorkflowAgentTranscriptCursor,
+  workflowAgentTranscriptName,
 } from "../workflowAgentTranscript.ts";
 import {
   CLAUDE_WORKFLOW_TASK_TYPE,
@@ -9376,7 +9377,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           taskId: string,
         ) {
           const cwd = context.input.runtimePolicy.cwd;
-          if (cwd === null) return undefined;
+          // A VM guest chooses the task id; never probe a host path it names.
+          const transcriptName = workflowAgentTranscriptName(taskId);
+          if (cwd === null || transcriptName === undefined) return undefined;
           yield* syncVmMirror(claudeVmSubagentsPath(context.nativeThreadId));
           const configured = stateEnvironment.CLAUDE_CONFIG_DIR?.trim();
           const configDir = configured ? path.resolve(cwd, configured) : undefined;
@@ -9392,7 +9395,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const candidate = path.join(projectsDir, project, context.nativeThreadId, "subagents");
             if (
               yield* fileSystem
-                .exists(path.join(candidate, `agent-${taskId}.jsonl`))
+                .exists(path.join(candidate, transcriptName))
                 .pipe(Effect.orElseSucceed(() => false))
             ) {
               found = candidate;
