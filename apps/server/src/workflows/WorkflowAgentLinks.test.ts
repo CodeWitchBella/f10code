@@ -176,6 +176,29 @@ it.effect("does not start anything while linked environments is off", () =>
   }),
 );
 
+// A linked environment that predates VM threads would drop the isolation and use its host.
+it.effect("does not ask another environment for a VM thread", () =>
+  Effect.gen(function* () {
+    const there = peer({});
+    const error = yield* Effect.provide(
+      Effect.flatMap(WorkflowAgentLinks.make, (links) =>
+        links.start(
+          {
+            ...input,
+            launch: { workspace: { type: "worktree", baseRef: "main", isolation: "vm" } },
+          },
+          "env-b",
+          "workflow:k",
+          EnvironmentId.make("env-a"),
+        ),
+      ),
+      there.layer,
+    ).pipe(Effect.flip);
+    assert.match(error.reason, /VM threads start in this environment only/);
+    assert.deepStrictEqual(there.calls, []);
+  }),
+);
+
 it.effect("waits in pieces, rides out a dropped route, and returns the output and reply", () =>
   Effect.gen(function* () {
     const there = peer({
