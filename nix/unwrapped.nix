@@ -28,6 +28,8 @@
   # The fork's source tree, and the short Git revision it was taken from.
   src,
   shortRev,
+  # The guest agent the server bundle inlines for VM threads; null leaves them unavailable.
+  vmGuestAgent ? null,
 }:
 
 stdenv.mkDerivation (
@@ -130,6 +132,13 @@ stdenv.mkDerivation (
       export pnpm_config_verify_deps_before_run=false
 
       node scripts/update-release-package-versions.ts ${finalAttrs.version}
+    ''
+    + lib.optionalString (vmGuestAgent != null) ''
+      # Where the server's vite config reads the agent from; the build's own cargo step needs rustup.
+      install -Dm755 ${lib.getExe vmGuestAgent} \
+        native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent
+    ''
+    + ''
 
       export npm_config_nodedir=${nodejs}
       export ELECTRON_SKIP_BINARY_DOWNLOAD=1

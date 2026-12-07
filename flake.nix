@@ -47,6 +47,11 @@
             t3code-unwrapped = pkgs.callPackage ./nix/unwrapped.nix {
               inherit src;
               shortRev = self.shortRev or self.dirtyShortRev;
+              vmGuestAgent =
+                if system == "x86_64-linux" then
+                  pkgs.pkgsStatic.callPackage ./nix/vm-agent.nix { inherit src; }
+                else
+                  null;
               inherit (nixpkgs-pnpm.legacyPackages.${system})
                 pnpm_12
                 fetchPnpmDeps
