@@ -19,7 +19,7 @@ Upstream doesn't know VM threads exist, so anything it added that a VM thread ca
 
 ## B. Conflict resolutions: `git range-diff OLD_BASE..RESHAPED NEW_BASE..HEAD`
 
-Find VM behaviour the rebase changed: checks dropped or weakened, defaults that now fail open, tests or test cases removed, allowlists changed, code moved without its VM branch.
+Find VM behaviour the rebase changed: checks dropped or weakened, defaults that now fail open, tests or test cases removed, allowlists changed, code moved without its VM branch. `node .agents/skills/rebase-vm-threads/missing-lines.mjs OLD_BASE RESHAPED` lists each line the branch added that is gone from its file at `HEAD`; account for every one.
 
 ## Report
 

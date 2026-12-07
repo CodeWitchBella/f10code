@@ -57,17 +57,21 @@ Resolve each conflict by keeping upstream's change and re-applying the VM behavi
 - `apps/server/src/provider/agentContextBudget.json`: set it to the values its test reports as measured.
 - Translation catalogs (`apps/*/src/i18n/translations/*.json`) the driver left conflicted: keys are hashes of the English text and the translations are hand-written, so keep both sides' entries.
 
-After the rebase, run `vp run i18n:generate` in `apps/web` and `apps/mobile`, then `vp run i18n:check`, and re-translate any VM string that fell back to English.
+After the rebase, run `vp run i18n:generate` in `apps/web` and `apps/mobile`, then `vp run i18n:check`, and re-translate any VM string that fell back to English. Then `vp fmt apps/*/src/i18n/translations` and fold any change into the i18n commit, since regenerated or driver-merged catalogs can fail the format check.
+
+Then list what the resolutions lost: `node .agents/skills/rebase-vm-threads/missing-lines.mjs OLD_BASE RESHAPED`. It prints each line the branch added that no longer appears in its file at `HEAD`. Most hits are lines you deliberately re-implemented on upstream's new structure. The rest are losses, typically a VM case that lived inside an upstream test upstream deleted or rewrote; restore those, beside upstream's code rather than inside it.
 
 If `pnpm-lock.yaml` changed (`git diff --quiet BACKUP HEAD -- pnpm-lock.yaml` fails), run `nix/update-pnpm-hash.sh` (several minutes) and fold the new hash into the commit that adds `flake.nix`: `git commit --fixup=<that commit> nix/unwrapped.nix`, then autosquash as in step 4.
 
-Done when the rebase has finished and `git range-diff --creation-factor=100 OLD_BASE..RESHAPED NEW_BASE..HEAD` pairs every area commit, none dropped or emptied without a reason you can state.
+Done when the rebase has finished, `git range-diff --creation-factor=100 OLD_BASE..RESHAPED NEW_BASE..HEAD` pairs every area commit, none dropped or emptied without a reason you can state, and you can state a reason for every line `missing-lines.mjs` still prints.
 
 ## 3. Checks
 
-Run `vp i`, then `vp run check:changed NEW_BASE` (it covers the whole branch), then `vp test run packages/vm-firecracker` on this KVM host so the VM-booting tests run too.
+Run `vp i`, then `vp run check:changed NEW_BASE` (it covers the whole branch), then `vp run vm:image` and `vp test run packages/vm-firecracker` on this KVM host so the VM-booting tests run too; they fail without the guest agent the image step builds.
 
-Web browser tests that cannot launch a browser show up only as an unhandled error, not as failed tests. After an upstream Playwright bump, install its browser as CI does: `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`.
+A typecheck can fail in `check:changed` without its error standing out: it hides among about a thousand `TS377141` suggestions and reads `file(line,col): error`. `vp run --last-details` names the failing package; run `vp exec effect-tsgo tsrs --noEmit` there and grep for `): error`.
+
+Web browser tests run from `apps/web` with `vp test run --project browser <file>`; without `--project` they hang. Ones that cannot launch a browser show up only as an unhandled error, not as failed tests. After an upstream Playwright bump, install its browser as CI does: `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`.
 
 Done when every test file in each total ran and passed, or each failure also fails on `NEW_BASE` alone (show it).
 
@@ -75,9 +79,9 @@ Done when every test file in each total ran and passed, or each failure also fai
 
 Start a fresh general-purpose subagent once step 2 is done, alongside step 3, so its read isn't anchored on your conflict resolutions. Brief it with pointers only: read `.agents/skills/rebase-vm-threads/isolation-review.md`, then review the worktree with `OLD_BASE`, `NEW_BASE`, `RESHAPED` and `HEAD` filled in, writing its findings to a file outside the repo whose path you give it.
 
-Fix every finding with a test that fails before the fix. A fix for VM behaviour a resolution lost belongs in that commit: `git commit --fixup=<commit>`, then `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash NEW_BASE`. A hole the branch already had gets a commit of its own. For a finding you judge false, write down why. Then send the same reviewer your fixes and reasons and have it recheck each finding.
+Fix every finding with a test that fails before the fix. A fix for VM behaviour a resolution lost belongs in that commit: `git commit --fixup=<commit>`, then `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash NEW_BASE`. A hole the branch already had gets a commit of its own. For a finding you judge false, or real but not a hole (nothing reaches the guest and the agent can't use it), write down why. Then send the same reviewer your fixes and reasons and have it recheck each finding.
 
-Done when the reviewer agrees every finding is fixed or false.
+Done when the reviewer agrees every finding is fixed, false, or not a hole.
 
 ## 5. Prove
 
