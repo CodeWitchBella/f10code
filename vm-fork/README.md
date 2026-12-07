@@ -1,6 +1,6 @@
 # VM fork
 
-This repository is a fork of [T3 Code](https://github.com/pingdotgg/t3code) that adds VM threads: a thread whose agent runs in a Firecracker microVM with no network card, behind a deny-by-default proxy, with none of the user's files or credentials. It stays a fork; nothing here is meant for upstream. The work lives on the `vm-threads` branch, rebased onto upstream `main`.
+This repository is a fork of [T3 Code](https://github.com/pingdotgg/t3code) that adds VM threads: a thread whose agent runs in a Firecracker microVM with no network card, behind a deny-by-default proxy, with none of the user's files or credentials. It stays a fork; nothing here is meant for upstream. The work lives on the `vm-threads` branch, rebased onto upstream's latest release.
 
 The fork changes the server, web and desktop, never the mobile app. The unchanged app keeps working with a VM-enabled server (it decodes VM threads, and **Worktree means VM** turns its new worktrees into VMs), but it has no VM controls and shows the host project folder in its Git and file views for VM threads. Leave mobile gaps out of the roadmap.
 

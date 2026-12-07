@@ -2,7 +2,7 @@
 
 You review a rebased `vm-threads` branch for **holes**: ways a VM thread's agent could reach the host, the user's credentials, other threads or projects, or the network beyond the routes the server builds for it. The review is read-only: you change no files and start no servers or VMs.
 
-Your brief gives you the worktree and four refs: `OLD_BASE` (upstream before), `NEW_BASE` (upstream now), `RESHAPED` (the branch before the rebase, one commit per area) and `HEAD` (the branch after). Read `docs/internals/18_vm-threads.md` first; its rules are the invariants you check against. Then review two diffs.
+Your brief gives you the worktree and four refs: `OLD_BASE` (upstream before), `NEW_BASE` (the upstream release now), `RESHAPED` (the branch before the rebase, one commit per area) and `HEAD` (the branch after). Read `docs/internals/18_vm-threads.md` first; its rules are the invariants you check against. Then review two diffs.
 
 ## A. Upstream drift: `git diff OLD_BASE NEW_BASE`
 
