@@ -1655,7 +1655,12 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           "0 happy path",
           "The Claude turn completed",
           runs.length > 0 && runs.every((status) => status === "completed"),
-          `runs: ${runs.join(", ")}; model ${options.model} on ${options.claudeInstance}`,
+          [
+            `runs: ${runs.join(", ")}; model ${options.model} on ${options.claudeInstance}`,
+            ...projection.turnItems.flatMap((item) =>
+              item.type === "error" ? [`${item.failure.class}: ${item.failure.message}`] : [],
+            ),
+          ].join("; "),
         ),
         check(
           "0 happy path",
