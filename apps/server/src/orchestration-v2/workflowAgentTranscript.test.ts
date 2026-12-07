@@ -10,7 +10,6 @@ import { assert } from "vite-plus/test";
 import {
   initialWorkflowAgentTranscriptCursor,
   readWorkflowAgentTranscript,
-  workflowAgentTranscriptName,
 } from "./workflowAgentTranscript.ts";
 
 const line = (value: unknown) => `${JSON.stringify(value)}\n`;
@@ -22,17 +21,6 @@ const assistant = (uuid: string, text: string) =>
   });
 const uuids = (lines: ReadonlyArray<unknown>) =>
   lines.map((entry) => (entry as { readonly uuid: string }).uuid);
-
-// A VM guest chooses subagent ids, so an id must never name a path outside the transcript folder.
-it.each([
-  ["a1", "agent-a1.jsonl"],
-  ["task-toolu_01", "agent-task-toolu_01.jsonl"],
-  ["../../escape", undefined],
-  ["a/b", undefined],
-  ["", undefined],
-])("names the transcript of subagent %j", (agentId, name) => {
-  assert.equal(workflowAgentTranscriptName(agentId), name);
-});
 
 it.layer(NodeServices.layer)("readWorkflowAgentTranscript", (it) => {
   it.effect("reads complete lines from its cursor and starts over on a new file", () =>

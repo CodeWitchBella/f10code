@@ -1180,66 +1180,6 @@ it.effect.each([
   }),
 );
 
-it.effect.each([
-  { action: "delete", status: "running", acted: [] },
-  { action: "delete", status: "completed", acted: ["delete"] },
-  { action: "stop", status: "running", acted: [] },
-  { action: "stop", status: "completed", acted: ["stop"] },
-] as const)(
-  "VM $action with a $status run acts only once the runs ended",
-  ({ action, status, acted }) =>
-    Effect.gen(function* () {
-      const threadId = ThreadId.make("thread:thread-management:vm-action");
-      const actions: Array<string> = [];
-      const dispatched: Array<unknown> = [];
-      const layerTest = ThreadManagementService.layer.pipe(
-        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
-        Layer.provide(
-          Layer.mock(Orchestrator.OrchestratorV2)({
-            getThreadRecords: () =>
-              Effect.succeed({
-                thread: { id: threadId, deletedAt: null, isolation: "vm" },
-                runs: [{ id: RunId.make("run:delete-vm"), ordinal: 1, status }],
-              } as unknown as OrchestrationV2ThreadProjection),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                dispatched.push(command);
-                return { sequence: 1, storedEvents: [] } as never;
-              }),
-          }),
-        ),
-        Layer.provide(
-          Layer.succeed(VmRuntime, {
-            ...VmRuntime.defaultValue(),
-            delete: (id) =>
-              Effect.sync(() => {
-                if (id === threadId) actions.push("delete");
-              }),
-            stop: (id) =>
-              Effect.sync(() => {
-                if (id === threadId) actions.push("stop");
-              }),
-          }),
-        ),
-        Layer.provide(ServerSettings.layerTest()),
-        Layer.provide(layerReceiptsTest),
-      );
-      const outcome = yield* Effect.gen(function* () {
-        const service = yield* ThreadManagementService.ThreadManagementService;
-        const run: Effect.Effect<void, { readonly _tag: string }> =
-          action === "delete" ? service.deleteVm(threadId) : service.stopVm(threadId);
-        return yield* run.pipe(
-          Effect.as("acted"),
-          Effect.catch((error) => Effect.succeed(error._tag)),
-        );
-      }).pipe(Effect.provide(layerTest));
-      expect(actions).toEqual(acted);
-      // The thread stays as it was: the next message boots or recreates the VM.
-      expect(dispatched).toEqual([]);
-      expect(outcome).toBe(status === "running" ? "ThreadVmRunActiveError" : "acted");
-    }),
-);
-
 it.effect("Force stop refuses once a newer run has started, before killing anything", () =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:thread-management:force-stop-superseded");

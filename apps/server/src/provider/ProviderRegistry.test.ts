@@ -84,6 +84,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { providerHostEnvironment } from "../policy/managedProviders.ts";
+import "./ProviderRegistry.vm.testkit.ts";
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
@@ -102,7 +103,7 @@ const disabledDefaultSlots = (
     ]),
   );
 
-const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
+export const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 const defaultCodexSettings: CodexSettings = Schema.decodeSync(CodexSettings)({});
 
@@ -121,7 +122,7 @@ const layerUnusedMutator = Layer.mock(
   ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
 )({});
 
-const layerTestHttpClient = Layer.succeed(
+export const layerTestHttpClient = Layer.succeed(
   HttpClient.HttpClient,
   HttpClient.make((request) =>
     Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }))),
@@ -321,7 +322,7 @@ type TestClaudeCapabilities = {
   readonly models?: ReadonlyArray<ModelInfo>;
 };
 
-function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
+export function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
   return () =>
     Effect.succeed({
       email: undefined,
@@ -351,7 +352,7 @@ function mockHandle(result: { stdout: string; stderr: string; code: number }) {
   });
 }
 
-function layerMockSpawner(
+export function layerMockSpawner(
   handler: (args: ReadonlyArray<string>) => {
     stdout: string;
     stderr: string;
@@ -554,7 +555,7 @@ const buildRegistryOverSnapshot = Effect.fn("buildRegistryOverSnapshot")(functio
   ).pipe(Scope.provide(scope));
 });
 
-const layerTestNodeServices = Layer.mergeAll(
+export const layerTestNodeServices = Layer.mergeAll(
   ProviderLatestVersions.layer,
   NodeServices.layer,
   NodeCrypto.layer,
@@ -3239,53 +3240,6 @@ it.layer(
         );
         assert.strictEqual(status.status, "error");
         assert.strictEqual(status.auth.status, "unauthenticated");
-      }).pipe(
-        Effect.provide(
-          layerMockSpawner((args) => {
-            const joined = args.join(" ");
-            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
-            throw new Error(`Unexpected args: ${joined}`);
-          }),
-        ),
-      ),
-    );
-
-    // A VM thread's proxy only reaches Anthropic's API with a credential it can read, so other
-    // backends and key sources cannot run VM threads.
-    const subscription = { subscriptionType: "max", tokenSource: "claude.ai" };
-    it.effect.each([
-      { name: "a subscription", apiProvider: "firstParty", auth: subscription, vm: true },
-      {
-        name: "an API key without a probed provider",
-        apiProvider: undefined,
-        auth: { apiKeySource: "ANTHROPIC_API_KEY" },
-        env: { ANTHROPIC_API_KEY: "sk-key" },
-        vm: true,
-      },
-      {
-        name: "an API key helper",
-        apiProvider: "firstParty",
-        auth: { apiKeySource: "apiKeyHelper" },
-        vm: false,
-      },
-      { name: "Bedrock", apiProvider: "bedrock", auth: subscription, vm: false },
-      { name: "Vertex", apiProvider: "vertex", auth: subscription, vm: false },
-      {
-        name: "a custom endpoint",
-        apiProvider: "firstParty",
-        auth: subscription,
-        env: { ANTHROPIC_BASE_URL: "https://gateway.example" },
-        vm: false,
-      },
-    ])("declares VM support for $name: $vm", ({ apiProvider, auth, env, vm }) =>
-      Effect.gen(function* () {
-        const status = yield* checkClaudeProviderStatus(
-          defaultClaudeSettings,
-          claudeCapabilities({ email: "user@example.com", ...auth, apiProvider }),
-          { ANTHROPIC_BASE_URL: "", ...env },
-        );
-        assert.strictEqual(status.auth.status, "authenticated");
-        assert.strictEqual(status.supportsVmIsolation === true, vm);
       }).pipe(
         Effect.provide(
           layerMockSpawner((args) => {

@@ -74,6 +74,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitManager from "./GitManager.ts";
+import "./GitManager.vm.testkit.ts";
 
 /** A change request the fake host reports. Omitted fields read as an open, undated request. */
 type FakeChangeRequest = Omit<ChangeRequest, "provider" | "state" | "updatedAt"> & {
@@ -170,7 +171,7 @@ function runGitSyncForFakeCheckout(cwd: string, args: readonly string[]): void {
     `Failed to simulate a host checkout with git ${args.join(" ")}: ${result.stderr?.trim() || "unknown error"}`,
   );
 }
-function makeTempDir(
+export function makeTempDir(
   prefix: string,
 ): Effect.Effect<string, PlatformError.PlatformError, FileSystem.FileSystem | Scope.Scope> {
   return Effect.gen(function* () {
@@ -197,7 +198,7 @@ function makeDirectory(
   });
 }
 
-function runGit(
+export function runGit(
   cwd: string,
   args: readonly string[],
   allowNonZeroExit = false,
@@ -253,7 +254,7 @@ const layerGitFixtureTemplates = Layer.effect(
   }),
 );
 
-function initRepo(
+export function initRepo(
   cwd: string,
 ): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | GitFixtureTemplates> {
   return Effect.gen(function* () {
@@ -638,7 +639,7 @@ function preparePullRequestThread(
   return manager.preparePullRequestThread(input);
 }
 
-function makeManager(input?: {
+export function makeManager(input?: {
   providerScenario?: FakeProviderScenario;
   pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   sourceControlProvider?: SourceControlProvider["Service"];
@@ -795,7 +796,7 @@ function makeManager(input?: {
 
 const asThreadId = (threadId: string) => threadId as ThreadId;
 
-const layerGitManagerTest = layerGitFixtureTemplates.pipe(
+export const layerGitManagerTest = layerGitFixtureTemplates.pipe(
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-git-manager-test-" })),
   Layer.provideMerge(VcsProcess.layer),
@@ -2212,81 +2213,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         ),
       ).toBe("Implement stacked git actions");
     }),
-  );
-
-  // Its null worktree means the project root here; the agent pushes from the VM instead.
-  it.effect(
-    "refuses host Git actions and pull request checkouts for a VM thread before touching the repository",
-    () =>
-      Effect.gen(function* () {
-        const repoDir = yield* makeTempDir("t3code-git-manager-");
-        yield* initRepo(repoDir);
-        NodeFS.writeFileSync(NodePath.join(repoDir, "README.md"), "from the host\n");
-        const threadId = ThreadId.make("thread:git-vm");
-        const providerInstanceId = ProviderInstanceId.make("codex");
-        const createdAt = DateTime.makeUnsafe("2026-12-04T00:00:00.000Z");
-        const { manager } = yield* makeManager({
-          seed: ProjectionStore.ProjectionStoreV2.use((store) =>
-            store.apply({
-              id: EventId.make("event:git-vm:thread"),
-              type: "thread.created",
-              threadId,
-              providerInstanceId,
-              occurredAt: createdAt,
-              payload: {
-                createdBy: "user",
-                creationSource: "web",
-                id: threadId,
-                projectId: ProjectId.make("project:git-vm"),
-                title: "VM thread",
-                providerInstanceId,
-                modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-                runtimeMode: "full-access",
-                interactionMode: "default",
-                branch: "t3/vm",
-                worktreePath: null,
-                isolation: "vm",
-                activeProviderThreadId: null,
-                lineage: {
-                  parentThreadId: null,
-                  relationshipToParent: null,
-                  rootThreadId: threadId,
-                },
-                forkedFrom: null,
-                createdAt,
-                updatedAt: createdAt,
-                archivedAt: null,
-                settledOverride: null,
-                settledAt: null,
-                lastVisitedAt: null,
-                deletedAt: null,
-              },
-            }),
-          ),
-        });
-
-        const refused = yield* manager
-          .runStackedAction({
-            cwd: repoDir,
-            action: "commit",
-            actionId: "vm-action",
-            threadId,
-            commitMessage: "From the host",
-          })
-          .pipe(Effect.flip);
-
-        expect(refused.message).toContain("not available in VM threads");
-        // Checking out a pull request for it would run the repository's setup script on the host.
-        const checkout = yield* manager
-          .preparePullRequestThread({ cwd: repoDir, reference: "1", mode: "local", threadId })
-          .pipe(Effect.flip);
-        expect(checkout.message).toContain("not available in VM threads");
-        expect(
-          yield* runGit(repoDir, ["status", "--porcelain"]).pipe(
-            Effect.map((result) => result.stdout.trim()),
-          ),
-        ).toBe("M README.md");
-      }),
   );
 
   it.effect("stages the worktree once for a typed commit message", () =>

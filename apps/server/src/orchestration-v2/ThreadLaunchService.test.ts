@@ -82,8 +82,9 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import "./ThreadLaunchService.vm.testkit.ts";
 
-const projectId = ProjectId.make("project:launch-test");
+export const projectId = ProjectId.make("project:launch-test");
 const otherProjectId = ProjectId.make("project:launch-other");
 const encodeThreadProjection = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson);
 const dispatchIntakeCommand = (
@@ -93,7 +94,7 @@ const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.1-codex",
 } as const;
-const project = {
+export const project = {
   id: projectId,
   title: "Project",
   workspaceRoot: "/repo",
@@ -137,7 +138,7 @@ const claudeAdapter = {
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
-interface HarnessOptions {
+export interface HarnessOptions {
   readonly closeTerminal?: TerminalManager.TerminalManager["Service"]["close"];
   readonly adapters?: ReadonlyArray<ProviderAdapter.ProviderAdapterV2["Service"]>;
   readonly managedFolders?: Layer.Layer<ManagedProjectFolders.ManagedProjectFolders>;
@@ -166,7 +167,7 @@ interface HarnessOptions {
   readonly firstCheck?: ServerProvider;
 }
 
-function makeHarness(options: HarnessOptions = {}) {
+export function makeHarness(options: HarnessOptions = {}) {
   const layerDatabase = SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
   const vm = options.vm;
@@ -402,7 +403,7 @@ function makeHarness(options: HarnessOptions = {}) {
   };
 }
 
-function launchInput(input: {
+export function launchInput(input: {
   readonly command: string;
   readonly thread: string;
   readonly message?: string;
@@ -1126,7 +1127,7 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
 const worktreeStrategy = { type: "worktree", baseRef: "main", startFromOrigin: true } as const;
 
 /** Settles once preparation releases the run, or fails it. */
-const preparationSettled = (threadId: ThreadId) =>
+export const preparationSettled = (threadId: ThreadId) =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
     yield* threads.streamStoredEventsFrom({ threadId }).pipe(
@@ -1214,7 +1215,7 @@ it.effect("renames a temporary branch with a configured prefix when generation s
   }).pipe(Effect.provide(harness.layer));
 });
 
-function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
+export function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
   return {
     id: ScheduledTaskId.make(id),
     title: "Daily summary",
@@ -3345,221 +3346,4 @@ it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
         yield* check(testCase.requested);
       }).pipe(Effect.provide(harness.layer));
     }),
-);
-
-const vmStrategy = { type: "worktree", baseRef: "main", isolation: "vm" } as const;
-const vmProvider = {
-  instanceId: modelSelection.instanceId,
-  supportsVmIsolation: true,
-} as ServerProvider;
-const vmHarness = (options: HarnessOptions = {}) =>
-  makeHarness({ vm: { available: true }, providers: [vmProvider], ...options });
-
-it.effect(
-  "launches a VM thread on a new branch in the project's repository, with no checkout",
-  () => {
-    const harness = vmHarness();
-    return Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-      const launched = yield* launches.launch(
-        launchInput({
-          command: "command:launch:vm",
-          thread: "thread:launch:vm",
-          message: "Fix the flaky test",
-          workspace: { ...vmStrategy, startFromOrigin: true },
-        }),
-      );
-      const projection = yield* preparationSettled(launched.threadId);
-
-      assert.equal(projection.runs[0]?.status, "starting");
-      assert.deepEqual(projection.runs[0]?.workspacePreparation, {
-        ...vmStrategy,
-        startFromOrigin: true,
-      });
-      const created = harness.createBranch.mock.calls[0]?.[0];
-      assert.deepInclude(created, { cwd: project.workspaceRoot, startPoint: "remote-main-sha" });
-      assert.deepEqual(harness.renameBranch.mock.calls[0]?.[0], {
-        cwd: project.workspaceRoot,
-        oldBranch: created!.branch,
-        newBranch: "generated-branch",
-      });
-      assert.deepInclude(projection.thread, {
-        isolation: "vm",
-        branch: "generated-branch",
-        worktreePath: null,
-      });
-      assert.equal(harness.createWorktree.mock.calls.length, 0);
-      assert.equal(harness.runSetup.mock.calls.length, 0);
-      assert.isNull(yield* tracker.get(launched.threadId));
-    }).pipe(Effect.provide(harness.layer));
-  },
-);
-
-it.effect(
-  "launches a VM thread right after the server starts, once the provider is checked",
-  () => {
-    const harness = vmHarness({
-      providers: [{ instanceId: modelSelection.instanceId } as ServerProvider],
-      firstCheck: vmProvider,
-    });
-    return Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const launched = yield* launches.launch(
-        launchInput({
-          command: "command:launch:vm-first-check",
-          thread: "thread:launch:vm-first-check",
-          message: "Fix the flaky test",
-          workspace: vmStrategy,
-        }),
-      );
-      const projection = yield* preparationSettled(launched.threadId);
-      assert.equal(projection.thread.isolation, "vm");
-    }).pipe(Effect.provide(harness.layer));
-  },
-);
-
-it.effect.each([
-  {
-    name: "the server cannot run VMs",
-    options: { vm: { available: false, reason: "kvm-unavailable" } },
-    workspace: vmStrategy,
-    message: "VM threads are not available on this server (kvm-unavailable).",
-  },
-  {
-    name: "the project is not a Git repository",
-    options: { isGitRepository: () => Effect.succeed(false) },
-    workspace: vmStrategy,
-    message: 'Project "Project" is not a Git repository, so it cannot start a VM thread.',
-  },
-  {
-    name: "Git cannot use the project's repository",
-    options: {
-      isGitRepository: () =>
-        Effect.fail(
-          new VcsProcessExitError({
-            operation: "GitVcsDriver.probeWorkTree",
-            command: "git rev-parse",
-            cwd: project.workspaceRoot,
-            exitCode: 0,
-            detail: "The repository's core.worktree points outside this folder.",
-          }),
-        ),
-    },
-    workspace: vmStrategy,
-    message:
-      'Git cannot use the repository of project "Project", so it cannot start a VM thread. Check the repository\'s Git configuration, such as a core.worktree that points outside the project folder.',
-  },
-  {
-    name: "the provider cannot run in a VM",
-    options: { providers: [] },
-    workspace: vmStrategy,
-    message: 'Provider instance "codex" cannot run VM threads. Choose one that can.',
-  },
-  {
-    name: "worktree means VM and the worktree names repositories",
-    options: {
-      serverSettings: { vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: true } },
-    },
-    workspace: { type: "worktree", baseRef: "main", repositories: [{ path: "/repo/api" }] },
-    message: "A VM thread checks out the project's repository only; it takes no repositories.",
-  },
-] as const)("refuses a VM launch when $name, before creating anything", (testCase) => {
-  const harness = vmHarness(testCase.options);
-  return Effect.gen(function* () {
-    const launches = yield* ThreadLaunch.ThreadLaunchService;
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    const refused = yield* launches
-      .launch(
-        launchInput({
-          command: "command:launch:vm-refused",
-          thread: "thread:launch:vm-refused",
-          message: "Isolate this",
-          workspace: testCase.workspace,
-        }),
-      )
-      .pipe(Effect.flip);
-
-    assert.match(refused._tag, /^ThreadLaunchVm/u);
-    assert.equal(refused.message, testCase.message);
-    assert.isNull(yield* threads.getThreadShell(ThreadId.make("thread:launch:vm-refused")));
-    assert.equal(harness.createBranch.mock.calls.length, 0);
-  }).pipe(Effect.provide(harness.layer));
-});
-
-it.effect.each(["a new thread", "an empty thread", "a scheduled task", "a retry"] as const)(
-  "with worktree means VM on, a worktree launch for %s starts a VM thread",
-  (entry) => {
-    const harness = vmHarness({
-      serverSettings: { vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: true } },
-    });
-    const layerScheduledTasks = ScheduledTasks.layer.pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          harness.layer,
-          NodeCrypto.layer,
-          Scheduler.layer,
-          Layer.mock(SecretRequests.SecretRequests)({}),
-          ManagedPolicy.layerTest(),
-          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-        ),
-      ),
-    );
-    const worktree = { type: "worktree", baseRef: "main" } as const;
-    return Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const tasks = yield* ScheduledTasks.ScheduledTaskService;
-      const launch = (input: Partial<ThreadLaunch.ThreadLaunchInput>) =>
-        launches.launch({
-          ...launchInput({
-            command: "command:launch:worktree-means-vm",
-            thread: "thread:launch:worktree-means-vm",
-            message: "Isolate me",
-            workspace: worktree,
-          }),
-          ...input,
-        });
-      let threadId: ThreadId;
-      if (entry === "a scheduled task") {
-        const { task } = yield* tasks.upsert({
-          ...scheduledTaskInput("scheduled-task:worktree-means-vm", projectId),
-          workspaceStrategy: worktree,
-        });
-        assert.equal((yield* tasks.runNow({ id: task.id })).task.lastRunStatus, "succeeded");
-        const [thread] = yield* threads.listProjectThreads({ projectId, includeSubagents: false });
-        threadId = thread!.id;
-      } else if (entry === "an empty thread") {
-        const { initialMessage: _none, ...idle } = launchInput({
-          command: "command:launch:worktree-means-vm",
-          thread: "thread:launch:worktree-means-vm",
-        });
-        yield* launches.launch(idle);
-        threadId = (yield* launch({
-          commandId: CommandId.make("command:launch:worktree-means-vm:message"),
-          reuseExistingThread: true,
-        })).threadId;
-      } else {
-        threadId = (yield* launch({})).threadId;
-      }
-      if (entry === "a retry") {
-        // The setting flips back; the accepted launch still prepares the VM it asked for.
-        yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
-          vm: { worktreeMeansVm: false },
-        });
-        yield* launch({});
-      }
-      const projection = yield* preparationSettled(threadId);
-
-      assert.equal(projection.thread.isolation, "vm");
-      assert.equal(projection.thread.worktreePath, null);
-      assert.deepEqual(projection.runs.at(-1)?.workspacePreparation, {
-        ...worktree,
-        isolation: "vm",
-      });
-      assert.equal(projection.runs.at(-1)?.status, "starting");
-      assert.equal(harness.createBranch.mock.calls.length, 1);
-      assert.equal(harness.createWorktree.mock.calls.length, 0);
-    }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
-  },
 );

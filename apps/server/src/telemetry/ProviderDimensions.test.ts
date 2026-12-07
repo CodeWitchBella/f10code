@@ -73,19 +73,6 @@ it("reports custom models as custom:<driver> and never instance names", () => {
   ]);
 });
 
-it("records VM launches as their own kind", () => {
-  expect(handoffSettings("delegate_task", { isolation: "vm" }, undefined)).toMatchObject({
-    isolation: "vm",
-  });
-  expect(
-    handoffSettings(
-      "t3_thread_launch",
-      { workspaceStrategy: { type: "worktree", baseRef: "main", isolation: "vm" } },
-      {},
-    ),
-  ).toEqual({ targetChosen: false, workspace: "vm" });
-});
-
 it("reports only identifier-shaped failure codes and known delivery values", () => {
   expect(toolOutcome({ isError: true, structuredContent: { code: "thread_not_found" } })).toEqual({
     outcome: "error",

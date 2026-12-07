@@ -73,6 +73,7 @@ import {
   makeProviderFailure,
   makeProviderRetryTurnItem,
 } from "@t3tools/provider-core/server/failure";
+import "./ProviderSessionManager.vm.testkit.ts";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
@@ -264,7 +265,7 @@ interface TestProviderRuntimeState {
   >;
 }
 
-const emptyState: TestProviderRuntimeState = {
+export const emptyState: TestProviderRuntimeState = {
   openCount: 0,
   closeCount: 0,
   interruptCount: 0,
@@ -273,13 +274,13 @@ const emptyState: TestProviderRuntimeState = {
   eventQueues: new Map(),
 };
 
-const modelSelection = {
+export const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 
-const runtimePolicy = {
+export const runtimePolicy = {
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: process.cwd(),
@@ -304,7 +305,7 @@ function makeProviderSession(input: {
   };
 }
 
-function makeThreadCreatedEvent(input: {
+export function makeThreadCreatedEvent(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly threadId: ThreadId;
   readonly now: DateTime.Utc;
@@ -700,7 +701,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
   });
 });
 
-function layerTest(input: {
+export function layerTest(input: {
   readonly state: Ref.Ref<TestProviderRuntimeState>;
   readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
@@ -1973,37 +1974,6 @@ it.effect.each([
   ({ start }) => idleReleaseAroundRun(start),
 );
 
-it.effect("ProviderSessionManagerV2 lets an idle session sleep instead of releasing it", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    const sleeps = yield* Ref.make(0);
-    yield* Effect.gen(function* () {
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const threadId = ThreadId.make("thread-provider-session-manager-sleeps");
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId,
-      });
-      yield* eventSink.write({
-        events: [
-          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
-        ],
-      });
-      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-
-      yield* TestClock.adjust("2 seconds");
-      assert.strictEqual(yield* Ref.get(sleeps), 1);
-      assert.isTrue(yield* manager.isLive(providerSessionId));
-    }).pipe(
-      Effect.provide(
-        layerTest({ state, idleTimeoutMs: 1_000, sleep: Ref.update(sleeps, (count) => count + 1) }),
-      ),
-    );
-  }),
-);
-
 it.effect.each(["session metadata", "session status changes", "provider work"] as const)(
   "ProviderSessionManagerV2 expires idle sessions according to %s",
   (activity) =>
@@ -2533,89 +2503,6 @@ it.effect.each([{ relationshipToParent: "subagent", subagent: true }] as const)(
       });
 
       yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
-    }),
-);
-
-it.effect.each([
-  { thread: "host", vm: false, preview: true, staleCredential: false },
-  { thread: "vm", vm: true, preview: false, staleCredential: false },
-  // Issued before the marker existed: the reuse check replaces it.
-  { thread: "vm", vm: true, preview: false, staleCredential: true },
-  // A thread that can't be read gets a VM thread's credential.
-  { thread: "unreadable", vm: true, preview: false, staleCredential: false },
-] as const)(
-  "ProviderSessionManagerV2 marks MCP credentials of VM threads ($thread, stale $staleCredential)",
-  ({ thread, vm, preview, staleCredential }) =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      const gatewayRoutes: Array<ThreadId> = [];
-      const mcpConfigs = yield* Ref.make<
-        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
-      >([]);
-      const effect = Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const registry = yield* McpSessionRegistry.McpSessionRegistry;
-        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-        const now = yield* DateTime.now;
-        const threadId = ThreadId.make("thread-provider-session-manager-mcp-vm");
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
-        });
-        if (thread !== "unreadable") {
-          const created = yield* makeThreadCreatedEvent({ idAllocator, threadId, now });
-          yield* eventSink.write({
-            events: [
-              thread === "vm"
-                ? { ...created, payload: { ...created.payload, isolation: "vm" as const } }
-                : created,
-            ],
-          });
-        }
-        const stale = staleCredential
-          ? yield* registry.issue({ threadId, providerInstanceId: modelSelection.instanceId })
-          : undefined;
-        if (stale !== undefined) yield* mcpSessions.set(stale.config);
-        yield* manager
-          .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
-          .pipe(Effect.ignore);
-
-        const captured = (yield* Ref.get(mcpConfigs))[0];
-        const resolved = yield* registry.resolve(
-          captured!.authorizationHeader.replace(/^Bearer\s+/, ""),
-        );
-        assert.equal(resolved?.thread.vm, vm);
-        assert.equal(resolved?.capabilities.has("preview"), preview);
-        // The guest never gets relays to the user's own MCP servers.
-        assert.deepStrictEqual(gatewayRoutes, vm ? [] : [threadId]);
-        if (stale !== undefined) {
-          assert.notEqual(captured?.authorizationHeader, stale.config.authorizationHeader);
-          assert.isUndefined(
-            yield* registry.resolve(stale.config.authorizationHeader.replace(/^Bearer\s+/, "")),
-          );
-        }
-      });
-
-      yield* effect.pipe(
-        Effect.provide(
-          layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs }).pipe(
-            Layer.provide(
-              Layer.mock(McpGateway.McpGateway)({
-                route: (input) =>
-                  Effect.sync(() => {
-                    gatewayRoutes.push(input.threadId);
-                    return input.tools;
-                  }),
-                signInRequired: () => Effect.succeed(false),
-                forgetThread: () => Effect.void,
-                revokeCredential: () => Effect.void,
-              }),
-            ),
-          ),
-        ),
-      );
     }),
 );
 
@@ -5259,34 +5146,6 @@ it.effect.each(["missing", "file"] as const)(
         );
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-);
-
-it.effect("opens a VM thread's session without looking for its guest folder on the host", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    yield* Effect.gen(function* () {
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const threadId = ThreadId.make("thread-vm-workspace");
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId,
-      });
-      yield* eventSink.write({
-        events: [
-          yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
-        ],
-      });
-      yield* manager.open({
-        threadId,
-        providerSessionId,
-        modelSelection,
-        runtimePolicy: { ...runtimePolicy, cwd: "/t3-vm-guest-only/workspace", isolation: "vm" },
-      });
-      assert.equal((yield* Ref.get(state)).openCount, 1);
-    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })));
-  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect(

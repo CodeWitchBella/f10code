@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId, VM_THREAD_TOOLS } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -63,6 +63,7 @@ import { DocumentText } from "./DocumentText.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ProviderRegistry } from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import "./AgentContextBudget.vm.testkit.ts";
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
@@ -142,62 +143,9 @@ const codexAdditionalContext = () =>
     .map((entry) => entry.value)
     .join("");
 
-const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
+export const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
-);
-
-const vmThread: McpInvocationContext.McpInvocationScope = {
-  environmentId: EnvironmentId.make("environment-vm"),
-  requestNamespace: "vm-session",
-  thread: {
-    threadId: ThreadId.make("thread-vm"),
-    providerSessionId: "vm-session",
-    providerInstanceId: ProviderInstanceId.make(CLAUDE_PROVIDER),
-    vm: true,
-  },
-  client: undefined,
-  capabilities: new Set(["orchestration", "background-wait"]),
-  issuedAt: 0,
-};
-
-const mcpClient = McpSchema.McpServerClient.of({
-  clientId: 1,
-  protocolVersion: "2025-06-18",
-  clientCapabilities: {},
-  clientInfo: { name: "claude-code", version: "1" },
-  initializePayload: {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "claude-code", version: "1" },
-  },
-  getClient: Effect.die("unused"),
-});
-
-// Every tool a later change registers is refused too, unless it is added to the allowlist.
-it.effect("a VM thread can call no T3 MCP tool outside its allowlist", () =>
-  Effect.gen(function* () {
-    const mcp = yield* McpServer.McpServer;
-    const names = mcp.tools.map(({ tool }) => tool.name);
-    expect(names).toEqual(expect.arrayContaining([...VM_THREAD_TOOLS]));
-    for (const name of names) {
-      if (VM_THREAD_TOOLS.has(name)) continue;
-      const refused = yield* mcp
-        .callTool({ name, arguments: {} })
-        .pipe(
-          Effect.flip,
-          Effect.provideService(McpInvocationContext.McpInvocationContext, vmThread),
-          Effect.provideService(McpSchema.McpServerClient, mcpClient),
-        );
-      expect(refused.message).toBe(`Tool '${name}' not found`);
-    }
-  }).pipe(
-    Effect.provide(
-      Layer.merge(layerAdvertisedTools, McpHttpServer.layerVmThreadTools).pipe(
-        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-      ),
-    ),
-  ),
 );
 
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.

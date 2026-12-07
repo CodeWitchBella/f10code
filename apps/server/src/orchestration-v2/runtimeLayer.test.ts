@@ -113,11 +113,11 @@ import * as PreviewManager from "../preview/Manager.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as ResourceCleanupService from "./ResourceCleanupService.ts";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
-import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import "./runtimeLayer.vm.testkit.ts";
 
 const layerPlatformTest = Layer.mergeAll(
   Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
@@ -133,7 +133,7 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-orchestration-v2-runtime-layer-",
 });
 
-const modelSelection = {
+export const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.4",
 } satisfies ModelSelection;
@@ -484,7 +484,7 @@ const layerResourceCleanupTest = ResourceCleanupService.layer.pipe(
   ),
 );
 
-const layerProjectDeletionTest = Layer.mergeAll(
+export const layerProjectDeletionTest = Layer.mergeAll(
   RuntimeLayer.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService)),
   RuntimeLayer.layerProjectService,
   RuntimeLayer.layerEventSink,
@@ -707,45 +707,6 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
         assert.deepEqual(yield* devices.sessionsForThread(otherThreadId), otherSessions);
         assert.isTrue((yield* devices.state).devices[0]?.booted);
       }),
-  );
-
-  it.effect("deleting a VM thread deletes its VM and its transcript mirror", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const { baseDir } = yield* ServerConfig.ServerConfig;
-      const vm = yield* FakeVmRuntime;
-      const threadId = ThreadId.make("vm-cleanup-thread");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        commandId: CommandId.make("vm-cleanup-create"),
-        createdBy: "user",
-        creationSource: "web",
-        threadId,
-        projectId: ProjectId.make("vm-cleanup-project"),
-        title: "VM thread",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: "t3/vm-cleanup",
-        worktreePath: null,
-        isolation: "vm",
-      });
-      const mirror = path.join(baseDir, "vm", "mirrors", threadId);
-      yield* fileSystem.makeDirectory(path.join(mirror, "projects"), { recursive: true });
-
-      yield* orchestrator.dispatch({
-        type: "thread.delete",
-        commandId: CommandId.make("vm-cleanup-delete"),
-        threadId,
-      });
-      yield* worker.drain();
-
-      assert.deepInclude(yield* vm.calls, { type: "delete", threadId });
-      assert.isFalse(yield* fileSystem.exists(mirror));
-    }),
   );
 
   it.effect.each(["no fork", "a live fork"] as const)(

@@ -23,6 +23,7 @@ import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { applyToProjection, emptyProjection } from "./ProjectionStore.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
+import "./ThreadDeletion.vm.testkit.ts";
 
 const threadId = ThreadId.make("thread:delete-plan");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -30,14 +31,14 @@ const driver = ProviderDriverKind.make("codex");
 const providerThreadId = ProviderThreadId.make("provider-thread:delete-plan");
 const modelSelection = { instanceId: providerInstanceId, model: "gpt-5.4" };
 const createdAt = DateTime.makeUnsafe("2026-09-01T00:00:00.000Z");
-const deletedAt = DateTime.makeUnsafe("2026-09-04T00:00:00.000Z");
-const command = {
+export const deletedAt = DateTime.makeUnsafe("2026-09-04T00:00:00.000Z");
+export const command = {
   type: "thread.delete" as const,
   commandId: CommandId.make("command:delete-plan"),
   threadId,
 };
 
-function makeProjection(): OrchestrationV2ThreadProjection {
+export function makeProjection(): OrchestrationV2ThreadProjection {
   const base = emptyProjection({
     id: EventId.make("event:delete-plan-created"),
     type: "thread.created",
@@ -302,40 +303,6 @@ it.effect("queues provider and resource cleanup and preserves an earlier deletio
         { type: "attachment.cleanup", attachmentIds: ["shared_file"] },
         { type: "thread-content.purge" },
       ],
-    );
-  }).pipe(Effect.provide(IdAllocator.layer)),
-);
-
-it.effect("queues a VM thread's VM and transcript deletion after its agent and terminals", () =>
-  Effect.gen(function* () {
-    const base = makeProjection();
-    const vmPlan = yield* planThreadDeletion({
-      command,
-      projection: { ...base, thread: { ...base.thread, isolation: "vm" } },
-      attachmentIds: [],
-      now: deletedAt,
-      idAllocator: yield* IdAllocator.IdAllocatorV2,
-    });
-    assert.deepEqual(
-      vmPlan.effects.map((effect) => effect.request.type),
-      [
-        "scheduled-tasks.cleanup",
-        "terminal.cleanup",
-        "preview.cleanup",
-        "vm.delete",
-        "thread-content.purge",
-      ],
-    );
-    const hostPlan = yield* planThreadDeletion({
-      command,
-      projection: base,
-      attachmentIds: [],
-      now: deletedAt,
-      idAllocator: yield* IdAllocator.IdAllocatorV2,
-    });
-    assert.notInclude(
-      hostPlan.effects.map((effect) => effect.request.type),
-      "vm.delete",
     );
   }).pipe(Effect.provide(IdAllocator.layer)),
 );

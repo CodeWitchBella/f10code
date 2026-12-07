@@ -9,6 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
+import "./WorkflowAgentLinks.vm.testkit.ts";
 
 const isFailure = Schema.is(OrchestratorMcpFailure);
 
@@ -20,7 +21,7 @@ interface Call {
 }
 
 /** The other environment, played by the test: each tool answers from a list, in order. */
-const peer = (answers: Record<string, ReadonlyArray<unknown>>, enabled = true) => {
+export const peer = (answers: Record<string, ReadonlyArray<unknown>>, enabled = true) => {
   const calls: Array<Call> = [];
   const left = new Map(Object.entries(answers).map(([tool, list]) => [tool, [...list]]));
   const layer = Layer.merge(
@@ -45,7 +46,7 @@ const peer = (answers: Record<string, ReadonlyArray<unknown>>, enabled = true) =
   return { calls, layer };
 };
 
-const input = {
+export const input = {
   key: "run-1/write/0",
   origin: { runId: "run-1", workflow: "fix", step: "write" },
   title: "fix: write",
@@ -172,29 +173,6 @@ it.effect("does not start anything while linked environments is off", () =>
       there.layer,
     ).pipe(Effect.flip);
     assert.match(error.reason, /Linked environments is off/);
-    assert.deepStrictEqual(there.calls, []);
-  }),
-);
-
-// A linked environment that predates VM threads would drop the isolation and use its host.
-it.effect("does not ask another environment for a VM thread", () =>
-  Effect.gen(function* () {
-    const there = peer({});
-    const error = yield* Effect.provide(
-      Effect.flatMap(WorkflowAgentLinks.make, (links) =>
-        links.start(
-          {
-            ...input,
-            launch: { workspace: { type: "worktree", baseRef: "main", isolation: "vm" } },
-          },
-          "env-b",
-          "workflow:k",
-          EnvironmentId.make("env-a"),
-        ),
-      ),
-      there.layer,
-    ).pipe(Effect.flip);
-    assert.match(error.reason, /VM threads start in this environment only/);
     assert.deepStrictEqual(there.calls, []);
   }),
 );

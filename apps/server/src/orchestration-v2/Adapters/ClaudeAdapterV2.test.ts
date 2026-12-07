@@ -112,6 +112,7 @@ import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
+import "./ClaudeAdapterV2.vm.testkit.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof ClaudeSdk>()),
@@ -143,7 +144,7 @@ const CLAUDE_TEST_RESTART_MODEL_SELECTION = {
   model: "claude-haiku-4-5-20251001",
   options: [{ id: "thinking", value: false }],
 } satisfies ModelSelection;
-const CLAUDE_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+export const CLAUDE_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
   runtimeMode: "full-access",
   interactionMode: "default",
   cwd: "/workspace",
@@ -1588,7 +1589,7 @@ describe("ClaudeAdapterV2 MCP elicitation acceptance", () => {
   });
 });
 
-const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(function* (
+export const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(function* (
   binaryPath: string,
   environment: ResolvedProviderInstanceEnvironment = [],
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy = CLAUDE_TEST_RUNTIME_POLICY,
@@ -1670,47 +1671,6 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
     appThread: { ...turnInput.appThread, branch: "t3/vm-thread" },
   });
   return { executablePaths, taskToolEnvironment, openInputs };
-});
-
-describe("ClaudeAdapterV2 VM threads", () => {
-  it.effect("opens a VM thread's turns in its VM with a mirror under the T3 home", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { openInputs } = yield* captureSdkExecutablePaths(
-          "/home/host-user/.local/bin/claude",
-          [{ name: "ANTHROPIC_API_KEY", value: "sk-ant-api-host-secret", sensitive: true }],
-          ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-            ...CLAUDE_TEST_RUNTIME_POLICY,
-            isolation: "vm",
-          }),
-        );
-        const [opened] = openInputs;
-        assert.equal(opened?.vm?.branch, "t3/vm-thread");
-        assert.equal(opened?.vm?.execution.guestAuth, "apiKey");
-        assert.match(
-          opened?.vm?.execution.mirrorDir ?? "",
-          /\/vm\/mirrors\/thread-claude-binary-path$/u,
-        );
-        assert.equal(opened?.options.cwd, "/workspace");
-        assert.equal(opened?.options.pathToClaudeCodeExecutable, "/usr/local/bin/claude");
-        assert.deepEqual(opened?.options.additionalDirectories, [
-          "/workspace",
-          "/home/agent/.t3/attachments",
-        ]);
-        assert.isUndefined(opened?.options.mcpServers);
-      }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          ProviderInstallationGate.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
-  );
 });
 
 describe("ClaudeAdapterV2 executable path", () => {

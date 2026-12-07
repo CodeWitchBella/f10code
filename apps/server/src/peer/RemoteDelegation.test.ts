@@ -72,6 +72,7 @@ import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./Peer
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import "./RemoteDelegation.vm.testkit.ts";
 
 // The laptop's agent delegates a task to the box through a link. The box is
 // its real /mcp behind real OAuth, with one thread the test finishes; the
@@ -79,7 +80,7 @@ import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts
 // would for a local child.
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
-const box = descriptorOf("environment-box", "Box");
+export const box = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
 const instanceId = ProviderInstanceId.make("codex");
 const driver = ProviderDriverKind.make("codex");
@@ -159,7 +160,7 @@ interface BoxThread {
   readonly real: Ref.Ref<ThreadManagement.ThreadManagementService["Service"] | null>;
 }
 
-const makeBoxThread = Effect.gen(function* () {
+export const makeBoxThread = Effect.gen(function* () {
   return {
     timeline: yield* Ref.make<ReadonlyArray<TimelineEntry> | null>(null),
     pageSize: yield* Ref.make(1),
@@ -236,7 +237,7 @@ const boxProjects: ReadonlyArray<Project> = [
   },
 ];
 
-const serveBox = (thread: BoxThread) => {
+export const serveBox = (thread: BoxThread) => {
   return servePeer(box, boxToolkitLayer(thread));
 };
 
@@ -747,7 +748,7 @@ const adapter = {
  * its own scope so a test can tear it down and build it again on the same
  * database, as a restart does.
  */
-const makeLaptop = (
+export const makeLaptop = (
   database: Context.Context<SqlClient.SqlClient>,
   offers: SubscriptionRef.SubscriptionRef<
     ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
@@ -879,7 +880,7 @@ const parentScope: McpInvocationContext.McpInvocationScope = {
 };
 
 /** The laptop's parent thread, mid-turn when its agent delegates. */
-const seedParent = (
+export const seedParent = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   parentModelSelection: ModelSelection = modelSelection,
 ) =>
@@ -1453,33 +1454,6 @@ it.effect("a task naming another driver there never runs its model on the parent
       );
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect.each(["worktree", "vm"] as const)(
-  "refuses %s isolation for a task there before launching anything",
-  (isolation) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const thread = yield* makeBoxThread;
-        const b = yield* serveBox(thread);
-        const offers = yield* SubscriptionRef.make<
-          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
-        >([]);
-        const database = yield* SqlitePersistence.layerMemory.pipe(Layer.build);
-        const a = yield* makeLaptop(database, offers);
-        yield* linkTo(a.links, b, "auto");
-        yield* seedParent(a);
-
-        const result = yield* a.call("delegate_task", {
-          task: "Run the suite on the box.",
-          target: { environmentId: box.environmentId },
-          isolation,
-        });
-        expect(result.isError).toBe(true);
-        expect(JSON.stringify(result.content)).toContain("isolation");
-        expect(yield* Ref.get(thread.launched)).toBeNull();
-      }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 it.effect("follows an open task again after the laptop restarts", () =>

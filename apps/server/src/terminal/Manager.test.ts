@@ -64,8 +64,7 @@ import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
-import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
-import * as VmThreadWorkspace from "../vm/VmThreadWorkspace.ts";
+import "./Manager.vm.testkit.ts";
 
 vi.mock("effect/SynchronizedRef", async (importOriginal) => {
   const original = await importOriginal<typeof SynchronizedRef>();
@@ -233,7 +232,7 @@ class GatedPtyAdapter extends FakePtyAdapter {
   }
 }
 
-function openInput(overrides: Partial<TerminalOpenInput> = {}): TerminalOpenInput {
+export function openInput(overrides: Partial<TerminalOpenInput> = {}): TerminalOpenInput {
   return {
     threadId: "thread-1",
     terminalId: DEFAULT_TERMINAL_ID,
@@ -286,7 +285,7 @@ interface ManagerFixture {
   readonly getEvents: Effect.Effect<ReadonlyArray<TerminalEvent>>;
 }
 
-const createManager = (
+export const createManager = (
   historyLineLimit = 5,
   options: CreateManagerOptions = {},
 ): Effect.Effect<
@@ -627,76 +626,6 @@ it.layer(
         assert.equal(ptyAdapter.spawnInputs.length, 1);
         assert.isTrue(yield* fs.exists(cwd));
       }),
-  );
-
-  it.effect("opens a VM thread's terminal in its guest, with no host shell or environment", () =>
-    Effect.gen(function* () {
-      const { manager, ptyAdapter } = yield* createManager(5, {
-        env: { HOST_SECRET: "host-canary" },
-        // Inspecting the host process table would call every PTY busy.
-        subprocessInspector: () =>
-          Effect.succeed({ hasRunningSubprocess: true, childCommand: "ssh", processIds: [] }),
-      });
-      const fake = yield* VmRuntimeFake.FakeVmRuntime;
-      const threadId = ThreadId.make("thread-vm");
-      const prepareLaunch = yield* makePrepareTerminalLaunch(() =>
-        Effect.succeed({
-          id: threadId,
-          projectId: ProjectId.make("project-1"),
-          worktreePath: null,
-          branch: "t3/vm",
-          isolation: "vm" as const,
-        }),
-      );
-      const launch = yield* prepareLaunch(
-        openInput({
-          threadId,
-          env: { CLIENT_SECRET: "client-canary" },
-          providerInstanceId: ProviderInstanceId.make("claude_work"),
-        }),
-      );
-      const snapshot = yield* manager
-        .open(launch.input)
-        .pipe(Effect.provideService(TerminalManager.TerminalPtyOverride, launch.pty));
-
-      assert.equal(snapshot.cwd, "/workspace");
-      assert.deepEqual(ptyAdapter.spawnInputs, []);
-      const calls = yield* fake.calls;
-      // The guest is provisioned before the shell opens, so a fresh disk shows the clone.
-      assert.deepEqual(
-        calls.map((call) => call.type),
-        ["ensure", "exec", "openPty"],
-      );
-      const pty = calls.at(-1);
-      assert.deepInclude(pty, { cols: 100, rows: 24, cwd: "/workspace" });
-      // The agent's way out, so allowlisted hosts answer in the terminal too.
-      assert.deepEqual(pty?.type === "openPty" ? pty.env : "not a pty", {
-        HTTP_PROXY: "http://127.0.0.1:3128",
-        HTTPS_PROXY: "http://127.0.0.1:3128",
-        NO_PROXY: "localhost,127.0.0.1,::1",
-        NODE_USE_ENV_PROXY: "1",
-      });
-      assert.notInclude(JSON.stringify(calls), "canary");
-
-      yield* manager.resize({ threadId, terminalId: DEFAULT_TERMINAL_ID, cols: 120, rows: 40 });
-      assert.deepEqual(fake.ptys[0]?.size, { cols: 120, rows: 40 });
-      expect(yield* manager.hasActiveSubprocess({ threadId })).toBe(false);
-
-      let guestShellEnded = false;
-      fake.ptys[0]?.process.onExit(() => {
-        guestShellEnded = true;
-      });
-      yield* manager.close({ threadId, terminalId: DEFAULT_TERMINAL_ID });
-      assert.isTrue(guestShellEnded);
-    }).pipe(
-      Effect.provide(
-        VmThreadWorkspace.layer.pipe(
-          Layer.provideMerge(VmRuntimeFake.layer()),
-          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-terminal-" })),
-          Layer.merge(Layer.mock(ThreadWorktreeRestore)({})),
-        ),
-      ),
-    ),
   );
 
   it.effect("spawns lazily and reuses running terminal per thread", () =>

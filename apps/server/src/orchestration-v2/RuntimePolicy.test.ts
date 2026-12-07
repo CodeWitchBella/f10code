@@ -24,15 +24,16 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import "./RuntimePolicy.vm.testkit.ts";
 
 const projectId = ProjectId.make("project:runtime-policy");
 const providerInstanceId = ProviderInstanceId.make("codex");
-const modelSelection = {
+export const modelSelection = {
   instanceId: providerInstanceId,
   model: "gpt-5.5",
 } satisfies ModelSelection;
 
-function makeThread(input: {
+export function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
@@ -71,13 +72,13 @@ function makeThread(input: {
 
 const grokInstanceId = ProviderInstanceId.make("grok");
 const antigravityInstanceId = ProviderInstanceId.make("antigravity");
-const vmInstanceId = ProviderInstanceId.make("claude_vm");
+export const vmInstanceId = ProviderInstanceId.make("claude_vm");
 // Not probed yet, as every instance is right after the server starts.
-const uncheckedVmInstanceId = ProviderInstanceId.make("claude_vm_unchecked");
+export const uncheckedVmInstanceId = ProviderInstanceId.make("claude_vm_unchecked");
 // Its first check says it can't run in a VM.
-const uncheckedHostOnlyInstanceId = ProviderInstanceId.make("claude_host_unchecked");
+export const uncheckedHostOnlyInstanceId = ProviderInstanceId.make("claude_host_unchecked");
 // Instances whose first check ran: a probe of the provider.
-const firstChecks: Array<ProviderInstanceId> = [];
+export const firstChecks: Array<ProviderInstanceId> = [];
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
@@ -158,7 +159,7 @@ const layerWithPolicy = (
     ),
   );
 
-const layerTest = layerWithPolicy();
+export const layerTest = layerWithPolicy();
 
 // The real folder resolution over a recorded task folder, for a project that tracks `/tracked/api`.
 const layerTaskFolderStore = TaskFolderStore.layer.pipe(
@@ -205,60 +206,6 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.equal(yield* modeFor(grokInstanceId, "full-access"), "full-access");
       assert.equal(yield* modeFor(providerInstanceId, "auto-accept-edits"), "auto-accept-edits");
     }),
-  );
-
-  it.effect(
-    "runs a VM thread in its guest workspace, and only on a provider that runs in a VM",
-    () =>
-      Effect.gen(function* () {
-        const policy = yield* RuntimePolicy.RuntimePolicyV2;
-        const now = yield* DateTime.now;
-        const thread = makeThread({ now, worktreePath: null, isolation: "vm" });
-
-        const vm = yield* policy.resolve({
-          thread,
-          modelSelection: { instanceId: vmInstanceId, model: "test-model" },
-        });
-        assert.deepEqual(vm, {
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: "/workspace",
-          isolation: "vm",
-        });
-
-        // Right after the server starts, a command decision lets the placeholder through without
-        // probing; the turn start waits for the check, and only a checked "no" refuses.
-        const unchecked = { instanceId: uncheckedVmInstanceId, model: "test-model" };
-        const hostOnly = { instanceId: uncheckedHostOnlyInstanceId, model: "test-model" };
-        assert.equal(
-          (yield* policy.resolve({ thread, modelSelection: unchecked })).isolation,
-          "vm",
-        );
-        assert.equal((yield* policy.resolve({ thread, modelSelection: hostOnly })).isolation, "vm");
-        assert.deepEqual(firstChecks, []);
-        const started = yield* policy.resolve({
-          thread,
-          modelSelection: unchecked,
-          awaitProviderCheck: true,
-        });
-        assert.equal(started.isolation, "vm");
-        const startRefused = yield* policy
-          .resolve({ thread, modelSelection: hostOnly, awaitProviderCheck: true })
-          .pipe(Effect.flip);
-        assert.equal(startRefused._tag, "RuntimePolicyVmUnsupportedError");
-        assert.deepEqual(firstChecks, [uncheckedVmInstanceId, uncheckedHostOnlyInstanceId]);
-
-        const refused = yield* policy.resolve({ thread, modelSelection }).pipe(Effect.flip);
-        assert.equal(refused._tag, "RuntimePolicyVmUnsupportedError");
-        assert.include(refused.message, 'provider instance "codex" cannot run there');
-        assert.notProperty(
-          yield* policy.resolve({
-            thread: makeThread({ now, worktreePath: null }),
-            modelSelection,
-          }),
-          "isolation",
-        );
-      }),
   );
 });
 

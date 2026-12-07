@@ -35,6 +35,7 @@ import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as WorktreeMcpService from "./WorktreeMcpService.ts";
+import "./WorktreeMcpService.vm.testkit.ts";
 
 const environmentId = EnvironmentId.make("environment-worktree-test");
 const threadId = ThreadId.make("thread-worktree-test");
@@ -121,7 +122,7 @@ interface HarnessOptions {
   readonly existsFails?: boolean;
 }
 
-const makeHarness = (options: HarnessOptions = {}) => {
+export const makeHarness = (options: HarnessOptions = {}) => {
   const thread = options.thread === undefined ? {} : options.thread;
   const scope = makeScope(options.capabilities ?? new Set(["preview", "worktree"]));
   const dispatch = vi.fn((_: unknown) =>
@@ -353,7 +354,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
   };
 };
 
-const expectTypedFailure = (exit: Exit.Exit<unknown, unknown>, expected: object): void => {
+export const expectTypedFailure = (exit: Exit.Exit<unknown, unknown>, expected: object): void => {
   if (!Exit.isFailure(exit)) {
     expect.fail(`Expected a failure exit, got: ${JSON.stringify(exit)}`);
   }
@@ -364,7 +365,7 @@ const expectTypedFailure = (exit: Exit.Exit<unknown, unknown>, expected: object)
   expect(reason.error).toMatchObject(expected);
 };
 
-const runHandoff = (
+export const runHandoff = (
   harness: ReturnType<typeof makeHarness>,
   input: Parameters<WorktreeMcpService.WorktreeMcpService["Service"]["handoff"]>[1],
 ) =>
@@ -407,16 +408,6 @@ describe("t3_worktree_handoff", () => {
         code: "already_in_worktree",
       });
       expect(harness.createWorktree).not.toHaveBeenCalled();
-    });
-  });
-
-  it.effect("refuses to hand a VM thread off to a host worktree", () => {
-    const harness = makeHarness({ thread: { branch: "t3code/vm-thread", isolation: "vm" } });
-    return Effect.gen(function* () {
-      const exit = yield* Effect.exit(runHandoff(harness, { branch: "feature/host" }));
-      expectTypedFailure(exit, { _tag: "WorktreeMcpFailure", code: "invalid_request" });
-      expect(harness.createWorktree).not.toHaveBeenCalled();
-      expect(harness.dispatch).not.toHaveBeenCalled();
     });
   });
 
