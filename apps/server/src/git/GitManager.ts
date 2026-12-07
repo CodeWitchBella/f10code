@@ -4104,9 +4104,32 @@ export const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => false),
         );
 
+  // A VM thread's null worktree would mean the host's project root; its agent works and pushes
+  // from its VM. A thread that can't be read counts as one.
+  const refuseInVmThread = Effect.fnUntraced(function* (
+    operation: string,
+    input: { readonly cwd: string; readonly threadId?: ThreadId | undefined },
+  ) {
+    if (
+      input.threadId !== undefined &&
+      (yield* threads.getThreadShell(input.threadId).pipe(
+        Effect.map((thread) => thread?.isolation === "vm"),
+        Effect.orElseSucceed(() => true),
+      ))
+    ) {
+      return yield* new GitManagerError({
+        operation,
+        cwd: input.cwd,
+        detail:
+          "Git actions from the host are not available in VM threads. The agent pushes its branch from its VM.",
+      });
+    }
+  });
+
   const preparePullRequestThread: GitManager["Service"]["preparePullRequestThread"] = Effect.fn(
     "preparePullRequestThread",
   )(function* (input) {
+    yield* refuseInVmThread("preparePullRequestThread", input);
     const maybeRunSetupScript = (worktreePath: string) => {
       if (!input.threadId) {
         return Effect.void;
@@ -4643,22 +4666,7 @@ export const make = Effect.gen(function* () {
 
   const runStackedAction: GitManager["Service"]["runStackedAction"] = Effect.fn("runStackedAction")(
     function* (input, options) {
-      // A VM thread's null worktree would mean the host's project root; its agent pushes from
-      // its VM. A thread that can't be read counts as one.
-      if (
-        input.threadId !== undefined &&
-        (yield* threads.getThreadShell(input.threadId).pipe(
-          Effect.map((thread) => thread?.isolation === "vm"),
-          Effect.orElseSucceed(() => true),
-        ))
-      ) {
-        return yield* new GitManagerError({
-          operation: "runStackedAction",
-          cwd: input.cwd,
-          detail:
-            "Git actions from the host are not available in VM threads. The agent pushes its branch from its VM.",
-        });
-      }
+      yield* refuseInVmThread("runStackedAction", input);
       const progress = yield* createProgressEmitter(input, options);
       const currentPhase = yield* Ref.make<Option.Option<GitActionProgressPhase>>(Option.none());
       const createdBranch = yield* Ref.make<string | undefined>(undefined);
