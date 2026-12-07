@@ -54,6 +54,10 @@ commit records how.
   thread. Reattaching to running VMs after a restart, for VMs with no turn in flight. Auto-deleting
   idle VM disks (the transcript mirror keeps the thread readable and the next message recreates the
   VM).
+- **Archiving deletes the VM.** Archiving a VM thread keeps its disk until the thread or its VM is
+  deleted. Archiving could delete it instead (the transcript mirror keeps the thread readable, and
+  the next message recreates the VM from the branch), once the archive action warns about
+  uncommitted or unpushed work in the VM.
 - **Dependency layers.** A second shared read-only layer per project for installed dependencies
   (`node_modules` and the like), keyed by the lockfile, so threads don't each install them.
 - **Keeping Claude across a server restart.** Claude already survives a hibernate in its guest
