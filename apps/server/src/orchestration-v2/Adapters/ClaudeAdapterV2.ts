@@ -6898,6 +6898,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     claudeTaskOutputRoot,
     claudeMcpQueryOverrides,
     makeClaudeUserMessageWithAttachments,
+    readClaudeTaskList,
+    adoptClaudeSessionTaskList,
   };
 
   // Outlives sessions: idle release reopens one every few minutes. A connected server is forgotten,
@@ -6958,6 +6960,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   mirrorDir: vmMirrorDirectory(path, adapterOptions.vm.baseDir, input.threadId),
                   guestAuth: yield* adapterOptions.vm.guestAuth,
                 };
+        // A guest-chosen id names host mirror paths, so a VM thread's must be a session UUID.
+        const adoptsNativeSessionId = (sessionId: string) =>
+          vmExecution === undefined || isClaudeVmSessionId(sessionId);
         // Where the host reads Claude's on-disk state: the instance's config dir, or a VM
         // thread's mirror of its guest.
         const stateEnvironment: NodeJS.ProcessEnv =
@@ -7018,6 +7023,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           claudeTaskOutputRoot,
           claudeMcpQueryOverrides,
           makeClaudeUserMessageWithAttachments,
+          readClaudeTaskList,
+          adoptClaudeSessionTaskList,
         }: typeof hostClaudeReads =
           vmExecution === undefined
             ? hostClaudeReads
@@ -7032,6 +7039,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   hostClaudeReads.makeClaudeUserMessageWithAttachments,
                   stageVmAttachments,
                 ),
+                readClaudeTaskList: (taskInput) =>
+                  syncVmMirror("tasks").pipe(
+                    Effect.andThen(
+                      hostClaudeReads.readClaudeTaskList({
+                        ...taskInput,
+                        environment: stateEnvironment,
+                      }),
+                    ),
+                  ),
               };
         const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
         const activeTurn = yield* Ref.make<ActiveClaudeTurnContext | null>(null);
@@ -13693,14 +13709,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   toolCall.toolName === "TaskList" &&
                   Array.isArray(claudeTaskField(outputValue, "tasks"))
                 )
-                  ? yield* syncVmMirror("tasks").pipe(
-                      Effect.andThen(
-                        readClaudeTaskList({
-                          environment: stateEnvironment,
-                          cwd: context.input.runtimePolicy.cwd,
-                          threadId: context.input.threadId,
-                        }),
-                      ),
+                  ? yield* readClaudeTaskList({
+                      environment: adapterOptions.environment,
+                      cwd: context.input.runtimePolicy.cwd,
+                      threadId: context.input.threadId,
+                    }).pipe(
                       Effect.provideService(FileSystem.FileSystem, fileSystem),
                       Effect.provideService(Path.Path, path),
                     )
@@ -14877,7 +14890,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         });
 
         const locateClaudeTranscript = Effect.fnUntraced(function* (nativeThreadId: string) {
-          if (vmExecution !== undefined && !isClaudeVmSessionId(nativeThreadId)) return undefined;
+          if (!adoptsNativeSessionId(nativeThreadId)) return undefined;
           const projectsDir = yield* claudeProjectsDir;
           let newest: { readonly path: string; readonly mtime: number } | undefined;
           for (const project of yield* fileSystem.readDirectory(projectsDir)) {
@@ -15029,19 +15042,22 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
-          // A VM thread's process sleeps in its hibernated VM: wake it before reusing it, and
-          // replace one that a stop or cold boot of its VM ended, background work and all.
-          const vmProcessLost =
-            existing !== null && !existing.stopping && existing.query.vm !== undefined
-              ? !(yield* existing.query.vm.wake)
-              : false;
+          // A VM thread's process sleeps in its hibernated VM: wake it before reusing it. One that a
+          // stop or cold boot of its VM ended is replaced like a stopping one, background work and all.
+          if (
+            existing !== null &&
+            !existing.stopping &&
+            existing.query.vm !== undefined &&
+            !(yield* existing.query.vm.wake)
+          ) {
+            existing.stopping = true;
+          }
           // Continuations keep the live process regardless of selection; one the process can
           // run live still applies, so a thread that only wakes follows its model change.
           if (
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
             !existing.stopping &&
-            !vmProcessLost &&
             isClaudeProviderContinuationTurn(turnInput)
           ) {
             const continuationSelection = compileClaudeModelSelection(
@@ -15065,13 +15081,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             existing !== null &&
             existing.nativeThreadId === nativeThreadId &&
             !existing.stopping &&
-            !vmProcessLost &&
             existing.queryPolicyKey !== openedQueryPolicyKey &&
             existing.queryPolicyKeyWithoutWorkspace === queryPolicyKeyWithoutWorkspace &&
             (yield* liveProcessRunsBackgroundWork(existing))
               ? existing.queryPolicyKey
               : openedQueryPolicyKey;
-          let replaceStaleProcess = vmProcessLost;
+          let replaceStaleProcess = false;
           if (
             !turnInput.resume &&
             existing !== null &&
@@ -15186,7 +15201,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             (existing.nativeThreadId === nativeThreadId ||
               existing.lastTurn?.input.threadId === turnInput.threadId) &&
             !existing.stopping &&
-            !vmProcessLost &&
             (yield* liveProcessRunsBackgroundWork(existing))
           ) {
             return yield* new ClaudeBackgroundWorkBlocksQueryReplacementError();
@@ -15305,8 +15319,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });
-          // A VM's task lists live in its guest, not this host's Claude home.
-          if (shouldResume && vmExecution === undefined) {
+          if (shouldResume) {
             yield* adoptClaudeSessionTaskList({
               environment: adapterOptions.environment,
               cwd: turnInput.runtimePolicy.cwd,
@@ -15440,8 +15453,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     message.subtype === "init" &&
                     message.session_id.length > 0 &&
                     message.session_id !== context.nativeThreadId &&
-                    // A guest-chosen id names host mirror paths, so it must be a session UUID.
-                    (vmExecution === undefined || isClaudeVmSessionId(message.session_id))
+                    adoptsNativeSessionId(message.session_id)
                   ) {
                     yield* adoptNativeSessionId(context, message.session_id);
                   }

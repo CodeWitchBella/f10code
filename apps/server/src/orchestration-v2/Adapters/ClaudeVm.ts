@@ -177,6 +177,8 @@ export const claudeVmHostReads = {
   userInvocableSkills: () => Effect.succeed(new Map<string, never>()),
   routeModelCatalog: <Catalog>(catalog: Catalog) => Effect.succeed(catalog),
   claudeTaskOutputRoot: () => undefined,
+  // Its task lists live in the guest, not this host's Claude home.
+  adoptClaudeSessionTaskList: () => Effect.void,
 };
 
 /**
