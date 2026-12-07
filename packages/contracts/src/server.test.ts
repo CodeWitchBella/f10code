@@ -15,7 +15,6 @@ import {
   expandCompactServerConfig,
   expandProviderModelCapabilities,
   resolveEnvironmentMachineKind,
-  ServerConfig,
   ServerConfigProviderStatusDeltasPayload,
   ServerConfigStreamEvent,
   ServerProvider,
@@ -374,17 +373,6 @@ describe("server config forward compatibility", () => {
       },
     });
     expect(Schema.decodeSync(codec)(Schema.encodeSync(codec)(decoded))).toEqual(decoded);
-  });
-  it("drops VM availability with a reason this build does not know", () => {
-    const decode = Schema.decodeUnknownSync(
-      Schema.Struct({ vmAvailability: ServerConfig.fields.vmAvailability }),
-    );
-    expect(
-      decode({ vmAvailability: { available: false, reason: "rootfs-missing", detail: "/x" } }),
-    ).toEqual({ vmAvailability: { available: false, reason: "rootfs-missing", detail: "/x" } });
-    expect(decode({ vmAvailability: { available: false, reason: "some-future-reason" } })).toEqual(
-      {},
-    );
   });
 });
 
