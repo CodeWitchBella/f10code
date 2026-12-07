@@ -93,12 +93,15 @@ describe("canFallbackLocalFileToPath", () => {
     runtimeModeLimits: [],
     canInsertComposerText: true,
     target: "local" as const,
+    vmWorkspace: false,
   };
 
   it.each([
     ["local full-access", allowed, true],
     ["WSL full-access", { ...allowed, target: { wslBackendId: "wsl:Ubuntu" } }, true],
     ["remote environment", { ...allowed, target: "remote" as const }, false],
+    // The agent works in its VM, which can't open a path on the host.
+    ["VM thread", { ...allowed, vmWorkspace: true }, false],
     ["auto mode", { ...allowed, runtimeMode: "auto" as const }, false],
     ["supervised mode", { ...allowed, runtimeMode: "approval-required" as const }, false],
     ["auto-accept-edits mode", { ...allowed, runtimeMode: "auto-accept-edits" as const }, false],

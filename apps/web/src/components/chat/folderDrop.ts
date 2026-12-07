@@ -68,9 +68,11 @@ export function canFallbackLocalFileToPath(input: {
   readonly runtimeModeLimits: ReadonlyArray<ProviderRuntimeModeLimit>;
   readonly canInsertComposerText: boolean;
   readonly target: FolderDropTarget;
+  readonly vmWorkspace: boolean;
 }): boolean {
   return (
     input.target !== "remote" &&
+    !input.vmWorkspace &&
     input.canInsertComposerText &&
     input.runtimeMode === "full-access" &&
     input.runtimeModeCeilingDenial === undefined &&

@@ -3192,6 +3192,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const canUseLocalFileFallback = (target: FolderDropTarget = resolveFolderTarget()) =>
     canFallbackLocalFileToPath({
+      vmWorkspace,
       runtimeMode: compatibleRuntimeMode,
       runtimeModeCeilingDenial,
       runtimeModeLimits,
