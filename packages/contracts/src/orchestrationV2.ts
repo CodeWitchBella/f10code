@@ -858,15 +858,22 @@ export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
 export type OrchestrationV2RunBackgroundWorkCancelled =
   typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
 
+/** Refuses `isolation` where no VM is made: stripped as an excess key, it would start a host thread. */
+const NoVmIsolation = Schema.optionalKey(
+  Schema.Never.annotate({ message: 'isolation "vm" needs type "worktree".' }),
+);
+
 export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
+    isolation: NoVmIsolation,
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
     worktreePath: TrimmedNonEmptyString,
     branch: Schema.optional(GitRefName),
+    isolation: NoVmIsolation,
   }),
   Schema.Struct({
     type: Schema.Literal("worktree"),

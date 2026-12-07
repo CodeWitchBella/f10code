@@ -32,6 +32,12 @@ const tagOf = (branch: JsonObject, key: string): Json => {
     : undefined;
 };
 
+const isNever = (value: Json) =>
+  Predicate.isObject(value) &&
+  Object.keys(value).length === 1 &&
+  Predicate.isObject(value.not) &&
+  Object.keys(value.not).length === 0;
+
 /** One object for a tagged union of objects: each property once, the tag listing every value. */
 const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefined => {
   if (branches.length < 2) return undefined;
@@ -52,7 +58,8 @@ const mergeTaggedObjects = (branches: ReadonlyArray<Json>): JsonObject | undefin
   };
   for (const object of objects) {
     for (const [name, property] of Object.entries(object.properties)) {
-      if (name === tag) continue;
+      // A property one branch forbids (`{ not: {} }`) tells the model nothing.
+      if (name === tag || isNever(property)) continue;
       const seen = properties[name];
       if (seen === undefined) properties[name] = property;
       else if (JSON.stringify(seen) !== JSON.stringify(property)) {

@@ -38,6 +38,9 @@ it.effect("an agent asks t3_thread_launch for a VM thread with the worktree stra
       isolation: "vm",
       repositories: [{ path: "/repo/api" }],
     });
+    // Asking for a VM never falls back to a host thread.
+    yield* launch({ type: "root", isolation: "vm" });
+    yield* launch({ type: "existing_worktree", worktreePath: "/repo-wt", isolation: "vm" });
     expect(launched).toHaveLength(1);
   }),
 );

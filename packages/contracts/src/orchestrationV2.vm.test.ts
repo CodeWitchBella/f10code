@@ -93,5 +93,12 @@ describe("orchestration V2 contracts", () => {
     expect(
       decodeStrategy({ type: "worktree", baseRef: "main", repositories: [{ path: "/repo/web" }] }),
     ).toMatchObject({ repositories: [{ path: "/repo/web" }] });
+    // Stripped as an excess key, it would start a thread on the host instead of a VM.
+    expect(() => decodeStrategy({ type: "root", isolation: "vm" })).toThrow(
+      /needs type "worktree"/,
+    );
+    expect(() =>
+      decodeStrategy({ type: "existing_worktree", worktreePath: "/wt", isolation: "vm" }),
+    ).toThrow(/needs type "worktree"/);
   });
 });
