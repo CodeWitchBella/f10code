@@ -167,8 +167,39 @@ it("fills in the host from a blocked-request link and adds it only when the user
 it("shows the allowlist read-only to a connection that can't manage providers", async () => {
   await using screen = await renderEditor("/settings/projects", { manageable: false });
 
+  // Once for the allowlist and once for the credentials.
   await expect
-    .element(screen.getByText("This connection lacks permission to change VM settings on Desk."))
+    .element(
+      screen.getByText("This connection lacks permission to change VM settings on Desk.").first(),
+    )
     .toBeVisible();
   await expect.element(screen.getByRole("textbox", { name: "Host to allow" })).toBeDisabled();
+  await expect.element(screen.getByRole("textbox", { name: "Host", exact: true })).toBeDisabled();
+});
+
+it("saves a PyPI token as basic auth for __token__ and shows it without the secret", async () => {
+  await using screen = await renderEditor("/settings/projects", { manageable: true });
+
+  await screen.getByRole("textbox", { name: "Host", exact: true }).fill("PyPI.Example.com");
+  await screen.getByRole("textbox", { name: "Secret" }).fill("pypi-AgEI");
+  await screen.getByRole("button", { name: "Add credential" }).click();
+
+  await vi.waitFor(() =>
+    expect(state.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: {
+          patch: {
+            projectSettingsOverrides: {
+              [projectId]: {
+                vmNetworkCredentials: {
+                  "pypi.example.com": { scheme: "basic", name: "__token__", value: "pypi-AgEI" },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ),
+  );
+  await expect.element(screen.getByRole("textbox", { name: "Secret" })).toHaveValue("");
 });

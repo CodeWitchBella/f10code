@@ -100,7 +100,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **Credentials are injected on the host.** The guest holds only a placeholder. Routes drop the
   guest's `authorization`, `x-api-key` and cookies (the MCP route also `origin`, `forwarded` and
   `t3-*` headers) and add the real credential per request. No credential, token, or host
-  environment variable goes into the guest, its disk, or a response.
+  environment variable goes into the guest, its disk, or a response. A host that echoes request
+  headers would show one to the guest; responses aren't scrubbed.
 - **The allowlist comes from server settings only.** `vmNetworkAllowlist` is an environment
   default plus project overrides, and changing it needs `providers:manage`. Never back it with
   `t3.json` or anything else in the repository: the guest edits and pushes repository files, so
@@ -108,7 +109,16 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 - **`CONNECT` reaches only public addresses of allowlisted names.** Port 443 only; never IP
   literals or `*.t3.internal`. The name is resolved once, refused if any address is local
   (`isLocalAddress`), and dialed only at the checked addresses so a rebinding answer can't slip
-  in. Tunnels are plain TCP: no TLS interception and no CA in the guest.
+  in. A tunnel is plain TCP unless its host has a credential.
+- **TLS is intercepted only to add a credential** (`vmNetworkCredentials`, stored like the
+  allowlist, its values in the secret store like MCP variables). The proxy ends the guest's TLS
+  with a leaf from its CA and re-sends each request over a new, verified connection to the
+  addresses the `CONNECT` checked. The credential belongs to the `CONNECT`'s host, so a request
+  whose `Host` names another (a shared CDN or virtual host) is refused, and the policy is read per
+  request. The CA's key stays in `<T3 home>/vm/proxy-ca.pem`, shared by servers on that home so a
+  VM one restores trusts what another signs. The guest fetches the certificate from
+  `ca.t3.internal` at boot (`t3-ca-setup`) into a system bundle that links into `/run`, and
+  clients that ship their own roots get it through `VM_GUEST_PROXY_ENV`.
 - **The git route serves the thread's repository and takes pushes to its branch only.** It serves smart HTTP only (the dumb
   protocol would serve the object store as files), hides every ref outside `refs/heads` and
   `refs/remotes`, and speaks protocol v0 on purpose: v2 lets a client fetch a

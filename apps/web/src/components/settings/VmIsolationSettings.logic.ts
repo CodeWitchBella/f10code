@@ -5,6 +5,8 @@ import {
   type VmAvailability,
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
   VmNetworkAllowlist,
+  type VmNetworkCredential,
+  vmNetworkCredentialProblem,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -85,4 +87,71 @@ export function vmSettingsReadOnlyReason(
       environments: readOnly.map((environment) => environment.label).join(", "),
     }}.`,
   );
+}
+
+/** How the settings offer a credential; a PyPI token is a password for the user name `__token__`. */
+export type VmCredentialKind = "pypi" | "bearer" | "basic" | "header";
+
+const PYPI_USER = "__token__";
+
+export const VM_CREDENTIAL_KIND_LABELS = {
+  pypi: msg("PyPI token"),
+  bearer: msg("Bearer token"),
+  basic: msg("User name and password"),
+  header: msg("Custom header"),
+} as const satisfies Record<VmCredentialKind, unknown>;
+
+export function vmCredentialKind(credential: VmNetworkCredential): VmCredentialKind {
+  return credential.scheme === "basic" && credential.name === PYPI_USER
+    ? "pypi"
+    : credential.scheme;
+}
+
+/** Whether the allowlist lets VM threads reach `host`, so its credential is ever sent. */
+export function vmCredentialHostAllowed(host: string, allowlist: ReadonlyArray<string>): boolean {
+  const bare = host.replace(/^\*\./u, "");
+  return allowlist.some((entry) =>
+    entry === host ? true : entry.startsWith("*.") && bare.endsWith(entry.slice(1)),
+  );
+}
+
+/** The credential a draft saves for its host, or why it can't. */
+export function validateVmCredentialDraft(
+  draft: {
+    readonly kind: VmCredentialKind;
+    readonly host: string;
+    readonly name: string;
+    readonly value: string;
+  },
+  resolve: MessageResolver = m,
+):
+  | { readonly host: string; readonly credential: VmNetworkCredential; readonly error: null }
+  | { readonly host: null; readonly credential: null; readonly error: string | null } {
+  const refuse = (error: string | null) => ({ host: null, credential: null, error });
+  const host = validateVmAllowlistEntry(draft.host, [], resolve);
+  if (host.entry === null) return refuse(host.error);
+  const name = draft.name.trim();
+  const credential: VmNetworkCredential =
+    draft.kind === "pypi"
+      ? { scheme: "basic", name: PYPI_USER, value: draft.value }
+      : draft.kind === "bearer"
+        ? { scheme: "bearer", value: draft.value }
+        : { scheme: draft.kind, name, value: draft.value };
+  if (draft.kind === "header" && name === "") return refuse(null);
+  switch (vmNetworkCredentialProblem(credential)) {
+    case null:
+      break;
+    case "control-character":
+      return refuse(resolve(msg("Remove line breaks and other control characters.")));
+    case "colon-in-user":
+      return refuse(resolve(msg("A user name can't contain a colon.")));
+    case "invalid-header-name":
+    case "reserved-header-name":
+    case "unexpected-name":
+      return refuse(
+        resolve(msg("Enter a header name other than Host, Content-Length or a connection header.")),
+      );
+  }
+  if (draft.value === "") return refuse(null);
+  return { host: host.entry, credential, error: null };
 }

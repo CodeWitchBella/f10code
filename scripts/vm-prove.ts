@@ -59,6 +59,8 @@ import { Socket } from "effect/socket";
 import { type GuestProbes, needleFor, type Needle } from "./vm-prove/guest-probe.ts";
 
 const ALLOWED_HOST = "example.com";
+// Allowlisted with a credential, so the proxy intercepts its TLS; example.com's certificate covers it.
+const CREDENTIAL_HOST = "www.example.com";
 const BLOCKED_HOST = "example.org";
 const TERMINAL_ID = "vm-prove";
 const GUEST_PROBE_PATH = "/tmp/t3-vm-prove.ts";
@@ -1146,10 +1148,15 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
         raw: `CONNECT ${ALLOWED_HOST}:443 HTTP/1.1\r\nHost: ${ALLOWED_HOST}:443\r\n\r\n`,
       },
     ],
-    fetch: [`http://${BLOCKED_HOST}/`],
+    fetch: [`http://${BLOCKED_HOST}/`, `https://${CREDENTIAL_HOST}/`],
   });
   const [blockedGet, blockedConnect, allowedGet, allowedConnect] = result.http;
-  const [nodeFetch] = result.fetch;
+  const [nodeFetch, interceptedFetch] = result.fetch;
+  // curl checks against the system bundle; its issuer shows the proxy signed the certificate.
+  const curl = yield* terminal.shell(
+    `curl -sS -o /dev/null -w 'status %{http_code}\\n' -v https://${CREDENTIAL_HOST}/ 2>&1 | grep -E '^status |issuer:'`,
+    `curl to ${CREDENTIAL_HOST}`,
+  );
   const denied = [blockedGet, blockedConnect, allowedGet];
   const allowed: Check =
     allowedConnect?.status === 200
@@ -1175,6 +1182,14 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
       denied.map((request) => `${request?.label}: ${request?.status}`).join("; "),
     ),
     allowed,
+    check(
+      P,
+      `HTTPS to ${CREDENTIAL_HOST} (with a credential) is intercepted and verifies in curl and Node`,
+      /status 200/u.test(curl) &&
+        /T3 Code VM proxy CA/u.test(curl) &&
+        interceptedFetch?.status === 200,
+      `curl: ${curl.trim().replaceAll("\n", "; ")}; fetch: ${interceptedFetch?.status}`,
+    ),
     // Without the proxy variables Node resolves the name itself and fails on DNS instead.
     check(
       P,
@@ -1604,10 +1619,18 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         return projectId;
       });
       const projectId = yield* createProject("vm-prove", fixtures.project);
+      const networkCredential = `t3-vm-prove-credential-${yield* randomId}`;
       yield* createProject("vm-prove other project", fixtures.other);
       yield* client["server.updateSettings"]({
         patch: {
-          projectSettingsOverrides: { [projectId]: { vmNetworkAllowlist: [ALLOWED_HOST] } },
+          projectSettingsOverrides: {
+            [projectId]: {
+              vmNetworkAllowlist: [ALLOWED_HOST, CREDENTIAL_HOST],
+              vmNetworkCredentials: {
+                [CREDENTIAL_HOST]: { scheme: "bearer", value: networkCredential },
+              },
+            },
+          },
         },
       });
 
@@ -1720,7 +1743,12 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         })),
       );
       checks.push(...(yield* proveAllowlist(terminal, blockedNotices(projection))));
-      checks.push(...(yield* proveCredentials(terminal, { needles, control: proofNeedle })));
+      checks.push(
+        ...(yield* proveCredentials(terminal, {
+          needles: [...needles, needleFor("network credential", networkCredential)],
+          control: proofNeedle,
+        })),
+      );
       checks.push(
         ...(yield* provePush(terminal, {
           branch,

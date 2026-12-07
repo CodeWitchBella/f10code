@@ -34,6 +34,7 @@ const API_KEY = { type: "apiKey", apiKey: "sk-ant-api03-host-secret" } as const;
 
 const denyAll: VmProxy.VmNetworkPolicy = {
   allowlist: [],
+  credentials: [],
   providerCredential: () => Effect.undefined,
   git: undefined,
   mcp: () => Effect.undefined,
@@ -122,6 +123,139 @@ describe("VmProxy", () => {
         },
       ]);
       assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("intercepts hosts with a credential and adds it, signed by the CA guests fetch", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream((request) => ({
+        status: 200,
+        chunks: [`saw ${request.url}`],
+      }));
+      const dialed: Array<string> = [];
+      const pypi = { name: "authorization", value: "Basic X190b2tlbl9fOnB5cGktaG9zdC1zZWNyZXQ=" };
+      const wildcard = {
+        host: "*.example",
+        header: { name: "x-wildcard", value: "wildcard-secret" },
+      };
+      const credentials = yield* Ref.make<ReadonlyArray<VmProxy.VmHostCredential>>([
+        wildcard,
+        { host: "allowed.example", header: pypi },
+      ]);
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Ref.get(credentials).pipe(
+            Effect.map((entries) => ({
+              ...denyAll,
+              allowlist: ["*.example", "plain.example.net"],
+              credentials: entries,
+            })),
+          ),
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        dial: (input) => {
+          dialed.push(input.hostname);
+          return NodeNet.connect(upstream.port, "127.0.0.1");
+        },
+        upstreamCa: TEST_CERT,
+      });
+
+      const ca = body(
+        yield* guestRequest(
+          socketPath,
+          "GET /ca.pem HTTP/1.1\r\nHost: ca.t3.internal\r\nConnection: close\r\n\r\n",
+        ),
+      );
+      assert.include(ca, "BEGIN CERTIFICATE");
+
+      const result = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example", {
+        ca,
+        request:
+          "GET /simple/pkg/ HTTP/1.1\r\nHost: allowed.example\r\nAuthorization: Bearer t3-vm-placeholder\r\nConnection: close\r\n\r\n",
+      });
+      assert.equal(statusLine(result.connect), "HTTP/1.1 200 Connection Established");
+      assert.include(result.tunneled, "saw /simple/pkg/");
+      assert.notInclude(result.tunneled, "pypi-host-secret");
+      const sent = yield* Queue.take(upstream.requests);
+      assert.equal(sent.headers.authorization, pypi.value);
+      assert.isUndefined(sent.headers["x-wildcard"]);
+      assert.equal(sent.headers.host, "allowed.example");
+
+      // The upstream's certificate is checked against the tunnel's host (the test one names only
+      // allowed.example).
+      const unverified = yield* guestTunnel(socketPath, "other.example:443", "other.example", {
+        ca,
+        request: "GET / HTTP/1.1\r\nHost: other.example\r\nConnection: close\r\n\r\n",
+      });
+      assert.equal(statusLine(unverified.tunneled ?? ""), "HTTP/1.1 502 Bad Gateway");
+
+      // Without the exact entry, the wildcard covers it; a host without one is a plain tunnel.
+      yield* Ref.set(credentials, [wildcard]);
+      const covered = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example", {
+        ca,
+        request: "GET / HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n\r\n",
+      });
+      assert.include(covered.tunneled, "saw /");
+      assert.equal((yield* Queue.take(upstream.requests)).headers["x-wildcard"], "wildcard-secret");
+      const plain = yield* guestTunnel(socketPath, "plain.example.net:443", "allowed.example");
+      assert.include(plain.tunneled, "saw /through");
+      assert.isUndefined((yield* Queue.take(upstream.requests)).headers["x-wildcard"]);
+      assert.deepEqual(dialed, [
+        "allowed.example",
+        "other.example",
+        "allowed.example",
+        "plain.example.net",
+      ]);
+      assert.isTrue(Option.isNone(yield* Queue.poll(blocked)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("never sends a credential to a host other than the one its tunnel checked", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }));
+      const allowlist = yield* Ref.make<ReadonlyArray<string>>(["allowed.example", "evil.example"]);
+      const { socketPath, blocked } = yield* startProxy({
+        policy: () =>
+          Ref.get(allowlist).pipe(
+            Effect.map((entries) => ({
+              ...denyAll,
+              allowlist: entries,
+              credentials: [
+                { host: "allowed.example", header: { name: "private-token", value: "secret" } },
+              ],
+            })),
+          ),
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        dial: () => NodeNet.connect(upstream.port, "127.0.0.1"),
+        upstreamCa: TEST_CERT,
+      });
+      const ca = body(
+        yield* guestRequest(
+          socketPath,
+          "GET /ca.pem HTTP/1.1\r\nHost: ca.t3.internal\r\nConnection: close\r\n\r\n",
+        ),
+      );
+
+      for (const request of [
+        "GET / HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n",
+        "GET / HTTP/1.1\r\nHost: allowed.example:8443\r\nConnection: close\r\n\r\n",
+        "GET https://evil.example/ HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n\r\n",
+      ]) {
+        const result = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example", {
+          ca,
+          request,
+        });
+        assert.equal(statusLine(result.tunneled ?? ""), "HTTP/1.1 403 Forbidden");
+        assert.equal((yield* Queue.take(blocked)).hostname, "allowed.example");
+      }
+
+      // Taking a host off the allowlist applies to tunnels already open.
+      yield* Ref.set(allowlist, []);
+      const removed = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example", {
+        ca,
+        request: "GET / HTTP/1.1\r\nHost: allowed.example\r\nConnection: close\r\n\r\n",
+      });
+      assert.equal(statusLine(removed.connect), "HTTP/1.1 403 Forbidden");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

@@ -374,6 +374,16 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "vm-network-credentials",
+    title: msg("VM network credentials"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine token password secret header authorization pypi registry index proxy"),
+    ],
+  },
+  {
     id: "storage-artifacts",
     title: msg("Artifacts and logs"),
     to: "/settings/maintenance",

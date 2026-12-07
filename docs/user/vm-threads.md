@@ -7,7 +7,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 ## What a VM thread isolates
 
 - **Files**: The VM has its own disk holding a clone of the thread's branch at `/workspace`. Your home folder, Claude and T3 Code settings, other projects, and uncommitted changes in your project folder are not in it.
-- **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, and pushes upstream with your Git credentials on the host.
+- **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, adds the project's [network credentials](#network-credentials) to requests for their hosts, and pushes upstream with your Git credentials on the host.
 - **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
 - **Agent configuration**: Claude starts with an empty Claude folder: no MCP servers, plugins, skills, settings, or `CLAUDE.md` from your machine, and none of the provider instance's launch arguments. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
 - **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), and wait for its own background work (`t3_background_wait`). It can't start, read, or control other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are not available.
@@ -15,7 +15,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 ## What a VM thread doesn't isolate
 
 - **Partial hardening**: T3 Code runs Firecracker as your user, without Firecracker's jailer: no chroot, separate user, or namespaces around it. Firecracker's built-in seccomp filters are its only hardening. A flaw in Firecracker or KVM that lets code out of the VM gets your user's access. Don't use a VM thread in place of a separate machine or user account.
-- **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, and can make Claude requests on your account, which count against your plan or API credits.
+- **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
 - **Your repository**: The VM can fetch every branch of the project's repository (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings). VMs count against the memory limits T3 Code sets for agents on the host, and a single push from a VM is limited to 1 GiB.
 
@@ -87,13 +87,28 @@ A terminal's shell uses T3 Code's proxy like the agent's commands do, so allowed
 Each project has its own list in **Settings → Projects → (project) → VM threads → Network allowlist**:
 
 - Add a host name such as `registry.npmjs.org`, or `*.example.com` for every name below `example.com` (not `example.com` itself). IP addresses and ports can't be added; the list holds up to 200 hosts.
-- Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt. Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
+- Allowed hosts are reachable over HTTPS on port 443 only, through a tunnel T3 Code doesn't decrypt unless the host has a [credential](#network-credentials). Plain HTTP stays blocked. An allowed name that resolves to a local, private, or Tailscale address is blocked too.
 - Changes apply to the next request; running VMs don't restart.
 - The list is stored in the server's settings, never in `t3.json`, because the agent can edit and push the repository's files. Changing it needs provider management permission.
 
 Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY`, `HTTPS_PROXY` and `NODE_USE_ENV_PROXY`, which Git over HTTPS, `curl`, npm, pip and Node's built-in `fetch` follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.
 
 A VM can hold 512 connections through the proxy at once. Past that, new ones get `503` until some close.
+
+### Network credentials
+
+For a private package index or registry, add a credential in **Settings → Projects → (project) → VM threads → Network credentials**. T3 Code adds it to every request the VM sends to that host, outside the VM, so the agent never holds it. Point the tool at the host without a password (for pip, `--index-url https://pypi.example.com/simple`).
+
+- **PyPI token** sends the token as the password for the user name `__token__`, as PyPI, `twine` and most Python indexes expect.
+- **Bearer token** sends `Authorization: Bearer <token>` (GitHub, npm registries, many APIs).
+- **User name and password** sends HTTP basic auth (Artifactory, Nexus, GitLab deploy tokens).
+- **Custom header** sends a header you name, such as GitLab's `PRIVATE-TOKEN` or an `X-API-Key`.
+
+The host must also be on the allowlist. `*.example.com` covers the names below `example.com`; a credential for an exact name wins over one for a wildcard. A credential replaces any `Authorization` (or header of the same name) the VM sends.
+
+To add the credential, T3 Code decrypts that host's HTTPS: it ends the VM's TLS connection with a certificate from its own certificate authority, which every VM trusts, and makes a new verified connection to the host. VM threads trust that authority through the system certificate store, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE` and `NODE_EXTRA_CA_CERTS`; a tool with its own fixed list of certificates fails for these hosts only. Hosts without a credential stay tunnels T3 Code doesn't decrypt.
+
+A host that echoes request headers back (some debugging endpoints do) shows the credential to the VM, so add credentials only for hosts you trust with them.
 
 When a turn's request is blocked, the turn shows **Network request blocked** with the host, once per host per turn. **Allow host** opens the project's allowlist with that host filled in; nothing changes until you choose **Add**. A notice for a `*.t3.internal` host has no **Allow host**: the agent asked T3 Code's Claude, Git, or tools route for something VM threads can't use.
 

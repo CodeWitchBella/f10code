@@ -41,6 +41,11 @@ export const VM_GUEST_PROXY_ENV = {
   NO_PROXY: "localhost,127.0.0.1,::1",
   // Node's built-in fetch and http modules ignore the variables above without it.
   NODE_USE_ENV_PROXY: "1",
+  // The system bundle, which holds the proxy's CA (`t3-ca-setup`), for clients that ship their
+  // own roots (Node, Python's requests, uv) and would refuse intercepted hosts.
+  NODE_EXTRA_CA_CERTS: "/etc/ssl/certs/ca-certificates.crt",
+  REQUESTS_CA_BUNDLE: "/etc/ssl/certs/ca-certificates.crt",
+  SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt",
 } as const;
 
 // Stable and short: socket paths must fit in 107 bytes, and dev servers share a T3 home.

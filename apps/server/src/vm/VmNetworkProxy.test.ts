@@ -45,6 +45,18 @@ describe("VmNetworkProxy", () => {
         const policyFor = yield* VmNetworkProxy.makeVmNetworkPolicy;
         const policy = yield* policyFor(ThreadId.make("thread-vm"));
         assert.deepEqual(policy.allowlist, ["registry.npmjs.org"]);
+        // The project's credentials replace the environment's; one with no value sends nothing.
+        assert.deepEqual(policy.credentials, [
+          {
+            host: "pypi.example.com",
+            header: {
+              name: "authorization",
+              value: `Basic ${Buffer.from("__token__:pypi-AgEI").toString("base64")}`,
+            },
+          },
+          { host: "*.example.org", header: { name: "authorization", value: "Bearer ghp_x" } },
+          { host: "gitlab.example.com", header: { name: "PRIVATE-TOKEN", value: "glpat" } },
+        ]);
         assert.deepEqual(yield* policy.providerCredential({ refresh: true }), {
           type: "oauth",
           accessToken: "instance-token-refreshed",
@@ -61,6 +73,7 @@ describe("VmNetworkProxy", () => {
 
         const unknown = yield* policyFor(ThreadId.make("thread-missing"));
         assert.deepEqual(unknown.allowlist, []);
+        assert.deepEqual(unknown.credentials, []);
         assert.isUndefined(yield* unknown.providerCredential({ refresh: false }));
         assert.isUndefined(unknown.git);
         assert.isUndefined(yield* unknown.mcp());
@@ -92,8 +105,23 @@ describe("VmNetworkProxy", () => {
             }),
             ServerSettings.layerTest({
               vmNetworkAllowlist: ["environment.example"],
+              vmNetworkCredentials: {
+                "environment.example": { scheme: "bearer", value: "environment-token" },
+              },
               projectSettingsOverrides: {
-                [project]: { vmNetworkAllowlist: ["registry.npmjs.org"] },
+                [project]: {
+                  vmNetworkAllowlist: ["registry.npmjs.org"],
+                  vmNetworkCredentials: {
+                    "pypi.example.com": { scheme: "basic", name: "__token__", value: "pypi-AgEI" },
+                    "*.example.org": { scheme: "bearer", value: "ghp_x" },
+                    "gitlab.example.com": {
+                      scheme: "header",
+                      name: "PRIVATE-TOKEN",
+                      value: "glpat",
+                    },
+                    "missing.example.com": { scheme: "bearer", value: "", valueRedacted: true },
+                  },
+                },
                 [otherProject]: { vmNetworkAllowlist: ["other.example"] },
               },
             }),

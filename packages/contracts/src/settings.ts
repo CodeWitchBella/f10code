@@ -28,7 +28,7 @@ import {
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
-import { VmNetworkAllowlist, VmSettings, VmSettingsPatch } from "./vm.ts";
+import { VmNetworkAllowlist, VmNetworkCredentials, VmSettings, VmSettingsPatch } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
@@ -1270,6 +1270,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "mcpServers",
   "disabledSkills",
   "vmNetworkAllowlist",
+  "vmNetworkCredentials",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1316,6 +1317,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
   // Never in t3.json: the guest can edit and push repository files.
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
+  // Replaces the environment's whole set, like the allowlist; secrets are stored per project.
+  vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1715,6 +1718,7 @@ export const ServerSettings = Schema.Struct({
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   vm: VmSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  vmNetworkCredentials: VmNetworkCredentials.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2358,6 +2362,7 @@ export const ServerSettingsPatch = Schema.Struct({
   disabledSkills: Schema.optionalKey(DisabledSkills),
   vm: Schema.optionalKey(VmSettingsPatch),
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
+  vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2398,7 +2403,9 @@ export function requiredScopesForServerSettingsPatch(
       // VM settings pick the Firecracker binary T3 runs and the image that isolates agents.
       key === "vm" ||
       // Hosts on it are reachable from inside every VM thread's sandbox.
-      key === "vmNetworkAllowlist"
+      key === "vmNetworkAllowlist" ||
+      // Every VM thread's requests to these hosts carry them.
+      key === "vmNetworkCredentials"
     ) {
       changesProviders = true;
     } else {
@@ -2417,6 +2424,7 @@ export function requiredScopesForServerSettingsPatch(
     Object.values(patch.projectSettingsOverrides ?? {}).some(
       (entry) =>
         entry?.vmNetworkAllowlist !== undefined ||
+        entry?.vmNetworkCredentials !== undefined ||
         Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
   ) {

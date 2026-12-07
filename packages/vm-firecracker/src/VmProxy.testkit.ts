@@ -188,9 +188,15 @@ export const guestStream = (socketPath: string, request: string) =>
 
 /**
  * Opens a CONNECT tunnel and, when the proxy answers 200, speaks TLS through it to `servername`
- * and sends one GET. Returns the proxy's answer to CONNECT and what came back over TLS.
+ * (trusting `ca`, by default the test certificate) and sends `request`, by default one GET.
+ * Returns the proxy's answer to CONNECT and what came back over TLS.
  */
-export const guestTunnel = (socketPath: string, authority: string, servername: string) =>
+export const guestTunnel = (
+  socketPath: string,
+  authority: string,
+  servername: string,
+  options: { readonly ca?: string; readonly request?: string } = {},
+) =>
   Effect.callback<{ readonly connect: string; readonly tunneled: string | undefined }, Error>(
     (resume) => {
       const socket = NodeNet.createConnection(socketPath, () =>
@@ -216,8 +222,11 @@ export const guestTunnel = (socketPath: string, authority: string, servername: s
           );
           return;
         }
-        const tls = NodeTls.connect({ socket, servername, ca: TEST_CERT }, () =>
-          tls.write(`GET /through HTTP/1.1\r\nHost: ${servername}\r\nConnection: close\r\n\r\n`),
+        const tls = NodeTls.connect({ socket, servername, ca: options.ca ?? TEST_CERT }, () =>
+          tls.write(
+            options.request ??
+              `GET /through HTTP/1.1\r\nHost: ${servername}\r\nConnection: close\r\n\r\n`,
+          ),
         );
         const tunneled: Array<Buffer> = [];
         tls.on("data", (chunk: Buffer) => tunneled.push(chunk));

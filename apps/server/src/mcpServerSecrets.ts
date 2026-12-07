@@ -2,6 +2,7 @@
  * Sensitive MCP server variables live in the secret store, never in settings.json or on
  * the wire, as `{value: "", valueRedacted: true}`; sending that back keeps the secret.
  * Servers sit in the environment's `mcpServers` and each project's entry; helpers walk both.
+ * VM network credentials (`vmNetworkCredentials`, keyed by host) are kept the same way.
  */
 import type {
   McpServerConfig,
@@ -10,6 +11,8 @@ import type {
   McpServerVariable,
   ProjectSettingsOverrides,
   ServerSettings,
+  VmNetworkCredential,
+  VmNetworkCredentials,
 } from "@t3tools/contracts";
 
 /** Where a server lives: the environment, or one project's overrides. */
@@ -27,10 +30,12 @@ function mcpServerSecretName(input: {
   readonly variable: string;
 }): string {
   const owner = input.owner.kind === "environment" ? "env" : `project-${encode(input.owner.id)}`;
+  if (input.variableKind === "vm") return `vm-credential-${owner}-${encode(input.server)}`;
   return `mcp-${owner}-${encode(input.server)}-${input.variableKind}-${encode(input.variable)}`;
 }
 
-type VariableKind = "env" | "header" | "oauth";
+/** `vm`: a VM network credential, whose `server` is its host. */
+type VariableKind = "env" | "header" | "oauth" | "vm";
 
 interface VariableSite {
   readonly owner: McpServerOwner;
@@ -59,6 +64,26 @@ const oauthSecretOf = (variable: McpServerVariable): OAuthClientSecret => ({
   ...(variable.storedAs === undefined ? {} : { storedAs: { server: variable.storedAs.server } }),
 });
 
+/** As a variable, a VM network credential's value shares a header's handling. */
+const vmCredentialVariable = (credential: VmNetworkCredential): McpServerVariable => ({
+  name: "value",
+  value: credential.value,
+  sensitive: true,
+  ...(credential.valueRedacted === undefined ? {} : { valueRedacted: credential.valueRedacted }),
+});
+
+const withVmCredentialVariable = (
+  credential: VmNetworkCredential,
+  variable: McpServerVariable,
+): VmNetworkCredential => {
+  const { valueRedacted: _omit, ...rest } = credential;
+  return {
+    ...rest,
+    value: variable.value,
+    ...(variable.valueRedacted === undefined ? {} : { valueRedacted: variable.valueRedacted }),
+  };
+};
+
 function variablesOf(
   entry: ServerEntry,
 ): ReadonlyArray<{ readonly kind: VariableKind; readonly variable: McpServerVariable }> {
@@ -82,11 +107,19 @@ function* variableSites(settings: ServerSettings): Generator<VariableSite> {
       yield { owner: { kind: "environment" }, server, variableKind: kind, variable };
     }
   }
+  for (const [host, credential] of Object.entries(settings.vmNetworkCredentials)) {
+    const variable = vmCredentialVariable(credential);
+    yield { owner: { kind: "environment" }, server: host, variableKind: "vm", variable };
+  }
   for (const [id, overrides] of Object.entries(settings.projectSettingsOverrides)) {
     for (const [server, entry] of Object.entries(overrides.mcpServers ?? {})) {
       for (const { kind, variable } of variablesOf(entry)) {
         yield { owner: { kind: "project", id }, server, variableKind: kind, variable };
       }
+    }
+    for (const [host, credential] of Object.entries(overrides.vmNetworkCredentials ?? {})) {
+      const variable = vmCredentialVariable(credential);
+      yield { owner: { kind: "project", id }, server: host, variableKind: "vm", variable };
     }
   }
 }
@@ -153,6 +186,21 @@ function mapVariables(
       },
     };
   };
+  const mapCredentials = (owner: McpServerOwner, credentials: VmNetworkCredentials) =>
+    Object.fromEntries(
+      Object.entries(credentials).map(([host, credential]) => [
+        host,
+        withVmCredentialVariable(
+          credential,
+          map({
+            owner,
+            server: host,
+            variableKind: "vm",
+            variable: vmCredentialVariable(credential),
+          }),
+        ),
+      ]),
+    );
   const mcpServers = Object.fromEntries(
     Object.entries(settings.mcpServers).map(([server, entry]) => [
       server,
@@ -160,22 +208,37 @@ function mapVariables(
     ]),
   ) as ServerSettings["mcpServers"];
   const projectSettingsOverrides = Object.fromEntries(
-    Object.entries(settings.projectSettingsOverrides).map(([id, overrides]) => [
-      id,
-      overrides.mcpServers === undefined
-        ? overrides
-        : ({
-            ...overrides,
-            mcpServers: Object.fromEntries(
-              Object.entries(overrides.mcpServers).map(([server, entry]) => [
-                server,
-                mapEntry({ kind: "project", id }, server, entry),
-              ]),
-            ),
-          } satisfies ProjectSettingsOverrides),
-    ]),
+    Object.entries(settings.projectSettingsOverrides).map(([id, overrides]) => {
+      const owner: McpServerOwner = { kind: "project", id };
+      return [
+        id,
+        overrides.mcpServers === undefined && overrides.vmNetworkCredentials === undefined
+          ? overrides
+          : ({
+              ...overrides,
+              ...(overrides.mcpServers === undefined
+                ? {}
+                : {
+                    mcpServers: Object.fromEntries(
+                      Object.entries(overrides.mcpServers).map(([server, entry]) => [
+                        server,
+                        mapEntry(owner, server, entry),
+                      ]),
+                    ),
+                  }),
+              ...(overrides.vmNetworkCredentials === undefined
+                ? {}
+                : { vmNetworkCredentials: mapCredentials(owner, overrides.vmNetworkCredentials) }),
+            } satisfies ProjectSettingsOverrides),
+      ];
+    }),
   ) as ServerSettings["projectSettingsOverrides"];
-  return { ...settings, mcpServers, projectSettingsOverrides };
+  return {
+    ...settings,
+    mcpServers,
+    vmNetworkCredentials: mapCredentials({ kind: "environment" }, settings.vmNetworkCredentials),
+    projectSettingsOverrides,
+  };
 }
 
 /** What a client sees: sensitive values blanked, with a flag that one is stored. */

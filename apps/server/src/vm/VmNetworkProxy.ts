@@ -3,7 +3,12 @@
  * is built with the VM runtime, below provider hydration, so the policy (which reads services
  * above it) is bound later by `layerPolicy`; guest requests wait for it.
  */
-import type { RunId, ThreadId } from "@t3tools/contracts";
+import type {
+  RunId,
+  ThreadId,
+  VmNetworkCredential,
+  VmNetworkCredentials,
+} from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -15,6 +20,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -23,6 +29,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 type PolicyFor = (threadId: ThreadId) => Effect.Effect<VmProxy.VmNetworkPolicy>;
@@ -32,6 +39,7 @@ const MAX_NOTICES_PER_RUN = 50;
 
 const DENY_ALL: VmProxy.VmNetworkPolicy = {
   allowlist: [],
+  credentials: [],
   providerCredential: () => Effect.undefined,
   git: undefined,
   mcp: () => Effect.undefined,
@@ -51,9 +59,12 @@ export const layer = Layer.effect(
   VmNetworkProxy,
   Effect.gen(function* () {
     const bound = yield* Deferred.make<PolicyFor>();
+    const { baseDir } = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
     const proxy = yield* VmProxy.make({
       policy: (threadId) =>
         Deferred.await(bound).pipe(Effect.flatMap((policyFor) => policyFor(threadId))),
+      ca: yield* VmProxy.loadOrCreateCa(path.join(baseDir, "vm", "proxy-ca.pem")),
     });
     return {
       ...proxy,
@@ -79,6 +90,31 @@ export const layerRepositorySource = Layer.effect(
     return (yield* VmNetworkProxy).repository;
   }),
 );
+
+/** The header a credential becomes; one without a value (a secret that went missing) sends nothing. */
+const credentialHeader = (
+  credential: VmNetworkCredential,
+): VmProxy.VmHostCredential["header"] | undefined => {
+  if (credential.value === "") return undefined;
+  switch (credential.scheme) {
+    case "basic": {
+      const pair = `${credential.name ?? ""}:${credential.value}`;
+      return { name: "authorization", value: `Basic ${Buffer.from(pair).toString("base64")}` };
+    }
+    case "bearer":
+      return { name: "authorization", value: `Bearer ${credential.value}` };
+    case "header":
+      return credential.name === undefined
+        ? undefined
+        : { name: credential.name, value: credential.value };
+  }
+};
+
+const hostCredentials = (credentials: VmNetworkCredentials) =>
+  Object.entries(credentials).flatMap(([host, credential]) => {
+    const header = credentialHeader(credential);
+    return header === undefined ? [] : [{ host, header }];
+  });
 
 /**
  * A thread reaches its own project's allowlist and repository (pushing only its own branch) with
@@ -109,8 +145,10 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
       if (thread === null) return DENY_ALL;
       const current = yield* settings.getSettings;
       const project = yield* projects.get(thread.projectId);
+      const resolved = resolveProjectSettings(current, thread.projectId).settings;
       return {
-        allowlist: resolveProjectSettings(current, thread.projectId).settings.vmNetworkAllowlist,
+        allowlist: resolved.vmNetworkAllowlist,
+        credentials: hostCredentials(resolved.vmNetworkCredentials),
         providerCredential: ({ refresh }) =>
           registry
             .getInstance(thread.providerInstanceId)

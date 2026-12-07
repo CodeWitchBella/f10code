@@ -11,6 +11,7 @@ import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeConte
 import { SettingsChips } from "./SettingsChips";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+import { VmNetworkCredentialsRow } from "./VmNetworkCredentialsSettings";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -153,6 +154,7 @@ function VmNetworkAllowlistSection() {
           )}
         </div>
       </SettingsRow>
+      <VmNetworkCredentialsRow />
     </SettingsSection>
   );
 }

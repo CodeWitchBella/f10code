@@ -43,17 +43,108 @@ export function isVmInternalHostName(name: string): boolean {
 }
 
 // A host name, or `*.` and one for the names below it. No IP literals, ports or single labels.
+const VM_NETWORK_HOST_PATTERN =
+  /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu;
 const VmNetworkAllowlistEntry = Schema.String.check(
   Schema.isMaxLength(VM_HOST_NAME_MAX_LENGTH),
-  Schema.isPattern(
-    /^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/iu,
-  ),
+  Schema.isPattern(VM_NETWORK_HOST_PATTERN),
 );
 
 /** Hosts a VM thread's guest may reach with `CONNECT host:443`; everything else is blocked. */
 export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
   Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
 );
+
+const VM_NETWORK_CREDENTIALS_MAX_ENTRIES = 100;
+
+/**
+ * How the proxy sends a credential: `basic` is a user name and password (a PyPI token is the
+ * password for the user name `__token__`), `bearer` a token, `header` a header of its own name.
+ */
+export const VmNetworkCredentialScheme = Schema.Literals(["basic", "bearer", "header"]);
+export type VmNetworkCredentialScheme = typeof VmNetworkCredentialScheme.Type;
+
+const HTTP_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
+// The proxy sets or drops these itself.
+const RESERVED_HEADER_NAMES = new Set([
+  "connection",
+  "content-length",
+  "host",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+export type VmNetworkCredentialProblem =
+  | "control-character"
+  | "colon-in-user"
+  | "unexpected-name"
+  | "invalid-header-name"
+  | "reserved-header-name";
+
+/** Why a credential can't be sent, or null when it can. */
+export function vmNetworkCredentialProblem(credential: {
+  readonly scheme: VmNetworkCredentialScheme;
+  readonly name?: string | undefined;
+  readonly value: string;
+}): VmNetworkCredentialProblem | null {
+  const name = credential.name ?? "";
+  if (/[\0-\x1f\x7f]/u.test(credential.value) || /[\0-\x1f\x7f]/u.test(name)) {
+    return "control-character";
+  }
+  if (credential.scheme === "basic" && name.includes(":")) return "colon-in-user";
+  if (credential.scheme === "bearer" && name !== "") return "unexpected-name";
+  if (credential.scheme === "header") {
+    if (!HTTP_TOKEN.test(name)) return "invalid-header-name";
+    if (RESERVED_HEADER_NAMES.has(name.toLowerCase())) return "reserved-header-name";
+  }
+  return null;
+}
+
+/**
+ * A credential T3 Code's proxy adds to a host's requests from VM threads. The guest never holds
+ * it: the proxy intercepts the host's HTTPS with a CA the guest trusts and adds the header.
+ */
+export const VmNetworkCredential = Schema.Struct({
+  scheme: VmNetworkCredentialScheme,
+  /** `basic`: the user name. `header`: the header's name. */
+  name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+  /**
+   * The password, token or header value. It lives in the secret store; clients see it empty with
+   * `valueRedacted`, and sending that back keeps it.
+   */
+  value: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  valueRedacted: Schema.optionalKey(Schema.Boolean),
+}).check(
+  Schema.makeFilter((credential) => {
+    const problem = vmNetworkCredentialProblem(credential);
+    return problem === null || `This credential can't be sent (${problem}).`;
+  }),
+);
+export type VmNetworkCredential = typeof VmNetworkCredential.Type;
+
+/**
+ * By allowlist entry: the host, or `*.example.com` for the names below it. Keys are checked here,
+ * not by the record's key schema, which would drop a bad one silently.
+ */
+export const VmNetworkCredentials = Schema.Record(Schema.String, VmNetworkCredential).check(
+  Schema.makeFilter((credentials) => {
+    const hosts = Object.keys(credentials);
+    if (hosts.length > VM_NETWORK_CREDENTIALS_MAX_ENTRIES) {
+      return `At most ${VM_NETWORK_CREDENTIALS_MAX_ENTRIES} credentials.`;
+    }
+    const invalid = hosts.find(
+      (host) => host.length > VM_HOST_NAME_MAX_LENGTH || !VM_NETWORK_HOST_PATTERN.test(host),
+    );
+    return invalid === undefined || `${invalid} is not a host name or *.domain.`;
+  }),
+);
+export type VmNetworkCredentials = typeof VmNetworkCredentials.Type;
 
 export const VmUnavailableReason = Schema.Literals([
   "unsupported-platform",

@@ -1049,9 +1049,12 @@ const make = Effect.gen(function* () {
       }
       const checked = forgetMissingMcpServerSecrets(withMoved, stored);
       if (checked.missing.length > 0) {
-        yield* Effect.logWarning("MCP server secrets missing from the secret store", {
-          variables: checked.missing,
-        });
+        yield* Effect.logWarning(
+          "MCP server and VM network secrets missing from the secret store",
+          {
+            variables: checked.missing,
+          },
+        );
       }
       return checked.settings;
     },

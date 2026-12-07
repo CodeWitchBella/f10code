@@ -705,6 +705,7 @@ describe("FirecrackerVmRuntime", () => {
           policy: (forThread) =>
             Effect.succeed({
               allowlist: [],
+              credentials: [],
               providerCredential: () =>
                 Effect.succeed(
                   forThread === threadId ? { type: "apiKey", apiKey: "host-key" } : undefined,

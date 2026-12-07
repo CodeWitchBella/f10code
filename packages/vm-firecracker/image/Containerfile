@@ -29,7 +29,9 @@ RUN apt-get update \
   && useradd --system --gid clock --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home clock \
   && install -d -o agent -g agent -m 0755 /home/agent /workspace \
   && install -d -m 0700 /mnt/data /mnt/layer \
-  && install -d -m 0755 /opt/claude /opt/t3 \
+  && install -d -m 0755 /opt/claude /opt/t3 /usr/local/share/t3 \
+  && mv /etc/ssl/certs/ca-certificates.crt /usr/local/share/t3/ca-certificates.crt \
+  && ln -s /run/t3/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt \
   && ln -s /opt/claude/claude /usr/local/bin/claude \
   && rm -rf /var/tmp && ln -s /tmp /var/tmp \
   && ln -s /dev/null /etc/tmpfiles.d/tmp.conf \
@@ -44,16 +46,17 @@ COPY --chmod=0644 journald.conf /etc/systemd/journald.conf.d/t3.conf
 COPY --chmod=0644 system.conf /etc/systemd/system.conf.d/t3.conf
 COPY --chmod=0644 60-t3-ptp.rules /etc/udev/rules.d/60-t3-ptp.rules
 COPY --chmod=0755 t3-data-setup /usr/local/sbin/t3-data-setup
+COPY --chmod=0755 t3-ca-setup /usr/local/sbin/t3-ca-setup
 COPY --chmod=0755 t3-claude-generator /etc/systemd/system-generators/t3-claude-generator
 COPY --chmod=0644 mnt-data.mount mnt-layer.mount opt-t3.mount workspace.mount home-agent.mount \
-  t3-data-setup.service t3-vm-agent.service t3-proxy@.service t3-clock.service \
+  t3-data-setup.service t3-vm-agent.service t3-proxy@.service t3-clock.service t3-ca.service \
   /etc/systemd/system/
 
 # The root file system is read-only and the guest has no logins, so /var is made at build
 # time (/var/tmp links to the /tmp tmpfs), and units that write under /var or /etc, or wait
 # on a console, are masked; so is what the image lacks. Each boot runs every generator before
 # any unit starts, so those that find nothing here are masked too.
-RUN systemctl enable t3-vm-agent.service t3-proxy@3128.service t3-proxy@80.service \
+RUN systemctl enable t3-vm-agent.service t3-proxy@3128.service t3-proxy@80.service t3-ca.service \
   && systemctl set-default multi-user.target \
   && systemctl mask \
     getty.target serial-getty@ttyS0.service console-getty.service \

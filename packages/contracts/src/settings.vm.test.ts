@@ -8,6 +8,7 @@ import {
   ServerSettings,
   ServerSettingsPatch,
 } from "./settings.ts";
+import type { VmNetworkCredentials } from "./vm.ts";
 
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
@@ -70,6 +71,43 @@ describe("ServerSettings VM isolation", () => {
     expect(
       requiredScopesForServerSettingsPatch({
         projectSettingsOverrides: { [project]: { vmNetworkAllowlist: allowlist } },
+      }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+  });
+
+  it("keeps VM network credentials by host, which only provider managers change", () => {
+    const project = ProjectId.make("vm-project");
+    const credentials: VmNetworkCredentials = {
+      "pypi.example.com": { scheme: "basic", name: "__token__", value: "pypi-AgEI" },
+      "*.example.org": { scheme: "bearer", value: "token" },
+      "gitlab.example.com": { scheme: "header", name: "PRIVATE-TOKEN", value: "glpat" },
+    };
+    expect(decodeServerSettings({}).vmNetworkCredentials).toEqual({});
+    expect(
+      decodeServerSettings({
+        projectSettingsOverrides: { [project]: { vmNetworkCredentials: credentials } },
+      }).projectSettingsOverrides[project]?.vmNetworkCredentials,
+    ).toEqual(credentials);
+    for (const [host, credential] of [
+      ["1.2.3.4", { scheme: "bearer", value: "x" }],
+      ["pypi.example.com", { scheme: "basic", name: "a:b", value: "x" }],
+      ["pypi.example.com", { scheme: "bearer", name: "user", value: "x" }],
+      ["pypi.example.com", { scheme: "header", value: "x" }],
+      ["pypi.example.com", { scheme: "header", name: "Host", value: "x" }],
+      ["pypi.example.com", { scheme: "header", name: "bad name", value: "x" }],
+      ["pypi.example.com", { scheme: "bearer", value: "x\r\nEvil: 1" }],
+    ] as const) {
+      expect(
+        () => decodeServerSettingsPatch({ vmNetworkCredentials: { [host]: credential } }),
+        JSON.stringify(credential),
+      ).toThrow();
+    }
+    expect(requiredScopesForServerSettingsPatch({ vmNetworkCredentials: credentials })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({
+        projectSettingsOverrides: { [project]: { vmNetworkCredentials: credentials } },
       }),
     ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
   });

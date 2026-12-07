@@ -1445,6 +1445,43 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
   );
 
+  it.effect("keeps a project's VM network credential in the secret store", () =>
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const project = ProjectId.make("project-pypi");
+      const withCredential = (credential: { value: string; valueRedacted?: boolean }) => ({
+        projectSettingsOverrides: {
+          [project]: {
+            vmNetworkCredentials: {
+              "pypi.example.com": { scheme: "basic" as const, name: "__token__", ...credential },
+            },
+          },
+        },
+      });
+      const credentialOf = (settings: ServerSettings) =>
+        settings.projectSettingsOverrides[project]?.vmNetworkCredentials?.["pypi.example.com"];
+
+      const saved = yield* serverSettings.updateSettings(withCredential({ value: "pypi-secret" }));
+      assert.equal(credentialOf(saved)?.value, "pypi-secret");
+      assert.notInclude(yield* fileSystem.readFileString(serverConfig.settingsPath), "pypi-secret");
+      const forClient = ServerSettingsModule.redactServerSettingsForClient(saved, {
+        secretReferences: true,
+      });
+      assert.deepEqual(credentialOf(forClient), {
+        scheme: "basic",
+        name: "__token__",
+        value: "",
+        valueRedacted: true,
+      });
+
+      // Sending the redacted credential back keeps the secret.
+      yield* serverSettings.updateSettings(withCredential(credentialOf(forClient)!));
+      assert.equal(credentialOf(yield* serverSettings.getSettings)?.value, "pypi-secret");
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("moves an MCP secret when its server or variable is renamed", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;

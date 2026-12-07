@@ -146,6 +146,7 @@ describe("searchSettings", () => {
       "vm-worktree-means-vm",
       "vm-vcpus",
       "vm-network-allowlist",
+      "vm-network-credentials",
     ]);
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
