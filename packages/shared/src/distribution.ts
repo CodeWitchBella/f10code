@@ -6,6 +6,9 @@
 export const PRODUCT_NAME = "F10 Code";
 export const UPSTREAM_PRODUCT_NAME = "T3 Code";
 export const WEBSITE_URL = "https://f10code.app";
+/** The fork's public repository, where `scripts/f10-release.sh` pushes each release's tag. */
+export const SOURCE_REPOSITORY = "CodeWitchBella/t3code";
+export const RELEASE_TAG_PREFIX = "f10/v";
 
 /** Under the user's home directory; holds the database, worktrees and VM images. */
 export const HOME_DIRECTORY_NAME = ".f10";

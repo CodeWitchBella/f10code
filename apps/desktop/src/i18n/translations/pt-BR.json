@@ -35,6 +35,55 @@
     ". O T3 Code tenta novamente em segundo plano. Logs: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": ["Não foi possível trazer ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " está em execução"],
+  "738a51cee9c66d74": [
+    "Feche o ",
+    ["upstream"],
+    " e pare qualquer servidor ",
+    ["command"],
+    " que use ",
+    ["upstreamHome"],
+    "; depois escolha novamente."
+  ],
+  "995f5ef4140db523": [["product"], " não conseguiu concluir"],
+  "d0b736dd409bc52e": [
+    "Nada foi excluído. Abra o ",
+    ["product"],
+    " de novo para continuar de onde parou."
+  ],
+  "191ffc46b65992a3": "Começar do zero",
+  "ab74db6a16f540b5": "Mover",
+  "5f9d97e3bc8b61f6": "Copiar",
+  "0dc3119c8996aeae": [
+    "O ",
+    ["product"],
+    " guarda os dados em ",
+    ["home"],
+    ". Seus threads, projetos, configurações e logins do ",
+    ["upstream"],
+    " estão em ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Mover: o ",
+    ["product"],
+    " assume os dados e o ",
+    ["upstream"],
+    " começa vazio."
+  ],
+  "87fc899a869b7dde": "Copiar: cada app mantém sua própria cópia daqui em diante. Threads de VM iniciam VMs novas.",
+  "d3fccb1c3a11dd27": [
+    "De qualquer forma, worktrees e pastas \"Nenhum projeto\" ficam em ",
+    ["upstreamHome"],
+    ", onde seus threads esperam encontrá-los. O ",
+    ["product"],
+    " reinicia ao terminar."
+  ],
+  "e7cd50187718af6d": ["Trazer seus dados do ", ["upstream"], " para o ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Copiando seus dados do ", ["upstream"]],
+  "189f026cb92c9cdf": ["Isso pode levar alguns minutos. O ", ["product"], " abre quando terminar."],
   "4f12f349194f1c68": "O backend do WSL continua indisponível",
   "1f0546c43b56fda7": "O T3 Code vai usar o backend do Windows nesta execução e tentar o WSL de novo na próxima vez que o app iniciar.",
   "1d2cdba7f33a334f": "O backend do WSL não pôde iniciar",

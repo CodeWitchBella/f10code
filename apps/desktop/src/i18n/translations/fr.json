@@ -39,6 +39,58 @@
     ". T3 Code réessaie en arrière-plan. Journaux : ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": ["Impossible de récupérer ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " est en cours d’exécution"],
+  "738a51cee9c66d74": [
+    "Quittez ",
+    ["upstream"],
+    " et arrêtez tout serveur ",
+    ["command"],
+    " qui utilise ",
+    ["upstreamHome"],
+    ", puis choisissez à nouveau."
+  ],
+  "995f5ef4140db523": [["product"], " n’a pas pu terminer"],
+  "d0b736dd409bc52e": [
+    "Rien n’a été supprimé. Rouvrez ",
+    ["product"],
+    " pour reprendre là où il s’est arrêté."
+  ],
+  "191ffc46b65992a3": "Repartir de zéro",
+  "ab74db6a16f540b5": "Déplacer",
+  "5f9d97e3bc8b61f6": "Copier",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " conserve ses données dans ",
+    ["home"],
+    ". Vos fils, projets, réglages et connexions ",
+    ["upstream"],
+    " se trouvent dans ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Déplacer : ",
+    ["product"],
+    " reprend les données et ",
+    ["upstream"],
+    " redémarre vide."
+  ],
+  "87fc899a869b7dde": "Copier : chaque app garde désormais sa propre copie. Les fils VM démarrent de nouvelles VM.",
+  "d3fccb1c3a11dd27": [
+    "Dans les deux cas, les worktrees et les dossiers « Aucun projet » restent dans ",
+    ["upstreamHome"],
+    ", là où vos fils les attendent. ",
+    ["product"],
+    " redémarre une fois terminé."
+  ],
+  "e7cd50187718af6d": ["Importer vos données ", ["upstream"], " dans ", ["product"], " ?"],
+  "b7c7689fa8038ac9": ["Copie de vos données ", ["upstream"]],
+  "189f026cb92c9cdf": [
+    "Cela peut prendre quelques minutes. ",
+    ["product"],
+    " s’ouvrira une fois terminé."
+  ],
   "4f12f349194f1c68": "Le backend WSL est toujours indisponible",
   "1f0546c43b56fda7": "T3 Code utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",

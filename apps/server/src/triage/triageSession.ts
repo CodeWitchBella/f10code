@@ -6,36 +6,17 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import * as BootService from "../cloud/bootService.ts";
 import * as ManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import type * as ServerConfig from "../config.ts";
-import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
 import {
   buildTriageContext,
   buildTriageSeedPrompt,
   type TriageEntry,
   type TriageSourceClone,
 } from "./triagePrompt.ts";
-
-export const describeServerProcess = Effect.fn("triage.describeServerProcess")(function* (
-  serverRuntimeStatePath: string,
-) {
-  const state = yield* readPersistedServerRuntimeState(serverRuntimeStatePath);
-  if (Option.isNone(state)) {
-    return "not running (no server-runtime.json; the server may never have started here)";
-  }
-  const version =
-    state.value.serverVersion === undefined
-      ? "version not recorded"
-      : `version ${state.value.serverVersion}`;
-  if (!isProcessAlive(state.value.pid)) {
-    return `not running (state file is stale: pid ${String(state.value.pid)} is dead; last origin ${state.value.origin}, ${version})`;
-  }
-  return `running (pid ${String(state.value.pid)}, ${state.value.origin}, ${version})`;
-});
 
 /** The source cache the playbook clones into, one subdirectory per commit. */
 export const triageSourceCacheDir = (baseDir: string, path: Path.Path) =>

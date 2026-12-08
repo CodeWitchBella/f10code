@@ -35,6 +35,54 @@
     ". T3 Code tries again in the background. Logs: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": ["Could not bring over ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " is running"],
+  "738a51cee9c66d74": [
+    "Quit ",
+    ["upstream"],
+    " and stop any ",
+    ["command"],
+    " server using ",
+    ["upstreamHome"],
+    ", then choose again."
+  ],
+  "995f5ef4140db523": [["product"], " could not finish"],
+  "d0b736dd409bc52e": [
+    "Nothing was deleted. Open ",
+    ["product"],
+    " again to continue where it stopped."
+  ],
+  "191ffc46b65992a3": "Start fresh",
+  "ab74db6a16f540b5": "Move",
+  "5f9d97e3bc8b61f6": "Copy",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " keeps its data in ",
+    ["home"],
+    ". Your ",
+    ["upstream"],
+    " threads, projects, settings and sign-ins are in ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Move: ",
+    ["product"],
+    " takes the data over, and ",
+    ["upstream"],
+    " starts empty."
+  ],
+  "87fc899a869b7dde": "Copy: each app keeps its own copy from now on. VM threads start new VMs.",
+  "d3fccb1c3a11dd27": [
+    "Either way, worktrees and No project folders stay in ",
+    ["upstreamHome"],
+    ", where your threads expect them. ",
+    ["product"],
+    " restarts when it is done."
+  ],
+  "e7cd50187718af6d": ["Bring your ", ["upstream"], " data into ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Copying your ", ["upstream"], " data"],
+  "189f026cb92c9cdf": ["This can take a few minutes. ", ["product"], " opens when it is done."],
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "1f0546c43b56fda7": "T3 Code will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",

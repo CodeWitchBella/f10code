@@ -14,9 +14,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 
 import * as DesktopHomeOwner from "../backend/DesktopHomeOwner.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { mBothApps } from "../i18n/messages.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 
@@ -68,13 +71,20 @@ class UpstreamHomeImportError extends Schema.TaggedError<UpstreamHomeImportError
   { entry: Schema.String, cause: Schema.Defect() },
 ) {
   override get message() {
-    return `Could not bring over ${this.entry}.`;
+    return mBothApps(msg`Could not bring over ${{ entry: this.entry }}.`);
   }
 }
 
 const SettingsDocument = fromJsonStringPretty(Schema.Record(Schema.String, Schema.Unknown));
 const decodeSettings = Schema.decodeEffect(SettingsDocument);
 const encodeSettings = Schema.encodeEffect(SettingsDocument);
+
+const names = {
+  product: PRODUCT_NAME,
+  upstream: UPSTREAM_PRODUCT_NAME,
+  home: `~/${HOME_DIRECTORY_NAME}`,
+  upstreamHome: `~/${UPSTREAM_HOME_DIRECTORY_NAME}`,
+};
 
 export const offer = Effect.fn("desktop.upstreamHomeImport.offer")(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -108,20 +118,34 @@ export const offer = Effect.fn("desktop.upstreamHomeImport.offer")(function* () 
     }
     if (yield* DesktopHomeOwner.isOwnershipLockHeld(upstreamState, path)) {
       yield* dialog.showErrorBox(
-        `${UPSTREAM_PRODUCT_NAME} is running`,
-        `Quit ${UPSTREAM_PRODUCT_NAME} and stop any \`t3\` server using ~/${UPSTREAM_HOME_DIRECTORY_NAME}, then choose again.`,
+        mBothApps(msg`${{ upstream: names.upstream }} is running`),
+        mBothApps(
+          msg`Quit ${{ upstream: names.upstream }} and stop any ${{ command: "t3" }} server using ${{ upstreamHome: names.upstreamHome }}, then choose again.`,
+        ),
       );
       continue;
     }
-    return yield* importHome(mode, upstreamHome, forkHome).pipe(
+    const run =
+      mode === "copy"
+        ? Effect.acquireUseRelease(
+            showCopyProgress().pipe(Effect.option),
+            () => importHome(mode, upstreamHome, forkHome),
+            (window) =>
+              Effect.sync(() => {
+                if (window._tag === "Some" && !window.value.isDestroyed()) window.value.destroy();
+              }),
+          )
+        : importHome(mode, upstreamHome, forkHome);
+    return yield* run.pipe(
       Effect.as("relaunch" as const),
       Effect.catchCause(
         Effect.fnUntraced(function* (cause) {
           yield* logWarning("import failed", { mode, cause: Cause.pretty(cause) });
           const failure = Cause.squash(cause);
+          const reason = failure instanceof Error ? failure.message : String(failure);
           yield* dialog.showErrorBox(
-            `${PRODUCT_NAME} could not finish`,
-            `${failure instanceof Error ? failure.message : String(failure)}\n\nNothing was deleted. Open ${PRODUCT_NAME} again to continue where it stopped.`,
+            mBothApps(msg`${{ product: names.product }} could not finish`),
+            `${reason}\n\n${mBothApps(msg`Nothing was deleted. Open ${{ product: names.product }} again to continue where it stopped.`)}`,
           );
           return "quit" as const;
         }),
@@ -132,29 +156,88 @@ export const offer = Effect.fn("desktop.upstreamHomeImport.offer")(function* () 
 
 const choose = Effect.fn("desktop.upstreamHomeImport.choose")(function* (canMove: boolean) {
   const dialog = yield* ElectronDialog.ElectronDialog;
-  const buttons = canMove ? ["Move", "Copy", "Start fresh"] : ["Copy", "Start fresh"];
-  const detail = [
-    `${PRODUCT_NAME} keeps its data in ~/${HOME_DIRECTORY_NAME}. Your ${UPSTREAM_PRODUCT_NAME} threads, projects, settings and sign-ins are in ~/${UPSTREAM_HOME_DIRECTORY_NAME}.`,
+  const fresh = {
+    mode: "fresh",
+    label: mBothApps(msg({ context: "button" })`Start fresh`),
+  } as const;
+  const choices: ReadonlyArray<{ mode: ImportMode | "fresh"; label: string }> = [
     ...(canMove
-      ? [`Move: ${PRODUCT_NAME} takes the data over, and ${UPSTREAM_PRODUCT_NAME} starts empty.`]
+      ? [{ mode: "move", label: mBothApps(msg({ context: "button" })`Move`) } as const]
       : []),
-    `Copy: each app keeps its own copy from now on. VM threads start new VMs.`,
-    `Either way, worktrees and No project folders stay in ~/${UPSTREAM_HOME_DIRECTORY_NAME}, where your threads expect them. ${PRODUCT_NAME} restarts when it is done.`,
+    { mode: "copy", label: mBothApps(msg({ context: "button" })`Copy`) },
+    fresh,
+  ];
+  const detail = [
+    mBothApps(
+      msg`${{ product: names.product }} keeps its data in ${{ home: names.home }}. Your ${{ upstream: names.upstream }} threads, projects, settings and sign-ins are in ${{ upstreamHome: names.upstreamHome }}.`,
+    ),
+    ...(canMove
+      ? [
+          mBothApps(
+            msg`Move: ${{ product: names.product }} takes the data over, and ${{ upstream: names.upstream }} starts empty.`,
+          ),
+        ]
+      : []),
+    mBothApps(msg`Copy: each app keeps its own copy from now on. VM threads start new VMs.`),
+    mBothApps(
+      msg`Either way, worktrees and No project folders stay in ${{ upstreamHome: names.upstreamHome }}, where your threads expect them. ${{ product: names.product }} restarts when it is done.`,
+    ),
   ].join("\n\n");
   const { response } = yield* dialog
     .showMessageBox({
       type: "question",
       title: PRODUCT_NAME,
-      message: `Bring your ${UPSTREAM_PRODUCT_NAME} data into ${PRODUCT_NAME}?`,
+      message: mBothApps(
+        msg`Bring your ${{ upstream: names.upstream }} data into ${{ product: names.product }}?`,
+      ),
       detail,
-      buttons,
+      buttons: choices.map((choice) => choice.label),
       defaultId: 0,
-      cancelId: buttons.length - 1,
+      cancelId: choices.length - 1,
       noLink: true,
     })
-    .pipe(Effect.orElseSucceed(() => ({ response: buttons.length - 1, checkboxChecked: false })));
-  const choice = buttons[response];
-  return choice === "Move" ? "move" : choice === "Copy" ? "copy" : "fresh";
+    .pipe(Effect.orElseSucceed(() => ({ response: choices.length - 1, checkboxChecked: false })));
+  return (choices[response] ?? fresh).mode;
+});
+
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char,
+  );
+
+/** A copy of a large home can take minutes on disks that cannot clone files. */
+const showCopyProgress = Effect.fn("desktop.upstreamHomeImport.showCopyProgress")(function* () {
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
+  const title = mBothApps(msg`Copying your ${{ upstream: names.upstream }} data`);
+  const body = mBothApps(
+    msg`This can take a few minutes. ${{ product: names.product }} opens when it is done.`,
+  );
+  const window = yield* electronWindow.create(
+    {
+      width: 440,
+      height: 150,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      closable: false,
+      title: PRODUCT_NAME,
+      autoHideMenuBar: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        javascript: false,
+      },
+    },
+    { auxiliary: true },
+  );
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>
+:root{color-scheme:light dark}body{margin:0;padding:24px;font:13px/1.5 system-ui,sans-serif}h1{font-size:15px;margin:0 0 6px}p{margin:0;opacity:.7}
+</style></head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p></body></html>`;
+  void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  return window;
 });
 
 const importHome = Effect.fn("desktop.upstreamHomeImport.importHome")(function* (

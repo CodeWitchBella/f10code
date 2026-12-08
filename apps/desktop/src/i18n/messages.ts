@@ -18,6 +18,8 @@ export const m = ((message, values) => {
   const text = gtMessage(message, values);
   return typeof text === "string" ? withProductName(text) : text;
 }) as typeof gtMessage;
+/** For text that names both apps, where `m` would rename T3 Code too. Pass both names as values. */
+export const mBothApps = gtMessage;
 
 const DEFAULT_LOCALE = "en";
 

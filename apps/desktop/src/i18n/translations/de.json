@@ -37,6 +37,58 @@
     ". T3 Code versucht es im Hintergrund erneut. Logs: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": [["entry"], " konnte nicht übernommen werden."],
+  "23536896b1d6db1b": [["upstream"], " läuft"],
+  "738a51cee9c66d74": [
+    "Beende ",
+    ["upstream"],
+    " und stoppe jeden ",
+    ["command"],
+    "-Server, der ",
+    ["upstreamHome"],
+    " verwendet, und wähle dann erneut."
+  ],
+  "995f5ef4140db523": [["product"], " konnte nicht abschließen"],
+  "d0b736dd409bc52e": [
+    "Es wurde nichts gelöscht. Öffne ",
+    ["product"],
+    " erneut, um dort weiterzumachen, wo es aufgehört hat."
+  ],
+  "191ffc46b65992a3": "Neu beginnen",
+  "ab74db6a16f540b5": "Verschieben",
+  "5f9d97e3bc8b61f6": "Kopieren",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " speichert seine Daten in ",
+    ["home"],
+    ". Deine Threads, Projekte, Einstellungen und Anmeldungen aus ",
+    ["upstream"],
+    " liegen in ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Verschieben: ",
+    ["product"],
+    " übernimmt die Daten, und ",
+    ["upstream"],
+    " startet leer."
+  ],
+  "87fc899a869b7dde": "Kopieren: Jede App behält ab jetzt ihre eigene Kopie. VM-Threads starten neue VMs.",
+  "d3fccb1c3a11dd27": [
+    "In beiden Fällen bleiben Worktrees und „Kein Projekt“-Ordner in ",
+    ["upstreamHome"],
+    ", wo deine Threads sie erwarten. ",
+    ["product"],
+    " startet neu, wenn es fertig ist."
+  ],
+  "e7cd50187718af6d": ["Deine ", ["upstream"], "-Daten in ", ["product"], " übernehmen?"],
+  "b7c7689fa8038ac9": ["Deine ", ["upstream"], "-Daten werden kopiert"],
+  "189f026cb92c9cdf": [
+    "Das kann einige Minuten dauern. ",
+    ["product"],
+    " öffnet sich, wenn es fertig ist."
+  ],
   "4f12f349194f1c68": "Das WSL-Backend ist weiterhin nicht verfügbar",
   "1f0546c43b56fda7": "T3 Code verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
   "1d2cdba7f33a334f": "Das WSL-Backend konnte nicht starten",

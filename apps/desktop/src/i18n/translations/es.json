@@ -39,6 +39,58 @@
     ". T3 Code lo vuelve a intentar en segundo plano. Registros: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": ["No se pudo traer ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " se está ejecutando"],
+  "738a51cee9c66d74": [
+    "Cierra ",
+    ["upstream"],
+    " y detén cualquier servidor ",
+    ["command"],
+    " que use ",
+    ["upstreamHome"],
+    "; luego vuelve a elegir."
+  ],
+  "995f5ef4140db523": [["product"], " no pudo terminar"],
+  "d0b736dd409bc52e": [
+    "No se eliminó nada. Abre ",
+    ["product"],
+    " de nuevo para continuar donde se detuvo."
+  ],
+  "191ffc46b65992a3": "Empezar de cero",
+  "ab74db6a16f540b5": "Mover",
+  "5f9d97e3bc8b61f6": "Copiar",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " guarda sus datos en ",
+    ["home"],
+    ". Tus hilos, proyectos, ajustes e inicios de sesión de ",
+    ["upstream"],
+    " están en ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Mover: ",
+    ["product"],
+    " se queda con los datos y ",
+    ["upstream"],
+    " empieza vacío."
+  ],
+  "87fc899a869b7dde": "Copiar: cada app conserva su propia copia a partir de ahora. Los hilos de VM inician VM nuevas.",
+  "d3fccb1c3a11dd27": [
+    "En ambos casos, los worktrees y las carpetas «Sin proyecto» se quedan en ",
+    ["upstreamHome"],
+    ", donde tus hilos los esperan. ",
+    ["product"],
+    " se reinicia al terminar."
+  ],
+  "e7cd50187718af6d": ["¿Traer tus datos de ", ["upstream"], " a ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Copiando tus datos de ", ["upstream"]],
+  "189f026cb92c9cdf": [
+    "Esto puede tardar unos minutos. ",
+    ["product"],
+    " se abrirá cuando termine."
+  ],
   "4f12f349194f1c68": "El backend de WSL sigue sin estar disponible",
   "1f0546c43b56fda7": "T3 Code usará el backend de Windows en este inicio y volverá a intentar WSL la próxima vez que se abra la app.",
   "1d2cdba7f33a334f": "No se pudo iniciar el backend de WSL",

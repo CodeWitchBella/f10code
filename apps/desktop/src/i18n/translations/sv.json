@@ -39,6 +39,54 @@
     ". T3 Code försöker igen i bakgrunden. Loggar: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": ["Kunde inte flytta över ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " körs"],
+  "738a51cee9c66d74": [
+    "Avsluta ",
+    ["upstream"],
+    " och stoppa alla ",
+    ["command"],
+    "-servrar som använder ",
+    ["upstreamHome"],
+    ", och välj sedan igen."
+  ],
+  "995f5ef4140db523": [["product"], " kunde inte slutföra"],
+  "d0b736dd409bc52e": [
+    "Inget raderades. Öppna ",
+    ["product"],
+    " igen för att fortsätta där det stannade."
+  ],
+  "191ffc46b65992a3": "Börja om",
+  "ab74db6a16f540b5": "Flytta",
+  "5f9d97e3bc8b61f6": "Kopiera",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " sparar sina data i ",
+    ["home"],
+    ". Dina trådar, projekt, inställningar och inloggningar från ",
+    ["upstream"],
+    " finns i ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Flytta: ",
+    ["product"],
+    " tar över datan och ",
+    ["upstream"],
+    " startar tomt."
+  ],
+  "87fc899a869b7dde": "Kopiera: varje app behåller sin egen kopia från och med nu. VM-trådar startar nya VM:ar.",
+  "d3fccb1c3a11dd27": [
+    "I båda fallen stannar worktrees och mappar för ”Inget projekt” i ",
+    ["upstreamHome"],
+    ", där dina trådar förväntar sig dem. ",
+    ["product"],
+    " startar om när det är klart."
+  ],
+  "e7cd50187718af6d": ["Ta med dina ", ["upstream"], "-data till ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Kopierar dina ", ["upstream"], "-data"],
+  "189f026cb92c9cdf": ["Det här kan ta några minuter. ", ["product"], " öppnas när det är klart."],
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "1f0546c43b56fda7": "T3 Code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",

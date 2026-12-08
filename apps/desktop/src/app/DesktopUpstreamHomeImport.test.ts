@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { offer, planImport } from "./DesktopUpstreamHomeImport.ts";
 
@@ -48,6 +49,9 @@ it.effect("moves T3 Code's home and keeps managing the worktrees it leaves behin
         showMessageBox: () => Effect.succeed({ response: 0, checkboxChecked: false }),
         showErrorBox: () => Effect.die("unexpected error box"),
       } as unknown as ElectronDialog.ElectronDialog["Service"]),
+      Effect.provideService(ElectronWindow.ElectronWindow, {
+        create: () => Effect.die("a move shows no progress window"),
+      } as unknown as ElectronWindow.ElectronWindow["Service"]),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, {
         isDevelopment: false,
         homeDirectory: home,

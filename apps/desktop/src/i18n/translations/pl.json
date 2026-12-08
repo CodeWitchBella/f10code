@@ -35,6 +35,58 @@
     ". T3 Code spróbuje ponownie w tle. Dzienniki: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": ["Nie udało się przenieść ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " jest uruchomiony"],
+  "738a51cee9c66d74": [
+    "Zamknij ",
+    ["upstream"],
+    " i zatrzymaj każdy serwer ",
+    ["command"],
+    " używający ",
+    ["upstreamHome"],
+    ", a potem wybierz ponownie."
+  ],
+  "995f5ef4140db523": [["product"], " nie mógł dokończyć"],
+  "d0b736dd409bc52e": [
+    "Nic nie zostało usunięte. Otwórz ",
+    ["product"],
+    " ponownie, aby kontynuować od miejsca przerwania."
+  ],
+  "191ffc46b65992a3": "Zacznij od nowa",
+  "ab74db6a16f540b5": "Przenieś",
+  "5f9d97e3bc8b61f6": "Kopiuj",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " przechowuje dane w ",
+    ["home"],
+    ". Twoje wątki, projekty, ustawienia i logowania z ",
+    ["upstream"],
+    " są w ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Przenieś: ",
+    ["product"],
+    " przejmuje dane, a ",
+    ["upstream"],
+    " startuje pusty."
+  ],
+  "87fc899a869b7dde": "Kopiuj: od teraz każda aplikacja ma własną kopię. Wątki VM uruchamiają nowe maszyny wirtualne.",
+  "d3fccb1c3a11dd27": [
+    "W obu przypadkach worktree i foldery „Brak projektu” zostają w ",
+    ["upstreamHome"],
+    ", gdzie oczekują ich wątki. ",
+    ["product"],
+    " uruchomi się ponownie po zakończeniu."
+  ],
+  "e7cd50187718af6d": ["Przenieść dane z ", ["upstream"], " do ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Kopiowanie danych z ", ["upstream"]],
+  "189f026cb92c9cdf": [
+    "To może potrwać kilka minut. ",
+    ["product"],
+    " otworzy się po zakończeniu."
+  ],
   "4f12f349194f1c68": "Backend WSL nadal jest niedostępny",
   "1f0546c43b56fda7": "Przy tym uruchomieniu T3 Code użyje backendu Windows i spróbuje ponownie z WSL przy następnym starcie aplikacji.",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
