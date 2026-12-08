@@ -257,7 +257,9 @@ thread has an active run, keeps the thread and its mirror, and dispatches nothin
 file in the thread's directory, so the state tells a deleted VM from one never made without
 clients reading the thread's history; thread deletion passes `forget` and leaves nothing.
 **Stop VM** (`stopVm`) takes the same lock and refusal and only stops the VM, dropping a
-hibernated one's snapshot: the way back from **Hibernated** that keeps the disk. Thread deletion queues
+hibernated one's snapshot: the way back from **Hibernated** that keeps the disk. Archiving stops it
+too, under the same lock but deliberately without the refusal, since the archive is already ending
+the turn and waiting on it would leave the VM running. Thread deletion queues
 a `vm.delete` outbox effect, which is safe to replay after process loss.
 
 ## Proving a change
