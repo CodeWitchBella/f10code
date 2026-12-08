@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { DEFAULT_TERMINAL_ID, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { VM_GUEST_PROXY_ENV } from "@t3tools/vm-firecracker/runtime";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -67,12 +68,7 @@ it.layer(
       const pty = calls.at(-1);
       assert.deepInclude(pty, { cols: 100, rows: 24, cwd: "/workspace" });
       // The agent's way out, so allowlisted hosts answer in the terminal too.
-      assert.deepEqual(pty?.type === "openPty" ? pty.env : "not a pty", {
-        HTTP_PROXY: "http://127.0.0.1:3128",
-        HTTPS_PROXY: "http://127.0.0.1:3128",
-        NO_PROXY: "localhost,127.0.0.1,::1",
-        NODE_USE_ENV_PROXY: "1",
-      });
+      assert.deepEqual(pty?.type === "openPty" ? pty.env : "not a pty", VM_GUEST_PROXY_ENV);
       assert.notInclude(JSON.stringify(calls), "canary");
 
       yield* manager.resize({ threadId, terminalId: DEFAULT_TERMINAL_ID, cols: 120, rows: 40 });

@@ -91,7 +91,7 @@ Each project has its own list in **Settings → Projects → (project) → VM th
 - Changes apply to the next request; running VMs don't restart.
 - The list is stored in the server's settings, never in `t3.json`, because the agent can edit and push the repository's files. Changing it needs provider management permission.
 
-Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY`, `HTTPS_PROXY` and `NODE_USE_ENV_PROXY`, which Git over HTTPS, `curl`, npm, pip and Node's built-in `fetch` follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.
+Only tools that send their requests through T3 Code's proxy reach the network. The agent and VM terminals get `HTTP_PROXY` and `HTTPS_PROXY` (in upper and lower case) and `NODE_USE_ENV_PROXY`, which Git, `curl`, `wget`, npm, pip and Node's built-in `fetch` follow. These fail inside a VM even for allowed hosts: `git@` (SSH) remotes, databases and other raw TCP, UDP, and tools that ignore the proxy settings or look up host names themselves. A failure that never reaches the proxy shows no blocked notice; the agent only sees a connection or DNS error.
 
 A VM can hold 512 connections through the proxy at once. Past that, new ones get `503` until some close.
 

@@ -14,6 +14,7 @@ import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
+import { VM_GUEST_PROXY_ENV } from "@t3tools/vm-firecracker/runtime";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -351,10 +352,7 @@ describe("Claude in a thread's VM", () => {
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
           DISABLE_AUTOUPDATER: "1",
           ENABLE_CLAUDEAI_MCP_SERVERS: "false",
-          HTTP_PROXY: "http://127.0.0.1:3128",
-          HTTPS_PROXY: "http://127.0.0.1:3128",
-          NO_PROXY: "localhost,127.0.0.1,::1",
-          NODE_USE_ENV_PROXY: "1",
+          ...VM_GUEST_PROXY_ENV,
         });
         const guestVisible = JSON.stringify([guest.command, guest.env]);
         for (const hostValue of ["host-secret", "host-canary", "/home/host-user", "/host/bin"]) {

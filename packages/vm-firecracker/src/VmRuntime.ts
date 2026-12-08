@@ -39,6 +39,10 @@ export const VM_GUEST_PROXY_ENV = {
   HTTP_PROXY: "http://127.0.0.1:3128",
   HTTPS_PROXY: "http://127.0.0.1:3128",
   NO_PROXY: "localhost,127.0.0.1,::1",
+  // curl and wget read only these for http:// URLs, and would otherwise fail on DNS unseen.
+  http_proxy: "http://127.0.0.1:3128",
+  https_proxy: "http://127.0.0.1:3128",
+  no_proxy: "localhost,127.0.0.1,::1",
   // Node's built-in fetch and http modules ignore the variables above without it.
   NODE_USE_ENV_PROXY: "1",
   // The system bundle, which holds the proxy's CA (`t3-ca-setup`), for clients that ship their
