@@ -100,7 +100,7 @@ let
 
 in
 symlinkJoin {
-  pname = "t3code";
+  pname = "f10code";
   inherit (t3code-unwrapped) version;
   __structuredAttrs = true;
   strictDeps = true;
@@ -111,9 +111,9 @@ symlinkJoin {
 
   postBuild = ''
     for program in "$out/bin"/*; do
-      if [[ "$(basename "$program")" == t3code-desktop ]]; then
+      if [[ "$(basename "$program")" == f10code-desktop ]]; then
         wrapProgram "$program" ${lib.escapeShellArgs wrapperArgs} \
-          --set-default T3CODE_DESKTOP_LAUNCHER_PATH "$out/bin/t3code-desktop"
+          --set-default T3CODE_DESKTOP_LAUNCHER_PATH "$out/bin/f10code-desktop"
       else
         wrapProgram "$program" ${lib.escapeShellArgs wrapperArgs}
       fi

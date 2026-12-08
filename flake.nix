@@ -1,5 +1,5 @@
 {
-  description = "T3 Code with VM threads (CodeWitchBella/t3code fork)";
+  description = "F10 Code: T3 Code with VM threads (CodeWitchBella/t3code fork)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -60,7 +60,7 @@
           pkgs = nixpkgs.legacyPackages.${system};
         in
         rec {
-          t3code = pkgs.callPackage ./nix/package.nix {
+          f10code = pkgs.callPackage ./nix/package.nix {
             t3code-unwrapped = pkgs.callPackage ./nix/unwrapped.nix {
               inherit src depsSrc;
               shortRev = self.shortRev or self.dirtyShortRev;
@@ -77,7 +77,7 @@
                 ;
             };
           };
-          default = t3code;
+          default = f10code;
         }
       );
     };

@@ -37,7 +37,7 @@
 stdenv.mkDerivation (
   finalAttrs:
   let
-    appName = "T3 Code (Beta)";
+    appName = "F10 Code";
     electron = electron_44;
     # Upstream package.json requires Node.js 26; the nixpkgs default is still 24.
     nodejs = nodejs_26;
@@ -51,9 +51,9 @@ stdenv.mkDerivation (
     );
     desktopIcon =
       if stdenv.hostPlatform.isDarwin then
-        "assets/prod/black-macos-1024.png"
+        "assets/f10/macos-1024.png"
       else
-        "assets/prod/black-universal-1024.png";
+        "assets/f10/universal-1024.png";
 
     buildInputs = lib.optionals stdenv.hostPlatform.isLinux [
       libsecret
@@ -218,9 +218,9 @@ stdenv.mkDerivation (
         "$out"/libexec/t3code/apps/desktop
 
       # Electron derives the app name, and with it the safeStorage keyring /
-      # Keychain identity, from `productName` or `name`. Use `t3code` like the
-      # official builds so encrypted data stays readable across rebrands.
-      jq '.name = "t3code" | del(.productName)' apps/desktop/package.json \
+      # Keychain identity, from `productName` or `name`. Use `f10code` like the
+      # AppImage so encrypted data stays readable across rebrands.
+      jq '.name = "f10code" | del(.productName)' apps/desktop/package.json \
         > "$out"/libexec/t3code/apps/desktop/package.json
 
       mkdir --parents "$out"/libexec/t3code/apps/desktop/prod-resources
@@ -253,9 +253,9 @@ stdenv.mkDerivation (
       makeWrapper ${lib.getExe nodejs} "$out"/bin/t3 \
         --add-flags "$out"/libexec/t3code/apps/server/dist/bin.mjs
 
-      makeWrapper ${lib.getExe electron} "$out"/bin/t3code-desktop \
+      makeWrapper ${lib.getExe electron} "$out"/bin/f10code-desktop \
         --add-flags "$out"/libexec/t3code/apps/desktop \
-        --set-default T3CODE_DESKTOP_LAUNCHER_PATH "$out/bin/t3code-desktop" \
+        --set-default T3CODE_DESKTOP_LAUNCHER_PATH "$out/bin/f10code-desktop" \
         --inherit-argv0
     ''
     + lib.optionalString stdenv.hostPlatform.isDarwin ''
@@ -272,13 +272,13 @@ stdenv.mkDerivation (
 
       mkdir --parents "$out/Applications/${appName}.app/Contents/"{MacOS,Resources}
       png2icns \
-        "$out/Applications/${appName}.app/Contents/Resources/t3code.icns" \
+        "$out/Applications/${appName}.app/Contents/Resources/f10code.icns" \
         ${desktopIcon}
 
       # writeDarwinBundle is a shebangless bash script; run it explicitly via
       # stdenv.shell to avoid Darwin's intermittent ENOEXEC fallback issues.
       ${stdenv.shell} ${lib.getExe writeDarwinBundle} \
-        "$out" "${appName}" t3code-desktop t3code
+        "$out" "${appName}" f10code-desktop f10code
 
       # Import upstream's usage descriptions without running its packaging CLI.
       pnpm --dir scripts exec node --input-type=module - \
@@ -302,9 +302,9 @@ stdenv.mkDerivation (
       mkdir --parents \
         "$out"/share/icons/hicolor/{1024x1024,scalable}/apps
       install --mode=444 ${desktopIcon} \
-        "$out"/share/icons/hicolor/1024x1024/apps/t3code.png
-      install --mode=444 assets/prod/logo.svg \
-        "$out"/share/icons/hicolor/scalable/apps/t3code.svg
+        "$out"/share/icons/hicolor/1024x1024/apps/f10code.png
+      install --mode=444 assets/f10/icon.svg \
+        "$out"/share/icons/hicolor/scalable/apps/f10code.svg
 
       runHook postInstall
     '';
@@ -342,15 +342,15 @@ stdenv.mkDerivation (
 
     desktopItems = [
       (makeDesktopItem {
-        name = "t3code";
+        name = "f10code";
         desktopName = appName;
         comment = "Minimal web GUI for coding agents";
-        exec = "t3code-desktop %U";
+        exec = "f10code-desktop %U";
         terminal = false;
-        icon = "t3code";
-        startupWMClass = "com.t3tools.T3Code";
+        icon = "f10code";
+        startupWMClass = "app.f10code.F10Code";
         categories = [ "Development" ];
-        mimeTypes = [ "x-scheme-handler/t3code" ];
+        mimeTypes = [ "x-scheme-handler/f10code" ];
       })
     ];
 
@@ -360,8 +360,8 @@ stdenv.mkDerivation (
 
     meta = {
       description = "Minimal web GUI for coding agents";
-      homepage = "https://t3.codes";
-      downloadPage = "https://t3.codes/download";
+      homepage = "https://f10code.app";
+      downloadPage = "https://f10code.app";
       changelog = "https://github.com/CodeWitchBella/t3code/commits/${lib.removeSuffix "-dirty" shortRev}";
       license = lib.licenses.mit;
       maintainers = with lib.maintainers; [
@@ -369,7 +369,7 @@ stdenv.mkDerivation (
         iamanaws
         qweered
       ];
-      mainProgram = "t3code-desktop";
+      mainProgram = "f10code-desktop";
       inherit (nodejs.meta) platforms;
     };
   }
