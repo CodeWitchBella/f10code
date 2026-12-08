@@ -46,3 +46,16 @@ Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f1
 ## Pulling a bad release
 
 Installed copies never downgrade. Fix forward with a higher version, or re-upload the previous release's `latest-linux.yml` to stop copies that have not updated yet.
+
+## Website
+
+f10code.app's landing page is [`vm-fork/site/index.html`](../../vm-fork/site/index.html), one static file at the bucket root; R2 serves it for `/`. Upload it by hand after committing a change (the pre-commit formatter rewrites it). It is not versioned, so keep its cache short:
+
+```sh
+export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
+  RCLONE_CONFIG_R2_ENDPOINT="$F10_R2_ENDPOINT" \
+  RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_R2_ACCESS_KEY_ID" \
+  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
+rclone copyto --ignore-times --header-upload "Cache-Control: public, max-age=300" \
+  vm-fork/site/index.html r2:f10code/index.html
+```
