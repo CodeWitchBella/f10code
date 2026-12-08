@@ -17,7 +17,7 @@ export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
 
 /** The command on PATH. Upstream's is `t3`, so both can be installed on one machine. */
 export const CLI_COMMAND = "f10";
-export const UPSTREAM_CLI_COMMAND = "t3";
+const UPSTREAM_CLI_COMMAND = "t3";
 /** The background service's systemd unit, launchd label and scheduled task stem. */
 export const BOOT_SERVICE_NAME = "f10code";
 /** The fork's public repository, where `scripts/f10-release.sh` pushes each release's tag. */
@@ -41,7 +41,7 @@ export const UPSTREAM_DESKTOP_URL_SCHEME = "t3code";
 export const APP_LINK_PROTOCOL = /^(?:f10code|t3code)(?:-[a-z]+)?:$/;
 
 /** Upstream's command where it opens a quoted string or code span: `t3 up`, "t3 pair", `t3`. */
-const UPSTREAM_CLI_REFERENCE = new RegExp(`(?<=[\`"'])${UPSTREAM_CLI_COMMAND}(?= |\`)`, "g");
+const UPSTREAM_CLI_REFERENCE = new RegExp(`(?<=[\`"'])${UPSTREAM_CLI_COMMAND}(?= |\\?\`)`, "g");
 
 /** Replaces upstream's product name and command in user-facing text. */
 export const withProductName = (text: string): string =>

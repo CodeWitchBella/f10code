@@ -82,15 +82,16 @@ if ! $skip_build; then
     --build-arg VITE_PLUS_VERSION="$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' pnpm-workspace.yaml)" \
     scripts >/dev/null
   rm -rf "$out" && mkdir -p "$out"
-  # The image builds from a clean checkout of HEAD; volumes keep pnpm, Electron and cargo caches.
+  # The image builds from a clean checkout of HEAD, fetched from the shared git directory so a
+  # worktree works too; volumes keep pnpm, Electron and cargo caches.
   podman run --rm --security-opt label=disable \
-    -v "$repo:/src:ro" -v "$(realpath "$out"):/out" \
+    -v "$(git rev-parse --path-format=absolute --git-common-dir):/src.git:ro" -v "$(realpath "$out"):/out" \
     -v f10code-release-home:/root -v f10code-release-cargo:/usr/local/cargo/registry \
     -e SHA="$sha" -e VERSION="$version" -e T3CODE_DESKTOP_UPDATE_URL="$feed_url" \
     f10code-release-linux bash -euo pipefail -c '
       git config --global --add safe.directory "*"
       git init -q /build && cd /build
-      git fetch -q --depth 1 file:///src "$SHA" && git checkout -q FETCH_HEAD
+      git fetch -q --depth 1 file:///src.git "$SHA" && git checkout -q FETCH_HEAD
       CI=true vp install --frozen-lockfile
       node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
         --build-version "$VERSION" --output-dir /out

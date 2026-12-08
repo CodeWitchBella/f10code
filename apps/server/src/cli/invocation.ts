@@ -206,7 +206,15 @@ export const resolveHostCliCommand = Effect.fn("invocation.resolveHostCliCommand
             ),
           )
         : null;
-    if (own === null || own === (yield* real(onPath))) {
+    const onPathReal = yield* real(onPath);
+    // The install scripts' launcher is a script that execs the runtime, not a link to it.
+    const scriptTarget =
+      onPathReal === null ? undefined : yield* readPosixLauncherTarget(onPathReal);
+    if (
+      own === null ||
+      own === onPathReal ||
+      (scriptTarget !== undefined && own === (yield* real(scriptTarget)))
+    ) {
       const path = yield* Path.Path;
       const searchPath = (yield* HostProcess.Environment).PATH ?? "";
       // With an empty or relative PATH entry, plain `t3` depends on the directory it runs from.

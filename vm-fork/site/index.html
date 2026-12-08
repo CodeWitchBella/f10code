@@ -409,6 +409,19 @@ sudo usermod -aG kvm "$USER"</pre>
             >.
           </p>
         </section>
+
+        <section id="server" class="steps">
+          <h2>Run it on a server</h2>
+          <pre><span class="c"># on the server (x86-64 Linux; KVM for VM threads)</span>
+curl -fsSL https://f10code.app/install.sh | sh
+f10 service install
+f10 pair</pre>
+          <p>
+            The server runs as a systemd user service and updates itself from f10code.app. Open the
+            link <code>f10 pair</code> prints in the desktop app, or run <code>f10 up</code> to
+            choose how your other devices reach it.
+          </p>
+        </section>
       </main>
 
       <footer>

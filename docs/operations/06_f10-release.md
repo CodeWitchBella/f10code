@@ -1,6 +1,6 @@
 # F10 Code release runbook
 
-F10 Code (this fork) releases the x86_64 Linux AppImage from a maintainer's machine with [`scripts/f10-release.sh`](../../scripts/f10-release.sh). Upstream's CI flow is in [03_release.md](./03_release.md); none of it runs for F10.
+F10 Code (this fork) releases the x86_64 Linux AppImage and the matching headless server archive from a maintainer's machine with [`scripts/f10-release.sh`](../../scripts/f10-release.sh). Upstream's CI flow is in [03_release.md](./03_release.md); none of it runs for F10.
 
 ## Versions
 
@@ -10,13 +10,21 @@ The release is recorded only in the tag `f10/v<version>`; the build writes it in
 
 ## Feed layout
 
-The build bakes `https://f10code.app/releases` into the app (`T3CODE_DESKTOP_UPDATE_URL`), so this layout can never move for installed copies. The R2 bucket serves it from `releases/`:
+The build bakes `https://f10code.app/releases` into the app (`T3CODE_DESKTOP_UPDATE_URL`) and the server (`RELEASE_FEED_URL` in [`distribution.ts`](../../packages/shared/src/distribution.ts)), so this layout can never move for installed copies. The R2 bucket serves it from `releases/`:
 
-- `latest-linux.yml`: the feed, uploaded last with `Cache-Control: no-cache`.
-- `<version>/`: each release's AppImage, .deb and blockmaps, immutable once uploaded.
+- `latest-linux.yml`: the feed, uploaded with `Cache-Control: no-cache` after every file it names. Its `version` is the newest release for desktop apps and servers alike.
+- `v<version>/`: each release's AppImage, .deb, blockmaps, server archive `t3-<version>-linux-x64.tar.gz` and its `SHA256SUMS`, immutable once uploaded. This is upstream's release-download layout, so the server's download, checksum and update-mirror code works unchanged. `0.1.14-f10.336`, the first release, predates the server and sits in `0.1.14-f10.336/`.
 - `F10-Code-x86_64.AppImage`: the latest AppImage, the download link for new installs.
 
 Clients keep the AppImage's file name because it has no version, so an update replaces the file in place.
+
+The bucket root also serves [`install.sh`](../../scripts/f10-install.sh), which each release uploads after the feed.
+
+## Servers
+
+`curl -fsSL https://f10code.app/install.sh | sh` installs the server into `~/.f10/runtime/versions/<version>` with an `f10` launcher in `~/.local/bin`; `f10 service install` runs it as the `f10code.service` systemd user unit. The command and unit are not upstream's `t3` and `t3code.service`, so both products fit on one machine. Inside each runtime the executable is still named `t3`.
+
+Servers take every release from the feed: `f10 update` reads `latest-linux.yml`, and a desktop app that updates a paired server sends it to its own version, which the server downloads from `v<version>/` and checks against `SHA256SUMS`. The server's release lookup (`server.getNpmRelease`, which upstream answers from npm's `t3`) reads the feed too, so no server is ever sent to an upstream release. `T3CODE_RELEASE_BASE_URL` points a server and `install.sh` at another feed. There is no linux-arm64 build yet; `install.sh` says so when the feed has no `latest-linux-arm64.yml`.
 
 ## Prerequisites
 
@@ -32,7 +40,7 @@ From a clean checkout of the commit to ship:
 scripts/f10-release.sh
 ```
 
-It refuses a version that is not higher than the published one, builds from a clean checkout of `HEAD`, uploads, checks that `https://f10code.app/releases/latest-linux.yml` serves the new version, and pushes the tag to `fork`. After a failed upload, rerun it with `--version <version> --skip-build` to publish the existing `release/f10-<version>` again; the version folder is unreachable until the feed names it, so overwriting it is safe.
+It refuses a version that is not higher than the published one, builds the AppImage and the server archive from a clean checkout of `HEAD` and smoke-tests the archive, uploads, checks that `https://f10code.app/releases/latest-linux.yml` serves the new version and that its files and `install.sh` are reachable, and pushes the tag to `fork`. After a failed upload, rerun it with `--version <version> --skip-build` to publish the existing `release/f10-<version>` again; the version folder is unreachable until the feed names it, so overwriting it is safe.
 
 To rehearse an update without R2, build two versions against a local feed and serve its parent directory, for example with `python3 -m http.server 48231`:
 
@@ -41,7 +49,7 @@ scripts/f10-release.sh --version 0.1.14-f10.9 --feed-url http://127.0.0.1:48231/
   --dest "$feed/releases" --out "$tmp/n" --no-tag
 ```
 
-Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
+Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it. A test server takes the local feed from the environment, for example `curl -fsSL http://<host>:48231/install.sh | T3CODE_RELEASE_BASE_URL=http://<host>:48231/releases sh`, and keeps it for updates when the service's environment sets it too (`systemctl --user edit f10code.service`). A systemd-enabled container (`podman run --systemd=always` on an Ubuntu image with `systemd` and a lingering user) stands in for a VPS.
 
 ## Pulling a bad release
 

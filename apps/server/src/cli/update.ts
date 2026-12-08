@@ -1,4 +1,4 @@
-import { PRODUCT_NAME, RELEASE_FEED_URL } from "@t3tools/shared/distribution";
+import { CLI_COMMAND, PRODUCT_NAME, RELEASE_FEED_URL } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
@@ -172,7 +172,7 @@ export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(funct
 });
 
 /** F10 Code's own release feed, which `T3CODE_RELEASE_BASE_URL` can point elsewhere. */
-export const releaseFeed = (environment: Readonly<Record<string, string | undefined>>) => ({
+const releaseFeed = (environment: Readonly<Record<string, string | undefined>>) => ({
   organization: PRODUCT_NAME,
   feedUrl: environment[CLI_RELEASE_BASE_URL_ENV]?.trim() || RELEASE_FEED_URL,
 });
@@ -288,7 +288,7 @@ export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(functio
   ]
     .filter((entry) => entry.trim().length > 0)
     .map((directory) => ({
-      shimPath: path.join(directory, "t3.cmd"),
+      shimPath: path.join(directory, `${CLI_COMMAND}.cmd`),
       parseTarget: windowsShimTarget,
     }));
   if (versionsDir !== undefined) {
@@ -296,7 +296,10 @@ export const findWindowsShim = Effect.fn("cli.update.find_windows_shim")(functio
       .readFileString(path.join(path.dirname(versionsDir), "launchers"))
       .pipe(Effect.orElseSucceed(() => ""));
     for (const shimPath of recorded.split(/\r?\n/)) {
-      if (path.isAbsolute(shimPath) && path.basename(shimPath).toLowerCase() === "t3.cmd") {
+      if (
+        path.isAbsolute(shimPath) &&
+        path.basename(shimPath).toLowerCase() === `${CLI_COMMAND}.cmd`
+      ) {
         candidates.push({ shimPath, parseTarget: generatedWindowsShimTarget });
       }
     }
@@ -713,7 +716,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
 
   progress.success(`Installed T3 Code ${targetVersion}`);
   if (Option.isSome(repointed)) {
-    yield* Console.log("  Run t3 to get started.\n");
+    yield* Console.log(`  Run ${CLI_COMMAND} to get started.\n`);
   } else {
     // Command Prompt and PowerShell share no quoted form, so Windows keeps the bare path.
     const entry =
