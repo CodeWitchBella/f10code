@@ -16195,11 +16195,13 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Impossible d’installer t3",
-  "53d25c6a8148e181": "Impossible de supprimer t3",
-  "c5e4d388ae5d901d": "Impossible d’ajouter t3 au PATH",
-  "c194e14b8355cfd1": [
-    "Un autre t3 situé à ",
+  "b47832a8d13fc324": ["Impossible d’installer ", ["command"]],
+  "1857bbd8fa5810a1": ["Impossible de supprimer ", ["command"]],
+  "52d94cb2c33cbfee": ["Impossible d’ajouter ", ["command"], " au PATH"],
+  "61021c698dd26921": [
+    "Un autre ",
+    ["command"],
+    " situé à ",
     ["path"],
     " passe en premier dans un nouveau terminal. Supprimez-le pour utiliser celui de T3 Code."
   ],

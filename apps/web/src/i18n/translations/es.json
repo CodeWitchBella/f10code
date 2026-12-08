@@ -16111,11 +16111,13 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "No se pudo instalar t3",
-  "53d25c6a8148e181": "No se pudo quitar t3",
-  "c5e4d388ae5d901d": "No se pudo añadir t3 al PATH",
-  "c194e14b8355cfd1": [
-    "Otro t3 en ",
+  "b47832a8d13fc324": ["No se pudo instalar ", ["command"]],
+  "1857bbd8fa5810a1": ["No se pudo quitar ", ["command"]],
+  "52d94cb2c33cbfee": ["No se pudo añadir ", ["command"], " al PATH"],
+  "61021c698dd26921": [
+    "Otro ",
+    ["command"],
+    " en ",
     ["path"],
     " se ejecuta primero en una terminal nueva. Quítalo para usar el de T3 Code."
   ],

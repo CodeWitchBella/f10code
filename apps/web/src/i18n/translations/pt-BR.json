@@ -16150,11 +16150,13 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Não foi possível instalar o t3",
-  "53d25c6a8148e181": "Não foi possível remover o t3",
-  "c5e4d388ae5d901d": "Não foi possível adicionar o t3 ao PATH",
-  "c194e14b8355cfd1": [
-    "Outro t3 em ",
+  "b47832a8d13fc324": ["Não foi possível instalar o ", ["command"]],
+  "1857bbd8fa5810a1": ["Não foi possível remover o ", ["command"]],
+  "52d94cb2c33cbfee": ["Não foi possível adicionar o ", ["command"], " ao PATH"],
+  "61021c698dd26921": [
+    "Outro ",
+    ["command"],
+    " em ",
     ["path"],
     " roda primeiro em um novo terminal. Remova-o para usar o do T3 Code."
   ],

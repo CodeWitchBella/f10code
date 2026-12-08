@@ -17485,11 +17485,13 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Nie udało się zainstalować t3",
-  "53d25c6a8148e181": "Nie udało się usunąć t3",
-  "c5e4d388ae5d901d": "Nie udało się dodać t3 do PATH",
-  "c194e14b8355cfd1": [
-    "Inne t3 w ",
+  "b47832a8d13fc324": ["Nie udało się zainstalować ", ["command"]],
+  "1857bbd8fa5810a1": ["Nie udało się usunąć ", ["command"]],
+  "52d94cb2c33cbfee": ["Nie udało się dodać ", ["command"], " do PATH"],
+  "61021c698dd26921": [
+    "Inne ",
+    ["command"],
+    " w ",
     ["path"],
     " uruchamia się pierwsze w nowym terminalu. Usuń je, aby korzystać z wersji T3 Code."
   ],

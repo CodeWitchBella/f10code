@@ -16036,11 +16036,13 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Kunde inte installera t3",
-  "53d25c6a8148e181": "Kunde inte ta bort t3",
-  "c5e4d388ae5d901d": "Kunde inte lägga till t3 i PATH",
-  "c194e14b8355cfd1": [
-    "En annan t3 i ",
+  "b47832a8d13fc324": ["Kunde inte installera ", ["command"]],
+  "1857bbd8fa5810a1": ["Kunde inte ta bort ", ["command"]],
+  "52d94cb2c33cbfee": ["Kunde inte lägga till ", ["command"], " i PATH"],
+  "61021c698dd26921": [
+    "En annan ",
+    ["command"],
+    " i ",
     ["path"],
     " körs först i en ny terminal. Ta bort den för att använda T3 Codes."
   ],

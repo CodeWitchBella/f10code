@@ -16186,11 +16186,13 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "t3 konnte nicht installiert werden",
-  "53d25c6a8148e181": "t3 konnte nicht entfernt werden",
-  "c5e4d388ae5d901d": "t3 konnte nicht zu PATH hinzugefügt werden",
-  "c194e14b8355cfd1": [
-    "Ein anderes t3 unter ",
+  "b47832a8d13fc324": [["command"], " konnte nicht installiert werden"],
+  "1857bbd8fa5810a1": [["command"], " konnte nicht entfernt werden"],
+  "52d94cb2c33cbfee": [["command"], " konnte nicht zu PATH hinzugefügt werden"],
+  "61021c698dd26921": [
+    "Ein anderes ",
+    ["command"],
+    " unter ",
     ["path"],
     " wird in einem neuen Terminal zuerst ausgeführt. Entferne es, um das von T3 Code zu verwenden."
   ],
