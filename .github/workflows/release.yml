@@ -589,6 +589,10 @@ jobs:
         if: steps.bundle_build.outputs.script == 'build:desktop'
         run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
 
+      # The server bundle requires the VM guest agent, a static musl binary.
+      - name: Add the VM guest agent's Rust target
+        run: rustup target add x86_64-unknown-linux-musl
+
       # Runs t3#build (which depends on @t3tools/web#build) and the desktop
       # bundle, so apps/server/dist holds the server bundle plus the web client
       # and apps/desktop/dist-electron the Electron main. build:desktop:bundle

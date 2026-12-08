@@ -200,6 +200,11 @@ jobs:
           test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/apt-status")"
 
+      # The server bundle requires the VM guest agent, a static musl binary.
+      - name: Add the VM guest agent's Rust target
+        if: needs.changes.outputs.build != 'false'
+        run: rustup target add x86_64-unknown-linux-musl
+
       - name: Build desktop pipeline
         id: build
         if: ${{ !cancelled() && steps.electron.outcome == 'success' && steps.apt.outcome == 'success' && needs.changes.outputs.build != 'false' }}

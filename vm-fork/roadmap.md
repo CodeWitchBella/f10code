@@ -18,9 +18,8 @@ commit records how.
 - **Proxy responses aren't scrubbed.** Response bodies aren't checked for credentials. The
   provider never echoes them, but a host with a network credential that echoes request headers
   shows it to the guest.
-- **Untested surfaces.** The packaged desktop app (the image updater needs Podman on its `PATH`,
-  and the bundle carries the guest agent only when built on Linux with the musl Rust target), and
-  aarch64 hosts (the image pins and the agent are x86_64 only).
+- **Untested surfaces.** The packaged desktop app (the image updater needs Podman on its `PATH`),
+  and aarch64 hosts (the image pins and the agent are x86_64 only).
 - **Servers sharing a T3 home rebuild each other's image.** Two packaged servers of different
   versions on one home (the desktop app and `npx t3`) each rebuild `vm/images` from their own guest
   files, back and forth.

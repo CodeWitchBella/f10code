@@ -134,9 +134,8 @@ stdenv.mkDerivation (
       node scripts/update-release-package-versions.ts ${finalAttrs.version}
     ''
     + lib.optionalString (vmGuestAgent != null) ''
-      # Where the server's vite config reads the agent from; the build's own cargo step needs rustup.
-      install -Dm755 ${lib.getExe vmGuestAgent} \
-        native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent
+      # The build's own cargo step would need the network; the server bundle inlines this one.
+      export T3CODE_VM_GUEST_AGENT=${lib.getExe vmGuestAgent}
     ''
     + ''
 
