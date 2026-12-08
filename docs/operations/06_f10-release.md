@@ -21,7 +21,8 @@ Clients keep the AppImage's file name because it has no version, so an update re
 ## Prerequisites
 
 - `podman`, `rclone`, `node`, and a remote named `fork`. The build runs in Ubuntu 24.04 to stay under the glibc ceiling in [`scripts/linux-glibc.ts`](../../scripts/linux-glibc.ts); a Fedora-hosted build links native modules against a newer glibc and fails that check. Podman volumes `f10code-release-home` and `f10code-release-cargo` hold its caches.
-- An R2 API token with Object Read & Write on the bucket, in `F10_R2_ACCOUNT_ID`, `F10_R2_ACCESS_KEY_ID`, `F10_R2_SECRET_ACCESS_KEY` and `F10_R2_BUCKET`. The script passes them to rclone through its environment. Do not write them into a file in the repository.
+- The bucket `f10code` (override with `F10_R2_BUCKET`), with f10code.app attached as its custom domain. Set `F10_R2_ENDPOINT` to the bucket's S3 API URL without the bucket name. The bucket is in the EU jurisdiction, so the URL has the form `https://<account>.eu.r2.cloudflarestorage.com`.
+- An R2 API token with Object Read & Write on the bucket, in `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY`. The script hands them to rclone through its environment; never write them into a file in the repository.
 
 ## Cutting a release
 

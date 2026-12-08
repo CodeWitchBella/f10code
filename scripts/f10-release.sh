@@ -9,14 +9,14 @@ Usage: scripts/f10-release.sh [options]
 
   --version V      Release version (default: <last upstream vX.Y.Z tag>-f10.<commits since it>)
   --feed-url URL   Feed URL baked into the app (default: https://f10code.app/releases)
-  --dest PATH      rclone destination of the feed (default: r2:$F10_R2_BUCKET/releases);
+  --dest PATH      rclone destination of the feed (default: r2:${F10_R2_BUCKET:-f10code}/releases);
                    a local directory serves as a test feed
   --out DIR        Build output directory (default: release/f10-<version>)
   --skip-build     Publish what --out already holds
   --no-tag         Do not tag the commit or push the tag (test releases)
 
-R2 credentials come from F10_R2_ACCOUNT_ID, F10_R2_ACCESS_KEY_ID, F10_R2_SECRET_ACCESS_KEY and
-F10_R2_BUCKET; they are only needed when --dest is on r2:.
+An r2: destination needs F10_R2_ENDPOINT (the bucket's S3 API URL without the bucket, such as
+https://<account>.eu.r2.cloudflarestorage.com), F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY.
 EOF
 }
 
@@ -51,17 +51,15 @@ version="${version:-$upstream-f10.$(sed -E 's/^.*-([0-9]+)-g[0-9a-f]+$/\1/' <<<"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "version $version is not X.Y.Z-f10.N"
 out="${out:-release/f10-$version}"
 
-if [[ -z "$dest" ]]; then
-  : "${F10_R2_BUCKET:?set F10_R2_BUCKET or pass --dest}"
-  dest="r2:$F10_R2_BUCKET/releases"
-fi
+dest="${dest:-r2:${F10_R2_BUCKET:-f10code}/releases}"
 if [[ "$dest" == r2:* ]]; then
-  : "${F10_R2_ACCOUNT_ID:?}" "${F10_R2_ACCESS_KEY_ID:?}" "${F10_R2_SECRET_ACCESS_KEY:?}"
+  : "${F10_R2_ENDPOINT:?}" "${F10_R2_ACCESS_KEY_ID:?}" "${F10_R2_SECRET_ACCESS_KEY:?}"
   # rclone reads its remote from the environment, so keys never reach argv or a config file.
   export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
-    RCLONE_CONFIG_R2_ENDPOINT="https://$F10_R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
+    RCLONE_CONFIG_R2_ENDPOINT="$F10_R2_ENDPOINT" \
     RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_R2_ACCESS_KEY_ID" \
     RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
+  rclone lsf --max-depth 1 "$dest/" >/dev/null || die "cannot list $dest; check the R2 endpoint and keys"
 fi
 
 # electron-updater only moves to a higher version. A folder above the published version is unreachable
