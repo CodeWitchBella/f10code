@@ -23313,5 +23313,8 @@
     ". vp run vm:image le construit."
   ],
   "f311c0d368fe577b": "Cette version de T3 Code n’inclut pas l’agent invité de la VM, elle ne peut donc pas exécuter de fils en VM.",
-  "1e6b74c8cfc12cec": "Aucun tour terminé pour l’instant."
+  "1e6b74c8cfc12cec": "Aucun tour terminé pour l’instant.",
+  "d0912f6a4d6968f9": "Téléchargements et présentation des fils en VM.",
+  "72c6b7436463f88a": "Site web",
+  "c285491fae58cd72": "page d'accueil télécharger f10code.app"
 }

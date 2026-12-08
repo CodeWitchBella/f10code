@@ -23218,5 +23218,8 @@
     ". vp run vm:image o compila."
   ],
   "f311c0d368fe577b": "Esta build do T3 Code não inclui o agente convidado da VM, então não pode executar threads em VM.",
-  "1e6b74c8cfc12cec": "Nenhum turno concluído ainda."
+  "1e6b74c8cfc12cec": "Nenhum turno concluído ainda.",
+  "d0912f6a4d6968f9": "Downloads e uma visão geral das threads em VM.",
+  "72c6b7436463f88a": "Site",
+  "c285491fae58cd72": "página inicial baixar download f10code.app"
 }

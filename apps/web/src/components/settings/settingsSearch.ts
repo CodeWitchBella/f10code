@@ -1131,6 +1131,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
   },
   {
+    id: "website",
+    title: msg("Website"),
+    to: "/settings/about",
+    searchTerms: [msg("homepage download f10code.app")],
+  },
+  {
     id: "welcome-page",
     title: msg("Welcome page"),
     to: "/settings/about",

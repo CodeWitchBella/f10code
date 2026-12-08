@@ -23039,5 +23039,8 @@
   "bc473db2ac584880": "virtuell maskin token lösenord hemlighet rubrik header auktorisering autentiseringsuppgifter pypi register index proxy",
   "0feeaf20970f55d4": ["VM:ens gästagent saknas: ", ["path"], ". vp run vm:image bygger den."],
   "f311c0d368fe577b": "Det här bygget av T3 Code saknar VM:ens gästagent och kan därför inte köra VM-trådar.",
-  "1e6b74c8cfc12cec": "Inga slutförda omgångar än."
+  "1e6b74c8cfc12cec": "Inga slutförda omgångar än.",
+  "d0912f6a4d6968f9": "Nedladdningar och en översikt över VM-trådar.",
+  "72c6b7436463f88a": "Webbplats",
+  "c285491fae58cd72": "hemsida ladda ner nedladdning f10code.app"
 }

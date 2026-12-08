@@ -22900,5 +22900,8 @@
   "bc473db2ac584880": "virtual machine token password secret header authorization pypi registry index proxy",
   "0feeaf20970f55d4": ["The VM guest agent is missing: ", ["path"], ". vp run vm:image builds it."],
   "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads.",
-  "1e6b74c8cfc12cec": "No completed turns yet."
+  "1e6b74c8cfc12cec": "No completed turns yet.",
+  "d0912f6a4d6968f9": "Downloads and an overview of VM threads.",
+  "72c6b7436463f88a": "Website",
+  "c285491fae58cd72": "homepage download f10code.app"
 }
