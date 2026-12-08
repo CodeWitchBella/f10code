@@ -65,6 +65,7 @@ const hasKvmAndImages = (() => {
 })();
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 // Prints "<status> <body>" or "error <code>" for each URL; count_tokens gets a POST.
 const GUEST_FETCH = `
@@ -416,7 +417,8 @@ describe("FirecrackerVmRuntime", () => {
           const [text] = Array.isArray(message) ? message : [message];
           if (typeof text === "string") Queue.offerUnsafe(logs, text);
         });
-        // The proxy holds each guest connection open until released.
+        // The proxy holds each guest connection that asks it to open until released, and turns
+        // away the rest: held, the boot's CA fetch would outlast the boot timeout.
         const connected = yield* Queue.unbounded<void>();
         const release = yield* Deferred.make<void>();
         let memoryMib = 512;
@@ -427,8 +429,18 @@ describe("FirecrackerVmRuntime", () => {
             scope,
             idleTimeoutMinutes: 0.02,
             memoryMib: () => memoryMib,
-            proxy: () =>
-              Queue.offer(connected, undefined).pipe(Effect.andThen(Deferred.await(release))),
+            proxy: ({ socket }) =>
+              Effect.gen(function* () {
+                const { pull } = yield* socket.reader;
+                const { write } = yield* socket.writer;
+                const [first] = yield* pull;
+                const text = typeof first === "string" ? first : decoder.decode(first);
+                if (!text.startsWith("hold")) {
+                  return yield* write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+                }
+                yield* Queue.offer(connected, undefined);
+                yield* Deferred.await(release);
+              }).pipe(Effect.scoped, Effect.ignore),
             repository: () =>
               Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
           });
@@ -462,7 +474,10 @@ describe("FirecrackerVmRuntime", () => {
           // A detached process the agent leaves behind, and a connection a guest process holds
           // to the host.
           const pid = yield* startDetached(booted, "sleep 9999");
-          yield* startDetached(booted, "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128; cat <&3'");
+          yield* startDetached(
+            booted,
+            "bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128; echo hold >&3; cat <&3'",
+          );
           yield* Queue.take(connected);
           assert.equal(
             yield* awaitLog(["Kept an idle VM running", "Hibernated"]),
