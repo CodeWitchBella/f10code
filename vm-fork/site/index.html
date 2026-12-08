@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>F10 Code</title>
+    <meta
+      name="description"
+      content="F10 Code is an unofficial fork of T3 Code that runs coding agents in Firecracker microVMs, with no access to your files, credentials or network."
+    />
+    <meta name="color-scheme" content="dark light" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+    />
+    <style>
+      :root {
+        --bg: #0a0a0a;
+        --surface: #141414;
+        --border: #262626;
+        --text: #ededed;
+        --muted: #a1a1a1;
+        --accent: #ff9b3d;
+        --accent-ink: #1a0d00;
+        --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+        --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #fafafa;
+          --surface: #ffffff;
+          --border: #e5e5e5;
+          --text: #111111;
+          --muted: #5c5c5c;
+          --accent: #c25e00;
+          --accent-ink: #ffffff;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 16px/1.6 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.9em;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 20px 0;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .brand img {
+        width: 28px;
+        height: 28px;
+      }
+      nav a {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 14px;
+        margin-left: 20px;
+      }
+      nav a:hover {
+        color: var(--text);
+      }
+
+      .hero {
+        padding: 72px 0 56px;
+      }
+      .badge {
+        display: inline-block;
+        font: 12px/1 var(--mono);
+        color: var(--muted);
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 6px 10px;
+        margin-bottom: 24px;
+      }
+      h1 {
+        font-size: clamp(36px, 7vw, 64px);
+        line-height: 1.05;
+        letter-spacing: -0.03em;
+        margin: 0 0 20px;
+        max-width: 18ch;
+      }
+      h1 em {
+        font-style: normal;
+        color: var(--accent);
+      }
+      .lede {
+        font-size: 19px;
+        color: var(--muted);
+        max-width: 56ch;
+        margin: 0 0 32px;
+      }
+      .ctas {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 18px;
+        border-radius: 10px;
+        font-weight: 600;
+        text-decoration: none;
+        border: 1px solid var(--border);
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+      .btn:not(.primary):hover {
+        border-color: var(--muted);
+      }
+      .meta {
+        font: 13px/1.5 var(--mono);
+        color: var(--muted);
+        margin-top: 14px;
+      }
+
+      .diagram {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        gap: 12px;
+        align-items: stretch;
+        margin: 8px 0 72px;
+        font: 13px/1.5 var(--mono);
+      }
+      .box {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        border-radius: 12px;
+        padding: 16px 18px;
+      }
+      .box h3 {
+        font: 600 12px/1 var(--mono);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+        margin: 0 0 12px;
+      }
+      .box ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .box li::before {
+        content: "· ";
+        color: var(--muted);
+      }
+      .box.vm {
+        border-color: var(--accent);
+      }
+      .gate {
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        color: var(--muted);
+        min-width: 120px;
+      }
+      .gate strong {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      h2 {
+        font-size: 28px;
+        letter-spacing: -0.02em;
+        margin: 0 0 24px;
+      }
+      section {
+        padding-bottom: 72px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        border: 1px solid var(--border);
+        background: var(--surface);
+        border-radius: 12px;
+        padding: 20px;
+      }
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 16px;
+      }
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 15px;
+      }
+
+      pre {
+        margin: 0 0 16px;
+        padding: 16px 18px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        border-radius: 12px;
+        overflow-x: auto;
+        font: 14px/1.6 var(--mono);
+      }
+      pre .c {
+        color: var(--muted);
+      }
+      .steps p,
+      .note {
+        color: var(--muted);
+        max-width: 68ch;
+      }
+      .note {
+        border-left: 2px solid var(--accent);
+        padding-left: 16px;
+        margin-top: 24px;
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 28px 0 48px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      footer p {
+        margin: 0 0 8px;
+        max-width: 72ch;
+      }
+
+      @media (max-width: 720px) {
+        .hero {
+          padding: 40px 0 40px;
+        }
+        nav a:not(:last-child) {
+          display: none;
+        }
+        .diagram {
+          grid-template-columns: 1fr;
+        }
+        .gate {
+          min-width: 0;
+          padding: 4px 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="/">
+          <img
+            alt=""
+            src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1024 1024'%3E%3Crect x='24' y='24' width='976' height='976' rx='224' fill='%23000' stroke='%23333' stroke-width='16'/%3E%3Cpath d='M 63.9,0 H 108 v -114.3 h 51.3 v -34.5 H 108 v -4.2 c 0,-18 9,-26.1 27.9,-26.1 11.4,0 21.9,2.1 31.2,5.7 l 8.4,-32.4 c -12.6,-4.2 -27.9,-8.1 -45,-8.1 -46.5,0 -66.6,27 -66.6,61.2 v 3.9 l -39.3,1.8 v 32.7 h 39.3 z m 139.80012,0 h 138.6 v -35.7 h -43.2 v -154.8 h -32.4 c -14.7,8.7 -28.2,13.5 -54,17.4 v 27.3 h 42.3 v 110.1 h -51.3 z m 246.30012,3.6 c 44.1,0 73.2,-35.1 73.2,-99.6 0,-64.8 -29.1,-98.1 -73.2,-98.1 -44.1,0 -73.2,33.3 -73.2,98.1 0,64.5 29.1,99.6 73.2,99.6 z m 0,-34.2 c -18.9,0 -33.9,-15.9 -33.9,-65.4 0,-49.5 15,-63.9 33.9,-63.9 18.9,0 33.9,14.4 33.9,63.9 0,49.5 -15,65.4 -33.9,65.4 z m 0,-43.2 c 12.6,0 22.5,-9 22.5,-22.8 0,-13.8 -9.9,-22.8 -22.5,-22.8 -12.6,0 -22.5,9 -22.5,22.8 0,13.8 9.9,22.8 22.5,22.8 z' transform='translate(101.15 659.00) scale(1.5)' fill='%23ddd'/%3E%3C/svg%3E"
+          />
+          F10 Code
+        </a>
+        <nav>
+          <a href="#isolation">Isolation</a>
+          <a href="#install">Install</a>
+          <a href="https://github.com/CodeWitchBella/t3code/tree/vm-threads">GitHub</a>
+        </nav>
+      </header>
+
+      <main>
+        <div class="hero">
+          <span class="badge">Unofficial fork · not affiliated with T3 Tools, Inc.</span>
+          <h1>T3 Code, but with <em>Firecracker microVM</em> support.</h1>
+          <p class="lede">
+            Point a coding agent at an issue from a stranger, a new dependency or a web page, and
+            let it work in a VM of its own: no network card, none of your files, none of your
+            credentials.
+          </p>
+          <div class="ctas">
+            <a class="btn primary" href="/releases/F10-Code-x86_64.AppImage">
+              Download for Linux
+            </a>
+            <a class="btn" href="https://github.com/CodeWitchBella/t3code/tree/vm-threads">
+              Source on GitHub
+            </a>
+          </div>
+          <p class="meta">
+            x86-64 AppImage<span id="version"></span> · updates itself · MIT licensed
+          </p>
+        </div>
+
+        <div class="diagram" aria-label="How a VM thread is isolated">
+          <div class="box">
+            <h3>Your machine</h3>
+            <ul>
+              <li>home folder &amp; other projects</li>
+              <li>SSH keys, tokens, env vars</li>
+              <li>Claude login &amp; settings</li>
+              <li>local network &amp; Tailscale</li>
+            </ul>
+          </div>
+          <div class="gate">
+            <span>⇄</span>
+            <strong>F10 proxy</strong>
+            <span>deny by default</span>
+          </div>
+          <div class="box vm">
+            <h3>microVM</h3>
+            <ul>
+              <li>Claude agent</li>
+              <li>clone of the branch in <code>/workspace</code></li>
+              <li>no NIC, no DNS</li>
+              <li>HTTPS only to your allowlist</li>
+            </ul>
+          </div>
+        </div>
+
+        <section id="isolation">
+          <h2>How VM threads work</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Your files</h3>
+              <p>
+                The VM gets its own disk with a clone of the thread's branch. Your home folder,
+                other projects and uncommitted changes never enter it.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Your credentials</h3>
+              <p>
+                No secret or environment variable enters the VM. Your Claude login and registry
+                tokens are added to requests on the host, so the agent never holds them.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Your network</h3>
+              <p>
+                Every request goes through a proxy that blocks everything except Claude, your
+                repository and the hosts you allow. A blocked host shows up in the thread, ready to
+                add to the allowlist.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Your other branches</h3>
+              <p>
+                A push from the VM can only fast-forward the thread's own branch. Force-pushes, tags
+                and other branches are refused.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Idle VMs</h3>
+              <p>
+                Idle VMs hibernate to disk and resume in well under a second, with dev servers and
+                databases still running.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Nothing else changes</h3>
+              <p>
+                Everything else is the T3 Code you know: every provider, remote access, worktrees
+                and agents. VM threads are opt-in, per thread or for every new worktree.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section id="install" class="steps">
+          <h2>Install</h2>
+          <pre><span class="c"># download, then run</span>
+chmod +x F10-Code-x86_64.AppImage
+./F10-Code-x86_64.AppImage
+
+<span class="c"># VM threads need access to KVM (log out and back in after)</span>
+sudo usermod -aG kvm "$USER"</pre>
+          <p>
+            VM threads need x86-64 Linux with KVM, rootless Podman to build the VM image, and a
+            Claude instance signed in with a subscription or API key. F10 Code installs beside T3
+            Code, and on first start offers to copy or move your existing data. Check
+            <strong>Settings → Worktrees → VM isolation</strong> to see what's missing.
+          </p>
+          <p class="note">
+            Firecracker runs as your user, without its jailer. A VM thread stops accidents and
+            prompt-injected agents; it doesn't replace a separate machine.
+            <a
+              href="https://github.com/CodeWitchBella/t3code/blob/vm-threads/docs/user/vm-threads.md"
+              >Read what is and isn't isolated</a
+            >.
+          </p>
+        </section>
+      </main>
+
+      <footer>
+        <p>
+          F10 Code is an unofficial fork based on the T3 Code source code. It is not affiliated
+          with, endorsed by, or maintained by T3 Tools, Inc. T3 Code is a trademark of T3 Tools,
+          Inc.
+        </p>
+        <p>
+          <a href="https://github.com/CodeWitchBella/t3code/tree/vm-threads">Source</a> ·
+          <a href="https://github.com/pingdotgg/t3code">Upstream T3 Code</a>
+        </p>
+      </footer>
+    </div>
+    <script>
+      fetch("/releases/latest-linux.yml", { cache: "no-cache" })
+        .then((response) => (response.ok ? response.text() : ""))
+        .then((feed) => {
+          const version = /^version: (\S+)/m.exec(feed)?.[1];
+          if (version) document.getElementById("version").textContent = ` · v${version}`;
+        })
+        .catch(() => {});
+    </script>
+  </body>
+</html>
