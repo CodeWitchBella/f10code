@@ -1624,15 +1624,17 @@ const make = Effect.gen(function* () {
         // The disk before its layer link, which must outlive it.
         yield* fs.remove(paths.dataDisk, { force: true }).pipe(
           Effect.andThen(fs.remove(paths.directory, { recursive: true, force: true })),
-          Effect.andThen(
-            existed
-              ? fs
-                  .makeDirectory(paths.directory, { mode: 0o700 })
-                  .pipe(Effect.andThen(fs.writeFile(paths.deleted, new Uint8Array())))
-              : Effect.void,
-          ),
           Effect.mapError((cause) => new VmDeleteError({ threadId, cause })),
         );
+        // The VM is gone either way; without the marker it reads as never created.
+        if (existed) {
+          yield* fs.makeDirectory(paths.directory, { mode: 0o700 }).pipe(
+            Effect.andThen(fs.writeFile(paths.deleted, new Uint8Array())),
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not mark a deleted VM", { threadId, cause }),
+            ),
+          );
+        }
         entry.failure = undefined;
         yield* publish(threadId);
       }),
