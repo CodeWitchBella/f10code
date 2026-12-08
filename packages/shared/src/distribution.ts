@@ -14,6 +14,8 @@ export const WEBSITE_URL = "https://f10code.app";
  */
 export const RELEASE_FEED_URL = `${WEBSITE_URL}/releases`;
 export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
+/** F10 Code runs no hosted app, so it shares no links that open through one; upstream's would receive them. */
+export const HOSTED_APP_LINKS: boolean = false;
 
 /** The command on PATH. Upstream's is `t3`, so both can be installed on one machine. */
 export const CLI_COMMAND = "f10";
