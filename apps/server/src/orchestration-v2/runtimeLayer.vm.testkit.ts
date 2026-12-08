@@ -54,14 +54,16 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
       }),
     );
 
-    it.effect("archiving a VM thread stops its VM and keeps its disk", () =>
+    it.effect("archiving a VM thread stops its VM unless it is unarchived first", () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const vm = yield* FakeVmRuntime;
         const vmThreadId = ThreadId.make("vm-archive-thread");
+        const unarchivedThreadId = ThreadId.make("vm-archive-unarchived-thread");
         const hostThreadId = ThreadId.make("vm-archive-host-thread");
-        for (const threadId of [vmThreadId, hostThreadId]) {
+        const threadIds = [vmThreadId, unarchivedThreadId, hostThreadId];
+        for (const threadId of threadIds) {
           yield* orchestrator.dispatch({
             type: "thread.create",
             commandId: CommandId.make(`vm-archive-create:${threadId}`),
@@ -75,7 +77,7 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
             interactionMode: "default",
             branch: `t3/${threadId}`,
             worktreePath: null,
-            ...(threadId === vmThreadId ? { isolation: "vm" as const } : {}),
+            ...(threadId === hostThreadId ? {} : { isolation: "vm" as const }),
           });
           yield* orchestrator.dispatch({
             type: "thread.archive",
@@ -83,11 +85,14 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
             threadId,
           });
         }
+        yield* orchestrator.dispatch({
+          type: "thread.unarchive",
+          commandId: CommandId.make("vm-unarchive"),
+          threadId: unarchivedThreadId,
+        });
         yield* worker.drain();
 
-        const calls = (yield* vm.calls).filter(
-          (call) => call.threadId === vmThreadId || call.threadId === hostThreadId,
-        );
+        const calls = (yield* vm.calls).filter((call) => threadIds.includes(call.threadId));
         assert.deepEqual(calls, [{ type: "stop", threadId: vmThreadId }]);
       }),
     );

@@ -704,10 +704,7 @@ export const layerExecutor: Layer.Layer<
             );
           // Effects run in order per thread, so a turn sent after an unarchive starts after this.
           case "vm.stop":
-            return projectionStore.findThread(effect.threadId).pipe(
-              Effect.flatMap((thread) =>
-                thread?.archivedAt == null ? Effect.void : resourceCleanup.stopVm(effect.threadId),
-              ),
+            return threads.stopArchivedVm(effect.threadId).pipe(
               Effect.mapError(
                 (cause) =>
                   new OrchestrationEffectExecutionError({

@@ -567,6 +567,11 @@ export interface ThreadManagementServiceShape {
   readonly stopVm: (
     threadId: ThreadId,
   ) => Effect.Effect<void, ThreadVmStopError | ThreadVmRunActiveError>;
+  /**
+   * Archive's Stop VM: does nothing once the thread is unarchived, and skips the active-run
+   * refusal, which would race the end of the turn the archive is ending.
+   */
+  readonly stopArchivedVm: (threadId: ThreadId) => Effect.Effect<void, ThreadVmStopError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -1740,6 +1745,22 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // Under the thread lock an unarchive, and so a terminal booting the VM, waits for the stop.
+  const stopArchivedVm: ThreadManagementServiceShape["stopArchivedVm"] = Effect.fn(
+    "ThreadManagementService.stopArchivedVm",
+  )(function* (threadId) {
+    yield* threadDispatch.withLock(
+      threadId,
+      Effect.gen(function* () {
+        const thread = yield* orchestrator
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError((cause) => new ThreadVmStopError({ threadId, cause })));
+        if (thread?.archivedAt == null) return;
+        yield* vmRuntime.stop(threadId);
+      }),
+    );
+  });
+
   const stopWorkflow: ThreadManagementServiceShape["stopWorkflow"] = Effect.fn(
     "ThreadManagementService.stopWorkflow",
   )(
@@ -2141,6 +2162,7 @@ const make = Effect.gen(function* () {
     forceStopThread,
     deleteVm,
     stopVm,
+    stopArchivedVm,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,

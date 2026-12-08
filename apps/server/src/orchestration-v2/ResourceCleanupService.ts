@@ -43,8 +43,6 @@ export class ResourceCleanupService extends Context.Reference<{
   ) => Effect.Effect<void, ResourceCleanupError>;
   /** Deletes the thread's VM and its transcript mirror. */
   readonly cleanupVm: (threadId: ThreadId) => Effect.Effect<void, ResourceCleanupError>;
-  /** Stops the thread's VM and drops its hibernation snapshot; its disk stays. */
-  readonly stopVm: (threadId: ThreadId) => Effect.Effect<void>;
 }>("t3/orchestration-v2/ResourceCleanupService", {
   defaultValue: () => ({
     cleanupScheduledTasks: () => Effect.void,
@@ -53,7 +51,6 @@ export class ResourceCleanupService extends Context.Reference<{
     cleanupDevices: () => Effect.void,
     cleanupAttachments: () => Effect.void,
     cleanupVm: () => Effect.void,
-    stopVm: () => Effect.void,
   }),
 }) {}
 
@@ -84,9 +81,6 @@ export const layer = Layer.effect(
             ),
           ),
       ),
-      stopVm: Effect.fn("ResourceCleanupService.stopVm")(function* (threadId: ThreadId) {
-        yield* vmRuntime.stop(threadId);
-      }),
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
       ) {
