@@ -47,6 +47,10 @@ Every VM runs T3 Code's image; you can't swap in your own. Toolchains a project 
 
 ## Start a VM thread
 
+In F10 Code, a new thread in a Git project is a VM thread unless you choose otherwise: new threads start in **New worktree**, and **Worktree means VM** is on. When the server, project, or provider can't run a VM, sending fails and says why; fix it, or pick **Current checkout** for that thread, or turn off **Worktree means VM**.
+
+To pick it by hand:
+
 1. Start a new thread in a Git project and open the composer's workspace picker.
 2. Choose **New VM**. The base branch and **Start from remote** work as for **New worktree**, so a local branch with unpushed commits works too. If **New VM** is disabled, it says why.
 3. Send your first message. T3 Code creates the thread's branch in your project's repository (without a worktree folder), starts the VM, and checks out the branch in `/workspace`. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
@@ -55,7 +59,7 @@ A thread is a VM thread from creation to deletion; it can't move into or out of 
 
 Other ways to start one:
 
-- **Worktree means VM** (**Settings → Worktrees → VM isolation**): every new worktree on this server starts as a VM thread, whoever asks for it: web, desktop, the mobile app, agents, workflows, scheduled tasks, and `t3 thread start --worktree`. While it's on, the composer's **New worktree** says it starts a VM thread. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
+- **Worktree means VM** (**Settings → Worktrees → VM isolation**, on by default): every new worktree on this server starts as a VM thread, whoever asks for it: web, desktop, the mobile app, agents, workflows, scheduled tasks, and `t3 thread start --worktree`. While it's on, the composer's **New worktree** says it starts a VM thread. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM**, and each run starts a VM thread.
 - **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
 

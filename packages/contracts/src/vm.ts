@@ -17,7 +17,7 @@ export const VmSettings = Schema.Struct({
   /** A VM with no agent, terminal or command running stops after this long. */
   idleTimeoutMinutes: VmIdleTimeoutMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
   /** Every worktree launch on this server starts a VM thread, whichever client or agent asked. */
-  worktreeMeansVm: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  worktreeMeansVm: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type VmSettings = typeof VmSettings.Type;
 
