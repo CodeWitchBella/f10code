@@ -5,7 +5,7 @@ FROM docker.io/library/ubuntu:24.04
 RUN apt-get update \
   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     build-essential ca-certificates curl git imagemagick libasound2t64 libgbm1 libgtk-3-0t64 libnss3 \
-    libsecret-1-dev musl-tools pkg-config \
+    libsecret-1-dev musl-tools patchelf pkg-config \
     python3 xz-utils \
   && rm -rf /var/lib/apt/lists/*
 

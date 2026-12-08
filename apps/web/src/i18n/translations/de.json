@@ -7410,19 +7410,25 @@
   "bc8ab792af1d656f": "Auf deinem Computer ausführen:",
   "0ba14e4e920cfa00": "Oder lade die Desktop-App herunter",
   "0e79b7a6508a6286": "Dann",
-  "363b9991fa23d36b": [
+  "b323b2c8fdb3736c": [
     "Überspringe die Installation, wenn du ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
     },
     " bereits hast. Wenn",
     " ",
     {
       "t": "code",
-      "i": 2,
-      "c": "t3"
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
     },
     " nach der Installation nicht gefunden wird, füge den Ordner, den das Installationsprogramm nennt, zu deinem PATH hinzu."
   ],

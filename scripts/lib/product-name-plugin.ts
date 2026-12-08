@@ -3,10 +3,22 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { UPSTREAM_PRODUCT_NAME, withProductName } from "@t3tools/shared/distribution";
+import { mentionsUpstream, withProductName } from "@t3tools/shared/distribution";
 import type { Plugin } from "vite-plus";
 
 const MANIFEST = "manifest.webmanifest";
+
+/** Renames upstream's product and command in a built bundle's own modules. */
+export const productNameTransform = {
+  name: "f10code:product-name",
+  transform(code: string, id: string) {
+    // distribution.ts names upstream on purpose.
+    if (id.includes("/node_modules/") || id.endsWith("/distribution.ts")) return null;
+    if (!mentionsUpstream(code)) return null;
+    // Replacements stay within a line, so the original mappings are close enough.
+    return { code: withProductName(code), map: null };
+  },
+};
 
 /**
  * Renames upstream's product in the built web client. It runs after the GT compiler has keyed
@@ -22,11 +34,7 @@ export function productNamePlugin(): Plugin {
     configResolved(config) {
       outDir = NodePath.resolve(config.root, config.build.outDir);
     },
-    transform(code, id) {
-      if (id.includes("/node_modules/") || !code.includes(UPSTREAM_PRODUCT_NAME)) return null;
-      // Replacements stay within a line, so the original mappings are close enough.
-      return { code: withProductName(code), map: null };
-    },
+    transform: productNameTransform.transform,
     transformIndexHtml: (html) => withProductName(html),
     closeBundle() {
       const manifest = NodePath.join(outDir, MANIFEST);

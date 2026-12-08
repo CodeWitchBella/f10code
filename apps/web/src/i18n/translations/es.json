@@ -7341,19 +7341,25 @@
   "bc8ab792af1d656f": "Ejecuta en tu equipo:",
   "0ba14e4e920cfa00": "O descarga la app de escritorio",
   "0e79b7a6508a6286": "Después",
-  "363b9991fa23d36b": [
+  "b323b2c8fdb3736c": [
     "Omite la instalación si ya tienes ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
     },
     ". Si no se encuentra",
     " ",
     {
       "t": "code",
-      "i": 2,
-      "c": "t3"
+      "i": 3,
+      "c": {
+        "i": 4,
+        "v": "v"
+      }
     },
     " después de instalarlo, añade a tu PATH la carpeta que indique el instalador."
   ],

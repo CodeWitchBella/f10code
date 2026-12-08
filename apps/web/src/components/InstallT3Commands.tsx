@@ -1,12 +1,10 @@
-import { T } from "gt-react";
+import { CLI_COMMAND, INSTALL_SCRIPT_URL } from "@t3tools/shared/distribution";
+import { T, Var } from "gt-react";
 import { cn } from "~/lib/utils";
 
 import { CommandBlock } from "./CommandBlock";
 
-/**
- * Setup steps for another computer: install `t3`, then run `command`. Both installers are shown
- * because the browser showing this is often not the computer being set up.
- */
+/** Setup steps for another computer: install the CLI, then run `command`. */
 export function InstallT3Commands({
   command,
   className,
@@ -16,19 +14,23 @@ export function InstallT3Commands({
 }) {
   return (
     <div className={cn("space-y-2", className)}>
-      <p className="text-xs text-muted-foreground">macOS, Linux</p>
-      <CommandBlock command="curl -fsSL https://t3.codes/install.sh | sh" />
-      <p className="text-xs text-muted-foreground">Windows (PowerShell)</p>
-      <CommandBlock command="irm https://t3.codes/install.ps1 | iex" />
+      <p className="text-xs text-muted-foreground">Linux x86_64</p>
+      <CommandBlock command={`curl -fsSL ${INSTALL_SCRIPT_URL} | sh`} />
       <p className="text-xs text-muted-foreground">
         <T>Then</T>
       </p>
       <CommandBlock command={command} />
       <p className="text-xs text-muted-foreground">
         <T>
-          Skip the install if you already have <code className="font-mono">t3</code>. If{" "}
-          <code className="font-mono">t3</code> is not found after installing, add the folder the
-          installer names to your PATH.
+          Skip the install if you already have{" "}
+          <code className="font-mono">
+            <Var>{CLI_COMMAND}</Var>
+          </code>
+          . If{" "}
+          <code className="font-mono">
+            <Var>{CLI_COMMAND}</Var>
+          </code>{" "}
+          is not found after installing, add the folder the installer names to your PATH.
         </T>
       </p>
     </div>

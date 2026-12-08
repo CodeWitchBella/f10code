@@ -1,11 +1,25 @@
 /**
  * This fork's own identity. F10 Code ships from f10code.app, apart from upstream T3 Code, whose
  * trademark policy (TRADEMARK.md) requires forks to carry their own name and icons. Internal names
- * (packages, `T3CODE_*` variables, the `t3` CLI) stay upstream's to keep rebases small.
+ * (packages, `T3CODE_*` variables, the `t3` executable inside a runtime) stay upstream's to keep
+ * rebases small.
  */
 export const PRODUCT_NAME = "F10 Code";
 export const UPSTREAM_PRODUCT_NAME = "T3 Code";
 export const WEBSITE_URL = "https://f10code.app";
+/**
+ * Every release's files live in `v<version>/` here, beside `latest-linux.yml`, which names the
+ * newest release for the desktop app and the server alike. Installed copies read this URL, so the
+ * layout can never move. `T3CODE_RELEASE_BASE_URL` overrides it for the server.
+ */
+export const RELEASE_FEED_URL = `${WEBSITE_URL}/releases`;
+export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
+
+/** The command on PATH. Upstream's is `t3`, so both can be installed on one machine. */
+export const CLI_COMMAND = "f10";
+export const UPSTREAM_CLI_COMMAND = "t3";
+/** The background service's systemd unit, launchd label and scheduled task stem. */
+export const BOOT_SERVICE_NAME = "f10code";
 /** The fork's public repository, where `scripts/f10-release.sh` pushes each release's tag. */
 export const SOURCE_REPOSITORY = "CodeWitchBella/t3code";
 export const RELEASE_TAG_PREFIX = "f10/v";
@@ -26,6 +40,13 @@ export const UPSTREAM_DESKTOP_URL_SCHEME = "t3code";
 /** Both apps' link schemes on any channel (`f10code:`, `t3code-dev:`), for links either may open. */
 export const APP_LINK_PROTOCOL = /^(?:f10code|t3code)(?:-[a-z]+)?:$/;
 
-/** Replaces upstream's product name in user-facing text. */
+/** Upstream's command where it opens a quoted string or code span: `t3 up`, "t3 pair", `t3`. */
+const UPSTREAM_CLI_REFERENCE = new RegExp(`(?<=[\`"'])${UPSTREAM_CLI_COMMAND}(?= |\`)`, "g");
+
+/** Replaces upstream's product name and command in user-facing text. */
 export const withProductName = (text: string): string =>
-  text.replaceAll(UPSTREAM_PRODUCT_NAME, PRODUCT_NAME);
+  text.replaceAll(UPSTREAM_PRODUCT_NAME, PRODUCT_NAME).replace(UPSTREAM_CLI_REFERENCE, CLI_COMMAND);
+
+/** Whether {@link withProductName} would change `text`. */
+export const mentionsUpstream = (text: string): boolean =>
+  text.includes(UPSTREAM_PRODUCT_NAME) || new RegExp(UPSTREAM_CLI_REFERENCE.source).test(text);

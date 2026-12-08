@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Cuts an F10 Code Linux release: builds the AppImage in Ubuntu 24.04, publishes it to the update
-# feed, then tags the commit. Runbook: docs/operations/06_f10-release.md.
+# Cuts an F10 Code Linux release: builds the AppImage and the server archive in Ubuntu 24.04,
+# publishes both to the release feed, then tags the commit. Runbook: docs/operations/06_f10-release.md.
 set -euo pipefail
 
 usage() {
@@ -10,7 +10,7 @@ Usage: scripts/f10-release.sh [options]
   --version V      Release version (default: <last upstream vX.Y.Z tag>-f10.<commits since it>)
   --feed-url URL   Feed URL baked into the app (default: https://f10code.app/releases)
   --dest PATH      rclone destination of the feed (default: r2:${F10_R2_BUCKET:-f10code}/releases);
-                   a local directory serves as a test feed
+                   a local directory serves as a test feed. install.sh goes to its parent.
   --out DIR        Build output directory (default: release/f10-<version>)
   --skip-build     Publish what --out already holds
   --no-tag         Do not tag the commit or push the tag (test releases)
@@ -93,33 +93,58 @@ if ! $skip_build; then
       git fetch -q --depth 1 file:///src "$SHA" && git checkout -q FETCH_HEAD
       CI=true vp install --frozen-lockfile
       node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
-        --build-version "$VERSION" --output-dir /out'
+        --build-version "$VERSION" --output-dir /out
+      # The server archive reuses the branded web client and resource monitor the desktop built.
+      APP_VERSION="$VERSION" node apps/server/scripts/cli.ts build-exe
+      mkdir -p /tmp/resource-monitor/linux-x64
+      cp native/resource-monitor/target/x86_64-unknown-linux-gnu/release/t3-resource-monitor \
+        /tmp/resource-monitor/linux-x64/
+      node scripts/build-cli-archive.ts --platform linux --arch x64 --version "$VERSION" \
+        --resource-monitor-dir /tmp/resource-monitor --output-dir /out
+      node scripts/smoke-cli-archive.ts --archive "/out/t3-$VERSION-linux-x64.tar.gz" \
+        --expect-version "$VERSION"
+      (cd /out && sha256sum t3-*.tar.gz >SHA256SUMS)'
 fi
 
 appimage="$out/F10-Code-x86_64.AppImage"
 feed="$out/latest-linux.yml"
-[[ -f "$appimage" && -f "$feed" ]] || die "$out lacks F10-Code-x86_64.AppImage or latest-linux.yml"
+server="$out/t3-$version-linux-x64.tar.gz"
+for file in "$appimage" "$feed" "$server" "$out/SHA256SUMS"; do
+  [[ -f "$file" ]] || die "$file is missing"
+done
 [[ "$(sed -n 's/^version: //p' "$feed")" == "$version" ]] || die "$feed is not for $version"
-artifacts=("$appimage")
+(cd "$out" && sha256sum --quiet -c SHA256SUMS) || die "$out/SHA256SUMS does not match its archives"
+artifacts=("$appimage" "$server")
 for extra in "$out"/*.deb "$out"/*.blockmap; do [[ -f "$extra" ]] && artifacts+=("$extra"); done
+# install.sh lives at the site root, beside releases/.
+site="${dest%/releases}"
+[[ "$site" != "$dest" ]] || site=""
 
 log "Publishing"
-# Files go first, the stable download link next, and the feed last, so a client never reads a feed
-# that names a missing file. Each release keeps its own folder, so the old feed's files stay intact.
-for file in "${artifacts[@]}"; do
+# Version files go first, SHA256SUMS last among them, since servers treat a release whose checksums
+# exist as published. The stable download link follows, then the feed, so a client never reads a
+# feed that names a missing file. Each release keeps its own folder, so the old feed's files stay
+# intact. install.sh only reads the feed, so it goes last.
+for file in "${artifacts[@]}" "$out/SHA256SUMS"; do
   rclone copyto --header-upload "Cache-Control: public, max-age=31536000, immutable" \
-    "$file" "$dest/$version/$(basename "$file")"
+    "$file" "$dest/v$version/$(basename "$file")"
 done
 rclone copyto --header-upload "Cache-Control: no-cache" "$appimage" "$dest/F10-Code-x86_64.AppImage"
-sed -E "s#^(  - url|path): #&$version/#" "$feed" >"$out/latest-linux.published.yml"
+sed -E "s#^(  - url|path): #&v$version/#" "$feed" >"$out/latest-linux.published.yml"
 rclone copyto --header-upload "Cache-Control: no-cache" \
   "$out/latest-linux.published.yml" "$dest/latest-linux.yml"
+if [[ -n "$site" ]]; then
+  rclone copyto --header-upload "Cache-Control: public, max-age=300" \
+    scripts/f10-install.sh "$site/install.sh"
+fi
 
 if [[ "$dest" == r2:* ]]; then
   served="$(curl -fsS -H 'Cache-Control: no-cache' "$feed_url/latest-linux.yml" | sed -n 's/^version: //p')"
   [[ "$served" == "$version" ]] || die "$feed_url/latest-linux.yml serves '$served', expected $version"
-  curl -fsSI "$feed_url/$version/F10-Code-x86_64.AppImage" >/dev/null ||
-    die "$feed_url/$version/F10-Code-x86_64.AppImage is not reachable"
+  for file in F10-Code-x86_64.AppImage "t3-$version-linux-x64.tar.gz" SHA256SUMS; do
+    curl -fsSI "$feed_url/v$version/$file" >/dev/null || die "$feed_url/v$version/$file is not reachable"
+  done
+  curl -fsSI "${feed_url%/releases}/install.sh" >/dev/null || die "${feed_url%/releases}/install.sh is not reachable"
 fi
 
 if $tag; then

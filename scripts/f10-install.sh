@@ -1,0 +1,128 @@
+#!/bin/sh
+# Installs the F10 Code server and CLI (`f10`) from https://f10code.app/releases. Needs only sh,
+# tar, sha256sum, and curl or wget; no Node, npm, or compiler.
+#
+#   curl -fsSL https://f10code.app/install.sh | sh
+#
+# Then `f10 service install` runs it as a systemd user service, and `f10 pair` prints a pairing
+# link for the desktop app.
+#
+# Environment:
+#   T3CODE_VERSION           exact version to install (default: the newest release)
+#   T3CODE_HOME              F10 Code's home directory (default: ~/.f10)
+#   T3CODE_INSTALL_BIN_DIR   where the `f10` command goes (default: ~/.local/bin)
+#   T3CODE_RELEASE_BASE_URL  release feed (default: https://f10code.app/releases)
+#
+# The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the layout `f10 update`
+# and `f10 service install` use. Upstream's scripts/install.sh does the same for T3 Code.
+set -eu
+
+base_url="${T3CODE_RELEASE_BASE_URL:-https://f10code.app/releases}"
+base_url="${base_url%/}"
+home_dir="${T3CODE_HOME:-$HOME/.f10}"
+case "$home_dir" in /*) ;; *) home_dir="$PWD/$home_dir" ;; esac
+bin_dir="${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
+case "$bin_dir" in /*) ;; *) bin_dir="$PWD/$bin_dir" ;; esac
+while [ "${home_dir%/}" != "$home_dir" ]; do home_dir="${home_dir%/}"; done
+while [ "${bin_dir%/}" != "$bin_dir" ]; do bin_dir="${bin_dir%/}"; done
+
+fail() {
+  printf '\nf10 install: %s\n' "$1" >&2
+  exit 1
+}
+step() { printf '  %s\n' "$1" >&2; }
+
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --connect-timeout 30 "$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q --tries=3 --timeout=30 "$1" -O "$2"
+  else
+    fail "curl or wget is required"
+  fi
+}
+
+[ "$(uname -s)" = Linux ] || fail "F10 Code's server runs on Linux; on $(uname -s), use the desktop app"
+case "$(uname -m)" in
+  x86_64 | amd64) arch=x64 feed=latest-linux.yml ;;
+  aarch64 | arm64) arch=arm64 feed=latest-linux-arm64.yml ;;
+  *) fail "unsupported architecture $(uname -m)" ;;
+esac
+command -v tar >/dev/null 2>&1 || fail "tar is required"
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+version="${T3CODE_VERSION:-}"
+if [ -z "$version" ]; then
+  step "Finding the newest release..."
+  if ! fetch "${base_url}/${feed}" "$work/feed"; then
+    [ "$arch" = arm64 ] && fail "there is no linux-arm64 release yet"
+    fail "could not read ${base_url}/${feed}"
+  fi
+  version="$(sed -n 's/^version:[[:space:]]*["'\'']\{0,1\}\([^"'\''[:space:]]*\).*/\1/p' "$work/feed" | head -n 1)"
+fi
+case "$version" in
+  [0-9]*.[0-9]*.[0-9]*) ;;
+  *) fail "'${version}' is not a release version" ;;
+esac
+case "$version" in *[!0-9A-Za-z.-]*) fail "'${version}' is not a release version" ;; esac
+
+archive="t3-${version}-linux-${arch}.tar.gz"
+versions_dir="${home_dir}/runtime/versions"
+target_dir="${versions_dir}/${version}"
+
+if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
+  step "F10 Code ${version} is already downloaded."
+else
+  step "Downloading F10 Code ${version}..."
+  fetch "${base_url}/v${version}/SHA256SUMS" "$work/SHA256SUMS" ||
+    fail "could not download the checksums of ${version}"
+  expected="$(grep " \*\{0,1\}${archive}\$" "$work/SHA256SUMS" | cut -d' ' -f1)"
+  [ -n "$expected" ] || fail "F10 Code ${version} has no linux-${arch} archive"
+  fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not download ${archive}"
+  [ "$(sha256sum < "$work/${archive}" | cut -d' ' -f1)" = "$expected" ] ||
+    fail "checksum mismatch for ${archive}"
+
+  mkdir -p "$versions_dir"
+  staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
+  trap 'rm -rf "$work" "$staging"' EXIT
+  tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
+  "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run on this machine"
+  printf '%s\n' "$version" > "${staging}/.install-complete"
+  rm -rf "$target_dir"
+  mv "$staging" "$target_dir"
+  trap 'rm -rf "$work"' EXIT
+fi
+
+# The launcher is the script `f10 update` and `f10 install` write and later repoint, so it must
+# match theirs byte for byte: #!/bin/sh, then exec '<executable>' "$@".
+launcher_script() {
+  printf "#!/bin/sh\nexec '%s' \"\$@\"\n" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+launcher="${bin_dir}/f10"
+if [ -e "$launcher" ] || [ -L "$launcher" ]; then
+  # Replace only a launcher into this home's versions; anything else belongs to someone else.
+  existing="$(sed -n "2s/^exec '\(.*\)' \"\$@\"\$/\1/p" "$launcher" 2>/dev/null || true)"
+  case "$existing" in
+    "${versions_dir}"/*/t3) ;;
+    *) fail "another f10 is already at ${launcher}. Remove it and run this again, or run ${target_dir}/t3 directly." ;;
+  esac
+fi
+mkdir -p "$bin_dir"
+launcher_tmp="$(mktemp "${bin_dir}/.f10.XXXXXX")"
+launcher_script "${target_dir}/t3" > "$launcher_tmp"
+chmod 755 "$launcher_tmp"
+mv -f "$launcher_tmp" "$launcher"
+# Pruning keeps what recorded launchers point at; a background service cannot see bin_dir otherwise.
+launchers="${home_dir}/runtime/launchers"
+grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "$launchers"
+
+printf '\n  Installed F10 Code %s\n\n' "$version" >&2
+case ":${PATH}:" in
+  *":${bin_dir}:"*) printf '  Next: f10 service install, then f10 pair\n\n' >&2 ;;
+  *) printf '  %s is not on your PATH yet. Add it, open a new terminal, then run:\n    f10 service install\n    f10 pair\n\n' "$bin_dir" >&2 ;;
+esac
