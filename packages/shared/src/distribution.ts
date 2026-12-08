@@ -41,7 +41,7 @@ export const UPSTREAM_DESKTOP_URL_SCHEME = "t3code";
 export const APP_LINK_PROTOCOL = /^(?:f10code|t3code)(?:-[a-z]+)?:$/;
 
 /** Upstream's command where it opens a quoted string or code span: `t3 up`, "t3 pair", `t3`. */
-const UPSTREAM_CLI_REFERENCE = new RegExp(`(?<=[\`"'])${UPSTREAM_CLI_COMMAND}(?= |\\?\`)`, "g");
+const UPSTREAM_CLI_REFERENCE = new RegExp(`(?<=[\`"'])${UPSTREAM_CLI_COMMAND}(?= |\\\\?\`)`, "g");
 
 /** Replaces upstream's product name and command in user-facing text. */
 export const withProductName = (text: string): string =>
