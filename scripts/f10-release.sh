@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# Cuts an F10 Code Linux release: builds the AppImage in Ubuntu 24.04, publishes it to the update
+# feed, then tags the commit. Runbook: docs/operations/06_f10-release.md.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/f10-release.sh [options]
+
+  --version V      Release version (default: next <upstream>-f10.N from f10/v* tags)
+  --feed-url URL   Feed URL baked into the app (default: https://f10code.app/releases)
+  --dest PATH      rclone destination of the feed (default: r2:$F10_R2_BUCKET/releases);
+                   a local directory serves as a test feed
+  --out DIR        Build output directory (default: release/f10-<version>)
+  --skip-build     Publish what --out already holds
+  --no-tag         Do not tag the commit or push the tag (test releases)
+
+R2 credentials come from F10_R2_ACCOUNT_ID, F10_R2_ACCESS_KEY_ID, F10_R2_SECRET_ACCESS_KEY and
+F10_R2_BUCKET; they are only needed when --dest is on r2:.
+EOF
+}
+
+version="" feed_url="https://f10code.app/releases" dest="" out="" skip_build=false tag=true
+while (($#)); do
+  case "$1" in
+    --version) version="$2"; shift 2 ;;
+    --feed-url) feed_url="${2%/}"; shift 2 ;;
+    --dest) dest="${2%/}"; shift 2 ;;
+    --out) out="$2"; shift 2 ;;
+    --skip-build) skip_build=true; shift ;;
+    --no-tag) tag=false; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+
+repo="$(git rev-parse --show-toplevel)"
+cd "$repo"
+log() { printf '\n==> %s\n' "$*" >&2; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+[[ -z "$(git status --porcelain)" ]] || die "the working tree has changes; commit or stash them first"
+sha="$(git rev-parse HEAD)"
+upstream="$(git show HEAD:apps/desktop/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
+
+if [[ -z "$version" ]]; then
+  git fetch -q fork 'refs/tags/f10/*:refs/tags/f10/*' || true
+  last="$(git tag -l "f10/v$upstream-f10.*" | sed 's/.*-f10\.//' | sort -n | tail -1)"
+  version="$upstream-f10.$((${last:-0} + 1))"
+fi
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "version $version is not X.Y.Z-f10.N"
+out="${out:-release/f10-$version}"
+
+if [[ -z "$dest" ]]; then
+  : "${F10_R2_BUCKET:?set F10_R2_BUCKET or pass --dest}"
+  dest="r2:$F10_R2_BUCKET/releases"
+fi
+if [[ "$dest" == r2:* ]]; then
+  : "${F10_R2_ACCOUNT_ID:?}" "${F10_R2_ACCESS_KEY_ID:?}" "${F10_R2_SECRET_ACCESS_KEY:?}"
+  # rclone reads its remote from the environment, so keys never reach argv or a config file.
+  export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
+    RCLONE_CONFIG_R2_ENDPOINT="https://$F10_R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
+    RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_R2_ACCESS_KEY_ID" \
+    RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
+fi
+
+# electron-updater only moves to a higher version. A folder above the published version is unreachable
+# until the feed names it, so a retry after a failed upload may overwrite it.
+published="$(rclone cat "$dest/latest-linux.yml" 2>/dev/null | sed -n 's/^version: //p' || true)"
+if [[ -n "$published" ]]; then
+  as_sortable() { sed 's/-f10\./\./' <<<"$1"; }
+  highest="$(printf '%s\n%s\n' "$(as_sortable "$published")" "$(as_sortable "$version")" | sort -V | tail -1)"
+  [[ "$published" != "$version" && "$highest" == "$(as_sortable "$version")" ]] ||
+    die "$version is not newer than the published $published"
+fi
+
+log "F10 Code $version (upstream $upstream) from ${sha:0:10}; feed $feed_url → $dest"
+
+if ! $skip_build; then
+  log "Building in Ubuntu 24.04"
+  podman build -q -t f10code-release-linux -f scripts/f10-release.Containerfile \
+    --build-arg NODE_VERSION="$(node -p 'require("./package.json").engines.node')" \
+    --build-arg PNPM_VERSION="$(node -p 'require("./package.json").packageManager.split("@")[1]')" \
+    --build-arg VITE_PLUS_VERSION="$(sed -nE 's/^  vite-plus: ([0-9][^ ]*)$/\1/p' pnpm-workspace.yaml)" \
+    scripts >/dev/null
+  rm -rf "$out" && mkdir -p "$out"
+  # The image builds from a clean checkout of HEAD; volumes keep pnpm, Electron and cargo caches.
+  podman run --rm --security-opt label=disable \
+    -v "$repo:/src:ro" -v "$(realpath "$out"):/out" \
+    -v f10code-release-home:/root -v f10code-release-cargo:/usr/local/cargo/registry \
+    -e SHA="$sha" -e VERSION="$version" -e T3CODE_DESKTOP_UPDATE_URL="$feed_url" \
+    f10code-release-linux bash -euo pipefail -c '
+      git config --global --add safe.directory "*"
+      git init -q /build && cd /build
+      git fetch -q --depth 1 file:///src "$SHA" && git checkout -q FETCH_HEAD
+      CI=true vp install --frozen-lockfile
+      node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
+        --build-version "$VERSION" --output-dir /out'
+fi
+
+appimage="$out/F10-Code-x86_64.AppImage"
+feed="$out/latest-linux.yml"
+[[ -f "$appimage" && -f "$feed" ]] || die "$out lacks F10-Code-x86_64.AppImage or latest-linux.yml"
+[[ "$(sed -n 's/^version: //p' "$feed")" == "$version" ]] || die "$feed is not for $version"
+artifacts=("$appimage")
+for extra in "$out"/*.deb "$out"/*.blockmap; do [[ -f "$extra" ]] && artifacts+=("$extra"); done
+
+log "Publishing"
+# Files go first, the stable download link next, and the feed last, so a client never reads a feed
+# that names a missing file. Each release keeps its own folder, so the old feed's files stay intact.
+for file in "${artifacts[@]}"; do
+  rclone copyto --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+    "$file" "$dest/$version/$(basename "$file")"
+done
+rclone copyto --header-upload "Cache-Control: no-cache" "$appimage" "$dest/F10-Code-x86_64.AppImage"
+sed -E "s#^(  - url|path): #&$version/#" "$feed" >"$out/latest-linux.published.yml"
+rclone copyto --header-upload "Cache-Control: no-cache" \
+  "$out/latest-linux.published.yml" "$dest/latest-linux.yml"
+
+if [[ "$dest" == r2:* ]]; then
+  served="$(curl -fsS -H 'Cache-Control: no-cache' "$feed_url/latest-linux.yml" | sed -n 's/^version: //p')"
+  [[ "$served" == "$version" ]] || die "$feed_url/latest-linux.yml serves '$served', expected $version"
+  curl -fsSI "$feed_url/$version/F10-Code-x86_64.AppImage" >/dev/null ||
+    die "$feed_url/$version/F10-Code-x86_64.AppImage is not reachable"
+fi
+
+if $tag; then
+  log "Tagging f10/v$version"
+  git tag -a "f10/v$version" -m "F10 Code $version (upstream $upstream)" "$sha"
+  git push fork "f10/v$version"
+fi
+log "Released F10 Code $version"

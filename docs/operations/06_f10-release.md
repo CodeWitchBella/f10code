@@ -1,0 +1,47 @@
+# F10 Code release runbook
+
+F10 Code (this fork) releases the x86_64 Linux AppImage from a maintainer's machine with [`scripts/f10-release.sh`](../../scripts/f10-release.sh). Upstream's CI flow is in [03_release.md](./03_release.md); none of it runs for F10.
+
+## Versions
+
+Releases are `<upstream>-f10.N`: upstream's version from `apps/desktop/package.json` plus an F10 counter, such as `0.1.14-f10.3`. After a rebase onto a newer upstream version, N restarts at 1. electron-updater compares semver and never downgrades, so every release must be higher than the last. The app treats these versions as Stable because only `-nightly.`/`-preview.` suffixes select another track.
+
+The version lives only in the tag `f10/v<version>`; the build writes it into the package manifests and then restores them, so release commits never conflict with upstream. The tag is not `v*` because that pattern starts upstream's `release.yml` on the fork.
+
+## Feed layout
+
+The build bakes `https://f10code.app/releases` into the app (`T3CODE_DESKTOP_UPDATE_URL`), so this layout can never move for installed copies. The R2 bucket serves it from `releases/`:
+
+- `latest-linux.yml`: the feed, uploaded last with `Cache-Control: no-cache`.
+- `<version>/`: each release's AppImage, .deb and blockmaps, immutable once uploaded.
+- `F10-Code-x86_64.AppImage`: the latest AppImage, the download link for new installs.
+
+Clients keep the AppImage's file name because it has no version, so an update replaces the file in place.
+
+## Prerequisites
+
+- `podman`, `rclone`, `node`, and a remote named `fork`. The build runs in Ubuntu 24.04 to stay under the glibc ceiling in [`scripts/linux-glibc.ts`](../../scripts/linux-glibc.ts); a Fedora-hosted build links native modules against a newer glibc and fails that check. Podman volumes `f10code-release-home` and `f10code-release-cargo` hold its caches.
+- An R2 API token with Object Read & Write on the bucket, in `F10_R2_ACCOUNT_ID`, `F10_R2_ACCESS_KEY_ID`, `F10_R2_SECRET_ACCESS_KEY` and `F10_R2_BUCKET`. The script passes them to rclone through its environment. Do not write them into a file in the repository.
+
+## Cutting a release
+
+From a clean checkout of the commit to ship:
+
+```sh
+scripts/f10-release.sh
+```
+
+It refuses a version that is not higher than the published one, builds from a clean checkout of `HEAD`, uploads, checks that `https://f10code.app/releases/latest-linux.yml` serves the new version, and pushes the tag to `fork`. After a failed upload, rerun it with `--version <version> --skip-build` to publish the existing `release/f10-<version>` again; the version folder is unreachable until the feed names it, so overwriting it is safe.
+
+To rehearse an update without R2, build two versions against a local feed and serve its parent directory, for example with `python3 -m http.server 48231`:
+
+```sh
+scripts/f10-release.sh --version 0.1.14-f10.9 --feed-url http://127.0.0.1:48231/releases \
+  --dest "$feed/releases" --out "$tmp/n" --no-tag
+```
+
+Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
+
+## Pulling a bad release
+
+Installed copies never downgrade. Fix forward with a higher version, or re-upload the previous release's `latest-linux.yml` to stop copies that have not updated yet.
