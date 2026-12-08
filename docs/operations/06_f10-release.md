@@ -4,9 +4,9 @@ F10 Code (this fork) releases the x86_64 Linux AppImage from a maintainer's mach
 
 ## Versions
 
-Releases are `<upstream>-f10.N`: upstream's version from `apps/desktop/package.json` plus an F10 counter, such as `0.1.14-f10.3`. After a rebase onto a newer upstream version, N restarts at 1. electron-updater compares semver and never downgrades, so every release must be higher than the last. The app treats these versions as Stable because only `-nightly.`/`-preview.` suffixes select another track.
+Releases are `<upstream>-f10.N`: the last stable upstream tag (`vX.Y.Z`) reachable from `HEAD`, plus the number of commits since it, as `git describe` counts them. For example, `v0.1.14-334-g…` releases as `0.1.14-f10.334`. electron-updater compares semver and never downgrades, so each release must be higher than the published one; the script refuses anything else. N grows with every fork commit and every upstream commit a rebase brings in. It restarts when a rebase reaches a newer stable tag, and the base version rises then. Nightly tags would not work: several share one base version, so a rebase onto a newer nightly would lower N. Squashing fork commits without a rebase lowers N too; the guard catches that, and `--version` overrides. The app treats these versions as Stable because only `-nightly.`/`-preview.` suffixes select another track.
 
-The version lives only in the tag `f10/v<version>`; the build writes it into the package manifests and then restores them, so release commits never conflict with upstream. The tag is not `v*` because that pattern starts upstream's `release.yml` on the fork.
+The release is recorded only in the tag `f10/v<version>`; the build writes it into the package manifests and then restores them, so release commits never conflict with upstream. The tag is not `v*` because that pattern starts upstream's `release.yml` on the fork.
 
 ## Feed layout
 

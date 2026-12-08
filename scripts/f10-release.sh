@@ -7,7 +7,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/f10-release.sh [options]
 
-  --version V      Release version (default: next <upstream>-f10.N from f10/v* tags)
+  --version V      Release version (default: <last upstream vX.Y.Z tag>-f10.<commits since it>)
   --feed-url URL   Feed URL baked into the app (default: https://f10code.app/releases)
   --dest PATH      rclone destination of the feed (default: r2:$F10_R2_BUCKET/releases);
                    a local directory serves as a test feed
@@ -41,13 +41,13 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 [[ -z "$(git status --porcelain)" ]] || die "the working tree has changes; commit or stash them first"
 sha="$(git rev-parse HEAD)"
-upstream="$(git show HEAD:apps/desktop/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).version')"
-
-if [[ -z "$version" ]]; then
-  git fetch -q fork 'refs/tags/f10/*:refs/tags/f10/*' || true
-  last="$(git tag -l "f10/v$upstream-f10.*" | sed 's/.*-f10\.//' | sort -n | tail -1)"
-  version="$upstream-f10.$((${last:-0} + 1))"
-fi
+# N counts commits since the last stable upstream tag. Nightly tags would not work: several share
+# one base version, so a rebase onto a newer nightly would lower N.
+git fetch -q origin 'refs/tags/v*:refs/tags/v*' || true
+described="$(git describe --tags --long --match 'v[0-9]*' --exclude 'v*-*' HEAD)" ||
+  die "no stable upstream tag (vX.Y.Z) is reachable from HEAD"
+upstream="$(sed -E 's/^v(.*)-[0-9]+-g[0-9a-f]+$/\1/' <<<"$described")"
+version="${version:-$upstream-f10.$(sed -E 's/^.*-([0-9]+)-g[0-9a-f]+$/\1/' <<<"$described")}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "version $version is not X.Y.Z-f10.N"
 out="${out:-release/f10-$version}"
 
