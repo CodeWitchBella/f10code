@@ -27,6 +27,8 @@
   cacert,
   # The fork's source tree, and the short Git revision it was taken from.
   src,
+  # The files `pnpm install` reads, so app edits reuse the installed node_modules.
+  depsSrc,
   shortRev,
   # The guest agent the server bundle inlines for VM threads; null leaves them unavailable.
   vmGuestAgent ? null,
@@ -53,6 +55,83 @@ stdenv.mkDerivation (
       else
         "assets/prod/black-universal-1024.png";
 
+    buildInputs = lib.optionals stdenv.hostPlatform.isLinux [
+      libsecret
+      stdenv.cc.cc.lib
+      vulkan-loader
+    ];
+
+    pnpmWorkspaces = [
+      # `...` suffix is used to also include other workspace packages that are
+      # directly or indirectly depended on by the listed packages, such as
+      # `@t3tools/contracts` and `@t3tools/shared`.
+      "@t3tools/monorepo"
+      "t3..."
+      "@t3tools/desktop..."
+      "@t3tools/scripts..."
+    ];
+
+    pnpmDeps = fetchPnpmDeps {
+      inherit pnpm pnpmWorkspaces;
+      # Names the fixed output; changing it would refetch.
+      pname = "t3code-unwrapped";
+      src = depsSrc;
+
+      fetcherVersion = 5;
+      # Update with nix/update-pnpm-hash.sh whenever pnpm-lock.yaml or the
+      # flake's nixpkgs-pnpm input changes.
+      hash = "sha256-HvjxL0wEpFsm0V9aWNeg8iIu2+xfRe7sCG+adt6PTxw=";
+    };
+
+    # Installed and natively rebuilt apart from the app, so only lockfile and
+    # manifest changes recompile node-pty and friends.
+    nodeModules = stdenv.mkDerivation {
+      name = "t3code-node-modules";
+      src = depsSrc;
+      strictDeps = true;
+      __structuredAttrs = true;
+
+      inherit buildInputs pnpmDeps pnpmWorkspaces;
+      nativeBuildInputs = [
+        node-gyp
+        nodejs
+        python3
+        pnpm
+        pnpmConfigHook
+      ]
+      ++ lib.optionals stdenv.hostPlatform.isLinux [ pkg-config ]
+      ++ lib.optionals stdenv.hostPlatform.isDarwin [ xcbuild ];
+
+      buildPhase = ''
+        runHook preBuild
+
+        export npm_config_nodedir=${nodejs}
+        export ELECTRON_SKIP_BINARY_DOWNLOAD=1
+        # Exclude the `@t3tools/monorepo` workspace from the pending rebuild since
+        # `vp config` needs git
+        pnpm rebuild --pending "''${pnpmInstallFlags[@]}" --filter '!@t3tools/monorepo'
+
+        # pnpmConfigHook only patches root node_modules. Workspace shims must also
+        # use Nix's shell: macOS /bin/sh breaks pnpm's sandbox helper lookup.
+        patchShebangs apps/*/node_modules packages/*/node_modules scripts/node_modules
+
+        runHook postBuild
+      '';
+
+      installPhase = ''
+        runHook preInstall
+
+        mkdir "$out"
+        find . -name node_modules -type d -prune -exec cp -R --parents -t "$out" {} +
+
+        runHook postInstall
+      '';
+
+      # Workspace links dangle without the app's sources, and fixup would walk
+      # the whole tree; the app derivation fixes up what it installs.
+      dontFixup = true;
+    };
+
   in
   {
     pname = "t3code-unwrapped";
@@ -75,10 +154,7 @@ stdenv.mkDerivation (
       installShellFiles
       jq
       makeBinaryWrapper
-      node-gyp
       nodejs
-      python3
-      pnpmConfigHook
       pnpmBuildHook
       pnpm
       cacert
@@ -95,38 +171,15 @@ stdenv.mkDerivation (
       xcbuild
     ];
 
-    buildInputs = lib.optionals stdenv.hostPlatform.isLinux [
-      libsecret
-      stdenv.cc.cc.lib
-      vulkan-loader
-    ];
-
-    pnpmWorkspaces = [
-      # `...` suffix is used to also include other workspace packages that are
-      # directly or indirectly depended on by the listed packages, such as
-      # `@t3tools/contracts` and `@t3tools/shared`.
-      "@t3tools/monorepo"
-      "t3..."
-      "@t3tools/desktop..."
-      "@t3tools/scripts..."
-    ];
-
-    pnpmDeps = fetchPnpmDeps {
-      inherit pnpm;
-      inherit (finalAttrs)
-        pname
-        version
-        src
-        pnpmWorkspaces
-        ;
-
-      fetcherVersion = 5;
-      # Update with nix/update-pnpm-hash.sh whenever pnpm-lock.yaml or the
-      # flake's nixpkgs-pnpm input changes.
-      hash = "sha256-HvjxL0wEpFsm0V9aWNeg8iIu2+xfRe7sCG+adt6PTxw=";
-    };
+    inherit buildInputs pnpmWorkspaces;
 
     preBuild = ''
+      cp -R ${nodeModules}/. .
+      chmod -R u+w node_modules apps/*/node_modules packages/*/node_modules scripts/node_modules
+
+      # pnpmConfigHook sets this for the install; the build's pnpm would
+      # otherwise try to switch to the version in `packageManager`.
+      export pnpm_config_pm_on_fail=ignore
       # pnpm otherwise detects the package version updates below as
       # dependency drift and runs another install, including lifecycle scripts.
       export pnpm_config_verify_deps_before_run=false
@@ -136,18 +189,6 @@ stdenv.mkDerivation (
     + lib.optionalString (vmGuestAgent != null) ''
       # The build's own cargo step would need the network; the server bundle inlines this one.
       export T3CODE_VM_GUEST_AGENT=${lib.getExe vmGuestAgent}
-    ''
-    + ''
-
-      export npm_config_nodedir=${nodejs}
-      export ELECTRON_SKIP_BINARY_DOWNLOAD=1
-      # Exclude the `@t3tools/monorepo` workspace from the pending rebuild since
-      # `vp config` needs git
-      pnpm rebuild --pending "''${pnpmInstallFlags[@]}" --filter '!@t3tools/monorepo'
-
-      # pnpmConfigHook only patches root node_modules. Workspace shims must also
-      # use Nix's shell: macOS /bin/sh breaks pnpm's sandbox helper lookup.
-      patchShebangs apps/*/node_modules packages/*/node_modules scripts/node_modules
     '';
 
     pnpmBuildScript = "build:desktop";
@@ -314,7 +355,7 @@ stdenv.mkDerivation (
     ];
 
     passthru = {
-      inherit captureHelpers;
+      inherit captureHelpers nodeModules pnpmDeps;
     };
 
     meta = {

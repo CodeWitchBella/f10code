@@ -19,14 +19,31 @@
 
       # Packaging stays out of the app's source, so editing it doesn't rebuild
       # the app. `.repos` holds vendored reference code the build never reads.
+      appFiles = lib.fileset.difference ./. (
+        lib.fileset.unions [
+          ./flake.nix
+          ./flake.lock
+          ./nix
+          ./.repos
+        ]
+      );
       src = lib.fileset.toSource {
         root = ./.;
-        fileset = lib.fileset.difference ./. (
+        fileset = appFiles;
+      };
+      # Everything `pnpm install` reads: manifests, lockfile, patches and the
+      # vendored tarballs that package.json files point at.
+      depsSrc = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.intersection appFiles (
           lib.fileset.unions [
-            ./flake.nix
-            ./flake.lock
-            ./nix
-            ./.repos
+            (lib.fileset.fileFilter (file: file.name == "package.json") ./.)
+            ./pnpm-lock.yaml
+            ./pnpm-workspace.yaml
+            ./.pnpmfile.cjs
+            ./patches
+            ./apps/mobile/deps
+            ./apps/web/deps
           ]
         );
       };
@@ -45,7 +62,7 @@
         rec {
           t3code = pkgs.callPackage ./nix/package.nix {
             t3code-unwrapped = pkgs.callPackage ./nix/unwrapped.nix {
-              inherit src;
+              inherit src depsSrc;
               shortRev = self.shortRev or self.dirtyShortRev;
               vmGuestAgent =
                 if system == "x86_64-linux" then
