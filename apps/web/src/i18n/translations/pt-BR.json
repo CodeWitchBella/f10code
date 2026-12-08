@@ -23200,7 +23200,7 @@
   "507c30ab0f4115a7": "Digite um nome de cabeçalho diferente de Host, Content-Length ou de um cabeçalho de conexão.",
   "f68f84516856d3c1": "Os checkouts deste projeto têm credenciais diferentes. Escolha um checkout para alterá-las.",
   "7c5e408a162f1fb6": "Credenciais de rede",
-  "98d724e645b737d0": "Enviadas em cada solicitação que as threads em VM deste projeto fazem ao host. O T3 Code as adiciona fora da VM, então o agente nunca as vê. O host também precisa estar na lista de permissões. Adicionar um host novamente substitui a credencial dele.",
+  "2ddff50d6ddaf2a4": "Enviadas em cada solicitação que as threads em VM deste projeto fazem ao host. O T3 Code as adiciona fora da VM, então o agente nunca as vê, a menos que o host devolva as solicitações, como fazem alguns endpoints de depuração. Adicione-as apenas para hosts em que você confia e prefira tokens com escopo restrito. O host também precisa estar na lista de permissões. Adicionar um host novamente substitui a credencial dele.",
   "a5ccff7a3f773fda": "pypi.example.com ou *.example.com",
   "7a94b9df115fc804": "Host",
   "857f44cc53308a78": "Tipo de credencial",

@@ -24821,7 +24821,7 @@
   "507c30ab0f4115a7": "Wpisz nazwę nagłówka inną niż Host, Content-Length lub nagłówek połączenia.",
   "f68f84516856d3c1": "Checkouty tego projektu mają różne poświadczenia. Wybierz jeden checkout, aby je zmienić.",
   "7c5e408a162f1fb6": "Poświadczenia sieciowe",
-  "98d724e645b737d0": "Wysyłane z każdym żądaniem, które wątki VM tego projektu kierują do hosta. T3 Code dodaje je poza VM, więc agent nigdy ich nie widzi. Host musi też być na liście dozwolonych. Ponowne dodanie hosta zastępuje jego poświadczenie.",
+  "2ddff50d6ddaf2a4": "Wysyłane z każdym żądaniem, które wątki VM tego projektu kierują do hosta. T3 Code dodaje je poza VM, więc agent nigdy ich nie widzi, chyba że host odsyła żądania z powrotem, jak niektóre endpointy do debugowania. Dodawaj je tylko dla hostów, którym ufasz, i wybieraj tokeny o wąskim zakresie uprawnień. Host musi też być na liście dozwolonych. Ponowne dodanie hosta zastępuje jego poświadczenie.",
   "a5ccff7a3f773fda": "pypi.example.com lub *.example.com",
   "7a94b9df115fc804": "Host",
   "857f44cc53308a78": "Typ poświadczenia",

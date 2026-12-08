@@ -23033,7 +23033,7 @@
   "507c30ab0f4115a7": "Ange ett rubriknamn som inte är Host, Content-Length eller en anslutningsrubrik.",
   "f68f84516856d3c1": "Det här projektets utcheckningar har olika autentiseringsuppgifter. Välj en utcheckning för att ändra dem.",
   "7c5e408a162f1fb6": "Autentiseringsuppgifter för nätverk",
-  "98d724e645b737d0": "Skickas med varje begäran som det här projektets VM-trådar gör till värden. T3 Code lägger till dem utanför VM:en, så agenten ser dem aldrig. Värden måste också finnas i tillåtelselistan. Om du lägger till en värd igen ersätts dess autentiseringsuppgift.",
+  "2ddff50d6ddaf2a4": "Skickas med varje begäran som det här projektets VM-trådar gör till värden. T3 Code lägger till dem utanför VM:en, så agenten ser dem aldrig, om inte värden skickar tillbaka begäranden som vissa felsökningsslutpunkter gör. Lägg bara till dem för värdar du litar på, och använd helst token med snävt avgränsade behörigheter. Värden måste också finnas i tillåtelselistan. Om du lägger till en värd igen ersätts dess autentiseringsuppgift.",
   "a5ccff7a3f773fda": "pypi.example.com eller *.example.com",
   "7a94b9df115fc804": "Värd",
   "857f44cc53308a78": "Typ av autentiseringsuppgift",

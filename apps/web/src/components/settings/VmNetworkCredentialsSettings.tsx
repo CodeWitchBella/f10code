@@ -80,7 +80,7 @@ export function VmNetworkCredentialsRow() {
     <SettingsRow
       {...setting("vm-network-credentials")}
       title={gt`Network credentials`}
-      description={gt`Sent with every request this project's VM threads make to the host. T3 Code adds them outside the VM, so the agent never sees them. The host must also be on the allowlist. Adding a host again replaces its credential.`}
+      description={gt`Sent with every request this project's VM threads make to the host. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.`}
       serverScoped
       settingKeys={["vmNetworkCredentials"]}
       writeScope={AuthProvidersManageScope}

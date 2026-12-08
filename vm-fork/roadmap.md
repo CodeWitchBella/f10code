@@ -15,9 +15,6 @@ commit records how.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree. Allowing
   it needs a peer capability check.
-- **Proxy responses aren't scrubbed.** Response bodies aren't checked for credentials. The
-  provider never echoes them, but a host with a network credential that echoes request headers
-  shows it to the guest.
 - **Untested surfaces.** The packaged desktop app (the image updater needs Podman on its `PATH`),
   and aarch64 hosts (the image pins and the agent are x86_64 only).
 - **Servers sharing a T3 home rebuild each other's image.** Two packaged servers of different

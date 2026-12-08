@@ -22894,7 +22894,7 @@
   "507c30ab0f4115a7": "Enter a header name other than Host, Content-Length or a connection header.",
   "f68f84516856d3c1": "This project's checkouts have different credentials. Pick one checkout to change them.",
   "7c5e408a162f1fb6": "Network credentials",
-  "98d724e645b737d0": "Sent with every request this project's VM threads make to the host. T3 Code adds them outside the VM, so the agent never sees them. The host must also be on the allowlist. Adding a host again replaces its credential.",
+  "2ddff50d6ddaf2a4": "Sent with every request this project's VM threads make to the host. T3 Code adds them outside the VM, so the agent never sees them, unless the host echoes requests back as some debugging endpoints do. Add them only for hosts you trust, and prefer narrowly scoped tokens. The host must also be on the allowlist. Adding a host again replaces its credential.",
   "a5ccff7a3f773fda": "pypi.example.com or *.example.com",
   "7a94b9df115fc804": "Host",
   "857f44cc53308a78": "Credential type",

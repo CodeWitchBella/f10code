@@ -23298,7 +23298,7 @@
   "507c30ab0f4115a7": "Saisissez un nom d’en-tête autre que Host, Content-Length ou un en-tête de connexion.",
   "f68f84516856d3c1": "Les checkouts de ce projet ont des identifiants différents. Choisissez un checkout pour les modifier.",
   "7c5e408a162f1fb6": "Identifiants réseau",
-  "98d724e645b737d0": "Envoyés avec chaque requête que les fils en VM de ce projet adressent à l’hôte. T3 Code les ajoute en dehors de la VM, l’agent ne les voit donc jamais. L’hôte doit aussi figurer dans la liste d’autorisation. Ajouter de nouveau un hôte remplace ses identifiants.",
+  "2ddff50d6ddaf2a4": "Envoyés avec chaque requête que les fils en VM de ce projet adressent à l’hôte. T3 Code les ajoute en dehors de la VM, l’agent ne les voit donc jamais, sauf si l’hôte renvoie les requêtes, comme le font certains endpoints de débogage. Ajoutez-les uniquement pour des hôtes de confiance et privilégiez des jetons aux droits restreints. L’hôte doit aussi figurer dans la liste d’autorisation. Ajouter de nouveau un hôte remplace ses identifiants.",
   "a5ccff7a3f773fda": "pypi.example.com ou *.example.com",
   "7a94b9df115fc804": "Hôte",
   "857f44cc53308a78": "Type d’identifiant",

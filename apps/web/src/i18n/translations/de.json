@@ -23255,7 +23255,7 @@
   "507c30ab0f4115a7": "Gib einen anderen Header-Namen als Host, Content-Length oder einen Verbindungs-Header ein.",
   "f68f84516856d3c1": "Die Checkouts dieses Projekts haben unterschiedliche Anmeldedaten. Wähle einen Checkout, um sie zu ändern.",
   "7c5e408a162f1fb6": "Netzwerk-Anmeldedaten",
-  "98d724e645b737d0": "Werden bei jeder Anfrage mitgesendet, die die VM-Threads dieses Projekts an den Host stellen. T3 Code fügt sie außerhalb der VM hinzu, sodass der Agent sie nie sieht. Der Host muss außerdem auf der Zulassungsliste stehen. Wenn du einen Host erneut hinzufügst, werden seine Anmeldedaten ersetzt.",
+  "2ddff50d6ddaf2a4": "Werden bei jeder Anfrage mitgesendet, die die VM-Threads dieses Projekts an den Host stellen. T3 Code fügt sie außerhalb der VM hinzu, sodass der Agent sie nie sieht, es sei denn, der Host gibt Anfragen zurück, wie es manche Debugging-Endpunkte tun. Füge sie nur für Hosts hinzu, denen du vertraust, und verwende möglichst eng eingeschränkte Tokens. Der Host muss außerdem auf der Zulassungsliste stehen. Wenn du einen Host erneut hinzufügst, werden seine Anmeldedaten ersetzt.",
   "a5ccff7a3f773fda": "pypi.example.com oder *.example.com",
   "7a94b9df115fc804": "Host",
   "857f44cc53308a78": "Art der Anmeldedaten",

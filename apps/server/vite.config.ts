@@ -33,15 +33,17 @@ const vmGuestImage = NodeFS.readdirSync(vmGuestImageDir)
   }));
 // The guest agent's static binary (`node scripts/cli.ts build` compiles it), which VMs get on a
 // drive of its own (`guestAgentDrive.ts`); a bundle without it runs no VM.
+const prebuiltVmGuestAgentPath = process.env.T3CODE_VM_GUEST_AGENT;
 const vmGuestAgentPath =
-  process.env.T3CODE_VM_GUEST_AGENT ||
+  prebuiltVmGuestAgentPath ||
   NodePath.join(
     import.meta.dirname,
     "../../native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent",
   );
-const vmGuestAgent = NodeFS.existsSync(vmGuestAgentPath)
-  ? NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString("base64")
-  : null;
+const vmGuestAgent =
+  prebuiltVmGuestAgentPath || NodeFS.existsSync(vmGuestAgentPath)
+    ? NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString("base64")
+    : null;
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
