@@ -63,9 +63,11 @@ commit records how.
   MCP servers on the host and expose them through the proxy so their secrets stay out.
 - **Clients.** The web client sending `force-worktree` so only old and mobile clients get
   remapped by **Worktree means VM**.
-- **Host features for VM threads.** Checkpoints, rollback and diffs by running Git in the guest
-  through the exec seam; then the file browser and search, previews and dev-server detection.
-  Starting a VM thread from uncommitted local changes.
+- **Turn checkpoints.** VM turns record a missing checkpoint, so VM threads have no turn diffs,
+  rewind, or editing an earlier message. Capture each turn's checkpoint by running Git in the guest
+  through the exec seam, as the host does in a worktree, and restore it there on rewind.
+- **Host features for VM threads.** The file browser and search, previews and dev-server
+  detection, through the same exec seam. Starting a VM thread from uncommitted local changes.
 - **Hardening.** The jailer as an opt-in. A userspace network stack over vsock if proxy-only
   networking proves too limiting (SSH remotes, raw TCP, UDP), behind the same host policy.
 - **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
