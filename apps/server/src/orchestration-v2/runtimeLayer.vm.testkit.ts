@@ -53,5 +53,43 @@ it.layer(Layer.suspend(() => layerProjectDeletionTest))(
         assert.isFalse(yield* fileSystem.exists(mirror));
       }),
     );
+
+    it.effect("archiving a VM thread stops its VM and keeps its disk", () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const vm = yield* FakeVmRuntime;
+        const vmThreadId = ThreadId.make("vm-archive-thread");
+        const hostThreadId = ThreadId.make("vm-archive-host-thread");
+        for (const threadId of [vmThreadId, hostThreadId]) {
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`vm-archive-create:${threadId}`),
+            createdBy: "user",
+            creationSource: "web",
+            threadId,
+            projectId: ProjectId.make("vm-archive-project"),
+            title: "Archived thread",
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: `t3/${threadId}`,
+            worktreePath: null,
+            ...(threadId === vmThreadId ? { isolation: "vm" as const } : {}),
+          });
+          yield* orchestrator.dispatch({
+            type: "thread.archive",
+            commandId: CommandId.make(`vm-archive:${threadId}`),
+            threadId,
+          });
+        }
+        yield* worker.drain();
+
+        const calls = (yield* vm.calls).filter(
+          (call) => call.threadId === vmThreadId || call.threadId === hostThreadId,
+        );
+        assert.deepEqual(calls, [{ type: "stop", threadId: vmThreadId }]);
+      }),
+    );
   },
 );

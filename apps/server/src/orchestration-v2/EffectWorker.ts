@@ -702,6 +702,21 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          // Effects run in order per thread, so a turn sent after an unarchive starts after this.
+          case "vm.stop":
+            return projectionStore.findThread(effect.threadId).pipe(
+              Effect.flatMap((thread) =>
+                thread?.archivedAt == null ? Effect.void : resourceCleanup.stopVm(effect.threadId),
+              ),
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
           case "attachment.cleanup": {
             const request = effect.request;
             return Effect.gen(function* () {

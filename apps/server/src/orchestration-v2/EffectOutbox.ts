@@ -129,6 +129,10 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("vm.delete"),
   }),
+  /** Stops an archived thread's VM and drops its hibernation snapshot; the disk stays. */
+  Schema.Struct({
+    type: Schema.Literal("vm.stop"),
+  }),
   Schema.Struct({
     type: Schema.Literal("attachment.cleanup"),
     attachmentIds: Schema.Array(Schema.String),
@@ -160,6 +164,7 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   "terminal.cleanup",
   "preview.cleanup",
   "vm.delete",
+  "vm.stop",
   "attachment.cleanup",
   "thread-content.purge",
   "thread-title.generate",

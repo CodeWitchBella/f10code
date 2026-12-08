@@ -6400,6 +6400,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           threadId: command.threadId,
           request: { type: "terminal.cleanup" },
         } satisfies PendingOrchestrationEffectV2,
+        // Runs after the detach ends any running turn, and stops without Stop VM's busy check,
+        // which would race that turn's end and leave the VM running.
+        ...(thread.isolation === "vm"
+          ? [
+              {
+                id: `effect:${command.commandId}:vm.stop`,
+                commandId: command.commandId,
+                threadId: command.threadId,
+                request: { type: "vm.stop" },
+              } satisfies PendingOrchestrationEffectV2,
+            ]
+          : []),
       ]);
     }
   });
