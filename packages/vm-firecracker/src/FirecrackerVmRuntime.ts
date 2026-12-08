@@ -98,7 +98,9 @@ const BOOT_TIMEOUT = Duration.seconds(30);
 // A restored guest's agent is already listening (sshd before it answered within 60 ms in every
 // restore measured), so one silent this long is broken; BOOT_TIMEOUT only delays the cold boot.
 const RESTORE_CONNECT_TIMEOUT = Duration.seconds(5);
-const GRACEFUL_STOP = Duration.millis(2500);
+// The guest kills what outlives SIGTERM after 2 s (`image/system.conf`); the rest is for unmounting,
+// which a few hundred MiB of dirty pages left unfinished at 2.5 s.
+const GRACEFUL_STOP = Duration.seconds(5);
 const GUEST_SYNC_TIMEOUT = Duration.seconds(10);
 const TERMINATE_GRACE = Duration.seconds(2);
 const MAX_EXEC_OUTPUT = 4 * 1024 * 1024;
