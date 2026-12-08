@@ -1341,13 +1341,18 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
         }),
       ).pipe(Effect.provide(layerCapture));
 
-      const { checkpoints, runs } = yield* projectionStore.getThreadRecords(sideChatThreadId, [
-        "runs",
-        "checkpoints",
-      ]);
+      const { checkpoints, runs, turnItems } = yield* projectionStore.getThreadRecords(
+        sideChatThreadId,
+        ["runs", "checkpoints", "turnItems"],
+      );
       assert.equal(runs[0]?.status, "completed");
       const checkpoint = checkpoints.find((candidate) => candidate.id === runs[0]?.checkpointId);
       assert.equal(checkpoint?.status, "missing");
+      assert.isTrue(
+        turnItems.some(
+          (item) => item.type === "checkpoint" && item.checkpointId === checkpoint?.id,
+        ),
+      );
     }),
   );
 

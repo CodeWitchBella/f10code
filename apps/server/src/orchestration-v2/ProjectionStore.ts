@@ -367,8 +367,10 @@ export interface ProjectionCheckpointCaptureContext {
   readonly preservedCheckpointOrdinals: ReadonlyArray<number>;
   /** Side chats share their parent's worktree, and VM threads keep theirs in the guest: no snapshots. */
   readonly snapshotsMissing: boolean;
-  /** What resolves the tracked folders the thread reaches. */
-  readonly thread: Pick<OrchestrationV2AppThread, "projectId" | "worktreePath"> | undefined;
+  /** What resolves the tracked folders the thread reaches, and whether it is a VM thread. */
+  readonly thread:
+    | Pick<OrchestrationV2AppThread, "projectId" | "worktreePath" | "isolation">
+    | undefined;
   /** Every repository scope the thread has recorded so far. */
   readonly repositoryScopes: ReadonlyArray<OrchestrationV2CheckpointScope>;
   /** Repository scopes whose baseline for this run a runless baseline must not overwrite. */
@@ -7691,6 +7693,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               thread: {
                 projectId: threadRows[0].project_id,
                 worktreePath: threadRows[0].worktree_path,
+                ...(threadRows[0].isolation === "vm" ? { isolation: "vm" as const } : {}),
               },
               repositoryScopes: yield* decodeRows(
                 decodeCheckpointScopePayload,

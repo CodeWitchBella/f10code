@@ -336,24 +336,29 @@ export const layer: Layer.Layer<
                 occurredAt: capturedAt,
                 payload: checkpoint,
               },
-              {
-                id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                type: "turn-item.updated",
-                threadId: input.threadId,
-                runId: run.id,
-                nodeId: rootNode.id,
-                driver: providerThread.driver,
-                providerInstanceId: run.providerInstanceId,
-                occurredAt: capturedAt,
-                payload: makeCheckpointTurnItem({
-                  idAllocator: ids,
-                  run,
-                  rootNode,
-                  providerThread,
-                  checkpoint,
-                  completedAt: capturedAt,
-                }),
-              },
+              // A VM thread has no checkpoints to show; its missing record only marks the capture done.
+              ...(context.thread?.isolation === "vm"
+                ? []
+                : [
+                    {
+                      id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
+                      type: "turn-item.updated" as const,
+                      threadId: input.threadId,
+                      runId: run.id,
+                      nodeId: rootNode.id,
+                      driver: providerThread.driver,
+                      providerInstanceId: run.providerInstanceId,
+                      occurredAt: capturedAt,
+                      payload: makeCheckpointTurnItem({
+                        idAllocator: ids,
+                        run,
+                        rootNode,
+                        providerThread,
+                        checkpoint,
+                        completedAt: capturedAt,
+                      }),
+                    },
+                  ]),
               ...(stopRequest?.type !== "run_interrupt_request"
                 ? []
                 : [
