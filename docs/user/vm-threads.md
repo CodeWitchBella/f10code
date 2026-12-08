@@ -16,7 +16,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 - **Partial hardening**: T3 Code runs Firecracker as your user, without Firecracker's jailer: no chroot, separate user, or namespaces around it. Firecracker's built-in seccomp filters are its only hardening. A flaw in Firecracker or KVM that lets code out of the VM gets your user's access. Don't use a VM thread in place of a separate machine or user account.
 - **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
-- **Your repository**: The VM can fetch every branch of the project's repository (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
+- **Your repository**: The VM can fetch every branch of the project's repository, and its remote-tracking branches such as `origin/main` from every remote you've fetched (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings). VMs count against the memory limits T3 Code sets for agents on the host, and a single push from a VM is limited to 1 GiB.
 
 ## Requirements
