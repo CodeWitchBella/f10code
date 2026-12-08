@@ -53,7 +53,6 @@ import { collectThreadFindRanges } from "./threadFindHighlights";
 import { __setClientSettingsForTests } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
-import { messagesTimelineVmTests } from "./MessagesTimeline.vm.browser.testkit.tsx";
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -2117,7 +2116,3 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
     .toBeVisible();
   await expect.element(screen.getByText("Open the current tab", { exact: true })).toBeVisible();
 });
-
-messagesTimelineVmTests({ click, message, renderTimeline, setup });
-
-export { click, message, renderTimeline, setup };

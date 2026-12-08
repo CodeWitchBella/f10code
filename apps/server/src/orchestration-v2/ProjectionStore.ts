@@ -277,6 +277,8 @@ export type ProjectionSettlementCandidate = Pick<
   };
 
 const ProjectionCheckpointContext = Schema.Struct({
+  /** A VM thread's checkpoints are in its guest (`VmCheckpointStore`). */
+  isolation: Schema.optionalKey(Schema.Literal("vm")),
   runs: Schema.Array(
     OrchestrationV2RunJsonSchema.mapFields(({ id, ordinal, status }) => ({ id, ordinal, status })),
   ),
@@ -365,7 +367,7 @@ export interface ProjectionCheckpointCaptureContext {
    * a run. Without file snapshots that run link is what rewind uses. Stale rows are rebaselined.
    */
   readonly preservedCheckpointOrdinals: ReadonlyArray<number>;
-  /** Side chats share their parent's worktree, and VM threads keep theirs in the guest: no snapshots. */
+  /** Side chats share their parent's worktree: no snapshots. */
   readonly snapshotsMissing: boolean;
   /** What resolves the tracked folders the thread reaches, and whether it is a VM thread. */
   readonly thread:
@@ -7500,11 +7502,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const threads = yield* sql<{ readonly thread_id: string }>`
-            SELECT thread_id FROM orchestration_v2_projection_threads
+            const threads = yield* sql<{ readonly isolation: string | null }>`
+            SELECT json_extract(payload_json, '$.isolation') AS isolation
+            FROM orchestration_v2_projection_threads
             WHERE thread_id = ${threadId} LIMIT 1
           `;
-            if (threads.length === 0) {
+            if (threads[0] === undefined) {
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             }
             // Select checkpoint metadata only; diffs need neither transcripts nor large run/checkpoint JSON.
@@ -7534,7 +7537,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ORDER BY scope_id ASC, ordinal_within_scope ASC
             `,
             ]);
-            return yield* decodeCheckpointContext({ runs, checkpointScopes, checkpoints });
+            return yield* decodeCheckpointContext({
+              runs,
+              checkpointScopes,
+              checkpoints,
+              ...(threads[0].isolation === "vm" ? { isolation: "vm" } : {}),
+            });
           }),
         )
         .pipe(
@@ -7689,7 +7697,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ? undefined
                   : yield* decodeProviderThreadPayload(providerRows[0].payload_json),
               preservedCheckpointOrdinals: preservedRows.map(({ ordinal }) => ordinal),
-              snapshotsMissing: threadRows[0].side_chat === 1 || threadRows[0].isolation === "vm",
+              snapshotsMissing: threadRows[0].side_chat === 1,
               thread: {
                 projectId: threadRows[0].project_id,
                 worktreePath: threadRows[0].worktree_path,

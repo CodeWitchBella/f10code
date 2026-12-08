@@ -273,21 +273,7 @@ interface DiffPanelProps {
   visible: boolean;
 }
 
-export default function DiffPanel(props: DiffPanelProps) {
-  const gt = useGT();
-  // A VM thread's checkout is in its guest; the host folder is another tree.
-  const vmThread = useQuietThreadShell(useThreadRouteRef())?.isolation === "vm";
-  if (!vmThread) return <DiffPanelContent {...props} />;
-  return (
-    <DiffPanelShell mode={props.mode ?? "inline"} header={null}>
-      <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
-        {gt`Not available in VM threads.`}
-      </div>
-    </DiffPanelShell>
-  );
-}
-
-function DiffPanelContent({
+export default function DiffPanel({
   mode = "inline",
   composerDraftTarget,
   workspaceMutationId,
@@ -330,6 +316,9 @@ function DiffPanelContent({
       : null,
   );
   const activeThread = serverThread ?? draftThread;
+  // A VM thread's checkout is in its guest, and the host folder it would fall back to is another
+  // tree: it shows only its turn diffs, which the server reads from the guest.
+  const vmThread = activeThread?.isolation === "vm";
   const panelThreadRef =
     routeThreadRef ??
     (draftThread ? scopeThreadRef(draftThread.environmentId, draftThread.threadId) : null);
@@ -344,7 +333,9 @@ function DiffPanelContent({
         }
       : null,
   );
-  const activeCwd = activeThread?.worktreePath ?? activeProject?.workspaceRoot;
+  const activeCwd = vmThread
+    ? undefined
+    : (activeThread?.worktreePath ?? activeProject?.workspaceRoot);
   const serverConfig = useAtomValue(
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
   );
@@ -378,7 +369,7 @@ function DiffPanelContent({
   // The checkout the Git scopes read: the thread's folder, or a repository the thread changed.
   // A plain folder has no history of its own, so it starts on the latest one changed.
   const repositoryStructure = useQuietThreadProjection(routeThreadRef);
-  const tracksFolders = (activeProject?.trackedFolders?.length ?? 0) > 0;
+  const tracksFolders = !vmThread && (activeProject?.trackedFolders?.length ?? 0) > 0;
   const threadWorktreePath = activeThread?.worktreePath ?? null;
   // Unchanged repositories are listed too: work done outside a turn only shows in these scopes.
   const taskFolderScopeKey =
@@ -434,7 +425,7 @@ function DiffPanelContent({
   const gitRepository =
     savedGitRepository ?? (threadFolderIsRepo ? null : (gitRepositories[0] ?? null));
   const gitCwd = gitRepositoryResolving ? null : (gitRepository?.cwd ?? activeCwd);
-  const isGitRepo = threadFolderIsRepo || gitRepository !== null;
+  const isGitRepo = !vmThread && (threadFolderIsRepo || gitRepository !== null);
   const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadRef);
   const orderedTurnDiffSummaries = turnDiffSummaries.toSorted((left, right) => {
     if (left.checkpointTurnCount !== right.checkpointTurnCount) {
@@ -448,7 +439,8 @@ function DiffPanelContent({
   );
   // A plain folder holding tracked repositories has no branch or working tree of its own; every
   // way into the panel lands on its latest turn.
-  const turnDiffsOnly = !isGitRepo && hasRepositoryChanges;
+  const turnDiffsOnly = vmThread || (!isGitRepo && hasRepositoryChanges);
+  const hasTurnDiffs = isGitRepo || hasRepositoryChanges || vmThread;
   const diffSelection: DiffPanelSelection =
     turnDiffsOnly &&
     latestTurn !== undefined &&
@@ -537,10 +529,7 @@ function DiffPanelContent({
         }
       : null;
   const checkpointDiffScopeKey =
-    (isGitRepo || hasRepositoryChanges) &&
-    selectedTurn !== undefined &&
-    activeThread &&
-    selectedCheckpointRange
+    hasTurnDiffs && selectedTurn !== undefined && activeThread && selectedCheckpointRange
       ? JSON.stringify([
           activeThread.environmentId,
           activeThreadId,
@@ -559,7 +548,7 @@ function DiffPanelContent({
       ignoreWhitespace: diffIgnoreWhitespace,
       cacheScope: selectedTurn ? `turn:${selectedTurn.runId}` : null,
     },
-    { enabled: visible && (isGitRepo || hasRepositoryChanges) && selectedTurn !== undefined },
+    { enabled: visible && hasTurnDiffs && selectedTurn !== undefined },
   );
   const checkpointDiffData = useRetainedScopedValue(
     checkpointDiffScopeKey,
@@ -1153,6 +1142,8 @@ function DiffPanelContent({
     ) : null;
   };
   const openDiffFile = (filePath: string) => {
+    // Its files are in the guest; the host has none of them to open.
+    if (vmThread) return;
     const repositoryFile = repositoryFileTarget(filePath);
     openDiffFilePrimaryAction({
       // The file viewer reads below the thread's folder; a repository outside it opens in the editor.
@@ -1847,11 +1838,11 @@ function DiffPanelContent({
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>Select a thread to inspect turn diffs.</T>
         </div>
-      ) : !isGitRepo && !hasRepositoryChanges && !toolCallSelection ? (
+      ) : !hasTurnDiffs && !toolCallSelection ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>Turn diffs are unavailable because this project is not a git repository.</T>
         </div>
-      ) : selectedRunId !== null && orderedTurnDiffSummaries.length === 0 ? (
+      ) : (selectedRunId !== null || turnDiffsOnly) && orderedTurnDiffSummaries.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>No completed turns yet.</T>
         </div>
@@ -1954,7 +1945,7 @@ function DiffPanelContent({
                         node instanceof HTMLElement && node.hasAttribute("data-title"),
                     );
                     const filePath = title?.textContent;
-                    if (!filePath) return;
+                    if (!filePath || vmThread) return;
                     event.preventDefault();
                     const repositoryFile = repositoryFileTarget(filePath);
                     onFileContextMenu(

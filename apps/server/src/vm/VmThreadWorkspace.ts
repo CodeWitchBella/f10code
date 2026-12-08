@@ -6,6 +6,7 @@
  */
 import { ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import {
   VM_GUEST_HOME,
   type VmError,
@@ -109,6 +110,37 @@ const make = Effect.gen(function* () {
   const hostGitIdentity = yield* Effect.cached(
     Effect.all({ name: readGitConfig("user.name"), email: readGitConfig("user.email") }),
   );
+  // A turn's checkpoint baseline prepares the guest beside its session; two checkouts of a
+  // fresh disk would race for its index.
+  const threadLocks = yield* KeyedLock.make<ThreadId>();
+
+  const provision = Effect.fnUntraced(function* (threadId: ThreadId, branch: string) {
+    const handle = yield* runtime.ensure(threadId);
+    const identity = yield* hostGitIdentity;
+    const provisioned = yield* handle.exec({
+      command: [
+        "/bin/sh",
+        "-c",
+        PROVISION_SCRIPT,
+        "sh",
+        branch,
+        identity.name ?? "",
+        identity.email ?? "",
+      ],
+      cwd: VM_GUEST_HOME,
+    });
+    if (provisioned.exitCode !== 0) {
+      return yield* new VmThreadCloneError({ threadId, cause: provisioned.stderr });
+    }
+    const mirror = vmMirrorDirectory(path, baseDir, threadId);
+    const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
+    if (mirrored && provisioned.stdout.trim() !== "transcripts") {
+      yield* handle
+        .copyInDirectory({ hostPath: mirror, guestPath: GUEST_CLAUDE_DIR })
+        .pipe(Effect.mapError((cause) => new VmThreadTranscriptsError({ threadId, cause })));
+    }
+    return handle;
+  });
 
   return {
     prepare: Effect.fn("VmThreadWorkspace.prepare")(function* (input: {
@@ -118,38 +150,7 @@ const make = Effect.gen(function* () {
       if (input.branch === null) {
         return yield* new VmThreadNoBranchError({ threadId: input.threadId });
       }
-      const handle = yield* runtime.ensure(input.threadId);
-      const identity = yield* hostGitIdentity;
-      const provisioned = yield* handle.exec({
-        command: [
-          "/bin/sh",
-          "-c",
-          PROVISION_SCRIPT,
-          "sh",
-          input.branch,
-          identity.name ?? "",
-          identity.email ?? "",
-        ],
-        cwd: VM_GUEST_HOME,
-      });
-      if (provisioned.exitCode !== 0) {
-        return yield* new VmThreadCloneError({
-          threadId: input.threadId,
-          cause: provisioned.stderr,
-        });
-      }
-      const mirror = vmMirrorDirectory(path, baseDir, input.threadId);
-      const mirrored = yield* fileSystem.exists(mirror).pipe(Effect.orElseSucceed(() => false));
-      if (mirrored && provisioned.stdout.trim() !== "transcripts") {
-        yield* handle
-          .copyInDirectory({ hostPath: mirror, guestPath: GUEST_CLAUDE_DIR })
-          .pipe(
-            Effect.mapError(
-              (cause) => new VmThreadTranscriptsError({ threadId: input.threadId, cause }),
-            ),
-          );
-      }
-      return handle;
+      return yield* threadLocks.withLock(input.threadId, provision(input.threadId, input.branch));
     }),
   };
 });

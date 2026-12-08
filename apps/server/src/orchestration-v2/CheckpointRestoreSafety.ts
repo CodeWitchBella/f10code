@@ -24,7 +24,7 @@ export const SHARED_WORKSPACE_RESTORE_MESSAGE =
 // Check isolation at admission and rollback; checkpoints restore whole checkouts, which may become shared.
 export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpointRestoreIsolated")(
   function* (
-    thread: Pick<OrchestrationV2AppThread, "id" | "worktreePath">,
+    thread: Pick<OrchestrationV2AppThread, "id" | "worktreePath" | "isolation">,
     scope: Pick<OrchestrationV2CheckpointScope, "cwd">,
     /** The task folder the thread works in: a file restore reaches its repository worktrees too. */
     taskFolder: Pick<TaskFolder, "repositories"> | null,
@@ -35,6 +35,8 @@ export const isCheckpointRestoreIsolated = Effect.fn("orchestrationV2.isCheckpoi
       readonly path: Path.Path;
     },
   ) {
+    // A VM thread's guest workspace is its own: VM threads have no side chats or delegates.
+    if (thread.isolation === "vm") return true;
     const { fileSystem, projections, projects, path } = dependencies;
     const contains = (parent: string, child: string) => {
       const relative = path.relative(parent, child);

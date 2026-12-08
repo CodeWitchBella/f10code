@@ -23312,5 +23312,6 @@
     ["path"],
     ". vp run vm:image le construit."
   ],
-  "f311c0d368fe577b": "Cette version de T3 Code n’inclut pas l’agent invité de la VM, elle ne peut donc pas exécuter de fils en VM."
+  "f311c0d368fe577b": "Cette version de T3 Code n’inclut pas l’agent invité de la VM, elle ne peut donc pas exécuter de fils en VM.",
+  "1e6b74c8cfc12cec": "Aucun tour terminé pour l’instant."
 }

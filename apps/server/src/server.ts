@@ -157,6 +157,7 @@ import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
+import * as VmCheckpointStore from "./vm/VmCheckpointStore.ts";
 import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
@@ -595,7 +596,11 @@ const layerVcs = Layer.empty.pipe(
   ),
 );
 
-const layerCheckpointStore = CheckpointStore.layer.pipe(Layer.provide(layerVcsDriverRegistry));
+// VM threads' checkpoints route to their guests; every other folder's stay on the host.
+const layerCheckpointStore = VmCheckpointStore.layer.pipe(
+  Layer.provide(CheckpointStore.layer.pipe(Layer.provide(layerVcsDriverRegistry))),
+  Layer.provide(VmNetworkProxy.layerRepositorySource),
+);
 
 const layerPortScanner = PortScanner.layer.pipe(
   Layer.provide(ProcessRunner.layer),

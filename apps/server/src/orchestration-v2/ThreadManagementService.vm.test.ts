@@ -70,8 +70,11 @@ it.effect.each([
         );
       }).pipe(Effect.provide(layerTest));
       expect(actions).toEqual(acted);
-      // The thread stays as it was: the next message boots or recreates the VM.
-      expect(dispatched).toEqual([]);
+      // The thread stays as it was, the next message boots or recreates the VM, and a deleted
+      // disk takes the thread's checkpoints with it.
+      expect(dispatched.map((command) => (command as { type: string }).type)).toEqual(
+        actions.includes("delete") ? ["checkpoint.discard"] : [],
+      );
       expect(outcome).toBe(status === "running" ? "ThreadVmRunActiveError" : "acted");
     }),
 );

@@ -42,6 +42,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { RuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { vmCheckpointScope } from "../vm/VmCheckpointStore.ts";
 
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
@@ -179,6 +180,8 @@ export const layer: Layer.Layer<
         context;
       const restoreFiles = input.restoreFiles !== false;
       const { worktreePath, branch } = context.thread;
+      // A VM thread's checkpoints are in its guest, and it reaches no host repositories.
+      const vmThread = context.thread.isolation === "vm";
       const taskFolder = worktreePath === null ? null : yield* taskFolders.find(worktreePath);
       // A linked project folder is not a repository: it has no snapshot, by design.
       const linkedProjectFolder = taskFolder !== null && !taskFolder.projectIsWorktree;
@@ -399,8 +402,9 @@ export const layer: Layer.Layer<
           repositories: unrestorable.map((repository) => repository.cwd),
         });
       }
+      const restoreScope = vmThread ? vmCheckpointScope(scope, input.threadId) : scope;
       const restoreTargets = [
-        ...(checkpoint.status === "ready" ? [{ scope, checkpoint }] : []),
+        ...(checkpoint.status === "ready" ? [{ scope: restoreScope, checkpoint }] : []),
         ...repositoryTargets,
       ];
       if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
@@ -461,7 +465,10 @@ export const layer: Layer.Layer<
               providerThreadTurns,
             });
       if (restoreFiles) {
-        yield* checkpoints.restore({ targets: restoreTargets, scopes: [scope, ...repositories] });
+        yield* checkpoints.restore({
+          targets: restoreTargets,
+          scopes: [restoreScope, ...repositories],
+        });
       }
       // Lock against full-row thread writes that could restore the old native session after rollback.
       yield* threadCommands.withLock(
@@ -603,20 +610,24 @@ export const layer: Layer.Layer<
       // is taken after them.
       const staleScopeCheckpoints = staleCheckpoints.filter((stale) => stale.scopeId === scope.id);
       if (staleScopeCheckpoints.length > 0) {
-        yield* checkpoints.deleteStaleRefs({ scope, checkpoints: staleScopeCheckpoints }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Edit from here kept stale checkpoint refs", {
-              threadId: input.threadId,
-              cause,
-            }),
-          ),
-        );
+        yield* checkpoints
+          .deleteStaleRefs({ scope: restoreScope, checkpoints: staleScopeCheckpoints })
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Edit from here kept stale checkpoint refs", {
+                threadId: input.threadId,
+                cause,
+              }),
+            ),
+          );
       }
-      yield* checkpoints.discardRepositorySnapshots({
-        rootScope: scope,
-        thread: context.thread,
-        ordinals: runsToRollback.map((run) => run.ordinal),
-      });
+      if (!vmThread) {
+        yield* checkpoints.discardRepositorySnapshots({
+          rootScope: scope,
+          thread: context.thread,
+          ordinals: runsToRollback.map((run) => run.ordinal),
+        });
+      }
     }, Effect.scoped);
 
     return CheckpointRollbackServiceV2.of({

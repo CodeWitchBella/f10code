@@ -1733,6 +1733,18 @@ const make = Effect.gen(function* () {
   )(function* (threadId) {
     const onError = (cause: unknown) => new ThreadVmDeleteError({ threadId, cause });
     yield* whenVmIdle(threadId, vmRuntime.delete(threadId).pipe(Effect.mapError(onError)), onError);
+    // The disk was the only copy of the thread's checkpoints.
+    yield* orchestrator
+      .dispatch({
+        type: "checkpoint.discard",
+        commandId: CommandId.make(`server:vm-delete:${threadId}:${yield* Clock.currentTimeMillis}`),
+        threadId,
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Delete VM kept checkpoints its disk held", { threadId, cause }),
+        ),
+      );
   });
 
   const stopVm: ThreadManagementServiceShape["stopVm"] = Effect.fn(

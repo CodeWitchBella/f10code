@@ -419,10 +419,9 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
               alwaysVisible
             />
             <div className="flex items-center gap-0.5">
-              <RevertUserMessageButton
-                turnCount={revertTurnCount ?? null}
-                messageId={row.message.id}
-              />
+              {typeof revertTurnCount === "number" && (
+                <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+              )}
               <MessageCopyButton text={text} variant="ghost" />
               {promptLink !== null && (
                 <MessageCopyButton
@@ -932,7 +931,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         )}
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
-        <RevertUserMessageButton turnCount={revertTurnCount ?? null} messageId={row.message.id} />
+        {typeof revertTurnCount === "number" && (
+          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+        )}
         {copyText && (
           <MessageCopyButton
             text={contextClipboardFragment ? copyText : plainText}
@@ -1227,19 +1228,16 @@ function UserMessageIntentMarker({
   );
 }
 
-/** No turn count hides it, except in a VM thread, which has no checkpoints and says so. */
 function RevertUserMessageButton({
   turnCount,
   messageId,
 }: {
-  turnCount: number | null;
+  turnCount: number;
   messageId: MessageId;
 }) {
   const ctx = use(TimelineRowCtx);
   const activity = use(TimelineRowActivityCtx);
   const gt = useGT();
-  const disabledReason = turnCount === null ? ctx.vmDisabledReason : null;
-  if (turnCount === null && disabledReason === null) return null;
 
   return (
     <SharedTooltipTrigger
@@ -1248,17 +1246,12 @@ function RevertUserMessageButton({
           type="button"
           size="xs"
           variant="ghost"
-          disabled={
-            disabledReason === null && (activity.isRevertingCheckpoint || activity.isWorking)
-          }
-          aria-disabled={disabledReason !== null || undefined}
-          onClick={() => {
-            if (turnCount !== null) ctx.onRevertToTurnCount(turnCount, messageId);
-          }}
+          disabled={activity.isRevertingCheckpoint || activity.isWorking}
+          onClick={() => ctx.onRevertToTurnCount(turnCount, messageId)}
           aria-label={gt`Edit from here`}
         />
       }
-      label={disabledReason ?? <T>Edit from here</T>}
+      label={<T>Edit from here</T>}
     >
       <PencilIcon className="size-3" />
     </SharedTooltipTrigger>

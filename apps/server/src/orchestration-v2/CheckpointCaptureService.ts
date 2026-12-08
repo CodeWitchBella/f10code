@@ -23,6 +23,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import { vmCheckpointScope } from "../vm/VmCheckpointStore.ts";
 
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
 const REPOSITORY_CAPTURE_CONCURRENCY = 6;
@@ -114,6 +115,9 @@ export const layer: Layer.Layer<
         });
       }
 
+      // A VM thread's workspace is its guest's; its scope's folder names the guest.
+      const vmThread = context.thread?.isolation === "vm";
+      const target = vmThread ? vmCheckpointScope(scope, input.threadId) : scope;
       const capturedAt = yield* DateTime.now;
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
       const isPreserved = (ordinalWithinScope: number) =>
@@ -122,7 +126,7 @@ export const layer: Layer.Layer<
       // thread's scope may already be a later run's: one queued meanwhile, or sent after Stop.
       const materializeBaseline = (ordinalWithinScope: number) =>
         checkpoints.materializeBaselineCheckpoint({
-          scope,
+          scope: target,
           ordinalWithinScope,
           nodeId: rootNode.id,
           capturedAt: run.requestedAt,
@@ -131,7 +135,7 @@ export const layer: Layer.Layer<
       // The tracked Git folders the thread reaches now. One added since the turn began has no
       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
       const repositoryScopes =
-        snapshotsMissing || context.thread === undefined
+        snapshotsMissing || vmThread || context.thread === undefined
           ? []
           : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
       const nested =
@@ -145,14 +149,14 @@ export const layer: Layer.Layer<
       // Each scope is checked on its own, so a retried capture fills only what is missing.
       const captureRoot = Effect.gen(function* () {
         // Materializing a baseline waits on the folder's lock before the capture does.
-        const capturesBeforeLock = yield* checkpoints.capturesSoFar(scope.cwd);
+        const capturesBeforeLock = yield* checkpoints.capturesSoFar(target.cwd);
         const threadStartCheckpoint =
           baselineOrdinalWithinScope === 0 || isPreserved(0) ? null : yield* materializeBaseline(0);
         const baselineCheckpoint = isPreserved(baselineOrdinalWithinScope)
           ? null
           : yield* materializeBaseline(baselineOrdinalWithinScope);
         const checkpoint = yield* checkpoints.capture({
-          scope,
+          scope: target,
           runId: run.id,
           nodeId: rootNode.id,
           ordinalWithinScope: run.ordinal,
@@ -336,29 +340,24 @@ export const layer: Layer.Layer<
                 occurredAt: capturedAt,
                 payload: checkpoint,
               },
-              // A VM thread has no checkpoints to show; its missing record only marks the capture done.
-              ...(context.thread?.isolation === "vm"
-                ? []
-                : [
-                    {
-                      id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
-                      type: "turn-item.updated" as const,
-                      threadId: input.threadId,
-                      runId: run.id,
-                      nodeId: rootNode.id,
-                      driver: providerThread.driver,
-                      providerInstanceId: run.providerInstanceId,
-                      occurredAt: capturedAt,
-                      payload: makeCheckpointTurnItem({
-                        idAllocator: ids,
-                        run,
-                        rootNode,
-                        providerThread,
-                        checkpoint,
-                        completedAt: capturedAt,
-                      }),
-                    },
-                  ]),
+              {
+                id: yield* ids.allocate.event({ threadId: input.threadId, commandId }),
+                type: "turn-item.updated",
+                threadId: input.threadId,
+                runId: run.id,
+                nodeId: rootNode.id,
+                driver: providerThread.driver,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: capturedAt,
+                payload: makeCheckpointTurnItem({
+                  idAllocator: ids,
+                  run,
+                  rootNode,
+                  providerThread,
+                  checkpoint,
+                  completedAt: capturedAt,
+                }),
+              },
               ...(stopRequest?.type !== "run_interrupt_request"
                 ? []
                 : [

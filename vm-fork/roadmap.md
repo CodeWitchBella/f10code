@@ -33,6 +33,8 @@ commit records how.
   however far the repository moved. A thread on a branch far from the layer's writes the difference
   to its own disk (about 135 MiB for `main` against a 9 MiB thread on the layer's branch in this
   repository).
+- **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
+  brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
 - **Code health.** Preview and asset URL refusals live in `ws.ts` handlers because those services
   can't read threads. `VmProxy`'s provider forwarding fails with Node's `Error`. Display-only host
   reads for VM threads (the auto-compact window report, the auto-mode notice) still read the host's
@@ -59,9 +61,6 @@ commit records how.
   MCP servers on the host and expose them through the proxy so their secrets stay out.
 - **Clients.** The web client sending `force-worktree` so only old and mobile clients get
   remapped by **Worktree means VM**.
-- **Turn checkpoints.** VM turns record a missing checkpoint, so VM threads have no turn diffs,
-  rewind, or editing an earlier message. Capture each turn's checkpoint by running Git in the guest
-  through the exec seam, as the host does in a worktree, and restore it there on rewind.
 - **Host features for VM threads.** The file browser and search, previews and dev-server
   detection, through the same exec seam. Starting a VM thread from uncommitted local changes.
 - **Hardening.** The jailer as an opt-in. A userspace network stack over vsock if proxy-only

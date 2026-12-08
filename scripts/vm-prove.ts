@@ -1537,6 +1537,24 @@ const awaitSettledRun = (client: T3Client, threadId: ThreadId, runs = 1) =>
     }),
   );
 
+// The effect worker captures a run's checkpoint after the run settles.
+const awaitRunCheckpoint = (client: T3Client, threadId: ThreadId) =>
+  client["orchestration.subscribeThread"]({ threadId }).pipe(
+    Stream.mapEffect((item) =>
+      item.kind === "snapshot"
+        ? Effect.succeed(item.projection)
+        : client["orchestration.getThreadProjection"]({ threadId }),
+    ),
+    Stream.map((projection) =>
+      projection.checkpoints.find((checkpoint) => checkpoint.runId !== null),
+    ),
+    Stream.filter((checkpoint) => checkpoint !== undefined),
+    Stream.runHead,
+    Effect.map(Option.getOrUndefined),
+    Effect.timeoutOrElse({ duration: "2 minutes", orElse: () => Effect.undefined }),
+    Effect.catch(() => Effect.undefined),
+  );
+
 const blockedNotices = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) =>
     item.type === "system_notice" && item.networkBlocked !== undefined
@@ -1670,6 +1688,10 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
               .git(fixtures.project, ["show", `${landed}:PROOF.md`])
               .pipe(Effect.orElseSucceed(() => ""));
       const runs = projection.runs.map((run) => run.status);
+      const turnCheckpoint = yield* awaitRunCheckpoint(client, threadId);
+      const hostCheckpointRefs = yield* fixtures
+        .git(fixtures.project, ["for-each-ref", "--format=%(refname)", "refs/t3"])
+        .pipe(Effect.orElseSucceed(() => "(unreadable)"));
       checks.push(
         check(
           "0 happy path",
@@ -1699,6 +1721,14 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           "The push was forwarded to the bare origin",
           pushed !== "" && pushed === landed,
           `origin ${branch || "(no branch)"} at ${pushed.slice(0, 10) || "(missing)"}`,
+        ),
+        check(
+          "0 happy path",
+          "The turn's checkpoint was taken in the guest, never in the project folder",
+          turnCheckpoint?.status === "ready" &&
+            turnCheckpoint.files.some((file) => file.path === "PROOF.md") &&
+            hostCheckpointRefs.trim() === "",
+          `checkpoint ${turnCheckpoint?.status ?? "(none)"} with ${turnCheckpoint?.files.map((file) => file.path).join(", ") || "no files"}; project folder checkpoint refs: ${hostCheckpointRefs.trim() || "none"}`,
         ),
       );
       yield* Console.log("Turn finished; probing from the guest through the VM terminal...");

@@ -1613,7 +1613,6 @@ export default function ChatView(props: ChatViewProps) {
     activeProviderStatus;
   const supportsConversationRollback =
     canOperateThread &&
-    !vmThread &&
     conversationProviderStatus !== null &&
     conversationProviderStatus.supportsConversationRollback !== false;
   const phase = derivePhase(activeRuntime);
@@ -2081,12 +2080,13 @@ export default function ChatView(props: ChatViewProps) {
   const knownIsGitRepo = liveIsGitRepo ?? recallCheckoutIsRepo(environmentId, gitStatusCwd);
   // Unknown status counts as a repository; a VM thread has no host checkout to ask.
   const isGitRepo = !vmThread && (knownIsGitRepo ?? true);
-  // A plain folder holding tracked repositories has turn diffs without being a Git repository.
-  const diffAvailable =
-    !vmThread &&
-    (isGitRepo ||
+  // A plain folder holding tracked repositories has turn diffs without being a Git repository, and
+  // a VM thread's turn diffs come from its guest.
+  const diffAvailable = vmThread
+    ? turnDiffSummaries.length > 0
+    : isGitRepo ||
       (activeProject?.trackedFolders?.length ?? 0) > 0 ||
-      turnDiffSummaries.some((summary) => summary.repositories !== undefined));
+      turnDiffSummaries.some((summary) => summary.repositories !== undefined);
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
@@ -2367,7 +2367,8 @@ export default function ChatView(props: ChatViewProps) {
     latestRun: activeLatestRun,
     latestRunSettled,
     turnDiffSummaries,
-    isGitRepo: gitStatusQuery.data?.isRepo,
+    // A VM thread's turn diffs come from its guest's repository.
+    isGitRepo: vmThread || gitStatusQuery.data?.isRepo,
     linkedPullRequest: linkedThreadPullRequest,
     hasLinkedPullRequestDetail,
     pullRequestsKey: proactivePullRequestsKey,

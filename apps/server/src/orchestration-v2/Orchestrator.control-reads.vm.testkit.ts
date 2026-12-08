@@ -1,8 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
-  CheckpointId,
-  CheckpointScopeId,
   CommandId,
   MessageId,
   ProjectId,
@@ -113,16 +111,6 @@ it.effect.each([
       commandId: CommandId.make("vm:adopt-folder"),
       threadId,
       projectId: ProjectId.make("project:vm-elsewhere"),
-    }),
-  },
-  {
-    feature: "Rewinding",
-    command: (threadId: ThreadId) => ({
-      type: "checkpoint.rollback" as const,
-      commandId: CommandId.make("vm:rewind"),
-      threadId,
-      scopeId: CheckpointScopeId.make("scope:vm"),
-      checkpointId: CheckpointId.make("checkpoint:vm"),
     }),
   },
   {

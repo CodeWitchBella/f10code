@@ -119,7 +119,7 @@ To end everything running in a VM but keep its disk, choose **Stop VM…** from 
 
 Archiving a VM thread stops its VM the same way, ending a turn that's still running, and keeps its disk. After you unarchive the thread, the next turn or terminal starts the VM fresh, with the agent's files as it left them.
 
-**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch in your repository, and Claude continues the same conversation. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
+**Delete VM…**, in the same menus, removes the VM and its disk, so uncommitted or unpushed work in the VM is lost. The conversation stays: the next message or terminal creates a fresh VM from the thread's branch in your repository, and Claude continues the same conversation. Earlier turns' diffs go with the disk, and rewinding to an earlier message then keeps only the conversation, not the files. You can't delete a VM while the agent works in it; stop the turn first. An open terminal on the VM closes.
 
 Deleting the thread deletes its VM as well.
 
@@ -127,7 +127,6 @@ Deleting the thread deletes its VM as well.
 
 These features act on files or processes on the host, so web and desktop mark them as not available in VM threads, or hide them:
 
-- Checkpoints: turn diffs, rewind, and editing an earlier message.
 - Forks and side chats.
 - The files panel, file picker, content search, and `@` file mentions, and opening the agent's file links on your machine.
 - Built-in browser previews and devices.

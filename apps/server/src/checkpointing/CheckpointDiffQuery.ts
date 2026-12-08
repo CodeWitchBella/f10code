@@ -33,6 +33,7 @@ import {
   type CheckpointServiceError,
 } from "./Errors.ts";
 import * as CheckpointStore from "./CheckpointStore.ts";
+import { vmCheckpointCwd } from "../vm/VmCheckpointStore.ts";
 import { isGitImport, parseTurnDiffFilesFromNumstat, type TurnDiffFileSummary } from "./Diffs.ts";
 
 // Windows limits a command line to 32,767 characters. Leave room for the rest of git's arguments.
@@ -429,7 +430,8 @@ export const make = Effect.gen(function* () {
       const excludePaths = nested?.get(toScope.id);
       const diff = yield* patchBetween(
         {
-          cwd: toScope.cwd,
+          // A VM thread's checkpoints are in its guest.
+          cwd: projection.isolation === "vm" ? vmCheckpointCwd(input.threadId) : toScope.cwd,
           fromCheckpointRef,
           toCheckpointRef: toCheckpoint.ref,
           fallbackFromToHead: false,

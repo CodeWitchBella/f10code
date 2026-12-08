@@ -4396,6 +4396,12 @@ const OrchestrationV2InternalCommand = Schema.Union([
     requestId: CommandId,
     message: TrimmedNonEmptyString,
   }),
+  /** Delete VM removed the guest that kept the thread's checkpoints: they go with it. */
+  Schema.Struct({
+    type: Schema.Literal("checkpoint.discard"),
+    commandId: CommandId,
+    threadId: ThreadId,
+  }),
   /** Delivering the answer to request `requestId` failed on its last attempt. */
   Schema.Struct({
     type: Schema.Literal("runtime-request.delivery.fail"),

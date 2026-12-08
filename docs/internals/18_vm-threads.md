@@ -56,8 +56,15 @@ refused.
   reaches a thread's folder must check `isolation` first and refuse; otherwise it acts on the
   user's host checkout, the data the VM keeps out. Clients resolve a thread's host folder with
   `threadHostCheckout` (client-runtime). `refuseInVmThread` in the orchestrator is the
-  pattern, and checkpoints, host Git actions, previews, asset URLs, devices, handoff, fork and
-  rewind follow it. When the thread can't be read, treat it as a VM thread.
+  pattern, and host Git actions, previews, asset URLs, devices, handoff and fork follow it. When
+  the thread can't be read, treat it as a VM thread.
+- **A VM thread's checkpoints live in its guest.** Capture, diff, and restore run Git in
+  `/workspace` through the VM handle
+  ([`VmCheckpointStore`](../../apps/server/src/vm/VmCheckpointStore.ts)). Callers pass
+  `vmCheckpointScope`, whose folder is a per-thread key no host path matches, so a VM scope can
+  never reach the host checkout and threads don't share checkpoint locks. Reads never create a
+  disk; **Delete VM** takes the snapshots with it and marks the thread's checkpoints missing
+  (`checkpoint.discard`), so a rewind past it keeps only the conversation.
 - **VM support is a provider capability.** Launch (`ThreadLaunchService.resolveWorkspaceIsolation`)
   and every runtime policy resolve check the instance snapshot's `supportsVmIsolation`, never the
   driver; a run whose provider lacks it fails visibly. Right after the server starts, a snapshot

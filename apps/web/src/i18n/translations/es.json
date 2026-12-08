@@ -23193,5 +23193,6 @@
     ["path"],
     ". vp run vm:image lo compila."
   ],
-  "f311c0d368fe577b": "Esta compilación de T3 Code no incluye el agente invitado de la VM, así que no puede ejecutar hilos en VM."
+  "f311c0d368fe577b": "Esta compilación de T3 Code no incluye el agente invitado de la VM, así que no puede ejecutar hilos en VM.",
+  "1e6b74c8cfc12cec": "Aún no hay turnos completados."
 }

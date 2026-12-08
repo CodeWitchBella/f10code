@@ -758,6 +758,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.user-input.dismiss":
     case "checkpoint.rollback":
     case "checkpoint.rollback.fail":
+    case "checkpoint.discard":
     case "thread.background-work.settle":
     case "thread.interrupt.unresponsive":
     case "thread.stop":
@@ -15945,8 +15946,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} is deleted.`,
         });
       }
-      // VM threads keep no checkpoints, and the conversation lives in the guest.
-      yield* refuseInVmThread(command, projection.thread, "Rewinding");
       const providerThread = projection.providerThreads.find(
         (candidate) => candidate.id === projection.thread.activeProviderThreadId,
       );
@@ -16226,6 +16225,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     },
   );
+
+  // Missing, like a folder that was never a repository: a rewind keeps only the conversation.
+  const dispatchCheckpointDiscard = Effect.fn("Orchestrator.dispatchCheckpointDiscard")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "checkpoint.discard" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { thread, checkpoints } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["checkpoints"])
+      .pipe(mapDispatchError(command));
+    if (thread.deletedAt !== null) return;
+    const now = yield* DateTime.now;
+    for (const checkpoint of checkpoints) {
+      if (checkpoint.status !== "ready") continue;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "checkpoint.captured",
+        threadId: command.threadId,
+        ...(checkpoint.runId === null ? {} : { runId: checkpoint.runId }),
+        nodeId: checkpoint.nodeId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...checkpoint, status: "missing", files: [] },
+      });
+    }
+  });
 
   /**
    * Thread lineage and fork origin are immutable, so this
@@ -17707,6 +17733,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "checkpoint.rollback.fail":
         yield* dispatchCheckpointRollbackFail(command, events);
+        break;
+      case "checkpoint.discard":
+        yield* dispatchCheckpointDiscard(command, events);
         break;
       case "runtime-request.delivery.fail":
         yield* dispatchRuntimeRequestDeliveryFail(command, events);

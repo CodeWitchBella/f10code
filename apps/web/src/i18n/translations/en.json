@@ -22899,5 +22899,6 @@
   "43ab3d34f0c526f2": "VM network credentials",
   "bc473db2ac584880": "virtual machine token password secret header authorization pypi registry index proxy",
   "0feeaf20970f55d4": ["The VM guest agent is missing: ", ["path"], ". vp run vm:image builds it."],
-  "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads."
+  "f311c0d368fe577b": "This T3 Code build has no VM guest agent, so it can't run VM threads.",
+  "1e6b74c8cfc12cec": "No completed turns yet."
 }

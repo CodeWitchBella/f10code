@@ -24822,5 +24822,6 @@
   "43ab3d34f0c526f2": "Poświadczenia sieciowe VM",
   "bc473db2ac584880": "maszyna wirtualna token hasło sekret nagłówek autoryzacja poświadczenia pypi rejestr indeks proxy",
   "0feeaf20970f55d4": ["Brak agenta gościa VM: ", ["path"], ". Zbuduje go vp run vm:image."],
-  "f311c0d368fe577b": "Ta kompilacja T3 Code nie zawiera agenta gościa VM, więc nie może uruchamiać wątków VM."
+  "f311c0d368fe577b": "Ta kompilacja T3 Code nie zawiera agenta gościa VM, więc nie może uruchamiać wątków VM.",
+  "1e6b74c8cfc12cec": "Brak ukończonych tur."
 }
