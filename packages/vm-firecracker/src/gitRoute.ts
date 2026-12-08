@@ -102,14 +102,15 @@ while read -r old new ref; do
   echo "T3 Code is pushing $branch to origin from the host." >&2
   # From where a push in the project runs, so a relative origin URL resolves as it does there.
   git_dir=$PWD
+  # Git's own output stays on the host: it names origin's URL and host paths.
   (cd "$T3_PUSH_DIR" && exec env -i "$@" GIT_DIR="$git_dir" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
     -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
-    push origin "$ref:$ref") >&2
+    push origin "$ref:$ref") >/dev/null 2>&1
   status=$?
   case $status in
     0) echo "T3 Code pushed $branch to origin." >&2 ;;
     124 | 137) echo "T3 Code gave up pushing $branch to origin after ${UPSTREAM_TIMEOUT_SECONDS} seconds. $branch is updated in the project's repository on the host." >&2 ;;
-    *) echo "T3 Code could not push $branch to origin (git exited with $status). $branch is updated in the project's repository on the host." >&2 ;;
+    *) echo "T3 Code could not push $branch to origin (git exited with $status). $branch is updated in the project's repository on the host; pushing it from there shows why." >&2 ;;
   esac
 done
 exit 0

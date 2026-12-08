@@ -116,7 +116,7 @@ When a turn's request is blocked, the turn shows **Network request blocked** wit
 
 - In the VM, `origin` is your project's repository on the host, served by T3 Code (`http://git.t3.internal/project.git`).
 - `git push` from the VM can only fast-forward the thread's own branch. Pushes to other branches or tags, force-pushes, and deletions are refused with a `T3 Code refused …` message, and pushed objects are checked before they're stored. Your repository's own hooks don't run for these pushes.
-- An accepted push updates the branch in your project's repository at once, so you can review it on your machine. T3 Code then pushes the branch to your `origin` remote with your Git credentials and adds the result to the push output in the VM. If that upstream push fails, or the repository has no `origin`, the branch is still updated in your repository.
+- An accepted push updates the branch in your project's repository at once, so you can review it on your machine. T3 Code then pushes the branch to your `origin` remote with your Git credentials and tells the VM whether that push worked, without Git's own output, which names your remote and folders. If that upstream push fails, or the repository has no `origin`, the branch is still updated in your repository.
 - While the thread's branch is checked out in your project folder or one of its worktrees, pushes to it from the VM are refused. To review the branch, check out its commit instead (`git switch --detach <branch>`).
 - Commits made in the VM use the global Git name and email of the server's user.
 - The Git panel, **Commit & push**, and **Create PR** are hidden for VM threads: the agent pushes from its VM.

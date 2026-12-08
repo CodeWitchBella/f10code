@@ -929,7 +929,7 @@ describe("VmProxy git route", () => {
             } else if (origin === "unreachable") {
               assert.include(
                 push.stderr,
-                `remote: T3 Code could not push ${THREAD_BRANCH} to origin (git exited with 128). ${THREAD_BRANCH} is updated in the project's repository on the host.`,
+                `remote: T3 Code could not push ${THREAD_BRANCH} to origin (git exited with 128). ${THREAD_BRANCH} is updated in the project's repository on the host; pushing it from there shows why.`,
               );
             } else {
               assert.include(
@@ -938,6 +938,8 @@ describe("VmProxy git route", () => {
               );
             }
             assert.notInclude(push.stderr, "host-only");
+            // Git's upstream output names origin's URL and the host's paths.
+            assert.notInclude(push.stderr, root);
             assert.isFalse(yield* fs.exists(hooksRan));
           }).pipe(Effect.scoped);
         }
