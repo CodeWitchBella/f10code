@@ -116,7 +116,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         render={lockedRow}
         label={
           vmSelected
-            ? (vmOption?.disabledReason ?? resolveVmWorkspaceLabel(envLocked, m))
+            ? (vmOption?.note ?? resolveVmWorkspaceLabel(envLocked, m))
             : forceNewWorktree
               ? gt`Each model starts in its own worktree.`
               : (activeWorktreePath ??
@@ -178,7 +178,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         alignItemWithTrigger={false}
         {...composerFloatingLayerProps}
         className={
-          showPreviousWorktree || vmOption?.disabledReason || worktreeStartsVm
+          showPreviousWorktree || vmOption?.note || worktreeStartsVm
             ? "w-[min(21rem,calc(100vw-2rem))]"
             : undefined
         }
@@ -209,7 +209,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
               <WorkspaceItemContent
                 icon={BoxIcon}
                 label={resolveVmWorkspaceLabel(false, m)}
-                note={vmOption.disabledReason}
+                note={vmOption.note}
               />
             </SelectItem>
           ) : null}

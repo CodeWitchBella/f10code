@@ -168,12 +168,13 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The server's upkeep of its VM image, absent while it is current or the server doesn't update it
- * (a development server). VM starts wait for an update; the next start retries a `failed` one, and none can
- * start while it is `outdated`. `detail`: the error, or the missing tool.
+ * The server's upkeep of its VM image, absent while it is current or the server doesn't keep it
+ * (a development server). `missing`: not built yet, and the first VM start builds it (`building`).
+ * VM starts wait for a build; the next start retries a `failed` one, and none can start while a
+ * tool is missing (`outdated`, or `missing` with a `detail`). `detail`: the error, or the tool.
  */
 export const VmImageStatus = Schema.Struct({
-  status: Schema.Literals(["updating", "failed", "outdated"]),
+  status: Schema.Literals(["missing", "building", "updating", "failed", "outdated"]),
   detail: Schema.optionalKey(Schema.String),
 });
 export type VmImageStatus = typeof VmImageStatus.Type;

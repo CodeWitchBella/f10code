@@ -23116,11 +23116,15 @@
   "896482405bd18f66": "VM löschen…",
   "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
   "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
-  "fa266ef1c5bd58f2": ["Das Root-Dateisystem-Image der VM fehlt: ", ["path"]],
+  "7e245f87b312da32": [
+    "Das Root-Dateisystem-Image der VM fehlt: ",
+    ["path"],
+    ". vp run vm:image erstellt es."
+  ],
   "8fb9ebc9ce431103": "Das Root-Dateisystem-Image der VM fehlt auf diesem Server.",
-  "f6c31799ebe6902c": ["Der VM-Kernel fehlt: ", ["path"]],
+  "0bd36ec3c3aac0f2": ["Der VM-Kernel fehlt: ", ["path"], ". vp run vm:image lädt ihn herunter."],
   "042a28f97b6d16d4": "Der VM-Kernel fehlt auf diesem Server.",
-  "1cd46d84183769d4": ["Firecracker fehlt: ", ["path"]],
+  "af94e8c6bc2c358d": ["Firecracker fehlt: ", ["path"], ". vp run vm:image lädt es herunter."],
   "d88222de9d868ea0": "Firecracker fehlt auf diesem Server.",
   "c9283e84cafdf092": ["VM-Threads benötigen ", ["tool"], " auf diesem Server."],
   "a6d525935c3f4d23": "VM-Threads benötigen ein Tool, das auf diesem Server fehlt.",
@@ -23234,10 +23238,18 @@
   "1267c29c1d40bf6f": "Gelöscht",
   "d2cc02a47b8d4e4a": "Die VM dieses Threads wurde gelöscht. Die nächste Runde oder das nächste Terminal erstellt eine neue aus dem Branch des Threads.",
   "1d8634924b7cebf2": "Dieser Thread hat noch keine VM. Die nächste Runde oder das nächste Terminal erstellt eine aus dem Branch des Threads.",
+  "28f4b7e1a8b5de19": "Das VM-Image ist noch nicht erstellt. Der Start des ersten VM-Threads erstellt es, was einige Minuten dauern kann.",
+  "48cf6a5ff54994e9": [
+    "Das VM-Image ist noch nicht erstellt, und zum Erstellen wird ",
+    ["tool"],
+    " auf diesem Server benötigt."
+  ],
+  "aa3851a05209856c": "Das VM-Image wird erstellt, was einige Minuten dauern kann. VMs starten, sobald es fertig ist.",
   "373f09891a6b7876": "Das VM-Image wird aktualisiert. VMs starten, sobald es fertig ist.",
-  "3bdfa52292a30e73": "Zuerst wird das VM-Image aktualisiert. Die VM startet, sobald es fertig ist.",
-  "9fc24178ccacea16": [
-    "Das VM-Image konnte nicht aktualisiert werden: ",
+  "7d86ff46830335bb": "Image wird erstellt",
+  "2efe832cc44007b2": "Zuerst wird das VM-Image erstellt, was einige Minuten dauern kann. Die VM startet, sobald es fertig ist.",
+  "7c77ccbc34698186": [
+    "Das VM-Image konnte nicht erstellt werden: ",
     ["error"],
     " Details stehen in build.log im Image-Ordner. Beim nächsten VM-Start wird es erneut versucht."
   ],

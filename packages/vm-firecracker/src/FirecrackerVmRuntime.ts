@@ -1530,6 +1530,7 @@ const make = Effect.gen(function* () {
           kvmDevice: KVM_DEVICE,
           searchPath: environment.PATH,
           missingGuestAgent: guestAgentProbe,
+          buildsMissingImage: imageGate.buildsMissing,
         });
         if (!probe.availability.available || !("files" in probe)) {
           return yield* new VmUnavailableError({
@@ -1540,9 +1541,9 @@ const make = Effect.gen(function* () {
         entry.transition = "starting";
         entry.failure = undefined;
         yield* publish(threadId);
-        // The image a rebuild replaces lands under the same paths, so the probe's files stay valid.
+        // A build lands the image under the same paths, so the probe's files stay valid.
         const waitForImage = Effect.gen(function* () {
-          const wait = yield* imageGate;
+          const wait = yield* imageGate.wait;
           if (wait === undefined) return;
           entry.waitingFor = "image";
           yield* publish(threadId);
@@ -1669,6 +1670,7 @@ const make = Effect.gen(function* () {
     kvmDevice: KVM_DEVICE,
     searchPath: environment.PATH,
     missingGuestAgent: guestAgentProbe,
+    buildsMissingImage: imageGate.buildsMissing,
   }).pipe(Effect.map((probe) => probe.availability));
 
   // Every running VM hibernates, in use or not, by a deadline set at the first stop; a second

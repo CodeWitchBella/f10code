@@ -1922,10 +1922,8 @@ function ScheduledTaskEditorForm({
                     <SelectItem value="vm" disabled={vmOption.disabledReason !== null}>
                       <span className="flex min-w-0 flex-col">
                         <T>Create a new VM</T>
-                        {vmOption.disabledReason ? (
-                          <span className="text-xs text-muted-foreground">
-                            {vmOption.disabledReason}
-                          </span>
+                        {vmOption.note ? (
+                          <span className="text-xs text-muted-foreground">{vmOption.note}</span>
                         ) : null}
                       </span>
                     </SelectItem>

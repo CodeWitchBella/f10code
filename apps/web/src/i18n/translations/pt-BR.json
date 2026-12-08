@@ -23057,11 +23057,23 @@
   "896482405bd18f66": "Excluir VM…",
   "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
   "fa6cc9854c4941e0": "As threads em VM precisam de KVM, e /dev/kvm não está disponível neste servidor.",
-  "fa266ef1c5bd58f2": ["A imagem do sistema de arquivos raiz da VM não foi encontrada: ", ["path"]],
+  "7e245f87b312da32": [
+    "A imagem do sistema de arquivos raiz da VM não foi encontrada: ",
+    ["path"],
+    ". vp run vm:image a gera."
+  ],
   "8fb9ebc9ce431103": "A imagem do sistema de arquivos raiz da VM não foi encontrada neste servidor.",
-  "f6c31799ebe6902c": ["O kernel da VM não foi encontrado: ", ["path"]],
+  "0bd36ec3c3aac0f2": [
+    "O kernel da VM não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o baixa."
+  ],
   "042a28f97b6d16d4": "O kernel da VM não foi encontrado neste servidor.",
-  "1cd46d84183769d4": ["O Firecracker não foi encontrado: ", ["path"]],
+  "af94e8c6bc2c358d": [
+    "O Firecracker não foi encontrado: ",
+    ["path"],
+    ". vp run vm:image o baixa."
+  ],
   "d88222de9d868ea0": "O Firecracker não foi encontrado neste servidor.",
   "c9283e84cafdf092": ["As threads em VM precisam de ", ["tool"], " neste servidor."],
   "a6d525935c3f4d23": "As threads em VM precisam de uma ferramenta que este servidor não tem.",
@@ -23179,10 +23191,18 @@
   "1267c29c1d40bf6f": "Excluída",
   "d2cc02a47b8d4e4a": "A VM desta thread foi excluída. O próximo turno ou terminal cria uma nova a partir do branch da thread.",
   "1d8634924b7cebf2": "Esta thread ainda não tem VM. O próximo turno ou terminal cria uma a partir do branch da thread.",
+  "28f4b7e1a8b5de19": "A imagem da VM ainda não foi gerada. Iniciar a primeira thread em VM a gera, o que pode levar alguns minutos.",
+  "48cf6a5ff54994e9": [
+    "A imagem da VM ainda não foi gerada, e gerá-la exige ",
+    ["tool"],
+    " neste servidor."
+  ],
+  "aa3851a05209856c": "Gerando a imagem da VM, o que pode levar alguns minutos. As VMs iniciam quando ela ficar pronta.",
   "373f09891a6b7876": "Atualizando a imagem da VM. As VMs iniciam quando ela ficar pronta.",
-  "3bdfa52292a30e73": "Atualizando a imagem da VM primeiro. A VM inicia quando ela ficar pronta.",
-  "9fc24178ccacea16": [
-    "Não foi possível atualizar a imagem da VM: ",
+  "7d86ff46830335bb": "Gerando imagem",
+  "2efe832cc44007b2": "Gerando a imagem da VM primeiro, o que pode levar alguns minutos. A VM inicia quando ela ficar pronta.",
+  "7c77ccbc34698186": [
+    "Não foi possível gerar a imagem da VM: ",
     ["error"],
     " O build.log na pasta de imagens tem os detalhes. Iniciar uma VM tenta de novo."
   ],

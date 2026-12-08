@@ -24682,11 +24682,15 @@
   "896482405bd18f66": "Usuń VM…",
   "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
   "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
-  "fa266ef1c5bd58f2": ["Brak obrazu głównego systemu plików VM: ", ["path"]],
+  "7e245f87b312da32": [
+    "Brak obrazu głównego systemu plików VM: ",
+    ["path"],
+    ". vp run vm:image go zbuduje."
+  ],
   "8fb9ebc9ce431103": "Na tym serwerze brakuje obrazu głównego systemu plików VM.",
-  "f6c31799ebe6902c": ["Brak jądra VM: ", ["path"]],
+  "0bd36ec3c3aac0f2": ["Brak jądra VM: ", ["path"], ". vp run vm:image je pobierze."],
   "042a28f97b6d16d4": "Na tym serwerze brakuje jądra VM.",
-  "1cd46d84183769d4": ["Brak programu Firecracker: ", ["path"]],
+  "af94e8c6bc2c358d": ["Brak programu Firecracker: ", ["path"], ". vp run vm:image go pobierze."],
   "d88222de9d868ea0": "Na tym serwerze brakuje programu Firecracker.",
   "c9283e84cafdf092": ["Wątki VM wymagają narzędzia ", ["tool"], " na tym serwerze."],
   "a6d525935c3f4d23": "Wątki VM wymagają narzędzia, którego brakuje na tym serwerze.",
@@ -24800,10 +24804,18 @@
   "1267c29c1d40bf6f": "Usunięta",
   "d2cc02a47b8d4e4a": "VM tego wątku została usunięta. Następna tura lub terminal utworzy nową z gałęzi wątku.",
   "1d8634924b7cebf2": "Ten wątek nie ma jeszcze VM. Następna tura lub terminal utworzy ją z gałęzi wątku.",
+  "28f4b7e1a8b5de19": "Obraz VM nie jest jeszcze zbudowany. Uruchomienie pierwszego wątku VM go zbuduje, co może potrwać kilka minut.",
+  "48cf6a5ff54994e9": [
+    "Obraz VM nie jest jeszcze zbudowany, a jego zbudowanie wymaga narzędzia ",
+    ["tool"],
+    " na tym serwerze."
+  ],
+  "aa3851a05209856c": "Budowanie obrazu VM, co może potrwać kilka minut. Maszyny VM uruchomią się, gdy będzie gotowy.",
   "373f09891a6b7876": "Aktualizowanie obrazu VM. Maszyny VM uruchomią się, gdy będzie gotowy.",
-  "3bdfa52292a30e73": "Najpierw aktualizowany jest obraz VM. Maszyna VM uruchomi się, gdy będzie gotowy.",
-  "9fc24178ccacea16": [
-    "Nie udało się zaktualizować obrazu VM: ",
+  "7d86ff46830335bb": "Budowanie obrazu",
+  "2efe832cc44007b2": "Najpierw budowany jest obraz VM, co może potrwać kilka minut. Maszyna VM uruchomi się, gdy będzie gotowy.",
+  "7c77ccbc34698186": [
+    "Nie udało się zbudować obrazu VM: ",
     ["error"],
     " Szczegóły są w pliku build.log w folderze obrazów. Uruchomienie maszyny VM spróbuje ponownie."
   ],

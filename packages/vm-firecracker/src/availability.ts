@@ -24,7 +24,7 @@ export type VmHostProbe =
       readonly tools: VmHostTools;
     };
 
-/** Where the VM image is: `vp run vm:image` writes it, and a packaged server keeps it current. */
+/** Where the VM image is: a packaged server builds and keeps it, and `vp run vm:image` writes it. */
 export const vmImagesDirectory = (baseDir: string, path: Path.Path) =>
   path.join(baseDir, "vm", "images");
 
@@ -65,6 +65,8 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   readonly searchPath: string | undefined;
   /** Why the server has no guest agent to give a VM, as `guestAgentDrive.missingGuestAgent`. */
   readonly missingGuestAgent: Effect.Effect<{ readonly detail?: string } | undefined>;
+  /** The image's missing files are built before a VM boots, so they don't make VMs unavailable. */
+  readonly buildsMissingImage: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -100,10 +102,12 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
     kernel: path.join(images, "vmlinux"),
     firecracker: path.join(images, "firecracker"),
   };
-  if (!(yield* usable(files.rootfs, false))) return unavailable("rootfs-missing", files.rootfs);
-  if (!(yield* usable(files.kernel, false))) return unavailable("kernel-missing", files.kernel);
-  if (!(yield* usable(files.firecracker, true))) {
-    return unavailable("firecracker-missing", files.firecracker);
+  if (!input.buildsMissingImage) {
+    if (!(yield* usable(files.rootfs, false))) return unavailable("rootfs-missing", files.rootfs);
+    if (!(yield* usable(files.kernel, false))) return unavailable("kernel-missing", files.kernel);
+    if (!(yield* usable(files.firecracker, true))) {
+      return unavailable("firecracker-missing", files.firecracker);
+    }
   }
 
   const findTool = (name: string, extra: ReadonlyArray<string>) =>

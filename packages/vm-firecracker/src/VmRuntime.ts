@@ -318,14 +318,18 @@ export const VmClaudeSource = Context.Reference<
 
 /**
  * What a VM start waits for before it boots: undefined while the image is current, otherwise the
- * image's rebuild. Fails, as the build can, when the image can't be made current.
+ * image's build. Fails, as the build can, when the image can't be made current. Without
+ * `buildsMissing`, a missing image file makes VM threads unavailable instead.
  */
-export const VmImageGate = Context.Reference<
-  Effect.Effect<
+export const VmImageGate = Context.Reference<{
+  readonly buildsMissing: boolean;
+  readonly wait: Effect.Effect<
     Effect.Effect<void, { readonly message: string }> | undefined,
     { readonly message: string }
-  >
->("t3/vm/VmImageGate", { defaultValue: () => Effect.undefined });
+  >;
+}>("t3/vm/VmImageGate", {
+  defaultValue: () => ({ buildsMissing: false, wait: Effect.undefined }),
+});
 
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 

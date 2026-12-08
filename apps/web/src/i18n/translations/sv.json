@@ -22890,11 +22890,15 @@
   "896482405bd18f66": "Ta bort VM…",
   "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
   "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
-  "fa266ef1c5bd58f2": ["Avbildningen av VM-rotfilsystemet saknas: ", ["path"]],
+  "7e245f87b312da32": [
+    "Avbildningen av VM-rotfilsystemet saknas: ",
+    ["path"],
+    ". vp run vm:image bygger den."
+  ],
   "8fb9ebc9ce431103": "Avbildningen av VM-rotfilsystemet saknas på den här servern.",
-  "f6c31799ebe6902c": ["VM-kärnan saknas: ", ["path"]],
+  "0bd36ec3c3aac0f2": ["VM-kärnan saknas: ", ["path"], ". vp run vm:image laddar ner den."],
   "042a28f97b6d16d4": "VM-kärnan saknas på den här servern.",
-  "1cd46d84183769d4": ["Firecracker saknas: ", ["path"]],
+  "af94e8c6bc2c358d": ["Firecracker saknas: ", ["path"], ". vp run vm:image laddar ner det."],
   "d88222de9d868ea0": "Firecracker saknas på den här servern.",
   "c9283e84cafdf092": ["VM-trådar kräver ", ["tool"], " på den här servern."],
   "a6d525935c3f4d23": "VM-trådar kräver ett verktyg som saknas på den här servern.",
@@ -23012,10 +23016,18 @@
   "1267c29c1d40bf6f": "Borttagen",
   "d2cc02a47b8d4e4a": "Den här trådens VM har tagits bort. Nästa omgång eller terminal skapar en ny från trådens gren.",
   "1d8634924b7cebf2": "Den här tråden har ingen VM än. Nästa omgång eller terminal skapar en från trådens gren.",
+  "28f4b7e1a8b5de19": "VM-avbildningen är inte byggd än. När den första VM-tråden startar byggs den, vilket kan ta några minuter.",
+  "48cf6a5ff54994e9": [
+    "VM-avbildningen är inte byggd än, och för att bygga den krävs ",
+    ["tool"],
+    " på den här servern."
+  ],
+  "aa3851a05209856c": "VM-avbildningen byggs, vilket kan ta några minuter. VM:ar startar när den är klar.",
   "373f09891a6b7876": "VM-avbildningen uppdateras. VM:ar startar när den är klar.",
-  "3bdfa52292a30e73": "VM-avbildningen uppdateras först. VM:en startar när den är klar.",
-  "9fc24178ccacea16": [
-    "Det gick inte att uppdatera VM-avbildningen: ",
+  "7d86ff46830335bb": "Bygger avbildning",
+  "2efe832cc44007b2": "VM-avbildningen byggs först, vilket kan ta några minuter. VM:en startar när den är klar.",
+  "7c77ccbc34698186": [
+    "Det gick inte att bygga VM-avbildningen: ",
     ["error"],
     " Detaljerna finns i build.log i avbildningsmappen. Att starta en VM försöker igen."
   ],

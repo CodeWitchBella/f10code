@@ -5,7 +5,7 @@ import {
   type VmSettings,
 } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon, CircleCheckIcon, RefreshCwIcon } from "lucide-react";
+import { CircleAlertIcon, CircleCheckIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
 
 import { useEnvironmentsWithScope } from "../../state/session";
 import { resolveVmImageStatus, resolveVmUnavailableReason } from "../vmIsolation.logic";
@@ -111,11 +111,16 @@ function VmIsolationSection({
   const readOnlyReason = vmSettingsReadOnlyReason(connectedEnvironments, manageableIds, m);
   const statuses = offered.map((environment) => {
     const availability = environment.serverConfig?.vmAvailability;
+    const image = availability ? resolveVmImageStatus(availability, m) : null;
     return {
       environmentId: environment.environmentId,
       label: environment.label,
-      reason: availability ? resolveVmUnavailableReason(availability, m) : null,
-      image: availability ? resolveVmImageStatus(availability, m) : null,
+      // An image no VM can start without is why the server isn't ready.
+      reason:
+        (availability ? resolveVmUnavailableReason(availability, m) : null) ??
+        (image?.blocking === true ? image.message : null),
+      image: image?.blocking === true ? null : image,
+      imageMissing: availability?.image?.status === "missing",
     };
   });
 
@@ -147,6 +152,11 @@ function VmIsolationSection({
                     <CircleAlertIcon
                       aria-hidden
                       className="mt-0.5 size-3.5 shrink-0 text-warning"
+                    />
+                  ) : status.imageMissing ? (
+                    <InfoIcon
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
                     />
                   ) : (
                     <RefreshCwIcon

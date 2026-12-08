@@ -32,12 +32,14 @@ const setup = Effect.gen(function* () {
       architecture: "x64",
     },
     missingGuestAgent?: { readonly detail?: string },
+    buildsMissingImage = false,
   ) =>
     probeHost({
       baseDir,
       kvmDevice,
       searchPath: bin,
       missingGuestAgent: Effect.succeed(missingGuestAgent),
+      buildsMissingImage,
     }).pipe(
       Effect.map((probe) => probe.availability),
       Effect.provideService(HostProcess.Platform, host.platform),
@@ -78,6 +80,8 @@ describe("VM availability", () => {
         reason: "rootfs-missing",
         detail: path.join(images, "rootfs.ext4"),
       });
+      // A server that builds the image starts without one.
+      assert.deepEqual(yield* probe(kvm, linux, undefined, true), { available: true });
       yield* fs.rename(path.join(baseDir, "rootfs.ext4"), path.join(images, "rootfs.ext4"));
       yield* fs.remove(path.join(images, "vmlinux"));
       assert.deepEqual(yield* probe(), {

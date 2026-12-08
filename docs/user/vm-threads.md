@@ -24,30 +24,22 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
 - KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise.
 - `git` and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`.
-- The [VM image](#build-the-vm-image). Building it needs rootless Podman and e2fsprogs. From a checkout, `vp run vm:image` also builds T3 Code's guest agent, which needs Rust with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`).
+- Rootless Podman and e2fsprogs, to build the [VM image](#the-vm-image).
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
 - A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, Vertex, or an `apiKeyHelper` can't run VM threads.
 
 Check **Settings → Worktrees → VM isolation → Availability** to see whether the server is ready and, if not, what is missing. It checks again after a settings change, when an app connects, and when you open the model picker or refresh providers.
 
-## Build the VM image
+## The VM image
 
-Build the image from a checkout of the T3 Code source ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout) for `vp`):
-
-```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i
-vp run vm:image
-```
-
-This puts the image in `~/.t3/vm/images`, using less than 1 GB of disk space:
+The first VM thread you start builds the VM image, which can take a few minutes; the thread shows **VM · Building image** until it's done, and its first turn waits for it. **Availability** in the VM isolation settings says when the image isn't built yet, and names any tool its build needs. The image goes in `vm/images` in the server's T3 home folder (`~/.t3` unless you changed it), using less than 1 GB of disk space:
 
 - `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built with rootless Podman from `packages/vm-firecracker/image/Containerfile`.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker, pinned and checksum-verified downloads.
 
-The server looks in `vm/images` in its T3 home folder, which is `~/.t3` unless you changed it; pass `--base-dir` to build into another one.
+After the first build, the server keeps the image up to date. When an update to T3 Code changes what the image is made from, the server rebuilds the changed files in the background with rootless Podman, writing the output to `build.log` in that folder. A VM that starts during an update waits for it, and VMs already running pick up the new image the next time they start. **Availability** in the VM isolation settings shows an update in progress, a failed one (the next VM start tries again), or a missing tool that stops it. Until that tool is installed, VMs can't start.
 
-After the first build, the server keeps the image in `vm/images` up to date. When an update to T3 Code changes what the image is made from, the server rebuilds the changed files in the background with rootless Podman, writing the output to `build.log` in that folder. A VM that starts during an update waits for it, and VMs already running pick up the new image the next time they start. **Availability** in the VM isolation settings shows an update in progress, a failed one (the next VM start tries again), or a missing tool that stops it. Until that tool is installed, VMs can't start. A development server run from a checkout (`vp run dev`) doesn't update it; run `vp run vm:image` there. It rebuilds only what changed (`--force` rebuilds everything).
+A development server run from a checkout (`vp run dev`) neither builds nor updates the image; run `vp run vm:image` there ([development runbook](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout) for `vp`). It rebuilds only what changed (`--force` rebuilds everything, `--base-dir` builds into another T3 home), and also builds T3 Code's guest agent, which needs Rust with the `x86_64-unknown-linux-musl` target (`rustup target add x86_64-unknown-linux-musl`).
 
 Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts.
 

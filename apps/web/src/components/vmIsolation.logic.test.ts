@@ -35,12 +35,12 @@ describe("resolveVmWorkspaceOption", () => {
         selected: true,
         availability: { available: false, reason: "kvm-unavailable" },
       }),
-    ).toEqual({
+    ).toMatchObject({
       disabledReason: "VM threads need KVM, and /dev/kvm is not available on this server.",
     });
-    expect(resolveVmWorkspaceOption({ ...ready, selected: true, availability: undefined })).toEqual(
-      { disabledReason: "This server can't run VM threads." },
-    );
+    expect(
+      resolveVmWorkspaceOption({ ...ready, selected: true, availability: undefined }),
+    ).toMatchObject({ disabledReason: "This server can't run VM threads." });
   });
 
   it.each([
@@ -48,7 +48,7 @@ describe("resolveVmWorkspaceOption", () => {
     [
       "the root filesystem image is missing",
       { availability: { available: false, reason: "rootfs-missing", detail: "/vm/rootfs.ext4" } },
-      "The VM root filesystem image is missing: /vm/rootfs.ext4",
+      "The VM root filesystem image is missing: /vm/rootfs.ext4. vp run vm:image builds it.",
     ],
     [
       "the project folder is not a repository",
@@ -76,6 +76,11 @@ describe("resolveVmWorkspaceOption", () => {
       { availability: { available: true, image: { status: "updating" } } },
       null,
     ],
+    [
+      "the image isn't built and can't be",
+      { availability: { available: true, image: { status: "missing", detail: "podman" } } },
+      "The VM image isn't built yet, and building it needs podman on this server.",
+    ],
     ["no provider is selected", { provider: null }, "The selected provider can't run VM threads."],
     [
       // Each model of a multiple-model send starts its own thread, and the send must not quietly
@@ -85,7 +90,19 @@ describe("resolveVmWorkspaceOption", () => {
       "VM threads start with one model. Choose a single model to send.",
     ],
   ] as const)("when %s, offers VM with its disabled reason", (_case, change, disabledReason) => {
-    expect(resolveVmWorkspaceOption({ ...ready, ...change })).toEqual({ disabledReason });
+    expect(resolveVmWorkspaceOption({ ...ready, ...change })?.disabledReason).toBe(disabledReason);
+  });
+
+  it("offers VM while the image isn't built, saying the first start builds it", () => {
+    expect(
+      resolveVmWorkspaceOption({
+        ...ready,
+        availability: { available: true, image: { status: "missing" } },
+      }),
+    ).toEqual({
+      disabledReason: null,
+      note: "The VM image isn't built yet. Starting the first VM thread builds it, which can take a few minutes.",
+    });
   });
 });
 
@@ -121,9 +138,11 @@ describe("resolveVmStatus", () => {
   });
 
   it("says when a start waits for the VM image", () => {
-    expect(resolveVmStatus({ status: "starting", waitingFor: "image" }).description).toBe(
-      "Updating the VM image first. The VM starts once it's ready.",
-    );
+    expect(resolveVmStatus({ status: "starting", waitingFor: "image" })).toMatchObject({
+      label: "Building image",
+      description:
+        "Building the VM image first, which can take a few minutes. The VM starts once it's ready.",
+    });
   });
 });
 
@@ -136,6 +155,7 @@ describe("resolveVmImageStatus", () => {
     expect(resolveVmImageStatus({ available: true, image: { status: "updating" } })).toEqual({
       message: "Updating the VM image. VMs start once it's ready.",
       problem: false,
+      blocking: false,
     });
     expect(
       resolveVmImageStatus({
@@ -144,14 +164,16 @@ describe("resolveVmImageStatus", () => {
       }),
     ).toEqual({
       message:
-        "Updating the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. Starting a VM tries again.",
+        "Building the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. Starting a VM tries again.",
       problem: true,
+      blocking: false,
     });
     expect(
       resolveVmImageStatus({ available: true, image: { status: "outdated", detail: "podman" } }),
     ).toEqual({
       message: "The VM image is out of date, and updating it needs podman on this server.",
       problem: true,
+      blocking: true,
     });
   });
 });

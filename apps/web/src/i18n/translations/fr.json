@@ -23152,14 +23152,23 @@
   "896482405bd18f66": "Supprimer la VM…",
   "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
   "fa6cc9854c4941e0": "Les fils en VM nécessitent KVM, et /dev/kvm n’est pas disponible sur ce serveur.",
-  "fa266ef1c5bd58f2": [
+  "7e245f87b312da32": [
     "L’image du système de fichiers racine de la VM est introuvable : ",
-    ["path"]
+    ["path"],
+    ". vp run vm:image la construit."
   ],
   "8fb9ebc9ce431103": "L’image du système de fichiers racine de la VM est absente de ce serveur.",
-  "f6c31799ebe6902c": ["Le noyau de la VM est introuvable : ", ["path"]],
+  "0bd36ec3c3aac0f2": [
+    "Le noyau de la VM est introuvable : ",
+    ["path"],
+    ". vp run vm:image le télécharge."
+  ],
   "042a28f97b6d16d4": "Le noyau de la VM est absent de ce serveur.",
-  "1cd46d84183769d4": ["Firecracker est introuvable : ", ["path"]],
+  "af94e8c6bc2c358d": [
+    "Firecracker est introuvable : ",
+    ["path"],
+    ". vp run vm:image le télécharge."
+  ],
   "d88222de9d868ea0": "Firecracker est absent de ce serveur.",
   "c9283e84cafdf092": ["Les fils en VM nécessitent ", ["tool"], " sur ce serveur."],
   "a6d525935c3f4d23": "Les fils en VM nécessitent un outil absent de ce serveur.",
@@ -23277,12 +23286,20 @@
   "1267c29c1d40bf6f": "Supprimée",
   "d2cc02a47b8d4e4a": "La VM de ce fil a été supprimée. Le prochain tour ou terminal en créera une nouvelle à partir de la branche du fil.",
   "1d8634924b7cebf2": "Ce fil n’a pas encore de VM. Le prochain tour ou terminal en créera une à partir de la branche du fil.",
+  "28f4b7e1a8b5de19": "L’image de la VM n’est pas encore construite. Démarrer le premier fil en VM la construit, ce qui peut prendre quelques minutes.",
+  "48cf6a5ff54994e9": [
+    "L’image de la VM n’est pas encore construite, et sa construction nécessite ",
+    ["tool"],
+    " sur ce serveur."
+  ],
+  "aa3851a05209856c": "Construction de l’image de la VM, ce qui peut prendre quelques minutes. Les VM démarrent dès qu’elle est prête.",
   "373f09891a6b7876": "Mise à jour de l’image de la VM. Les VM démarrent dès qu’elle est prête.",
-  "3bdfa52292a30e73": "Mise à jour de l’image de la VM d’abord. La VM démarre dès qu’elle est prête.",
-  "9fc24178ccacea16": [
-    "La mise à jour de l’image de la VM a échoué : ",
+  "7d86ff46830335bb": "Construction de l’image",
+  "2efe832cc44007b2": "Construction de l’image de la VM d’abord, ce qui peut prendre quelques minutes. La VM démarre dès qu’elle est prête.",
+  "7c77ccbc34698186": [
+    "La construction de l’image de la VM a échoué : ",
     ["error"],
-    " Le fichier build.log du dossier des images contient les détails. Démarrer une VM relance la mise à jour."
+    " Le fichier build.log du dossier des images contient les détails. Démarrer une VM relance la construction."
   ],
   "42f5e593876b1a46": [
     "L’image de la VM est obsolète, et sa mise à jour nécessite ",

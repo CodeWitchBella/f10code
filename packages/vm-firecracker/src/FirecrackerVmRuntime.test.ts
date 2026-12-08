@@ -125,7 +125,12 @@ const buildRuntime = (input: {
           Layer.provide(
             Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),
           ),
-          Layer.provide(Layer.succeed(VmImageGate, input.imageGate ?? Effect.undefined)),
+          Layer.provide(
+            Layer.succeed(VmImageGate, {
+              buildsMissing: false,
+              wait: input.imageGate ?? Effect.undefined,
+            }),
+          ),
         ),
         input.scope,
       ),

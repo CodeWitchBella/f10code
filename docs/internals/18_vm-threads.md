@@ -156,18 +156,21 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
 
 ## The VM image
 
-The server keeps its images folder (`<T3 home>/vm/images`) current
+The server builds its images folder (`<T3 home>/vm/images`) and keeps it current
 ([`VmImageUpdater`](../../apps/server/src/vm/VmImageUpdater.ts),
 [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)). Each file's `<name>.inputs`
 records what it was made from: the guest files in
 [`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), which the server bundle
 inlines, and the Firecracker and kernel pins.
 
-- **Only packaged servers update it.** A dev server in the main checkout shares the installed
+- **Only packaged servers build it.** A dev server in the main checkout shares the installed
   app's T3 home. Building the checkout's image there would undo the app's, and the app would build
-  its own back.
-- **Never from nothing.** The first build is the user's (`vp run vm:image`), so a home where
-  nobody set up VM threads never downloads and builds an image.
+  its own back. A dev server's missing image makes VM threads unavailable, and `vp run vm:image`
+  builds it.
+- **The first VM start builds it.** A missing image doesn't make VM threads unavailable; the
+  first start waits for its build, so a home where nobody starts a VM never downloads or builds
+  one. Availability checks only report the missing image, and its build tools, so a client can say
+  what the first start will do.
 - **There is one image, and it is the server's.** No setting points elsewhere, so every image a
   packaged server boots is one it can rebuild. Customization is to come as a user script run over
   this image, never as a replacement image the server can't keep in step with its guest files.

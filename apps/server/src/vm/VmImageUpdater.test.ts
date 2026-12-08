@@ -116,7 +116,7 @@ describe("VmImageUpdater", () => {
         const error = yield* Effect.flip(first ?? Effect.die("the start didn't wait"));
         assert.equal(
           error.message,
-          `Updating the VM image failed: ${PODMAN_FAILED} build.log in the images folder has the details.`,
+          `Building the VM image failed: ${PODMAN_FAILED} build.log in the images folder has the details.`,
         );
         const failed = { status: "failed", detail: PODMAN_FAILED } as const;
         assert.deepEqual(yield* updater.status, failed);
@@ -140,28 +140,51 @@ describe("VmImageUpdater", () => {
 
         assert.deepEqual(yield* updater.status, { status: "outdated", detail: "podman" });
         const error = yield* updater.gate.pipe(Effect.asVoid, Effect.flip);
-        assert.equal(
-          error.message,
-          "The VM image is out of date, and updating it needs podman on this server.",
-        );
+        assert.equal(error.message, "Building the VM image needs podman on this server.");
         assert.equal((yield* Ref.get(fake.builds)).length, 0);
       }).pipe(Effect.scoped),
     );
 
-    it.effect("leaves a missing image to the user", () =>
+    it.effect("builds a missing image on a VM start, not on an availability check", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const home = yield* staleHome([]);
+        const home = yield* staleHome(["podman", "mkfs.ext4", "resize2fs"]);
+        yield* fs.remove(path.join(home.baseDir, "vm"), { recursive: true });
         const fake = yield* fakeBuild("succeed");
         const updater = yield* VmImageUpdater.make({
           baseDir: home.baseDir,
           build: fake.build,
         }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
 
+        assert.deepEqual(yield* updater.status, { status: "missing" });
+        assert.equal((yield* Ref.get(fake.builds)).length, 0);
+        const wait = yield* updater.gate;
+        assert.deepEqual(yield* updater.status, { status: "building" });
+        yield* Deferred.succeed(fake.release, undefined);
+        yield* wait ?? Effect.die("the start didn't wait for the build");
+
+        const builds = yield* Ref.get(fake.builds);
+        assert.equal(builds.length, 1);
+        assert.deepEqual(builds[0]?.files, ["firecracker", "vmlinux", "rootfs.ext4"]);
+        assert.equal(yield* fs.readFileString(path.join(home.images, "build.log")), "building\n");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("says what a missing image's build needs", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* staleHome([]);
         yield* fs.remove(path.join(home.images, "rootfs.ext4"));
-        assert.isUndefined(yield* updater.status);
-        assert.isUndefined(yield* updater.gate);
+        const fake = yield* fakeBuild("succeed");
+        const updater = yield* VmImageUpdater.make({
+          baseDir: home.baseDir,
+          build: fake.build,
+        }).pipe(Effect.provideService(HostProcess.Environment, { PATH: home.bin }));
+
+        assert.deepEqual(yield* updater.status, { status: "missing", detail: "podman" });
+        yield* updater.gate.pipe(Effect.asVoid, Effect.flip);
         assert.equal((yield* Ref.get(fake.builds)).length, 0);
       }).pipe(Effect.scoped),
     );

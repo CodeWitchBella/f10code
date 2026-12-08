@@ -23041,11 +23041,15 @@
   "896482405bd18f66": "Eliminar VM…",
   "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
   "fa6cc9854c4941e0": "Los hilos en VM necesitan KVM, y /dev/kvm no está disponible en este servidor.",
-  "fa266ef1c5bd58f2": ["Falta la imagen del sistema de archivos raíz de la VM: ", ["path"]],
+  "7e245f87b312da32": [
+    "Falta la imagen del sistema de archivos raíz de la VM: ",
+    ["path"],
+    ". vp run vm:image la crea."
+  ],
   "8fb9ebc9ce431103": "Falta la imagen del sistema de archivos raíz de la VM en este servidor.",
-  "f6c31799ebe6902c": ["Falta el kernel de la VM: ", ["path"]],
+  "0bd36ec3c3aac0f2": ["Falta el kernel de la VM: ", ["path"], ". vp run vm:image lo descarga."],
   "042a28f97b6d16d4": "Falta el kernel de la VM en este servidor.",
-  "1cd46d84183769d4": ["Falta Firecracker: ", ["path"]],
+  "af94e8c6bc2c358d": ["Falta Firecracker: ", ["path"], ". vp run vm:image lo descarga."],
   "d88222de9d868ea0": "Falta Firecracker en este servidor.",
   "c9283e84cafdf092": ["Los hilos en VM necesitan ", ["tool"], " en este servidor."],
   "a6d525935c3f4d23": "Los hilos en VM necesitan una herramienta que falta en este servidor.",
@@ -23163,10 +23167,18 @@
   "1267c29c1d40bf6f": "Eliminada",
   "d2cc02a47b8d4e4a": "La VM de este hilo se eliminó. El próximo turno o la próxima terminal crea una nueva a partir de la rama del hilo.",
   "1d8634924b7cebf2": "Este hilo aún no tiene VM. El próximo turno o la próxima terminal crea una a partir de la rama del hilo.",
+  "28f4b7e1a8b5de19": "La imagen de la VM aún no está creada. Iniciar el primer hilo en VM la crea, lo que puede tardar unos minutos.",
+  "48cf6a5ff54994e9": [
+    "La imagen de la VM aún no está creada y crearla requiere ",
+    ["tool"],
+    " en este servidor."
+  ],
+  "aa3851a05209856c": "Creando la imagen de la VM, lo que puede tardar unos minutos. Las VM arrancan cuando esté lista.",
   "373f09891a6b7876": "Actualizando la imagen de la VM. Las VM arrancan cuando esté lista.",
-  "3bdfa52292a30e73": "Primero se actualiza la imagen de la VM. La VM arranca cuando esté lista.",
-  "9fc24178ccacea16": [
-    "No se pudo actualizar la imagen de la VM: ",
+  "7d86ff46830335bb": "Creando imagen",
+  "2efe832cc44007b2": "Primero se crea la imagen de la VM, lo que puede tardar unos minutos. La VM arranca cuando esté lista.",
+  "7c77ccbc34698186": [
+    "No se pudo crear la imagen de la VM: ",
     ["error"],
     " El archivo build.log de la carpeta de imágenes tiene los detalles. Al iniciar una VM se vuelve a intentar."
   ],

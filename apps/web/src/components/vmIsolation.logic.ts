@@ -21,17 +21,20 @@ export function resolveVmUnavailableReason(
         : resolve(msg("This T3 Code build has no VM guest agent, so it can't run VM threads."));
     case "kvm-unavailable":
       return resolve(msg("VM threads need KVM, and /dev/kvm is not available on this server."));
+    // Only a development server leaves its image to the user.
     case "rootfs-missing":
       return detail
-        ? resolve(msg`The VM root filesystem image is missing: ${{ path: detail }}`)
+        ? resolve(
+            msg`The VM root filesystem image is missing: ${{ path: detail }}. vp run vm:image builds it.`,
+          )
         : resolve(msg("The VM root filesystem image is missing on this server."));
     case "kernel-missing":
       return detail
-        ? resolve(msg`The VM kernel is missing: ${{ path: detail }}`)
+        ? resolve(msg`The VM kernel is missing: ${{ path: detail }}. vp run vm:image builds it.`)
         : resolve(msg("The VM kernel is missing on this server."));
     case "firecracker-missing":
       return detail
-        ? resolve(msg`Firecracker is missing: ${{ path: detail }}`)
+        ? resolve(msg`Firecracker is missing: ${{ path: detail }}. vp run vm:image builds it.`)
         : resolve(msg("Firecracker is missing on this server."));
     case "host-tool-missing":
       return detail
@@ -42,26 +45,61 @@ export function resolveVmUnavailableReason(
   }
 }
 
-/** The server's upkeep of its default VM image, when there is something to say about it. */
+/**
+ * The server's build and upkeep of its VM image, when there is something to say about it.
+ * `blocking`: no VM can start until the server has the tool `detail` names.
+ */
 export function resolveVmImageStatus(
   availability: VmAvailability,
   resolve: MessageResolver = m,
-): { readonly message: string; readonly problem: boolean } | null {
+): {
+  readonly message: string;
+  readonly problem: boolean;
+  readonly blocking: boolean;
+} | null {
   const image = availability.image;
   if (image === undefined) return null;
   const detail = image.detail ?? "";
   switch (image.status) {
+    case "missing":
+      return image.detail === undefined
+        ? {
+            message: resolve(
+              msg(
+                "The VM image isn't built yet. Starting the first VM thread builds it, which can take a few minutes.",
+              ),
+            ),
+            problem: false,
+            blocking: false,
+          }
+        : {
+            message: resolve(
+              msg`The VM image isn't built yet, and building it needs ${{ tool: detail }} on this server.`,
+            ),
+            problem: true,
+            blocking: true,
+          };
+    case "building":
+      return {
+        message: resolve(
+          msg("Building the VM image, which can take a few minutes. VMs start once it's ready."),
+        ),
+        problem: false,
+        blocking: false,
+      };
     case "updating":
       return {
         message: resolve(msg("Updating the VM image. VMs start once it's ready.")),
         problem: false,
+        blocking: false,
       };
     case "failed":
       return {
         message: resolve(
-          msg`Updating the VM image failed: ${{ error: detail }} build.log in the images folder has the details. Starting a VM tries again.`,
+          msg`Building the VM image failed: ${{ error: detail }} build.log in the images folder has the details. Starting a VM tries again.`,
         ),
         problem: true,
+        blocking: false,
       };
     case "outdated":
       return {
@@ -69,13 +107,18 @@ export function resolveVmImageStatus(
           msg`The VM image is out of date, and updating it needs ${{ tool: detail }} on this server.`,
         ),
         problem: true,
+        blocking: true,
       };
   }
 }
 
-/** A VM workspace choice on offer, disabled while `disabledReason` says why. */
+/**
+ * A VM workspace choice on offer, disabled while `disabledReason` says why. `note` is what its
+ * menu entry says: the disabled reason, or what the VM image's build means for a start.
+ */
 export interface VmWorkspaceOption {
   readonly disabledReason: string | null;
+  readonly note: string | null;
 }
 
 /**
@@ -99,9 +142,9 @@ export function resolveVmWorkspaceOption(
 ): VmWorkspaceOption | null {
   const { availability, provider } = input;
   if (availability === undefined) {
-    return input.selected
-      ? { disabledReason: resolve(msg("This server can't run VM threads.")) }
-      : null;
+    if (!input.selected) return null;
+    const disabledReason = resolve(msg("This server can't run VM threads."));
+    return { disabledReason, note: disabledReason };
   }
   if (
     !input.selected &&
@@ -112,11 +155,10 @@ export function resolveVmWorkspaceOption(
   ) {
     return null;
   }
+  const image = resolveVmImageStatus(availability, resolve);
   const disabledReason =
     resolveVmUnavailableReason(availability, resolve) ??
-    (availability.image?.status === "outdated"
-      ? (resolveVmImageStatus(availability, resolve)?.message ?? null)
-      : null) ??
+    (image?.blocking === true ? image.message : null) ??
     (!input.projectIsGitRepo
       ? resolve(msg("VM threads need the project folder to be a Git repository."))
       : input.multipleModels
@@ -126,7 +168,10 @@ export function resolveVmWorkspaceOption(
           : provider.supportsVmIsolation !== true
             ? resolve(msg`${{ provider: provider.displayName }} can't run VM threads.`)
             : null);
-  return { disabledReason };
+  return {
+    disabledReason,
+    note: disabledReason ?? (image !== null && !image.problem ? image.message : null),
+  };
 }
 
 /** The VM badge's status. A failure shows only while the VM is down: the next boot clears it. */
@@ -163,14 +208,21 @@ export function resolveVmStatus(
         failure: null,
       };
     case "starting":
-      return {
-        label: resolve(msg({ context: "VM status" })`Starting`),
-        description:
-          state.waitingFor === "image"
-            ? resolve(msg("Updating the VM image first. The VM starts once it's ready."))
-            : resolve(msg("The VM is starting.")),
-        failure: null,
-      };
+      return state.waitingFor === "image"
+        ? {
+            label: resolve(msg({ context: "VM status" })`Building image`),
+            description: resolve(
+              msg(
+                "Building the VM image first, which can take a few minutes. The VM starts once it's ready.",
+              ),
+            ),
+            failure: null,
+          }
+        : {
+            label: resolve(msg({ context: "VM status" })`Starting`),
+            description: resolve(msg("The VM is starting.")),
+            failure: null,
+          };
     case "stopping":
       return {
         label: resolve(msg({ context: "VM status" })`Stopping`),

@@ -22755,11 +22755,15 @@
   "896482405bd18f66": "Delete VM…",
   "3cd808a818689822": "VM threads need a Linux x86-64 server.",
   "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
-  "fa266ef1c5bd58f2": ["The VM root filesystem image is missing: ", ["path"]],
+  "7e245f87b312da32": [
+    "The VM root filesystem image is missing: ",
+    ["path"],
+    ". vp run vm:image builds it."
+  ],
   "8fb9ebc9ce431103": "The VM root filesystem image is missing on this server.",
-  "f6c31799ebe6902c": ["The VM kernel is missing: ", ["path"]],
+  "0bd36ec3c3aac0f2": ["The VM kernel is missing: ", ["path"], ". vp run vm:image builds it."],
   "042a28f97b6d16d4": "The VM kernel is missing on this server.",
-  "1cd46d84183769d4": ["Firecracker is missing: ", ["path"]],
+  "af94e8c6bc2c358d": ["Firecracker is missing: ", ["path"], ". vp run vm:image builds it."],
   "d88222de9d868ea0": "Firecracker is missing on this server.",
   "c9283e84cafdf092": ["VM threads need ", ["tool"], " on this server."],
   "a6d525935c3f4d23": "VM threads need a tool this server is missing.",
@@ -22873,10 +22877,18 @@
   "1267c29c1d40bf6f": "Deleted",
   "d2cc02a47b8d4e4a": "This thread's VM was deleted. The next turn or terminal creates a new one from the thread's branch.",
   "1d8634924b7cebf2": "This thread has no VM yet. The next turn or terminal creates one from the thread's branch.",
+  "28f4b7e1a8b5de19": "The VM image isn't built yet. Starting the first VM thread builds it, which can take a few minutes.",
+  "48cf6a5ff54994e9": [
+    "The VM image isn't built yet, and building it needs ",
+    ["tool"],
+    " on this server."
+  ],
+  "aa3851a05209856c": "Building the VM image, which can take a few minutes. VMs start once it's ready.",
   "373f09891a6b7876": "Updating the VM image. VMs start once it's ready.",
-  "3bdfa52292a30e73": "Updating the VM image first. The VM starts once it's ready.",
-  "9fc24178ccacea16": [
-    "Updating the VM image failed: ",
+  "7d86ff46830335bb": "Building image",
+  "2efe832cc44007b2": "Building the VM image first, which can take a few minutes. The VM starts once it's ready.",
+  "7c77ccbc34698186": [
+    "Building the VM image failed: ",
     ["error"],
     " build.log in the images folder has the details. Starting a VM tries again."
   ],

@@ -69,8 +69,7 @@ commit records how.
 - **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
   per VM.
 - **Images.** Project toolchains through a user setup script that runs over the base image, the
-  server's only customization point (the images folder and per-file paths are gone). A first build started from the app (the server already keeps an image current, but
-  a packaged install still needs a checkout for the first `vp run vm:image`). A published base
+  server's only customization point (the images folder and per-file paths are gone). A published base
   image downloaded on first use; per-project images built from a Dockerfile in the repository.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.

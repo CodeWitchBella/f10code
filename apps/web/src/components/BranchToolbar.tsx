@@ -288,7 +288,7 @@ const RunContextSelector = memo(function RunContextSelector({
       render={<span className="inline-flex shrink-0" />}
       label={
         vmSelected
-          ? (vmOption?.disabledReason ?? workspaceLabel)
+          ? (vmOption?.note ?? workspaceLabel)
           : isPanel
             ? forceNewWorktree
               ? gt`Each model starts in its own worktree.`
@@ -394,7 +394,7 @@ const RunContextSelector = memo(function RunContextSelector({
         className={
           isPanel
             ? "w-(--anchor-width)"
-            : previousWorktreeLabel || vmOption?.disabledReason || worktreeStartsVm
+            : previousWorktreeLabel || vmOption?.note || worktreeStartsVm
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
         }
@@ -547,7 +547,7 @@ const RunContextSelector = memo(function RunContextSelector({
                   <WorkspaceItemContent
                     icon={BoxIcon}
                     label={resolveVmWorkspaceLabel(false, m)}
-                    note={vmOption.disabledReason}
+                    note={vmOption.note}
                   />
                 </MenuRadioItem>
               ) : null}
