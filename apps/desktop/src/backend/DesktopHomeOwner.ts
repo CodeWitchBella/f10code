@@ -39,13 +39,12 @@ const isProcessAlive = (pid: number): boolean => {
  * Whether a server holds the T3 home's ownership lock (an exclusive transaction on
  * `server-owner.sqlite`). A read-only read is refused with SQLITE_BUSY only while it is held.
  */
-const isHomeOwnershipLocked = Effect.fn("DesktopHomeOwner.isHomeOwnershipLocked")(function* () {
-  const path = yield* Path.Path;
-  const { stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
-  const lockPath = path.join(stateDir, "server-owner.sqlite");
-  return yield* Effect.sync(() => {
+export const isOwnershipLockHeld = (stateDir: string, path: Path.Path): Effect.Effect<boolean> =>
+  Effect.sync(() => {
     try {
-      const db = new NodeSqlite.DatabaseSync(lockPath, { readOnly: true });
+      const db = new NodeSqlite.DatabaseSync(path.join(stateDir, "server-owner.sqlite"), {
+        readOnly: true,
+      });
       try {
         db.exec("PRAGMA busy_timeout = 0");
         db.prepare("SELECT count(*) FROM sqlite_master").get();
@@ -58,6 +57,10 @@ const isHomeOwnershipLocked = Effect.fn("DesktopHomeOwner.isHomeOwnershipLocked"
       return cause instanceof Error && "errcode" in cause && cause.errcode === 5;
     }
   });
+
+const isHomeOwnershipLocked = Effect.fn("DesktopHomeOwner.isHomeOwnershipLocked")(function* () {
+  const { stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
+  return yield* isOwnershipLockHeld(stateDir, yield* Path.Path);
 });
 
 // A quitting app's backend holds the lock until it exits, which can outlast the relaunch of an update.

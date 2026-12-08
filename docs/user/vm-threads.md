@@ -32,7 +32,7 @@ Check **Settings → Worktrees → VM isolation → Availability** to see whethe
 
 ## The VM image
 
-The first VM thread you start builds the VM image, which can take a few minutes; the thread shows **VM · Building image** until it's done, and its first turn waits for it. **Availability** in the VM isolation settings says when the image isn't built yet, and names any tool its build needs. The image goes in `vm/images` in the server's T3 home folder (`~/.t3` unless you changed it), using less than 1 GB of disk space:
+The first VM thread you start builds the VM image, which can take a few minutes; the thread shows **VM · Building image** until it's done, and its first turn waits for it. **Availability** in the VM isolation settings says when the image isn't built yet, and names any tool its build needs. The image goes in `vm/images` in the server's home folder (`~/.f10` unless you changed it), using less than 1 GB of disk space:
 
 - `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built with rootless Podman from `packages/vm-firecracker/image/Containerfile`.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker, pinned and checksum-verified downloads.

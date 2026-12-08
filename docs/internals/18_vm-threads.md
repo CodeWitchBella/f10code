@@ -271,7 +271,7 @@ a `vm.delete` outbox effect, which is safe to replay after process loss.
 from inside the guest through the thread's VM terminal: host files, network, allowlist,
 credentials, push policy, MCP, hibernation (with a 1-minute idle timeout, so it takes a few minutes), and shutdown. Run it after changing the runtime, proxy, git route,
 guest image, MCP allowlist, or a provider's VM mode. It needs KVM and `vp run vm:image`, and
-spends one cheap Claude turn. From `~/.t3/userdata` it copies only the chosen instance's settings
+spends one cheap Claude turn. From `~/.f10/userdata` it copies only the chosen instance's settings
 and secrets, read-only; it also reads that instance's Claude login and `gh auth token` to search
 the guest for them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an

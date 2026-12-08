@@ -20,6 +20,7 @@ import {
   VM_THREAD_TOOLS,
   WsRpcGroup,
 } from "@t3tools/contracts";
+import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import {
@@ -152,7 +153,7 @@ class VmProveSettingsError extends Schema.TaggedError<VmProveSettingsError>()(
 }
 
 const INSTANCE_PROBLEMS = {
-  missing: "is not in ~/.t3/userdata/settings.json",
+  missing: "is not in ~/.f10/userdata/settings.json",
   malformed: "is malformed",
   "not-claude": "is not a Claude instance",
 } as const;
@@ -386,7 +387,7 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
-  const live = path.join(home, ".t3", "userdata");
+  const live = path.join(home, HOME_DIRECTORY_NAME, "userdata");
   const liveSettings = path.join(live, "settings.json");
   const instances = (yield* fs.exists(liveSettings))
     ? ((yield* fs.readFileString(liveSettings).pipe(
@@ -925,7 +926,7 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   return [
     check(
       P,
-      "Host home, ~/.claude, ~/.t3, the decoy secret and other project paths do not exist",
+      "Host home, ~/.claude, ~/.f10, the decoy secret and other project paths do not exist",
       visible.length === 0,
       visible.length === 0
         ? `${seen.paths.length} host paths absent`
@@ -1551,7 +1552,9 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
-  const images = Option.getOrElse(options.images, () => path.join(home, ".t3", "vm", "images"));
+  const images = Option.getOrElse(options.images, () =>
+    path.join(home, HOME_DIRECTORY_NAME, "vm", "images"),
+  );
   yield* checkPrerequisites(images);
 
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-prove-" });
@@ -1565,7 +1568,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   yield* fs.makeDirectory(path.join(base, "vm"), { recursive: true });
   yield* fs.symlink(path.resolve(images), path.join(base, "vm", "images"));
   // Claude drives the installed app made spare each run a download.
-  const liveDrives = path.join(home, ".t3", "vm", "claude");
+  const liveDrives = path.join(home, HOME_DIRECTORY_NAME, "vm", "claude");
   if (yield* fs.exists(liveDrives)) {
     yield* fs.copy(liveDrives, path.join(base, "vm", "claude"));
   }
@@ -1719,8 +1722,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           hostPaths: [
             home,
             path.join(home, ".claude"),
-            path.join(home, ".t3"),
-            path.join(home, ".t3", "userdata"),
+            path.join(home, HOME_DIRECTORY_NAME),
+            path.join(home, HOME_DIRECTORY_NAME, "userdata"),
             temp,
             fixtures.project,
             fixtures.decoySecret,
@@ -1834,7 +1837,7 @@ const command = Command.make(
   {
     claudeInstance: Flag.String("claude-instance").pipe(
       Flag.withDescription(
-        "Claude provider instance whose login the VM thread uses, copied from ~/.t3/userdata.",
+        "Claude provider instance whose login the VM thread uses, copied from ~/.f10/userdata.",
       ),
       Flag.withDefault("claudeAgent"),
     ),
@@ -1844,7 +1847,7 @@ const command = Command.make(
     ),
     images: Flag.String("images").pipe(
       Flag.withDescription(
-        "Directory with rootfs.ext4, vmlinux and firecracker (default ~/.t3/vm/images).",
+        "Directory with rootfs.ext4, vmlinux and firecracker (default ~/.f10/vm/images).",
       ),
       Flag.optional,
     ),

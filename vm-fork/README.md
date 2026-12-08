@@ -6,6 +6,15 @@ The fork changes the server, web and desktop, never the mobile app. The unchange
 
 VM threads let an agent work on input you don't trust (issues from strangers, new dependencies, web content). They defend against accidental damage and against a malicious or prompt-injected agent, including one trying to send data out.
 
+## Distribution as F10 Code
+
+Builds ship as F10 Code from f10code.app. Upstream's trademark policy requires a fork to carry its own name and icons, and running beside an upstream install requires its own identity, so the two never share a home, app id, link scheme or desktop entry. [`packages/shared/src/distribution.ts`](../packages/shared/src/distribution.ts) holds that identity; internal names (packages, `T3CODE_*` variables, the `t3` CLI) stay upstream's to keep rebases small.
+
+- **UI text is renamed when it is built, not in source.** GT keys every translation by a hash of upstream's English, so editing the strings would orphan every catalog. The web build swaps the name after the GT compiler has hashed the messages ([`product-name-plugin.ts`](../scripts/lib/product-name-plugin.ts)); the desktop app swaps it in `m()`. Dev servers still say T3 Code.
+- **Home is `~/.f10`.** The desktop app's first start offers to move or copy `~/.t3`. Worktrees and No project folders stay in `~/.t3` because threads store their absolute paths; a move adds the old worktrees folder to `previousWorktreesDirectories` so cleanup still covers it.
+- **Updates come from a plain feed.** `T3CODE_DESKTOP_UPDATE_URL` at build time bakes it into the app, in place of a GitHub repository. There is one track; the Nightly option is hidden.
+- **No analytics** unless a build sets `T3CODE_TELEMETRY_KEY`.
+
 ## Where things are
 
 - [User guide](../docs/user/vm-threads.md): what VM threads isolate and what they don't, setup, and use.

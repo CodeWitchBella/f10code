@@ -1,6 +1,7 @@
 import { resolveLocale } from "@t3tools/client-runtime/locales";
+import { withProductName } from "@t3tools/shared/distribution";
 import * as Effect from "effect/Effect";
-import { initializeGT, setLocale } from "gt-i18n";
+import { initializeGT, m as gtMessage, setLocale } from "gt-i18n";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 
@@ -10,7 +11,13 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
  * listener after each switch to a different UI language. Import both from here, not from
  * gt-i18n: this module sets GT up, so English renders before a language is applied.
  */
-export { m, onLocaleChange } from "gt-i18n";
+export { onLocaleChange } from "gt-i18n";
+
+// Rebranded here, not in the source text: catalogs are keyed by a hash of upstream's English.
+export const m = ((message, values) => {
+  const text = gtMessage(message, values);
+  return typeof text === "string" ? withProductName(text) : text;
+}) as typeof gtMessage;
 
 const DEFAULT_LOCALE = "en";
 

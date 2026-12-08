@@ -2,6 +2,7 @@
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildGuestImage,
@@ -60,7 +61,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   const home = yield* HostProcess.HomeDirectory;
   const env = yield* HostProcess.Environment;
   const baseDir = Option.match(input.baseDir, {
-    onNone: () => env.T3CODE_HOME?.trim() || path.join(home, ".t3"),
+    onNone: () => env.T3CODE_HOME?.trim() || path.join(home, HOME_DIRECTORY_NAME),
     onSome: (baseDir) => path.resolve(baseDir),
   });
   const directory = vmImagesDirectory(baseDir, path);
@@ -96,7 +97,7 @@ const command = Command.make(
   "vm-image",
   {
     baseDir: Flag.String("base-dir").pipe(
-      Flag.withDescription("The server's T3 home (default T3CODE_HOME, then ~/.t3)."),
+      Flag.withDescription("The server's T3 home (default T3CODE_HOME, then ~/.f10)."),
       Flag.optional,
     ),
     force: Flag.Boolean("force").pipe(
