@@ -14,6 +14,7 @@ import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Sink from "effect/Sink";
@@ -171,11 +172,12 @@ export interface VmHandle {
   /**
    * Replaces `hostPath` with the guest directory's regular files and folders. Guest
    * symlinks, links and special files are skipped; names leaving the target fail it.
+   * `None` when the guest directory doesn't exist; `hostPath` is then left as it was.
    */
   readonly pull: (input: {
     readonly guestPath: string;
     readonly hostPath: string;
-  }) => Effect.Effect<{ readonly files: number; readonly bytes: number }, VmError>;
+  }) => Effect.Effect<Option.Option<{ readonly files: number; readonly bytes: number }>, VmError>;
 }
 
 export class VmUnavailableError extends Schema.TaggedError<VmUnavailableError>()(
@@ -238,7 +240,7 @@ export class VmCommandError extends Schema.TaggedError<VmCommandError>()("VmComm
 
 export class VmPullError extends Schema.TaggedError<VmPullError>()("VmPullError", {
   threadId: Schema.String,
-  reason: Schema.Literals(["guest-path-missing", "unsafe-path", "too-large", "invalid-archive"]),
+  reason: Schema.Literals(["unsafe-path", "too-large", "invalid-archive"]),
 }) {
   override get message(): string {
     return `Copying files out of the VM for thread ${this.threadId} failed (${this.reason}).`;

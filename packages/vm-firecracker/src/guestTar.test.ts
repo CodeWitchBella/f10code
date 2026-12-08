@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
@@ -101,7 +102,7 @@ describe("replaceDirectoryFromTar", () => {
         hostPath: target,
       });
 
-      assert.deepEqual(result, { files: 3, bytes: 1600 + 4 + 2 });
+      assert.deepEqual(result, Option.some({ files: 3, bytes: 1600 + 4 + 2 }));
       assert.equal(
         yield* fs.readFileString(path.join(target, "projects/-workspace/one.jsonl")),
         '{"a":1}\n'.repeat(200),
@@ -159,6 +160,18 @@ describe("replaceDirectoryFromTar", () => {
       assert.deepEqual(yield* fs.readDirectory(outside), []);
       assert.deepEqual(yield* fs.readDirectory(target), ["previous.jsonl"]);
       assert.isFalse(yield* fs.exists("/tmp/escaped"));
+      const leftovers = (yield* fs.readDirectory(path.dirname(target))).toSorted();
+      assert.deepEqual(leftovers, ["mirror", "outside"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps the directory when the stream is empty", () =>
+    Effect.gen(function* () {
+      const { fs, path, target } = yield* setup;
+      const result = yield* replaceDirectoryFromTar({ archive: Stream.empty, hostPath: target });
+
+      assert.isTrue(Option.isNone(result));
+      assert.deepEqual(yield* fs.readDirectory(target), ["previous.jsonl"]);
       const leftovers = (yield* fs.readDirectory(path.dirname(target))).toSorted();
       assert.deepEqual(leftovers, ["mirror", "outside"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

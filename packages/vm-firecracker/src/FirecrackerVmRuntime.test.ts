@@ -905,7 +905,7 @@ describe("FirecrackerVmRuntime", () => {
         });
         const mirror = path.join(baseDir, "mirror");
         const pulled = yield* vm.pull({ guestPath: "/home/agent/.claude", hostPath: mirror });
-        assert.deepEqual(pulled, { files: 1, bytes: 16 });
+        assert.deepEqual(pulled, Option.some({ files: 1, bytes: 16 }));
         assert.equal(
           yield* fs.readFileString(path.join(mirror, "projects/-workspace/session.jsonl")),
           '{"type":"user"}\n',
@@ -923,10 +923,9 @@ describe("FirecrackerVmRuntime", () => {
           cwd: "/home/agent",
         });
         assert.equal(restored.stdout, '{"type":"user"}\nlink kept\n');
-        const missing = yield* vm
-          .pull({ guestPath: "/home/agent/nowhere", hostPath: mirror })
-          .pipe(Effect.flip);
-        assert.equal(missing._tag === "VmPullError" && missing.reason, "guest-path-missing");
+        const missing = yield* vm.pull({ guestPath: "/home/agent/nowhere", hostPath: mirror });
+        assert.isTrue(Option.isNone(missing));
+        assert.isTrue(yield* fs.exists(path.join(mirror, "projects/-workspace/session.jsonl")));
 
         yield* runtime.stop(threadId);
         yield* awaitState("stopped");

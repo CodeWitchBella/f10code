@@ -228,12 +228,7 @@ export const syncClaudeVmMirror = Effect.fn("ClaudeVm.syncMirror")(
       return yield* new ClaudeVmMirrorPathError({ threadId: execution.threadId });
     }
     const handle = yield* (yield* VmRuntime).ensure(execution.threadId);
-    yield* handle.pull({ guestPath: `${GUEST_CLAUDE_DIR}/${inMirror}`, hostPath }).pipe(
-      Effect.catchTags({
-        VmPullError: (error) =>
-          error.reason === "guest-path-missing" ? Effect.void : Effect.fail(error),
-      }),
-    );
+    yield* handle.pull({ guestPath: `${GUEST_CLAUDE_DIR}/${inMirror}`, hostPath });
   },
   (effect, execution, relativePath) =>
     effect.pipe(

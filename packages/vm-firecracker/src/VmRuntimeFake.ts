@@ -11,6 +11,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -309,6 +310,8 @@ export const layer = (
           const entries = Array.from(guestFiles(threadId)).filter(([file]) =>
             file.startsWith(prefix),
           );
+          // The fake's guest directories exist only through the files they hold.
+          if (entries.length === 0) return Option.none();
           yield* Effect.gen(function* () {
             yield* fs.remove(input.hostPath, { recursive: true, force: true });
             yield* fs.makeDirectory(input.hostPath, { recursive: true });
@@ -320,10 +323,10 @@ export const layer = (
           }).pipe(
             Effect.mapError((cause) => new VmCommandError({ threadId, operation: "pull", cause })),
           );
-          return {
+          return Option.some({
             files: entries.length,
             bytes: entries.reduce((total, [, data]) => total + data.length, 0),
-          };
+          });
         }),
       });
 

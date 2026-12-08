@@ -1475,9 +1475,7 @@ const make = Effect.gen(function* () {
             return yield* new VmPullError({ threadId: vm.threadId, reason: archiveError.reason });
           }
           const exitCode = yield* child.exitCode;
-          if (exitCode === GUEST_PATH_MISSING) {
-            return yield* new VmPullError({ threadId: vm.threadId, reason: "guest-path-missing" });
-          }
+          if (exitCode === GUEST_PATH_MISSING) return Option.none();
           // tar exits 1 when a file changed while it was read, as transcripts do mid-turn.
           if (exitCode !== 0 && exitCode !== 1) {
             return yield* new VmCommandError({
@@ -1486,7 +1484,11 @@ const make = Effect.gen(function* () {
               exitCode,
             });
           }
-          if (Exit.isSuccess(extracted)) return extracted.value;
+          if (Exit.isSuccess(extracted)) {
+            // tar always ends its output with an end-of-archive block.
+            if (Option.isSome(extracted.value)) return extracted.value;
+            return yield* new VmPullError({ threadId: vm.threadId, reason: "invalid-archive" });
+          }
           return yield* isGuestArchiveError(archiveError)
             ? new VmPullError({ threadId: vm.threadId, reason: archiveError.reason })
             : new VmCommandError({

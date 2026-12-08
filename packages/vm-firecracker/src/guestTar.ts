@@ -6,6 +6,7 @@
  */
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -253,7 +254,8 @@ const paddedSize = (size: number) => Math.ceil(size / BLOCK) * BLOCK;
 
 /**
  * Replaces `hostPath` with the archive's regular files and directories. The previous
- * contents stay in place until the whole archive has been read and accepted.
+ * contents stay in place until the whole archive has been read and accepted. A stream with
+ * no bytes at all is no archive: it replaces nothing and yields `None`.
  */
 export const replaceDirectoryFromTar = Effect.fn("guestTar.replaceDirectory")(function* <E>(input: {
   readonly archive: Stream.Stream<Uint8Array, E>;
@@ -294,11 +296,15 @@ export const replaceDirectoryFromTar = Effect.fn("guestTar.replaceDirectory")(fu
     files += 1;
   });
 
+  let received = false;
   const extract = Effect.gen(function* () {
     yield* input.archive.pipe(
       Stream.runForEach((chunk) =>
         Effect.try({
-          try: () => reader.push(chunk),
+          try: () => {
+            received ||= chunk.length > 0;
+            return reader.push(chunk);
+          },
           catch: (cause) =>
             isGuestArchiveError(cause)
               ? cause
@@ -306,6 +312,10 @@ export const replaceDirectoryFromTar = Effect.fn("guestTar.replaceDirectory")(fu
         }).pipe(Effect.flatMap((events) => Effect.forEach(events, write, { discard: true }))),
       ),
     );
+    if (!received) {
+      yield* fs.remove(staging, { recursive: true });
+      return Option.none();
+    }
     yield* Effect.try({
       try: () => reader.finish(),
       catch: () => new GuestArchiveError({ reason: "invalid-archive" }),
@@ -315,7 +325,7 @@ export const replaceDirectoryFromTar = Effect.fn("guestTar.replaceDirectory")(fu
     if (hadPrevious) yield* fs.rename(input.hostPath, previous);
     yield* fs.rename(staging, input.hostPath);
     if (hadPrevious) yield* fs.remove(previous, { recursive: true });
-    return { files, bytes };
+    return Option.some({ files, bytes });
   });
 
   return yield* extract.pipe(

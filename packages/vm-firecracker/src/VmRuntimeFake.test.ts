@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -111,7 +112,7 @@ describe("fake VmRuntime", () => {
       fake.guestFiles(threadId).set("/home/agent/.claude/tasks/t.json", encoder.encode("[]"));
       const pulled = yield* vm.pull({ guestPath: "/home/agent/.claude/", hostPath: mirror });
 
-      assert.deepEqual(pulled, { files: 2, bytes: 5 });
+      assert.deepEqual(pulled, Option.some({ files: 2, bytes: 5 }));
       assert.equal(
         yield* fs.readFileString(path.join(mirror, "projects/-workspace/a.jsonl")),
         "{}\n",
