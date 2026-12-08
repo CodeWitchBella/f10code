@@ -52,6 +52,10 @@ commit records how.
 - **Keeping Claude across a server restart.** Claude already survives a hibernate in its guest
   agent session; a server stop still kills it, since restart recovery re-runs interrupted turns.
   An idle session could keep it if the host recorded the session id with the snapshot.
+- **A gentler Stop VM.** It sends Ctrl+Alt+Del and kills Firecracker if the guest hasn't exited
+  after 2.5 s, too short for the guest's shutdown to stop much. A paused VM and a server shutdown
+  are killed outright. Send SIGTERM to the agent's processes through the guest agent first, and
+  wait longer before the kill, so dev servers and databases can exit cleanly.
 - **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
   same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
   forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
