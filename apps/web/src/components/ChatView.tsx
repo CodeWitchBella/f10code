@@ -293,7 +293,12 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
+import { orchestrationEnvironment } from "../state/orchestration";
+import {
+  useEnvironmentQuery,
+  useEnvironmentQueryRefresh,
+  useEnvironmentQuerySelector,
+} from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
@@ -1755,6 +1760,17 @@ export default function ChatView(props: ChatViewProps) {
   const pendingBackgroundTasks = deriveThreadPendingBackgroundTasks(
     serverProjection,
     serverThreadShell,
+  );
+  // A VM start can wait minutes while the server builds the VM image; the run would only say its
+  // provider is starting.
+  const vmWaitsForImage = useEnvironmentQuerySelector(
+    vmThread && isWorking
+      ? orchestrationEnvironment.vmState({ environmentId, input: { threadId } })
+      : null,
+    (result) => {
+      const state = AsyncResult.getOrElse(result, () => null);
+      return state?.status === "starting" && state.waitingFor === "image";
+    },
   );
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
@@ -4035,12 +4051,14 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   activeTurnStartedAt={activeWorkStartedAt}
                   providerStartingLabel={
-                    providerStartingRun?.providerStartingLabelMsg
-                      ? messages(providerStartingRun.providerStartingLabelMsg)
-                      : null
+                    vmWaitsForImage
+                      ? gt`Building the VM image`
+                      : providerStartingRun?.providerStartingLabelMsg
+                        ? messages(providerStartingRun.providerStartingLabelMsg)
+                        : null
                   }
                   providerStarting={
-                    providerStartingRun?.providerStartingLabelMsg
+                    !vmWaitsForImage && providerStartingRun?.providerStartingLabelMsg
                       ? (providerStartingRun.providerStarting ?? null)
                       : null
                   }

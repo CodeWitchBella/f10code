@@ -23294,6 +23294,7 @@
   ],
   "aa3851a05209856c": "Construction de l’image de la VM, ce qui peut prendre quelques minutes. Les VM démarrent dès qu’elle est prête.",
   "373f09891a6b7876": "Mise à jour de l’image de la VM. Les VM démarrent dès qu’elle est prête.",
+  "df13f7910e92f0a5": "Construction de l’image de la VM",
   "7d86ff46830335bb": "Construction de l’image",
   "2efe832cc44007b2": "Construction de l’image de la VM d’abord, ce qui peut prendre quelques minutes. La VM démarre dès qu’elle est prête.",
   "7c77ccbc34698186": [
