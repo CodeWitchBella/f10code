@@ -39,20 +39,22 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-it("names a VM without a disk Deleted once a turn has run, Not created before", async () => {
+it("names a VM without a disk Deleted when the server says so, Not created otherwise", async () => {
+  // Its runs aren't what tells: a long thread's older runs may not be loaded.
   const deleted = { ...threadWithHistory("thread-vm-deleted", 1), isolation: "vm" as const };
-  const fresh = {
-    id: ThreadId.make("thread-vm-fresh"),
-    title: "Thread thread-vm-fresh",
-    isolation: "vm" as const,
-    runs: [],
-    items: [],
-  };
+  const fresh = { ...threadWithHistory("thread-vm-fresh", 1), isolation: "vm" as const };
   using _environment = installFakeEnvironment([deleted, fresh], {
     vmAvailability: { available: true },
   });
-  using _vmState = answerRpc(WS_METHODS.subscribeVmState, () =>
-    Stream.concat(Stream.succeed<VmState>({ status: "absent" }), Stream.never),
+  using _vmState = answerRpc(
+    WS_METHODS.subscribeVmState,
+    ({ threadId }: { readonly threadId: ThreadId }) =>
+      Stream.concat(
+        Stream.succeed<VmState>(
+          threadId === deleted.id ? { status: "absent", deleted: true } : { status: "absent" },
+        ),
+        Stream.never,
+      ),
   );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,

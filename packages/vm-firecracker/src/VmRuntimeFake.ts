@@ -127,6 +127,7 @@ export const layer = (
       );
       const stateChanges = yield* PubSub.unbounded<ThreadId>();
       const states = new Map<ThreadId, "stopped" | "running">();
+      const deleted = new Set<ThreadId>();
       const files = new Map<ThreadId, Map<string, Uint8Array>>();
       const ptys: FakeVmPty[] = [];
 
@@ -139,9 +140,11 @@ export const layer = (
         }
         return threadFiles;
       };
-      const stateOf = (threadId: ThreadId): VmState => ({
-        status: states.get(threadId) ?? "absent",
-      });
+      const stateOf = (threadId: ThreadId): VmState => {
+        const status = states.get(threadId);
+        if (status !== undefined) return { status };
+        return deleted.has(threadId) ? { status: "absent", deleted: true } : { status: "absent" };
+      };
       const setState = (threadId: ThreadId, state: "stopped" | "running" | undefined) =>
         Effect.suspend(() => {
           if (state === undefined) states.delete(threadId);
@@ -344,12 +347,14 @@ export const layer = (
           record({ type: "stop", threadId }).pipe(
             Effect.andThen(states.has(threadId) ? setState(threadId, "stopped") : Effect.void),
           ),
-        delete: (threadId: ThreadId) =>
+        delete: (threadId: ThreadId, deleteOptions?: { readonly forget?: true }) =>
           record({ type: "delete", threadId }).pipe(
             Effect.andThen(
-              Effect.sync(() => files.delete(threadId)).pipe(
-                Effect.andThen(setState(threadId, undefined)),
-              ),
+              Effect.sync(() => {
+                files.delete(threadId);
+                if (deleteOptions?.forget === true) deleted.delete(threadId);
+                else if (states.has(threadId)) deleted.add(threadId);
+              }).pipe(Effect.andThen(setState(threadId, undefined))),
             ),
           ),
         state: (threadId: ThreadId) =>

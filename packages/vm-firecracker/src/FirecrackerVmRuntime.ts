@@ -141,6 +141,8 @@ interface ThreadPaths {
   readonly config: string;
   readonly serialLog: string;
   readonly record: string;
+  /** Delete VM leaves it alone in the directory: the thread's VM existed. */
+  readonly deleted: string;
   /**
    * `snapshot.state` makes the VM restorable and only exists complete and unused. `snapshot.memory`
    * stays while the VM that loaded or last snapshotted it runs, as the file its next diff writes into.
@@ -274,6 +276,7 @@ const make = Effect.gen(function* () {
       config: path.join(directory, "firecracker.json"),
       serialLog: path.join(directory, "serial.log"),
       record: path.join(directory, RECORD_FILE),
+      deleted: path.join(directory, "deleted"),
       hibernation,
       snapshot: {
         state: path.join(hibernation, "vmstate"),
@@ -290,6 +293,8 @@ const make = Effect.gen(function* () {
 
   const publish = (threadId: ThreadId) => PubSub.publish(changes, threadId).pipe(Effect.asVoid);
 
+  const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
+
   const deriveState = Effect.fnUntraced(function* (threadId: ThreadId): Effect.fn.Return<VmState> {
     const entry = threads.get(threadId);
     if (entry?.transition !== undefined) {
@@ -300,12 +305,13 @@ const make = Effect.gen(function* () {
     }
     if (entry?.vm !== undefined) return { status: "running" };
     const paths = pathsFor(threadId);
-    const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
     const hasDisk = yield* exists(paths.dataDisk);
     const hibernated = hasDisk && (yield* exists(paths.snapshot.state));
+    const deleted = !hasDisk && (yield* exists(paths.deleted));
     return {
       status: hasDisk ? "stopped" : "absent",
       ...(hibernated ? { hibernated } : {}),
+      ...(deleted ? { deleted } : {}),
       ...(entry?.failure === undefined ? {} : { failure: entry.failure }),
     };
   });
@@ -1600,7 +1606,10 @@ const make = Effect.gen(function* () {
     );
   }, provideHost);
 
-  const deleteVm = Effect.fn("VmRuntime.delete")(function* (threadId: ThreadId) {
+  const deleteVm = Effect.fn("VmRuntime.delete")(function* (
+    threadId: ThreadId,
+    options?: { readonly forget?: true },
+  ) {
     yield* Effect.annotateCurrentSpan({ threadId });
     const entry = entryFor(threadId);
     yield* withLock(
@@ -1609,9 +1618,19 @@ const make = Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
         yield* losePersistent(entry);
         const paths = pathsFor(threadId);
+        const existed =
+          options?.forget !== true &&
+          ((yield* exists(paths.dataDisk)) || (yield* exists(paths.deleted)));
         // The disk before its layer link, which must outlive it.
         yield* fs.remove(paths.dataDisk, { force: true }).pipe(
           Effect.andThen(fs.remove(paths.directory, { recursive: true, force: true })),
+          Effect.andThen(
+            existed
+              ? fs
+                  .makeDirectory(paths.directory, { mode: 0o700 })
+                  .pipe(Effect.andThen(fs.writeFile(paths.deleted, new Uint8Array())))
+              : Effect.void,
+          ),
           Effect.mapError((cause) => new VmDeleteError({ threadId, cause })),
         );
         entry.failure = undefined;
@@ -1636,6 +1655,7 @@ const make = Effect.gen(function* () {
               left.status === right.status &&
               left.waitingFor === right.waitingFor &&
               left.hibernated === right.hibernated &&
+              left.deleted === right.deleted &&
               left.failure?.message === right.failure?.message,
           ),
         );

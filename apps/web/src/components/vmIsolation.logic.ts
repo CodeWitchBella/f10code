@@ -129,13 +129,9 @@ export function resolveVmWorkspaceOption(
   return { disabledReason };
 }
 
-/**
- * The VM badge's status. A failure shows only while the VM is down: the next boot clears it.
- * `ranTurn`: a turn of the thread reached its agent, so a missing VM was deleted, not never made.
- */
+/** The VM badge's status. A failure shows only while the VM is down: the next boot clears it. */
 export function resolveVmStatus(
   state: VmState | undefined,
-  { ranTurn }: { readonly ranTurn: boolean },
   resolve: MessageResolver = m,
 ): {
   readonly label: string | null;
@@ -200,7 +196,7 @@ export function resolveVmStatus(
             failure: null,
           };
     case "absent":
-      return ranTurn
+      return state.deleted === true
         ? {
             label: resolve(msg({ context: "VM status" })`Deleted`),
             description: resolve(

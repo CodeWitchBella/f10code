@@ -743,7 +743,9 @@ describe("FirecrackerVmRuntime", () => {
 
         const states = yield* Queue.unbounded<string>();
         yield* runtime.state(threadId).pipe(
-          Stream.runForEach((state) => Queue.offer(states, state.status)),
+          Stream.runForEach((state) =>
+            Queue.offer(states, state.deleted === true ? "deleted" : state.status),
+          ),
           Effect.forkScoped({ startImmediately: true }),
         );
         const awaitState = (status: string) =>
@@ -966,6 +968,12 @@ describe("FirecrackerVmRuntime", () => {
           assert.equal(comm.trim(), "firecracker");
         }
         yield* runtime.delete(threadId);
+        // Only the marker that tells a deleted VM from one never made stays.
+        yield* awaitState("deleted");
+        assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "vm", "threads", threadId)), [
+          "deleted",
+        ]);
+        yield* runtime.delete(threadId, { forget: true });
         yield* awaitState("absent");
         assert.isFalse(yield* fs.exists(path.join(baseDir, "vm", "threads", threadId)));
         // Unlinked, the newest layer stays for the next disk.

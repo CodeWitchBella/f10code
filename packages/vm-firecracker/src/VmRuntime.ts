@@ -341,8 +341,12 @@ export class VmRuntime extends Context.Reference<{
   readonly stop: (threadId: ThreadId) => Effect.Effect<void>;
   /**
    * Stops the VM and removes its disk, keys and layer link. The next `ensure` starts from scratch.
+   * `state` then reads `deleted` if it had a disk, unless `forget` (the thread goes too).
    */
-  readonly delete: (threadId: ThreadId) => Effect.Effect<void, VmDeleteError>;
+  readonly delete: (
+    threadId: ThreadId,
+    options?: { readonly forget?: true },
+  ) => Effect.Effect<void, VmDeleteError>;
   /** The current state, then every change. */
   readonly state: (threadId: ThreadId) => Stream.Stream<VmState>;
 }>("t3/vm/VmRuntime", {

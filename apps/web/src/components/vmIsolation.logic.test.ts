@@ -93,50 +93,37 @@ describe("resolveVmStatus", () => {
   it.each([
     [
       { status: "stopped", failure: { stage: "exited", message: "guest panicked" } },
-      true,
       "Stopped unexpectedly",
     ],
-    [
-      { status: "absent", failure: { stage: "disk", message: "no space" } },
-      false,
-      "Failed to start",
-    ],
+    [{ status: "absent", failure: { stage: "disk", message: "no space" } }, "Failed to start"],
     // A boot clears the failure, so a live VM never shows one.
-    [
-      { status: "starting", failure: { stage: "connect", message: "timed out" } },
-      false,
-      "Starting",
-    ],
-    [{ status: "stopped" }, true, "Stopped"],
-    [{ status: "stopped", hibernated: true }, true, "Hibernated"],
-    // Without a disk, only the thread's history tells a deleted VM from one not made yet.
-    [{ status: "absent" }, false, "Not created"],
-    [{ status: "absent" }, true, "Deleted"],
-  ] satisfies ReadonlyArray<readonly [VmState, boolean, string]>)(
-    "labels %j (a turn ran: %s) as %s",
-    (state, ranTurn, label) => {
-      expect(resolveVmStatus(state, { ranTurn }).label).toBe(label);
-    },
-  );
+    [{ status: "starting", failure: { stage: "connect", message: "timed out" } }, "Starting"],
+    [{ status: "stopped" }, "Stopped"],
+    [{ status: "stopped", hibernated: true }, "Hibernated"],
+    [{ status: "absent" }, "Not created"],
+    [{ status: "absent", deleted: true }, "Deleted"],
+  ] satisfies ReadonlyArray<readonly [VmState, string]>)("labels %j as %s", (state, label) => {
+    expect(resolveVmStatus(state).label).toBe(label);
+  });
 
   it("names no status until the server reports one", () => {
-    expect(resolveVmStatus(undefined, { ranTurn: true }).label).toBeNull();
+    expect(resolveVmStatus(undefined).label).toBeNull();
   });
 
   it("carries the server's failure message", () => {
     expect(
-      resolveVmStatus(
-        { status: "stopped", failure: { stage: "exited", message: "guest panicked" } },
-        { ranTurn: true },
-      ).failure,
+      resolveVmStatus({
+        status: "stopped",
+        failure: { stage: "exited", message: "guest panicked" },
+      }).failure,
     ).toBe("guest panicked");
-    expect(resolveVmStatus({ status: "running" }, { ranTurn: true }).failure).toBeNull();
+    expect(resolveVmStatus({ status: "running" }).failure).toBeNull();
   });
 
   it("says when a start waits for the VM image", () => {
-    expect(
-      resolveVmStatus({ status: "starting", waitingFor: "image" }, { ranTurn: true }).description,
-    ).toBe("Updating the VM image first. The VM starts once it's ready.");
+    expect(resolveVmStatus({ status: "starting", waitingFor: "image" }).description).toBe(
+      "Updating the VM image first. The VM starts once it's ready.",
+    );
   });
 });
 

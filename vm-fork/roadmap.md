@@ -37,9 +37,6 @@ commit records how.
   however far the repository moved. A thread on a branch far from the layer's writes the difference
   to its own disk (about 135 MiB for `main` against a 9 MiB thread on the layer's branch in this
   repository).
-- **"Deleted" depends on loaded runs.** The header shows **Deleted** when the open thread's loaded
-  runs include one that started; a long thread whose older runs aren't loaded can read
-  **Not created**.
 - **Code health.** Preview and asset URL refusals live in `ws.ts` handlers because those services
   can't read threads. `VmProxy`'s provider forwarding fails with Node's `Error`. Display-only host
   reads for VM threads (the auto-compact window report, the auto-mode notice) still read the host's

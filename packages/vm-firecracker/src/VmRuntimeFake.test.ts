@@ -30,7 +30,7 @@ describe("fake VmRuntime", () => {
       const runtime = yield* VmRuntime;
       const fake = yield* VmRuntimeFake.FakeVmRuntime;
       const states = yield* runtime.state(threadId).pipe(
-        Stream.map((state) => state.status),
+        Stream.map((state) => (state.deleted === true ? "deleted" : state.status)),
         Stream.take(5),
         Stream.runCollect,
         Effect.forkScoped({ startImmediately: true }),
@@ -48,7 +48,7 @@ describe("fake VmRuntime", () => {
         "running",
         "stopped",
         "running",
-        "absent",
+        "deleted",
       ]);
       assert.deepEqual(
         (yield* fake.calls).map((call) => call.type),

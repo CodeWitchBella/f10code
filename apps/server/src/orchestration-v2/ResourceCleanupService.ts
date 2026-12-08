@@ -68,7 +68,7 @@ export const layer = Layer.effect(
     return {
       cleanupVm: Effect.fn("ResourceCleanupService.cleanupVm")(
         function* (threadId: ThreadId) {
-          yield* vmRuntime.delete(threadId);
+          yield* vmRuntime.delete(threadId, { forget: true });
           yield* fileSystem.remove(vmMirrorDirectory(path, config.baseDir, threadId), {
             recursive: true,
             force: true,
