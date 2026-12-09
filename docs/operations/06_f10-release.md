@@ -4,7 +4,7 @@ F10 Code (this fork) ships Linux x64 and arm64 builds (AppImage, .deb, and the h
 
 ## How a release moves
 
-1. [`f10-release.yml`](../../.github/workflows/f10-release.yml) runs every night at 01:23 UTC. If the branch head already carries a nightly tag, nothing changed and it stops. Otherwise it builds the JS bundle once, packages it on `ubuntu-24.04` and `ubuntu-24.04-arm` (each job smoke-tests its server archive), and publishes the nightly.
+1. [`f10-release.yml`](../../.github/workflows/f10-release.yml) runs every night at 03:00 UTC (04:00 CET). If the branch head already carries a nightly tag, nothing changed and it stops. Otherwise it builds the JS bundle once, packages it on `ubuntu-24.04` and `ubuntu-24.04-arm` (each job smoke-tests its server archive), and publishes the nightly.
 2. The nightly run then starts a stable run of the same commit, which builds again with the stable version and parks the result in the bucket's `staging/v<version>/`, where no feed points.
 3. [`f10-promote.yml`](../../.github/workflows/f10-promote.yml) runs every night at 01:13 UTC. It promotes the newest staged build that was staged at least 7 days ago, is not held, and whose nightly was published, then deletes it and every older staged build.
 

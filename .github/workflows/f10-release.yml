@@ -7,7 +7,8 @@ name: F10 release
 on:
   schedule:
     # The nightly and the stable run after it finish before a European working day starts.
-    - cron: "23 1 * * *"
+    # 03:00 UTC is 04:00 in Prague in winter and 05:00 in summer.
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       channel:
