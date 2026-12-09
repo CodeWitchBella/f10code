@@ -37,7 +37,7 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 ## Setup
 
 - The bucket `f10code`, in the EU jurisdiction, with f10code.app attached as its custom domain.
-- The GitHub environment `f10-release`, limited to the `vm-threads` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on the bucket). Scheduled runs only start from the default branch, which is `vm-threads`.
+- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on the bucket). Scheduled runs only start from the default branch, which is `main`.
 
 ## Operating it
 
