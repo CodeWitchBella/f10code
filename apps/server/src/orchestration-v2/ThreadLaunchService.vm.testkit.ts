@@ -176,6 +176,43 @@ it.effect.each([
   }).pipe(Effect.provide(harness.layer));
 });
 
+it.effect("with VM threads only on, a host launch is refused before creating anything", () => {
+  const harness = vmHarness({
+    serverSettings: { vm: { vmThreadsOnly: true, worktreeMeansVm: false } },
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    for (const workspace of [
+      { type: "root" },
+      { type: "existing_worktree", worktreePath: "/repo/.t3/worktrees/old" },
+    ] as const) {
+      const refused = yield* launches
+        .launch(
+          launchInput({
+            command: `command:launch:host-refused:${workspace.type}`,
+            thread: "thread:launch:host-refused",
+            message: "Run on the host",
+            workspace,
+          }),
+        )
+        .pipe(Effect.flip);
+      assert.equal(refused._tag, "ThreadLaunchHostThreadRefusedError");
+    }
+    assert.isNull(yield* threads.getThreadShell(ThreadId.make("thread:launch:host-refused")));
+    // It implies Worktree means VM.
+    const { threadId } = yield* launches.launch(
+      launchInput({
+        command: "command:launch:host-refused:worktree",
+        thread: "thread:launch:host-refused:worktree",
+        message: "Isolate me",
+        workspace: { type: "worktree", baseRef: "main" },
+      }),
+    );
+    assert.equal((yield* preparationSettled(threadId)).thread.isolation, "vm");
+  }).pipe(Effect.provide(harness.layer));
+});
+
 it.effect.each(["a new thread", "an empty thread", "a scheduled task", "a retry"] as const)(
   "with worktree means VM on, a worktree launch for %s starts a VM thread",
   (entry) => {

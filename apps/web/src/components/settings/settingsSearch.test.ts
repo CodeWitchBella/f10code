@@ -143,6 +143,7 @@ describe("searchSettings", () => {
       "linked-environments",
       "agent-feedback",
       "vm-isolation",
+      "vm-threads-only",
       "vm-worktree-means-vm",
       "vm-vcpus",
       "vm-network-allowlist",

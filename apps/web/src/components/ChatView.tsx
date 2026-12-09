@@ -2636,6 +2636,16 @@ export default function ChatView(props: ChatViewProps) {
           messages,
         )
       : null;
+  // Servers without VM threads decode the setting's default, so they must not count.
+  const vmThreadsOnly = serverConfig?.vmAvailability !== undefined && settings.vm.vmThreadsOnly;
+  // With VM threads only, the server turns a new worktree into a VM and refuses everything else.
+  const hostRunRefused =
+    vmThreadsOnly &&
+    !vmThread &&
+    (isLocalDraftThread || canOverrideServerThreadEnvMode
+      ? !vmRequested && (sendEnvMode !== "worktree" || activeWorktreePath !== null)
+      : isServerThread);
+  const hostThreadLocked = hostRunRefused && !isLocalDraftThread && !canOverrideServerThreadEnvMode;
   // Only a new thread's draft holds a choice; anything else leaves it to the server's default.
   const worktreeRepositories = resolveWorktreeRepositorySelection({
     choices: worktreeRepositoryChoices.choices,
@@ -4289,7 +4299,14 @@ export default function ChatView(props: ChatViewProps) {
                                               ? gt`Messages loading`
                                               : worktreeSetupBlocksSend
                                                 ? gt`Preparing worktree`
-                                                : projectCloneSendBlockReason))
+                                                : hostRunRefused
+                                                  ? gt`This server runs agents only in VMs. Choose New worktree or New VM.`
+                                                  : projectCloneSendBlockReason))
+                                }
+                                inputLockedReason={
+                                  hostThreadLocked
+                                    ? gt`This thread runs on the host, and this server runs agents only in VMs. Start a new thread to continue.`
+                                    : null
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 bannerItems={
@@ -4429,6 +4446,7 @@ export default function ChatView(props: ChatViewProps) {
                                   envMode={envMode}
                                   vmSelected={vmThread || vmRequested}
                                   vmOption={vmWorkspaceOption}
+                                  vmThreadsOnly={vmThreadsOnly}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4567,6 +4585,7 @@ export default function ChatView(props: ChatViewProps) {
                   vmThread={vmThread}
                   vmSelected={vmThread || vmRequested}
                   vmOption={vmWorkspaceOption}
+                  vmThreadsOnly={vmThreadsOnly}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,

@@ -91,6 +91,7 @@ interface ThreadDetailsPanelProps extends Pick<
   /** A VM thread, or a new thread's VM choice. */
   vmSelected?: boolean;
   vmOption?: VmWorkspaceOption | null;
+  vmThreadsOnly?: boolean;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -150,6 +151,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     onEnvModeChange: props.onEnvModeChange,
     vmSelected: props.vmSelected === true,
     vmOption: props.vmOption ?? null,
+    vmThreadsOnly: props.vmThreadsOnly === true,
     startFromOrigin: props.startFromOrigin,
     onStartFromOriginChange: props.onStartFromOriginChange,
     envMode: props.envMode,

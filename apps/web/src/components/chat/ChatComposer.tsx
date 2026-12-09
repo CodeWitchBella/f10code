@@ -457,6 +457,8 @@ export interface ChatComposerProps {
   canResume: boolean;
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
+  /** Locks the text field itself, not only Send, and shows why in its place. */
+  inputLockedReason?: string | null;
   isPreparingWorktree: boolean;
   canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
@@ -640,6 +642,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     canResume,
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
+    inputLockedReason = null,
     isPreparingWorktree,
     canSteer,
     environmentUnavailable,
@@ -1136,6 +1139,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     m,
   );
   const sendDisabledReason =
+    inputLockedReason ??
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
@@ -4520,21 +4524,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onCitationDraftSave={saveCitationDraftToPromptStable}
                     onPaste={onComposerPasteStable}
                     placeholder={
-                      isComposerApprovalState
-                        ? activePendingApproval?.supportsFeedback
-                          ? gt`Send feedback to decline this request`
-                          : gt`Send a message to decline and redirect the agent`
-                        : activePendingProgress
-                          ? isChoiceOnlyPendingQuestion
-                            ? gt`Choose an option above`
-                            : activePendingProgress.activeQuestion?.options.length === 0
-                              ? gt`Type your answer`
-                              : gt`Type your own answer, or leave this blank to use the selected option`
-                          : projectSelectionRequired
-                            ? gt`Choose a project above to start a thread`
-                            : showProviderUnavailable
-                              ? gt`Enable a provider in Settings to send a message`
-                              : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                      inputLockedReason !== null
+                        ? inputLockedReason
+                        : isComposerApprovalState
+                          ? activePendingApproval?.supportsFeedback
+                            ? gt`Send feedback to decline this request`
+                            : gt`Send a message to decline and redirect the agent`
+                          : activePendingProgress
+                            ? isChoiceOnlyPendingQuestion
+                              ? gt`Choose an option above`
+                              : activePendingProgress.activeQuestion?.options.length === 0
+                                ? gt`Type your answer`
+                                : gt`Type your own answer, or leave this blank to use the selected option`
+                            : projectSelectionRequired
+                              ? gt`Choose a project above to start a thread`
+                              : showProviderUnavailable
+                                ? gt`Enable a provider in Settings to send a message`
+                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                     }
                     placeholderSuffix={
                       offeredPromptSuggestion !== null ? (
@@ -4566,6 +4572,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       ) : undefined
                     }
                     disabled={
+                      inputLockedReason !== null ||
                       projectSelectionRequired ||
                       isChoiceOnlyPendingQuestion ||
                       activePendingIsResponding ||

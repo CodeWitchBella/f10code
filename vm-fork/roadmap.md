@@ -45,9 +45,6 @@ commit records how.
 
 ## Ideas
 
-- **VM threads only.** A setting, on by default, that refuses host threads, so no client, MCP tool
-  or scheduled task can start an agent outside a VM. Unlike **Worktree means VM**, it also covers
-  threads in the project folder.
 - **Speed.** Snapshot-based thread creation: boot a template VM once, snapshot it, restore it per
   thread. Reattaching to running VMs after a restart, for VMs with no turn in flight. Auto-deleting
   idle VM disks (the transcript mirror keeps the thread readable and the next message recreates the

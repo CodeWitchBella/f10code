@@ -406,10 +406,11 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 ) {
   const { automaticGitFetchInterval, providerHealthRefreshInterval, ...overridesForMerge } =
     overrides;
-  // F10 turns Worktree means VM on by default; tests of host worktrees opt into VMs explicitly.
+  // F10 turns Worktree means VM and VM threads only on by default; tests of host threads opt into
+  // VMs explicitly.
   const testDefaults = {
     ...DEFAULT_SERVER_SETTINGS,
-    vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: false },
+    vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: false, vmThreadsOnly: false },
   };
   const merged = deepMerge(testDefaults, overridesForMerge);
   const initialSettings = yield* normalizeServerSettings({

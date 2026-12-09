@@ -83,7 +83,11 @@ refused.
 - **A VM request never becomes a host worktree.** Launch fails when the server, project, or
   provider can't run a VM, and the web composer refuses to send. `worktreeMeansVm` counts as on
   when the settings can't be read and the server can run VMs. Code that rebuilds a strategy, such
-  as the scheduled-task editors (`scheduledTaskWorkspaceStrategy`), must carry `isolation`. MCP
+  as the scheduled-task editors (`scheduledTaskWorkspaceStrategy`), must carry `isolation`.
+  `vmThreadsOnly` implies `worktreeMeansVm`; it refuses other launches in `resolveWorkspaceIsolation`
+  (an empty thread starts no agent, so it passes) and, since a host thread can get a turn without
+  any launch (a message, a delegated child sharing its parent's folder, a handoff, a rollback),
+  every non-VM turn in the runtime policy. Both fail closed when settings can't be read. MCP
   refuses a VM request bound for a linked environment (`McpToolAccess.routed`): a peer that
   predates VM threads drops the unknown field and starts a host worktree.
 - **Defaults refuse.** `VmRuntime` and `VmThreadWorkspace` are `Context.Reference`s whose defaults

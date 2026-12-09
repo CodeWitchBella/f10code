@@ -324,6 +324,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "vm-threads-only",
+    title: msg("VM threads only"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [msg("refuse host threads agents isolation project folder sandbox")],
+  },
+  {
     id: "vm-worktree-means-vm",
     title: msg("Worktree means VM"),
     to: "/settings/worktrees",

@@ -68,10 +68,21 @@ class RuntimePolicyVmUnsupportedError extends Schema.TaggedError<RuntimePolicyVm
   }
 }
 
+/** A host thread's turn while the server runs agents only in VMs. */
+export class RuntimePolicyHostThreadRefusedError extends Schema.TaggedError<RuntimePolicyHostThreadRefusedError>()(
+  "RuntimePolicyHostThreadRefusedError",
+  { threadId: ThreadId },
+) {
+  override get message(): string {
+    return "This thread runs on the host, and this server runs agents only in VMs (VM threads only). Continue in a new VM thread, or turn VM threads only off in Settings.";
+  }
+}
+
 export const RuntimePolicyV2Error = Schema.Union([
   RuntimePolicyResolveError,
   RuntimePolicyAboveCeilingError,
   RuntimePolicyVmUnsupportedError,
+  RuntimePolicyHostThreadRefusedError,
 ]);
 export type RuntimePolicyV2Error = typeof RuntimePolicyV2Error.Type;
 
@@ -129,6 +140,21 @@ const refuseAboveCeiling = (
     : Effect.void;
 };
 
+// Fails closed: unreadable settings refuse host turns.
+const refuseHostThread = (
+  serverSettings: ServerSettings.ServerSettingsService["Service"],
+  thread: OrchestrationV2AppThread,
+) =>
+  serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.vm.vmThreadsOnly),
+    Effect.orElseSucceed(() => true),
+    Effect.flatMap((vmThreadsOnly) =>
+      vmThreadsOnly
+        ? Effect.fail(new RuntimePolicyHostThreadRefusedError({ threadId: thread.id }))
+        : Effect.void,
+    ),
+  );
+
 /**
  * A VM thread runs in its guest's workspace and nowhere else: no host folder, no fallback to the
  * project root, and only on an instance whose snapshot says it can run inside a VM. A startup
@@ -177,10 +203,14 @@ export const layerEnforcingVmIsolation: Layer.Layer<
   Effect.gen(function* () {
     const base = yield* RuntimePolicyV2;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy } = serverSettings;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolveWithVmIsolation")(function* (input) {
-        if (input.thread.isolation !== "vm") return yield* base.resolve(input);
+        if (input.thread.isolation !== "vm") {
+          yield* refuseHostThread(serverSettings, input.thread);
+          return yield* base.resolve(input);
+        }
         yield* refuseAboveCeiling(managedPolicy, input.thread);
         return yield* resolveVmThreadPolicy(input, managedPolicy?.limits?.maxRuntimeMode).pipe(
           Effect.provideService(
@@ -225,8 +255,9 @@ export const layerFromProjectStore: Layer.Layer<
     const projects = yield* ProjectStore.ProjectStoreV2;
     const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
     const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     // The same ceiling the orchestrator enforces, fixed for the server's life.
-    const { managedPolicy } = yield* ServerSettings.ServerSettingsService;
+    const { managedPolicy } = serverSettings;
     const maxRuntimeMode = managedPolicy?.limits?.maxRuntimeMode;
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
@@ -239,6 +270,7 @@ export const layerFromProjectStore: Layer.Layer<
             ),
           );
         }
+        yield* refuseHostThread(serverSettings, input.thread);
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined

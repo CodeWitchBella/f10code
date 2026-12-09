@@ -18,6 +18,11 @@ export const VmSettings = Schema.Struct({
   idleTimeoutMinutes: VmIdleTimeoutMinutes.pipe(Schema.withDecodingDefault(Effect.succeed(2))),
   /** Every worktree launch on this server starts a VM thread, whichever client or agent asked. */
   worktreeMeansVm: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /**
+   * No agent on this server runs outside a VM: host launches are refused and host threads take no
+   * turns. Implies `worktreeMeansVm`.
+   */
+  vmThreadsOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type VmSettings = typeof VmSettings.Type;
 
@@ -27,6 +32,7 @@ export const VmSettingsPatch = Schema.Struct({
   diskGib: Schema.optionalKey(VmDiskGib),
   idleTimeoutMinutes: Schema.optionalKey(VmIdleTimeoutMinutes),
   worktreeMeansVm: Schema.optionalKey(Schema.Boolean),
+  vmThreadsOnly: Schema.optionalKey(Schema.Boolean),
 });
 
 export const VM_HOST_NAME_MAX_LENGTH = 253;

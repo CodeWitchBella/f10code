@@ -46,7 +46,17 @@ export class ThreadLaunchVmProviderUnsupportedError extends Schema.TaggedError<T
   }
 }
 
+export class ThreadLaunchHostThreadRefusedError extends Schema.TaggedError<ThreadLaunchHostThreadRefusedError>()(
+  "ThreadLaunchHostThreadRefusedError",
+  { projectId: ProjectId },
+) {
+  override get message(): string {
+    return "This server runs agents only in VMs (VM threads only), so it starts no thread in the project folder or a host worktree. Start a new worktree instead.";
+  }
+}
+
 export const ThreadLaunchVmError = Schema.Union([
+  ThreadLaunchHostThreadRefusedError,
   ThreadLaunchVmRepositoriesError,
   ThreadLaunchVmUnavailableError,
   ThreadLaunchVmNotRepositoryError,

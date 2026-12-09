@@ -76,6 +76,7 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
+  ThreadLaunchHostThreadRefusedError,
   type ThreadLaunchVmError,
   ThreadLaunchVmNotRepositoryError,
   ThreadLaunchVmProviderUnsupportedError,
@@ -278,8 +279,9 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     /**
-     * The strategy a launch runs with: a worktree becomes a VM launch while "worktree means VM" is
-     * on. Fails when a VM launch cannot start here; never falls back to a host checkout.
+     * The strategy a launch runs with: a worktree becomes a VM launch while "worktree means VM" or
+     * "VM threads only" is on. Fails when a VM launch cannot start here, or when "VM threads only"
+     * refuses a host launch; never falls back to a host checkout.
      */
     readonly resolveWorkspaceIsolation: (input: {
       readonly projectId: ProjectId;
@@ -287,6 +289,8 @@ export class ThreadLaunchService extends Context.Service<
       readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
       /** Skips the checks when this launch was already accepted, so its retry replays. */
       readonly commandId?: CommandId;
+      /** Starts no agent, so "VM threads only" lets it through; its first message launches again. */
+      readonly empty?: boolean;
     }) => Effect.Effect<ThreadLaunchWorkspaceStrategy, ThreadLaunchVmError>;
     /** Check a new worktree's base ref and branch name before creation for early errors; launch otherwise accepts and reports these failures inside the thread. */
     readonly checkWorktreeBase: (
@@ -606,8 +610,13 @@ const make = Effect.gen(function* () {
 
   // Unreadable settings could hide the switch being on; a server that can run VMs then assumes it is.
   const worktreeMeansVm = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.vm.worktreeMeansVm),
+    Effect.map((settings) => settings.vm.worktreeMeansVm || settings.vm.vmThreadsOnly),
     Effect.catch(() => Effect.map(vmRuntime.availability, (vm) => vm.available)),
+  );
+  // Fails closed: unreadable settings refuse host launches.
+  const vmThreadsOnly = serverSettings.getSettings.pipe(
+    Effect.map((settings) => settings.vm.vmThreadsOnly),
+    Effect.orElseSucceed(() => true),
   );
 
   const resolveWorkspaceIsolation: ThreadLaunchService["Service"]["resolveWorkspaceIsolation"] =
@@ -619,7 +628,12 @@ const make = Effect.gen(function* () {
         (yield* worktreeMeansVm)
           ? { ...requested, isolation: "vm" }
           : requested;
-      if (!isVmWorkspaceStrategy(strategy)) return strategy;
+      if (!isVmWorkspaceStrategy(strategy)) {
+        if (input.empty !== true && (yield* vmThreadsOnly)) {
+          return yield* new ThreadLaunchHostThreadRefusedError({ projectId: input.projectId });
+        }
+        return strategy;
+      }
       const receipt =
         input.commandId === undefined
           ? Option.none()
@@ -1652,6 +1666,7 @@ const make = Effect.gen(function* () {
         instanceId: request.modelSelection.instanceId,
         workspaceStrategy: request.workspaceStrategy,
         commandId: request.commandId,
+        empty: request.initialMessage === undefined,
       });
       const vm = isVmWorkspaceStrategy(requestedStrategy);
       // Scratch has no Git repository. Normalize before folder allocation so

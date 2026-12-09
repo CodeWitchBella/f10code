@@ -60,6 +60,7 @@ import {
   resolvePreviousWorktreeSeed,
   resolveVmWorkspaceLabel,
   resolveWorktreeStartsVmNote,
+  type WorktreeStartsVm,
   shouldShowEnvironmentIndicator,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
@@ -134,6 +135,8 @@ interface BranchToolbarProps {
   vmSelected?: boolean | undefined;
   /** A new thread's VM choice; absent or null hides it. */
   vmOption?: VmWorkspaceOption | null | undefined;
+  /** The server refuses host threads, so only new worktrees and VMs are offered. */
+  vmThreadsOnly?: boolean | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -204,7 +207,9 @@ interface RunContextSelectorProps {
   onEnvModeChange: (mode: WorkspaceChoice) => void;
   vmSelected: boolean;
   vmOption: VmWorkspaceOption | null;
-  worktreeStartsVm: boolean;
+  worktreeStartsVm: WorktreeStartsVm;
+  /** The server refuses host threads, so the current checkout can't be chosen. */
+  hostWorkspacesRefused: boolean;
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;
   onUsePreviousWorktree: () => void;
@@ -232,6 +237,7 @@ const RunContextSelector = memo(function RunContextSelector({
   vmSelected,
   vmOption,
   worktreeStartsVm,
+  hostWorkspacesRefused,
   previousWorktreeLabel,
   previousWorktreeBranch,
   onUsePreviousWorktree,
@@ -518,7 +524,7 @@ const RunContextSelector = memo(function RunContextSelector({
               }}
             >
               <MenuRadioItem
-                disabled={envModeLocked || forceNewWorktree}
+                disabled={envModeLocked || forceNewWorktree || hostWorkspacesRefused}
                 value="local"
                 closeOnClick
               >
@@ -535,7 +541,7 @@ const RunContextSelector = memo(function RunContextSelector({
                 <WorkspaceItemContent
                   icon={FolderGit2Icon}
                   label={resolveEnvModeLabel("worktree", m)}
-                  note={worktreeStartsVm ? resolveWorktreeStartsVmNote(m) : null}
+                  note={worktreeStartsVm ? resolveWorktreeStartsVmNote(worktreeStartsVm, m) : null}
                 />
               </MenuRadioItem>
               {vmOption ? (
@@ -742,6 +748,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   envMode,
   vmSelected = false,
   vmOption = null,
+  vmThreadsOnly = false,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -794,7 +801,9 @@ export const BranchToolbar = memo(function BranchToolbar({
     () => ({
       openBranchPicker: () => branchSelectorRef.current?.open(),
       usePreviousWorktree: () => {
-        if (!showGitControls || !canUsePreviousWorktree || !previousWorktreeSeed) return;
+        if (vmThreadsOnly || !showGitControls || !canUsePreviousWorktree || !previousWorktreeSeed) {
+          return;
+        }
         onUsePreviousWorktree();
         onComposerFocusRequest?.();
       },
@@ -805,6 +814,7 @@ export const BranchToolbar = memo(function BranchToolbar({
       onUsePreviousWorktree,
       previousWorktreeSeed,
       showGitControls,
+      vmThreadsOnly,
     ],
   );
 
@@ -824,10 +834,17 @@ export const BranchToolbar = memo(function BranchToolbar({
   });
   const [attachStrip, labelsOverflow] = useLabelsOverflow();
   const plainProjectBaseBranch = useWorktreeBaseBranch(activeProject ?? null);
-  const worktreeStartsVm = useEnvironmentSettings(
+  const worktreeMeansVm = useEnvironmentSettings(
     environmentId,
     (settings) => settings.vm.worktreeMeansVm,
   );
+  const worktreeStartsVm: WorktreeStartsVm = vmThreadsOnly
+    ? "vm-threads-only"
+    : worktreeMeansVm
+      ? "worktree-means-vm"
+      : null;
+  // A previous worktree is a host checkout.
+  const offeredPreviousWorktreeLabel = vmThreadsOnly ? null : previousWorktreeLabel;
 
   if (!activeProject) return null;
 
@@ -865,7 +882,8 @@ export const BranchToolbar = memo(function BranchToolbar({
             vmSelected={vmSelected}
             vmOption={vmOption}
             worktreeStartsVm={worktreeStartsVm}
-            previousWorktreeLabel={previousWorktreeLabel}
+            hostWorkspacesRefused={vmThreadsOnly}
+            previousWorktreeLabel={offeredPreviousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
             onUsePreviousWorktree={onUsePreviousWorktree}
             addTargets={addTargets}
@@ -920,7 +938,8 @@ export const BranchToolbar = memo(function BranchToolbar({
             vmSelected={vmSelected}
             vmOption={vmOption}
             worktreeStartsVm={worktreeStartsVm}
-            previousWorktreeLabel={previousWorktreeLabel}
+            hostWorkspacesRefused={vmThreadsOnly}
+            previousWorktreeLabel={offeredPreviousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
             onUsePreviousWorktree={onUsePreviousWorktree}
             addTargets={addTargets}
@@ -966,7 +985,8 @@ export const BranchToolbar = memo(function BranchToolbar({
               vmSelected={vmSelected}
               vmOption={vmOption}
               worktreeStartsVm={worktreeStartsVm}
-              previousWorktreeLabel={previousWorktreeLabel}
+              hostWorkspacesRefused={vmThreadsOnly}
+              previousWorktreeLabel={offeredPreviousWorktreeLabel}
               previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
               onUsePreviousWorktree={onUsePreviousWorktree}
             />

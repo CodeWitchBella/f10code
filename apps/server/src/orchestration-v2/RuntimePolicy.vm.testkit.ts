@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ServerSettings from "../serverSettings.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import {
   firstChecks,
@@ -68,5 +69,31 @@ it.layer(Layer.suspend(() => layerTest))("RuntimePolicyV2", (it) => {
           "isolation",
         );
       }),
+  );
+
+  it.effect("refuses a host thread's turn while VM threads only is on", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const now = yield* DateTime.now;
+      yield* settings.updateSettings({ vm: { vmThreadsOnly: true } });
+      yield* Effect.gen(function* () {
+        for (const worktreePath of [null, "/repo/worktree"]) {
+          const refused = yield* policy
+            .resolve({ thread: makeThread({ now, worktreePath }), modelSelection })
+            .pipe(Effect.flip);
+          assert.equal(refused._tag, "RuntimePolicyHostThreadRefusedError");
+        }
+        const vm = yield* policy.resolve({
+          thread: makeThread({ now, worktreePath: null, isolation: "vm" }),
+          modelSelection: { instanceId: vmInstanceId, model: "test-model" },
+        });
+        assert.equal(vm.isolation, "vm");
+      }).pipe(
+        Effect.ensuring(
+          settings.updateSettings({ vm: { vmThreadsOnly: false } }).pipe(Effect.ignore),
+        ),
+      );
+    }),
   );
 });

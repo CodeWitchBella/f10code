@@ -106,6 +106,7 @@ function VmIsolationSection({
   const setting = useSearchableSetting();
   const { connectedEnvironments } = useSettingsScope();
   const worktreeMeansVm = useScopedSettings((settings) => settings.vm.worktreeMeansVm);
+  const vmThreadsOnly = useScopedSettings((settings) => settings.vm.vmThreadsOnly);
   const updateVmSettings = useUpdateVmSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
   const readOnlyReason = vmSettingsReadOnlyReason(connectedEnvironments, manageableIds, m);
@@ -175,6 +176,21 @@ function VmIsolationSection({
         }
       />
       <SettingsRow
+        {...setting("vm-threads-only")}
+        serverScoped
+        settingKeys={["vm"]}
+        writeScope={AuthProvidersManageScope}
+        description={gt`No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.`}
+        control={
+          <ScopedSwitch
+            settingKeys={["vm"]}
+            checked={vmThreadsOnly}
+            onCheckedChange={(checked) => updateVmSettings({ vmThreadsOnly: Boolean(checked) })}
+            aria-label={gt`Run agents only in VM threads`}
+          />
+        }
+      />
+      <SettingsRow
         {...setting("vm-worktree-means-vm")}
         serverScoped
         settingKeys={["vm"]}
@@ -183,7 +199,8 @@ function VmIsolationSection({
         control={
           <ScopedSwitch
             settingKeys={["vm"]}
-            checked={worktreeMeansVm}
+            checked={worktreeMeansVm || vmThreadsOnly}
+            disabled={vmThreadsOnly}
             onCheckedChange={(checked) => updateVmSettings({ worktreeMeansVm: Boolean(checked) })}
             aria-label={gt`Start every new worktree as a VM thread`}
           />

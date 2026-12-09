@@ -47,7 +47,7 @@ Every VM runs T3 Code's image; you can't swap in your own. Toolchains a project 
 
 ## Start a VM thread
 
-In F10 Code, a new thread in a Git project is a VM thread unless you choose otherwise: new threads start in **New worktree**, and **Worktree means VM** is on. When the server, project, or provider can't run a VM, sending fails and says why; fix it, or pick **Current checkout** for that thread, or turn off **Worktree means VM**.
+In F10 Code, agents run only in VMs: **VM threads only** is on, so a new thread in a Git project starts in **New worktree**, which makes it a VM thread, and **Current checkout** can't be chosen. When the server, project, or provider can't run a VM, sending fails and says why; fix it, or turn off **VM threads only** to run agents on the host.
 
 To pick it by hand:
 
@@ -59,6 +59,7 @@ A thread is a VM thread from creation to deletion; it can't move into or out of 
 
 Other ways to start one:
 
+- **VM threads only** (**Settings → Worktrees → VM isolation**, on by default): no agent on this server runs outside a VM, whoever starts it. New worktrees start as VM threads, and the server refuses any other launch: the project folder, a host worktree, a project that isn't a Git repository, or a provider that can't run in a VM. Threads that already run on the host stay readable, but their composer is locked and their agent takes no new turns; continue in a new thread. With the setting off, **Worktree means VM** decides.
 - **Worktree means VM** (**Settings → Worktrees → VM isolation**, on by default): every new worktree on this server starts as a VM thread, whoever asks for it: web, desktop, the mobile app, agents, workflows, scheduled tasks, and `t3 thread start --worktree`. While it's on, the composer's **New worktree** says it starts a VM thread. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM**, and each run starts a VM thread.
 - **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
@@ -139,13 +140,13 @@ These features act on files or processes on the host, so web and desktop mark th
 
 VM threads also don't run setup or settle scripts (project actions still run, in the VM's terminal), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use your MCP servers. Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
-The mobile app has no VM controls yet. Turn on **Worktree means VM** to start VM threads from it. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM. Editing a VM scheduled task there keeps it a VM task.
+The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree means VM** to start VM threads from it; with **VM threads only**, a message it sends to a host thread fails with the reason. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM. Editing a VM scheduled task there keeps it a VM task.
 
 ## Settings
 
 **Settings → Worktrees → VM isolation** applies to one environment or all of them, and changing it needs provider management permission:
 
-- **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
+- **VM threads only** and **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).
