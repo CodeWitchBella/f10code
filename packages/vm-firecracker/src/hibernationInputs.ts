@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import { BOOT_ARGS } from "./firecracker.ts";
+import { BOOT_ARGS, DATA_DISK_CACHE_TYPE } from "./firecracker.ts";
 
 const HibernationInputs = Schema.Struct({
   firecracker: Schema.String,
@@ -20,6 +20,8 @@ const HibernationInputs = Schema.Struct({
   agent: Schema.String,
   claude: Schema.NullOr(Schema.String),
   dataDisk: Schema.String,
+  // The snapshot's device state keeps the cache type it booted with.
+  dataDiskCacheType: Schema.String,
   vsockPath: Schema.String,
   bootArgs: Schema.String,
   vcpuCount: Schema.Int,
@@ -77,6 +79,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
     agent: yield* fileIdentity(fs, input.agent),
     claude: input.claude === undefined ? null : yield* fileIdentity(fs, input.claude),
     dataDisk: input.dataDisk,
+    dataDiskCacheType: DATA_DISK_CACHE_TYPE,
     vsockPath: input.vsockPath,
     bootArgs: BOOT_ARGS,
     vcpuCount: input.vcpuCount,

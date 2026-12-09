@@ -10,6 +10,13 @@ import * as Schema from "effect/Schema";
 export const BOOT_ARGS =
   "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100";
 
+/**
+ * Firecracker's default, Unsafe, never offers the guest a flush, so a host crash can lose writes
+ * the guest's ext4 believes durable. Only the data disk is writable; read-only drives have
+ * nothing to flush.
+ */
+export const DATA_DISK_CACHE_TYPE = "Writeback";
+
 /** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */
 export const PROXY_VSOCK_PORT = 3128;
 
@@ -21,6 +28,7 @@ const FirecrackerConfig = Schema.Struct({
       path_on_host: Schema.String,
       is_root_device: Schema.Boolean,
       is_read_only: Schema.Boolean,
+      cache_type: Schema.optionalKey(Schema.Literals(["Unsafe", "Writeback"])),
     }),
   ),
   "machine-config": Schema.Struct({
@@ -55,6 +63,7 @@ export const firecrackerConfigJson = (input: {
         path_on_host: input.dataDisk,
         is_root_device: false,
         is_read_only: false,
+        cache_type: DATA_DISK_CACHE_TYPE,
       },
       { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
       // Before Claude's, which the runtime's own tests leave out: mounts name drives by order.
