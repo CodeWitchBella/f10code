@@ -223,8 +223,15 @@ jobs:
           merge-multiple: true
           path: release
 
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
       - name: Install rclone
-        run: sudo apt-get update && sudo apt-get install -y rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.75.2-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.75.2/$zip"
+          echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
       - name: Publish nightly
         if: env.CHANNEL == 'nightly'
