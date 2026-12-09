@@ -37,12 +37,7 @@ import { createModelSelection, pickModelSelection } from "@t3tools/shared/model"
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import {
-  APP_VERSION,
-  DESKTOP_HAS_NIGHTLY_TRACK,
-  HOSTED_APP_CHANNEL,
-  HOSTED_APP_CHANNEL_LABEL,
-} from "../../branding";
+import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { WEBSITE_URL } from "@t3tools/shared/distribution";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
@@ -379,7 +374,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge && DESKTOP_HAS_NIGHTLY_TRACK ? (
+      {hasDesktopBridge ? (
         <SettingsRow
           {...setting("update-track")}
           description={

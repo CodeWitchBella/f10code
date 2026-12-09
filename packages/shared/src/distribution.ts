@@ -8,9 +8,10 @@ export const PRODUCT_NAME = "F10 Code";
 export const UPSTREAM_PRODUCT_NAME = "T3 Code";
 export const WEBSITE_URL = "https://f10code.app";
 /**
- * Every release's files live in `v<version>/` here, beside `latest-linux.yml`, which names the
- * newest release for the desktop app and the server alike. Installed copies read this URL, so the
- * layout can never move. `T3CODE_RELEASE_BASE_URL` overrides it for the server.
+ * Every release's files live in `v<version>/` here, beside each track's feeds (`latest-linux.yml`,
+ * `nightly-linux-arm64.yml`), which name its newest release for the desktop app and the server
+ * alike. Installed copies read this URL, so the layout can never move. `T3CODE_RELEASE_BASE_URL`
+ * overrides it for the server.
  */
 export const RELEASE_FEED_URL = `${WEBSITE_URL}/releases`;
 export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
@@ -22,7 +23,7 @@ export const CLI_COMMAND = "f10";
 const UPSTREAM_CLI_COMMAND = "t3";
 /** The background service's systemd unit, launchd label and scheduled task stem. */
 export const BOOT_SERVICE_NAME = "f10code";
-/** The fork's public repository, where `scripts/f10-release.sh` pushes each release's tag. */
+/** The fork's public repository, which builds the releases and tags each one. */
 export const SOURCE_REPOSITORY = "CodeWitchBella/t3code";
 export const RELEASE_TAG_PREFIX = "f10/v";
 

@@ -63,16 +63,14 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
     lookup: Effect.fn("NpmRelease.lookup")(function* (
       spec: string,
     ): Effect.fn.Return<ServerNpmRelease | null, ServerNpmReleaseError> {
-      // The feed has one track.
-      if (spec === "nightly") return null;
-      if (spec !== "latest") {
+      if (spec !== "latest" && spec !== "nightly") {
         const checksums = yield* fetchText(
           releaseAssetUrl(feedUrl, `v${spec}`, CLI_RELEASE_CHECKSUMS_FILE),
         );
         return Option.isNone(checksums) ? null : { version: spec };
       }
       const feed = yield* fetchText(
-        releaseAssetUrl(feedUrl, updateFeedFileName("latest", platform, arch)),
+        releaseAssetUrl(feedUrl, updateFeedFileName(spec, platform, arch)),
       );
       if (Option.isNone(feed)) return null;
       const version = /^version:\s*["']?([^"'\s]+)/m.exec(feed.value)?.[1];

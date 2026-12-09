@@ -60,11 +60,12 @@ it.effect("reads the feed T3CODE_RELEASE_BASE_URL names", () =>
   }),
 );
 
-it.effect("has no nightly track", () =>
+it.effect("reads nightly from the feed's nightly-linux.yml", () =>
   Effect.gen(function* () {
-    const { service, urls } = yield* makeService(() => new Response("", { status: 500 }));
-    expect(yield* service.get({ spec: "nightly" })).toBeNull();
-    expect(urls).toEqual([]);
+    const nightly = "0.1.14-nightly.20261209.900";
+    const { service, urls } = yield* makeService(() => new Response(`version: ${nightly}\n`));
+    expect(yield* service.get({ spec: "nightly" })).toEqual({ version: nightly });
+    expect(urls).toEqual([`${RELEASE_FEED_URL}/nightly-linux.yml`]);
   }),
 );
 

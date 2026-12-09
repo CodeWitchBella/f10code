@@ -1,0 +1,61 @@
+name: F10 promote
+
+# Makes the newest staged stable build whose nightly has been out for a week F10 Code's Stable
+# release. A manual run promotes a named build at once, holds a staged build back or lets it go.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  schedule:
+    - cron: "13 1 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "promote: the week-old build, or the version below at once"
+        type: choice
+        options: [promote, hold, unhold, status]
+        default: promote
+      version:
+        description: Staged stable version (required for hold and unhold)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  feed:
+    name: ${{ inputs.action || 'promote' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: f10-release
+    permissions:
+      # Tags the promoted release.
+      contents: write
+    concurrency:
+      group: f10-feed
+      cancel-in-progress: false
+    env:
+      ACTION: ${{ inputs.action || 'promote' }}
+      VERSION: ${{ inputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: scripts
+
+      - name: Install rclone
+        run: sudo apt-get update && sudo apt-get install -y rclone
+
+      - name: Run
+        run: |
+          set -euo pipefail
+          scripts/f10-release.sh status
+          case "$ACTION" in
+            status) ;;
+            promote) scripts/f10-release.sh promote ${VERSION:+"$VERSION"} ;;
+            *) scripts/f10-release.sh "$ACTION" "${VERSION:?a version is required}" ;;
+          esac

@@ -347,12 +347,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.isNull(preview.publish);
       assert.isNull(previewChannel.publish);
       assert.deepStrictEqual(release.publish, [
-        {
-          provider: "github",
-          owner: "pingdotgg",
-          repo: "t3code",
-          releaseType: "release",
-        },
+        { provider: "generic", url: "https://f10code.app/releases", channel: "latest" },
       ]);
     }).pipe(
       Effect.provide(
@@ -391,7 +386,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("publishes to a generic feed over a repository's releases", () =>
+  it.effect("takes another feed from T3CODE_DESKTOP_UPDATE_URL", () =>
     Effect.gen(function* () {
       const config = yield* createBuildConfig(
         "linux",
@@ -404,7 +399,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       );
 
       assert.deepStrictEqual(config.publish, [
-        { provider: "generic", url: "https://f10code.app/releases", channel: "latest" },
+        { provider: "generic", url: "http://127.0.0.1:48231/releases", channel: "latest" },
       ]);
       assert.deepStrictEqual(config.appImage, { artifactName: "F10-Code-${arch}.${ext}" });
     }).pipe(
@@ -412,8 +407,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ConfigProvider.layer(
           ConfigProvider.fromEnv({
             env: {
-              GITHUB_REPOSITORY: "CodeWitchBella/t3code",
-              T3CODE_DESKTOP_UPDATE_URL: "https://f10code.app/releases",
+              GITHUB_REPOSITORY: "CodeWitchBella/f10code",
+              T3CODE_DESKTOP_UPDATE_URL: "http://127.0.0.1:48231/releases",
             },
           }),
         ),

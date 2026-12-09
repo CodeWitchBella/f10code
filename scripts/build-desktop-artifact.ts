@@ -21,6 +21,7 @@ import {
   DESKTOP_URL_SCHEME,
   LINUX_DESKTOP_ENTRY_ID,
   PRODUCT_NAME,
+  RELEASE_FEED_URL,
   WEBSITE_URL,
 } from "@t3tools/shared/distribution";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
@@ -2744,40 +2745,13 @@ export function resolveDesktopRuntimeDependencies(
   );
 }
 
-export const resolveGitHubPublishConfig = Effect.fn("resolveGitHubPublishConfig")(function* (
-  updateChannel: "latest" | "nightly",
-) {
-  const env = yield* Config.all({
-    updateRepository: Config.String("T3CODE_DESKTOP_UPDATE_REPOSITORY").pipe(Config.option),
-    githubRepository: Config.String("GITHUB_REPOSITORY").pipe(Config.option),
-  });
-  const rawRepo = (
-    Option.getOrUndefined(env.updateRepository)?.trim() ||
-    Option.getOrUndefined(env.githubRepository)?.trim() ||
-    ""
-  ).trim();
-  if (!rawRepo) return undefined;
-
-  const [owner, repo, ...rest] = rawRepo.split("/");
-  if (!owner || !repo || rest.length > 0) return undefined;
-
-  return {
-    provider: "github",
-    owner,
-    repo,
-    releaseType: updateChannel === "nightly" ? "prerelease" : "release",
-    ...(updateChannel === "nightly" ? { channel: "nightly" as const } : {}),
-  };
-});
-
-/** A generic feed (`T3CODE_DESKTOP_UPDATE_URL`) wins over a GitHub repository's releases. */
+/** F10 Code updates from its own feed; `T3CODE_DESKTOP_UPDATE_URL` points a build at another. */
 export const resolveDesktopPublishConfig = Effect.fn("resolveDesktopPublishConfig")(function* (
   updateChannel: "latest" | "nightly",
 ) {
   const feedUrl = yield* Config.String("T3CODE_DESKTOP_UPDATE_URL").pipe(Config.option);
-  const url = Option.getOrUndefined(feedUrl)?.trim();
-  if (url) return { provider: "generic", url, channel: updateChannel } as const;
-  return yield* resolveGitHubPublishConfig(updateChannel);
+  const url = Option.getOrUndefined(feedUrl)?.trim() || RELEASE_FEED_URL;
+  return { provider: "generic", url, channel: updateChannel } as const;
 });
 
 export function resolveDesktopUpdateChannel(version: string): "latest" | "nightly" {
@@ -2894,17 +2868,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
   buildConfig.publish = null;
   if (!isDesktopPreviewVersion(version)) {
-    const publishConfig = yield* resolveDesktopPublishConfig(updateChannel);
-    if (publishConfig) {
-      buildConfig.publish = [publishConfig];
-    } else if (mockUpdates) {
-      buildConfig.publish = [
-        {
-          provider: "generic",
-          url: resolveMockUpdateServerUrl(mockUpdateServerPort),
-        },
-      ];
-    }
+    buildConfig.publish = [
+      mockUpdates
+        ? { provider: "generic", url: resolveMockUpdateServerUrl(mockUpdateServerPort) }
+        : yield* resolveDesktopPublishConfig(updateChannel),
+    ];
   }
 
   if (platform === "mac") {
