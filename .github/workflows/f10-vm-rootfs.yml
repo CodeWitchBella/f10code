@@ -66,9 +66,10 @@ jobs:
 
       # Ubuntu 24.04's podman (4.9) and e2fsprogs (1.47.0) can't clamp timestamps
       # (--source-date-epoch, SOURCE_DATE_EPOCH in mke2fs). Fedora's can. The build runs in a
-      # privileged Fedora container as root, on vfs storage (overlay can't nest on Docker's) with
-      # chroot isolation, so podman needs no cgroups or network setup of its own. A job container
-      # would not do: setup-ci-deps' cached Vite+ restores outside its home.
+      # privileged Fedora container as root, on vfs storage with chroot isolation, so podman needs
+      # no cgroups or network setup of its own. Its storage and /var/tmp are volumes: buildah lays
+      # overlays there, which can't nest on Docker's. A job container would not do: setup-ci-deps'
+      # cached Vite+ restores outside its home.
       - name: Build
         if: steps.check.outputs.published == 'false'
         run: |
@@ -76,7 +77,8 @@ jobs:
           node="$(node -p process.execPath)"
           docker run --rm --privileged \
             -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" \
-            -v "$HOME/.vite-plus:$HOME/.vite-plus" -w "$GITHUB_WORKSPACE" \
+            -v "$HOME/.vite-plus:$HOME/.vite-plus" -v /var/lib/containers -v /var/tmp \
+            -w "$GITHUB_WORKSPACE" \
             -e NODE="$node" -e OUT="$RUNNER_TEMP/rootfs" \
             -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID \
             -e STORAGE_DRIVER=vfs -e BUILDAH_ISOLATION=chroot \
