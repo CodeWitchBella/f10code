@@ -27,27 +27,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: f10-release
-    # Ubuntu 24.04's podman (4.9) and e2fsprogs (1.47.0) can't clamp timestamps
-    # (--source-date-epoch, SOURCE_DATE_EPOCH in mke2fs). Fedora's can. Podman runs as root in the
-    # privileged container, on vfs storage (overlay can't nest on Docker's) with chroot isolation,
-    # so it needs no cgroups or network setup of its own.
-    container:
-      image: docker.io/library/fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
-      options: --privileged
     env:
-      STORAGE_DRIVER: vfs
-      BUILDAH_ISOLATION: chroot
       F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
       F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
       F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
     steps:
-      # The container has no systemd for podman's default cgroup manager and event log.
-      - name: Install build tools
-        run: |
-          dnf install -y --setopt=install_weak_deps=False podman e2fsprogs git-core jq unzip zstd tar gzip findutils
-          mkdir -p /etc/containers/containers.conf.d
-          printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' > /etc/containers/containers.conf.d/ci.conf
-
       # SOURCE_DATE_EPOCH is the image folder's last commit, so this needs the history.
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -80,11 +64,32 @@ jobs:
             *) echo "::error::HEAD $url/manifest.json answered $status"; exit 1 ;;
           esac
 
+      # Ubuntu 24.04's podman (4.9) and e2fsprogs (1.47.0) can't clamp timestamps
+      # (--source-date-epoch, SOURCE_DATE_EPOCH in mke2fs). Fedora's can. The build runs in a
+      # privileged Fedora container as root, on vfs storage (overlay can't nest on Docker's) with
+      # chroot isolation, so podman needs no cgroups or network setup of its own. A job container
+      # would not do: setup-ci-deps' cached Vite+ restores outside its home.
       - name: Build
         if: steps.check.outputs.published == 'false'
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          node scripts/f10-vm-rootfs.ts build --out "$RUNNER_TEMP/rootfs"
+          set -euo pipefail
+          node="$(node -p process.execPath)"
+          docker run --rm --privileged \
+            -v "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" -v "$RUNNER_TEMP:$RUNNER_TEMP" \
+            -v "$HOME/.vite-plus:$HOME/.vite-plus" -w "$GITHUB_WORKSPACE" \
+            -e NODE="$node" -e OUT="$RUNNER_TEMP/rootfs" \
+            -e GITHUB_SERVER_URL -e GITHUB_REPOSITORY -e GITHUB_RUN_ID \
+            -e STORAGE_DRIVER=vfs -e BUILDAH_ISOLATION=chroot \
+            docker.io/library/fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c \
+            bash -euo pipefail -c '
+              dnf install -y -q --setopt=install_weak_deps=False podman e2fsprogs git-core
+              mkdir -p /etc/containers/containers.conf.d
+              printf "[engine]\ncgroup_manager = \"cgroupfs\"\nevents_logger = \"file\"\n" \
+                > /etc/containers/containers.conf.d/ci.conf
+              git config --global --add safe.directory "$PWD"
+              "$NODE" scripts/f10-vm-rootfs.ts build --out "$OUT"
+              chown -R "$(stat -c %u:%g .)" "$OUT"
+            '
 
       # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
       - name: Install rclone
