@@ -22811,7 +22811,6 @@
   "9deef382499d2dfa": "Ready to run VM threads.",
   "5de4581e17706065": "No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.",
   "44daee72bea9d0b9": "Run agents only in VM threads",
-  "3cda4b11e8205d34": "Every new worktree on this server starts as a VM thread, whoever asks for it: this app, the mobile app, agents, workflows and scheduled tasks. A launch fails when the server, project or provider can't run a VM.",
   "9b58c79ec2d10475": "Start every new worktree as a VM thread",
   "e61e724b96927634": "vCPUs",
   "cd5b60f0c4090f90": "Virtual CPUs for each VM. Applies the next time a VM starts.",
@@ -22862,7 +22861,6 @@
   "098dc178166ec75c": "virtual machine stop sleep idle minutes",
   "ebc2512a8cb80ee3": "VM network allowlist",
   "53caf51c715dc85c": "virtual machine host hostname domain allow block network internet https wildcard",
-  "33f34463b248e004": "Starts a VM thread: Worktree means VM is on.",
   "ea1c1a9e51c09834": "Folders can't be referenced in VM threads",
   "ae36311f11fa23a4": "The agent works in its VM and can't open folders on the host.",
   "ef4a4c338ae243eb": "The agent is working in this VM. Stop the turn, then delete the VM.",
@@ -22942,5 +22940,6 @@
   "eebaec00c5f48aa7": "Require the jailer",
   "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed",
   "abae8df70165a58e": "VM settings apply to a whole environment. Choose one to continue.",
-  "44febf656b192df0": "This environment can't run VM threads."
+  "44febf656b192df0": "This environment can't run VM threads.",
+  "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM."
 }

@@ -10,7 +10,6 @@ import {
   resolveLockedWorkspaceLabel,
   resolveVmWorkspaceLabel,
   resolveWorktreeStartsVmNote,
-  type WorktreeStartsVm,
   type EnvMode,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
@@ -41,9 +40,7 @@ interface BranchToolbarEnvModeSelectorProps {
   onEnvModeChange: (mode: WorkspaceChoice) => void;
   vmSelected: boolean;
   vmOption: VmWorkspaceOption | null;
-  /** The server's "Worktree means VM" is on, so a new worktree starts a VM thread. */
-  worktreeStartsVm: WorktreeStartsVm;
-  /** The server refuses host threads, so the current checkout can't be chosen. */
+  /** "VM threads only": the current checkout can't be chosen and a new worktree starts a VM thread. */
   hostWorkspacesRefused: boolean;
   previousWorktreeLabel?: string | null;
   previousWorktreeBranch?: string | null;
@@ -58,7 +55,6 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   onEnvModeChange,
   vmSelected,
   vmOption,
-  worktreeStartsVm,
   hostWorkspacesRefused,
   previousWorktreeLabel,
   previousWorktreeBranch = null,
@@ -182,7 +178,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         alignItemWithTrigger={false}
         {...composerFloatingLayerProps}
         className={
-          showPreviousWorktree || vmOption?.note || worktreeStartsVm
+          showPreviousWorktree || vmOption?.note || hostWorkspacesRefused
             ? "w-[min(21rem,calc(100vw-2rem))]"
             : undefined
         }
@@ -205,7 +201,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             <WorkspaceItemContent
               icon={FolderGit2Icon}
               label={resolveEnvModeLabel("worktree", m)}
-              note={worktreeStartsVm ? resolveWorktreeStartsVmNote(worktreeStartsVm, m) : null}
+              note={hostWorkspacesRefused ? resolveWorktreeStartsVmNote(m) : null}
             />
           </SelectItem>
           {vmOption ? (

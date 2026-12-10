@@ -346,7 +346,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         serverScoped
         settingKeys={["vm"]}
         writeScope={AuthProvidersManageScope}
-        description={gt`Every new worktree on this server starts as a VM thread, whoever asks for it: this app, the mobile app, agents, workflows and scheduled tasks. A launch fails when the server, project or provider can't run a VM.`}
+        description={gt`Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.`}
         control={
           <ScopedSwitch
             settingKeys={["vm"]}

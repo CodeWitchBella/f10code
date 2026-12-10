@@ -289,3 +289,28 @@ it.effect.each(["a new thread", "an empty thread", "a scheduled task", "a retry"
     }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
   },
 );
+
+it.effect(
+  "with worktree means VM on, a client that chose its isolation keeps a host worktree",
+  () => {
+    const harness = vmHarness({
+      serverSettings: { vm: { worktreeMeansVm: true, vmThreadsOnly: false } },
+    });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const { threadId } = yield* launches.launch({
+        ...launchInput({
+          command: "command:launch:isolation-chosen",
+          thread: "thread:launch:isolation-chosen",
+          message: "Run on the host",
+          workspace: { type: "worktree", baseRef: "main" },
+        }),
+        isolationChosen: true,
+      });
+      const projection = yield* preparationSettled(threadId);
+
+      assert.isUndefined(projection.thread.isolation);
+      assert.equal(harness.createWorktree.mock.calls.length, 1);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);

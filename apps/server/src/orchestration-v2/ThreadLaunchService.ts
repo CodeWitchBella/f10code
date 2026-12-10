@@ -130,6 +130,8 @@ export interface ThreadLaunchInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+  /** The client offers VM threads itself, so "Worktree means VM" leaves its worktrees alone. */
+  readonly isolationChosen?: boolean | undefined;
   readonly initialMessage?: ThreadLaunchInitialMessage;
   readonly importedNativeThread?: {
     readonly ref: {
@@ -279,14 +281,16 @@ export class ThreadLaunchService extends Context.Service<
       | ThreadManagement.ThreadManagementProviderInstanceDisabledError
     >;
     /**
-     * The strategy a launch runs with: a worktree becomes a VM launch while "worktree means VM" or
-     * "VM threads only" is on. Fails when a VM launch cannot start here, or when "VM threads only"
-     * refuses a host launch; never falls back to a host checkout.
+     * The strategy a launch runs with: a worktree becomes a VM launch while "VM threads only" is on,
+     * or "worktree means VM" is on and the client did not choose its isolation. Fails when a VM
+     * launch cannot start here, or when "VM threads only" refuses a host launch; never falls back
+     * to a host checkout.
      */
     readonly resolveWorkspaceIsolation: (input: {
       readonly projectId: ProjectId;
       readonly instanceId: ProviderInstanceId;
       readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
+      readonly isolationChosen?: boolean | undefined;
       /** Skips the checks when this launch was already accepted, so its retry replays. */
       readonly commandId?: CommandId;
       /** Starts no agent, so "VM threads only" lets it through; its first message launches again. */
@@ -322,7 +326,7 @@ export class ThreadLaunchService extends Context.Service<
      * repository to check out; agents keep the not-a-repository error from `checkWorktreeBase`.
      */
     readonly resolveClientWorkspaceStrategy: (
-      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy">,
+      input: Pick<ThreadLaunchInput, "projectId" | "workspaceStrategy" | "isolationChosen">,
     ) => Effect.Effect<ThreadLaunchWorkspaceStrategy>;
     readonly retryPreparation: (
       input: ThreadLaunchPreparationInput,
@@ -609,10 +613,14 @@ const make = Effect.gen(function* () {
   });
 
   // Unreadable settings could hide the switch being on; a server that can run VMs then assumes it is.
-  const worktreeMeansVm = serverSettings.getSettings.pipe(
-    Effect.map((settings) => settings.vm.worktreeMeansVm || settings.vm.vmThreadsOnly),
-    Effect.catch(() => Effect.map(vmRuntime.availability, (vm) => vm.available)),
-  );
+  const worktreeMeansVm = (isolationChosen: boolean | undefined) =>
+    serverSettings.getSettings.pipe(
+      Effect.map(
+        (settings) =>
+          settings.vm.vmThreadsOnly || (settings.vm.worktreeMeansVm && isolationChosen !== true),
+      ),
+      Effect.catch(() => Effect.map(vmRuntime.availability, (vm) => vm.available)),
+    );
   // Fails closed: unreadable settings refuse host launches.
   const vmThreadsOnly = serverSettings.getSettings.pipe(
     Effect.map((settings) => settings.vm.vmThreadsOnly),
@@ -625,7 +633,7 @@ const make = Effect.gen(function* () {
       const strategy: ThreadLaunchWorkspaceStrategy =
         requested.type === "worktree" &&
         requested.isolation === undefined &&
-        (yield* worktreeMeansVm)
+        (yield* worktreeMeansVm(input.isolationChosen))
           ? { ...requested, isolation: "vm" }
           : requested;
       if (!isVmWorkspaceStrategy(strategy)) {
@@ -1665,6 +1673,7 @@ const make = Effect.gen(function* () {
         projectId: request.projectId,
         instanceId: request.modelSelection.instanceId,
         workspaceStrategy: request.workspaceStrategy,
+        isolationChosen: request.isolationChosen,
         commandId: request.commandId,
         empty: request.initialMessage === undefined,
       });
@@ -2101,7 +2110,9 @@ const make = Effect.gen(function* () {
       if (strategy.type !== "worktree" || (strategy.repositories ?? []).length > 0) return strategy;
       // A VM request, or a worktree while "worktree means VM" is on, never quietly runs in the
       // folder; the launch refuses it instead.
-      if (isVmWorkspaceStrategy(strategy) || (yield* worktreeMeansVm)) return strategy;
+      if (isVmWorkspaceStrategy(strategy) || (yield* worktreeMeansVm(input.isolationChosen))) {
+        return strategy;
+      }
       if (!(yield* isNonGitProject(input.projectId))) return strategy;
       const taskPlan = yield* taskFolders
         .plan({ projectId: input.projectId })

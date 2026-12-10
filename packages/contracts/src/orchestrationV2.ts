@@ -4624,6 +4624,11 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  /**
+   * The client offers VM threads itself, so a worktree without `isolation` is a host checkout and
+   * "Worktree means VM" leaves it alone. Clients without VM threads (upstream T3 Code) omit it.
+   */
+  isolationChosen: Schema.optional(Schema.Boolean),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

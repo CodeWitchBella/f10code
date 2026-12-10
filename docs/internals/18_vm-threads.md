@@ -121,7 +121,9 @@ Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadE
 other existing union. Older clients skip unknown event and turn-item types and ignore unknown
 struct keys, but fail on a known event whose payload holds an unknown union member. The
 unmodified mobile app is the client **Worktree means VM** exists for, so it must keep decoding VM
-threads and their runs. New event types and new optional fields are fine.
+threads and their runs. New event types and new optional fields are fine. Clients with VM threads
+send `isolationChosen` on `launchThread`, which exempts their plain worktrees from the setting; a
+launch without it (an older client, an agent, a scheduled task) still gets it.
 
 `isolation` is set by the server when a launch creates or claims an empty thread, and never
 changes. `withCreationProvenance` strips it from client `thread.create` and

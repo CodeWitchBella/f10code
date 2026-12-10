@@ -44,7 +44,6 @@ import {
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { shortcutLabelForCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useEnvironmentSettings } from "../hooks/useSettings";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { ProjectPinButton } from "./ProjectPinButton";
 import { useProject, useThreadShellsForProjectRefs } from "../state/entities";
@@ -60,7 +59,6 @@ import {
   resolvePreviousWorktreeSeed,
   resolveVmWorkspaceLabel,
   resolveWorktreeStartsVmNote,
-  type WorktreeStartsVm,
   shouldShowEnvironmentIndicator,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
@@ -207,8 +205,7 @@ interface RunContextSelectorProps {
   onEnvModeChange: (mode: WorkspaceChoice) => void;
   vmSelected: boolean;
   vmOption: VmWorkspaceOption | null;
-  worktreeStartsVm: WorktreeStartsVm;
-  /** The server refuses host threads, so the current checkout can't be chosen. */
+  /** "VM threads only": the current checkout can't be chosen and a new worktree starts a VM thread. */
   hostWorkspacesRefused: boolean;
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;
@@ -236,7 +233,6 @@ const RunContextSelector = memo(function RunContextSelector({
   onEnvModeChange,
   vmSelected,
   vmOption,
-  worktreeStartsVm,
   hostWorkspacesRefused,
   previousWorktreeLabel,
   previousWorktreeBranch,
@@ -400,7 +396,7 @@ const RunContextSelector = memo(function RunContextSelector({
         className={
           isPanel
             ? "w-(--anchor-width)"
-            : previousWorktreeLabel || vmOption?.note || worktreeStartsVm
+            : previousWorktreeLabel || vmOption?.note || hostWorkspacesRefused
               ? "w-[min(21rem,calc(100vw-2rem))]"
               : undefined
         }
@@ -541,7 +537,7 @@ const RunContextSelector = memo(function RunContextSelector({
                 <WorkspaceItemContent
                   icon={FolderGit2Icon}
                   label={resolveEnvModeLabel("worktree", m)}
-                  note={worktreeStartsVm ? resolveWorktreeStartsVmNote(worktreeStartsVm, m) : null}
+                  note={hostWorkspacesRefused ? resolveWorktreeStartsVmNote(m) : null}
                 />
               </MenuRadioItem>
               {vmOption ? (
@@ -834,15 +830,6 @@ export const BranchToolbar = memo(function BranchToolbar({
   });
   const [attachStrip, labelsOverflow] = useLabelsOverflow();
   const plainProjectBaseBranch = useWorktreeBaseBranch(activeProject ?? null);
-  const worktreeMeansVm = useEnvironmentSettings(
-    environmentId,
-    (settings) => settings.vm.worktreeMeansVm,
-  );
-  const worktreeStartsVm: WorktreeStartsVm = vmThreadsOnly
-    ? "vm-threads-only"
-    : worktreeMeansVm
-      ? "worktree-means-vm"
-      : null;
   // A previous worktree is a host checkout.
   const offeredPreviousWorktreeLabel = vmThreadsOnly ? null : previousWorktreeLabel;
 
@@ -881,7 +868,6 @@ export const BranchToolbar = memo(function BranchToolbar({
             onEnvModeChange={onEnvModeChange}
             vmSelected={vmSelected}
             vmOption={vmOption}
-            worktreeStartsVm={worktreeStartsVm}
             hostWorkspacesRefused={vmThreadsOnly}
             previousWorktreeLabel={offeredPreviousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
@@ -937,7 +923,6 @@ export const BranchToolbar = memo(function BranchToolbar({
             onEnvModeChange={onEnvModeChange}
             vmSelected={vmSelected}
             vmOption={vmOption}
-            worktreeStartsVm={worktreeStartsVm}
             hostWorkspacesRefused={vmThreadsOnly}
             previousWorktreeLabel={offeredPreviousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
@@ -984,7 +969,6 @@ export const BranchToolbar = memo(function BranchToolbar({
               onEnvModeChange={onEnvModeChange}
               vmSelected={vmSelected}
               vmOption={vmOption}
-              worktreeStartsVm={worktreeStartsVm}
               hostWorkspacesRefused={vmThreadsOnly}
               previousWorktreeLabel={offeredPreviousWorktreeLabel}
               previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}

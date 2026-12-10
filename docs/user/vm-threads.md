@@ -16,7 +16,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 - **A flaw in Firecracker or KVM**: code that gets out of the VM lands in the Firecracker process on the host, which runs as your user. How much it reaches there depends on whether the [jailer](#the-jailer) is installed:
   - **Jailed**: Firecracker runs in a folder holding only that VM's own files, with no network at all, and with Firecracker's seccomp filters. Your files, your network, your local services and other VMs are out of sight. It still runs as your user, so code that also gets past the seccomp filters could signal your other processes.
-  - **Without the jailer**: Firecracker runs as your user with no chroot or namespaces around it, and its seccomp filters are its only hardening. Code that gets past them has your user's access.
+  - **Without the jailer**: Firecracker runs as your user with no network. It can read your files but write only that VM's own folder. Code that also gets past its seccomp filters has the rest of your user's access.
 
   Either way, don't use a VM thread in place of a separate machine or user account.
 
@@ -92,7 +92,7 @@ A thread is a VM thread from creation to deletion; it can't move into or out of 
 Other ways to start one:
 
 - **VM threads only** (**Settings → VM threads**, on by default): no agent on this server runs outside a VM, whoever starts it. New worktrees start as VM threads, and the server refuses any other launch: the project folder, a host worktree, a project that isn't a Git repository, or a provider that can't run in a VM. Threads that already run on the host stay readable, but their composer is locked and their agent takes no new turns; continue in a new thread. With the setting off, **Worktree means VM** decides.
-- **Worktree means VM** (**Settings → VM threads**, on by default): every new worktree on this server starts as a VM thread, whoever asks for it: web, desktop, the mobile app, agents, workflows, scheduled tasks, and `t3 thread start --worktree`. While it's on, the composer's **New worktree** says it starts a VM thread. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
+- **Worktree means VM** (**Settings → VM threads**, on by default): every new worktree on this server starts as a VM thread when asked for by an app without VM threads (upstream T3 Code's web, desktop, or mobile app), an agent, a workflow, a scheduled task, or `t3 thread start --worktree`. This app's own composer offers **New VM**, so its **New worktree** stays on the host. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM**, and each run starts a VM thread.
 - **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
 

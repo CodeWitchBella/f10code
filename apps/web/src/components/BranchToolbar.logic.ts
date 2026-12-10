@@ -126,17 +126,12 @@ export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = m)
   return mode === "worktree" ? resolve(msg("New worktree")) : resolve(msg("Current checkout"));
 }
 
-/** Which server setting turns a new worktree into a VM thread, if any. */
-export type WorktreeStartsVm = "worktree-means-vm" | "vm-threads-only" | null;
-
-/** The worktree choice's note while a server setting turns new worktrees into VM threads. */
-export function resolveWorktreeStartsVmNote(
-  reason: Exclude<WorktreeStartsVm, null>,
-  resolve: MessageResolver = m,
-): string {
-  return reason === "vm-threads-only"
-    ? resolve(msg("Starts a VM thread: VM threads only is on."))
-    : resolve(msg("Starts a VM thread: Worktree means VM is on."));
+/**
+ * The worktree choice's note while "VM threads only" turns new worktrees into VM threads. "Worktree
+ * means VM" leaves this app's worktrees on the host, since it offers New VM itself.
+ */
+export function resolveWorktreeStartsVmNote(resolve: MessageResolver = m): string {
+  return resolve(msg("Starts a VM thread: VM threads only is on."));
 }
 
 /** A new thread's VM choice, or a started VM thread's workspace. */
