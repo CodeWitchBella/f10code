@@ -106,7 +106,8 @@ export const renderInstallJailerScript = (user: JailerScriptUser) => {
 #   - ${unit}: one VM per instance, started by the jailer as root
 #   - ${rule}: lets only ${user.name} start, stop and clean those units
 #   - ${busPolicy}: lets the system bus pass CleanUnit on to polkit
-#   - with SELinux on, the policy module ${SELINUX_MODULE}: lets polkitd check the unit template exists
+#   - with SELinux on, the policy module ${SELINUX_MODULE}: lets polkitd check the unit template exists,
+#     and systemd remove a deleted thread's directory
 # Running it again updates the setup. It takes no arguments, and runs nothing until it's all read.
 ${preamble("install-jailer", user, "print this script again.")}# The pinned release is x86_64's: elsewhere its binaries would pass their checks and never run.
 [ "$(/usr/bin/uname -m)" = x86_64 ] || fail "jailed VMs run on x86_64 only, and this host is $(/usr/bin/uname -m)."

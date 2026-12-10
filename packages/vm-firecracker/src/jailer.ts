@@ -161,11 +161,15 @@ export const renderBusPolicy = () => `<?xml version="1.0"?>
 
 /**
  * Fedora's policy lets polkitd search unit file folders but not stat the files in them, so the
- * polkit rule's template check would fail, and the rule refuse, under SELinux.
+ * polkit rule's template check would fail, and the rule refuse, under SELinux. It also lets
+ * systemd empty a `var_lib_t` folder but not remove it, so `CleanUnit` would leave every deleted
+ * thread's directory behind.
  */
 export const renderSelinuxModule = () =>
-  `; Written by \`vm install-jailer\`: lets polkitd's \`test -f\` see F10 Code's unit templates.
+  `; Written by \`vm install-jailer\`: lets polkitd's \`test -f\` see F10 Code's unit templates,
+; and systemd remove a jailed VM's thread directory when it's cleaned.
 (allow policykit_t systemd_unit_file_t (file (getattr)))
+(allow init_t var_lib_t (dir (rmdir)))
 `;
 
 /** Whether SELinux is enabled; selinuxfs isn't mounted, nor `enforce` there, while it is off. */

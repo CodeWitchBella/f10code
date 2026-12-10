@@ -159,11 +159,14 @@ describe("jailer setup", () => {
     assert.include(policy, 'send_destination="org.freedesktop.systemd1"');
   });
 
-  it("lets polkitd stat unit files under SELinux, and nothing more", () => {
+  it("lets polkitd stat unit files and systemd remove thread directories, and nothing more", () => {
     const rules = renderSelinuxModule()
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith(";"));
-    assert.deepEqual(rules, ["(allow policykit_t systemd_unit_file_t (file (getattr)))"]);
+    assert.deepEqual(rules, [
+      "(allow policykit_t systemd_unit_file_t (file (getattr)))",
+      "(allow init_t var_lib_t (dir (rmdir)))",
+    ]);
   });
 
   it.effect("tells an installed setup from a missing or outdated one", () =>
