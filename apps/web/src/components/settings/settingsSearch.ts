@@ -35,6 +35,7 @@ export type SettingsPath =
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
+  | "/settings/vm-threads"
   | "/settings/connections"
   | "/settings/access"
   | "/settings/secrets"
@@ -120,6 +121,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
+  "/settings/vm-threads": msg("VM threads"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
@@ -171,7 +173,12 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    paths: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+      "/settings/vm-threads",
+    ],
   },
   {
     heading: msg("Connections"),
@@ -185,31 +192,33 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 ];
 
 /**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools only when some environment has the Labs MCP gateway on.
+ * Sidebar groups. Secrets shows only when some environment's server enables secret providers, Tools
+ * only when some environment has the Labs MCP gateway on, and VM threads only when some connected
+ * server could run them.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
   hasMcpGatewayEnvironment: boolean,
+  hasVmIsolationEnvironment: boolean,
 ) {
-  return NAV_GROUPS_BY_AVAILABILITY[
-    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
-  ]!;
+  const key = `${+hasSecretProvidersEnvironment}${+hasMcpGatewayEnvironment}${+hasVmIsolationEnvironment}`;
+  let groups = NAV_GROUPS_BY_AVAILABILITY.get(key);
+  if (!groups) {
+    const hidden = new Set<SettingsPath>();
+    if (!hasSecretProvidersEnvironment) hidden.add("/settings/secrets");
+    if (!hasMcpGatewayEnvironment) hidden.add("/settings/tools");
+    if (!hasVmIsolationEnvironment) hidden.add("/settings/vm-threads");
+    groups = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+      ...group,
+      paths: group.paths.filter((path) => !hidden.has(path)),
+    }));
+    NAV_GROUPS_BY_AVAILABILITY.set(key, groups);
+  }
+  return groups;
 }
 
-const navGroupsWithout = (hidden: ReadonlySet<string>) =>
-  ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-    ...group,
-    paths: group.paths.filter((path) => !hidden.has(path)),
-  }));
-
 /** Built once per combination, so the sidebar gets a stable list. */
-const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "11": navGroupsWithout(new Set()),
-  "10": navGroupsWithout(new Set(["/settings/tools"])),
-  "01": navGroupsWithout(new Set(["/settings/secrets"])),
-  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
-};
+const NAV_GROUPS_BY_AVAILABILITY = new Map<string, ReadonlyArray<SettingsNavGroup>>();
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
   return `keybinding-${command}` as const;
@@ -316,8 +325,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "vm-isolation",
     title: msg("VM isolation"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [
       msg("virtual machine firecracker kvm sandbox available unavailable status why not"),
@@ -326,8 +334,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "vm-require-jailer",
     title: msg("Require the jailer"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [
       msg("firecracker jailer chroot namespace hardening install sudo security escape unjailed"),
@@ -336,48 +343,42 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "vm-threads-only",
     title: msg("VM threads only"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [msg("refuse host threads agents isolation project folder sandbox")],
   },
   {
     id: "vm-worktree-means-vm",
     title: msg("Worktree means VM"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [msg("every new worktree starts a vm thread mobile agents scheduled tasks")],
   },
   {
     id: "vm-vcpus",
     title: msg("VM vCPUs"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine cpu cores processors size")],
   },
   {
     id: "vm-memory",
     title: msg("VM memory"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine ram mib gib size")],
   },
   {
     id: "vm-disk",
     title: msg("VM disk size"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine storage gib space")],
   },
   {
     id: "vm-idle-timeout",
     title: msg("VM idle timeout"),
-    to: "/settings/worktrees",
-    scope: "environment-defaults",
+    to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [msg("virtual machine stop sleep idle minutes")],
   },
@@ -1734,6 +1735,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
+  "/settings/vm-threads": "environment-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,
@@ -1755,6 +1757,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/source-control",
   "/settings/connections",
+  "/settings/worktrees",
   ...RENAMED_SETTINGS_PATHS.keys(),
 ]);
 // Section anchors that moved but are not search results themselves.

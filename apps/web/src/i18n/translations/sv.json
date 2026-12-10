@@ -23077,5 +23077,7 @@
   "66c37f274c6c129c": "Så länge jailern är installerad körs VM:ar fortfarande under den. Saknas den eller är inaktuell startar VM:ar då utan den i stället för att misslyckas: Firecracker körs som din användare, med dina filer och ditt nätverk inom räckhåll, och bara dess seccomp-filter står mellan dem och en gäst som tar sig ut ur VM:en.",
   "fc5a0a2b60ed554c": "Tillåt VM:ar utan jailern",
   "eebaec00c5f48aa7": "Kräv jailern",
-  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed inlåsning härdning installera säkerhet utbrytning"
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed inlåsning härdning installera säkerhet utbrytning",
+  "abae8df70165a58e": "VM-inställningar gäller en hel miljö. Välj en för att fortsätta.",
+  "44febf656b192df0": "Den här miljön kan inte köra VM-trådar."
 }

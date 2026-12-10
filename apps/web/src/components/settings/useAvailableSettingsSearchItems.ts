@@ -35,6 +35,16 @@ export function useHasMcpGatewayEnvironment() {
   );
 }
 
+/** Any connected server that could run VM threads; gates the VM threads page, nav and search. */
+export function useHasVmIsolationEnvironment() {
+  const { environments } = useEnvironments();
+  return environments.some(
+    (environment) =>
+      environment.connection.phase === "connected" &&
+      offersVmIsolation(environment.serverConfig?.vmAvailability),
+  );
+}
+
 export function useAvailableSettingsSearchItems() {
   const { environments } = useEnvironments();
   // Explicit booleans keep flags out of the filter cache so environment updates do not rebuild the list.
@@ -54,12 +64,7 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.fastWorktreeCheckout === true,
     ) === true;
-  const hasVmIsolationEnvironment =
-    environments.some(
-      (environment) =>
-        environment.connection.phase === "connected" &&
-        offersVmIsolation(environment.serverConfig?.vmAvailability),
-    ) === true;
+  const hasVmIsolationEnvironment = useHasVmIsolationEnvironment();
   const hasAgentFeedbackEnvironment =
     environments.some(
       (environment) =>

@@ -22059,5 +22059,7 @@
   "66c37f274c6c129c": "jailer가 설치되어 있는 동안에는 VM이 계속 그 아래에서 실행됩니다. jailer가 없거나 오래되면 VM은 실패하는 대신 jailer 없이 시작됩니다. Firecracker가 내 사용자로 실행되어 내 파일과 네트워크에 접근할 수 있고, VM을 탈출한 게스트와의 사이에는 seccomp 필터만 남습니다.",
   "fc5a0a2b60ed554c": "jailer 없는 VM 허용",
   "eebaec00c5f48aa7": "jailer 필수",
-  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed 격리 강화 설치 보안 탈출"
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed 격리 강화 설치 보안 탈출",
+  "abae8df70165a58e": "VM 설정은 환경 전체에 적용됩니다. 계속하려면 환경을 선택하세요.",
+  "44febf656b192df0": "이 환경에서는 VM 스레드를 실행할 수 없습니다."
 }

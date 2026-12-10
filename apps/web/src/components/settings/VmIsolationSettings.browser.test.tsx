@@ -97,14 +97,14 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 }));
 
 import { SettingsScopeProvider } from "./SettingsScopeContext";
-import { VmIsolationSettings } from "./VmIsolationSettings";
+import { VmThreadsSettingsPanel } from "./VmIsolationSettings";
 
 it("asks before letting VMs run without the jailer, and shows how to install it", async () => {
   state.updateSettings.mockReset();
   state.updateSettings.mockResolvedValue(AsyncResult.success(config.settings));
   await using screen = await render(
     <SettingsScopeProvider search={{}} onChange={() => {}}>
-      <VmIsolationSettings />
+      <VmThreadsSettingsPanel />
     </SettingsScopeProvider>,
   );
 

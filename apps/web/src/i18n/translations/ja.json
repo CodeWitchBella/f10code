@@ -22230,5 +22230,7 @@
   "66c37f274c6c129c": "jailer がインストールされている間は、VM は引き続きその下で実行されます。jailer がないか古い場合、VM は失敗せずに jailer なしで起動します。Firecracker はあなたのユーザーとして実行され、あなたのファイルとネットワークに手が届き、VM から抜け出したゲストとの間を隔てるのはその seccomp フィルターだけになります。",
   "fc5a0a2b60ed554c": "jailer なしの VM を許可",
   "eebaec00c5f48aa7": "jailer を必須にする",
-  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed ジェイル 強化 インストール セキュリティ 脱出"
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed ジェイル 強化 インストール セキュリティ 脱出",
+  "abae8df70165a58e": "VM の設定は環境全体に適用されます。続行するには環境を選択してください。",
+  "44febf656b192df0": "この環境では VM スレッドを実行できません。"
 }

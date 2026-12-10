@@ -24861,5 +24861,7 @@
   "66c37f274c6c129c": "Dopóki jailer jest zainstalowany, VM nadal działają pod nim. Jeśli go brakuje lub jest nieaktualny, VM uruchamiają się bez niego zamiast zgłaszać błąd: Firecracker działa jako twój użytkownik, z twoimi plikami i siecią w zasięgu, a między nimi a gościem, który wydostanie się z VM, stoi tylko jego filtr seccomp.",
   "fc5a0a2b60ed554c": "Zezwól na VM bez jailera",
   "eebaec00c5f48aa7": "Wymagaj jailera",
-  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed uwięzienie wzmocnienie instalacja bezpieczeństwo ucieczka"
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed uwięzienie wzmocnienie instalacja bezpieczeństwo ucieczka",
+  "abae8df70165a58e": "Ustawienia maszyn wirtualnych dotyczą całego środowiska. Wybierz je, aby kontynuować.",
+  "44febf656b192df0": "To środowisko nie może uruchamiać wątków VM."
 }

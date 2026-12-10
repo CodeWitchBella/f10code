@@ -33,7 +33,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
 - A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, Vertex, or an `apiKeyHelper` can't run VM threads.
 
-Check **Settings → Worktrees → VM isolation → Availability** to see whether the server is ready and, if not, what is missing. It checks again after a settings change, when an app connects, and when you open the model picker or refresh providers.
+Check **Settings → VM threads → Availability** to see whether the server is ready and, if not, what is missing. It checks again after a settings change, when an app connects, and when you open the model picker or refresh providers.
 
 ## The VM image
 
@@ -66,7 +66,7 @@ less install-jailer.sh
 sudo sh install-jailer.sh
 ```
 
-**Settings → Worktrees → VM isolation → Require the jailer** shows the exact command for your server, with a copy button. For a server run from a checkout, it's the `node` form, such as `node apps/server/src/bin.ts vm install-jailer | sudo sh` from the checkout.
+**Settings → VM threads → Require the jailer** shows the exact command for your server, with a copy button. For a server run from a checkout, it's the `node` form, such as `node apps/server/src/bin.ts vm install-jailer | sudo sh` from the checkout.
 
 The script has your user name, uid and group, the Firecracker release's URL and checksums, and every file it writes other than the two binaries spelled out in it. It downloads Firecracker and its jailer itself with `curl`, checks them against those checksums, installs them in `/usr/libexec/f10-vm`, and adds a systemd service template, a polkit rule that lets only your user start and stop your VMs, and a D-Bus policy file. On a host with SELinux on, such as Fedora, it also loads a small SELinux policy module, `f10-vm`, which lets polkit check that the service template is there, and gives `/var/lib/f10-vm` an SELinux label of its own so systemd can remove a deleted thread's folder. It prints what it wrote. Run the command again whenever the setting says the setup is out of date, which happens after an F10 Code update that changes the setup or moves to a newer Firecracker: until then, VMs don't start (or, with **Require the jailer** off, start without the jailer).
 
@@ -91,8 +91,8 @@ A thread is a VM thread from creation to deletion; it can't move into or out of 
 
 Other ways to start one:
 
-- **VM threads only** (**Settings → Worktrees → VM isolation**, on by default): no agent on this server runs outside a VM, whoever starts it. New worktrees start as VM threads, and the server refuses any other launch: the project folder, a host worktree, a project that isn't a Git repository, or a provider that can't run in a VM. Threads that already run on the host stay readable, but their composer is locked and their agent takes no new turns; continue in a new thread. With the setting off, **Worktree means VM** decides.
-- **Worktree means VM** (**Settings → Worktrees → VM isolation**, on by default): every new worktree on this server starts as a VM thread, whoever asks for it: web, desktop, the mobile app, agents, workflows, scheduled tasks, and `t3 thread start --worktree`. While it's on, the composer's **New worktree** says it starts a VM thread. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
+- **VM threads only** (**Settings → VM threads**, on by default): no agent on this server runs outside a VM, whoever starts it. New worktrees start as VM threads, and the server refuses any other launch: the project folder, a host worktree, a project that isn't a Git repository, or a provider that can't run in a VM. Threads that already run on the host stay readable, but their composer is locked and their agent takes no new turns; continue in a new thread. With the setting off, **Worktree means VM** decides.
+- **Worktree means VM** (**Settings → VM threads**, on by default): every new worktree on this server starts as a VM thread, whoever asks for it: web, desktop, the mobile app, agents, workflows, scheduled tasks, and `t3 thread start --worktree`. While it's on, the composer's **New worktree** says it starts a VM thread. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
 - **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM**, and each run starts a VM thread.
 - **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
 
@@ -176,7 +176,7 @@ The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree
 
 ## Settings
 
-**Settings → Worktrees → VM isolation** applies to one environment or all of them, and changing it needs provider management permission:
+**Settings → VM threads** applies to one environment or all of them, and changing it needs provider management permission:
 
 - **Require the jailer**: see [The jailer](#the-jailer).
 - **VM threads only** and **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).

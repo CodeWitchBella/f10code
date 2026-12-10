@@ -34,7 +34,13 @@ import {
 import { IntegerSettingField } from "./IntegerSettingField";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
+import {
+  SettingResetButton,
+  SettingsPageContainer,
+  SettingsRow,
+  SettingsSection,
+} from "./settingsLayout";
+import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { type SettingsSearchItemId, useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { offersVmIsolation, vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
@@ -217,13 +223,31 @@ function VmRequireJailerRow({ offered }: { offered: ReadonlyArray<OfferedEnviron
   );
 }
 
-/** How this server runs VM threads. Hidden where a server can never run one. */
-export function VmIsolationSettings() {
-  const { connectedEnvironments } = useSettingsScope();
+/** How a server runs VM threads. Each project's network access lives on its Projects page. */
+export function VmThreadsSettingsPanel() {
+  const gt = useGT();
+  const { scope, connectedEnvironments } = useSettingsScope();
+  if (scope.kind === "project" || scope.kind === "checkout") {
+    return (
+      <SettingsScopeNotice target="environment">
+        {gt`VM settings apply to a whole environment. Choose one to continue.`}
+      </SettingsScopeNotice>
+    );
+  }
   const offered = connectedEnvironments.filter((environment) =>
     offersVmIsolation(environment.serverConfig?.vmAvailability),
   );
-  return offered.length === 0 ? null : <VmIsolationSection offered={offered} />;
+  return (
+    <SettingsPageContainer>
+      {offered.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {gt`This environment can't run VM threads.`}
+        </p>
+      ) : (
+        <VmIsolationSection offered={offered} />
+      )}
+    </SettingsPageContainer>
+  );
 }
 
 function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnvironment> }) {

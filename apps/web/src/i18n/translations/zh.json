@@ -21650,5 +21650,7 @@
   "66c37f274c6c129c": "只要安装了 jailer，VM 仍会在其下运行。如果 jailer 缺失或已过期，VM 将在没有它的情况下启动而不是失败：Firecracker 以你的用户身份运行，你的文件和网络都在其可及范围内，只有它的 seccomp 过滤器挡在它们与逃出 VM 的客户机之间。",
   "fc5a0a2b60ed554c": "允许不使用 jailer 的 VM",
   "eebaec00c5f48aa7": "要求使用 jailer",
-  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed 隔离 加固 安装 安全 逃逸"
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed 隔离 加固 安装 安全 逃逸",
+  "abae8df70165a58e": "VM 设置适用于整个环境。请选择一个环境以继续。",
+  "44febf656b192df0": "此环境无法运行虚拟机会话。"
 }

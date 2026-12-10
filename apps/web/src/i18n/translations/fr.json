@@ -23351,5 +23351,7 @@
   "66c37f274c6c129c": "Tant que le jailer est installé, les VM continuent de s'exécuter sous lui. S'il manque ou est obsolète, les VM démarrent alors sans lui au lieu d'échouer : Firecracker s'exécute sous ton utilisateur, avec tes fichiers et ton réseau à portée, et seul son filtre seccomp les sépare d'un invité qui s'échappe de la VM.",
   "fc5a0a2b60ed554c": "Autoriser les VM sans le jailer",
   "eebaec00c5f48aa7": "Exiger le jailer",
-  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed isoler durcissement installer sécurité évasion"
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed isoler durcissement installer sécurité évasion",
+  "abae8df70165a58e": "Les réglages des VM s’appliquent à tout un environnement. Choisissez-en un pour continuer.",
+  "44febf656b192df0": "Cet environnement ne peut pas exécuter de fils en VM."
 }

@@ -23256,5 +23256,7 @@
   "66c37f274c6c129c": "Enquanto o jailer estiver instalado, as VMs continuam rodando sob ele. Se ele estiver ausente ou desatualizado, as VMs passam a iniciar sem ele em vez de falhar: o Firecracker roda como seu usuário, com seus arquivos e sua rede ao alcance, e só o filtro seccomp dele fica entre eles e um convidado que escape da VM.",
   "fc5a0a2b60ed554c": "Permitir VMs sem o jailer",
   "eebaec00c5f48aa7": "Exigir o jailer",
-  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed enjaular endurecimento instalar segurança fuga"
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed enjaular endurecimento instalar segurança fuga",
+  "abae8df70165a58e": "As configurações de VM se aplicam a um ambiente inteiro. Escolha um para continuar.",
+  "44febf656b192df0": "Este ambiente não pode executar threads em VM."
 }
