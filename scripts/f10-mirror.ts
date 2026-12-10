@@ -159,6 +159,7 @@ const command = Command.make(
   {
     dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDescription("Check every pin against upstream's bytes and upload nothing"),
+      Flag.withDefault(false),
     ),
   },
   mirror,
