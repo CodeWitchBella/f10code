@@ -136,6 +136,36 @@ export const installPlan = (host: Host, user: SudoUser): ReadonlyArray<SetupStep
 const setupError = (detail: string) => (cause: unknown) =>
   new VmJailerSetupError({ detail, cause });
 
+/**
+ * The installer runs as root, often with the user's PATH (`sudo env "PATH=$PATH"`), so every tool
+ * it runs is named by its path, and finds its own helpers (tar's gzip) only in the system's.
+ * `/usr/bin` and `/usr/sbin` hold them on Fedora and on Ubuntu alike.
+ */
+const SYSTEM_PATH = "/usr/bin:/usr/sbin";
+const tool = {
+  id: "/usr/bin/id",
+  systemctl: "/usr/bin/systemctl",
+  busctl: "/usr/bin/busctl",
+  restorecon: "/usr/sbin/restorecon",
+  runuser: "/usr/sbin/runuser",
+  find: "/usr/bin/find",
+  rmdir: "/usr/bin/rmdir",
+} as const;
+const systemCommand = (
+  command: string,
+  args: ReadonlyArray<string>,
+  options?: { readonly stdout?: "inherit" },
+) =>
+  ChildProcess.make(command, args, {
+    env: { PATH: SYSTEM_PATH },
+    // Wherever sudo ran, which the user may not be able to enter once runuser drops to them.
+    cwd: "/",
+    stdin: "ignore",
+    ...(options?.stdout === undefined
+      ? {}
+      : { stdout: options.stdout, stderr: "inherit" as const }),
+  });
+
 /** Makes each step, replacing what an older install left; never follows a symlink it finds. */
 export const applyPlan = Effect.fn("VmJailerSetup.applyPlan")(function* (
   host: Host,
@@ -179,9 +209,7 @@ const run = Effect.fn("VmJailerSetup.run")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const shown = [command, ...args].join(" ");
   const exitCode = yield* spawner
-    .exitCode(
-      ChildProcess.make(command, args, { stdin: "ignore", stdout: "inherit", stderr: "inherit" }),
-    )
+    .exitCode(systemCommand(command, args, { stdout: "inherit" }))
     .pipe(Effect.mapError(setupError(`Could not run \`${shown}\`.`)));
   if (exitCode !== 0) {
     return yield* new VmJailerSetupError({ detail: `\`${shown}\` exited with ${exitCode}.` });
@@ -190,8 +218,8 @@ const run = Effect.fn("VmJailerSetup.run")(function* (
 
 /** systemd reads the unit, and the bus its policy, only when told to. */
 const reloadManagers = Effect.gen(function* () {
-  yield* run("systemctl", ["daemon-reload"]);
-  yield* run("busctl", [
+  yield* run(tool.systemctl, ["daemon-reload"]);
+  yield* run(tool.busctl, [
     "call",
     "org.freedesktop.DBus",
     "/org/freedesktop/DBus",
@@ -199,8 +227,6 @@ const reloadManagers = Effect.gen(function* () {
     "ReloadConfig",
   ]);
 });
-
-const RESTORECON = ["/usr/sbin/restorecon", "/sbin/restorecon"];
 
 /** Root, run for a user by sudo; refuses anything else. */
 const requireSudo = Effect.gen(function* () {
@@ -217,14 +243,16 @@ const requireSudo = Effect.gen(function* () {
         "Run this with sudo from the account whose VMs it sets up, not as root itself: sudo names that user in SUDO_USER, SUDO_UID and SUDO_GID.",
     });
   }
-  // The polkit rule names the user, the unit their uid: both must be the same account.
+  // The polkit rule names the user, the unit their uid and gid: all must be the same account's.
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const resolved = yield* spawner
-    .string(ChildProcess.make("id", ["-u", "--", user.name]))
-    .pipe(Effect.orElseSucceed(() => ""));
-  if (resolved.trim() !== String(user.uid)) {
+  const resolve = (flag: "-u" | "-g") =>
+    spawner.string(systemCommand(tool.id, [flag, "--", user.name])).pipe(
+      Effect.map((out) => out.trim()),
+      Effect.orElseSucceed(() => ""),
+    );
+  if ((yield* resolve("-u")) !== String(user.uid) || (yield* resolve("-g")) !== String(user.gid)) {
     return yield* new VmJailerSetupError({
-      detail: `SUDO_USER ${user.name} is not uid ${user.uid}.`,
+      detail: `SUDO_USER ${user.name} is not uid ${user.uid} with group ${user.gid}.`,
     });
   }
   return { host, user };
@@ -251,10 +279,14 @@ export const installJailer = Effect.fn("VmJailerSetup.install")(function* (
   );
   const plan = installPlan(host, user);
   yield* applyPlan(host, plan, binaries);
-  for (const restorecon of RESTORECON) {
-    if (!(yield* fs.exists(restorecon).pipe(Effect.orElseSucceed(() => false)))) continue;
-    yield* run(restorecon, ["-R", ...plan.map((step) => step.path)]);
-    break;
+  // Only what root owns, and never recursively: the user's folders hold whatever they put there.
+  if (yield* fs.exists(tool.restorecon).pipe(Effect.orElseSucceed(() => false))) {
+    yield* run(tool.restorecon, [
+      "--",
+      ...plan
+        .filter((step) => step.kind !== "directory" || step.owner === host.owner)
+        .map((step) => step.path),
+    ]);
   }
   yield* reloadManagers;
   yield* print(`Set up jailed VMs for ${user.name} (uid ${user.uid}):`);
@@ -266,6 +298,45 @@ export const installJailer = Effect.fn("VmJailerSetup.install")(function* (
     "VMs start jailed from their next start, and F10 Code now refuses to run them unjailed.",
   );
 }, Effect.scoped);
+
+/**
+ * What uninstalling removes, in order: the polkit rule before the unit template, which it vouches
+ * for. The user's folders are emptied as the user, so a link swapped in mid-walk is followed with
+ * their rights only; root then removes the emptied folders by name, under parents only it writes.
+ */
+export const uninstallPlan = (
+  host: Host,
+  user: SudoUser,
+  input: {
+    readonly keepData: boolean;
+    /** The thread folders in the root's `threads`. */
+    readonly threads: ReadonlyArray<string>;
+    /** Whether other users' setups still use the binaries and the bus policy. */
+    readonly shared: boolean;
+  },
+) => {
+  const root = jailedRoot(host.stateRoot, user.uid);
+  const threads = `${root}/threads`;
+  const userFolders = input.keepData
+    ? []
+    : [
+        ...input.threads.map((name) => `${threads}/${name}`),
+        ...JAILED_STORES.map((store) => `${root}/${store}`),
+      ];
+  return {
+    files: [
+      `${host.polkitDirectory}/${polkitRulesFile(user.uid)}`,
+      `${host.systemdDirectory}/${jailedUnitTemplate(user.uid)}`,
+      // Without it the setup reads as not installed, kept data or not.
+      `${root}/VERSION`,
+      ...(input.shared ? [] : [`${host.busPolicyDirectory}/${BUS_POLICY_FILE}`]),
+    ],
+    userFolders,
+    emptyFolders: input.keepData ? [] : [...userFolders, threads, root],
+    /** Root's alone, with nothing of the user's in it. */
+    rootTree: input.shared ? undefined : host.libexec,
+  };
+};
 
 /** Removes the setup of the user sudo runs it for; refuses while any of their jailed VMs runs. */
 export const uninstallJailer = Effect.fn("VmJailerSetup.uninstall")(function* (
@@ -280,7 +351,7 @@ export const uninstallJailer = Effect.fn("VmJailerSetup.uninstall")(function* (
   const root = jailedRoot(host.stateRoot, user.uid);
   const running = yield* spawner
     .string(
-      ChildProcess.make("systemctl", [
+      systemCommand(tool.systemctl, [
         "list-units",
         "--plain",
         "--no-legend",
@@ -294,46 +365,68 @@ export const uninstallJailer = Effect.fn("VmJailerSetup.uninstall")(function* (
       detail: `Jailed VMs are running:\n${running.trimEnd()}\nStop them first (Stop VM, or stop F10 Code), then run this again.`,
     });
   }
-  const threads = path.join(root, "threads");
-  const disks = (yield* fs.readDirectory(threads).pipe(Effect.orElseSucceed(() => []))).length;
-  if (!options.keepData && disks > 0 && !options.yes) {
+  const threads = yield* fs
+    .readDirectory(path.join(root, "threads"))
+    .pipe(Effect.orElseSucceed(() => []));
+  if (!options.keepData && threads.length > 0 && !options.yes) {
     return yield* new VmJailerSetupError({
-      detail: `This deletes ${root}, with the disks of ${disks} jailed VM${disks === 1 ? "" : "s"}. Run it again with --yes to delete them, or with --keep-data to keep them.`,
+      detail: `This deletes ${root}, with the disks of ${threads.length} jailed VM${threads.length === 1 ? "" : "s"}. Run it again with --yes to delete them, or with --keep-data to keep them.`,
     });
   }
-
-  const removed: Array<string> = [
-    path.join(host.systemdDirectory, jailedUnitTemplate(user.uid)),
-    path.join(host.polkitDirectory, polkitRulesFile(user.uid)),
-    // Without it the setup reads as not installed, kept data or not.
-    path.join(root, "VERSION"),
-  ];
-  if (!options.keepData) removed.push(root);
   // The binaries and the bus policy are shared by every user's setup.
   const others = (yield* fs
     .readDirectory(host.systemdDirectory)
     .pipe(Effect.orElseSucceed(() => []))).filter(
     (name) => /^f10-vm-\d+@\.service$/u.test(name) && name !== jailedUnitTemplate(user.uid),
   );
-  if (others.length === 0) {
-    removed.push(host.libexec, path.join(host.busPolicyDirectory, BUS_POLICY_FILE));
-  }
-  for (const file of removed) {
+  const plan = uninstallPlan(host, user, {
+    keepData: options.keepData,
+    threads,
+    shared: others.length > 0,
+  });
+
+  for (const file of plan.files) {
     yield* fs
-      .remove(file, { recursive: true, force: true })
+      .remove(file, { force: true })
       .pipe(Effect.mapError(setupError(`Could not remove ${file}.`)));
   }
-  if (
-    (yield* fs.readDirectory(host.stateRoot).pipe(Effect.orElseSucceed(() => ["?"]))).length === 0
-  ) {
-    yield* fs.remove(host.stateRoot).pipe(Effect.ignore);
+  const present = yield* Effect.filter(plan.userFolders, (folder) =>
+    fs.exists(folder).pipe(Effect.orElseSucceed(() => true)),
+  );
+  if (present.length > 0) {
+    yield* run(tool.runuser, [
+      "-u",
+      user.name,
+      "--",
+      tool.find,
+      ...present,
+      "-xdev",
+      "-mindepth",
+      "1",
+      "-delete",
+    ]);
   }
+  const empty = yield* Effect.filter(plan.emptyFolders, (folder) =>
+    fs.exists(folder).pipe(Effect.orElseSucceed(() => true)),
+  );
+  if (empty.length > 0) yield* run(tool.rmdir, ["--", ...empty]);
+  if (plan.rootTree !== undefined) {
+    yield* fs
+      .remove(plan.rootTree, { recursive: true, force: true })
+      .pipe(Effect.mapError(setupError(`Could not remove ${plan.rootTree}.`)));
+  }
+  yield* run(tool.rmdir, ["--ignore-fail-on-non-empty", "--", host.stateRoot]).pipe(Effect.ignore);
   yield* reloadManagers;
   yield* print(`Removed the jailed VM setup of ${user.name} (uid ${user.uid}):`);
+  const removed = [
+    ...plan.files,
+    ...(options.keepData ? [] : [root]),
+    ...(plan.rootTree === undefined ? [] : [plan.rootTree]),
+  ];
   for (const file of removed) yield* print(`  ${file}`);
   if (options.keepData) {
     yield* print(
-      `Kept ${root}. Its thread folders are root's, and nothing removes them any more: reinstall to use them, or remove the folder with sudo.`,
+      `Kept ${root}. Its thread folders are yours, but sit in a folder only root can change: reinstall to use them, or run this again without --keep-data to delete them.`,
     );
   }
 });

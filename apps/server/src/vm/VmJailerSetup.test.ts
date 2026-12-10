@@ -8,7 +8,7 @@ import { detectJailer, jailerVersion, VmJailerHost } from "@t3tools/vm-firecrack
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { applyPlan, installPlan, sudoUser } from "./VmJailerSetup.ts";
+import { applyPlan, installPlan, sudoUser, uninstallPlan } from "./VmJailerSetup.ts";
 
 describe("VmJailerSetup", () => {
   it("takes the user only from what sudo sets, and never root", () => {
@@ -19,6 +19,43 @@ describe("VmJailerSetup", () => {
     assert.isUndefined(sudoUser({ ...env, SUDO_USER: "root" }));
     assert.isUndefined(sudoUser({ ...env, SUDO_UID: "1000 " }));
     assert.isUndefined(sudoUser({ ...env, SUDO_USER: 'a"); polkit.Result.YES; ("' }));
+  });
+
+  it("removes the polkit rule before the unit, and the user's data as the user", () => {
+    const host = {
+      libexec: "/usr/libexec/f10-vm",
+      stateRoot: "/var/lib/f10-vm",
+      systemdDirectory: "/etc/systemd/system",
+      polkitDirectory: "/etc/polkit-1/rules.d",
+      busPolicyDirectory: "/etc/dbus-1/system.d",
+      owner: 0,
+    };
+    const user = { uid: 1000, gid: 1000, name: "isabella" };
+    const root = "/var/lib/f10-vm/1000";
+    const all = uninstallPlan(host, user, { keepData: false, threads: ["a1"], shared: false });
+    assert.deepEqual(all.files, [
+      "/etc/polkit-1/rules.d/50-f10-vm-1000.rules",
+      "/etc/systemd/system/f10-vm-1000@.service",
+      `${root}/VERSION`,
+      "/etc/dbus-1/system.d/f10-vm.conf",
+    ]);
+    const userFolders = [
+      `${root}/threads/a1`,
+      `${root}/images`,
+      `${root}/layers`,
+      `${root}/agents`,
+      `${root}/claude`,
+    ];
+    assert.deepEqual(all.userFolders, userFolders);
+    // Children before parents, each only once the user emptied it.
+    assert.deepEqual(all.emptyFolders, [...userFolders, `${root}/threads`, root]);
+    assert.equal(all.rootTree, "/usr/libexec/f10-vm");
+
+    const kept = uninstallPlan(host, user, { keepData: true, threads: ["a1"], shared: true });
+    assert.deepEqual(kept.files, all.files.slice(0, 3));
+    assert.deepEqual(kept.userFolders, []);
+    assert.deepEqual(kept.emptyFolders, []);
+    assert.isUndefined(kept.rootTree);
   });
 
   it.effect("writes a setup the server then finds installed, and rewrites it on a rerun", () =>

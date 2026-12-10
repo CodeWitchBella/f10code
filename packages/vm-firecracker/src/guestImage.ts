@@ -174,9 +174,12 @@ export const runImageCommand = Effect.fnUntraced(function* (
   command: string,
   args: ReadonlyArray<string>,
   capture = false,
+  env?: Record<string, string>,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(ChildProcess.make(command, args, { stdin: "ignore" }));
+  const child = yield* spawner.spawn(
+    ChildProcess.make(command, args, { stdin: "ignore", ...(env === undefined ? {} : { env }) }),
+  );
   const [stdout, , exitCode] = yield* Effect.all(
     [
       capture
@@ -257,7 +260,15 @@ export const downloadFirecrackerRelease = Effect.fn("guestImage.downloadFirecrac
     yield* response.stream.pipe(Stream.run(fs.sink(archive)));
     yield* verify(archive, pin.url, pin.archive.sha256);
     const members = [pin.archive.member, PINNED_JAILER.member];
-    yield* runImageCommand(output, "tar", ["-xzf", archive, "-C", directory, "--", ...members]);
+    // The jailer installer runs this as root, often with the user's PATH: tar, and the gzip it
+    // runs, must be the system's.
+    yield* runImageCommand(
+      output,
+      "/usr/bin/tar",
+      ["-xzf", archive, "-C", directory, "--", ...members],
+      false,
+      { PATH: "/usr/bin:/usr/sbin" },
+    );
     const firecracker = path.join(directory, pin.archive.member);
     const jailer = path.join(directory, PINNED_JAILER.member);
     yield* verify(firecracker, pin.url, pin.sha256);

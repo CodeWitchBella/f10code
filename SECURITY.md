@@ -128,13 +128,17 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   Choosing a host does not make it trusted: what a configured endpoint can do
   to the server or its clients stays in scope.
 - VM threads are partial hardening. Firecracker runs as the server's OS user,
-  under its jailer once `vm install-jailer` set the host up (a chroot of the
-  thread's own folder and an empty network namespace), otherwise without it.
+  under its jailer once `vm install-jailer` set the host up (a chroot holding
+  only the thread's own folder, and an empty network namespace), otherwise
+  without it.
   A Firecracker or KVM flaw that escapes the VM lands as that user; report
   those upstream. It is a finding here when an escaped jailed VM reaches past
   its chroot or network namespace through something T3 Code set up, when the
   jailer setup lets the user's processes change what runs as root, or when a
-  VM starts unjailed while `vmRequireJailer` is on. What a guest sends where
+  VM starts unjailed while `vmRequireJailer` is on. `vm install-jailer` runs
+  the server's own code as root: an install the user can write (a checkout, a
+  user-owned `node`) gives the user's processes root once they run it, which
+  the user guide says, so that alone is not a finding. What a guest sends where
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, its own branch, which reaches `origin` and whatever CI runs there)
   is within that grant.
