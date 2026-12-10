@@ -103,7 +103,7 @@ describe("resolveVmWorkspaceOption", () => {
       }),
     ).toEqual({
       disabledReason: null,
-      note: "The VM image isn't built yet. Starting the first VM thread builds it, which can take a few minutes.",
+      note: "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
     });
   });
 });
@@ -141,9 +141,9 @@ describe("resolveVmStatus", () => {
 
   it("says when a start waits for the VM image", () => {
     expect(resolveVmStatus({ status: "starting", waitingFor: "image" })).toMatchObject({
-      label: "Building image",
+      label: "Downloading image",
       description:
-        "Building the VM image first, which can take a few minutes. The VM starts once it's ready.",
+        "Downloading the VM image first, which can take a few minutes. The VM starts once it's ready.",
     });
   });
 });
@@ -166,7 +166,7 @@ describe("resolveVmImageStatus", () => {
       }),
     ).toEqual({
       message:
-        "Building the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. Starting a VM tries again.",
+        "Downloading the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. Starting a VM tries again.",
       problem: true,
       blocking: false,
     });

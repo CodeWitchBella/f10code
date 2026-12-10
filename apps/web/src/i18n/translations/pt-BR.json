@@ -23185,19 +23185,19 @@
   "1267c29c1d40bf6f": "Excluída",
   "d2cc02a47b8d4e4a": "A VM desta thread foi excluída. O próximo turno ou terminal cria uma nova a partir do branch da thread.",
   "1d8634924b7cebf2": "Esta thread ainda não tem VM. O próximo turno ou terminal cria uma a partir do branch da thread.",
-  "28f4b7e1a8b5de19": "A imagem da VM ainda não foi gerada. Iniciar a primeira thread em VM a gera, o que pode levar alguns minutos.",
+  "399a78dffa20688f": "A imagem da VM ainda não foi baixada. Iniciar a primeira thread em VM a baixa, o que pode levar alguns minutos.",
   "48cf6a5ff54994e9": [
     "A imagem da VM ainda não foi gerada, e gerá-la exige ",
     ["tool"],
     " neste servidor."
   ],
-  "aa3851a05209856c": "Gerando a imagem da VM, o que pode levar alguns minutos. As VMs iniciam quando ela ficar pronta.",
+  "f7fd74d1236f6cc2": "Baixando a imagem da VM, o que pode levar alguns minutos. As VMs iniciam quando ela ficar pronta.",
   "373f09891a6b7876": "Atualizando a imagem da VM. As VMs iniciam quando ela ficar pronta.",
-  "df13f7910e92f0a5": "Gerando a imagem da VM",
-  "7d86ff46830335bb": "Gerando imagem",
-  "2efe832cc44007b2": "Gerando a imagem da VM primeiro, o que pode levar alguns minutos. A VM inicia quando ela ficar pronta.",
-  "7c77ccbc34698186": [
-    "Não foi possível gerar a imagem da VM: ",
+  "6453818a2c0bcb7d": "Baixando a imagem da VM",
+  "25869989a7941513": "Baixando imagem",
+  "d6b4337a9fa966c5": "Baixando a imagem da VM primeiro, o que pode levar alguns minutos. A VM inicia quando ela ficar pronta.",
+  "2ec7807be3569eb5": [
+    "Não foi possível baixar a imagem da VM: ",
     ["error"],
     " O build.log na pasta de imagens tem os detalhes. Iniciar uma VM tenta de novo."
   ],

@@ -84,7 +84,11 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     files,
     inputs,
     sources,
-    tools: found?.tools,
+    rootfs: found && {
+      build: found.tools,
+      // Set, it clamps the image's timestamps as CI's build does (scripts/f10-vm-rootfs.ts).
+      sourceDateEpoch: env.SOURCE_DATE_EPOCH ? Number(env.SOURCE_DATE_EPOCH) : undefined,
+    },
     output,
   });
   yield* Console.log(`VM image ready in ${directory}`);

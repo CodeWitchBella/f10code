@@ -24794,19 +24794,19 @@
   "1267c29c1d40bf6f": "Usunięta",
   "d2cc02a47b8d4e4a": "VM tego wątku została usunięta. Następna tura lub terminal utworzy nową z gałęzi wątku.",
   "1d8634924b7cebf2": "Ten wątek nie ma jeszcze VM. Następna tura lub terminal utworzy ją z gałęzi wątku.",
-  "28f4b7e1a8b5de19": "Obraz VM nie jest jeszcze zbudowany. Uruchomienie pierwszego wątku VM go zbuduje, co może potrwać kilka minut.",
+  "399a78dffa20688f": "Obraz VM nie jest jeszcze pobrany. Uruchomienie pierwszego wątku VM go pobierze, co może potrwać kilka minut.",
   "48cf6a5ff54994e9": [
     "Obraz VM nie jest jeszcze zbudowany, a jego zbudowanie wymaga narzędzia ",
     ["tool"],
     " na tym serwerze."
   ],
-  "aa3851a05209856c": "Budowanie obrazu VM, co może potrwać kilka minut. Maszyny VM uruchomią się, gdy będzie gotowy.",
+  "f7fd74d1236f6cc2": "Pobieranie obrazu VM, co może potrwać kilka minut. Maszyny VM uruchomią się, gdy będzie gotowy.",
   "373f09891a6b7876": "Aktualizowanie obrazu VM. Maszyny VM uruchomią się, gdy będzie gotowy.",
-  "df13f7910e92f0a5": "Budowanie obrazu VM",
-  "7d86ff46830335bb": "Budowanie obrazu",
-  "2efe832cc44007b2": "Najpierw budowany jest obraz VM, co może potrwać kilka minut. Maszyna VM uruchomi się, gdy będzie gotowy.",
-  "7c77ccbc34698186": [
-    "Nie udało się zbudować obrazu VM: ",
+  "6453818a2c0bcb7d": "Pobieranie obrazu VM",
+  "25869989a7941513": "Pobieranie obrazu",
+  "d6b4337a9fa966c5": "Najpierw pobierany jest obraz VM, co może potrwać kilka minut. Maszyna VM uruchomi się, gdy będzie gotowy.",
+  "2ec7807be3569eb5": [
+    "Nie udało się pobrać obrazu VM: ",
     ["error"],
     " Szczegóły są w pliku build.log w folderze obrazów. Uruchomienie maszyny VM spróbuje ponownie."
   ],

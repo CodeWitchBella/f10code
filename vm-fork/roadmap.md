@@ -15,10 +15,9 @@ commit records how.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree. Allowing
   it needs a peer capability check.
-- **Untested surfaces.** The packaged desktop app (the image updater needs Podman on its `PATH`),
-  and aarch64 hosts (the image pins and the agent are x86_64 only).
-- **Servers sharing a T3 home rebuild each other's image.** Two packaged servers of different
-  versions on one home (the desktop app and `npx t3`) each rebuild `vm/images` from their own guest
+- **Untested surfaces.** The packaged desktop app, and aarch64 hosts (the image pins and the agent are x86_64 only).
+- **Servers sharing a T3 home replace each other's image.** Two packaged servers of different
+  versions on one home (the desktop app and `npx t3`) each download `vm/images` for their own guest
   files, back and forth.
 - **Claude releases are trusted over HTTPS.** A VM's Claude is checked against the checksum in
   its release's `manifest.json`, but the manifest's signature (`manifest.json.sig`) isn't verified.

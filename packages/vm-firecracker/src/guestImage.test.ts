@@ -1,3 +1,5 @@
+import * as NodeZlib from "node:zlib";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -11,10 +13,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   buildGuestImage,
+  downloadRootfs,
   ensurePinnedFile,
   GUEST_IMAGE_FILES,
   guestImageInputs,
   guestImageSources,
+  rootfsInputsHash,
   staleGuestImageFiles,
 } from "./guestImage.ts";
 
@@ -160,6 +164,56 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
       }),
     );
 
+    it.effect("installs the published root filesystem only when it matches its manifest", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const digest = yield* Digest.Digest;
+        const inputs = yield* guestImageInputs(SOURCES);
+        const hash = yield* rootfsInputsHash(inputs);
+        const rootfs = new TextEncoder().encode("ext4 image\n");
+        const sha256 = yield* digest.digestHex(Digest.sha256, rootfs);
+        const site = (published: Uint8Array) =>
+          Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              const files: Record<string, BodyInit> = {
+                [`https://example.test/vm/rootfs/${hash}/manifest.json`]: JSON.stringify({
+                  inputsHash: hash,
+                  rootfs: { sha256 },
+                }),
+                [`https://example.test/vm/rootfs/${hash}/rootfs.ext4.zst`]: new Uint8Array(
+                  NodeZlib.zstdCompressSync(published),
+                ),
+              };
+              const body = files[request.url];
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response(body ?? null, { status: body === undefined ? 404 : 200 }),
+                ),
+              );
+            }),
+          );
+        const dir = yield* tempDir;
+        const target = path.join(dir, "rootfs.ext4");
+        const install = (published: Uint8Array, baseUrl = "https://example.test/vm/rootfs") =>
+          downloadRootfs(target, inputs, baseUrl, quiet).pipe(Effect.provide(site(published)));
+
+        const tampered = yield* Effect.flip(install(new TextEncoder().encode("tampered\n")));
+        assert.equal(tampered._tag, "VmImageChecksumError");
+        const missing = yield* Effect.flip(install(rootfs, "https://example.test/elsewhere"));
+        assert.equal(
+          missing.message,
+          `https://example.test/elsewhere/${hash}/manifest.json answered HTTP 404.`,
+        );
+        assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
+
+        assert.equal(yield* install(rootfs), "downloaded");
+        assert.deepStrictEqual(yield* fs.readFile(target), rootfs);
+      }),
+    );
+
     it.effect("reads the build context from the package's image folder", () =>
       Effect.gen(function* () {
         const sources = yield* guestImageSources;
@@ -220,7 +274,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
           files: [],
           inputs: yield* guestImageInputs(SOURCES),
           sources: SOURCES,
-          tools: undefined,
+          rootfs: undefined,
           output: quiet,
         }).pipe(Effect.provide(serving("").layer));
 

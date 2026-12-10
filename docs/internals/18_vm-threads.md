@@ -245,33 +245,38 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
 
 ## The VM image
 
-The server builds its images folder (`<T3 home>/vm/images`) and keeps it current
+A packaged server fills its images folder (`<T3 home>/vm/images`) and keeps it current
 ([`VmImageUpdater`](../../apps/server/src/vm/VmImageUpdater.ts),
 [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)). Each file's `<name>.inputs`
 records what it was made from: the guest files in
 [`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), which the server bundle
 inlines, and the Firecracker and kernel pins.
 
-- **Only packaged servers build it.** A dev server in the main checkout shares the installed
-  app's T3 home. Building the checkout's image there would undo the app's, and the app would build
+- **Packaged servers download the root filesystem; nothing builds it on the host.** CI builds
+  `rootfs.ext4` from the guest files and publishes it under their hash, which the server computes
+  from its bundle, so the image it fetches is the one made for its own guest files
+  ([release runbook](../operations/06_f10-release.md#vm-root-filesystem)). The server checks it
+  against the published sha256. There is no local fallback: a packaged server needs no Podman or
+  e2fsprogs for the image, and a failed download fails the VM start, which the next one retries.
+- **Only packaged servers fetch it.** A dev server in the main checkout shares the installed
+  app's T3 home. Putting the checkout's image there would undo the app's, and the app would fetch
   its own back. A dev server's missing image makes VM threads unavailable, and `vp run vm:image`
-  builds it.
-- **The first VM start builds it.** A missing image doesn't make VM threads unavailable; the
-  first start waits for its build, so a home where nobody starts a VM never downloads or builds
-  one. Availability checks only report the missing image, and its build tools, so a client can say
-  what the first start will do.
+  builds it locally with rootless Podman.
+- **The first VM start fetches it.** A missing image doesn't make VM threads unavailable; the
+  first start waits for it, so a home where nobody starts a VM never downloads one. Availability
+  checks only report the missing image, so a client can say what the first start will do.
 - **There is one image, and it is the server's.** No setting points elsewhere, so every image a
-  packaged server boots is one it can rebuild. Customization is to come as a user script run over
-  this image, never as a replacement image the server can't keep in step with its guest files.
-- **VM starts wait for it.** A start holds while the image is rebuilt and refuses an image the
+  packaged server boots is one made for its guest files. Customization is to come as a user script
+  run over this image, never as a replacement image the server can't keep in step with them.
+- **VM starts wait for it.** A start holds while the image is replaced and refuses an image the
   server can't update, so a guest never runs units or scripts from another server version.
 
 Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
 holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
 ([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one (`vde`)
 for one Claude version from `<T3 home>/vm/claude`
-([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update or a T3 Code update needs
-no Podman and no image rebuild, and the agent a VM runs is always the server's own.
+([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update, or a T3 Code update that
+changes only the agent, needs no new image, and the agent a VM runs is always the server's own.
 
 - **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
   the provider's existing update path updates both. A release whose `manifest.json` doesn't list

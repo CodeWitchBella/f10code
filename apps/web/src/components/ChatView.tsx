@@ -4061,7 +4061,7 @@ export default function ChatView(props: ChatViewProps) {
                   activeTurnStartedAt={activeWorkStartedAt}
                   providerStartingLabel={
                     vmWaitsForImage
-                      ? gt`Building the VM image`
+                      ? gt`Downloading the VM image`
                       : providerStartingRun?.providerStartingLabelMsg
                         ? messages(providerStartingRun.providerStartingLabelMsg)
                         : null

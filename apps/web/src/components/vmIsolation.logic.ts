@@ -50,8 +50,9 @@ export function resolveVmUnavailableReason(
 }
 
 /**
- * The server's build and upkeep of its VM image, when there is something to say about it.
- * `blocking`: no VM can start until the server has the tool `detail` names.
+ * The server's download and upkeep of its VM image, when there is something to say about it.
+ * `blocking`: no VM can start until the server has the tool `detail` names, which only servers
+ * that built their own image report.
  */
 export function resolveVmImageStatus(
   availability: VmAvailability,
@@ -70,7 +71,7 @@ export function resolveVmImageStatus(
         ? {
             message: resolve(
               msg(
-                "The VM image isn't built yet. Starting the first VM thread builds it, which can take a few minutes.",
+                "The VM image isn't downloaded yet. Starting the first VM thread downloads it, which can take a few minutes.",
               ),
             ),
             problem: false,
@@ -86,7 +87,7 @@ export function resolveVmImageStatus(
     case "building":
       return {
         message: resolve(
-          msg("Building the VM image, which can take a few minutes. VMs start once it's ready."),
+          msg("Downloading the VM image, which can take a few minutes. VMs start once it's ready."),
         ),
         problem: false,
         blocking: false,
@@ -100,7 +101,7 @@ export function resolveVmImageStatus(
     case "failed":
       return {
         message: resolve(
-          msg`Building the VM image failed: ${{ error: detail }} build.log in the images folder has the details. Starting a VM tries again.`,
+          msg`Downloading the VM image failed: ${{ error: detail }} build.log in the images folder has the details. Starting a VM tries again.`,
         ),
         problem: true,
         blocking: false,
@@ -262,10 +263,10 @@ export function resolveVmStatus(
     case "starting":
       return state.waitingFor === "image"
         ? {
-            label: resolve(msg({ context: "VM status" })`Building image`),
+            label: resolve(msg({ context: "VM status" })`Downloading image`),
             description: resolve(
               msg(
-                "Building the VM image first, which can take a few minutes. The VM starts once it's ready.",
+                "Downloading the VM image first, which can take a few minutes. The VM starts once it's ready.",
               ),
             ),
             failure: null,

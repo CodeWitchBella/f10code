@@ -1,8 +1,13 @@
+// @effect-diagnostics nodeBuiltinImport:off - Effect's Digest has no streaming hash, and the root filesystem is too big to hash in memory.
 /**
- * The VM image: the pinned Firecracker binary and guest kernel, and `rootfs.ext4`, built with
- * rootless Podman from `../image`. Beside each file, `<name>.inputs` records what it was made from,
- * so a stale file is found without reading it. The guest's Claude comes on its own drive.
+ * The VM image: the pinned Firecracker binary and guest kernel, and `rootfs.ext4` from `../image`,
+ * built with rootless Podman (by `vp run vm:image`, or by CI for packaged servers to download).
+ * Beside each file, `<name>.inputs` records what it was made from.
  */
+import * as NodeCrypto from "node:crypto";
+import * as NodeZlib from "node:zlib";
+
+import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -11,7 +16,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { type MirroredFile, mirroredUrl } from "@t3tools/shared/distribution";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { type MirroredFile, mirroredUrl, WEBSITE_URL } from "@t3tools/shared/distribution";
 
 import { findHostTool, SBIN_DIRECTORIES } from "./availability.ts";
 
@@ -96,6 +102,27 @@ export class VmImageCommandError extends Schema.TaggedError<VmImageCommandError>
   }
 }
 
+export class VmImageDownloadError extends Schema.TaggedError<VmImageDownloadError>()(
+  "VmImageDownloadError",
+  { url: Schema.String, detail: Schema.String },
+) {
+  override get message(): string {
+    return `${this.url} ${this.detail}.`;
+  }
+}
+
+/**
+ * Where CI publishes each root filesystem, immutably: `<inputsHash>/manifest.json` and
+ * `<inputsHash>/rootfs.ext4.zst` (scripts/f10-vm-rootfs.ts).
+ */
+export const VM_ROOTFS_BASE_URL = `${WEBSITE_URL}/vm/rootfs`;
+
+/** What a server reads from a published `manifest.json`; the rest is the build's record. */
+const RootfsManifest = Schema.Struct({
+  inputsHash: Schema.String,
+  rootfs: Schema.Struct({ sha256: Schema.String }),
+});
+
 /** Whether this is a packaged server, whose bundle fixed the image's sources. */
 export const GUEST_IMAGE_BUNDLED = typeof __T3CODE_VM_GUEST_IMAGE__ !== "undefined";
 
@@ -137,6 +164,9 @@ export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
     "rootfs.ext4": sourceLines.join(""),
   } satisfies GuestImageInputs;
 });
+
+/** Names a root filesystem's build: its folder under {@link VM_ROOTFS_BASE_URL}. */
+export const rootfsInputsHash = (inputs: GuestImageInputs) => sha256Hex(inputs["rootfs.ext4"]);
 
 /** The files in `directory` that are missing or were made from other inputs. */
 export const staleGuestImageFiles = Effect.fn("guestImage.staleFiles")(function* (
@@ -184,9 +214,15 @@ export const runImageCommand = Effect.fnUntraced(function* (
   command: string,
   args: ReadonlyArray<string>,
   capture = false,
+  env?: Readonly<Record<string, string>>,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(ChildProcess.make(command, args, { stdin: "ignore" }));
+  const child = yield* spawner.spawn(
+    ChildProcess.make(command, args, {
+      stdin: "ignore",
+      ...(env === undefined ? {} : { env, extendEnv: true }),
+    }),
+  );
   const [stdout, , exitCode] = yield* Effect.all(
     [
       capture
@@ -251,7 +287,105 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   return "downloaded" as const;
 }, Effect.scoped);
 
+/**
+ * Installs at `target` the root filesystem CI published for `inputs` under `baseUrl`, after
+ * checking it against its manifest; never leaves an unverified file.
+ */
+export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
+  target: string,
+  inputs: GuestImageInputs,
+  baseUrl: string,
+  output: GuestImageOutput,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const client = yield* HttpClient.HttpClient;
+  const inputsHash = yield* rootfsInputsHash(inputs);
+  const folder = `${baseUrl}/${inputsHash}`;
+  const get = Effect.fnUntraced(function* (url: string) {
+    yield* say(output, `Downloading ${url}`);
+    const response = yield* client
+      .get(url)
+      .pipe(
+        Effect.mapError(
+          (error) => new VmImageDownloadError({ url, detail: `could not be reached: ${error}` }),
+        ),
+      );
+    if (response.status < 200 || response.status >= 300) {
+      return yield* new VmImageDownloadError({ url, detail: `answered HTTP ${response.status}` });
+    }
+    return response;
+  });
+
+  const manifestUrl = `${folder}/manifest.json`;
+  const manifest = yield* (yield* get(manifestUrl)).json.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(RootfsManifest)),
+    Effect.mapError(
+      (error) => new VmImageDownloadError({ url: manifestUrl, detail: `is invalid: ${error}` }),
+    ),
+  );
+  if (manifest.inputsHash !== inputsHash) {
+    return yield* new VmImageDownloadError({
+      url: manifestUrl,
+      detail: `names inputs ${manifest.inputsHash}`,
+    });
+  }
+
+  const staging = yield* fs.makeTempDirectoryScoped({
+    directory: path.dirname(target),
+    prefix: `.${path.basename(target)}-`,
+  });
+  const file = path.join(staging, "rootfs.ext4");
+  const url = `${folder}/rootfs.ext4.zst`;
+  const hash = NodeCrypto.createHash("sha256");
+  yield* (yield* get(url)).stream.pipe(
+    Stream.mapError((error) => new VmImageDownloadError({ url, detail: `broke off: ${error}` })),
+    NodeStream.pipeThroughDuplex({
+      evaluate: () => NodeZlib.createZstdDecompress(),
+      onError: (error) => new VmImageDownloadError({ url, detail: `is not valid zstd: ${error}` }),
+    }),
+    Stream.tap((chunk) => Effect.sync(() => hash.update(chunk))),
+    Stream.run(fs.sink(file)),
+  );
+  const actual = hash.digest("hex");
+  if (actual !== manifest.rootfs.sha256) {
+    return yield* new VmImageChecksumError({ url, expected: manifest.rootfs.sha256, actual });
+  }
+  yield* fs.chmod(file, 0o644);
+  yield* fs.rename(file, target);
+  return "downloaded" as const;
+}, Effect.scoped);
+
 const IMAGE_LABEL = "t3code-vm-image";
+
+type ImageCommand = ReturnType<typeof runImageCommand>;
+
+/** The built image while `rootfs.ext4` is written from it. */
+export interface BuiltGuestImage {
+  readonly podman: string;
+  readonly mountPoint: string;
+  /** Runs a command where the mount is visible and file owners are the image's own. */
+  readonly runBeside: (
+    command: string,
+    args: ReadonlyArray<string>,
+  ) => Effect.Effect<string, Effect.Error<ImageCommand>, Effect.Services<ImageCommand>>;
+}
+
+/** How `rootfs.ext4` is made: built from the sources, or downloaded from CI's build of them. */
+export type RootfsSource =
+  | {
+      readonly build: GuestImageBuildTools;
+      /**
+       * Clamps every timestamp in the image to this, toward a reproducible build. Unset, the
+       * build stamps the current time, as local builds always have.
+       */
+      readonly sourceDateEpoch?: number | undefined;
+      /** Reads what it needs from the built image before it is removed. */
+      readonly inspect?: (
+        image: BuiltGuestImage,
+      ) => Effect.Effect<void, Effect.Error<ImageCommand>, Effect.Services<ImageCommand>>;
+    }
+  | { readonly download: string };
 
 /**
  * Makes each of `files` in `directory` from `inputs`, then records them. Commands' output and
@@ -262,17 +396,36 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   readonly files: ReadonlyArray<GuestImageFile>;
   readonly inputs: GuestImageInputs;
   readonly sources: ReadonlyArray<GuestImageSource>;
-  /** Needed only to build `rootfs.ext4`. */
-  readonly tools: GuestImageBuildTools | undefined;
+  /** Needed only for `rootfs.ext4`. */
+  readonly rootfs: RootfsSource | undefined;
   readonly output: GuestImageOutput;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const run = (command: string, args: ReadonlyArray<string>, capture = false) =>
-    runImageCommand(input.output, command, args, capture);
+  const run = (
+    command: string,
+    args: ReadonlyArray<string>,
+    capture = false,
+    env?: Readonly<Record<string, string>>,
+  ) => runImageCommand(input.output, command, args, capture, env);
 
-  const buildRootfs = Effect.fnUntraced(function* (target: string, tools: GuestImageBuildTools) {
+  const buildRootfs = Effect.fnUntraced(function* (
+    target: string,
+    source: Extract<RootfsSource, { readonly build: GuestImageBuildTools }>,
+  ) {
+    const tools = source.build;
     const { podman } = tools;
+    const epoch = source.sourceDateEpoch;
+    // mke2fs and resize2fs (e2fsprogs 1.47.1 and later) stamp the file system with it.
+    const env = epoch === undefined ? undefined : { SOURCE_DATE_EPOCH: String(epoch) };
+    // Rootless image mounts only exist inside podman's user namespace, where file owners are
+    // the image's own (root is 0), so mkfs.ext4 must run there too. Root (CI's container) has
+    // no such namespace, and podman refuses `unshare` there.
+    const rootless = (yield* HostProcess.UserId) !== 0;
+    const beside = (command: string, args: ReadonlyArray<string>, capture = false) =>
+      rootless
+        ? run(podman, ["unshare", command, ...args], capture, env)
+        : run(command, args, capture, env);
     const staging = yield* fs.makeTempDirectoryScoped({
       directory: input.directory,
       prefix: ".rootfs.ext4-",
@@ -294,6 +447,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
         "--layers=false",
         "--force-rm",
         "--pull=missing",
+        ...(epoch === undefined ? [] : [`--source-date-epoch=${epoch}`, "--rewrite-timestamp"]),
         "--iidfile",
         imageIdFile,
         "--file",
@@ -305,19 +459,20 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
       ),
       (id) => run(podman, ["rmi", "--force", id], true).pipe(Effect.ignore),
     );
-    // Rootless image mounts only exist inside podman's user namespace, where file owners are
-    // the image's own (root is 0), so mkfs.ext4 must run there too.
     const mountPoint = yield* Effect.acquireRelease(
-      run(podman, ["unshare", podman, "image", "mount", imageId], true).pipe(
-        Effect.map((output) => output.trim()),
-      ),
-      () => run(podman, ["unshare", podman, "image", "unmount", imageId], true).pipe(Effect.ignore),
+      beside(podman, ["image", "mount", imageId], true).pipe(Effect.map((output) => output.trim())),
+      () => beside(podman, ["image", "unmount", imageId], true).pipe(Effect.ignore),
     );
+    if (source.inspect) {
+      yield* source.inspect({
+        podman,
+        mountPoint,
+        runBeside: (command, args) => beside(command, args, true),
+      });
+    }
     const image = path.join(staging, "rootfs.ext4");
     yield* say(input.output, "Writing rootfs.ext4");
-    yield* run(podman, [
-      "unshare",
-      tools.mkfsExt4,
+    yield* beside(tools.mkfsExt4, [
       "-q",
       "-d",
       mountPoint,
@@ -331,7 +486,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
       image,
       ROOTFS_STAGING_SIZE,
     ]);
-    yield* run(tools.resize2fs, ["-M", image]);
+    yield* run(tools.resize2fs, ["-M", image], false, env);
     yield* fs.rename(image, target);
     return "built" as const;
   }, Effect.scoped);
@@ -347,8 +502,12 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   for (const name of input.files) {
     const target = path.join(input.directory, name);
     if (name === "rootfs.ext4") {
-      if (input.tools === undefined) return yield* Effect.die("rootfs.ext4 needs build tools");
-      results[name] = yield* buildRootfs(target, input.tools);
+      const source = input.rootfs;
+      if (source === undefined) return yield* Effect.die("rootfs.ext4 needs a source");
+      results[name] =
+        "download" in source
+          ? yield* downloadRootfs(target, input.inputs, source.download, input.output)
+          : yield* buildRootfs(target, source);
     } else {
       results[name] = yield* ensurePinnedFile(target, PINNED_FILES[name], input.output);
     }

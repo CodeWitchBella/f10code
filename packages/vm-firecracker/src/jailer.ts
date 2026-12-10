@@ -14,7 +14,7 @@ import * as Path from "effect/Path";
 import { FIRECRACKER_VERSION } from "./guestImage.ts";
 
 /** Bumped whenever the installer writes something a server of this version needs differently. */
-export const JAILER_INSTALL_FORMAT = 5;
+export const JAILER_INSTALL_FORMAT = 6;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";
@@ -159,17 +159,30 @@ export const renderBusPolicy = () => `<?xml version="1.0"?>
 </busconfig>
 `;
 
+/** The SELinux type of everything under the jailed state root. */
+export const SELINUX_STATE_TYPE = "f10_vm_var_lib_t";
+
 /**
  * Fedora's policy lets polkitd search unit file folders but not stat the files in them, so the
  * polkit rule's template check would fail, and the rule refuse, under SELinux. It also lets
- * systemd empty a `var_lib_t` folder but not remove it, so `CleanUnit` would leave every deleted
- * thread's directory behind.
+ * systemd create and empty folders of a plain file type but not remove them, so `CleanUnit` would
+ * leave every deleted thread's directory behind: the state root gets a type of its own, an
+ * ordinary file type like `var_lib_t`, and systemd removes folders of that type only.
  */
 export const renderSelinuxModule = () =>
   `; Written by \`vm install-jailer\`: lets polkitd's \`test -f\` see F10 Code's unit templates,
-; and systemd remove a jailed VM's thread directory when it's cleaned.
+; and systemd create and remove jailed VMs' thread directories, labelled ${SELINUX_STATE_TYPE}.
 (allow policykit_t systemd_unit_file_t (file (getattr)))
-(allow init_t var_lib_t (dir (rmdir)))
+(type ${SELINUX_STATE_TYPE})
+(roletype object_r ${SELINUX_STATE_TYPE})
+(typeattributeset file_type (${SELINUX_STATE_TYPE}))
+(typeattributeset non_security_file_type (${SELINUX_STATE_TYPE}))
+(typeattributeset non_auth_file_type (${SELINUX_STATE_TYPE}))
+(filecon "${JAILED_STATE_ROOT}(/.*)?" any (system_u object_r ${SELINUX_STATE_TYPE} ((s0) (s0))))
+(allow init_t ${SELINUX_STATE_TYPE} (dir (create add_name remove_name write setattr rmdir)))
+(allow init_t ${SELINUX_STATE_TYPE} (file (getattr setattr unlink)))
+(allow init_t ${SELINUX_STATE_TYPE} (lnk_file (getattr setattr unlink)))
+(allow init_t ${SELINUX_STATE_TYPE} (sock_file (getattr setattr unlink)))
 `;
 
 /** Whether SELinux is enabled; selinuxfs isn't mounted, nor `enforce` there, while it is off. */

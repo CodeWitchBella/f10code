@@ -181,10 +181,10 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The server's upkeep of its VM image, absent while it is current or the server doesn't keep it
- * (a development server). `missing`: not built yet, and the first VM start builds it (`building`).
- * VM starts wait for a build; the next start retries a `failed` one, and none can start while a
- * tool is missing (`outdated`, or `missing` with a `detail`). `detail`: the error, or the tool.
+ * The server's upkeep of its VM image, absent while current or on a development server. The first
+ * VM start fetches a `missing` one (`building`); a `failed` one, the next. Only servers that built
+ * the image report a missing tool (`outdated`, or `missing` with a `detail`), which blocks starts.
+ * `detail`: the error, or the tool.
  */
 export const VmImageStatus = Schema.Struct({
   status: Schema.Literals(["missing", "building", "updating", "failed", "outdated"]),
@@ -221,7 +221,7 @@ export type VmAvailability = typeof VmAvailability.Type;
  */
 export const VmState = Schema.Struct({
   status: Schema.Literals(["absent", "stopped", "starting", "running", "stopping"]),
-  /** What a start waits for: `image`, the server rebuilding the VM image. */
+  /** What a start waits for: `image`, the server updating the VM image. */
   waitingFor: Schema.optionalKey(Schema.Literals(["image"])),
   /** On `stopped`: it saved its memory, and the next start resumes what it was running. */
   hibernated: Schema.optionalKey(Schema.Literal(true)),

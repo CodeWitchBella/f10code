@@ -23161,19 +23161,19 @@
   "1267c29c1d40bf6f": "Eliminada",
   "d2cc02a47b8d4e4a": "La VM de este hilo se eliminó. El próximo turno o la próxima terminal crea una nueva a partir de la rama del hilo.",
   "1d8634924b7cebf2": "Este hilo aún no tiene VM. El próximo turno o la próxima terminal crea una a partir de la rama del hilo.",
-  "28f4b7e1a8b5de19": "La imagen de la VM aún no está creada. Iniciar el primer hilo en VM la crea, lo que puede tardar unos minutos.",
+  "399a78dffa20688f": "La imagen de la VM aún no está descargada. Iniciar el primer hilo en VM la descarga, lo que puede tardar unos minutos.",
   "48cf6a5ff54994e9": [
     "La imagen de la VM aún no está creada y crearla requiere ",
     ["tool"],
     " en este servidor."
   ],
-  "aa3851a05209856c": "Creando la imagen de la VM, lo que puede tardar unos minutos. Las VM arrancan cuando esté lista.",
+  "f7fd74d1236f6cc2": "Descargando la imagen de la VM, lo que puede tardar unos minutos. Las VM arrancan cuando esté lista.",
   "373f09891a6b7876": "Actualizando la imagen de la VM. Las VM arrancan cuando esté lista.",
-  "df13f7910e92f0a5": "Creando la imagen de la VM",
-  "7d86ff46830335bb": "Creando imagen",
-  "2efe832cc44007b2": "Primero se crea la imagen de la VM, lo que puede tardar unos minutos. La VM arranca cuando esté lista.",
-  "7c77ccbc34698186": [
-    "No se pudo crear la imagen de la VM: ",
+  "6453818a2c0bcb7d": "Descargando la imagen de la VM",
+  "25869989a7941513": "Descargando imagen",
+  "d6b4337a9fa966c5": "Primero se descarga la imagen de la VM, lo que puede tardar unos minutos. La VM arranca cuando esté lista.",
+  "2ec7807be3569eb5": [
+    "No se pudo descargar la imagen de la VM: ",
     ["error"],
     " El archivo build.log de la carpeta de imágenes tiene los detalles. Al iniciar una VM se vuelve a intentar."
   ],
