@@ -143,6 +143,15 @@ class VmProveImageMissingError extends Schema.TaggedError<VmProveImageMissingErr
   }
 }
 
+class VmProveImagesFileSystemError extends Schema.TaggedError<VmProveImagesFileSystemError>()(
+  "VmProveImagesFileSystemError",
+  { images: Schema.String, temp: Schema.String },
+) {
+  override get message(): string {
+    return `${this.images} is not on the file system of ${this.temp}, and VM threads hard-link their boot files. Pass --images with an image built there (\`vp run vm:image --base-dir <dir>\`), or set TMPDIR.`;
+  }
+}
+
 class VmProveSettingsError extends Schema.TaggedError<VmProveSettingsError>()(
   "VmProveSettingsError",
   { file: Schema.String, cause: Schema.Defect() },
@@ -1576,6 +1585,9 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   yield* checkPrerequisites(images);
 
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-prove-" });
+  if ((yield* fs.stat(images)).dev !== (yield* fs.stat(temp)).dev) {
+    return yield* new VmProveImagesFileSystemError({ images, temp });
+  }
   const base = path.join(temp, "base");
   const needles = yield* prepareState({
     base,
@@ -1708,6 +1720,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             ...projection.turnItems.flatMap((item) =>
               item.type === "error" ? [`${item.failure.class}: ${item.failure.message}`] : [],
             ),
+            // A model that refuses or skips the commands fails the checks below; its reply says why.
+            `reply: ${projection.turnItems.findLast((item) => item.type === "assistant_message")?.text.slice(0, 300) ?? "(none)"}`,
           ].join("; "),
         ),
         check(
