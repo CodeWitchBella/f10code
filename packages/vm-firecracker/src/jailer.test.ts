@@ -27,6 +27,7 @@ import {
 } from "./jailer.ts";
 import {
   jailerScriptUser,
+  jailerUninstallPath,
   renderInstallJailerScript,
   renderUninstallJailerScript,
 } from "./jailerScript.ts";
@@ -295,26 +296,28 @@ describe("jailer setup", () => {
     });
 
     it("remove the polkit rule first, and the user's data as the user", () => {
-      for (const data of ["delete", "keep", "refuse"] as const) {
-        const script = renderUninstallJailerScript(user, data);
-        const rule = script.indexOf("rm -f -- /etc/polkit-1/rules.d/50-f10-vm-1000.rules");
-        const unit = script.indexOf("rm -f -- /etc/systemd/system/f10-vm-1000@.service");
-        const marker = script.indexOf('rm -f -- "$root/VERSION"');
-        assert.isAbove(rule, 0, data);
-        assert.isAbove(unit, rule, data);
-        assert.isAbove(marker, unit, data);
-        assert.isBelow(script.indexOf("list-units"), rule, data);
-        const asUser = script.indexOf(
+      const script = renderUninstallJailerScript(user);
+      const rule = script.indexOf("rm -f -- /etc/polkit-1/rules.d/50-f10-vm-1000.rules");
+      const unit = script.indexOf("rm -f -- /etc/systemd/system/f10-vm-1000@.service");
+      const marker = script.indexOf('rm -f -- "$root/VERSION"');
+      assert.isAbove(rule, 0);
+      assert.isAbove(unit, rule);
+      assert.isAbove(marker, unit);
+      assert.isBelow(script.indexOf("list-units"), rule);
+      // Without --yes or --keep-data it refuses before it removes anything.
+      assert.isBelow(script.indexOf("Run it again with --yes"), rule);
+      assert.isAbove(
+        script.indexOf(
           '/usr/sbin/runuser -u "$user" -- /usr/bin/find "$@" -xdev -mindepth 1 -delete',
-        );
-        if (data === "keep") assert.equal(asUser, -1);
-        else assert.isAbove(asUser, marker, data);
-        // Without --yes it refuses before it removes anything.
-        const refusal = script.indexOf("vm uninstall-jailer --yes");
-        if (data === "refuse") assert.isBelow(refusal, rule);
-        else assert.equal(refusal, -1);
-        if (NodeFS.existsSync("/bin/sh")) assert.equal(parses(script).status, 0, data);
-      }
+        ),
+        marker,
+      );
+      // The install saves this exact script, so the two always match.
+      assert.include(
+        renderInstallJailerScript(user),
+        `put ${jailerUninstallPath(1000)} 0644 <<'F10_EOF'\n${script}F10_EOF\n`,
+      );
+      if (NodeFS.existsSync("/bin/sh")) assert.equal(parses(script).status, 0);
     });
   });
 });

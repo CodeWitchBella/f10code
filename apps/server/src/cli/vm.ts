@@ -1,17 +1,18 @@
-// @effect-diagnostics nodeBuiltinImport:off - the scripts bake in this account's passwd entry, which they check against `id`.
+// @effect-diagnostics nodeBuiltinImport:off - the scripts bake in this account's passwd entry, which they check against `id`; uninstall only checks a root-owned path exists.
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   jailerScriptUser,
+  jailerUninstallPath,
   renderInstallJailerScript,
-  renderUninstallJailerScript,
 } from "@t3tools/vm-firecracker/jailer-script";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
+import { Command } from "effect/cli";
 
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
 
@@ -65,30 +66,27 @@ const installJailer = Command.make("install-jailer").pipe(
   ),
 );
 
-const uninstallJailer = Command.make("uninstall-jailer", {
-  keepData: Flag.Boolean("keep-data").pipe(
-    Flag.withDescription("Keep the jailed VMs' disks in /var/lib/f10-vm/<uid>."),
-    Flag.withDefault(false),
-  ),
-  yes: Flag.Boolean("yes").pipe(
-    Flag.withDescription("Delete the jailed VMs' disks without asking."),
-    Flag.withDefault(false),
-  ),
-}).pipe(
+const uninstallJailer = Command.make("uninstall-jailer").pipe(
   Command.withDescription(
-    "Prints a script that removes your jailer setup and your jailed VMs' disks, to read and pipe into `sudo sh`.",
+    "Shows how to remove your jailer setup with the uninstall script its install saved.",
   ),
-  Command.withHandler(({ keepData, yes }) =>
-    scriptUser.pipe(
-      Effect.flatMap((user) =>
-        Console.log(
-          renderUninstallJailerScript(
-            user,
-            keepData ? "keep" : yes ? "delete" : "refuse",
-          ).trimEnd(),
-        ),
-      ),
-    ),
+  Command.withHandler(() =>
+    Effect.gen(function* () {
+      const user = yield* scriptUser;
+      const script = jailerUninstallPath(user.uid);
+      if (!NodeFS.existsSync(script)) {
+        return yield* new VmJailerScriptError({
+          detail: `${script} is missing: the jailer isn't installed for ${user.name}, or was installed by an older F10 Code. Install it with \`${yield* installJailerCommand}\`, which saves it.`,
+        });
+      }
+      return yield* Console.log(
+        [
+          `Read ${script}, then run it as root:`,
+          `  sudo sh ${script}`,
+          "It refuses while any jailed VM has a disk: add --yes to delete them, or --keep-data to keep them.",
+        ].join("\n"),
+      );
+    }),
   ),
 );
 

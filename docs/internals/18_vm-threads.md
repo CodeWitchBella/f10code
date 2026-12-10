@@ -44,16 +44,18 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   stopped again before the boot writes in it; deleting a thread empties the directory and has
   systemd clean it (`CleanUnit`). The uninstall script empties the user's folders as the user
   (`runuser`) and only then removes the empty ones by name as root.
-- **No Node code runs as root: the installer is a printed script.** `vm install-jailer` and
-  `vm uninstall-jailer` run as the user and print a POSIX sh script for `sudo sh`, with the
-  account (from its passwd entry, checked again by the script with `id`), the pinned release's URL
+- **No Node code runs as root: the installer is a printed script.** `vm install-jailer` runs as
+  the user and prints a POSIX sh script for `sudo sh`, with the account (from its passwd entry, checked again by the script with `id`), the pinned release's URL
   and sha256s, and every file but the binaries baked in as literals, so it can be read before it
   runs and nothing the user's processes can change between printing and running is trusted. The
   script downloads the release itself as root and checks the archive and both binaries, because
   they run as root and any copy in the user's files could have been swapped. It reads nothing from
   its environment or arguments, names every tool by its path, parses whole before it runs (one
   brace group: the script is the shell's stdin), and writes each file through a temporary file in
-  the same root-owned folder. Whatever prints the script decides what root runs: from an install
+  the same root-owned folder. It saves the uninstall script beside the disks
+  (`/var/lib/f10-vm/<uid>/uninstall`, which `vm uninstall-jailer` only points to): one printed by
+  a later F10 Code could miss what an older install wrote. That script takes `--yes` or
+  `--keep-data`, and stays with kept disks so they can be deleted later. Whatever prints the script decides what root runs: from an install
   the user can write, only reading it protects them. Detection
   ([`detectJailer`](../../packages/vm-firecracker/src/jailer.ts)) checks each part's owner and
   mode, and the root-owned per-user `VERSION`, written last, vouches for what the user can't read
@@ -104,7 +106,7 @@ starts there, so the two modes share one launch path, and snapshots record the s
 Installing the setup moves each VM on its next start (`moveToJailed`): its sparse data disk is
 copied, its layer adopted by the jailed layer store (whose link count still guards it), its
 hibernation snapshot dropped, and its old directory removed. There is no move back:
-`vm uninstall-jailer` deletes the jailed root's disks, or with `--keep-data` leaves them for a
+the saved uninstall script deletes the jailed root's disks, or with `--keep-data` leaves them for a
 reinstall.
 
 ## Wire shape

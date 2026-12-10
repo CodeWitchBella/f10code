@@ -14,7 +14,7 @@ import * as Path from "effect/Path";
 import { FIRECRACKER_VERSION } from "./guestImage.ts";
 
 /** Bumped whenever the installer writes something a server of this version needs differently. */
-export const JAILER_INSTALL_FORMAT = 4;
+export const JAILER_INSTALL_FORMAT = 5;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";

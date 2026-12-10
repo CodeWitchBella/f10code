@@ -1,7 +1,8 @@
 /**
- * The root half of `vm install-jailer` and `vm uninstall-jailer`: each prints a POSIX sh script for
- * the user to read and pipe into `sudo sh`, so no Node code ever runs as root. Every value is
- * baked in when it's printed, and the script downloads and checks the pinned release itself.
+ * The root half of `vm install-jailer`: it prints a POSIX sh script for the user to read and pipe
+ * into `sudo sh`, so no Node code ever runs as root. Every value is baked in when it's printed, and
+ * the script downloads and checks the pinned release itself. It saves the matching uninstall
+ * script, which `vm uninstall-jailer` points to.
  */
 import { FIRECRACKER_VERSION, PINNED_FILES, PINNED_JAILER } from "./guestImage.ts";
 import {
@@ -56,11 +57,11 @@ const VM_STATES = "active,activating,deactivating,reloading";
 
 /**
  * What both scripts start with: a fixed environment, the baked account, and the checks on it.
- * Piped into `sudo sh`, the script is the shell's standard input: the braces make the shell read
- * all of it before running any of it, so a cut-off script runs nothing and no command it runs can
- * read the rest as its own input.
+ * The braces make the shell read all of it before running any of it: piped into `sudo sh`, a cut-off
+ * script runs nothing and no command it runs can read the rest as its own input, and the uninstall
+ * script can delete its own file.
  */
-const preamble = (command: string, user: JailerScriptUser) => `{
+const preamble = (command: string, user: JailerScriptUser, stale: string) => `{
 set -eu
 PATH=/usr/bin:/usr/sbin
 export PATH
@@ -79,11 +80,11 @@ fail() {
 }
 
 # --- Checks -------------------------------------------------------------------------------------
-[ "$(/usr/bin/id -u)" = 0 ] || fail "run this as root: pipe it into sudo sh."
+[ "$(/usr/bin/id -u)" = 0 ] || fail "run this as root, with sudo sh."
 # The unit runs as the uid and gid, and the polkit rule names the user: all must be one account's.
 [ "$(/usr/bin/id -u -- "$user" 2>/dev/null)" = "$uid" ] &&
   [ "$(/usr/bin/id -g -- "$user" 2>/dev/null)" = "$gid" ] ||
-  fail "$user is no longer uid $uid with group $gid: print this script again."
+  fail "$user is no longer uid $uid with group $gid: ${stale}"
 `;
 
 /**
@@ -107,7 +108,7 @@ export const renderInstallJailerScript = (user: JailerScriptUser) => {
 #   - ${busPolicy}: lets the system bus pass CleanUnit on to polkit
 #   - with SELinux on, the policy module ${SELINUX_MODULE}: lets polkitd check the unit template exists
 # Running it again updates the setup. It takes no arguments, and runs nothing until it's all read.
-${preamble("install-jailer", user)}# The pinned release is x86_64's: elsewhere its binaries would pass their checks and never run.
+${preamble("install-jailer", user, "print this script again.")}# The pinned release is x86_64's: elsewhere its binaries would pass their checks and never run.
 [ "$(/usr/bin/uname -m)" = x86_64 ] || fail "jailed VMs run on x86_64 only, and this host is $(/usr/bin/uname -m)."
 
 # --- Helpers: each acts only in a folder root owns --------------------------------------------
@@ -176,6 +177,8 @@ directory "$root" 0 0 0755
 directory "$root/threads" 0 0 0755
 # ${user.name}'s own; everything linked into a thread folder comes from them.
 ${JAILED_STORES.map((store) => `directory "$root/${store}" "$uid" "$gid" 0700`).join("\n")}
+# What removes this setup, saved with it so the two always match.
+put ${jailerUninstallPath(user.uid)} 0644 ${heredoc(renderUninstallJailerScript(user))}
 
 # --- The unit template, its polkit rule and the bus policy --------------------------------------
 put ${unit} 0644 ${heredoc(renderJailedUnit(user))}
@@ -190,7 +193,7 @@ if [ -e /sys/fs/selinux/enforce ]; then
   /usr/sbin/semodule -i ${selinuxModule}
   /usr/sbin/restorecon -- "$libexec" "$libexec/jailer" "$libexec/firecracker" "$libexec/VERSION" \\
     ${selinuxModule} ${JAILED_STATE_ROOT} "$root" "$root/threads" \\
-    ${unit} ${rule} ${busPolicy}
+    ${jailerUninstallPath(user.uid)} ${unit} ${rule} ${busPolicy}
 fi
 
 # --- Reload: systemd reads the template, and the bus its policy, only when told to --------------
@@ -208,88 +211,85 @@ echo "  ${unit}"
 echo "  ${rule}"
 echo "  ${busPolicy}"
 if [ "$selinux" = yes ]; then echo "  SELinux policy module ${SELINUX_MODULE}"; fi
+echo "  ${jailerUninstallPath(user.uid)}, which removes it all again"
 echo "VMs start jailed from their next start, and F10 Code now refuses to run them unjailed."
 }
 `;
 };
 
-const KEEP_DATA = `# --- Printed with --keep-data: the jailed VMs' disks stay ----------------------------------------
-echo "Kept $root. Its thread folders are $user's, in a folder only root can change: install again"
-echo "to use them, or print this script again without --keep-data to delete them."`;
+/** Where the install script saves the uninstall script it matches. */
+export const jailerUninstallPath = (uid: number) => `${paths(uid).root}/uninstall`;
 
 /**
  * Removes `user`'s jailed VM setup: the polkit rule before the unit template it vouches for, and
  * the user's folders emptied as the user, so a link swapped in mid-walk is followed with their
  * rights only; root then removes the emptied folders by name, under parents only it writes.
- * `data`: whether the jailed VMs' disks are deleted, kept, or the script refuses while any exists.
+ * Saved by the install beside the disks, so it matches that install and outlives `--keep-data`.
  */
-export const renderUninstallJailerScript = (
-  user: JailerScriptUser,
-  data: "delete" | "keep" | "refuse",
-) => {
+export const renderUninstallJailerScript = (user: JailerScriptUser) => {
   const { root, unit, rule, busPolicy, selinuxModule } = paths(user.uid);
   const stores = JAILED_STORES.map((store) => `"$root/${store}"`).join(" ");
-  const refuse =
-    data === "refuse"
-      ? `
-# Printed without --yes or --keep-data: refuses while any jailed VM has a disk.
-for thread in "$root"/threads/*; do
-  if [ -e "$thread" ] || [ -L "$thread" ]; then
-    fail "this would delete $root, with your jailed VMs' disks. Print this script again with \\\`vm uninstall-jailer --yes\\\` to delete them, or with --keep-data to keep them."
-  fi
-done
-`
-      : "";
-  const dataSection =
-    data === "keep"
-      ? KEEP_DATA
-      : `# --- The user's folders: emptied as ${user.name}, then removed by root by name ----------------------
-set --
-for folder in "$root"/threads/* ${stores}; do
-  if [ -d "$folder" ] && [ ! -L "$folder" ]; then set -- "$@" "$folder"; fi
-done
-if [ "$#" -gt 0 ]; then
-  /usr/sbin/runuser -u "$user" -- /usr/bin/find "$@" -xdev -mindepth 1 -delete
-  /usr/bin/rmdir -- "$@"
-fi
-# Something F10 Code didn't make keeps its folder, without stopping the rest of the removal.
-kept=
-for folder in "$root/threads" "$root"; do
-  if [ -d "$folder" ] && ! /usr/bin/rmdir -- "$folder"; then
-    kept=$folder
-    break
-  fi
-done
-if [ -z "$kept" ]; then
-  echo "Deleted $root, with the jailed VMs' disks."
-else
-  echo "Deleted the jailed VMs' disks, but kept $kept: it holds files F10 Code didn't put there." >&2
-fi`;
-  const header = {
-    delete: `# and deletes its jailed VMs' disks in ${root}.`,
-    keep: `# and keeps its jailed VMs' disks in ${root}.`,
-    refuse: `# and ${root}; refuses while it holds a jailed VM's disk.`,
-  }[data];
+  const self = jailerUninstallPath(user.uid);
   return `#!/bin/sh
-# Removes F10 Code's jailed VM setup for ${user.name} (uid ${user.uid}),
-${header}
-# ${JAILER_DIRECTORY}, ${busPolicy} and the SELinux module ${SELINUX_MODULE} go too,
-# unless another user's setup still uses them.
+# Removes F10 Code's jailed VM setup for ${user.name} (uid ${user.uid}). ${JAILER_DIRECTORY},
+# ${busPolicy} and the SELinux module ${SELINUX_MODULE} go too, unless another user's
+# setup still uses them.
 #
-# Printed by \`vm uninstall-jailer\`, which ran as ${user.name}; only this script runs as root. Read
-# it, then run it with sudo sh. It takes no arguments, and runs nothing until it's all read.
-${preamble("uninstall-jailer", user)}running=$(/usr/bin/systemctl list-units --plain --no-legend --state=${VM_STATES} \\
+# Saved by the install script as ${self}; run it with sudo sh. With no arguments it
+# refuses while ${root} holds a jailed VM's disk: --yes deletes them, --keep-data keeps them.
+# It runs nothing until it's all read.
+${preamble("uninstall-jailer", user, "this script is for that account.")}case "$#:\${1-}" in
+  0:) data=refuse ;;
+  1:--yes) data=delete ;;
+  1:--keep-data) data=keep ;;
+  *) fail "it takes --yes to delete the jailed VMs' disks, or --keep-data to keep them, and nothing else." ;;
+esac
+running=$(/usr/bin/systemctl list-units --plain --no-legend --state=${VM_STATES} \\
   'f10-vm-${user.uid}@*.service')
 [ -z "$running" ] || fail "jailed VMs are running:
 $running
 Stop them first (Stop VM, or stop F10 Code), then run this again."
-${refuse}
+if [ "$data" = refuse ]; then
+  for thread in "$root"/threads/*; do
+    if [ -e "$thread" ] || [ -L "$thread" ]; then
+      fail "this would delete $root, with your jailed VMs' disks. Run it again with --yes to delete them, or with --keep-data to keep them."
+    fi
+  done
+fi
+
 # --- The polkit rule first, then the template it vouches for, then the marker -------------------
 /usr/bin/rm -f -- ${rule}
 /usr/bin/rm -f -- ${unit}
 /usr/bin/rm -f -- "$root/VERSION"
 
-${dataSection}
+if [ "$data" = keep ]; then
+  echo "Kept $root. Its thread folders are $user's, in a folder only root can change: install again"
+  echo "to use them, or run sudo sh ${self} --yes to delete them."
+else
+  # --- The user's folders: emptied as ${user.name}, then removed by root by name --------------------
+  set --
+  for folder in "$root"/threads/* ${stores}; do
+    if [ -d "$folder" ] && [ ! -L "$folder" ]; then set -- "$@" "$folder"; fi
+  done
+  if [ "$#" -gt 0 ]; then
+    /usr/sbin/runuser -u "$user" -- /usr/bin/find "$@" -xdev -mindepth 1 -delete
+    /usr/bin/rmdir -- "$@"
+  fi
+  /usr/bin/rm -f -- ${self}
+  # Something F10 Code didn't make keeps its folder, without stopping the rest of the removal.
+  kept=
+  for folder in "$root/threads" "$root"; do
+    if [ -d "$folder" ] && ! /usr/bin/rmdir -- "$folder"; then
+      kept=$folder
+      break
+    fi
+  done
+  if [ -z "$kept" ]; then
+    echo "Deleted $root, with the jailed VMs' disks."
+  else
+    echo "Deleted the jailed VMs' disks, but kept $kept: it holds files F10 Code didn't put there." >&2
+  fi
+fi
 
 # --- Shared by every user's setup: removed with the last one -------------------------------------
 shared=no
