@@ -9,18 +9,47 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 
 ## The boundary
 
-- **The VM is the only boundary.** Firecracker runs as the server's OS user, without the jailer.
-  Its default seccomp filters are its only hardening. A VM escape lands as the server's user;
-  [SECURITY.md](../../SECURITY.md) records this as intended partial hardening.
-- **Firecracker is a systemd user unit, not the server's child.** `FirecrackerVmRuntime` starts
-  each VM as a transient `f10-vm-<id>.service` in the user manager over D-Bus
+- **Two modes, picked per start.** With the per-user jailer setup installed (`vm install-jailer`,
+  [`VmJailerSetup.ts`](../../apps/server/src/vm/VmJailerSetup.ts),
+  [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)), every VM runs **jailed**; without
+  it, **unjailed**. `chooseHome` in
+  [`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts) is the
+  only place that decides. Firecracker runs as the server's OS user in both modes, so the server
+  reads every file and signals every process the same way, and its seccomp filters apply in both.
+  [SECURITY.md](../../SECURITY.md) records what each mode leaves in reach of an escape.
+- **Jailed: a system unit from a root-owned template.** `f10-vm-<uid>@<id>.service` runs
+  Firecracker's jailer as root (`ExecStart=+`) inside the unit's own mount namespace and an empty
+  network namespace (`PrivateNetwork=`). The jailer chroots into the thread directory, bound in
+  over a tmpfs only the unit sees, and drops to the user's uid. The user starts, stops, cleans and
+  kills exactly their own `f10-vm-<uid>@<16 hex>` units through a polkit rule, and a bus-policy
+  drop-in lets `CleanUnit` reach polkit at all. Never let polkit allow `set-property`: the unit
+  starts root code. Never add `PrivateDevices=` or a device policy: they block `/dev/kvm`.
+- **The jailed root's `threads/` stays root-owned.** systemd creates each thread directory
+  (`StateDirectory=`), owned by the user under root-owned parents. If the user owned `threads/`,
+  their processes could swap a thread directory for a symlink before the jailer, as root, chowns
+  it. The user's stores beside it (`images`, `layers`, `agents`, `claude`) are theirs. A thread
+  directory is made by its unit's first start, so that start is stopped again before the boot
+  writes in it; deleting a thread empties the directory and has systemd clean it (`CleanUnit`).
+- **The installer trusts nothing the user can write.** It runs with sudo, downloads the pinned
+  Firecracker release itself and checks the archive and both binaries, because the binaries run
+  as root and any copy in the user's files could have been swapped by their processes. Detection
+  ([`detectJailer`](../../packages/vm-firecracker/src/jailer.ts)) checks each part's owner and
+  mode, and the root-owned per-user `VERSION`, written last, vouches for what the user can't read
+  (polkit's folder). A `VERSION` of another pin or format reads as `outdated`.
+- **Unjailed: a transient user unit.** Without the setup, each VM is a transient
+  `f10-vm-<id>.service` in the user manager over D-Bus
   ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread
   directory as its working directory. It starts through `env -i`: a unit inherits the user
   manager's whole environment (SSH agent, session bus, display), and the process an escape lands
-  in must hold none of it. VMs are outside the agent slice; their machine config bounds their
-  memory. A server inside the user manager orders its VMs `Before=` its own unit, so a shutdown
-  stops them only after the server could hibernate them. No user manager (a headless server
-  without lingering) means no VM threads.
+  in must hold none of it. A server inside the user manager orders its VMs `Before=` its own unit,
+  so a shutdown stops them only after the server could hibernate them; jailed units order
+  themselves `Before=user@<uid>.service` for the same reason. No user manager (a headless server
+  without lingering) means no VM threads, in either mode. VMs are outside the agent slice; their
+  machine config bounds their memory.
+- **`vmRequireJailer` closes the fallback.** The server turns it on the first time it sees a
+  working setup, and only the user turns it off, behind a confirmation. While it's on, a start
+  without a working setup fails with the install command. A thread whose disk already moved under
+  the jailer refuses to start unjailed whatever the setting, since its old directory is gone.
 - **Two channels, both vsock.** The host reaches the guest agent
   ([`native/vm-agent`](../../native/vm-agent), vsock port 1024) to run commands, terminals and file
   copies, one connection per process. The agent runs as guest root to start processes as `agent`,
@@ -32,10 +61,28 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   regular files and directories and refuses absolute or `..` names; host code that reads the
   mirror must still parse it as untrusted.
 - **VM units are stopped by recorded ownership only.** The record in each thread directory names
-  the VM's unit and the server that owns it. At startup the runtime lists `f10-vm-*` units and
+  the VM's unit and the server that owns it. At startup the runtime lists `f10-vm-*` units on the
+  user manager, and `f10-vm-<uid>@*` units on the system manager where the jailed root exists, and
   stops only those whose record's server is gone; a unit no record names belongs to another T3
-  home and stays. Servers that share a T3 home share `vm/threads`; `ensure` refuses a VM another
-  live server runs.
+  home and stays. Servers that share a T3 home share `vm/threads`, and all of a user's T3 homes
+  share the jailed root (thread ids include the state directory's hash); `ensure` refuses a VM
+  another live server runs.
+
+## Layout
+
+A VM root holds `threads/<id>/`, the thread directory, and the stores its boot files are
+hard-linked from. The unjailed root is `<T3 home>/vm`; the jailed root is `/var/lib/f10-vm/<uid>`,
+with its own copies of the image, agent and Claude drives (`storeCopy`) and its own `layers`,
+because hard links can't cross file systems. Mirrors and the proxy CA stay in the T3 home in both
+modes. A thread directory is Firecracker's working directory unjailed and its root jailed, and
+Firecracker sees only paths relative to it, so the two modes share one launch path and one
+snapshot format.
+
+Installing the setup moves each VM on its next start (`moveToJailed`): its sparse data disk is
+copied, its layer adopted by the jailed layer store (whose link count still guards it), its
+hibernation snapshot dropped, and its old directory removed. There is no move back:
+`vm uninstall-jailer` deletes the jailed root's disks, or with `--keep-data` leaves them for a
+reinstall.
 
 ## Wire shape
 
@@ -148,7 +195,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
 
 A thread's `/workspace` is an overlay in the guest: a read-only squashfs of the project's
 repository with a checkout (`vdc`, the project layer) below, the thread's data disk (`vdb`) above.
-A project's threads share its layers in `<T3 home>/vm/layers`, so a thread's disk holds only what
+A project's threads share its layers in their VM root's `layers`, so a thread's disk holds only what
 it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/projectLayers.ts).
 
 - **A layer holds only what the git route serves.** The host builds it by fetching through
@@ -258,7 +305,7 @@ memory then belongs to one moment of its data disk.
   it stores in a snapshot are relative to the thread directory, its working directory. The
   thread directory links the kernel, rootfs and drives, so a hibernated VM restores over exactly
   the files it booted with while image and drive updates replace theirs; a cold stop and
-  **Delete VM** drop the links. Everything under `<T3 home>/vm` must therefore share a file system.
+  **Delete VM** drop the links. Everything under a VM root must therefore share a file system.
   The host reaches `run/` through a short link in the runtime directory (the Unix socket path
   limit). The serial console goes to `serial.log`, written by Firecracker and capped per process
   by its rate limiter, not read by the server.

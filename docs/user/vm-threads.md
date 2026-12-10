@@ -14,7 +14,12 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 ## What a VM thread doesn't isolate
 
-- **Partial hardening**: T3 Code runs Firecracker as your user, without Firecracker's jailer: no chroot, separate user, or namespaces around it. Firecracker's built-in seccomp filters are its only hardening. A flaw in Firecracker or KVM that lets code out of the VM gets your user's access. Don't use a VM thread in place of a separate machine or user account.
+- **A flaw in Firecracker or KVM**: code that gets out of the VM lands in the Firecracker process on the host, which runs as your user. How much it reaches there depends on whether the [jailer](#the-jailer) is installed:
+  - **Jailed**: Firecracker runs in a folder holding only that VM's own files, with no network at all, and with Firecracker's seccomp filters. Your files, your network, your local services and other VMs are out of sight. It still runs as your user, so code that also gets past the seccomp filters could signal your other processes.
+  - **Without the jailer**: Firecracker runs as your user with no chroot or namespaces around it, and its seccomp filters are its only hardening. Code that gets past them has your user's access.
+
+  Either way, don't use a VM thread in place of a separate machine or user account.
+
 - **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
 - **Your repository**: The VM can fetch every branch of the project's repository, and its remote-tracking branches such as `origin/main` from every remote you've fetched (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings), and a single push from a VM is limited to 1 GiB.
@@ -22,8 +27,8 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 ## Requirements
 
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
-- KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise.
-- A systemd user manager: each VM runs as a systemd user service of the server's user. Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
+- KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise; installing the [jailer](#the-jailer) takes `sudo` once.
+- A systemd user manager: each VM runs as a systemd user service of the server's user (or, [jailed](#the-jailer), a system service). Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
 - `git` and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`.
 - Rootless Podman and e2fsprogs, to build the [VM image](#the-vm-image).
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
@@ -45,6 +50,21 @@ A development server run from a checkout (`vp run dev`) neither builds nor updat
 Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts.
 
 Every VM runs T3 Code's image; you can't swap in your own. Toolchains a project needs can be installed in the VM itself, into `/workspace` or `/home/agent`, which stay on its disk. In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. Podman keeps the `node` base image the Containerfile names to speed up rebuilds; remove it with `podman rmi` to reclaim about 250 MB.
+
+## The jailer
+
+Firecracker's jailer locks each VM's Firecracker process into a folder of its own with no network (see [What a VM thread doesn't isolate](#what-a-vm-thread-doesnt-isolate)). It needs a one-time setup as root for your user, on the server's host:
+
+```sh
+sudo f10 vm install-jailer
+```
+
+**Settings → Worktrees → VM isolation → Require the jailer** shows the exact command for your server, with a copy button. For a server run from a checkout, it's the `node` form: `sudo "$(command -v node)" apps/server/src/bin.ts vm install-jailer` from the checkout. The command downloads and verifies Firecracker and its jailer itself, installs them in `/usr/libexec/f10-vm`, and adds a systemd service template, a polkit rule that lets only your user start and stop your VMs, and a D-Bus policy file. It prints every file it writes. Run it again after an F10 Code update when the setting says the setup is out of date.
+
+- Once it's installed, every VM runs jailed from its next start, and the VM badge's tooltip in the thread header says so. A VM made before moves to `/var/lib/f10-vm/<uid>` on its next start, with its disk; a hibernated one starts fresh instead of resuming.
+- **Require the jailer** turns on by itself the first time the server sees the setup. While it's on, a VM never starts without the jailer: if the setup is missing or out of date, starting fails and shows the install command. Turning it off asks for confirmation; VMs then run without the jailer whenever the setup isn't working. A VM that already moved to `/var/lib/f10-vm` never starts without it.
+- `sudo f10 vm uninstall-jailer` removes the setup, and refuses while a jailed VM runs. It deletes the jailed VMs' disks in `/var/lib/f10-vm/<uid>` (run it with `--yes` to confirm), or keeps them with `--keep-data`. VMs don't move back: with their disks deleted, those threads get a fresh VM from the thread's branch; with them kept, their VMs can't start until you install the jailer again.
+- Jailed VMs are systemd system services (`f10-vm-<uid>@<id>.service`), so `journalctl -u 'f10-vm-*'` shows what systemd saw, which may need `sudo`.
 
 ## Start a VM thread
 
@@ -147,13 +167,14 @@ The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree
 
 **Settings → Worktrees → VM isolation** applies to one environment or all of them, and changing it needs provider management permission:
 
+- **Require the jailer**: see [The jailer](#the-jailer).
 - **VM threads only** and **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).
 
-Each VM's disk is in `vm/threads` in the T3 home folder, and **Delete VM** frees it; archiving the thread keeps it. A disk doesn't shrink when the VM deletes files, only when you delete the VM. Keep the `vm` folder on one file system: don't move `vm/threads` or `vm/images` to another disk with a link.
+Each VM's disk is in `vm/threads` in the T3 home folder, or in `/var/lib/f10-vm/<uid>/threads` when it runs jailed, and **Delete VM** frees it; archiving the thread keeps it. A disk doesn't shrink when the VM deletes files, only when you delete the VM. Keep the `vm` folder on one file system: don't move `vm/threads` or `vm/images` to another disk with a link.
 
-When a VM fails to start or stops unexpectedly, its folder in `vm/threads` holds `serial.log` (the VM's console) and `firecracker.log`, and `journalctl --user -u 'f10-vm-*'` shows what systemd saw.
+When a VM fails to start or stops unexpectedly, its folder holds `serial.log` (the VM's console) and `firecracker.log`, and `journalctl --user -u 'f10-vm-*'` shows what systemd saw (for a jailed VM, see [The jailer](#the-jailer)).
 
 A project's VM threads share a read-only copy of its repository in `vm/layers`, so a VM's disk holds only the files the agent changes and those that differ on its branch. Once a copy is a week old, new VM threads get a fresh one. A copy is removed when no VM uses it any more. T3 Code also keeps a copy of each VM thread's Claude history in `vm/mirrors`, so the conversation survives **Delete VM**; it's removed with the thread.

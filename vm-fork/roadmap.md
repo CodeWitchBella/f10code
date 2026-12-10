@@ -63,8 +63,11 @@ commit records how.
   remapped by **Worktree means VM**.
 - **Host features for VM threads.** The file browser and search, previews and dev-server
   detection, through the same exec seam. Starting a VM thread from uncommitted local changes.
-- **Hardening.** The jailer as an opt-in. A userspace network stack over vsock if proxy-only
-  networking proves too limiting (SSH remotes, raw TCP, UDP), behind the same host policy.
+- **Hardening.** A userspace network stack over vsock if proxy-only networking proves too
+  limiting (SSH remotes, raw TCP, UDP), behind the same host policy.
+- **Jailer setup.** Moving VMs back to the T3 home on `vm uninstall-jailer` (today it deletes or
+  keeps their disks). A jailed run on Ubuntu 26.04; it is checked on Fedora only. The setup as an
+  RPM or deb package.
 - **More providers.** ACP providers first (shared runtime), then Codex, which needs one app-server
   per VM.
 - **Images.** Project toolchains through a user setup script that runs over the base image, the

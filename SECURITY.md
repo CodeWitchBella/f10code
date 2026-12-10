@@ -127,12 +127,17 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the setting and the value still applies, or when the value leaks (see 6).
   Choosing a host does not make it trusted: what a configured endpoint can do
   to the server or its clients stays in scope.
-- VM threads are partial hardening. Firecracker runs as the server's OS user
-  without its jailer, so a Firecracker or KVM flaw that escapes the VM lands
-  as that user; report those upstream. What a guest sends where its grant
-  allows (allowlisted hosts, Messages API requests on the user's account, its
-  own branch, which reaches `origin` and whatever CI runs there) is within
-  that grant.
+- VM threads are partial hardening. Firecracker runs as the server's OS user,
+  under its jailer once `vm install-jailer` set the host up (a chroot of the
+  thread's own folder and an empty network namespace), otherwise without it.
+  A Firecracker or KVM flaw that escapes the VM lands as that user; report
+  those upstream. It is a finding here when an escaped jailed VM reaches past
+  its chroot or network namespace through something T3 Code set up, when the
+  jailer setup lets the user's processes change what runs as root, or when a
+  VM starts unjailed while `vmRequireJailer` is on. What a guest sends where
+  its grant allows (allowlisted hosts, Messages API requests on the user's
+  account, its own branch, which reaches `origin` and whatever CI runs there)
+  is within that grant.
 - An attacker already running code as the same OS user. That includes one whose
   only move is to rewrite files that user owns outside a workspace: T3 Code's
   data directory, its installed helpers, the user's own config. Another OS
@@ -150,7 +155,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
 - T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
 - Desktop preview isolation: [`preview/WebviewPreferences.ts`](apps/desktop/src/preview/WebviewPreferences.ts)
-- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts)
+- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the jailer setup in [`jailer.ts`](packages/vm-firecracker/src/jailer.ts) and [`vm/VmJailerSetup.ts`](apps/server/src/vm/VmJailerSetup.ts)
 
 ## How to audit and triage
 

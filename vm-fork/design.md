@@ -41,8 +41,16 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
   and hands each VM on its own drive, so it always matches the server and a new build needs no
   image rebuild. Its protocol carries process ids, so reattaching to a process after a restore can
   come later without a new transport.
-- **The jailer.** It must be started as root. Firecracker runs as the server's user with its own
-  seccomp filters; the jailer is a later opt-in.
+- **A setuid helper or a sudo rule to start the jailer.** The jailer must start as root, once per
+  VM. A setuid helper is custom root code that parses whatever the user's processes hand it. A sudo
+  rule or wrapper makes the jailer sudo's child, so the server neither has its PID nor sees its
+  exit, and each rule widens what the user may run as root. A root-owned systemd template unit
+  fixes every argument, polkit lets only that user start, stop, clean and kill exactly their own
+  units, and systemd owns the process, its namespaces and its exit, as the user manager already
+  does for unjailed VMs.
+- **A separate uid for jailed VMs.** The server would then need root's help to read a VM's files,
+  remove its leftovers and signal it. The chroot and the empty network namespace already keep an
+  escape from the user's files and network.
 - **Keeping VMs running across server restarts.** The proxy socket and every agent connection end with
   the server, so the turn in flight needs the resume path either way, and a VM with no server has
   nothing to idle-stop it. The server stop hibernates every VM instead, sessions or not
