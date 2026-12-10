@@ -36,7 +36,6 @@ const PROPERTIES = "org.freedesktop.DBus.Properties";
 const BUS_DRIVER = "org.freedesktop.DBus";
 const SYSTEM_BUS_SOCKET = "/run/dbus/system_bus_socket";
 const NO_SUCH_UNIT = "org.freedesktop.systemd1.NoSuchUnit";
-const NO_SUCH_PROCESS = "org.freedesktop.systemd1.NoSuchProcess";
 const UNKNOWN_OBJECT = "org.freedesktop.DBus.Error.UnknownObject";
 // A call in flight when the socket closes never settles in the library, and systemd answers in
 // milliseconds, so a call this slow is treated as lost.
@@ -118,10 +117,6 @@ export interface TransientUnit {
   readonly description?: string | undefined;
 }
 
-export type UnitSignal = "SIGTERM" | "SIGKILL";
-
-const SIGNAL_NUMBERS: Record<UnitSignal, number> = { SIGTERM: 15, SIGKILL: 9 };
-
 export type CleanTarget = "state" | "runtime" | "cache" | "logs" | "configuration" | "all";
 
 export interface SystemdUnitsShape {
@@ -135,14 +130,13 @@ export interface SystemdUnitsShape {
   readonly start: (name: string) => Effect.Effect<void, SystemdUnitError>;
   /**
    * Stops the unit; a unit that isn't loaded counts as stopped. Pass `wait: false` while the
-   * server itself is stopping: the stop job then queues behind the server's own unit.
+   * server itself is stopping: its stop job would queue behind the server's own unit, so it then
+   * ignores the unit's ordering and returns once queued.
    */
   readonly stop: (
     name: string,
     options?: { readonly wait?: boolean },
   ) => Effect.Effect<void, SystemdUnitError>;
-  /** Signals every process of the unit; a unit without processes is left alone. */
-  readonly kill: (name: string, signal: UnitSignal) => Effect.Effect<void, SystemdUnitError>;
   /** Removes the unit's directories (`StateDirectory=` for `state`); the unit must be stopped. */
   readonly clean: (
     name: string,
@@ -594,29 +588,17 @@ const make = Effect.fn("SystemdUnits.make")(function* (manager: SystemdManager) 
     options?: { readonly wait?: boolean },
   ) {
     yield* Effect.annotateCurrentSpan({ unit: name });
-    const request = { signature: "ss", body: [name, "replace"] };
     const stopping: Effect.Effect<void, SystemdUnitError> =
       options?.wait === false
-        ? call("StopUnit", { ...request, unit: name })
-        : runJob("StopUnit", name, request);
+        ? call("StopUnit", {
+            signature: "ss",
+            body: [name, "ignore-dependencies"],
+            unit: name,
+          })
+        : runJob("StopUnit", name, { signature: "ss", body: [name, "replace"] });
     yield* stopping.pipe(
       Effect.catchIf(
         (error) => error._tag === "SystemdCallError" && missing(error, [NO_SUCH_UNIT]),
-        () => Effect.void,
-      ),
-    );
-  });
-
-  const kill = Effect.fn("SystemdUnits.kill")(function* (name: string, signal: UnitSignal) {
-    yield* Effect.annotateCurrentSpan({ unit: name });
-    yield* call("KillUnit", {
-      signature: "ssi",
-      body: [name, "all", SIGNAL_NUMBERS[signal]],
-      unit: name,
-    }).pipe(
-      Effect.catchIf(
-        (error) =>
-          error._tag === "SystemdCallError" && missing(error, [NO_SUCH_UNIT, NO_SUCH_PROCESS]),
         () => Effect.void,
       ),
     );
@@ -707,7 +689,6 @@ const make = Effect.fn("SystemdUnits.make")(function* (manager: SystemdManager) 
     startTransient,
     start,
     stop,
-    kill,
     clean,
     list,
     read,

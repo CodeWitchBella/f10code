@@ -19,17 +19,28 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   [SECURITY.md](../../SECURITY.md) records what each mode leaves in reach of an escape.
 - **Jailed: a system unit from a root-owned template.** `f10-vm-<uid>@<id>.service` runs
   Firecracker's jailer as root (`ExecStart=+`) inside the unit's own mount namespace and an empty
-  network namespace (`PrivateNetwork=`). The jailer chroots into the thread directory, bound in
-  over a tmpfs only the unit sees, and drops to the user's uid. The user starts, stops, cleans and
-  kills exactly their own `f10-vm-<uid>@<16 hex>` units through a polkit rule, and a bus-policy
-  drop-in lets `CleanUnit` reach polkit at all. Never let polkit allow `set-property`: the unit
-  starts root code. Never add `PrivateDevices=` or a device policy: they block `/dev/kvm`.
+  network namespace (`PrivateNetwork=`), and the jailer drops to the user's uid.
+- **Root never acts in a folder the user can write.** The jailer works by path as root
+  (`pivot_root`, `mkdir`, `chown`, `mknod`) in its jail root, so the jail root is a root-owned
+  folder on a tmpfs only the unit sees (`TemporaryFileSystem=`), and the thread directory is
+  bound into it as `work`. The jail's `/dev` nodes and Firecracker's copy live and die with that
+  tmpfs, out of the user's reach. The tmpfs is mounted `dev`, since systemd defaults it to `nodev`
+  and Firecracker must open the jail's `/dev/kvm`. The unit also hides `/proc/misc`, so the
+  jailer makes no `/dev/userfaultfd`, which Firecracker doesn't use. Never add `PrivateDevices=` or
+  a device policy: they block `/dev/kvm`.
+- **The polkit rule is narrow and fails closed.** The user starts, stops and cleans exactly their
+  own `f10-vm-<uid>@<16 hex>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
+  systemd asks polkit the same question for `StartTransientUnit`, and refuses a transient unit of
+  that name only while the template exists, so the rule answers only after checking the template
+  is there, and uninstalling removes the rule first. Never let it allow `set-property` or `kill`:
+  the unit starts root code. A server stopping ends its VMs with a stop job that ignores ordering
+  (`ignore-dependencies`), not `KillUnit`: Firecracker has no SIGTERM handler.
 - **The jailed root's `threads/` stays root-owned.** systemd creates each thread directory
-  (`StateDirectory=`), owned by the user under root-owned parents. If the user owned `threads/`,
-  their processes could swap a thread directory for a symlink before the jailer, as root, chowns
-  it. The user's stores beside it (`images`, `layers`, `agents`, `claude`) are theirs. A thread
-  directory is made by its unit's first start, so that start is stopped again before the boot
-  writes in it; deleting a thread empties the directory and has systemd clean it (`CleanUnit`).
+  (`StateDirectory=`), owned by the user under root-owned parents, so the user can't swap one for
+  a symlink before systemd binds it. The user's stores beside it (`images`, `layers`, `agents`,
+  `claude`) are theirs. A thread directory is made by its unit's first start, so that start is
+  stopped again before the boot writes in it; deleting a thread empties the directory and has
+  systemd clean it (`CleanUnit`).
 - **The installer trusts nothing the user can write.** It runs with sudo, downloads the pinned
   Firecracker release itself and checks the archive and both binaries, because the binaries run
   as root and any copy in the user's files could have been swapped by their processes. Detection
@@ -74,9 +85,10 @@ A VM root holds `threads/<id>/`, the thread directory, and the stores its boot f
 hard-linked from. The unjailed root is `<T3 home>/vm`; the jailed root is `/var/lib/f10-vm/<uid>`,
 with its own copies of the image, agent and Claude drives (`storeCopy`) and its own `layers`,
 because hard links can't cross file systems. Mirrors and the proxy CA stay in the T3 home in both
-modes. A thread directory is Firecracker's working directory unjailed and its root jailed, and
-Firecracker sees only paths relative to it, so the two modes share one launch path and one
-snapshot format.
+modes. Firecracker sees the thread directory as `work` in its working directory: the jail root
+jailed, the thread directory itself unjailed, which holds a `work -> .` link. Every path it is
+given (`VM_WORK` in [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)) is relative and
+starts there, so the two modes share one launch path, and snapshots record the same paths in both.
 
 Installing the setup moves each VM on its next start (`moveToJailed`): its sparse data disk is
 copied, its layer adopted by the jailed layer store (whose link count still guards it), its

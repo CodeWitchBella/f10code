@@ -13,10 +13,11 @@ import * as Path from "effect/Path";
 import { FIRECRACKER_VERSION } from "./guestImage.ts";
 
 /** Bumped whenever the installer writes something a server of this version needs differently. */
-export const JAILER_INSTALL_FORMAT = 1;
+export const JAILER_INSTALL_FORMAT = 2;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";
+const SYSTEMD_SYSTEM_DIRECTORY = "/etc/systemd/system";
 /** Where the jailer builds its chroots: a tmpfs only the unit's mount namespace sees. */
 const CHROOT_BASE = "/run/f10-vm-jail";
 
@@ -40,7 +41,7 @@ export const VmJailerHost = Context.Reference<{
   defaultValue: () => ({
     libexec: JAILER_DIRECTORY,
     stateRoot: JAILED_STATE_ROOT,
-    systemdDirectory: "/etc/systemd/system",
+    systemdDirectory: SYSTEMD_SYSTEM_DIRECTORY,
     polkitDirectory: "/etc/polkit-1/rules.d",
     busPolicyDirectory: "/etc/dbus-1/system.d",
     owner: 0,
@@ -56,7 +57,7 @@ export const jailedUnitTemplate = (uid: number) => `f10-vm-${uid}@.service`;
 /** `id` is the VM's 16 hex digits, which the jailer also takes as its id. */
 export const jailedUnitName = (uid: number, id: string) => `f10-vm-${uid}@${id}.service`;
 
-/** Exactly the units the polkit rule lets `uid` start, stop, clean and kill. */
+/** Exactly the units the polkit rule lets `uid` start, stop and clean. */
 export const jailedUnitPattern = (uid: number) =>
   new RegExp(`^f10-vm-${uid}@[0-9a-f]{16}\\.service$`, "u");
 
@@ -65,22 +66,22 @@ export const BUS_POLICY_FILE = "f10-vm.conf";
 
 export const jailedRoot = (stateRoot: string, uid: number) => `${stateRoot}/${uid}`;
 
+/**
+ * Firecracker's working directory holds `work`, the thread directory: jailed, the jail root is
+ * root's and `work` is bound into it; unjailed, `work` links to the directory itself. Every path
+ * Firecracker is given starts with it, so both modes share one launch path and snapshot format.
+ */
+export const VM_WORK = "work";
+export const firecrackerArguments = [
+  "--api-sock",
+  `${VM_WORK}/run/api.sock`,
+  "--log-path",
+  `${VM_WORK}/firecracker.log`,
+] as const;
+
 export const renderJailedUnit = (input: { readonly uid: number; readonly gid: number }) => {
   const { uid, gid } = input;
-  const thread = `${JAILED_STATE_ROOT}/${uid}/threads/%i`;
-  // Left behind by every stop, and in the way of the next start: the jailer's device nodes (it
-  // fails on an existing one), its pid file (created exclusively), a crash's old_root, and the
-  // sockets Firecracker refuses to bind over.
-  const leftovers = [
-    "dev",
-    "firecracker",
-    "firecracker.pid",
-    "old_root",
-    "run/api.sock",
-    "run/v.sock",
-  ]
-    .map((name) => `${thread}/${name}`)
-    .join(" \\\n  ");
+  const jail = `${CHROOT_BASE}/firecracker/%i/root`;
   return `# Written by \`vm install-jailer\`: one F10 Code VM per instance, for uid ${uid} only.
 [Unit]
 Description=F10 Code VM %i
@@ -92,33 +93,44 @@ Type=exec
 User=${uid}
 StateDirectory=f10-vm/${uid}/threads/%i
 StateDirectoryMode=0700
-TemporaryFileSystem=${CHROOT_BASE}
-BindPaths=${thread}:${CHROOT_BASE}/firecracker/%i/root
+# The jail root, its /dev and Firecracker's copy are on this tmpfs, which only the unit sees: the
+# jailer acts as root, and never in a folder the user can write. \`dev\`: the jailer's /dev/kvm
+# must open from it.
+TemporaryFileSystem=${CHROOT_BASE}:dev
+BindPaths=${JAILED_STATE_ROOT}/${uid}/threads/%i:${jail}/${VM_WORK}
+# An empty /proc/misc: the jailer then makes no /dev/userfaultfd, which Firecracker doesn't use.
+BindReadOnlyPaths=/dev/null:/proc/misc
 PrivateNetwork=yes
 CollectMode=inactive-or-failed
 # \`+\`: the jailer runs as root, inside this unit's mount and network namespaces.
 ExecStart=+${JAILER_DIRECTORY}/jailer --id %i --uid ${uid} --gid ${gid} \\
   --exec-file ${JAILER_DIRECTORY}/firecracker --chroot-base-dir ${CHROOT_BASE} \\
-  -- --api-sock run/api.sock --log-path firecracker.log
-ExecStopPost=/usr/bin/rm -rf --one-file-system \\
-  ${leftovers}
+  -- ${firecrackerArguments.join(" ")}
 `;
 };
 
 /** polkit gives rules no uid, only the user's name. */
 export const renderPolkitRules = (input: { readonly uid: number; readonly user: string }) => {
   const pattern = jailedUnitPattern(input.uid).source.replaceAll("/", "\\/");
+  const template = `${SYSTEMD_SYSTEM_DIRECTORY}/${jailedUnitTemplate(input.uid)}`;
   return `// Written by \`vm install-jailer\`: lets ${input.user} (uid ${input.uid}), and no one else,
-// start, stop, clean and kill its own F10 Code VM units. Never set-property: the unit starts
+// start, stop and clean its own F10 Code VM units. Never set-property or kill: the unit starts
 // root code.
 polkit.addRule(function (action, subject) {
   if (action.id !== "org.freedesktop.systemd1.manage-units") return polkit.Result.NOT_HANDLED;
   if (subject.user !== ${JSON.stringify(input.user)}) return polkit.Result.NOT_HANDLED;
-  var verbs = ["start", "stop", "clean", "reset-failed", "kill"];
+  var verbs = ["start", "stop", "clean", "reset-failed"];
   var unit = action.lookup("unit");
-  var verb = action.lookup("verb");
   if (typeof unit !== "string" || !/${pattern}/.test(unit)) return polkit.Result.NOT_HANDLED;
-  return verbs.indexOf(verb) === -1 ? polkit.Result.NOT_HANDLED : polkit.Result.YES;
+  if (verbs.indexOf(action.lookup("verb")) === -1) return polkit.Result.NOT_HANDLED;
+  // systemd asks the same for StartTransientUnit, which it refuses only while the template exists:
+  // without it, "start" would run a unit of the user's own making as root.
+  try {
+    polkit.spawn(["/usr/bin/test", "-f", ${JSON.stringify(template)}]);
+  } catch (error) {
+    return polkit.Result.NOT_HANDLED;
+  }
+  return polkit.Result.YES;
 });
 `;
 };

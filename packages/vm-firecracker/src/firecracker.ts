@@ -143,8 +143,6 @@ export const loadSnapshot = Effect.fn("VmRuntime.loadSnapshot")(
   Effect.orElseSucceed(() => false),
 );
 
-/** The serial console's file, opened relative to Firecracker's working directory. */
-export const SERIAL_LOG = "serial.log";
 /**
  * The bucket starts full and refills in a century, so it caps a process's serial output: a guest
  * that floods its console must not fill the host disk.
@@ -156,9 +154,9 @@ const SERIAL_LOG_LIMIT = { size: 8 * 1024 * 1024, refill_time: 3_153_600_000_000
  * the file without truncating it.
  */
 export const configureSerial = Effect.fn("VmRuntime.configureSerial")(
-  (apiSocket: string) =>
+  (apiSocket: string, outPath: string) =>
     callApi(apiSocket, "PUT", "/serial", {
-      serial_out_path: SERIAL_LOG,
+      serial_out_path: outPath,
       rate_limiter: SERIAL_LOG_LIMIT,
     }),
   Effect.timeout("5 seconds"),

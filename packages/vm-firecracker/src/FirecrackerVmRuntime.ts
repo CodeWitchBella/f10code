@@ -39,7 +39,6 @@ import {
   createSnapshot,
   loadSnapshot,
   PROXY_VSOCK_PORT,
-  SERIAL_LOG,
   sendCtrlAltDel,
   setVmPaused,
   type VmSnapshotFiles,
@@ -57,8 +56,10 @@ import {
 } from "./hibernationLimits.ts";
 import {
   detectJailer,
+  firecrackerArguments,
   jailedRoot,
   jailedUnitName,
+  VM_WORK,
   VmJailerHost,
   type JailedStore,
 } from "./jailer.ts";
@@ -130,9 +131,6 @@ const HIBERNATION_EXPIRY_SWEEP = Duration.hours(1);
 // A jailed store's copy no thread links goes after this long, so a boot between its copy and its
 // link never loses it.
 const STORE_COPY_GRACE = Duration.hours(1);
-// What the jailer leaves in a thread directory that its unit's ExecStopPost removes, unless a
-// host crash skipped it.
-const JAILER_LEFTOVERS = ["dev", "firecracker", "firecracker.pid", "old_root"] as const;
 const SHUTDOWN_LIMIT = Duration.seconds(15);
 // Answers within 50 ms once listening; until then Firecracker refuses the connection at once.
 const AGENT_PING_TIMEOUT = Duration.seconds(2);
@@ -169,11 +167,10 @@ class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepE
 }) {}
 
 /**
- * Firecracker's view of the thread directory, its working directory: every path it is given is
- * relative, so a jail root can hold the same layout. The boot files are hard links, so a
- * hibernated VM restores over the exact files it booted with.
+ * The thread directory's files, as the host sees them in it and Firecracker under `VM_WORK`. The
+ * boot files are hard links, so a hibernated VM restores over the exact files it booted with.
  */
-const IN_VM = {
+const IN_DIRECTORY = {
   kernel: "vmlinux",
   rootfs: "rootfs.ext4",
   agent: "agent.sqfs",
@@ -181,11 +178,28 @@ const IN_VM = {
   layer: THREAD_LAYER_FILE,
   dataDisk: "data.ext4",
   run: "run",
-  apiSocket: "run/api.sock",
   vsock: "run/v.sock",
   firecrackerLog: "firecracker.log",
+  serialLog: "serial.log",
   snapshot: { state: "hibernation/vmstate", memory: "hibernation/memory" },
   pendingState: "hibernation/vmstate.pending",
+} as const;
+
+const inVm = (file: string) => `${VM_WORK}/${file}`;
+const IN_VM = {
+  kernel: inVm(IN_DIRECTORY.kernel),
+  rootfs: inVm(IN_DIRECTORY.rootfs),
+  agent: inVm(IN_DIRECTORY.agent),
+  claude: inVm(IN_DIRECTORY.claude),
+  layer: inVm(IN_DIRECTORY.layer),
+  dataDisk: inVm(IN_DIRECTORY.dataDisk),
+  vsock: inVm(IN_DIRECTORY.vsock),
+  serialLog: inVm(IN_DIRECTORY.serialLog),
+  snapshot: {
+    state: inVm(IN_DIRECTORY.snapshot.state),
+    memory: inVm(IN_DIRECTORY.snapshot.memory),
+  },
+  pendingState: inVm(IN_DIRECTORY.pendingState),
 } as const;
 
 const BOOT_LINKS = ["kernel", "rootfs", "agent", "claude"] as const;
@@ -209,6 +223,8 @@ interface VmHome {
 interface ThreadPaths {
   readonly home: VmHome;
   readonly directory: string;
+  /** Unjailed, a link to `directory` itself; see `VM_WORK`. */
+  readonly work: string;
   readonly dataDisk: string;
   readonly layer: string;
   readonly bootLinks: Readonly<Record<(typeof BOOT_LINKS)[number], string>>;
@@ -403,35 +419,36 @@ const make = Effect.gen(function* () {
     const directory = path.join(home.threads, directoryName(threadId, home));
     const id = vmId(threadId);
     const runtime = path.join(runtimeRoot, id);
-    const vsock = path.join(runtime, path.basename(IN_VM.vsock));
+    const vsock = path.join(runtime, path.basename(IN_DIRECTORY.vsock));
     const hibernation = path.join(directory, "hibernation");
     const inDirectory = (relative: string) => path.join(directory, relative);
     return {
       home,
       directory,
-      dataDisk: inDirectory(IN_VM.dataDisk),
-      layer: inDirectory(IN_VM.layer),
+      work: inDirectory(VM_WORK),
+      dataDisk: inDirectory(IN_DIRECTORY.dataDisk),
+      layer: inDirectory(IN_DIRECTORY.layer),
       bootLinks: {
-        kernel: inDirectory(IN_VM.kernel),
-        rootfs: inDirectory(IN_VM.rootfs),
-        agent: inDirectory(IN_VM.agent),
-        claude: inDirectory(IN_VM.claude),
+        kernel: inDirectory(IN_DIRECTORY.kernel),
+        rootfs: inDirectory(IN_DIRECTORY.rootfs),
+        agent: inDirectory(IN_DIRECTORY.agent),
+        claude: inDirectory(IN_DIRECTORY.claude),
       },
-      serialLog: inDirectory(SERIAL_LOG),
-      firecrackerLog: inDirectory(IN_VM.firecrackerLog),
+      serialLog: inDirectory(IN_DIRECTORY.serialLog),
+      firecrackerLog: inDirectory(IN_DIRECTORY.firecrackerLog),
       record: inDirectory(RECORD_FILE),
       deleted: inDirectory("deleted"),
       hibernation,
       snapshot: {
-        state: inDirectory(IN_VM.snapshot.state),
-        memory: inDirectory(IN_VM.snapshot.memory),
+        state: inDirectory(IN_DIRECTORY.snapshot.state),
+        memory: inDirectory(IN_DIRECTORY.snapshot.memory),
       },
-      pendingState: inDirectory(IN_VM.pendingState),
+      pendingState: inDirectory(IN_DIRECTORY.pendingState),
       inputs: path.join(hibernation, "inputs"),
-      run: inDirectory(IN_VM.run),
+      run: inDirectory(IN_DIRECTORY.run),
       unit: home.jailed && userId !== undefined ? jailedUnitName(userId, id) : vmUnitName(id),
       runtime,
-      apiSocket: path.join(runtime, path.basename(IN_VM.apiSocket)),
+      apiSocket: path.join(runtime, "api.sock"),
       vsock,
       proxySocket: `${vsock}_${PROXY_VSOCK_PORT}`,
     };
@@ -532,13 +549,9 @@ const make = Effect.gen(function* () {
     }
     yield* fs.remove(paths.run, { recursive: true, force: true });
     yield* fs.makeDirectory(paths.run, { mode: 0o700 });
-    if (paths.home.jailed) {
-      // Root-owned when the jailer made them; the start then fails and the journal says why.
-      for (const leftover of JAILER_LEFTOVERS) {
-        yield* fs
-          .remove(path.join(paths.directory, leftover), { recursive: true, force: true })
-          .pipe(Effect.ignore);
-      }
+    if (!paths.home.jailed) {
+      yield* fs.remove(paths.work, { recursive: true, force: true });
+      yield* fs.symlink(".", paths.work);
     }
     for (const log of [paths.serialLog, paths.firecrackerLog]) {
       yield* fs.writeFile(log, new Uint8Array(), { mode: 0o600 });
@@ -569,15 +582,14 @@ const make = Effect.gen(function* () {
 
   /**
    * Ends a VM's unit and waits for it to go. While the server itself stops, a stop job would queue
-   * behind the server's own unit, so the unit is killed instead.
+   * behind the server's own unit, so the stop then skips the unit's ordering and isn't waited on;
+   * Firecracker has no SIGTERM handler, so the stop ends it at once.
    */
   const endUnit = Effect.fnUntraced(function* (
     unit: string,
     exited: Deferred.Deferred<UnitState | undefined>,
   ) {
-    const manager = unitsOf(unit);
-    const ending =
-      shutdownDeadline === undefined ? manager.stop(unit) : manager.kill(unit, "SIGKILL");
+    const ending = unitsOf(unit).stop(unit, { wait: shutdownDeadline === undefined });
     yield* ending.pipe(
       Effect.catch((cause) => Effect.logWarning("Could not stop a VM's unit", { unit, cause })),
     );
@@ -1086,15 +1098,7 @@ const make = Effect.gen(function* () {
           // and more), and UnsetEnvironment= only takes names. `env` execs, so MainPID stays Firecracker's.
           execStart: {
             path: "/usr/bin/env",
-            argv: [
-              "env",
-              "-i",
-              firecracker,
-              "--api-sock",
-              IN_VM.apiSocket,
-              "--log-path",
-              IN_VM.firecrackerLog,
-            ],
+            argv: ["env", "-i", firecracker, ...firecrackerArguments],
           },
           workingDirectory: paths.directory,
           before: stopsAfter === undefined ? undefined : [stopsAfter],
@@ -1432,7 +1436,7 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.ignore, Effect.forkIn(scope));
         }
-        if (!(yield* configureSerial(paths.apiSocket))) {
+        if (!(yield* configureSerial(paths.apiSocket, IN_VM.serialLog))) {
           return yield* yield* unitFailure("start", unitExited);
         }
 

@@ -123,7 +123,6 @@ const fakeManager = (
         stopped.push(name);
         units.delete(name);
       }),
-    kill: () => unsupported,
     clean: (name, what) =>
       Effect.sync(() => {
         calls.push(`clean ${name} ${what.join(",")}`);
@@ -1309,6 +1308,8 @@ describe("FirecrackerVmRuntime jailed", () => {
         const movedLayer = NodeFS.statSync(NodePath.join(thread.directory, "layer.sqfs"));
         assert.equal(movedLayer.nlink, 2);
         assert.isFalse(NodeFS.existsSync(NodePath.join(thread.directory, "hibernation")));
+        // Jailed, the unit binds the directory in as `work`; only unjailed it links to itself.
+        assert.notInclude(NodeFS.readdirSync(thread.directory), "work");
         // The boot files were copied into the jailed stores and linked from there.
         assert.equal(NodeFS.readdirSync(NodePath.join(root, "images")).length, 2);
         assert.equal(NodeFS.statSync(NodePath.join(thread.directory, "vmlinux")).nlink, 2);

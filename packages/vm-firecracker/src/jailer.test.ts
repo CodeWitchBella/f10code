@@ -27,14 +27,18 @@ type Rule = (
   subject: { readonly user: string },
 ) => string;
 
-/** Runs the rendered rules file as polkit would, and returns its rule. */
-const loadRule = (source: string): Rule => {
+/**
+ * Runs the rendered rules file as polkit would, and returns its rule. `spawn` throws on a
+ * helper's failure, as polkit's does.
+ */
+const loadRule = (source: string, spawn: (argv: ReadonlyArray<string>) => string): Rule => {
   let rule: Rule | undefined;
   const polkit = {
     Result: { YES: "yes", NOT_HANDLED: "not-handled" },
     addRule: (added: Rule) => {
       rule = added;
     },
+    spawn,
   };
   new Function("polkit", source)(polkit);
   if (rule === undefined) throw new Error("The rules file added no rule.");
@@ -56,30 +60,41 @@ describe("jailer setup", () => {
     assert.include(unit, "Before=user@1000.service");
     assert.include(unit, "User=1000\n");
     assert.include(unit, "StateDirectory=f10-vm/1000/threads/%i\n");
+    // The jail root is root's, on the unit's own tmpfs; the user's directory is only bound into it.
+    assert.include(unit, "TemporaryFileSystem=/run/f10-vm-jail:dev\n");
     assert.include(
       unit,
-      "BindPaths=/var/lib/f10-vm/1000/threads/%i:/run/f10-vm-jail/firecracker/%i/root\n",
+      "BindPaths=/var/lib/f10-vm/1000/threads/%i:/run/f10-vm-jail/firecracker/%i/root/work\n",
     );
+    assert.include(unit, "BindReadOnlyPaths=/dev/null:/proc/misc\n");
     assert.include(
       unit,
       "ExecStart=+/usr/libexec/f10-vm/jailer --id %i --uid 1000 --gid 1001 \\\n",
     );
-    assert.include(unit, "-- --api-sock run/api.sock --log-path firecracker.log\n");
-    for (const leftover of ["dev", "firecracker", "firecracker.pid", "old_root", "run/v.sock"]) {
-      assert.include(unit, `/var/lib/f10-vm/1000/threads/%i/${leftover}`);
-    }
+    assert.include(unit, "-- --api-sock work/run/api.sock --log-path work/firecracker.log\n");
+    // Nothing runs as root against the user's directory after the stop either.
+    assert.notInclude(unit, "ExecStop");
     // The template can't know a VM's size, and must never hand the user a device policy to break.
     assert.notInclude(unit, "MemoryMax");
     assert.notInclude(unit, "PrivateDevices");
   });
 
-  it("lets only its user start, stop, clean and kill only their own VM units", () => {
-    const rule = loadRule(renderPolkitRules({ uid: 1000, user: "isabella" }));
+  it("lets only its user start, stop and clean only their own VM units", () => {
+    const spawned: Array<ReadonlyArray<string>> = [];
+    const rule = loadRule(renderPolkitRules({ uid: 1000, user: "isabella" }), (argv) => {
+      spawned.push(argv);
+      return "";
+    });
     const own = "f10-vm-1000@0123456789abcdef.service";
-    for (const verb of ["start", "stop", "clean", "reset-failed", "kill"]) {
+    for (const verb of ["start", "stop", "clean", "reset-failed"]) {
       assert.equal(ask(rule, "isabella", own, verb), "yes");
     }
-    for (const verb of ["set-property", "restart", "reload", "enable"]) {
+    assert.deepEqual(spawned[0], [
+      "/usr/bin/test",
+      "-f",
+      "/etc/systemd/system/f10-vm-1000@.service",
+    ]);
+    for (const verb of ["kill", "set-property", "restart", "reload", "enable"]) {
       assert.equal(ask(rule, "isabella", own, verb), "not-handled");
     }
     for (const unit of [
@@ -108,6 +123,23 @@ describe("jailer setup", () => {
     );
     assert.isTrue(jailedUnitPattern(1000).test(own));
     assert.isFalse(jailedUnitPattern(100).test(own));
+  });
+
+  it("answers nothing once the unit template is gone or can't be checked", () => {
+    // systemd asks the same for a transient unit of that name, which would be the user's own.
+    const own = "f10-vm-1000@0123456789abcdef.service";
+    const source = renderPolkitRules({ uid: 1000, user: "isabella" });
+    const missing = loadRule(source, () => {
+      throw new Error("Helper exited with non-zero exit status 1");
+    });
+    const unavailable = loadRule(source, () => {
+      throw new Error("Error spawning helper: No such file or directory");
+    });
+    for (const rule of [missing, unavailable]) {
+      for (const verb of ["start", "stop", "clean"]) {
+        assert.equal(ask(rule, "isabella", own, verb), "not-handled");
+      }
+    }
   });
 
   it("allows CleanUnit on the bus and nothing else", () => {

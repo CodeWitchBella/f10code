@@ -136,7 +136,9 @@ describe("the user manager", () => {
       });
       yield* Effect.addFinalizer(() =>
         units.list(`${prefix}-*`).pipe(
-          Effect.flatMap((left) => Effect.forEach(left, ({ name }) => units.kill(name, "SIGKILL"))),
+          Effect.flatMap((left) =>
+            Effect.forEach(left, ({ name }) => units.stop(name, { wait: false })),
+          ),
           Effect.ignore,
         ),
       );
@@ -148,27 +150,36 @@ describe("the user manager", () => {
       assert.strictEqual(failed?.result, "exit-code");
       assert.strictEqual(failed?.execMainStatus, 3);
 
-      const killed = `${prefix}-kill.service`;
-      const killedEvents = yield* units.watch(killed);
-      yield* units.startTransient(killed, unit(killed, ["/bin/sleep", "30"]));
-      const running = yield* units.read(killed);
+      const stopped = `${prefix}-stop.service`;
+      yield* units.startTransient(stopped, unit(stopped, ["/bin/sleep", "30"]));
+      const running = yield* units.read(stopped);
       assert.strictEqual(running?.activeState, "active");
       assert.isAbove(running?.mainPid ?? 0, 0);
       assert.deepStrictEqual(yield* units.list(`${prefix}-*`), [
-        { name: killed, activeState: "active" },
+        { name: stopped, activeState: "active" },
       ]);
-      yield* units.kill(killed, "SIGKILL");
-      const signalled = yield* removal(killedEvents);
-      assert.strictEqual(signalled?.result, "signal");
-      assert.strictEqual(signalled?.execMainStatus, 9);
-      yield* units.kill(killed, "SIGKILL");
-      yield* units.stop(killed);
-
-      const stopped = `${prefix}-stop.service`;
-      yield* units.startTransient(stopped, unit(stopped, ["/bin/sleep", "30"]));
       yield* units.stop(stopped);
       assert.strictEqual(yield* units.read(stopped), undefined);
       assert.deepStrictEqual(yield* units.list(`${prefix}-*`), []);
+
+      // As at shutdown: a unit ordered before one whose stop is still running would wait for it,
+      // here for half a minute, unless its stop ignores the ordering.
+      const blocker = `${prefix}-blocker.service`;
+      yield* units.startTransient(
+        blocker,
+        unit(blocker, ["/bin/sh", "-c", 'trap "" TERM; exec sleep 30']),
+      );
+      const ended = `${prefix}-ended.service`;
+      const endedEvents = yield* units.watch(ended);
+      yield* units.startTransient(ended, {
+        ...unit(ended, ["/bin/sleep", "30"]),
+        before: [blocker],
+      });
+      yield* units.stop(blocker, { wait: false });
+      yield* units.stop(ended, { wait: false });
+      yield* removal(endedEvents).pipe(Effect.timeout("5 seconds"));
+      assert.strictEqual(yield* units.read(ended), undefined);
+      yield* units.stop(ended, { wait: false });
     }).pipe(
       Effect.scoped,
       Effect.provide(Layer.mergeAll(SystemdUnits.layer("user"), NodeServices.layer)),
