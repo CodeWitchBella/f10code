@@ -358,6 +358,9 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
 
 const IMAGE_LABEL = "t3code-vm-image";
 
+const asUuid = (hex: string) =>
+  `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+
 type ImageCommand = ReturnType<typeof runImageCommand>;
 
 /** The built image while `rootfs.ext4` is written from it. */
@@ -380,6 +383,8 @@ export type RootfsSource =
        * build stamps the current time, as local builds always have.
        */
       readonly sourceDateEpoch?: number | undefined;
+      /** Replaces the Containerfile's base image, such as with the digest a manifest records. */
+      readonly baseImage?: string | undefined;
       /** Reads what it needs from the built image before it is removed. */
       readonly inspect?: (
         image: BuiltGuestImage,
@@ -418,6 +423,19 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     const epoch = source.sourceDateEpoch;
     // mke2fs and resize2fs (e2fsprogs 1.47.1 and later) stamp the file system with it.
     const env = epoch === undefined ? undefined : { SOURCE_DATE_EPOCH: String(epoch) };
+    // A fixed file system UUID and directory hash seed, so a build with SOURCE_DATE_EPOCH is
+    // byte-for-byte the same each time; mke2fs otherwise picks them at random.
+    const identity =
+      epoch === undefined
+        ? []
+        : yield* rootfsInputsHash(input.inputs).pipe(
+            Effect.map((hash) => [
+              "-U",
+              asUuid(hash.slice(0, 32)),
+              "-E",
+              `hash_seed=${asUuid(hash.slice(32))}`,
+            ]),
+          );
     // Rootless image mounts only exist inside podman's user namespace, where file owners are
     // the image's own (root is 0), so mkfs.ext4 must run there too. Root (CI's container) has
     // no such namespace, and podman refuses `unshare` there.
@@ -448,6 +466,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
         "--force-rm",
         "--pull=missing",
         ...(epoch === undefined ? [] : [`--source-date-epoch=${epoch}`, "--rewrite-timestamp"]),
+        ...(source.baseImage === undefined ? [] : [`--from=${source.baseImage}`]),
         "--iidfile",
         imageIdFile,
         "--file",
@@ -483,6 +502,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
       "^has_journal",
       "-m",
       "0",
+      ...identity,
       image,
       ROOTFS_STAGING_SIZE,
     ]);

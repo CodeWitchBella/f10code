@@ -90,6 +90,9 @@ jobs:
                 > /etc/containers/containers.conf.d/ci.conf
               git config --global --add safe.directory "$PWD"
               "$NODE" scripts/f10-vm-rootfs.ts build --out "$OUT"
+              # Fails unless a second build from the manifest comes out byte for byte the same.
+              "$NODE" scripts/f10-vm-rootfs.ts build --from-manifest "$OUT/manifest.json" --out "$OUT.again"
+              rm -rf "$OUT.again"
               chown -R "$(stat -c %u:%g .)" "$OUT"
             '
 
