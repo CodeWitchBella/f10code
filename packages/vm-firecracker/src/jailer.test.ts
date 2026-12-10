@@ -269,6 +269,9 @@ describe("jailer setup", () => {
       assert.equal(script, renderInstallJailerScript(user));
       assert.include(script, "\nuser=isabella\nuid=1000\ngid=1001\n");
       assert.include(script, '[ "$(/usr/bin/id -u)" = 0 ]');
+      const arch = script.indexOf('[ "$(/usr/bin/uname -m)" = x86_64 ]');
+      assert.isAbove(arch, 0);
+      assert.isBelow(arch, script.indexOf("curl"));
       const pin = PINNED_FILES.firecracker;
       for (const value of [pin.url, pin.archive.sha256, pin.sha256, PINNED_JAILER.sha256]) {
         assert.include(script, value);

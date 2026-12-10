@@ -107,7 +107,9 @@ export const renderInstallJailerScript = (user: JailerScriptUser) => {
 #   - ${busPolicy}: lets the system bus pass CleanUnit on to polkit
 #   - with SELinux on, the policy module ${SELINUX_MODULE}: lets polkitd check the unit template exists
 # Running it again updates the setup. It takes no arguments, and runs nothing until it's all read.
-${preamble("install-jailer", user)}
+${preamble("install-jailer", user)}# The pinned release is x86_64's: elsewhere its binaries would pass their checks and never run.
+[ "$(/usr/bin/uname -m)" = x86_64 ] || fail "jailed VMs run on x86_64 only, and this host is $(/usr/bin/uname -m)."
+
 # --- Helpers: each acts only in a folder root owns --------------------------------------------
 
 # Makes the folder $1, owned by $2:$3 with mode $4, or sets an existing one's owner and mode.
@@ -250,10 +252,19 @@ if [ "$#" -gt 0 ]; then
   /usr/sbin/runuser -u "$user" -- /usr/bin/find "$@" -xdev -mindepth 1 -delete
   /usr/bin/rmdir -- "$@"
 fi
+# Something F10 Code didn't make keeps its folder, without stopping the rest of the removal.
+kept=
 for folder in "$root/threads" "$root"; do
-  if [ -d "$folder" ]; then /usr/bin/rmdir -- "$folder"; fi
+  if [ -d "$folder" ] && ! /usr/bin/rmdir -- "$folder"; then
+    kept=$folder
+    break
+  fi
 done
-echo "Deleted $root, with the jailed VMs' disks."`;
+if [ -z "$kept" ]; then
+  echo "Deleted $root, with the jailed VMs' disks."
+else
+  echo "Deleted the jailed VMs' disks, but kept $kept: it holds files F10 Code didn't put there." >&2
+fi`;
   const header = {
     delete: `# and deletes its jailed VMs' disks in ${root}.`,
     keep: `# and keeps its jailed VMs' disks in ${root}.`,
