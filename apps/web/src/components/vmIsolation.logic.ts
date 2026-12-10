@@ -21,6 +21,10 @@ export function resolveVmUnavailableReason(
         : resolve(msg("This T3 Code build has no VM guest agent, so it can't run VM threads."));
     case "kvm-unavailable":
       return resolve(msg("VM threads need KVM, and /dev/kvm is not available on this server."));
+    case "systemd-user-manager-missing":
+      return resolve(
+        msg`VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ${{ command: "loginctl enable-linger" }} so it keeps running without a login.`,
+      );
     // Only a development server leaves its image to the user.
     case "rootfs-missing":
       return detail

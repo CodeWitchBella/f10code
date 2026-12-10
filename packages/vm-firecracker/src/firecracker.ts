@@ -20,72 +20,7 @@ export const DATA_DISK_CACHE_TYPE = "Writeback";
 /** Guest connections to host CID 2 on this port arrive at `<vsock path>_3128`. */
 export const PROXY_VSOCK_PORT = 3128;
 
-const FirecrackerConfig = Schema.Struct({
-  "boot-source": Schema.Struct({ kernel_image_path: Schema.String, boot_args: Schema.String }),
-  drives: Schema.Array(
-    Schema.Struct({
-      drive_id: Schema.String,
-      path_on_host: Schema.String,
-      is_root_device: Schema.Boolean,
-      is_read_only: Schema.Boolean,
-      cache_type: Schema.optionalKey(Schema.Literals(["Unsafe", "Writeback"])),
-    }),
-  ),
-  "machine-config": Schema.Struct({
-    vcpu_count: Schema.Int,
-    mem_size_mib: Schema.Int,
-    track_dirty_pages: Schema.Boolean,
-  }),
-  vsock: Schema.Struct({ guest_cid: Schema.Int, uds_path: Schema.String }),
-});
-
-const encodeConfig = Schema.encodeEffect(Schema.fromJsonString(FirecrackerConfig));
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-
-export const firecrackerConfigJson = (input: {
-  readonly kernel: string;
-  readonly rootfs: string;
-  readonly dataDisk: string;
-  readonly layer: string;
-  readonly agent: string;
-  readonly claude: string | undefined;
-  readonly vcpuCount: number;
-  readonly memoryMib: number;
-  readonly guestCid: number;
-  readonly vsockPath: string;
-}) =>
-  encodeConfig({
-    "boot-source": { kernel_image_path: input.kernel, boot_args: BOOT_ARGS },
-    drives: [
-      { drive_id: "rootfs", path_on_host: input.rootfs, is_root_device: true, is_read_only: true },
-      {
-        drive_id: "data",
-        path_on_host: input.dataDisk,
-        is_root_device: false,
-        is_read_only: false,
-        cache_type: DATA_DISK_CACHE_TYPE,
-      },
-      { drive_id: "layer", path_on_host: input.layer, is_root_device: false, is_read_only: true },
-      // Before Claude's, which the runtime's own tests leave out: mounts name drives by order.
-      { drive_id: "agent", path_on_host: input.agent, is_root_device: false, is_read_only: true },
-      ...(input.claude === undefined
-        ? []
-        : [
-            {
-              drive_id: "claude",
-              path_on_host: input.claude,
-              is_root_device: false,
-              is_read_only: true,
-            },
-          ]),
-    ],
-    "machine-config": {
-      vcpu_count: input.vcpuCount,
-      mem_size_mib: input.memoryMib,
-      track_dirty_pages: true,
-    },
-    vsock: { guest_cid: input.guestCid, uds_path: input.vsockPath },
-  }).pipe(Effect.orDie);
 
 const decoder = new TextDecoder();
 
@@ -204,6 +139,90 @@ export const loadSnapshot = Effect.fn("VmRuntime.loadSnapshot")(
       track_dirty_pages: true,
       resume_vm: false,
     }),
+  Effect.timeout("30 seconds"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** The serial console's file, opened relative to Firecracker's working directory. */
+export const SERIAL_LOG = "serial.log";
+/**
+ * The bucket starts full and refills in a century, so it caps a process's serial output: a guest
+ * that floods its console must not fill the host disk.
+ */
+const SERIAL_LOG_LIMIT = { size: 8 * 1024 * 1024, refill_time: 3_153_600_000_000 };
+
+/**
+ * Pre-boot only and not kept in a snapshot, so every boot and restore sends it. Firecracker opens
+ * the file without truncating it.
+ */
+export const configureSerial = Effect.fn("VmRuntime.configureSerial")(
+  (apiSocket: string) =>
+    callApi(apiSocket, "PUT", "/serial", {
+      serial_out_path: SERIAL_LOG,
+      rate_limiter: SERIAL_LOG_LIMIT,
+    }),
+  Effect.timeout("5 seconds"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** A cold boot's configuration; paths are relative to Firecracker's working directory. */
+export interface VmBootConfig {
+  readonly kernel: string;
+  readonly rootfs: string;
+  readonly dataDisk: string;
+  readonly layer: string;
+  readonly agent: string;
+  readonly claude: string | undefined;
+  readonly vcpuCount: number;
+  readonly memoryMib: number;
+  readonly guestCid: number;
+  readonly vsockPath: string;
+}
+
+/** Configures a fresh Firecracker and starts its guest: whether every call was accepted. */
+export const bootVm = Effect.fn("VmRuntime.bootVm")(
+  function* (apiSocket: string, config: VmBootConfig) {
+    const drive = (id: string, file: string, root = false) => ({
+      drive_id: id,
+      path_on_host: file,
+      is_root_device: root,
+      is_read_only: true,
+    });
+    const calls: ReadonlyArray<readonly [string, object]> = [
+      [
+        "/machine-config",
+        {
+          vcpu_count: config.vcpuCount,
+          mem_size_mib: config.memoryMib,
+          track_dirty_pages: true,
+        },
+      ],
+      ["/boot-source", { kernel_image_path: config.kernel, boot_args: BOOT_ARGS }],
+      ["/drives/rootfs", drive("rootfs", config.rootfs, true)],
+      [
+        "/drives/data",
+        {
+          drive_id: "data",
+          path_on_host: config.dataDisk,
+          is_root_device: false,
+          is_read_only: false,
+          cache_type: DATA_DISK_CACHE_TYPE,
+        },
+      ],
+      ["/drives/layer", drive("layer", config.layer)],
+      // Before Claude's, which the runtime's own tests leave out: mounts name drives by order.
+      ["/drives/agent", drive("agent", config.agent)],
+      ...(config.claude === undefined
+        ? []
+        : [["/drives/claude", drive("claude", config.claude)] as const]),
+      ["/vsock", { guest_cid: config.guestCid, uds_path: config.vsockPath }],
+      ["/actions", { action_type: "InstanceStart" }],
+    ];
+    for (const [route, payload] of calls) {
+      if (!(yield* callApi(apiSocket, "PUT", route, payload))) return false;
+    }
+    return true;
+  },
   Effect.timeout("30 seconds"),
   Effect.orElseSucceed(() => false),
 );

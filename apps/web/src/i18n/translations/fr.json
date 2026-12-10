@@ -23137,6 +23137,11 @@
   "896482405bd18f66": "Supprimer la VM…",
   "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
   "fa6cc9854c4941e0": "Les fils en VM nécessitent KVM, et /dev/kvm n’est pas disponible sur ce serveur.",
+  "e1de4a1a1f5f512a": [
+    "Les fils VM s'exécutent comme services utilisateur systemd, et l'utilisateur de ce serveur n'a pas de gestionnaire utilisateur systemd. Sur un serveur sans écran, exécutez ",
+    ["command"],
+    " pour qu'il continue de fonctionner sans session ouverte."
+  ],
   "7e245f87b312da32": [
     "L’image du système de fichiers racine de la VM est introuvable : ",
     ["path"],

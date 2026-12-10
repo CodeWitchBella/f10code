@@ -24663,6 +24663,11 @@
   "896482405bd18f66": "Usuń VM…",
   "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
   "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
+  "e1de4a1a1f5f512a": [
+    "Wątki VM działają jako usługi użytkownika systemd, a użytkownik tego serwera nie ma menedżera użytkownika systemd. Na serwerze bez ekranu uruchom ",
+    ["command"],
+    ", aby działał także bez zalogowania."
+  ],
   "7e245f87b312da32": [
     "Brak obrazu głównego systemu plików VM: ",
     ["path"],

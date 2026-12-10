@@ -151,6 +151,7 @@ import * as VendorCliInstallation from "./provider/VendorCliInstallation.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
 import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
+import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as VmClaude from "./vm/VmClaude.ts";
@@ -323,7 +324,7 @@ const layerServerSettings = ServerSettings.layer.pipe(
 );
 
 const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracker.layer).pipe(
-  Layer.provideMerge(FirecrackerVmRuntime.layer),
+  Layer.provideMerge(FirecrackerVmRuntime.layer.pipe(Layer.provide(SystemdUnits.layer("user")))),
   Layer.provide(
     Layer.mergeAll(
       VmNetworkProxy.layerHandler,

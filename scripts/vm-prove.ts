@@ -24,13 +24,13 @@ import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import {
-  isAlive,
   readRecord,
   reapOrphans,
   RECORD_FILE,
   vmRuntimeRoot,
 } from "@t3tools/vm-firecracker/process-records";
 import { VM_GIT_REMOTE_URL } from "@t3tools/vm-firecracker/proxy";
+import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
 import {
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
@@ -520,7 +520,7 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
 
 const vmThreadsDirectory = (path: Path.Path, base: string) => path.join(base, "vm", "threads");
 
-/** The Firecracker processes the server recorded, read with the runtime's own record format. */
+/** The VM units the server recorded, read with the runtime's own record format. */
 const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -534,7 +534,7 @@ const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string
   return records;
 });
 
-/** What a restarted server does: stop the VMs a gone server left, by recorded identity only. */
+/** What a restarted server does: stop the VM units a gone server left, by its records only. */
 const reapVms = Effect.fn("vmProve.reapVms")(function* (base: string) {
   const path = yield* Path.Path;
   yield* reapOrphans({
@@ -1834,8 +1834,12 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     .kill({ killSignal: "SIGTERM", forceKillAfter: "30 seconds" })
     .pipe(Effect.ignore);
   const stopped = yield* Clock.currentTimeMillis;
+  const units = yield* SystemdUnits.SystemdUnits;
   const survivors = (yield* Effect.forEach(records, (record) =>
-    isAlive(record.firecracker),
+    units.read(record.unit).pipe(
+      Effect.map((state) => state !== undefined),
+      Effect.orElseSucceed(() => true),
+    ),
   )).filter(Boolean).length;
   yield* reapVms(base).pipe(Effect.ignore);
   checks.push(
@@ -1844,7 +1848,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       "Stopping the server stops its VM",
       records.length > 0 && survivors === 0,
       `${records.length} VM(s) running at shutdown; server and VMs gone ${stopped - stopping} ms after SIGTERM` +
-        (survivors === 0 ? "" : `; ${survivors} Firecracker process(es) survived and were killed`),
+        (survivors === 0 ? "" : `; ${survivors} VM unit(s) survived and were stopped`),
     ),
   );
   return { checks, setupFailure: started };
@@ -1914,7 +1918,7 @@ const command = Command.make(
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(
-    Effect.provide([NodeServices.layer, NetService.layer]),
+    Effect.provide([NodeServices.layer, NetService.layer, SystemdUnits.layer("user")]),
     NodeRuntime.runMain,
   );
 }

@@ -23042,6 +23042,11 @@
   "896482405bd18f66": "Excluir VM…",
   "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
   "fa6cc9854c4941e0": "As threads em VM precisam de KVM, e /dev/kvm não está disponível neste servidor.",
+  "e1de4a1a1f5f512a": [
+    "As threads de VM rodam como serviços de usuário do systemd, e o usuário deste servidor não tem um gerenciador de usuário do systemd. Em um servidor sem tela, execute ",
+    ["command"],
+    " para que ele continue rodando sem um login."
+  ],
   "7e245f87b312da32": [
     "A imagem do sistema de arquivos raiz da VM não foi encontrada: ",
     ["path"],

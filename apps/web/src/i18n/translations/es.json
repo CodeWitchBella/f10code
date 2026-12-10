@@ -23026,6 +23026,11 @@
   "896482405bd18f66": "Eliminar VM…",
   "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
   "fa6cc9854c4941e0": "Los hilos en VM necesitan KVM, y /dev/kvm no está disponible en este servidor.",
+  "e1de4a1a1f5f512a": [
+    "Los hilos de VM se ejecutan como servicios de usuario de systemd, y el usuario de este servidor no tiene un administrador de usuario de systemd. En un servidor sin pantalla, ejecuta ",
+    ["command"],
+    " para que siga funcionando sin una sesión iniciada."
+  ],
   "7e245f87b312da32": [
     "Falta la imagen del sistema de archivos raíz de la VM: ",
     ["path"],

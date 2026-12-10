@@ -58,6 +58,9 @@ describe("hibernationInputs", () => {
           "vsockPath",
         ]);
         assert.deepStrictEqual(yield* changed({ ...input, claude: undefined }), ["claude"]);
+        // A thread's hard link is the file it links.
+        yield* fs.link(file("vmlinux"), file("vmlinux.link"));
+        assert.deepStrictEqual(yield* changed({ ...input, kernel: file("vmlinux.link") }), []);
         // A server update brings another agent build, in a drive of its own.
         assert.deepStrictEqual(yield* changed({ ...input, agent: file("2.1.0.sqfs") }), ["agent"]);
         assert.deepStrictEqual(

@@ -22875,6 +22875,11 @@
   "896482405bd18f66": "Ta bort VM…",
   "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
   "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
+  "e1de4a1a1f5f512a": [
+    "VM-trådar körs som systemd-användartjänster, och den här serverns användare har ingen systemd-användarhanterare. På en server utan skärm kör du ",
+    ["command"],
+    " så att den fortsätter köras utan inloggning."
+  ],
   "7e245f87b312da32": [
     "Avbildningen av VM-rotfilsystemet saknas: ",
     ["path"],

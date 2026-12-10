@@ -6,7 +6,6 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DEFAULT_SERVER_SETTINGS, ThreadId, type VmState } from "@t3tools/contracts";
-import { AgentScope, agentScopeCommand, type AgentScopeShape } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
@@ -29,13 +28,8 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
-import {
-  isAlive,
-  processIdentity,
-  readRecord,
-  RECORD_FILE,
-  writeRecord,
-} from "./processRecords.ts";
+import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
+import * as SystemdUnits from "./systemdUnits.ts";
 import * as VmProxy from "./VmProxy.ts";
 import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
 import {
@@ -49,20 +43,54 @@ import {
   type VmThreadRepository,
 } from "./VmRuntime.ts";
 
-// T3_VM_TEST_IMAGES tests an image other than ~/.t3's; each runtime's T3 home links to it.
+// T3_VM_TEST_IMAGES tests an image other than ~/.f10's; each runtime's T3 home links to it. A
+// thread hard-links its boot files, so the images must be on the temporary directory's file system.
 const IMAGES =
-  process.env.T3_VM_TEST_IMAGES ?? NodePath.join(NodeOS.homedir(), ".t3", "vm", "images");
+  process.env.T3_VM_TEST_IMAGES ?? NodePath.join(NodeOS.homedir(), ".f10", "vm", "images");
 const hasKvmAndImages = (() => {
   try {
     NodeFS.accessSync("/dev/kvm", NodeFS.constants.R_OK | NodeFS.constants.W_OK);
     for (const file of ["rootfs.ext4", "vmlinux", "firecracker"]) {
       NodeFS.accessSync(NodePath.join(IMAGES, file), NodeFS.constants.R_OK);
     }
-    return true;
+    const runtimeDir = process.env.XDG_RUNTIME_DIR;
+    NodeFS.accessSync(`${runtimeDir}/systemd/private`);
+    return NodeFS.statSync(IMAGES).dev === NodeFS.statSync(NodeOS.tmpdir()).dev;
   } catch {
     return false;
   }
 })();
+
+/** A user manager that holds `loaded` units and records what it is asked to stop. */
+const fakeUnits = (loaded: ReadonlyArray<string>) => {
+  const units = new Set(loaded);
+  const stopped: Array<string> = [];
+  const unsupported = Effect.die(new Error("Not supported by the fake user manager."));
+  const layer = Layer.succeed(
+    SystemdUnits.SystemdUnits,
+    SystemdUnits.SystemdUnits.of({
+      manager: "user",
+      startTransient: () => unsupported,
+      start: () => unsupported,
+      stop: (name) =>
+        Effect.sync(() => {
+          stopped.push(name);
+          units.delete(name);
+        }),
+      kill: () => unsupported,
+      clean: () => unsupported,
+      list: () => Effect.sync(() => Array.from(units, (name) => ({ name, activeState: "active" }))),
+      read: (name) =>
+        Effect.sync(() =>
+          units.has(name)
+            ? { mainPid: 2, activeState: "active", result: "success", execMainStatus: 0 }
+            : undefined,
+        ),
+      watch: () => Effect.succeed(Stream.never),
+    }),
+  );
+  return { stopped, layer };
+};
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -91,7 +119,7 @@ const buildRuntime = (input: {
   readonly memoryMib?: () => number;
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
-  readonly agentScope?: AgentScopeShape;
+  readonly units?: Layer.Layer<SystemdUnits.SystemdUnits>;
   readonly imageGate?: Effect.Effect<
     Effect.Effect<void, { readonly message: string }> | undefined,
     { readonly message: string }
@@ -108,7 +136,7 @@ const buildRuntime = (input: {
     Effect.andThen(
       Layer.buildWithScope(
         FirecrackerVmRuntime.layer.pipe(
-          Layer.provide(Layer.succeed(AgentScope, input.agentScope ?? AgentScope.defaultValue())),
+          Layer.provide(input.units ?? SystemdUnits.layer("user")),
           Layer.provide(
             Layer.succeed(VmRuntimeConfig, {
               baseDir: input.baseDir,
@@ -170,28 +198,37 @@ describe("FirecrackerVmRuntime", () => {
         const path = yield* Path.Path;
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-reap-" });
-        const threadDirectory = path.join(baseDir, "vm", "threads", "orphan");
-        yield* fs.makeDirectory(threadDirectory, { recursive: true });
-        const leftover = yield* spawner.spawn(ChildProcess.make("sleep", ["1000"]));
-        const startTime = yield* processIdentity(leftover.pid);
-        assert.isDefined(startTime);
-        const firecracker = { pid: leftover.pid, startTime: startTime ?? "" };
-        yield* writeRecord(path.join(threadDirectory, RECORD_FILE), {
-          version: 1,
-          stateDir: path.join(baseDir, "userdata"),
-          owner: { pid: 999_999_999, startTime: "gone" },
-          firecracker,
-          runtimeDirectory: path.join(baseDir, "elsewhere"),
-        });
+        const orphan = "f10-vm-00000000000000aa.service";
+        const live = "f10-vm-00000000000000bb.service";
+        // No record names it: another T3 home's VM.
+        const foreign = "f10-vm-00000000000000cc.service";
+        const record = (thread: string) => path.join(baseDir, "vm", "threads", thread, RECORD_FILE);
+        const other = yield* spawner.spawn(ChildProcess.make("sleep", ["1000"]));
+        const otherStart = yield* processIdentity(other.pid);
+        assert.isDefined(otherStart);
+        for (const [thread, unit, owner] of [
+          ["orphan", orphan, { pid: 999_999_999, startTime: "gone" }],
+          ["live", live, { pid: other.pid, startTime: otherStart ?? "" }],
+        ] as const) {
+          yield* fs.makeDirectory(path.dirname(record(thread)), { recursive: true });
+          yield* writeRecord(record(thread), {
+            version: 2,
+            stateDir: path.join(baseDir, "userdata"),
+            owner,
+            unit,
+          });
+        }
+        const units = fakeUnits([orphan, live, foreign]);
 
         // Closed even when an assertion fails, so no VM outlives the test.
         const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
           Scope.close(scope, Exit.void),
         );
-        yield* buildRuntime({ baseDir, scope });
+        yield* buildRuntime({ baseDir, scope, units: units.layer });
 
-        assert.isFalse(yield* isAlive(firecracker));
-        assert.isFalse(yield* fs.exists(path.join(threadDirectory, RECORD_FILE)));
+        assert.deepEqual(units.stopped, [orphan]);
+        assert.isFalse(yield* fs.exists(record("orphan")));
+        assert.isTrue(yield* fs.exists(record("live")));
         yield* Scope.close(scope, Exit.void);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -221,24 +258,23 @@ describe("FirecrackerVmRuntime", () => {
         const leftover = yield* hibernate("leftover");
         // No thread this server knows has this hashed name, so nothing can lock it.
         const unknown = yield* hibernate("id-0123456789abcdef");
-        // Another live server's VM: its record names a live owner and Firecracker.
+        // Another live server's VM: its record names a live owner and a running unit.
         const elsewhere = yield* hibernate("elsewhere", 8);
         const other = yield* spawner.spawn(ChildProcess.make("sleep", ["1000"]));
         const startTime = yield* processIdentity(other.pid);
         assert.isDefined(startTime);
-        const live = { pid: other.pid, startTime: startTime ?? "" };
+        const unit = "f10-vm-00000000000000dd.service";
         yield* writeRecord(path.join(baseDir, "vm", "threads", "elsewhere", RECORD_FILE), {
-          version: 1,
+          version: 2,
           stateDir: path.join(baseDir, "other-userdata"),
-          owner: live,
-          firecracker: live,
-          runtimeDirectory: path.join(baseDir, "elsewhere-runtime"),
+          owner: { pid: other.pid, startTime: startTime ?? "" },
+          unit,
         });
 
         const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
           Scope.close(scope, Exit.void),
         );
-        yield* buildRuntime({ baseDir, scope });
+        yield* buildRuntime({ baseDir, scope, units: fakeUnits([unit]).layer });
 
         assert.isFalse(yield* fs.exists(expired));
         assert.isTrue(yield* fs.exists(path.join(recent, "vmstate")));
@@ -741,23 +777,12 @@ describe("FirecrackerVmRuntime", () => {
           Stream.runForEach((event) => Queue.offer(blocked, event)),
           Effect.forkScoped({ startImmediately: true }),
         );
-        // Firecracker runs in the server's agent slice, launched as the wrapped command (which
-        // execs into it, so the recorded pid is Firecracker's), and never under a thread's scope.
-        const wrapped: Array<Parameters<AgentScopeShape["wrap"]>[0]> = [];
         const runtime = yield* buildRuntime({
           baseDir,
           scope,
           idleTimeoutMinutes: 0.1,
           proxy: proxy.handle,
           repository: proxy.repository,
-          agentScope: {
-            ...AgentScope.defaultValue(),
-            wrap: (launch) =>
-              Effect.sync(() => {
-                wrapped.push(launch);
-                return agentScopeCommand(launch);
-              }),
-          },
         });
         assert.deepEqual(yield* runtime.availability, { available: true });
 
@@ -778,6 +803,9 @@ describe("FirecrackerVmRuntime", () => {
         const vm = yield* runtime.ensure(threadId);
         assert.isTrue(vm.createdDisk);
         yield* awaitState("running");
+        // Firecracker writes the guest's console to the file itself.
+        const serialLog = path.join(baseDir, "vm", "threads", threadId, "serial.log");
+        assert.match(yield* fs.readFileString(serialLog), /\S/u);
         // The disk is an overlay over the project's layer, which its thread directory links.
         const layerLink = path.join(baseDir, "vm", "threads", threadId, "layer.sqfs");
         assert.equal(Option.getOrUndefined((yield* fs.stat(layerLink)).nlink), 2n);
@@ -967,35 +995,31 @@ describe("FirecrackerVmRuntime", () => {
         yield* awaitState("stopping");
         yield* awaitState("stopped");
 
-        const record = path.join(baseDir, "vm", "threads", threadId, RECORD_FILE);
+        // Firecracker runs as a unit of the user manager, in the thread directory, over links to
+        // its boot files.
+        const directory = path.join(baseDir, "vm", "threads", threadId);
+        const record = path.join(directory, RECORD_FILE);
         yield* runtime.ensure(threadId);
         const running = yield* readRecord(record);
         assert.isTrue(Option.isSome(running));
-        assert.deepEqual(
-          wrapped.map(({ name, threadId, survivesRestart }) => ({
-            name,
-            threadId,
-            survivesRestart,
-          })),
-          Array.from({ length: 3 }, () => ({
-            name: "firecracker",
-            threadId: undefined,
-            survivesRestart: undefined,
-          })),
+        const units = yield* SystemdUnits.SystemdUnits;
+        const unit = Option.isSome(running) ? running.value.unit : "";
+        const state = yield* units.read(unit);
+        assert.equal(state?.activeState, "active");
+        const firecracker = `/proc/${state?.mainPid}`;
+        assert.equal((yield* fs.readFileString(`${firecracker}/comm`)).trim(), "firecracker");
+        assert.equal(yield* fs.readLink(`${firecracker}/cwd`), directory);
+        assert.equal(
+          Option.getOrUndefined((yield* fs.stat(path.join(directory, "vmlinux"))).ino),
+          Option.getOrUndefined((yield* fs.stat(path.join(IMAGES, "vmlinux"))).ino),
         );
-        if (Option.isSome(running)) {
-          const comm = yield* fs.readFileString(`/proc/${running.value.firecracker.pid}/comm`);
-          assert.equal(comm.trim(), "firecracker");
-        }
         yield* runtime.delete(threadId);
         // Only the marker that tells a deleted VM from one never made stays.
         yield* awaitState("deleted");
-        assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "vm", "threads", threadId)), [
-          "deleted",
-        ]);
+        assert.deepEqual(yield* fs.readDirectory(directory), ["deleted"]);
         yield* runtime.delete(threadId, { forget: true });
         yield* awaitState("absent");
-        assert.isFalse(yield* fs.exists(path.join(baseDir, "vm", "threads", threadId)));
+        assert.isFalse(yield* fs.exists(directory));
         // Unlinked, the newest layer stays for the next disk.
         const [layerStore] = yield* fs.readDirectory(path.join(baseDir, "vm", "layers"));
         const [layerFile] = yield* fs.readDirectory(
@@ -1003,19 +1027,18 @@ describe("FirecrackerVmRuntime", () => {
         );
         const stored = path.join(baseDir, "vm", "layers", layerStore ?? "", layerFile ?? "");
         assert.equal(Option.getOrUndefined((yield* fs.stat(stored)).nlink), 1n);
-        if (Option.isSome(running)) {
-          assert.isFalse(yield* isAlive(running.value.firecracker));
-          assert.isFalse(yield* fs.exists(running.value.runtimeDirectory));
-        }
+        assert.isUndefined(yield* units.read(unit));
 
         // Closing the runtime stops the VMs it still runs.
         yield* runtime.ensure(threadId);
-        const live = yield* readRecord(record);
+        assert.isDefined(yield* units.read(unit));
         yield* Scope.close(scope, Exit.void);
-        assert.isTrue(Option.isSome(live));
-        if (Option.isSome(live)) assert.isFalse(yield* isAlive(live.value.firecracker));
+        assert.isUndefined(yield* units.read(unit));
         assert.isFalse(yield* fs.exists(record));
         yield* fs.remove(path.join(baseDir, "vm"), { recursive: true });
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, SystemdUnits.layer("user"))),
+      ),
   );
 });

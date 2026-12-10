@@ -39,17 +39,18 @@ export const encodeHibernationInputs = (inputs: HibernationInputs) =>
 
 /**
  * A read-only file as a cold boot would open it. Image updates and Claude drives land by rename,
- * so any change gives a new inode; size and mtime catch a file rewritten in place. No device
- * number: btrfs, overlay and NFS may renumber it across reboots.
+ * so any change gives a new inode; size and mtime catch a file rewritten in place. No path, so a
+ * thread's hard link reads as the file it links. No device number: btrfs, overlay and NFS may
+ * renumber it across reboots.
  */
 const fileIdentity = (fs: FileSystem.FileSystem, file: string) =>
   fs.stat(file).pipe(
     Effect.map((info) => {
       const mtime = Option.getOrUndefined(info.mtime)?.getTime();
       const inode = Option.getOrUndefined(info.ino);
-      return `${file} ${inode} ${info.size} ${mtime}`;
+      return `${inode} ${info.size} ${mtime}`;
     }),
-    Effect.orElseSucceed(() => `${file} missing`),
+    Effect.orElseSucceed(() => "missing"),
   );
 
 const cpuModel = (fs: FileSystem.FileSystem) =>

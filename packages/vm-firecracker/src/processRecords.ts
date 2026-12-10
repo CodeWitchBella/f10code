@@ -1,7 +1,7 @@
 /**
- * Pid records for Firecracker processes, so a restarted server stops VMs a dead
- * server left running, and two servers sharing a T3 home never boot the same disk.
- * A pid alone can be reused; boot id plus start time identifies one process.
+ * Which server runs a thread's VM unit, so a restarted server stops units a dead server left
+ * running, and two servers sharing a T3 home never boot the same disk. A pid alone can be reused;
+ * boot id plus start time identifies the owning server.
  */
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -10,18 +10,24 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { SystemdUnits } from "./systemdUnits.ts";
+
 const ProcessIdentity = Schema.Struct({
   pid: Schema.Int.check(Schema.isGreaterThan(1)),
   startTime: Schema.String,
 });
 type ProcessIdentity = typeof ProcessIdentity.Type;
 
+const UNIT_NAME = /^f10-vm-([0-9a-f]{16})\.service$/u;
+
+/** Only names the runtime gives, so a record on disk can never name another unit to stop. */
+const VmUnitName = Schema.String.check(Schema.isPattern(UNIT_NAME));
+
 const VmProcessRecord = Schema.Struct({
-  version: Schema.Literal(1),
+  version: Schema.Literal(2),
   stateDir: Schema.String,
   owner: ProcessIdentity,
-  firecracker: ProcessIdentity,
-  runtimeDirectory: Schema.String,
+  unit: VmUnitName,
 });
 type VmProcessRecord = typeof VmProcessRecord.Type;
 
@@ -31,7 +37,10 @@ const encodeRecord = Schema.encodeEffect(RecordJson);
 
 export const RECORD_FILE = "firecracker.pid.json";
 
-/** Where VMs' sockets live: short, since a unix socket path must fit in 107 bytes. */
+/** `<id>` is 16 hex digits, which the jailer also takes as a VM id. */
+export const vmUnitName = (id: string) => `f10-vm-${id}.service`;
+
+/** Where the host reaches VMs' sockets: short, since a unix socket path must fit in 107 bytes. */
 export const vmRuntimeRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -40,6 +49,10 @@ export const vmRuntimeRoot = Effect.gen(function* () {
     ? path.join(xdgRuntime, "t3vm")
     : `/tmp/t3vm-${(yield* HostProcess.UserId) ?? "user"}`;
 });
+
+/** The link in `runtimeRoot` to a unit's socket directory. */
+export const vmRuntimeLink = (runtimeRoot: string, unit: string, path: Path.Path) =>
+  path.join(runtimeRoot, UNIT_NAME.exec(unit)?.[1] ?? unit);
 
 /** `<boot id>:<start time>`, or undefined when the process is gone or a zombie. */
 export const processIdentity = Effect.fn("VmRuntime.processIdentity")(function* (pid: number) {
@@ -75,48 +88,6 @@ export const readRecord = Effect.fn("VmRuntime.readRecord")(function* (file: str
   return yield* fs.readFileString(file).pipe(Effect.flatMap(decodeRecord), Effect.option);
 });
 
-// Never by name: only the exact process the record names, after checking it is that process.
-export const killRecorded = Effect.fn("VmRuntime.killRecorded")(function* (
-  firecracker: ProcessIdentity,
-) {
-  for (let attempt = 0; attempt < 100 && (yield* isAlive(firecracker)); attempt++) {
-    if (attempt === 0) {
-      yield* Effect.sync(() => {
-        try {
-          process.kill(firecracker.pid, "SIGKILL");
-        } catch {}
-      });
-    }
-    yield* Effect.sleep("10 millis");
-  }
-  return !(yield* isAlive(firecracker));
-});
-
-/**
- * Stops Firecracker processes whose owning server is gone, and removes their records
- * and sockets. Records of a live server (another one using this T3 home) stay.
- */
-export const reapOrphans = Effect.fn("VmRuntime.reapOrphans")(function* (input: {
-  readonly threadsDirectory: string;
-  readonly runtimeRoot: string;
-}) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const threads = yield* fs
-    .readDirectory(input.threadsDirectory)
-    .pipe(Effect.orElseSucceed(() => []));
-  for (const thread of threads) {
-    const file = path.join(input.threadsDirectory, thread, RECORD_FILE);
-    const record = yield* readRecord(file);
-    if (Option.isNone(record) || (yield* isAlive(record.value.owner))) continue;
-    if (!(yield* killRecorded(record.value.firecracker))) {
-      yield* Effect.logWarning("Could not stop a VM left by a previous server", { thread });
-      continue;
-    }
-    yield* removeRecord({ file, record: record.value, runtimeRoot: input.runtimeRoot });
-  }
-});
-
 export const removeRecord = Effect.fn("VmRuntime.removeRecord")(function* (input: {
   readonly file: string;
   readonly record: VmProcessRecord;
@@ -124,12 +95,49 @@ export const removeRecord = Effect.fn("VmRuntime.removeRecord")(function* (input
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  // The record lives on disk; only ever delete a socket directory under our own root.
-  const relative = path.relative(input.runtimeRoot, input.record.runtimeDirectory);
-  if (relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)) {
-    yield* fs
-      .remove(input.record.runtimeDirectory, { recursive: true, force: true })
-      .pipe(Effect.ignore);
-  }
+  yield* fs
+    .remove(vmRuntimeLink(input.runtimeRoot, input.record.unit, path), {
+      recursive: true,
+      force: true,
+    })
+    .pipe(Effect.ignore);
   yield* fs.remove(input.file, { force: true }).pipe(Effect.ignore);
+});
+
+/**
+ * Stops VM units whose owning server is gone, and removes their records and socket links. Units
+ * of a live server (another one using this T3 home) stay, and so do units no record names: they
+ * belong to another T3 home.
+ */
+export const reapOrphans = Effect.fn("VmRuntime.reapOrphans")(function* (input: {
+  readonly threadsDirectory: string;
+  readonly runtimeRoot: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const units = yield* SystemdUnits;
+  const loaded = yield* units.list("f10-vm-*").pipe(
+    Effect.map((listed) => new Set(listed.map((unit) => unit.name))),
+    Effect.tapError((cause) => Effect.logWarning("Could not list VM units to reap", { cause })),
+    Effect.option,
+  );
+  if (Option.isNone(loaded)) return;
+  const threads = yield* fs
+    .readDirectory(input.threadsDirectory)
+    .pipe(Effect.orElseSucceed(() => []));
+  for (const thread of threads) {
+    const file = path.join(input.threadsDirectory, thread, RECORD_FILE);
+    const record = yield* readRecord(file);
+    if (Option.isNone(record) || (yield* isAlive(record.value.owner))) continue;
+    if (loaded.value.has(record.value.unit)) {
+      const stopped = yield* units.stop(record.value.unit).pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Could not stop a VM left by a previous server", { thread, cause }),
+        ),
+        Effect.isSuccess,
+      );
+      if (!stopped) continue;
+    }
+    yield* removeRecord({ file, record: record.value, runtimeRoot: input.runtimeRoot });
+  }
 });

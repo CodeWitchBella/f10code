@@ -156,6 +156,7 @@ export const VmUnavailableReason = Schema.Literals([
   "unsupported-platform",
   "guest-agent-missing",
   "kvm-unavailable",
+  "systemd-user-manager-missing",
   "rootfs-missing",
   "kernel-missing",
   "firecracker-missing",

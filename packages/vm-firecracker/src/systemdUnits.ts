@@ -34,7 +34,7 @@ const UNIT = "org.freedesktop.systemd1.Unit";
 const SERVICE = "org.freedesktop.systemd1.Service";
 const PROPERTIES = "org.freedesktop.DBus.Properties";
 const BUS_DRIVER = "org.freedesktop.DBus";
-const SYSTEM_BUS = "unix:path=/run/dbus/system_bus_socket";
+const SYSTEM_BUS_SOCKET = "/run/dbus/system_bus_socket";
 const NO_SUCH_UNIT = "org.freedesktop.systemd1.NoSuchUnit";
 const NO_SUCH_PROCESS = "org.freedesktop.systemd1.NoSuchProcess";
 const UNKNOWN_OBJECT = "org.freedesktop.DBus.Error.UnknownObject";
@@ -173,6 +173,18 @@ export class SystemdUnits extends Context.Service<
     >;
   }
 >()("@t3tools/vm-firecracker/systemdUnits") {}
+
+/** The socket a manager is reached on; undefined when the user manager's can't be named. */
+export const managerSocket = (
+  manager: SystemdManager,
+  environment: { readonly XDG_RUNTIME_DIR?: string | undefined },
+): string | undefined => {
+  if (manager === "system") return SYSTEM_BUS_SOCKET;
+  const runtimeDir = environment.XDG_RUNTIME_DIR;
+  return runtimeDir === undefined || !runtimeDir.startsWith("/")
+    ? undefined
+    : `${runtimeDir}/systemd/private`;
+};
 
 /** systemd's object path for a unit (`bus_label_escape`): every byte but `[A-Za-z0-9]` as `_xx`. */
 const unitObjectPath = (name: string): string =>
@@ -314,11 +326,8 @@ const make = Effect.fn("SystemdUnits.make")(function* (manager: SystemdManager) 
   const connectError = (cause: unknown) => new SystemdConnectError({ manager, cause });
 
   const busAddress = (): string | undefined => {
-    if (manager === "system") return SYSTEM_BUS;
-    const runtimeDir = environment.XDG_RUNTIME_DIR;
-    return runtimeDir === undefined || !runtimeDir.startsWith("/")
-      ? undefined
-      : `unix:path=${runtimeDir}/systemd/private`;
+    const socket = managerSocket(manager, environment);
+    return socket === undefined ? undefined : `unix:path=${socket}`;
   };
 
   const dispatch = (signal: SystemdSignal) => {

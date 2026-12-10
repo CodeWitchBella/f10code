@@ -67,6 +67,8 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   readonly missingGuestAgent: Effect.Effect<{ readonly detail?: string } | undefined>;
   /** The image's missing files are built before a VM boots, so they don't make VMs unavailable. */
   readonly buildsMissingImage: boolean;
+  /** The user manager's socket VMs run under, undefined when it can't be named. */
+  readonly userManagerSocket: string | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -94,6 +96,14 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
 
   if (!(yield* accessible(input.kvmDevice, true))) {
     return unavailable("kvm-unavailable", input.kvmDevice);
+  }
+  // Without lingering, a headless server's user manager exists only while the user is logged in.
+  const userManager = input.userManagerSocket;
+  if (
+    userManager === undefined ||
+    !(yield* fs.exists(userManager).pipe(Effect.orElseSucceed(() => false)))
+  ) {
+    return unavailable("systemd-user-manager-missing", userManager);
   }
 
   const images = vmImagesDirectory(input.baseDir, path);

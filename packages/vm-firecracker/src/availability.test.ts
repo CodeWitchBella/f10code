@@ -14,7 +14,9 @@ const setup = Effect.gen(function* () {
   const images = path.join(baseDir, "vm", "images");
   const bin = path.join(baseDir, "bin");
   const kvm = path.join(baseDir, "kvm");
+  const userManager = path.join(baseDir, "systemd-private");
   yield* fs.makeDirectory(images, { recursive: true });
+  yield* fs.writeFileString(userManager, "");
   yield* fs.makeDirectory(bin);
   yield* fs.writeFileString(kvm, "");
   const writeExecutable = (file: string) =>
@@ -40,12 +42,13 @@ const setup = Effect.gen(function* () {
       searchPath: bin,
       missingGuestAgent: Effect.succeed(missingGuestAgent),
       buildsMissingImage,
+      userManagerSocket: userManager,
     }).pipe(
       Effect.map((probe) => probe.availability),
       Effect.provideService(HostProcess.Platform, host.platform),
       Effect.provideService(HostProcess.Architecture, host.architecture),
     );
-  return { fs, path, baseDir, images, bin, kvm, probe };
+  return { fs, path, baseDir, images, bin, kvm, userManager, probe };
 });
 
 describe("VM availability", () => {
@@ -58,7 +61,7 @@ describe("VM availability", () => {
 
   it.effect("names the first thing missing", () =>
     Effect.gen(function* () {
-      const { fs, path, baseDir, images, bin, kvm, probe } = yield* setup;
+      const { fs, path, baseDir, images, bin, kvm, userManager, probe } = yield* setup;
       const linux = { platform: "linux", architecture: "x64" } as const;
       assert.deepEqual(yield* probe(path.join(baseDir, "no-kvm"), linux, {}), {
         available: false,
@@ -74,6 +77,14 @@ describe("VM availability", () => {
         reason: "kvm-unavailable",
         detail: path.join(baseDir, "no-kvm"),
       });
+      // A headless server's user manager is gone once its user logs out, unless they linger.
+      yield* fs.remove(userManager);
+      assert.deepEqual(yield* probe(), {
+        available: false,
+        reason: "systemd-user-manager-missing",
+        detail: userManager,
+      });
+      yield* fs.writeFileString(userManager, "");
       yield* fs.rename(path.join(images, "rootfs.ext4"), path.join(baseDir, "rootfs.ext4"));
       assert.deepEqual(yield* probe(), {
         available: false,

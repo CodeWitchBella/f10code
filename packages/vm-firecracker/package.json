@@ -27,6 +27,10 @@
       "types": "./src/VmProxy.ts",
       "import": "./src/VmProxy.ts"
     },
+    "./systemd": {
+      "types": "./src/systemdUnits.ts",
+      "import": "./src/systemdUnits.ts"
+    },
     "./process-records": {
       "types": "./src/processRecords.ts",
       "import": "./src/processRecords.ts"
