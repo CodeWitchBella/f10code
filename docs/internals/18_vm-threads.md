@@ -9,15 +9,18 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 
 ## The boundary
 
-- **The VM is the only boundary.** `FirecrackerVmRuntime` spawns Firecracker itself, as the
-  server's OS user, with an empty environment and without the jailer. Firecracker's default
-  seccomp filters are its only hardening; the systemd agent scope it runs in only limits memory.
-  A VM escape lands as the server's user; [SECURITY.md](../../SECURITY.md) records this as
-  intended partial hardening.
-- **Firecracker runs in the server's own agent slice, never a thread's scope.** It is launched
-  through `AgentScope.wrap` with no thread id: the session manager forgets a thread's scope on
-  every session open, and force stop and VM stops go through `VmRuntime`, not the scope. The
-  launch script execs at every step, so the pid the runtime records is Firecracker's own.
+- **The VM is the only boundary.** Firecracker runs as the server's OS user, without the jailer.
+  Its default seccomp filters are its only hardening. A VM escape lands as the server's user;
+  [SECURITY.md](../../SECURITY.md) records this as intended partial hardening.
+- **Firecracker is a systemd user unit, not the server's child.** `FirecrackerVmRuntime` starts
+  each VM as a transient `f10-vm-<id>.service` in the user manager over D-Bus
+  ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread
+  directory as its working directory. It starts through `env -i`: a unit inherits the user
+  manager's whole environment (SSH agent, session bus, display), and the process an escape lands
+  in must hold none of it. VMs are outside the agent slice; their machine config bounds their
+  memory. A server inside the user manager orders its VMs `Before=` its own unit, so a shutdown
+  stops them only after the server could hibernate them. No user manager (a headless server
+  without lingering) means no VM threads.
 - **Two channels, both vsock.** The host reaches the guest agent
   ([`native/vm-agent`](../../native/vm-agent), vsock port 1024) to run commands, terminals and file
   copies, one connection per process. The agent runs as guest root to start processes as `agent`,
@@ -28,10 +31,11 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   into `<T3 home>/vm/mirrors/<thread>`, pushed objects and refs, and tool output. `pull` keeps only
   regular files and directories and refuses absolute or `..` names; host code that reads the
   mirror must still parse it as untrusted.
-- **Firecracker processes are killed by recorded identity only.** The runtime records each VM's
-  PID and start time in its thread directory, hibernates VMs on shutdown, and at startup reaps
-  only records whose owning server is gone and whose PID still has the recorded start time.
-  Servers that share a T3 home share `vm/threads`; `ensure` refuses a VM another live server runs.
+- **VM units are stopped by recorded ownership only.** The record in each thread directory names
+  the VM's unit and the server that owns it. At startup the runtime lists `f10-vm-*` units and
+  stops only those whose record's server is gone; a unit no record names belongs to another T3
+  home and stays. Servers that share a T3 home share `vm/threads`; `ensure` refuses a VM another
+  live server runs.
 
 ## Wire shape
 
@@ -249,6 +253,19 @@ memory then belongs to one moment of its data disk.
   ran over ([`hibernationInputs.ts`](../../packages/vm-firecracker/src/hibernationInputs.ts)), and
   a different input cold-boots. A new drive, boot argument, or machine setting goes into that
   record, or a restore silently ignores a change to it.
+- **Firecracker sees only relative paths, and its boot files are hard links.** It starts with just
+  its API socket and log, and every boot and restore configures it through the API, so the paths
+  it stores in a snapshot are relative to the thread directory, its working directory. The
+  thread directory links the kernel, rootfs and drives, so a hibernated VM restores over exactly
+  the files it booted with while image and drive updates replace theirs; a cold stop and
+  **Delete VM** drop the links. Everything under `<T3 home>/vm` must therefore share a file system.
+  The host reaches `run/` through a short link in the runtime directory (the Unix socket path
+  limit). The serial console goes to `serial.log`, written by Firecracker and capped per process
+  by its rate limiter, not read by the server.
+- **The server's stop never waits on a VM's stop job.** At shutdown that job queues behind the
+  server's own unit, so waiting deadlocks until systemd kills the server; after the snapshot the
+  server kills the unit instead. SIGHUP (closing terminals, session scopes) stops the server like
+  SIGTERM, or Node's default exit would skip hibernation.
 - **The guest clock stops while hibernated.** The guest agent steps it to the host's clock
   (`/dev/ptp_kvm`, built into the guest kernel) when Firecracker's VMClock device signals the
   restore through `/dev/vmclock0`, before the host's first command; `phc2sys` in
@@ -281,10 +298,12 @@ a `vm.delete` outbox effect, which is safe to replay after process loss.
 `vp run vm:prove` starts a throwaway server, runs one real Claude turn in a VM thread, then probes
 from inside the guest through the thread's VM terminal: host files, network, allowlist,
 credentials, push policy, MCP, hibernation (with a 1-minute idle timeout, so it takes a few minutes), and shutdown. Run it after changing the runtime, proxy, git route,
-guest image, MCP allowlist, or a provider's VM mode. It needs KVM and `vp run vm:image`, and
-spends one cheap Claude turn. From `~/.f10/userdata` it copies only the chosen instance's settings
-and secrets, read-only; it also reads that instance's Claude login and `gh auth token` to search
-the guest for them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
+guest image, MCP allowlist, or a provider's VM mode. It needs KVM and an image from
+`vp run vm:image` on the temporary directory's file system, since threads hard-link it
+(`--images`; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends one cheap Claude
+turn. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
+read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
+them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an
 isolation gap), and 2 when it couldn't run. Replay (dev) can't run in a VM, so there is no free
 variant.

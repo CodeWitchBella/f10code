@@ -45,14 +45,14 @@ what's built and why, and what's left; the invariants code must keep are in
   would run the guest over a disk that changed under its page cache. Each boot records what it ran
   over in `hibernation/inputs`
   ([`hibernationInputs.ts`](../packages/vm-firecracker/src/hibernationInputs.ts)), identified by
-  path and stat, not hashes, so a 1.2 GiB rootfs is never read. That includes the host kernel and
-  CPU model, since Firecracker restores onto neither a changed kernel nor a changed CPU. The vsock
-  path comes from the server's state directory, so another server sharing the T3 home cold-boots
-  it. A start whose record is missing or differs from what a cold boot would use now logs which
-  inputs changed and cold-boots. The load reopens the files, so the check runs again while the
-  loaded VM is paused, and a difference fails the restore into a cold boot. Keeping old Claude
-  drives or holding image updates back for snapshots was rejected: a cold boot loses only what the
-  idle stop lost before hibernation.
+  inode, size and mtime, not paths or hashes, so a 1.2 GiB rootfs is never read and a thread's hard
+  link to a file reads as that file. That includes the host kernel and CPU model, since Firecracker
+  restores onto neither a changed kernel nor a changed CPU. A start whose record is missing or
+  differs from what a cold boot would use now logs which inputs changed and cold-boots.
+  The load reopens the files, so the check runs again while the loaded VM is paused, and a
+  difference fails the restore into a cold boot. Keeping old Claude drives or holding image updates
+  back for snapshots was rejected: a cold boot loses only what the idle stop lost before
+  hibernation.
 - The server stop (its shutdown signal, or the runtime closing) hibernates every running VM in
   parallel through the same steps, including those with agent connections or proxy connections, which
   end with the server anyway. After the guest `sync` it SIGKILLs the sessions of spawned commands
