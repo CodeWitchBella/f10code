@@ -124,55 +124,62 @@ const SIGNAL_NUMBERS: Record<UnitSignal, number> = { SIGTERM: 15, SIGKILL: 9 };
 
 export type CleanTarget = "state" | "runtime" | "cache" | "logs" | "configuration" | "all";
 
-export class SystemdUnits extends Context.Service<
-  SystemdUnits,
-  {
-    readonly manager: SystemdManager;
-    /** Starts `name` (a `.service`) and waits for its start job. It unloads once it stops. */
-    readonly startTransient: (
-      name: string,
-      unit: TransientUnit,
-    ) => Effect.Effect<void, SystemdUnitError>;
-    /** Starts an existing unit, such as a template instance, and waits for its start job. */
-    readonly start: (name: string) => Effect.Effect<void, SystemdUnitError>;
-    /**
-     * Stops the unit; a unit that isn't loaded counts as stopped. Pass `wait: false` while the
-     * server itself is stopping: the stop job then queues behind the server's own unit.
-     */
-    readonly stop: (
-      name: string,
-      options?: { readonly wait?: boolean },
-    ) => Effect.Effect<void, SystemdUnitError>;
-    /** Signals every process of the unit; a unit without processes is left alone. */
-    readonly kill: (name: string, signal: UnitSignal) => Effect.Effect<void, SystemdUnitError>;
-    /** Removes the unit's directories (`StateDirectory=` for `state`); the unit must be stopped. */
-    readonly clean: (
-      name: string,
-      what: ReadonlyArray<CleanTarget>,
-    ) => Effect.Effect<void, SystemdUnitError>;
-    /** Loaded units whose names match a glob, such as `f10-vm-*`. */
-    readonly list: (
-      pattern: string,
-    ) => Effect.Effect<
-      ReadonlyArray<{ readonly name: string; readonly activeState: string }>,
-      SystemdUnitError
-    >;
-    /** Undefined when the unit isn't loaded. */
-    readonly read: (name: string) => Effect.Effect<UnitState | undefined, SystemdUnitError>;
-    /**
-     * Follows the unit from now on, whether or not it is loaded yet: watch before starting it so
-     * an early exit isn't missed. The stream runs until the scope closes, and fails only when the
-     * connection is lost and can't be restored.
-     */
-    readonly watch: (
-      name: string,
-    ) => Effect.Effect<
-      Stream.Stream<UnitEvent, SystemdConnectError>,
-      SystemdConnectError,
-      Scope.Scope
-    >;
-  }
->()("@t3tools/vm-firecracker/systemdUnits") {}
+export interface SystemdUnitsShape {
+  readonly manager: SystemdManager;
+  /** Starts `name` (a `.service`) and waits for its start job. It unloads once it stops. */
+  readonly startTransient: (
+    name: string,
+    unit: TransientUnit,
+  ) => Effect.Effect<void, SystemdUnitError>;
+  /** Starts an existing unit, such as a template instance, and waits for its start job. */
+  readonly start: (name: string) => Effect.Effect<void, SystemdUnitError>;
+  /**
+   * Stops the unit; a unit that isn't loaded counts as stopped. Pass `wait: false` while the
+   * server itself is stopping: the stop job then queues behind the server's own unit.
+   */
+  readonly stop: (
+    name: string,
+    options?: { readonly wait?: boolean },
+  ) => Effect.Effect<void, SystemdUnitError>;
+  /** Signals every process of the unit; a unit without processes is left alone. */
+  readonly kill: (name: string, signal: UnitSignal) => Effect.Effect<void, SystemdUnitError>;
+  /** Removes the unit's directories (`StateDirectory=` for `state`); the unit must be stopped. */
+  readonly clean: (
+    name: string,
+    what: ReadonlyArray<CleanTarget>,
+  ) => Effect.Effect<void, SystemdUnitError>;
+  /** Loaded units whose names match a glob, such as `f10-vm-*`. */
+  readonly list: (
+    pattern: string,
+  ) => Effect.Effect<
+    ReadonlyArray<{ readonly name: string; readonly activeState: string }>,
+    SystemdUnitError
+  >;
+  /** Undefined when the unit isn't loaded. */
+  readonly read: (name: string) => Effect.Effect<UnitState | undefined, SystemdUnitError>;
+  /**
+   * Follows the unit from now on, whether or not it is loaded yet: watch before starting it so
+   * an early exit isn't missed. The stream runs until the scope closes, and fails only when the
+   * connection is lost and can't be restored.
+   */
+  readonly watch: (
+    name: string,
+  ) => Effect.Effect<
+    Stream.Stream<UnitEvent, SystemdConnectError>,
+    SystemdConnectError,
+    Scope.Scope
+  >;
+}
+
+/** The user manager's units: unjailed VMs. */
+export class SystemdUnits extends Context.Service<SystemdUnits, SystemdUnitsShape>()(
+  "@t3tools/vm-firecracker/systemdUnits",
+) {}
+
+/** The system manager's units: jailed VMs, which polkit lets the user drive. */
+export class SystemdSystemUnits extends Context.Service<SystemdSystemUnits, SystemdUnitsShape>()(
+  "@t3tools/vm-firecracker/systemdUnits/SystemdSystemUnits",
+) {}
 
 /** The socket a manager is reached on; undefined when the user manager's can't be named. */
 export const managerSocket = (
@@ -695,7 +702,19 @@ const make = Effect.fn("SystemdUnits.make")(function* (manager: SystemdManager) 
     );
   });
 
-  return SystemdUnits.of({ manager, startTransient, start, stop, kill, clean, list, read, watch });
+  return {
+    manager,
+    startTransient,
+    start,
+    stop,
+    kill,
+    clean,
+    list,
+    read,
+    watch,
+  } satisfies SystemdUnitsShape;
 });
 
 export const layer = (manager: SystemdManager) => Layer.effect(SystemdUnits, make(manager));
+
+export const layerSystem = Layer.effect(SystemdSystemUnits, make("system"));

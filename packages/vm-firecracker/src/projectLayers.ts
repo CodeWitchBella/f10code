@@ -302,6 +302,58 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       );
     }),
 
+    /**
+     * Hard-links a copy of `source`, a layer from another store, to `target`. Copies keep the
+     * source's build time in their name, so threads moving with the same layer share one copy.
+     */
+    adopt: Effect.fn("ProjectLayers.adopt")(function* (input: {
+      readonly repository: VmThreadRepository;
+      readonly source: string;
+      readonly target: string;
+    }) {
+      const repositoryDirectory = path.join(
+        options.directory,
+        shortHash(input.repository.gitDirectory),
+      );
+      yield* withRepositoryLock(
+        repositoryDirectory,
+        Effect.gen(function* () {
+          yield* fs.remove(input.target, { force: true });
+          const source = yield* fs.stat(input.source);
+          const builtAt = String(Option.getOrUndefined(source.mtime)?.getTime() ?? 0).padStart(
+            13,
+            "0",
+          );
+          yield* fs.makeDirectory(repositoryDirectory, { recursive: true, mode: 0o700 });
+          const names = yield* fs.readDirectory(repositoryDirectory);
+          for (const name of newestFirst(names).filter((entry) => entry.startsWith(builtAt))) {
+            const candidate = path.join(repositoryDirectory, name);
+            const same = yield* fs.stat(candidate).pipe(
+              Effect.map((info) => info.size === source.size),
+              Effect.orElseSucceed(() => false),
+            );
+            if (same && (yield* Effect.isSuccess(fs.link(candidate, input.target)))) return;
+          }
+          const staging = yield* fs.makeTempDirectoryScoped({
+            directory: repositoryDirectory,
+            prefix: BUILD_PREFIX,
+          });
+          const copy = path.join(staging, THREAD_LAYER_FILE);
+          yield* fs.copyFile(input.source, copy);
+          yield* fs.chmod(copy, 0o444);
+          const suffix = (yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, "0");
+          const layer = path.join(repositoryDirectory, `${builtAt}-${suffix}.sqfs`);
+          yield* fs.rename(copy, layer);
+          yield* fs.link(layer, input.target);
+        }).pipe(
+          Effect.scoped,
+          Effect.catchTags({
+            PlatformError: (cause) => new ProjectLayerError({ step: "store", cause }),
+          }),
+        ),
+      );
+    }),
+
     /** Sweeps every repository's layers; see `sweepRepository`. */
     sweep: Effect.gen(function* () {
       const repositories = yield* fs

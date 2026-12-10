@@ -549,6 +549,8 @@ const reapVms = Effect.fn("vmProve.reapVms")(function* (base: string) {
   yield* reapOrphans({
     threadsDirectory: vmThreadsDirectory(path, base),
     runtimeRoot: yield* vmRuntimeRoot,
+    units: yield* SystemdUnits.SystemdUnits,
+    pattern: "f10-vm-*",
   });
 });
 

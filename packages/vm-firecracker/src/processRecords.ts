@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { SystemdUnits } from "./systemdUnits.ts";
+import type { SystemdUnitsShape } from "./systemdUnits.ts";
 
 const ProcessIdentity = Schema.Struct({
   pid: Schema.Int.check(Schema.isGreaterThan(1)),
@@ -18,7 +18,8 @@ const ProcessIdentity = Schema.Struct({
 });
 type ProcessIdentity = typeof ProcessIdentity.Type;
 
-const UNIT_NAME = /^f10-vm-([0-9a-f]{16})\.service$/u;
+// `f10-vm-<id>.service` in the user manager, `f10-vm-<uid>@<id>.service` jailed in the system's.
+const UNIT_NAME = /^f10-vm-(?:\d+@)?([0-9a-f]{16})\.service$/u;
 
 /** Only names the runtime gives, so a record on disk can never name another unit to stop. */
 const VmUnitName = Schema.String.check(Schema.isPattern(UNIT_NAME));
@@ -107,16 +108,18 @@ export const removeRecord = Effect.fn("VmRuntime.removeRecord")(function* (input
 /**
  * Stops VM units whose owning server is gone, and removes their records and socket links. Units
  * of a live server (another one using this T3 home) stay, and so do units no record names: they
- * belong to another T3 home.
+ * belong to another T3 home. `units` and `pattern` name the manager the threads' VMs run in.
  */
 export const reapOrphans = Effect.fn("VmRuntime.reapOrphans")(function* (input: {
   readonly threadsDirectory: string;
   readonly runtimeRoot: string;
+  readonly units: SystemdUnitsShape;
+  readonly pattern: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const units = yield* SystemdUnits;
-  const loaded = yield* units.list("f10-vm-*").pipe(
+  const units = input.units;
+  const loaded = yield* units.list(input.pattern).pipe(
     Effect.map((listed) => new Set(listed.map((unit) => unit.name))),
     Effect.tapError((cause) => Effect.logWarning("Could not list VM units to reap", { cause })),
     Effect.option,

@@ -275,6 +275,8 @@ export class VmRuntimeConfig extends Context.Service<
     readonly settings: Effect.Effect<VmSettings>;
     /** How long the server stop waits for VMs to hibernate (15 seconds by default). */
     readonly shutdownLimit?: Duration.Duration;
+    /** How a user runs this server's `vm install-jailer` with sudo, for messages that need it. */
+    readonly installJailerCommand?: string;
   }
 >()("@t3tools/vm-firecracker/VmRuntime/VmRuntimeConfig") {}
 

@@ -153,6 +153,7 @@ import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.t
 import * as FirecrackerVmRuntime from "@t3tools/vm-firecracker/firecracker";
 import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
 import { VmRuntimeConfig } from "@t3tools/vm-firecracker/runtime";
+import { installJailerCommand } from "./vm/VmJailerSetup.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
@@ -324,7 +325,11 @@ const layerServerSettings = ServerSettings.layer.pipe(
 );
 
 const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracker.layer).pipe(
-  Layer.provideMerge(FirecrackerVmRuntime.layer.pipe(Layer.provide(SystemdUnits.layer("user")))),
+  Layer.provideMerge(
+    FirecrackerVmRuntime.layer.pipe(
+      Layer.provide(Layer.merge(SystemdUnits.layer("user"), SystemdUnits.layerSystem)),
+    ),
+  ),
   Layer.provide(
     Layer.mergeAll(
       VmNetworkProxy.layerHandler,
@@ -349,6 +354,7 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
             Effect.map((current) => current.vm),
             Effect.orDie,
           ),
+          installJailerCommand: yield* installJailerCommand,
         };
       }),
     ),
