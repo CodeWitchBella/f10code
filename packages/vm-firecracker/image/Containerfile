@@ -11,7 +11,13 @@
 # the guest, which ends Firecracker (`reboot=k`).
 FROM docker.io/library/node:26.13.1-trixie-slim
 
-RUN apt-get update \
+# Release builds set SOURCE_DATE_EPOCH, and apt then installs from snapshot.debian.org as of
+# that time. repro-sources-list.sh is v0.1.4 of
+# https://github.com/reproducible-containers/repro-sources-list.sh, unchanged.
+ARG SOURCE_DATE_EPOCH
+RUN --mount=type=bind,source=repro-sources-list.sh,target=/run/repro-sources-list.sh \
+  if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then KEEP_CACHE=0 bash /run/repro-sources-list.sh; fi \
+  && apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
@@ -22,6 +28,7 @@ RUN apt-get update \
     systemd \
     udev \
   && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/log/* \
+    /var/cache/ldconfig/aux-cache \
     /etc/motd \
   && userdel --remove node \
   && useradd --uid 1000 --user-group --shell /bin/bash --home-dir /home/agent --no-create-home agent \
