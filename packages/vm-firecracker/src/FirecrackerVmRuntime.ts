@@ -1058,14 +1058,24 @@ const make = Effect.gen(function* () {
     const exited = yield* Deferred.make<UnitState | undefined>();
     const watching = yield* Deferred.make<void, SystemdConnectError>();
     let started = false;
+    // The system manager loads, collects and loads again an unloaded unit while polkit decides
+    // on its start: a removal before the unit was seen changing isn't its exit.
+    let seen = false;
     const watch = yield* Effect.gen(function* () {
       const events = yield* manager.watch(paths.unit);
       yield* Deferred.succeed(watching, undefined);
       // `Resync`: events may have been lost, so only a read tells whether it is still there.
       const ended = yield* events.pipe(
+        Stream.tap((event) =>
+          Effect.sync(() => {
+            if (event._tag === "Changed") seen = true;
+          }),
+        ),
         Stream.mapEffect((event) =>
           event._tag === "Removed"
-            ? Effect.succeedSome(event.state)
+            ? seen
+              ? Effect.succeedSome(event.state)
+              : Effect.succeedNone
             : event._tag === "Resync" && started
               ? manager.read(paths.unit).pipe(
                   Effect.map((state) =>
