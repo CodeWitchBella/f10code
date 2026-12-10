@@ -192,9 +192,21 @@ jobs:
     with:
       ref: ${{ needs.preflight.outputs.sha }}
 
+  # Packaged servers download the VM root filesystem their guest files name from
+  # f10code.app/vm/rootfs/, so it goes up first. It builds only when that changed.
+  vm_rootfs:
+    name: VM rootfs
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-vm-rootfs.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+
   publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
-    needs: [preflight, desktop_x64, desktop_arm64, mirror]
+    needs: [preflight, desktop_x64, desktop_arm64, mirror, vm_rootfs]
     if: github.event_name == 'schedule' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30

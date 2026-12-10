@@ -1,0 +1,121 @@
+name: F10 VM rootfs
+
+# Builds the VM root filesystem packaged servers download from f10code.app/vm/rootfs/<inputsHash>/,
+# once per change to packages/vm-firecracker/image. f10-release.yml runs it before publishing, so
+# no release names a missing image. Runbook: docs/operations/06_f10-release.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit whose image to build (default the branch head)
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit whose image to build
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  rootfs:
+    name: Build VM rootfs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: f10-release
+    # Ubuntu 24.04's podman (4.9) and e2fsprogs (1.47.0) can't clamp timestamps
+    # (--source-date-epoch, SOURCE_DATE_EPOCH in mke2fs). Fedora's can. Podman runs as root in the
+    # privileged container, on vfs storage (overlay can't nest on Docker's) with chroot isolation,
+    # so it needs no cgroups or network setup of its own.
+    container:
+      image: docker.io/library/fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      options: --privileged
+    env:
+      STORAGE_DRIVER: vfs
+      BUILDAH_ISOLATION: chroot
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      # The container has no systemd for podman's default cgroup manager and event log.
+      - name: Install build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False podman e2fsprogs git-core jq unzip zstd tar gzip findutils
+          mkdir -p /etc/containers/containers.conf.d
+          printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' > /etc/containers/containers.conf.d/ci.conf
+
+      # SOURCE_DATE_EPOCH is the image folder's last commit, so this needs the history.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      - name: Check for a published image
+        id: check
+        run: |
+          set -euo pipefail
+          hash="$(node scripts/f10-vm-rootfs.ts hash)"
+          url="https://f10code.app/vm/rootfs/$hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' -I -H 'Cache-Control: no-cache' "$url/manifest.json")"
+          case "$status" in
+            2??) echo "::notice::$url is already published"; echo "published=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::HEAD $url/manifest.json answered $status"; exit 1 ;;
+          esac
+
+      - name: Build
+        if: steps.check.outputs.published == 'false'
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node scripts/f10-vm-rootfs.ts build --out "$RUNNER_TEMP/rootfs"
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        if: steps.check.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.75.2-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.75.2/$zip"
+          echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      # The manifest goes last: servers and this job's check read it as "published".
+      - name: Upload
+        if: steps.check.outputs.published == 'false'
+        env:
+          HASH: ${{ steps.check.outputs.hash }}
+          URL: ${{ steps.check.outputs.url }}
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+        run: |
+          set -euo pipefail
+          export RCLONE_CONFIG_R2_ENDPOINT="$F10_R2_ENDPOINT"
+          export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_R2_ACCESS_KEY_ID"
+          export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
+          for file in rootfs.ext4.zst manifest.json; do
+            rclone copyto --immutable --header-upload "Cache-Control: public, max-age=31536000, immutable" \
+              "$RUNNER_TEMP/rootfs/$file" "r2:f10code/vm/rootfs/$HASH/$file"
+          done
+          for file in rootfs.ext4.zst manifest.json; do
+            curl -fsSI -H 'Cache-Control: no-cache' "$URL/$file" > /dev/null
+          done
+          echo "::notice::Published $URL/"

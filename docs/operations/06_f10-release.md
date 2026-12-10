@@ -36,6 +36,16 @@ The third-party binaries F10 Code downloads at runtime (Firecracker and its jail
 
 To add or bump a pin, change its `upstream` and `sha256` (from upstream's published checksums where there are any), and list a new pin source in the script and in the workflow's `paths`. `node scripts/f10-mirror.ts --dry-run` downloads every pin from upstream and checks it without uploading. Until the push to `main` has mirrored it, the new URL answers 404.
 
+## VM root filesystem
+
+Packaged servers don't build the VM image's `rootfs.ext4`; they download the one CI built from their own guest files (`downloadRootfs` in [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)), from the bucket's `vm/rootfs/<inputsHash>/`: `rootfs.ext4.zst` and `manifest.json`. `<inputsHash>` is the sha256 of the root filesystem's inputs (`rootfsInputsHash`), the hashes of the files in [`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), so a folder is built once per change to that folder and is never replaced. Dev servers and `vp run vm:image` still build locally.
+
+[`f10-vm-rootfs.yml`](../../.github/workflows/f10-vm-rootfs.yml) does it, run by `f10-release.yml` before publishing, so no release names a missing image. It skips the build when `manifest.json` already answers, and otherwise runs [`scripts/f10-vm-rootfs.ts`](../../scripts/f10-vm-rootfs.ts) `build`, which is `vp run vm:image`'s build with every timestamp clamped to `SOURCE_DATE_EPOCH`, the commit time of the last commit touching the image folder. It uploads the manifest last: servers and the skip check both read it as "published". The job runs in a pinned Fedora container, because the runner's Podman and e2fsprogs are too old to clamp timestamps; Podman runs there as root, on vfs storage with chroot isolation.
+
+`manifest.json` is the build's record, so nothing about it is pinned in Git: the `rootfs.ext4` and `.zst` sha256s and sizes, the inputs and their hash, `SOURCE_DATE_EPOCH`, the base image reference and the digest it resolved to, every installed Debian package and version, the Podman and e2fsprogs versions, the commit, and the run's URL. Servers check the image against its sha256. The build is not reproducible bit for bit yet: the file system's UUID and hash seed, and Debian's package mirror, still differ between builds.
+
+`node scripts/f10-vm-rootfs.ts hash` prints a checkout's folder name; `build --out <dir>` builds it locally with rootless Podman. To build a published image again, run the workflow by hand with a `ref`; it does nothing when that image is already there. A server that can't download its image shows the failure in VM availability, and its next VM start tries again.
+
 ## Servers
 
 `curl -fsSL https://f10code.app/install.sh | sh` installs the newest Stable server into `~/.f10/runtime/versions/<version>` with an `f10` launcher in `~/.local/bin`; `T3CODE_VERSION=<version>` installs another, a nightly included. `f10 service install` runs it as the `f10code.service` systemd user unit. The command and unit are not upstream's `t3` and `t3code.service`, so both products fit on one machine. Inside each runtime the executable is still named `t3`.
