@@ -1,7 +1,8 @@
 name: F10 mirror
 
 # Copies the third-party files F10 Code downloads at runtime to f10code.app/deps/, from the pins
-# in the code. f10-release.yml runs it before publishing, so no release names a missing file.
+# in the code, building those pinned to a Nix build with nix/flake.nix. f10-release.yml runs it
+# before publishing, so no release names a missing file.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -12,6 +13,7 @@ on:
       - packages/shared/src/relayClient.ts
       - packages/shared/src/distribution.ts
       - packages/audio-cpp/src/runtime.ts
+      - nix/**
       - scripts/f10-mirror.ts
       - .github/workflows/f10-mirror.yml
   workflow_dispatch:
@@ -29,7 +31,8 @@ jobs:
   mirror:
     name: Mirror pinned files
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Building the guest kernel and Firecracker, when their pins change, takes most of it.
+    timeout-minutes: 120
     environment: f10-release
     env:
       F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
@@ -59,6 +62,9 @@ jobs:
           echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
           unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
 
       - name: Mirror
         run: node scripts/f10-mirror.ts

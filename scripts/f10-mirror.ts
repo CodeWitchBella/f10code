@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Copies the third-party files F10 Code downloads at runtime from upstream to the f10code bucket,
-// unchanged, at the content-addressed `deps/<sha256>/<name>` its pins name. A file already there
-// is skipped and never overwritten. CI runs this from .github/workflows/f10-mirror.yml.
+// Copies the third-party files F10 Code downloads at runtime from upstream, or builds them with
+// nix/flake.nix, to the f10code bucket at the content-addressed `deps/<sha256>/<name>` its pins
+// name, never overwriting one. CI runs this from .github/workflows/f10-mirror.yml.
 // Runbook: docs/operations/06_f10-release.md.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -25,7 +25,7 @@ import {
   AUDIO_CPP_RUNTIMES,
   AUDIO_CPP_VOICE_CLIPS,
 } from "@t3tools/audio-cpp";
-import { type MirroredFile, mirroredUrl } from "@t3tools/shared/distribution";
+import { type MirroredFile, mirroredSource, mirroredUrl } from "@t3tools/shared/distribution";
 import { CLOUDFLARED_RELEASE_ASSETS } from "@t3tools/shared/relayClient";
 import { PINNED_FILES } from "@t3tools/vm-firecracker/image";
 
@@ -54,7 +54,7 @@ const mirroredFiles = () => {
     const url = mirroredUrl(pin);
     // The site serves the bucket's keys at the same paths, as it does releases/.
     const key = new URL(url).pathname.slice(1);
-    files.set(key, { upstream: pin.upstream, sha256: pin.sha256, url, key });
+    files.set(key, { ...pin, url, key });
   }
   return [...files.values()];
 };
@@ -69,22 +69,60 @@ const isServed = Effect.fn("mirror.isServed")(function* (url: string) {
   return yield* new MirrorError({ detail: `HEAD ${url} answered ${response.status}` });
 });
 
-/** Downloads `file` from upstream to `target` and checks its sha256. */
-const download = Effect.fn("mirror.download")(function* (file: MirroredFile, target: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
-  // GitHub's release downloads answer the odd 5xx.
-  yield* client.get(file.upstream).pipe(
-    Effect.flatMap((response) => response.stream.pipe(Stream.run(fs.sink(target)))),
-    Effect.retry({ times: 3, schedule: Schedule.exponential("2 seconds") }),
+/** Builds the flake output `attribute`, and answers the file in the Nix store it built. */
+const nixBuild = Effect.fn("mirror.nixBuild")(function* (attribute: string) {
+  const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const flake = yield* path.fromFileUrl(new URL("../nix", import.meta.url));
+  const child = yield* spawner.spawn(
+    ChildProcess.make(
+      "nix",
+      [
+        "build",
+        `path:${flake}#${attribute}`,
+        "--no-link",
+        "--print-out-paths",
+        "--print-build-logs",
+      ],
+      { stdin: "ignore", stderr: "inherit" },
+    ),
   );
-  const digest = yield* Digest.Digest;
-  const actual = yield* digest.digestHex(Digest.sha256, yield* fs.readFile(target));
-  if (actual !== file.sha256) {
+  const [output, exitCode] = yield* Effect.all(
+    [child.stdout.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+    { concurrency: "unbounded" },
+  );
+  if (Number(exitCode) !== 0) {
     return yield* new MirrorError({
-      detail: `${file.upstream} has sha256 ${actual}, but its pin says ${file.sha256}`,
+      detail: `nix build path:${flake}#${attribute} exited with ${exitCode}`,
     });
   }
+  return output.trim();
+}, Effect.scoped);
+
+/** Downloads `file` from upstream to `work`, or builds it with Nix; answers it after checking its sha256. */
+const fetchFile = Effect.fn("mirror.fetch")(function* (file: MirroredFile, work: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  let local: string;
+  if ("upstream" in file) {
+    local = path.join(work, "download");
+    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+    // GitHub's release downloads answer the odd 5xx.
+    yield* client.get(file.upstream).pipe(
+      Effect.flatMap((response) => response.stream.pipe(Stream.run(fs.sink(local)))),
+      Effect.retry({ times: 3, schedule: Schedule.exponential("2 seconds") }),
+    );
+  } else {
+    local = yield* nixBuild(file.nix);
+  }
+  const digest = yield* Digest.Digest;
+  const actual = yield* digest.digestHex(Digest.sha256, yield* fs.readFile(local));
+  if (actual !== file.sha256) {
+    return yield* new MirrorError({
+      detail: `${mirroredSource(file)} has sha256 ${actual}, but its pin says ${file.sha256}`,
+    });
+  }
+  return local;
 });
 
 const R2Config = Config.all({
@@ -133,7 +171,6 @@ const mirror = Effect.fn("mirror")(function* (input: {
     return;
   }
   const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const work = yield* fs.makeTempDirectoryScoped({ prefix: "f10-mirror-" });
   let uploads = 0;
   for (const file of mirroredFiles()) {
@@ -142,22 +179,21 @@ const mirror = Effect.fn("mirror")(function* (input: {
       yield* Effect.log(`${file.key} is already mirrored`);
       continue;
     }
-    // A dry run checks every pin against upstream, mirrored or not.
-    const local = path.join(work, "download");
-    yield* download(file, local);
+    // A dry run checks every pin against upstream or its build, mirrored or not.
+    const local = yield* fetchFile(file, work);
     if (input.dryRun) {
       yield* Effect.log(
-        `${file.key}: upstream matches, ${served ? "already mirrored" : "would upload"}`,
+        `${file.key}: ${mirroredSource(file)} matches, ${served ? "already mirrored" : "would upload"}`,
       );
     } else {
-      yield* Effect.log(`Uploading ${file.upstream} to ${file.key}`);
+      yield* Effect.log(`Uploading ${mirroredSource(file)} to ${file.key}`);
       yield* upload(local, file.key);
       if (!(yield* isServed(file.url))) {
         return yield* new MirrorError({ detail: `${file.url} is not reachable after the upload` });
       }
       uploads += 1;
     }
-    yield* fs.remove(local);
+    if (local.startsWith(work)) yield* fs.remove(local);
   }
   yield* Effect.log(input.dryRun ? "Dry run: nothing uploaded" : `Uploaded ${uploads} file(s)`);
 }, Effect.scoped);
@@ -166,7 +202,9 @@ const command = Command.make(
   "f10-mirror",
   {
     dryRun: Flag.Boolean("dry-run").pipe(
-      Flag.withDescription("Check every pin against upstream's bytes and upload nothing"),
+      Flag.withDescription(
+        "Check every pin against upstream's bytes or its Nix build, and upload nothing",
+      ),
       Flag.withDefault(false),
     ),
     list: Flag.Boolean("list").pipe(

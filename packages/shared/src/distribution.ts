@@ -16,19 +16,27 @@ export const WEBSITE_URL = "https://f10code.app";
 export const RELEASE_FEED_URL = `${WEBSITE_URL}/releases`;
 export const INSTALL_SCRIPT_URL = `${WEBSITE_URL}/install.sh`;
 
-/** A third-party file downloaded at runtime, pinned to the sha256 of `upstream`'s bytes. */
-export interface MirroredFile {
-  /** Where the bytes come from; scripts/f10-mirror.ts copies them from here. */
-  readonly upstream: string;
-  readonly sha256: string;
-}
+/**
+ * A third-party file downloaded at runtime, pinned to the sha256 of its bytes: `upstream`'s, or
+ * those `nix/flake.nix`'s output `nix` builds bit for bit. scripts/f10-mirror.ts copies or builds
+ * them.
+ */
+export type MirroredFile = { readonly sha256: string } & (
+  | { readonly upstream: string }
+  | { readonly nix: string }
+);
+
+/** Where `file`'s bytes come from: upstream's URL, or the flake output that builds them. */
+export const mirroredSource = (file: MirroredFile): string =>
+  "upstream" in file ? file.upstream : `nix/flake.nix#${file.nix}`;
 
 /**
- * Where F10 Code downloads `file`: f10code.app serves upstream's bytes unchanged, immutably, at
- * `deps/<sha256>/<upstream file name>`, so f10code.app is the only host it depends on.
+ * Where F10 Code downloads `file`: f10code.app serves its bytes unchanged, immutably, at
+ * `deps/<sha256>/<upstream file name or flake output>`, so f10code.app is the only host it depends
+ * on.
  */
 export const mirroredUrl = (file: MirroredFile): string =>
-  `${WEBSITE_URL}/deps/${file.sha256}/${file.upstream.slice(file.upstream.lastIndexOf("/") + 1)}`;
+  `${WEBSITE_URL}/deps/${file.sha256}/${"upstream" in file ? file.upstream.slice(file.upstream.lastIndexOf("/") + 1) : file.nix}`;
 /** F10 Code runs no hosted app, so it shares no links that open through one; upstream's would receive them. */
 export const HOSTED_APP_LINKS: boolean = false;
 

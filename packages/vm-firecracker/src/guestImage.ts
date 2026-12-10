@@ -17,7 +17,12 @@ import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { type MirroredFile, mirroredUrl, WEBSITE_URL } from "@t3tools/shared/distribution";
+import {
+  type MirroredFile,
+  mirroredSource,
+  mirroredUrl,
+  WEBSITE_URL,
+} from "@t3tools/shared/distribution";
 
 import { findHostTool, SBIN_DIRECTORIES } from "./availability.ts";
 
@@ -39,9 +44,12 @@ export interface PinnedFile {
   readonly archive?: { readonly sha256: string; readonly member: string };
 }
 
-/** A pin of upstream's file, downloaded from f10code.app's copy of it. */
-const mirrored = <Pin extends Omit<PinnedFile, "url">>(upstream: string, pin: Pin) => {
-  const mirror: MirroredFile = { upstream, sha256: pin.archive?.sha256 ?? pin.sha256 };
+/** A pin of upstream's file, or nix/flake.nix's build of it, downloaded from f10code.app's copy. */
+const mirrored = <Pin extends Omit<PinnedFile, "url">>(
+  source: { readonly upstream: string } | { readonly nix: string },
+  pin: Pin,
+) => {
+  const mirror: MirroredFile = { ...source, sha256: pin.archive?.sha256 ?? pin.sha256 };
   return { ...pin, mirror, url: mirroredUrl(mirror) };
 };
 
@@ -50,7 +58,9 @@ const FIRECRACKER_RELEASE = `firecracker-${FIRECRACKER_VERSION}-x86_64`;
 
 export const PINNED_FILES = {
   firecracker: mirrored(
-    `https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/${FIRECRACKER_RELEASE}.tgz`,
+    {
+      upstream: `https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/${FIRECRACKER_RELEASE}.tgz`,
+    },
     {
       sha256: "b33f46cd6d88834cf6a4f8d184f08f219809c636236bffd286d233a60602a2ba",
       mode: 0o755,
@@ -60,10 +70,11 @@ export const PINNED_FILES = {
       },
     },
   ),
-  // Firecracker CI guest kernel 6.18 (supported until 2028): virtio-vsock, ext4 and devtmpfs built in.
+  // kernel.org's 6.18 (supported until 2028) with Firecracker's CI guest config, built
+  // reproducibly by nix/flake.nix: virtio-vsock, ext4, devtmpfs and the KVM PTP clock built in.
   vmlinux: mirrored(
-    "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261125-454a9e84e707-0/x86_64/vmlinux-6.18.62",
-    { sha256: "a05918a04e7e6a62b09d7ba6a5cc5c192c6b6cf3bbc8a7278906dc93bf066ddc", mode: 0o644 },
+    { nix: "vmlinux" },
+    { sha256: "3a540809becae549abefd1cd7e95165d9a846aa21454853806558f8040c41e0b", mode: 0o644 },
   ),
 } satisfies Record<string, PinnedFile>;
 
@@ -150,7 +161,7 @@ const sha256Hex = Effect.fnUntraced(function* (data: string | Uint8Array) {
 
 // Upstream's URL, recorded before the mirror: the bytes are the same, so existing files stay current.
 const pinInputs = (pin: { mirror: MirroredFile; sha256: string }) =>
-  `${pin.mirror.upstream} ${pin.sha256}\n`;
+  `${mirroredSource(pin.mirror)} ${pin.sha256}\n`;
 
 export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
   sources: ReadonlyArray<GuestImageSource>,
