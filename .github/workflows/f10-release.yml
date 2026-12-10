@@ -205,6 +205,8 @@ jobs:
     uses: ./.github/workflows/f10-mirror.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}
+    # Without it, the called job's f10-release environment secrets come through empty.
+    secrets: inherit
 
   # Packaged servers download the VM root filesystem their guest files name from
   # f10code.app/vm/rootfs/, so it goes up first. It builds only when that changed.
@@ -217,6 +219,8 @@ jobs:
     uses: ./.github/workflows/f10-vm-rootfs.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}
+    # Without it, the called job's f10-release environment secrets come through empty.
+    secrets: inherit
 
   publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
