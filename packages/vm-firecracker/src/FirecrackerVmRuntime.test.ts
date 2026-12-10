@@ -161,6 +161,7 @@ const jailerHostIn = (baseDir: string) => {
     systemdDirectory: NodePath.join(root, "systemd"),
     polkitDirectory: NodePath.join(root, "polkit"),
     busPolicyDirectory: NodePath.join(root, "dbus"),
+    selinuxfs: NodePath.join(root, "selinux"),
     owner: process.getuid?.() ?? 1000,
   };
 };

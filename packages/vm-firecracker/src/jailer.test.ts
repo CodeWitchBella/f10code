@@ -19,6 +19,8 @@ import {
   renderBusPolicy,
   renderJailedUnit,
   renderPolkitRules,
+  renderSelinuxModule,
+  SELINUX_MODULE_FILE,
   VmJailerHost,
 } from "./jailer.ts";
 
@@ -149,6 +151,13 @@ describe("jailer setup", () => {
     assert.include(policy, 'send_destination="org.freedesktop.systemd1"');
   });
 
+  it("lets polkitd stat unit files under SELinux, and nothing more", () => {
+    const rules = renderSelinuxModule()
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith(";"));
+    assert.deepEqual(rules, ["(allow policykit_t systemd_unit_file_t (file (getattr)))"]);
+  });
+
   it.effect("tells an installed setup from a missing or outdated one", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -161,6 +170,7 @@ describe("jailer setup", () => {
         systemdDirectory: NodePath.join(base, "systemd"),
         polkitDirectory: NodePath.join(base, "polkit"),
         busPolicyDirectory: NodePath.join(base, "dbus"),
+        selinuxfs: NodePath.join(base, "selinux"),
         owner,
       };
       // The user's own folders belong to `uid`; a test can only make them as itself.
@@ -195,6 +205,16 @@ describe("jailer setup", () => {
       });
 
       write(NodePath.join(root, "VERSION"), jailerVersion());
+      assert.deepEqual(yield* detect(owner), { status: "jailed" });
+
+      // Under SELinux, polkit's template check needs the module.
+      write(NodePath.join(host.selinuxfs, "enforce"), "1");
+      const selinuxModule = NodePath.join(host.libexec, SELINUX_MODULE_FILE);
+      assert.deepEqual(yield* detect(owner), {
+        status: "outdated",
+        detail: `SELinux is on, and ${selinuxModule} is missing.`,
+      });
+      write(selinuxModule, renderSelinuxModule());
       assert.deepEqual(yield* detect(owner), { status: "jailed" });
 
       NodeFS.chmodSync(NodePath.join(host.libexec, "jailer"), 0o777);

@@ -17,6 +17,10 @@ import {
   renderBusPolicy,
   renderJailedUnit,
   renderPolkitRules,
+  renderSelinuxModule,
+  SELINUX_MODULE,
+  SELINUX_MODULE_FILE,
+  selinuxEnabled,
   VmJailerHost,
 } from "@t3tools/vm-firecracker/jailer";
 import * as Effect from "effect/Effect";
@@ -83,12 +87,19 @@ export type SetupStep =
       readonly mode: number;
     }
   | { readonly kind: "file"; readonly path: string; readonly content: string }
-  | { readonly kind: "binary"; readonly path: string; readonly source: "jailer" | "firecracker" };
+  | { readonly kind: "binary"; readonly path: string; readonly source: "jailer" | "firecracker" }
+  /** Loads the policy module from `path`, written by an earlier step; a reload replaces it. */
+  | { readonly kind: "selinux-module"; readonly path: string };
 
 type Host = typeof VmJailerHost.Service;
 
-export const installPlan = (host: Host, user: SudoUser): ReadonlyArray<SetupStep> => {
+export const installPlan = (
+  host: Host,
+  user: SudoUser,
+  options: { readonly selinux: boolean },
+): ReadonlyArray<SetupStep> => {
   const root = jailedRoot(host.stateRoot, user.uid);
+  const selinuxModule = `${host.libexec}/${SELINUX_MODULE_FILE}`;
   const rootDirectory = (path: string): SetupStep => ({
     kind: "directory",
     path,
@@ -129,6 +140,12 @@ export const installPlan = (host: Host, user: SudoUser): ReadonlyArray<SetupStep
       path: `${host.busPolicyDirectory}/${BUS_POLICY_FILE}`,
       content: renderBusPolicy(),
     },
+    ...(options.selinux
+      ? ([
+          { kind: "file", path: selinuxModule, content: renderSelinuxModule() },
+          { kind: "selinux-module", path: selinuxModule },
+        ] satisfies ReadonlyArray<SetupStep>)
+      : []),
     { kind: "file", path: `${root}/VERSION`, content: jailerVersion() },
   ];
 };
@@ -147,6 +164,7 @@ const tool = {
   systemctl: "/usr/bin/systemctl",
   busctl: "/usr/bin/busctl",
   restorecon: "/usr/sbin/restorecon",
+  semodule: "/usr/sbin/semodule",
   runuser: "/usr/sbin/runuser",
   find: "/usr/bin/find",
   rmdir: "/usr/bin/rmdir",
@@ -166,6 +184,21 @@ const systemCommand = (
       : { stdout: options.stdout, stderr: "inherit" as const }),
   });
 
+/** Runs an admin command with its output on the terminal. */
+const run = Effect.fn("VmJailerSetup.run")(function* (
+  command: string,
+  args: ReadonlyArray<string>,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const shown = [command, ...args].join(" ");
+  const exitCode = yield* spawner
+    .exitCode(systemCommand(command, args, { stdout: "inherit" }))
+    .pipe(Effect.mapError(setupError(`Could not run \`${shown}\`.`)));
+  if (exitCode !== 0) {
+    return yield* new VmJailerSetupError({ detail: `\`${shown}\` exited with ${exitCode}.` });
+  }
+});
+
 /** Makes each step, replacing what an older install left; never follows a symlink it finds. */
 export const applyPlan = Effect.fn("VmJailerSetup.applyPlan")(function* (
   host: Host,
@@ -175,6 +208,10 @@ export const applyPlan = Effect.fn("VmJailerSetup.applyPlan")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   for (const step of plan) {
+    if (step.kind === "selinux-module") {
+      yield* run(tool.semodule, ["-i", step.path]);
+      continue;
+    }
     const failed = setupError(`Could not write ${step.path}.`);
     if (step.kind === "directory") {
       const found = yield* fs.lstat(step.path).pipe(Effect.option);
@@ -198,21 +235,6 @@ export const applyPlan = Effect.fn("VmJailerSetup.applyPlan")(function* (
       yield* fs.chmod(pending, step.kind === "binary" ? 0o755 : 0o644);
       yield* fs.rename(pending, step.path);
     }).pipe(Effect.mapError(failed));
-  }
-});
-
-/** Runs an admin command with its output on the terminal. */
-const run = Effect.fn("VmJailerSetup.run")(function* (
-  command: string,
-  args: ReadonlyArray<string>,
-) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const shown = [command, ...args].join(" ");
-  const exitCode = yield* spawner
-    .exitCode(systemCommand(command, args, { stdout: "inherit" }))
-    .pipe(Effect.mapError(setupError(`Could not run \`${shown}\`.`)));
-  if (exitCode !== 0) {
-    return yield* new VmJailerSetupError({ detail: `\`${shown}\` exited with ${exitCode}.` });
   }
 });
 
@@ -277,20 +299,29 @@ export const installJailer = Effect.fn("VmJailerSetup.install")(function* (
   const binaries = yield* downloadFirecrackerRelease(download, output).pipe(
     Effect.mapError(setupError("Could not download the pinned Firecracker release.")),
   );
-  const plan = installPlan(host, user);
+  const plan = installPlan(host, user, { selinux: yield* selinuxEnabled() });
   yield* applyPlan(host, plan, binaries);
   // Only what root owns, and never recursively: the user's folders hold whatever they put there.
   if (yield* fs.exists(tool.restorecon).pipe(Effect.orElseSucceed(() => false))) {
     yield* run(tool.restorecon, [
       "--",
       ...plan
-        .filter((step) => step.kind !== "directory" || step.owner === host.owner)
+        .filter(
+          (step) =>
+            step.kind === "file" ||
+            step.kind === "binary" ||
+            (step.kind === "directory" && step.owner === host.owner),
+        )
         .map((step) => step.path),
     ]);
   }
   yield* reloadManagers;
   yield* print(`Set up jailed VMs for ${user.name} (uid ${user.uid}):`);
   for (const step of plan) {
+    if (step.kind === "selinux-module") {
+      yield* print(`  SELinux policy module ${SELINUX_MODULE}`);
+      continue;
+    }
     const owner = step.kind === "directory" && step.owner === user.uid ? user.name : "root";
     yield* print(`  ${step.path}  (${owner})`);
   }
@@ -301,7 +332,7 @@ export const installJailer = Effect.fn("VmJailerSetup.install")(function* (
 
 /**
  * What uninstalling removes, in order: the polkit rule before the unit template, which it vouches
- * for. The user's folders are emptied as the user, so a link swapped in mid-walk is followed with
+ * for, and before the SELinux module its check needs. The user's folders are emptied as the user, so a link swapped in mid-walk is followed with
  * their rights only; root then removes the emptied folders by name, under parents only it writes.
  */
 export const uninstallPlan = (
@@ -311,8 +342,10 @@ export const uninstallPlan = (
     readonly keepData: boolean;
     /** The thread folders in the root's `threads`. */
     readonly threads: ReadonlyArray<string>;
-    /** Whether other users' setups still use the binaries and the bus policy. */
+    /** Whether other users' setups still use the binaries, the bus policy and the module. */
     readonly shared: boolean;
+    /** Whether the installer loaded the SELinux module, which it did when it wrote its file. */
+    readonly selinuxModule: boolean;
   },
 ) => {
   const root = jailedRoot(host.stateRoot, user.uid);
@@ -333,6 +366,8 @@ export const uninstallPlan = (
     ],
     userFolders,
     emptyFolders: input.keepData ? [] : [...userFolders, threads, root],
+    /** Removed once `files` are, with the polkit rules among them. */
+    selinuxModule: input.shared || !input.selinuxModule ? undefined : SELINUX_MODULE,
     /** Root's alone, with nothing of the user's in it. */
     rootTree: input.shared ? undefined : host.libexec,
   };
@@ -379,10 +414,14 @@ export const uninstallJailer = Effect.fn("VmJailerSetup.uninstall")(function* (
     .pipe(Effect.orElseSucceed(() => []))).filter(
     (name) => /^f10-vm-\d+@\.service$/u.test(name) && name !== jailedUnitTemplate(user.uid),
   );
+  const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
   const plan = uninstallPlan(host, user, {
     keepData: options.keepData,
     threads,
     shared: others.length > 0,
+    selinuxModule:
+      (yield* exists(path.join(host.libexec, SELINUX_MODULE_FILE))) &&
+      (yield* exists(tool.semodule)),
   });
 
   for (const file of plan.files) {
@@ -390,6 +429,7 @@ export const uninstallJailer = Effect.fn("VmJailerSetup.uninstall")(function* (
       .remove(file, { force: true })
       .pipe(Effect.mapError(setupError(`Could not remove ${file}.`)));
   }
+  if (plan.selinuxModule !== undefined) yield* run(tool.semodule, ["-r", plan.selinuxModule]);
   const present = yield* Effect.filter(plan.userFolders, (folder) =>
     fs.exists(folder).pipe(Effect.orElseSucceed(() => true)),
   );
@@ -420,6 +460,7 @@ export const uninstallJailer = Effect.fn("VmJailerSetup.uninstall")(function* (
   yield* print(`Removed the jailed VM setup of ${user.name} (uid ${user.uid}):`);
   const removed = [
     ...plan.files,
+    ...(plan.selinuxModule === undefined ? [] : [`SELinux policy module ${plan.selinuxModule}`]),
     ...(options.keepData ? [] : [root]),
     ...(plan.rootTree === undefined ? [] : [plan.rootTree]),
   ];

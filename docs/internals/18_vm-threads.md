@@ -32,8 +32,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   own `f10-vm-<uid>@<16 hex>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
   systemd asks polkit the same question for `StartTransientUnit`, and refuses a transient unit of
   that name only while the template exists, so the rule answers only after checking the template
-  is there, and uninstalling removes the rule first. Never let it allow `set-property` or `kill`:
-  the unit starts root code. A server stopping ends its VMs with a stop job that ignores ordering
+  is there, and uninstalling removes the rule first. Fedora's SELinux policy lets polkitd search
+  `/etc/systemd/system` but not stat the files in it, which would fail that check closed; under
+  SELinux the installer loads a one-rule module (`f10-vm.cil`) allowing exactly that. Never let
+  it allow `set-property` or `kill`: the unit starts root code. A server stopping ends its VMs with a stop job that ignores ordering
   (`ignore-dependencies`), not `KillUnit`: Firecracker has no SIGTERM handler.
 - **The jailed root's `threads/` stays root-owned.** systemd creates each thread directory
   (`StateDirectory=`), owned by the user under root-owned parents, so the user can't swap one for

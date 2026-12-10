@@ -28,11 +28,17 @@ describe("VmJailerSetup", () => {
       systemdDirectory: "/etc/systemd/system",
       polkitDirectory: "/etc/polkit-1/rules.d",
       busPolicyDirectory: "/etc/dbus-1/system.d",
+      selinuxfs: "/sys/fs/selinux",
       owner: 0,
     };
     const user = { uid: 1000, gid: 1000, name: "isabella" };
     const root = "/var/lib/f10-vm/1000";
-    const all = uninstallPlan(host, user, { keepData: false, threads: ["a1"], shared: false });
+    const all = uninstallPlan(host, user, {
+      keepData: false,
+      threads: ["a1"],
+      shared: false,
+      selinuxModule: true,
+    });
     assert.deepEqual(all.files, [
       "/etc/polkit-1/rules.d/50-f10-vm-1000.rules",
       "/etc/systemd/system/f10-vm-1000@.service",
@@ -50,12 +56,53 @@ describe("VmJailerSetup", () => {
     // Children before parents, each only once the user emptied it.
     assert.deepEqual(all.emptyFolders, [...userFolders, `${root}/threads`, root]);
     assert.equal(all.rootTree, "/usr/libexec/f10-vm");
+    assert.equal(all.selinuxModule, "f10-vm");
+    assert.isUndefined(
+      uninstallPlan(host, user, {
+        keepData: false,
+        threads: [],
+        shared: false,
+        selinuxModule: false,
+      }).selinuxModule,
+    );
 
-    const kept = uninstallPlan(host, user, { keepData: true, threads: ["a1"], shared: true });
+    const kept = uninstallPlan(host, user, {
+      keepData: true,
+      threads: ["a1"],
+      shared: true,
+      selinuxModule: true,
+    });
     assert.deepEqual(kept.files, all.files.slice(0, 3));
     assert.deepEqual(kept.userFolders, []);
     assert.deepEqual(kept.emptyFolders, []);
     assert.isUndefined(kept.rootTree);
+    // Other users' polkit rules still need it.
+    assert.isUndefined(kept.selinuxModule);
+  });
+
+  it("writes and loads the SELinux module only while SELinux is on, before VERSION", () => {
+    const host = {
+      libexec: "/usr/libexec/f10-vm",
+      stateRoot: "/var/lib/f10-vm",
+      systemdDirectory: "/etc/systemd/system",
+      polkitDirectory: "/etc/polkit-1/rules.d",
+      busPolicyDirectory: "/etc/dbus-1/system.d",
+      selinuxfs: "/sys/fs/selinux",
+      owner: 0,
+    };
+    const user = { uid: 1000, gid: 1000, name: "isabella" };
+    const module = "/usr/libexec/f10-vm/f10-vm.cil";
+    const on = installPlan(host, user, { selinux: true });
+    const written = on.findIndex((step) => step.kind === "file" && step.path === module);
+    const loaded = on.findIndex((step) => step.kind === "selinux-module");
+    assert.isAbove(written, -1);
+    assert.equal(loaded, written + 1);
+    assert.deepEqual(on[loaded], { kind: "selinux-module", path: module });
+    assert.equal(on.at(-1)?.path, "/var/lib/f10-vm/1000/VERSION");
+    assert.deepEqual(
+      on.filter((_, index) => index !== written && index !== loaded),
+      installPlan(host, user, { selinux: false }),
+    );
   });
 
   it.effect("writes a setup the server then finds installed, and rewrites it on a rerun", () =>
@@ -69,6 +116,7 @@ describe("VmJailerSetup", () => {
         systemdDirectory: NodePath.join(base, "systemd"),
         polkitDirectory: NodePath.join(base, "polkit"),
         busPolicyDirectory: NodePath.join(base, "dbus"),
+        selinuxfs: NodePath.join(base, "selinux"),
         // Root's parts, as the test's own user can make them.
         owner: self,
       };
@@ -86,7 +134,7 @@ describe("VmJailerSetup", () => {
       NodeFS.writeFileSync(binaries.jailer, "jailer");
       NodeFS.writeFileSync(binaries.firecracker, "firecracker");
       const user = { uid: self, gid: process.getgid?.() ?? self, name: "isabella" };
-      const plan = installPlan(host, user);
+      const plan = installPlan(host, user, { selinux: false });
       assert.equal(plan.at(-1)?.path, NodePath.join(host.stateRoot, String(self), "VERSION"));
 
       yield* applyPlan(host, plan, binaries);

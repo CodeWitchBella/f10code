@@ -1,7 +1,8 @@
 /**
  * The jailed mode's per-user host setup, which `<server> vm install-jailer` installs with sudo:
  * the pinned jailer and Firecracker, a template unit, a polkit rule for that user's units only,
- * and a bus policy for CleanUnit. The server only reads it.
+ * a bus policy for CleanUnit, and under SELinux a policy module for the polkit rule. The server
+ * only reads it.
  */
 import type { VmJailerStatus } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -13,7 +14,7 @@ import * as Path from "effect/Path";
 import { FIRECRACKER_VERSION } from "./guestImage.ts";
 
 /** Bumped whenever the installer writes something a server of this version needs differently. */
-export const JAILER_INSTALL_FORMAT = 2;
+export const JAILER_INSTALL_FORMAT = 3;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";
@@ -35,6 +36,8 @@ export const VmJailerHost = Context.Reference<{
   readonly systemdDirectory: string;
   readonly polkitDirectory: string;
   readonly busPolicyDirectory: string;
+  /** selinuxfs, which holds `enforce` only while SELinux is enabled. */
+  readonly selinuxfs: string;
   /** Who must own every root-owned part, so nothing the user's processes write is trusted. */
   readonly owner: number;
 }>("@t3tools/vm-firecracker/jailer/VmJailerHost", {
@@ -44,6 +47,7 @@ export const VmJailerHost = Context.Reference<{
     systemdDirectory: SYSTEMD_SYSTEM_DIRECTORY,
     polkitDirectory: "/etc/polkit-1/rules.d",
     busPolicyDirectory: "/etc/dbus-1/system.d",
+    selinuxfs: "/sys/fs/selinux",
     owner: 0,
   }),
 });
@@ -63,6 +67,10 @@ export const jailedUnitPattern = (uid: number) =>
 
 export const polkitRulesFile = (uid: number) => `50-f10-vm-${uid}.rules`;
 export const BUS_POLICY_FILE = "f10-vm.conf";
+
+/** `semodule -i` names the module after its file. */
+export const SELINUX_MODULE = "f10-vm";
+export const SELINUX_MODULE_FILE = `${SELINUX_MODULE}.cil`;
 
 export const jailedRoot = (stateRoot: string, uid: number) => `${stateRoot}/${uid}`;
 
@@ -149,6 +157,22 @@ export const renderBusPolicy = () => `<?xml version="1.0"?>
 </busconfig>
 `;
 
+/**
+ * Fedora's policy lets polkitd search unit file folders but not stat the files in them, so the
+ * polkit rule's template check would fail, and the rule refuse, under SELinux.
+ */
+export const renderSelinuxModule = () =>
+  `; Written by \`vm install-jailer\`: lets polkitd's \`test -f\` see F10 Code's unit templates.
+(allow policykit_t systemd_unit_file_t (file (getattr)))
+`;
+
+/** Whether SELinux is enabled; selinuxfs isn't mounted, nor `enforce` there, while it is off. */
+export const selinuxEnabled = Effect.fn("VmJailer.selinuxEnabled")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const host = yield* VmJailerHost;
+  return yield* fs.exists(`${host.selinuxfs}/enforce`).pipe(Effect.orElseSucceed(() => false));
+});
+
 type Status = Pick<VmJailerStatus, "status" | "detail">;
 const status = (value: Status["status"], detail?: string): Status =>
   detail === undefined ? { status: value } : { status: value, detail };
@@ -203,11 +227,25 @@ export const detectJailer = Effect.fn("VmJailer.detect")(function* (uid: number 
     ),
   );
 
+  // Only root can list SELinux modules; the file the installer loads it from stands in for it.
+  const selinuxModule = path.join(host.libexec, SELINUX_MODULE_FILE);
+  const selinuxChecks = (yield* selinuxEnabled())
+    ? [
+        rootFile(selinuxModule).pipe(
+          Effect.map((problem) =>
+            problem === undefined ? undefined : `SELinux is on, and ${problem}`,
+          ),
+        ),
+        holds(selinuxModule, renderSelinuxModule()),
+      ]
+    : [];
+
   const checks: ReadonlyArray<Effect.Effect<string | undefined>> = [
     rootDirectory(host.libexec),
     holds(path.join(host.libexec, "VERSION"), jailerVersion()),
     rootFile(path.join(host.libexec, "jailer")),
     rootFile(path.join(host.libexec, "firecracker")),
+    ...selinuxChecks,
     rootFile(unit),
     polkitMissing,
     rootFile(path.join(host.busPolicyDirectory, BUS_POLICY_FILE)),
