@@ -6,7 +6,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { Badge } from "../ui/badge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { resolveVmStatus } from "../vmIsolation.logic";
+import { resolveVmJailing, resolveVmStatus } from "../vmIsolation.logic";
 
 /** Marks a VM thread in the header with its VM's live state. Stop VM and Delete VM are in the thread menu. */
 export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
@@ -18,6 +18,7 @@ export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadR
     }),
   ).data;
   const status = resolveVmStatus(state ?? undefined, m);
+  const jailing = resolveVmJailing(state ?? undefined, m);
   return (
     <SharedTooltipTrigger
       render={
@@ -37,6 +38,7 @@ export function ThreadVmBadge({ threadRef }: { readonly threadRef: ScopedThreadR
         <span className="flex max-w-72 flex-col gap-1">
           <span>{status.description}</span>
           {status.failure !== null ? <span>{status.failure}</span> : null}
+          {jailing !== null ? <span>{jailing}</span> : null}
         </span>
       }
     >

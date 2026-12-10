@@ -4,11 +4,33 @@ import {
   type ServerSettingsPatch,
   type VmSettings,
 } from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon, CircleCheckIcon, InfoIcon, RefreshCwIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import {
+  CircleAlertIcon,
+  CircleCheckIcon,
+  InfoIcon,
+  RefreshCwIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
+import { useState } from "react";
 
 import { useEnvironmentsWithScope } from "../../state/session";
-import { resolveVmImageStatus, resolveVmUnavailableReason } from "../vmIsolation.logic";
+import { CommandBlock } from "../CommandBlock";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
+import { Button } from "../ui/button";
+import {
+  resolveVmImageStatus,
+  resolveVmJailerStatus,
+  resolveVmUnavailableReason,
+} from "../vmIsolation.logic";
 import { IntegerSettingField } from "./IntegerSettingField";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -87,6 +109,114 @@ function VmNumberRow({
   );
 }
 
+type OfferedEnvironment = ReturnType<typeof useSettingsScope>["connectedEnvironments"][number];
+
+/**
+ * Each server's jailer setup and the switch that keeps VMs from starting without it. Turning it on
+ * is allowed without a setup: VM starts then fail with the install command until it's installed.
+ */
+function VmRequireJailerRow({ offered }: { offered: ReadonlyArray<OfferedEnvironment> }) {
+  const gt = useGT();
+  const m = useMessages();
+  const setting = useSearchableSetting();
+  const required = useScopedSettings((settings) => settings.vm.vmRequireJailer === true);
+  const updateVmSettings = useUpdateVmSettings();
+  const [confirmingOff, setConfirmingOff] = useState(false);
+  const statuses = offered.flatMap((environment) => {
+    const jailer = environment.serverConfig?.vmAvailability?.jailer;
+    return jailer === undefined
+      ? []
+      : [
+          {
+            environmentId: environment.environmentId,
+            label: environment.label,
+            ...resolveVmJailerStatus(jailer, required, m),
+          },
+        ];
+  });
+  // Servers that predate the jailer have no such setting.
+  if (statuses.length === 0) return null;
+  return (
+    <SettingsRow
+      {...setting("vm-require-jailer")}
+      serverScoped
+      settingKeys={["vm"]}
+      writeScope={AuthProvidersManageScope}
+      description={gt`VMs never start without Firecracker's jailer, which confines each one to its own folder with no host network. Turns on by itself once the jailer is installed. While it's on and the jailer isn't installed, every VM start fails.`}
+      status={
+        <ul className="space-y-2">
+          {statuses.map((status) => (
+            <li key={status.environmentId} className="space-y-1.5">
+              <div className="flex items-start gap-1.5">
+                {status.jailed ? (
+                  <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" />
+                ) : status.blocking ? (
+                  <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                ) : (
+                  <InfoIcon
+                    aria-hidden
+                    className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                  />
+                )}
+                <span className="min-w-0 break-words">
+                  {statuses.length > 1 ? `${status.label}: ` : null}
+                  {status.message} {status.consequence}
+                </span>
+              </div>
+              {status.installCommand === null ? null : (
+                <CommandBlock command={status.installCommand} />
+              )}
+            </li>
+          ))}
+        </ul>
+      }
+      control={
+        <>
+          <ScopedSwitch
+            settingKeys={["vm"]}
+            checked={required}
+            onCheckedChange={(checked) =>
+              checked ? updateVmSettings({ vmRequireJailer: true }) : setConfirmingOff(true)
+            }
+            aria-label={gt`Require the jailer for VMs`}
+          />
+          <AlertDialog open={confirmingOff} onOpenChange={setConfirmingOff}>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  <T>Let VMs run without the jailer?</T>
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  <T>
+                    While the jailer is installed, VMs still run under it. If it's missing or out of
+                    date, VMs then start without it instead of failing: Firecracker runs as your
+                    user, with your files and network in reach, and only its seccomp filter stands
+                    between them and a guest that escapes the VM.
+                  </T>
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  <T>Cancel</T>
+                </AlertDialogClose>
+                <Button
+                  variant="destructive"
+                  onClick={() => {
+                    setConfirmingOff(false);
+                    void updateVmSettings({ vmRequireJailer: false });
+                  }}
+                >
+                  <T>Allow VMs without the jailer</T>
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+        </>
+      }
+    />
+  );
+}
+
 /** How this server runs VM threads. Hidden where a server can never run one. */
 export function VmIsolationSettings() {
   const { connectedEnvironments } = useSettingsScope();
@@ -96,11 +226,7 @@ export function VmIsolationSettings() {
   return offered.length === 0 ? null : <VmIsolationSection offered={offered} />;
 }
 
-function VmIsolationSection({
-  offered,
-}: {
-  offered: ReadonlyArray<ReturnType<typeof useSettingsScope>["connectedEnvironments"][number]>;
-}) {
+function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnvironment> }) {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
@@ -175,6 +301,7 @@ function VmIsolationSection({
           </ul>
         }
       />
+      <VmRequireJailerRow offered={offered} />
       <SettingsRow
         {...setting("vm-threads-only")}
         serverScoped

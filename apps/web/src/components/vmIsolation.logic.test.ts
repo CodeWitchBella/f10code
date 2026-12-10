@@ -3,6 +3,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resolveVmImageStatus,
+  resolveVmJailerStatus,
+  resolveVmJailing,
   resolveVmStatus,
   resolveVmWorkspaceOption,
 } from "./vmIsolation.logic";
@@ -175,5 +177,45 @@ describe("resolveVmImageStatus", () => {
       problem: true,
       blocking: true,
     });
+  });
+});
+
+describe("resolveVmJailerStatus", () => {
+  const missing = {
+    status: "not-installed",
+    installCommand: "sudo f10 vm install-jailer",
+  } as const;
+
+  it("blocks VM starts only while the jailer is required and not working", () => {
+    expect(resolveVmJailerStatus(missing, true)).toMatchObject({
+      blocking: true,
+      installCommand: "sudo f10 vm install-jailer",
+    });
+    expect(resolveVmJailerStatus(missing, false).blocking).toBe(false);
+    expect(
+      resolveVmJailerStatus(
+        { status: "outdated", detail: "/usr/libexec/f10-vm is missing." },
+        true,
+      ),
+    ).toMatchObject({
+      message: "The jailer setup is out of date: /usr/libexec/f10-vm is missing.",
+      blocking: true,
+    });
+    expect(resolveVmJailerStatus({ status: "jailed" }, true)).toMatchObject({
+      jailed: true,
+      blocking: false,
+      installCommand: null,
+    });
+  });
+});
+
+describe("resolveVmJailing", () => {
+  it("says a VM is jailed, and that a running one isn't", () => {
+    expect(resolveVmJailing({ status: "stopped", jailed: true })).toBe(
+      "Jailed by Firecracker's jailer.",
+    );
+    expect(resolveVmJailing({ status: "running" })).toBe("Runs without Firecracker's jailer.");
+    // A stopped VM's next start picks its home, so it isn't unjailed yet.
+    expect(resolveVmJailing({ status: "stopped" })).toBeNull();
   });
 });

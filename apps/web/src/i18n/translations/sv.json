@@ -23062,5 +23062,20 @@
   "1e6b74c8cfc12cec": "Inga slutförda omgångar än.",
   "d0912f6a4d6968f9": "Nedladdningar och en översikt över VM-trådar.",
   "72c6b7436463f88a": "Webbplats",
-  "c285491fae58cd72": "hemsida ladda ner nedladdning f10code.app"
+  "c285491fae58cd72": "hemsida ladda ner nedladdning f10code.app",
+  "2328e6c5950c35d1": "Inlåst. VM:ar körs under Firecrackers jailer.",
+  "a1529ea5151fe235": "Jailern är inte installerad.",
+  "2cbcf4ecaae0de56": "Jailer-installationen är inaktuell.",
+  "19f166b55f9c4fc0": ["Jailer-installationen är inaktuell: ", ["detail"]],
+  "b112fa4c4a941668": "VM:ar kan inte starta förrän den är installerad. Kör detta i en terminal på serverns värd:",
+  "5f99aa1883a561ee": "VM:ar körs utan den, som din användare. Kör detta i en terminal på serverns värd för att låsa in dem:",
+  "95344263f3b3d5ae": "Inlåst av Firecrackers jailer.",
+  "e1f75371a17329e1": "Körs utan Firecrackers jailer.",
+  "24acead8d0b01ade": "VM:ar startar aldrig utan Firecrackers jailer, som låser in var och en i sin egen mapp utan värdens nätverk. Slås på av sig själv när jailern är installerad. Så länge den är på och jailern inte är installerad misslyckas varje VM-start.",
+  "9e72914bff38f877": "Kräv jailern för VM:ar",
+  "9335ac657da41769": "Låta VM:ar köras utan jailern?",
+  "66c37f274c6c129c": "Så länge jailern är installerad körs VM:ar fortfarande under den. Saknas den eller är inaktuell startar VM:ar då utan den i stället för att misslyckas: Firecracker körs som din användare, med dina filer och ditt nätverk inom räckhåll, och bara dess seccomp-filter står mellan dem och en gäst som tar sig ut ur VM:en.",
+  "fc5a0a2b60ed554c": "Tillåt VM:ar utan jailern",
+  "eebaec00c5f48aa7": "Kräv jailern",
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed inlåsning härdning installera säkerhet utbrytning"
 }

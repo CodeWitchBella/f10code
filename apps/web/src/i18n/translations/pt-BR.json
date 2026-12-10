@@ -23241,5 +23241,20 @@
   "1e6b74c8cfc12cec": "Nenhum turno concluído ainda.",
   "d0912f6a4d6968f9": "Downloads e uma visão geral das threads em VM.",
   "72c6b7436463f88a": "Site",
-  "c285491fae58cd72": "página inicial baixar download f10code.app"
+  "c285491fae58cd72": "página inicial baixar download f10code.app",
+  "2328e6c5950c35d1": "Enjaulada. As VMs rodam sob o jailer do Firecracker.",
+  "a1529ea5151fe235": "O jailer não está instalado.",
+  "2cbcf4ecaae0de56": "A instalação do jailer está desatualizada.",
+  "19f166b55f9c4fc0": ["A instalação do jailer está desatualizada: ", ["detail"]],
+  "b112fa4c4a941668": "As VMs não podem iniciar até que ele seja instalado. Execute isto em um terminal no host do servidor:",
+  "5f99aa1883a561ee": "As VMs rodam sem ele, como seu usuário. Para enjaulá-las, execute isto em um terminal no host do servidor:",
+  "95344263f3b3d5ae": "Enjaulada pelo jailer do Firecracker.",
+  "e1f75371a17329e1": "Roda sem o jailer do Firecracker.",
+  "24acead8d0b01ade": "As VMs nunca iniciam sem o jailer do Firecracker, que confina cada uma à sua própria pasta, sem a rede do host. Liga sozinho assim que o jailer é instalado. Enquanto estiver ligado e o jailer não estiver instalado, todo início de VM falha.",
+  "9e72914bff38f877": "Exigir o jailer para VMs",
+  "9335ac657da41769": "Permitir que as VMs rodem sem o jailer?",
+  "66c37f274c6c129c": "Enquanto o jailer estiver instalado, as VMs continuam rodando sob ele. Se ele estiver ausente ou desatualizado, as VMs passam a iniciar sem ele em vez de falhar: o Firecracker roda como seu usuário, com seus arquivos e sua rede ao alcance, e só o filtro seccomp dele fica entre eles e um convidado que escape da VM.",
+  "fc5a0a2b60ed554c": "Permitir VMs sem o jailer",
+  "eebaec00c5f48aa7": "Exigir o jailer",
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed enjaular endurecimento instalar segurança fuga"
 }

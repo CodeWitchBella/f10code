@@ -324,6 +324,16 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "vm-require-jailer",
+    title: msg("Require the jailer"),
+    to: "/settings/worktrees",
+    scope: "environment-defaults",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("firecracker jailer chroot namespace hardening install sudo security escape unjailed"),
+    ],
+  },
+  {
     id: "vm-threads-only",
     title: msg("VM threads only"),
     to: "/settings/worktrees",

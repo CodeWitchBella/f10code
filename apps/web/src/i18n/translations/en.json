@@ -22925,5 +22925,20 @@
   "1e6b74c8cfc12cec": "No completed turns yet.",
   "d0912f6a4d6968f9": "Downloads and an overview of VM threads.",
   "72c6b7436463f88a": "Website",
-  "c285491fae58cd72": "homepage download f10code.app"
+  "c285491fae58cd72": "homepage download f10code.app",
+  "2328e6c5950c35d1": "Jailed. VMs run under Firecracker's jailer.",
+  "a1529ea5151fe235": "The jailer isn't installed.",
+  "2cbcf4ecaae0de56": "The jailer setup is out of date.",
+  "19f166b55f9c4fc0": ["The jailer setup is out of date: ", ["detail"]],
+  "b112fa4c4a941668": "VMs can't start until it's installed. Run this in a terminal on the server's host:",
+  "5f99aa1883a561ee": "VMs run without it, as your user. To jail them, run this in a terminal on the server's host:",
+  "95344263f3b3d5ae": "Jailed by Firecracker's jailer.",
+  "e1f75371a17329e1": "Runs without Firecracker's jailer.",
+  "24acead8d0b01ade": "VMs never start without Firecracker's jailer, which confines each one to its own folder with no host network. Turns on by itself once the jailer is installed. While it's on and the jailer isn't installed, every VM start fails.",
+  "9e72914bff38f877": "Require the jailer for VMs",
+  "9335ac657da41769": "Let VMs run without the jailer?",
+  "66c37f274c6c129c": "While the jailer is installed, VMs still run under it. If it's missing or out of date, VMs then start without it instead of failing: Firecracker runs as your user, with your files and network in reach, and only its seccomp filter stands between them and a guest that escapes the VM.",
+  "fc5a0a2b60ed554c": "Allow VMs without the jailer",
+  "eebaec00c5f48aa7": "Require the jailer",
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed"
 }

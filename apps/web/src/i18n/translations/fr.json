@@ -23336,5 +23336,20 @@
   "1e6b74c8cfc12cec": "Aucun tour terminé pour l’instant.",
   "d0912f6a4d6968f9": "Téléchargements et présentation des fils en VM.",
   "72c6b7436463f88a": "Site web",
-  "c285491fae58cd72": "page d'accueil télécharger f10code.app"
+  "c285491fae58cd72": "page d'accueil télécharger f10code.app",
+  "2328e6c5950c35d1": "Isolée. Les VM s'exécutent sous le jailer de Firecracker.",
+  "a1529ea5151fe235": "Le jailer n'est pas installé.",
+  "2cbcf4ecaae0de56": "L'installation du jailer est obsolète.",
+  "19f166b55f9c4fc0": ["L'installation du jailer est obsolète : ", ["detail"]],
+  "b112fa4c4a941668": "Les VM ne peuvent pas démarrer tant qu'il n'est pas installé. Exécute ceci dans un terminal sur l'hôte du serveur :",
+  "5f99aa1883a561ee": "Les VM s'exécutent sans lui, sous ton utilisateur. Pour les isoler, exécute ceci dans un terminal sur l'hôte du serveur :",
+  "95344263f3b3d5ae": "Isolée par le jailer de Firecracker.",
+  "e1f75371a17329e1": "S'exécute sans le jailer de Firecracker.",
+  "24acead8d0b01ade": "Les VM ne démarrent jamais sans le jailer de Firecracker, qui confine chacune à son propre dossier, sans réseau de l'hôte. S'active tout seul dès que le jailer est installé. Tant qu'il est activé et que le jailer n'est pas installé, chaque démarrage de VM échoue.",
+  "9e72914bff38f877": "Exiger le jailer pour les VM",
+  "9335ac657da41769": "Laisser les VM s'exécuter sans le jailer ?",
+  "66c37f274c6c129c": "Tant que le jailer est installé, les VM continuent de s'exécuter sous lui. S'il manque ou est obsolète, les VM démarrent alors sans lui au lieu d'échouer : Firecracker s'exécute sous ton utilisateur, avec tes fichiers et ton réseau à portée, et seul son filtre seccomp les sépare d'un invité qui s'échappe de la VM.",
+  "fc5a0a2b60ed554c": "Autoriser les VM sans le jailer",
+  "eebaec00c5f48aa7": "Exiger le jailer",
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed isoler durcissement installer sécurité évasion"
 }

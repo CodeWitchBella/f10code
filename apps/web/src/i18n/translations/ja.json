@@ -22215,5 +22215,20 @@
   "1e6b74c8cfc12cec": "完了したターンはまだありません。",
   "d0912f6a4d6968f9": "ダウンロードと VM スレッドの概要。",
   "72c6b7436463f88a": "ウェブサイト",
-  "c285491fae58cd72": "ホームページ ダウンロード f10code.app"
+  "c285491fae58cd72": "ホームページ ダウンロード f10code.app",
+  "2328e6c5950c35d1": "ジェイル済み。VM は Firecracker の jailer の下で実行されます。",
+  "a1529ea5151fe235": "jailer がインストールされていません。",
+  "2cbcf4ecaae0de56": "jailer のセットアップが古くなっています。",
+  "19f166b55f9c4fc0": ["jailer のセットアップが古くなっています: ", ["detail"]],
+  "b112fa4c4a941668": "インストールされるまで VM は起動できません。サーバーのホストのターミナルでこれを実行してください:",
+  "5f99aa1883a561ee": "VM は jailer なしで、あなたのユーザーとして実行されます。ジェイルするには、サーバーのホストのターミナルでこれを実行してください:",
+  "95344263f3b3d5ae": "Firecracker の jailer でジェイルされています。",
+  "e1f75371a17329e1": "Firecracker の jailer なしで実行中です。",
+  "24acead8d0b01ade": "VM は Firecracker の jailer なしでは起動しません。jailer は各 VM をホストのネットワークなしで専用のフォルダーに閉じ込めます。jailer がインストールされると自動でオンになります。オンのまま jailer がインストールされていないと、VM の起動はすべて失敗します。",
+  "9e72914bff38f877": "VM に jailer を必須にする",
+  "9335ac657da41769": "jailer なしで VM を実行できるようにしますか?",
+  "66c37f274c6c129c": "jailer がインストールされている間は、VM は引き続きその下で実行されます。jailer がないか古い場合、VM は失敗せずに jailer なしで起動します。Firecracker はあなたのユーザーとして実行され、あなたのファイルとネットワークに手が届き、VM から抜け出したゲストとの間を隔てるのはその seccomp フィルターだけになります。",
+  "fc5a0a2b60ed554c": "jailer なしの VM を許可",
+  "eebaec00c5f48aa7": "jailer を必須にする",
+  "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed ジェイル 強化 インストール セキュリティ 脱出"
 }

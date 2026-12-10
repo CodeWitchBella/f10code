@@ -1,4 +1,4 @@
-import type { VmAvailability, VmState } from "@t3tools/contracts";
+import type { VmAvailability, VmJailerStatus, VmState } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
@@ -114,6 +114,54 @@ export function resolveVmImageStatus(
         blocking: true,
       };
   }
+}
+
+/**
+ * The host's jailer setup as the VM settings show it, and what it means for VM starts while
+ * `required` (`vmRequireJailer`). `blocking`: required and not working, so no VM can start.
+ */
+export function resolveVmJailerStatus(
+  jailer: VmJailerStatus,
+  required: boolean,
+  resolve: MessageResolver = m,
+): {
+  readonly message: string;
+  readonly consequence: string | null;
+  readonly jailed: boolean;
+  readonly blocking: boolean;
+  readonly installCommand: string | null;
+} {
+  const installCommand = jailer.installCommand ?? null;
+  if (jailer.status === "jailed") {
+    return {
+      message: resolve(msg("Jailed. VMs run under Firecracker's jailer.")),
+      consequence: null,
+      jailed: true,
+      blocking: false,
+      installCommand: null,
+    };
+  }
+  const message =
+    jailer.status === "not-installed"
+      ? resolve(msg("The jailer isn't installed."))
+      : jailer.detail === undefined
+        ? resolve(msg("The jailer setup is out of date."))
+        : resolve(msg`The jailer setup is out of date: ${{ detail: jailer.detail }}`);
+  return {
+    message,
+    consequence: required
+      ? resolve(
+          msg("VMs can't start until it's installed. Run this in a terminal on the server's host:"),
+        )
+      : resolve(
+          msg(
+            "VMs run without it, as your user. To jail them, run this in a terminal on the server's host:",
+          ),
+        ),
+    jailed: false,
+    blocking: required,
+    installCommand,
+  };
 }
 
 /**
@@ -272,4 +320,14 @@ export function resolveVmStatus(
             failure: null,
           };
   }
+}
+
+/** Whether the VM is jailed, for the VM badge's tooltip. Only a running VM says it isn't. */
+export function resolveVmJailing(
+  state: VmState | undefined,
+  resolve: MessageResolver = m,
+): string | null {
+  if (state?.jailed === true) return resolve(msg("Jailed by Firecracker's jailer."));
+  if (state?.status === "running") return resolve(msg("Runs without Firecracker's jailer."));
+  return null;
 }
