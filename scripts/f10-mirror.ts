@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+// Copies the third-party files F10 Code downloads at runtime from upstream to the f10code bucket,
+// unchanged, at the content-addressed `deps/<sha256>/<name>` its pins name. A file already there
+// is skipped and never overwritten. CI runs this from .github/workflows/f10-mirror.yml.
+// Runbook: docs/operations/06_f10-release.md.
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
+import * as Digest from "effect/crypto/Digest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { Command, Flag } from "effect/cli";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import {
+  AUDIO_CPP_ESPEAK_DATA,
+  AUDIO_CPP_RUNTIMES,
+  AUDIO_CPP_VOICE_CLIPS,
+} from "@t3tools/audio-cpp";
+import { type MirroredFile, mirroredUrl } from "@t3tools/shared/distribution";
+import { CLOUDFLARED_RELEASE_ASSETS } from "@t3tools/shared/relayClient";
+import { PINNED_FILES } from "@t3tools/vm-firecracker/image";
+
+const IMMUTABLE = "Cache-Control: public, max-age=31536000, immutable";
+
+class MirrorError extends Schema.TaggedError<MirrorError>()("MirrorError", {
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+/** Every pinned file, once per bucket key. */
+const mirroredFiles = () => {
+  const pins: ReadonlyArray<MirroredFile | undefined> = [
+    ...Object.values(PINNED_FILES).map((pin) => pin.mirror),
+    ...Object.values(CLOUDFLARED_RELEASE_ASSETS),
+    ...Object.values(AUDIO_CPP_RUNTIMES),
+    AUDIO_CPP_ESPEAK_DATA,
+    ...Object.values(AUDIO_CPP_VOICE_CLIPS),
+  ];
+  const files = new Map<string, MirroredFile & { readonly url: string; readonly key: string }>();
+  for (const pin of pins) {
+    if (!pin) continue;
+    const url = mirroredUrl(pin);
+    // The site serves the bucket's keys at the same paths, as it does releases/.
+    const key = new URL(url).pathname.slice(1);
+    files.set(key, { upstream: pin.upstream, sha256: pin.sha256, url, key });
+  }
+  return [...files.values()];
+};
+
+const isServed = Effect.fn("mirror.isServed")(function* (url: string) {
+  const client = yield* HttpClient.HttpClient;
+  const response = yield* client.execute(
+    HttpClientRequest.head(url).pipe(HttpClientRequest.setHeader("Cache-Control", "no-cache")),
+  );
+  if (response.status === 404) return false;
+  if (response.status >= 200 && response.status < 300) return true;
+  return yield* new MirrorError({ detail: `HEAD ${url} answered ${response.status}` });
+});
+
+/** Downloads `file` from upstream to `target` and checks its sha256. */
+const download = Effect.fn("mirror.download")(function* (file: MirroredFile, target: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+  // GitHub's release downloads answer the odd 5xx.
+  yield* client.get(file.upstream).pipe(
+    Effect.flatMap((response) => response.stream.pipe(Stream.run(fs.sink(target)))),
+    Effect.retry({ times: 3, schedule: Schedule.exponential("2 seconds") }),
+  );
+  const digest = yield* Digest.Digest;
+  const actual = yield* digest.digestHex(Digest.sha256, yield* fs.readFile(target));
+  if (actual !== file.sha256) {
+    return yield* new MirrorError({
+      detail: `${file.upstream} has sha256 ${actual}, but its pin says ${file.sha256}`,
+    });
+  }
+});
+
+const R2Config = Config.all({
+  endpoint: Config.String("F10_R2_ENDPOINT"),
+  accessKeyId: Config.Redacted("F10_R2_ACCESS_KEY_ID"),
+  secretAccessKey: Config.Redacted("F10_R2_SECRET_ACCESS_KEY"),
+  bucket: Config.String("F10_R2_BUCKET").pipe(Config.withDefault("f10code")),
+});
+
+const upload = Effect.fn("mirror.upload")(function* (local: string, key: string) {
+  const r2 = yield* R2Config;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // rclone reads its remote from the environment, so keys never reach argv or a config file.
+  // --immutable fails instead of replacing an object with other bytes.
+  const exitCode = yield* spawner.exitCode(
+    ChildProcess.make(
+      "rclone",
+      ["copyto", "--immutable", "--header-upload", IMMUTABLE, local, `r2:${r2.bucket}/${key}`],
+      {
+        env: {
+          RCLONE_CONFIG_R2_TYPE: "s3",
+          RCLONE_CONFIG_R2_PROVIDER: "Cloudflare",
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true",
+          RCLONE_CONFIG_R2_ENDPOINT: r2.endpoint,
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: Redacted.value(r2.accessKeyId),
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: Redacted.value(r2.secretAccessKey),
+        },
+        extendEnv: true,
+        stdin: "ignore",
+        stdout: "inherit",
+        stderr: "inherit",
+      },
+    ),
+  );
+  if (Number(exitCode) !== 0) {
+    return yield* new MirrorError({ detail: `rclone copyto ${key} exited with ${exitCode}` });
+  }
+});
+
+const mirror = Effect.fn("mirror")(function* (input: { readonly dryRun: boolean }) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const work = yield* fs.makeTempDirectoryScoped({ prefix: "f10-mirror-" });
+  let uploads = 0;
+  for (const file of mirroredFiles()) {
+    const served = yield* isServed(file.url);
+    if (served && !input.dryRun) {
+      yield* Effect.log(`${file.key} is already mirrored`);
+      continue;
+    }
+    // A dry run checks every pin against upstream, mirrored or not.
+    const local = path.join(work, "download");
+    yield* download(file, local);
+    if (input.dryRun) {
+      yield* Effect.log(
+        `${file.key}: upstream matches, ${served ? "already mirrored" : "would upload"}`,
+      );
+    } else {
+      yield* Effect.log(`Uploading ${file.upstream} to ${file.key}`);
+      yield* upload(local, file.key);
+      if (!(yield* isServed(file.url))) {
+        return yield* new MirrorError({ detail: `${file.url} is not reachable after the upload` });
+      }
+      uploads += 1;
+    }
+    yield* fs.remove(local);
+  }
+  yield* Effect.log(input.dryRun ? "Dry run: nothing uploaded" : `Uploaded ${uploads} file(s)`);
+}, Effect.scoped);
+
+const command = Command.make(
+  "f10-mirror",
+  {
+    dryRun: Flag.Boolean("dry-run").pipe(
+      Flag.withDescription("Check every pin against upstream's bytes and upload nothing"),
+    ),
+  },
+  mirror,
+).pipe(
+  Command.withDescription(
+    "Upload each pinned third-party file missing from r2:$F10_R2_BUCKET (default f10code). Needs F10_R2_ENDPOINT, F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY.",
+  ),
+);
+
+Command.run(command, { version: "0.0.0" }).pipe(
+  Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto)),
+  NodeRuntime.runMain,
+);

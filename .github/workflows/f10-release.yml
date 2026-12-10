@@ -181,9 +181,20 @@ jobs:
       resource_key: linux-arm64
       cli_archive: true
 
+  # The build downloads third-party files from f10code.app/deps/ at runtime, so they go up first.
+  mirror:
+    name: Mirror pinned files
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-mirror.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+
   publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
-    needs: [preflight, desktop_x64, desktop_arm64]
+    needs: [preflight, desktop_x64, desktop_arm64, mirror]
     if: github.event_name == 'schedule' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30

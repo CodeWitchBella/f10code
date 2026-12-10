@@ -11,6 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { type MirroredFile, mirroredUrl } from "@t3tools/shared/distribution";
 
 import { findHostTool, SBIN_DIRECTORIES } from "./availability.ts";
 
@@ -32,25 +33,32 @@ export interface PinnedFile {
   readonly archive?: { readonly sha256: string; readonly member: string };
 }
 
+/** A pin of upstream's file, downloaded from f10code.app's copy of it. */
+const mirrored = <Pin extends Omit<PinnedFile, "url">>(upstream: string, pin: Pin) => {
+  const mirror: MirroredFile = { upstream, sha256: pin.archive?.sha256 ?? pin.sha256 };
+  return { ...pin, mirror, url: mirroredUrl(mirror) };
+};
+
 export const FIRECRACKER_VERSION = "v1.18.0";
 const FIRECRACKER_RELEASE = `firecracker-${FIRECRACKER_VERSION}-x86_64`;
 
 export const PINNED_FILES = {
-  firecracker: {
-    url: `https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/${FIRECRACKER_RELEASE}.tgz`,
-    sha256: "b33f46cd6d88834cf6a4f8d184f08f219809c636236bffd286d233a60602a2ba",
-    mode: 0o755,
-    archive: {
-      sha256: "1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd",
-      member: `release-${FIRECRACKER_VERSION}-x86_64/${FIRECRACKER_RELEASE}`,
+  firecracker: mirrored(
+    `https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/${FIRECRACKER_RELEASE}.tgz`,
+    {
+      sha256: "b33f46cd6d88834cf6a4f8d184f08f219809c636236bffd286d233a60602a2ba",
+      mode: 0o755,
+      archive: {
+        sha256: "1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd",
+        member: `release-${FIRECRACKER_VERSION}-x86_64/${FIRECRACKER_RELEASE}`,
+      },
     },
-  },
+  ),
   // Firecracker CI guest kernel 6.18 (supported until 2028): virtio-vsock, ext4 and devtmpfs built in.
-  vmlinux: {
-    url: "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261125-454a9e84e707-0/x86_64/vmlinux-6.18.62",
-    sha256: "a05918a04e7e6a62b09d7ba6a5cc5c192c6b6cf3bbc8a7278906dc93bf066ddc",
-    mode: 0o644,
-  },
+  vmlinux: mirrored(
+    "https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/20261125-454a9e84e707-0/x86_64/vmlinux-6.18.62",
+    { sha256: "a05918a04e7e6a62b09d7ba6a5cc5c192c6b6cf3bbc8a7278906dc93bf066ddc", mode: 0o644 },
+  ),
 } satisfies Record<string, PinnedFile>;
 
 /** Firecracker's jailer, from the same release archive as `PINNED_FILES.firecracker`. */
@@ -113,7 +121,9 @@ const sha256Hex = Effect.fnUntraced(function* (data: string | Uint8Array) {
   );
 });
 
-const pinInputs = (pin: PinnedFile) => `${pin.url} ${pin.sha256}\n`;
+// Upstream's URL, recorded before the mirror: the bytes are the same, so existing files stay current.
+const pinInputs = (pin: { mirror: MirroredFile; sha256: string }) =>
+  `${pin.mirror.upstream} ${pin.sha256}\n`;
 
 export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
   sources: ReadonlyArray<GuestImageSource>,

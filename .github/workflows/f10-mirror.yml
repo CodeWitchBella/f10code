@@ -1,0 +1,64 @@
+name: F10 mirror
+
+# Copies the third-party files F10 Code downloads at runtime to f10code.app/deps/, from the pins
+# in the code. f10-release.yml runs it before publishing, so no release names a missing file.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - packages/vm-firecracker/src/guestImage.ts
+      - packages/shared/src/relayClient.ts
+      - packages/shared/src/distribution.ts
+      - packages/audio-cpp/src/runtime.ts
+      - scripts/f10-mirror.ts
+      - .github/workflows/f10-mirror.yml
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit whose pins to mirror
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    name: Mirror pinned files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: f10-release
+    env:
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.75.2-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.75.2/$zip"
+          echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Mirror
+        run: node scripts/f10-mirror.ts

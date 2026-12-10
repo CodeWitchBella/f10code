@@ -10,6 +10,8 @@ import {
 import {
   AUDIO_CPP_ESPEAK_DATA,
   AUDIO_CPP_VERSION,
+  AUDIO_CPP_VOICE_CLIP_RELEASE,
+  AUDIO_CPP_VOICE_CLIPS,
   audioCppRuntime,
   type AudioCppRuntime,
 } from "@t3tools/audio-cpp";
@@ -120,19 +122,18 @@ const gguf = (filename: string, size: number, sha256: string): SpeechModelStore.
   sha256,
 });
 
-// LibriTTS-R recordings (CC BY 4.0), for models that imitate a speaker instead of naming voices.
-const VOICE_CLIP_RELEASE = "t3-2026.11.17";
-const voiceClip = (id: string, name: string, size: number, sha256: string, text: string) => {
-  const filename = `audio-${VOICE_CLIP_RELEASE}-voice-${id}.wav`;
+// LibriTTS-R recordings, for models that imitate a speaker instead of naming voices.
+const voiceClip = (id: keyof typeof AUDIO_CPP_VOICE_CLIPS, name: string, text: string) => {
+  const { filename, url, size, sha256 } = AUDIO_CPP_VOICE_CLIPS[id];
   return {
     id,
     name,
     clip: {
       file: {
         id: "pingdotgg/audio.cpp",
-        revision: VOICE_CLIP_RELEASE,
+        revision: AUDIO_CPP_VOICE_CLIP_RELEASE,
         filename,
-        url: `https://github.com/pingdotgg/audio.cpp/releases/download/${VOICE_CLIP_RELEASE}/${filename}`,
+        url,
         size,
         sha256,
       },
@@ -144,29 +145,21 @@ const CLIP_VOICES = [
   voiceClip(
     "female-1",
     "Female 1",
-    339_918,
-    "f7dd6a3e1bb24b54c47aab237c88d9eb7d883c4c6ae4d3f8a1e64b1bbbc33392",
     "As yet, they had been unable to attempt any fancy riding with their ponies, owing to the rugged nature of the country through which they had been journeying.",
   ),
   voiceClip(
     "male-1",
     "Male 1",
-    403_278,
-    "aeb2b5c256c2511ee25a3d6f4a01f6a0f91bb9d31bb2f836bd49c11f69582432",
     "The heavy, lumpy sea strained her cordage, her timbers creaked, and she labored painfully in the trough of the sea.",
   ),
   voiceClip(
     "female-2",
     "Female 2",
-    443_598,
-    "5943b56b205a11fbf7118cb044554633ef915f7f823c271a2bb6cc769443ed80",
     "So soon as the growth of the child had rendered him fitted for it, he had brought him out on the stage, that is, he had produced him in front of the van.",
   ),
   voiceClip(
     "male-2",
     "Male 2",
-    391_758,
-    "0c4e4efa6120dfa1391e968e8fe63207d3499159bf8bc523aa98a259f07ab884",
     "The Reverend Mr. North, in this cool atmosphere, seemed to recover himself, and conversation progressed with some sprightliness.",
   ),
 ];

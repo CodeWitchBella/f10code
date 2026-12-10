@@ -28,6 +28,14 @@ Builds bake `https://f10code.app/releases` into the app ([`build-desktop-artifac
 
 The bucket root serves the landing page and [`install.sh`](../../scripts/f10-install.sh), which each promotion uploads from the promoted commit. `staging/` holds builds waiting for promotion.
 
+## Third-party files
+
+The third-party binaries F10 Code downloads at runtime (Firecracker and its jailer, the guest kernel, cloudflared, audio.cpp's libraries and data) come from the bucket's `deps/<sha256>/<upstream file name>`, upstream's bytes unchanged, so f10code.app is the only host the fork depends on. Claude stays on Anthropic's downloads.claude.ai. Each pin is an `upstream` URL and the sha256 of the bytes it serves, kept beside the code that downloads it (`PINNED_FILES` in [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts), `CLOUDFLARED_RELEASE_ASSETS` in [`relayClient.ts`](../../packages/shared/src/relayClient.ts), [`audio-cpp/src/runtime.ts`](../../packages/audio-cpp/src/runtime.ts)); [`mirroredUrl`](../../packages/shared/src/distribution.ts) derives the download URL from it.
+
+[`f10-mirror.yml`](../../.github/workflows/f10-mirror.yml) runs [`scripts/f10-mirror.ts`](../../scripts/f10-mirror.ts) on every push to `main` that touches those files, and `f10-release.yml` runs it before publishing. It uploads each pinned file the bucket lacks after checking upstream's bytes against the pin, and never replaces an object: the key names its content.
+
+To add or bump a pin, change its `upstream` and `sha256` (from upstream's published checksums where there are any), and list a new pin source in the script and in the workflow's `paths`. `node scripts/f10-mirror.ts --dry-run` downloads every pin from upstream and checks it without uploading. Until the push to `main` has mirrored it, the new URL answers 404.
+
 ## Servers
 
 `curl -fsSL https://f10code.app/install.sh | sh` installs the newest Stable server into `~/.f10/runtime/versions/<version>` with an `f10` launcher in `~/.local/bin`; `T3CODE_VERSION=<version>` installs another, a nightly included. `f10 service install` runs it as the `f10code.service` systemd user unit. The command and unit are not upstream's `t3` and `t3code.service`, so both products fit on one machine. Inside each runtime the executable is still named `t3`.

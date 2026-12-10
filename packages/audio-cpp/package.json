@@ -11,6 +11,9 @@
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit"
   },
+  "dependencies": {
+    "@t3tools/shared": "workspace:*"
+  },
   "devDependencies": {
     "@types/node": "catalog:",
     "koffi": "3.3.6"
