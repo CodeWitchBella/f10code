@@ -467,12 +467,19 @@ sudo usermod -aG kvm "$USER"</pre>
             copy or move your existing data. Check
             <strong>Settings → Worktrees → VM isolation</strong> to see what's missing.
           </p>
+          <p>
+            Then install Firecracker's jailer, once. It locks each VM's Firecracker process into a
+            folder of its own with no network, so code that breaks out of a VM still can't see your
+            files or network.
+            <strong>Settings → Worktrees → VM isolation → Require the jailer</strong> shows the
+            command for your install, with a copy button. It prints a short script that you run with
+            <code>sudo sh</code>; F10 Code itself never runs as root. Run it again when the setting
+            says the setup is out of date.
+          </p>
           <p class="note">
-            Firecracker runs as your user, under its jailer once you run
-            <code>f10 vm install-jailer | sudo sh</code>. A VM thread stops accidents and
-            prompt-injected agents; it doesn't replace a separate machine.
-            <a
-              href="https://github.com/CodeWitchBella/t3code/blob/vm-threads/docs/user/vm-threads.md"
+            A VM thread stops accidents and prompt-injected agents; it doesn't replace a separate
+            machine.
+            <a href="https://github.com/CodeWitchBella/t3code/blob/main/docs/user/vm-threads.md"
               >Read what is and isn't isolated</a
             >.
           </p>
@@ -483,7 +490,11 @@ sudo usermod -aG kvm "$USER"</pre>
           <pre><span class="c"># on the server (x86-64 or ARM64 Linux; VM threads need x86-64 with KVM)</span>
 curl -fsSL https://f10code.app/install.sh | sh
 f10 service install
-f10 pair</pre>
+f10 pair
+
+<span class="c"># VM threads: let VMs outlive your SSH session, then install the jailer</span>
+sudo loginctl enable-linger "$USER"
+f10 vm install-jailer | sudo sh</pre>
           <p>
             The server runs as a systemd user service and updates itself from f10code.app. Open the
             link <code>f10 pair</code> prints in the desktop app, or run <code>f10 up</code> to
