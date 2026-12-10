@@ -162,10 +162,14 @@ describe("jailer setup", () => {
   it("lets polkitd stat unit files and systemd remove thread directories, and nothing more", () => {
     const rules = renderSelinuxModule()
       .split("\n")
-      .filter((line) => line !== "" && !line.startsWith(";"));
+      .filter((line) => line.startsWith("(allow ") || line.startsWith("(filecon "));
     assert.deepEqual(rules, [
       "(allow policykit_t systemd_unit_file_t (file (getattr)))",
-      "(allow init_t var_lib_t (dir (rmdir)))",
+      '(filecon "/var/lib/f10-vm(/.*)?" any (system_u object_r f10_vm_var_lib_t ((s0) (s0))))',
+      "(allow init_t f10_vm_var_lib_t (dir (create add_name remove_name write setattr rmdir)))",
+      "(allow init_t f10_vm_var_lib_t (file (setattr unlink)))",
+      "(allow init_t f10_vm_var_lib_t (lnk_file (setattr unlink)))",
+      "(allow init_t f10_vm_var_lib_t (sock_file (setattr unlink)))",
     ]);
   });
 
@@ -295,6 +299,14 @@ describe("jailer setup", () => {
         script.indexOf("put /etc/systemd/system/f10-vm-1000@.service"),
       );
       assert.notInclude(script, "SUDO_");
+      // Root relabels only what it owns; the user's folders are walked as the user, here and in
+      // the uninstall script it saves.
+      assert.equal(script.match(/restorecon -R/gu)?.length, 2);
+      assert.equal(
+        script.match(/\/usr\/sbin\/runuser -u "\$user" -- \/usr\/sbin\/restorecon -R -- "\$@"/gu)
+          ?.length,
+        2,
+      );
       if (NodeFS.existsSync("/bin/sh")) assert.equal(parses(script).status, 0);
     });
 

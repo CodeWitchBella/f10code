@@ -159,15 +159,12 @@ export const renderBusPolicy = () => `<?xml version="1.0"?>
 </busconfig>
 `;
 
-/** The SELinux type of everything under the jailed state root. */
-export const SELINUX_STATE_TYPE = "f10_vm_var_lib_t";
+const SELINUX_STATE_TYPE = "f10_vm_var_lib_t";
 
 /**
- * Fedora's policy lets polkitd search unit file folders but not stat the files in them, so the
- * polkit rule's template check would fail, and the rule refuse, under SELinux. It also lets
- * systemd create and empty folders of a plain file type but not remove them, so `CleanUnit` would
- * leave every deleted thread's directory behind: the state root gets a type of its own, an
- * ordinary file type like `var_lib_t`, and systemd removes folders of that type only.
+ * Fedora's policy lets polkitd search unit file folders but not stat their files, which the polkit
+ * rule's template check needs. It lets systemd empty a `var_lib_t` folder but not remove it, so the
+ * state root gets an ordinary file type of its own, which `CleanUnit` may remove.
  */
 export const renderSelinuxModule = () =>
   `; Written by \`vm install-jailer\`: lets polkitd's \`test -f\` see F10 Code's unit templates,
@@ -180,9 +177,9 @@ export const renderSelinuxModule = () =>
 (typeattributeset non_auth_file_type (${SELINUX_STATE_TYPE}))
 (filecon "${JAILED_STATE_ROOT}(/.*)?" any (system_u object_r ${SELINUX_STATE_TYPE} ((s0) (s0))))
 (allow init_t ${SELINUX_STATE_TYPE} (dir (create add_name remove_name write setattr rmdir)))
-(allow init_t ${SELINUX_STATE_TYPE} (file (getattr setattr unlink)))
-(allow init_t ${SELINUX_STATE_TYPE} (lnk_file (getattr setattr unlink)))
-(allow init_t ${SELINUX_STATE_TYPE} (sock_file (getattr setattr unlink)))
+(allow init_t ${SELINUX_STATE_TYPE} (file (setattr unlink)))
+(allow init_t ${SELINUX_STATE_TYPE} (lnk_file (setattr unlink)))
+(allow init_t ${SELINUX_STATE_TYPE} (sock_file (setattr unlink)))
 `;
 
 /** Whether SELinux is enabled; selinuxfs isn't mounted, nor `enforce` there, while it is off. */

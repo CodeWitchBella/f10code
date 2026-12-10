@@ -88,6 +88,30 @@ fail() {
 `;
 
 /**
+ * Relabels the jailed state by the loaded policy: what root owns by root, never recursively, and
+ * the user's folders recursively as the user, so a link swapped in mid-walk is followed with their
+ * rights only. A file the user can't relabel is reported, not fatal.
+ */
+const relabelHelper = (user: JailerScriptUser) => {
+  const stores = JAILED_STORES.map((store) => `"$root/${store}"`).join(" ");
+  return `# Labels ${JAILED_STATE_ROOT} and $user's folders in it by the SELinux policy now loaded.
+relabel() {
+  for folder in ${JAILED_STATE_ROOT} "$root" "$root/threads" "$root/VERSION" ${jailerUninstallPath(user.uid)}; do
+    if [ -e "$folder" ] && [ ! -L "$folder" ]; then /usr/sbin/restorecon -- "$folder"; fi
+  done
+  set --
+  for folder in "$root"/threads/* ${stores}; do
+    if [ -d "$folder" ] && [ ! -L "$folder" ]; then set -- "$@" "$folder"; fi
+  done
+  if [ "$#" -gt 0 ]; then
+    /usr/sbin/runuser -u "$user" -- /usr/sbin/restorecon -R -- "$@" ||
+      echo "Some of $user's files under $root kept an old SELinux label." >&2
+  fi
+}
+`;
+};
+
+/**
  * Installs or updates `user`'s jailed VM setup. Idempotent: every file is replaced and every
  * folder's owner and mode set again; the per-user `VERSION`, which vouches for the rest, comes last.
  */
@@ -107,7 +131,8 @@ export const renderInstallJailerScript = (user: JailerScriptUser) => {
 #   - ${rule}: lets only ${user.name} start, stop and clean those units
 #   - ${busPolicy}: lets the system bus pass CleanUnit on to polkit
 #   - with SELinux on, the policy module ${SELINUX_MODULE}: lets polkitd check the unit template exists,
-#     and systemd remove a deleted thread's directory
+#     and gives ${JAILED_STATE_ROOT} a type of its own, which systemd may remove a deleted thread's
+#     directory of; ${user.name}'s files there are relabelled as ${user.name}
 # Running it again updates the setup. It takes no arguments, and runs nothing until it's all read.
 ${preamble("install-jailer", user, "print this script again.")}# The pinned release is x86_64's: elsewhere its binaries would pass their checks and never run.
 [ "$(/usr/bin/uname -m)" = x86_64 ] || fail "jailed VMs run on x86_64 only, and this host is $(/usr/bin/uname -m)."
@@ -144,6 +169,7 @@ binary() {
   /usr/bin/mv -f -T -- "$pending" "$1"
 }
 
+${relabelHelper(user)}
 # --- Download and check the pinned release ------------------------------------------------------
 [ -x /usr/bin/curl ] || fail "/usr/bin/curl is missing: install curl, then run this again."
 work=$(/usr/bin/mktemp -d /tmp/f10-vm-jailer.XXXXXXXXXX)
@@ -186,15 +212,15 @@ put ${unit} 0644 ${heredoc(renderJailedUnit(user))}
 put ${rule} 0644 ${heredoc(renderPolkitRules({ uid: user.uid, user: user.name }))}
 put ${busPolicy} 0644 ${heredoc(renderBusPolicy())}
 
-# --- SELinux, when on: the policy module, and labels on what root owns, never recursively --------
+# --- SELinux, when on: the policy module, then labels by it ------------------------------------
 selinux=no
 if [ -e /sys/fs/selinux/enforce ]; then
   selinux=yes
   put ${selinuxModule} 0644 ${heredoc(renderSelinuxModule())}
   /usr/sbin/semodule -i ${selinuxModule}
   /usr/sbin/restorecon -- "$libexec" "$libexec/jailer" "$libexec/firecracker" "$libexec/VERSION" \\
-    ${selinuxModule} ${JAILED_STATE_ROOT} "$root" "$root/threads" \\
-    ${jailerUninstallPath(user.uid)} ${unit} ${rule} ${busPolicy}
+    ${selinuxModule} ${unit} ${rule} ${busPolicy}
+  relabel
 fi
 
 # --- Reload: systemd reads the template, and the bus its policy, only when told to --------------
@@ -258,6 +284,7 @@ if [ "$data" = refuse ]; then
   done
 fi
 
+${relabelHelper(user)}
 # --- The polkit rule first, then the template it vouches for, then the marker -------------------
 /usr/bin/rm -f -- ${rule}
 /usr/bin/rm -f -- ${unit}
@@ -302,6 +329,8 @@ if [ "$shared" = no ]; then
   # After every polkit rule, whose template check it serves.
   if [ -e ${selinuxModule} ] && [ -x /usr/sbin/semodule ]; then
     /usr/sbin/semodule -r ${SELINUX_MODULE}
+    # What's kept goes back to the labels the policy now gives it.
+    if [ -d ${JAILED_STATE_ROOT} ]; then relabel; fi
   fi
   /usr/bin/rm -rf -- "$libexec"
   /usr/bin/rmdir -- ${JAILED_STATE_ROOT} 2>/dev/null || :
