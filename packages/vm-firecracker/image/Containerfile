@@ -9,6 +9,9 @@
 # systemd is PID 1. The disks are `.mount` units and `t3-claude-generator`, the
 # guest's services are the `t3-*` units, and the host's SendCtrlAltDel reboots
 # the guest, which ends Firecracker (`reboot=k`).
+#
+# Release builds (scripts/f10-vm-rootfs.ts) are reproducible: a rebuild from a
+# published manifest.json comes out byte for byte the same.
 FROM docker.io/library/node:26.13.1-trixie-slim
 
 # Release builds set SOURCE_DATE_EPOCH, and apt then installs from snapshot.debian.org as of
