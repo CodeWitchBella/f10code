@@ -23,6 +23,7 @@ import {
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import { JAILED_STATE_ROOT, jailedRoot } from "@t3tools/vm-firecracker/jailer";
 import {
   readRecord,
   reapOrphans,
@@ -527,32 +528,160 @@ const makeFixtures = Effect.fn("vmProve.makeFixtures")(function* (work: string) 
   return { project, origin, other, decoySecret, decoyCanary, otherCanary, git };
 });
 
-const vmThreadsDirectory = (path: Path.Path, base: string) => path.join(base, "vm", "threads");
+/**
+ * Where the server's VM threads live: unjailed under its T3 home in the user manager; jailed in
+ * the user's root under `/var/lib`, shared by all their T3 homes, in the system manager.
+ */
+const vmHomes = Effect.fn("vmProve.vmHomes")(function* (base: string) {
+  const path = yield* Path.Path;
+  const uid = yield* HostProcess.UserId;
+  const homes = [
+    {
+      threads: path.join(base, "vm", "threads"),
+      units: yield* SystemdUnits.SystemdUnits,
+      pattern: "f10-vm-*",
+    },
+  ];
+  if (uid !== undefined) {
+    homes.push({
+      threads: path.join(jailedRoot(JAILED_STATE_ROOT, uid), "threads"),
+      units: yield* SystemdUnits.SystemdSystemUnits,
+      pattern: `f10-vm-${uid}@*.service`,
+    });
+  }
+  return homes;
+});
 
-/** The VM units the server recorded, read with the runtime's own record format. */
+/** The VM units this run's server recorded, read with the runtime's own record format. */
 const readVmRecords = Effect.fn("vmProve.readVmRecords")(function* (base: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const threads = vmThreadsDirectory(path, base);
-  const directories = yield* fs.readDirectory(threads).pipe(Effect.orElseSucceed(() => []));
   const records = [];
-  for (const directory of directories) {
-    const record = yield* readRecord(path.join(threads, directory, RECORD_FILE));
-    if (Option.isSome(record)) records.push(record.value);
+  for (const home of yield* vmHomes(base)) {
+    const directories = yield* fs.readDirectory(home.threads).pipe(Effect.orElseSucceed(() => []));
+    for (const directory of directories) {
+      const record = yield* readRecord(path.join(home.threads, directory, RECORD_FILE));
+      // The jailed root is shared with the user's other T3 homes, the installed app's among them.
+      if (Option.isSome(record) && record.value.stateDir.startsWith(`${base}${path.sep}`)) {
+        records.push({ ...record.value, directory: path.join(home.threads, directory) });
+      }
+    }
   }
   return records;
 });
 
 /** What a restarted server does: stop the VM units a gone server left, by its records only. */
 const reapVms = Effect.fn("vmProve.reapVms")(function* (base: string) {
-  const path = yield* Path.Path;
-  yield* reapOrphans({
-    threadsDirectory: vmThreadsDirectory(path, base),
-    runtimeRoot: yield* vmRuntimeRoot,
-    units: yield* SystemdUnits.SystemdUnits,
-    pattern: "f10-vm-*",
-  });
+  const fs = yield* FileSystem.FileSystem;
+  for (const home of yield* vmHomes(base)) {
+    if (!(yield* fs.exists(home.threads).pipe(Effect.orElseSucceed(() => false)))) continue;
+    yield* reapOrphans({
+      threadsDirectory: home.threads,
+      runtimeRoot: yield* vmRuntimeRoot,
+      units: home.units,
+      pattern: home.pattern,
+    });
+  }
 });
+
+/**
+ * Jailed thread directories outlive the temporary T3 home: empty each as the user, then have
+ * systemd remove it, as deleting a thread does.
+ */
+const removeJailedThreads = Effect.fn("vmProve.removeJailedThreads")(function* (
+  records: ReadonlyArray<{ readonly unit: string; readonly directory: string }>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const units = yield* SystemdUnits.SystemdSystemUnits;
+  for (const record of records.filter((record) => record.unit.includes("@"))) {
+    const names = yield* fs.readDirectory(record.directory).pipe(Effect.orElseSucceed(() => []));
+    yield* Effect.forEach(names, (name) =>
+      fs.remove(path.join(record.directory, name), { recursive: true, force: true }),
+    ).pipe(Effect.ignore);
+    yield* units.clean(record.unit, ["state"]).pipe(Effect.ignore);
+  }
+});
+
+/**
+ * Jailed only, from the host: Firecracker runs as the user in a system unit, sees only its jail,
+ * every thread is sandboxed, and it shares no network namespace (so no abstract socket) with us.
+ */
+const proveJail = Effect.fn("vmProve.proveJail")(function* (base: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const P = "9 jail";
+  const [record] = (yield* readVmRecords(base)).filter((record) => record.unit.includes("@"));
+  if (record === undefined) {
+    return [
+      {
+        probe: P,
+        name: "The VM runs jailed",
+        status: "skip",
+        detail: "it runs unjailed: no jailer setup",
+      } satisfies Check,
+    ];
+  }
+  const uid = yield* HostProcess.UserId;
+  const state = yield* (yield* SystemdUnits.SystemdSystemUnits).read(record.unit);
+  const pid = state?.mainPid ?? 0;
+  const read = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
+  const status = yield* read(`/proc/${pid}/status`);
+  const field = (text: string, name: string) =>
+    new RegExp(`^${name}:\\s*(.*)$`, "mu").exec(text)?.[1]?.trim() ?? "";
+  const tasks = yield* fs.readDirectory(`/proc/${pid}/task`).pipe(Effect.orElseSucceed(() => []));
+  const sandboxed = yield* Effect.forEach(tasks, (task) =>
+    read(`/proc/${pid}/task/${task}/status`).pipe(
+      Effect.map(
+        (text) =>
+          `${field(text, "Name")} NoNewPrivs ${field(text, "NoNewPrivs")} Seccomp ${field(text, "Seccomp")}`,
+      ),
+    ),
+  );
+  const root = yield* fs.readDirectory(`/proc/${pid}/root`).pipe(Effect.option);
+  const jailEntries = new Set(["dev", "firecracker", "firecracker.pid", "run", "work"]);
+  // A host listener the VM's process would see if it shared our network namespace.
+  const name = `t3-vm-prove-${yield* randomId}`;
+  const listener = yield* NodeSocketServer.make({ path: `\0${name}` });
+  yield* listener.run(() => Effect.void).pipe(Effect.forkScoped);
+  const hostUnix = yield* read("/proc/self/net/unix");
+  const vmUnix = yield* read(`/proc/${pid}/net/unix`);
+  return [
+    check(
+      P,
+      "Firecracker is the main process of a system unit, as the user",
+      pid > 1 &&
+        field(status, "Name") === "firecracker" &&
+        field(status, "Uid")
+          .split(/\s+/u)
+          .every((id) => id === String(uid)),
+      `${record.unit}: MainPID ${pid}, ${field(status, "Name") || "(gone)"}, uids ${field(status, "Uid") || "(unreadable)"}`,
+    ),
+    check(
+      P,
+      "Its root is the jail, not the host's",
+      Option.match(root, {
+        onNone: () => true,
+        onSome: (names) => names.every((entry) => jailEntries.has(entry)),
+      }),
+      Option.match(root, {
+        onNone: () => "unreadable",
+        onSome: (names) => `holds ${names.toSorted().join(", ")}`,
+      }),
+    ),
+    check(
+      P,
+      "Every thread has no_new_privs and a seccomp filter",
+      sandboxed.length > 0 && sandboxed.every((line) => line.endsWith("NoNewPrivs 1 Seccomp 2")),
+      sandboxed.join("; ") || "no threads readable",
+    ),
+    check(
+      P,
+      "It shares no network namespace, so no abstract socket, with the host",
+      hostUnix.includes(`@${name}`) && vmUnix !== "" && !vmUnix.includes(`@${name}`),
+      `host listener ${hostUnix.includes(`@${name}`) ? "seen" : "not seen"} by us, ${vmUnix === "" ? "VM's socket table unreadable" : vmUnix.includes(`@${name}`) ? "seen" : "not seen"} by the VM's process`,
+    ),
+  ];
+}, Effect.scoped);
 
 const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
   const path = yield* Path.Path;
@@ -1747,6 +1876,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
           `checkpoint ${turnCheckpoint?.status ?? "(none)"} with ${turnCheckpoint?.files.map((file) => file.path).join(", ") || "no files"}; project folder checkpoint refs: ${hostCheckpointRefs.trim() || "none"}`,
         ),
       );
+      checks.push(...(yield* proveJail(base)));
       yield* Console.log("Turn finished; probing from the guest through the VM terminal...");
 
       const terminal = yield* openTerminal(client, threadId, fixtures.project);
@@ -1858,6 +1988,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     ),
   )).filter(Boolean).length;
   yield* reapVms(base).pipe(Effect.ignore);
+  yield* removeJailedThreads(records);
   checks.push(
     check(
       "7 cleanup",
@@ -1934,7 +2065,12 @@ const command = Command.make(
 
 if (import.meta.main) {
   Command.run(command, { version: "0.0.0" }).pipe(
-    Effect.provide([NodeServices.layer, NetService.layer, SystemdUnits.layer("user")]),
+    Effect.provide([
+      NodeServices.layer,
+      NetService.layer,
+      SystemdUnits.layer("user"),
+      SystemdUnits.layerSystem,
+    ]),
     NodeRuntime.runMain,
   );
 }
