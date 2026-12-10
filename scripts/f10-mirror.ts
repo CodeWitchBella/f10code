@@ -6,6 +6,7 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Config from "effect/Config";
+import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -123,7 +124,14 @@ const upload = Effect.fn("mirror.upload")(function* (local: string, key: string)
   }
 });
 
-const mirror = Effect.fn("mirror")(function* (input: { readonly dryRun: boolean }) {
+const mirror = Effect.fn("mirror")(function* (input: {
+  readonly dryRun: boolean;
+  readonly list: boolean;
+}) {
+  if (input.list) {
+    for (const file of mirroredFiles()) yield* Console.log(file.key);
+    return;
+  }
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const work = yield* fs.makeTempDirectoryScoped({ prefix: "f10-mirror-" });
@@ -159,6 +167,12 @@ const command = Command.make(
   {
     dryRun: Flag.Boolean("dry-run").pipe(
       Flag.withDescription("Check every pin against upstream's bytes and upload nothing"),
+      Flag.withDefault(false),
+    ),
+    list: Flag.Boolean("list").pipe(
+      Flag.withDescription(
+        "Print the bucket key of every pin, one per line, for a release's artifacts.json",
+      ),
       Flag.withDefault(false),
     ),
   },

@@ -87,6 +87,8 @@ jobs:
     if: needs.preflight.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      references: ${{ steps.references.outputs.references }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -101,6 +103,18 @@ jobs:
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
+
+      # What this build downloads from the bucket, for the release's artifacts.json.
+      - name: List bucket references
+        id: references
+        run: |
+          set -euo pipefail
+          {
+            echo 'references<<EOF'
+            node scripts/f10-mirror.ts --list
+            echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash)/"
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
 
       - name: Align package versions to release version
         run: node scripts/update-release-package-versions.ts "${{ needs.preflight.outputs.version }}"
@@ -206,7 +220,7 @@ jobs:
 
   publish:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
-    needs: [preflight, desktop_x64, desktop_arm64, mirror, vm_rootfs]
+    needs: [preflight, bundle, desktop_x64, desktop_arm64, mirror, vm_rootfs]
     if: github.event_name == 'schedule' || inputs.publish
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -222,6 +236,7 @@ jobs:
       SHA: ${{ needs.preflight.outputs.sha }}
       VERSION: ${{ needs.preflight.outputs.version }}
       NIGHTLY: ${{ needs.preflight.outputs.nightly }}
+      REFERENCES: ${{ needs.bundle.outputs.references }}
       F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
       F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
       F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
@@ -258,6 +273,9 @@ jobs:
           echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
           unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Write bucket references
+        run: printf '%s\n' "$REFERENCES" > release/references.txt
 
       - name: Publish nightly
         if: env.CHANNEL == 'nightly'

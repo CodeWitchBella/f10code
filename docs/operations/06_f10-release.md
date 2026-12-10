@@ -46,6 +46,15 @@ Packaged servers don't build the VM image's `rootfs.ext4`; they download the one
 
 `node scripts/f10-vm-rootfs.ts hash` prints a checkout's folder name; `build --out <dir>` builds it locally with rootless Podman. To build a published image again, run the workflow by hand with a `ref`; it does nothing when that image is already there. A server that can't download its image shows the failure in VM availability, and its next VM start tries again.
 
+## Retention data
+
+Nothing deletes old releases, `deps/` files or root filesystems yet. So that a cleanup can, each release records what it references:
+
+- `releases/v<version>/artifacts.json`, and `staging/v<version>/artifacts.json` while a stable build waits: `version`, `channel` (`nightly` or `stable`), `commit`, a stable build's `nightly`, `stagedAt` (stable only), `publishedAt` (when its feed first named it: a nightly's publish, a stable build's promotion), `deps` (every `deps/…` key the build downloads) and `vmRootfs` (its `vm/rootfs/<inputsHash>/` folder). Times are ISO 8601 UTC. `f10-release.yml`'s bundle job lists the references from the build's commit (`f10-mirror.ts --list` and `f10-vm-rootfs.ts hash`), and the publish job hands them to the script as the build's `references.txt`; publish and stage refuse a build without one. Promotion copies the staged record to `releases/` and adds `publishedAt`. `f10-release.sh status` shows the served releases' records.
+- `deps/` and `vm/rootfs/` objects are written once and never replaced, so R2's LastModified is their upload time; they record nothing else.
+
+A collector can keep the releases the four feeds name plus its rollback window (a release stops being served at the `publishedAt` of the next record of its channel, in version order), add every staged build, and treat the union of their `deps` and `vmRootfs` as in use. Anything else under `deps/` or `vm/rootfs/` whose LastModified, and any `releases/v*/` folder whose successor's `publishedAt`, is older than N days can go. Releases from before these records have no `artifacts.json`, so nothing they might use is known: until every kept release has one, a collector must not delete under `deps/` or `vm/rootfs/`. `releases/0.1.14-f10.336/` and the unversioned AppImages at the `releases/` root are outside this scheme.
+
 ## Servers
 
 `curl -fsSL https://f10code.app/install.sh | sh` installs the newest Stable server into `~/.f10/runtime/versions/<version>` with an `f10` launcher in `~/.local/bin`; `T3CODE_VERSION=<version>` installs another, a nightly included. `f10 service install` runs it as the `f10code.service` systemd user unit. The command and unit are not upstream's `t3` and `t3code.service`, so both products fit on one machine. Inside each runtime the executable is still named `t3`.
@@ -66,7 +75,7 @@ Both workflows can be run by hand from the Actions tab, or with `gh workflow run
 
 A failed publish can simply run again: a version folder is unreachable until a feed names it, so overwriting it is safe, and staging a version that is already staged does nothing.
 
-To rehearse feed changes without R2, point the script at a local directory: `F10_FEED=$dir scripts/f10-release.sh publish <build-dir> <version> <sha>`, with build artifacts from `gh run download`. Serving `$dir` (for example `python3 -m http.server 48231`) and building with `T3CODE_DESKTOP_UPDATE_URL=http://127.0.0.1:48231/releases` rehearses an update; a test server takes the same feed through `T3CODE_RELEASE_BASE_URL`. Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
+To rehearse feed changes without R2, point the script at a local directory: `F10_FEED=$dir scripts/f10-release.sh publish <build-dir> <version> <sha>`, with build artifacts from `gh run download` and a `references.txt` written as the bundle job does. Serving `$dir` (for example `python3 -m http.server 48231`) and building with `T3CODE_DESKTOP_UPDATE_URL=http://127.0.0.1:48231/releases` rehearses an update; a test server takes the same feed through `T3CODE_RELEASE_BASE_URL`. Run test builds with a throwaway `HOME`; the app's data (`~/.f10`, `~/.config/f10code`) follows it.
 
 ## Pulling a bad release
 
