@@ -210,7 +210,6 @@ cmd_promote() {
   rclone copy "$feed/staging/v$version/" "$tmp"
   check_build "$tmp" "$version" latest
   upload_release "$tmp" "$version" latest
-  tag_release "$version" "$(staged_value sha "$meta")"
   # Builds older than the one promoted can never be promoted.
   for candidate in $(staged_versions); do
     newer_than "$candidate" "$version" || rclone purge "$feed/staging/v$candidate"

@@ -8,7 +8,7 @@ F10 Code (this fork) ships Linux x64 and arm64 builds (AppImage, .deb, and the h
 2. The nightly run then starts a stable run of the same commit, which builds again with the stable version and parks the result in the bucket's `staging/v<version>/`, where no feed points.
 3. [`f10-promote.yml`](../../.github/workflows/f10-promote.yml) runs every night at 01:13 UTC. It promotes the newest staged build that was staged at least 7 days ago, is not held, and whose nightly was published, then deletes it and every older staged build.
 
-So Stable follows Nightly a week behind, one day at a time. Each publish tags its commit `f10/v<version>`; the nightly tags are also how the next night knows nothing changed.
+So Stable follows Nightly a week behind, one day at a time. Each nightly tags its commit `f10/v<version>`, which is how the next night knows nothing changed and how the stable run finds its nightly. Stable is not tagged: the staged build records its commit, and tagging an older commit is refused once `main` has changed a workflow file.
 
 Stable is a second build rather than the nightly's own files because the version decides the track, product name, icons and AppImage name, and both the desktop app and servers ignore updates of the other track. Building both on the same night, instead of rebuilding a week later, keeps the stable build's dependencies the ones the nightly shipped: the server archive and the packaged app install without the lockfile.
 

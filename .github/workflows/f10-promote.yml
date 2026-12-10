@@ -28,9 +28,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: f10-release
-    permissions:
-      # Tags the promoted release.
-      contents: write
     concurrency:
       group: f10-feed
       cancel-in-progress: false
