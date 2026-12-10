@@ -95,6 +95,7 @@ export const renderJailedUnit = (input: { readonly uid: number; readonly gid: nu
 Description=F10 Code VM %i
 # Shutdown stops it only after the user's servers, which hibernate it first.
 Before=user@${uid}.service
+CollectMode=inactive-or-failed
 
 [Service]
 Type=exec
@@ -109,7 +110,6 @@ BindPaths=${JAILED_STATE_ROOT}/${uid}/threads/%i:${jail}/${VM_WORK}
 # An empty /proc/misc: the jailer then makes no /dev/userfaultfd, which Firecracker doesn't use.
 BindReadOnlyPaths=/dev/null:/proc/misc
 PrivateNetwork=yes
-CollectMode=inactive-or-failed
 # \`+\`: the jailer runs as root, inside this unit's mount and network namespaces.
 ExecStart=+${JAILER_DIRECTORY}/jailer --id %i --uid ${uid} --gid ${gid} \\
   --exec-file ${JAILER_DIRECTORY}/firecracker --chroot-base-dir ${CHROOT_BASE} \\
