@@ -1190,9 +1190,13 @@ const make = Effect.gen(function* () {
     const directory = path.join(home.root, store);
     const target = path.join(directory, storeName(yield* fs.stat(source), source));
     const now = yield* Clock.currentTimeMillis;
-    if (yield* exists(target)) {
-      // Fresh again, so no sweep takes it before this boot links it.
-      yield* fs.utimes(target, now / 1000, now / 1000);
+    const existing = yield* fs.stat(target).pipe(Effect.option);
+    if (Option.isSome(existing)) {
+      // Fresh again, so no sweep takes it before this boot links it. Only while no thread links
+      // it (sweeps skip linked copies): a hibernated VM restores only over unchanged mtimes.
+      if (Option.getOrUndefined(existing.value.nlink) === 1n) {
+        yield* fs.utimes(target, now / 1000, now / 1000);
+      }
     } else {
       const pending = path.join(directory, `.${path.basename(target)}.${process.pid}`);
       yield* fs.remove(pending, { force: true });

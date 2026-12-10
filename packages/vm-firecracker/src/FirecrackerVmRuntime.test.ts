@@ -30,7 +30,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
 import {
   BUS_POLICY_FILE,
+  JAILED_STATE_ROOT,
   JAILED_STORES,
+  JAILER_DIRECTORY,
   jailedRoot,
   jailedUnitTemplate,
   jailerVersion,
@@ -196,6 +198,8 @@ const buildRuntime = (input: {
   readonly units?: Layer.Layer<SystemdUnits.SystemdUnits>;
   readonly systemUnits?: Layer.Layer<SystemdUnits.SystemdSystemUnits>;
   readonly requireJailer?: boolean;
+  /** The host's own jailer setup and system manager, instead of fakes. */
+  readonly hostJailer?: true;
   readonly imageGate?: Effect.Effect<
     Effect.Effect<void, { readonly message: string }> | undefined,
     { readonly message: string }
@@ -214,10 +218,17 @@ const buildRuntime = (input: {
         FirecrackerVmRuntime.layer.pipe(
           Layer.provide(input.units ?? SystemdUnits.layer("user")),
           Layer.provide(
-            input.systemUnits ?? fakeSystemUnits([], jailerHostIn(input.baseDir).stateRoot).layer,
+            input.hostJailer
+              ? SystemdUnits.layerSystem
+              : (input.systemUnits ??
+                  fakeSystemUnits([], jailerHostIn(input.baseDir).stateRoot).layer),
           ),
-          // Never the host's: an installed setup would make every test here jailed.
-          Layer.provide(Layer.succeed(VmJailerHost, jailerHostIn(input.baseDir))),
+          // Never the host's unless asked: an installed setup would make every test here jailed.
+          Layer.provide(
+            input.hostJailer
+              ? Layer.empty
+              : Layer.succeed(VmJailerHost, jailerHostIn(input.baseDir)),
+          ),
           Layer.provide(
             Layer.succeed(VmRuntimeConfig, {
               baseDir: input.baseDir,
@@ -1142,6 +1153,18 @@ const hasKvm = (() => {
 })();
 const isLinux = HostProcess.Platform.defaultValue() === "linux";
 const uid = process.getuid?.() ?? 1000;
+// Only an exact install: an outdated one would fail the boot instead of skipping.
+const hostJailerInstalled = (() => {
+  try {
+    const root = jailedRoot(JAILED_STATE_ROOT, uid);
+    return (
+      NodeFS.readFileSync(NodePath.join(root, "VERSION"), "utf8") === jailerVersion() &&
+      NodeFS.readFileSync(NodePath.join(JAILER_DIRECTORY, "VERSION"), "utf8") === jailerVersion()
+    );
+  } catch {
+    return false;
+  }
+})();
 
 /** What `vm install-jailer` writes, in `jailerHostIn(baseDir)`; `version` breaks it when set. */
 const installFakeJailer = (baseDir: string, version = jailerVersion()) => {
@@ -1388,5 +1411,76 @@ describe("FirecrackerVmRuntime jailed", () => {
       assert.deepEqual(system.stopped, [jailed]);
       assert.isFalse(NodeFS.existsSync(NodePath.join(threads, "00000000000000bb", RECORD_FILE)));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(hasKvmAndImages && hostJailerInstalled)(
+    "boots, hibernates, restores and deletes a VM under the host's jailer",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-host-jailer-" });
+        const hostEnv = { PATH: HOST_PATH, HOME: baseDir, GIT_CONFIG_NOSYSTEM: "1" };
+        const project = path.join(baseDir, "project");
+        for (const args of [
+          ["init", "-q", "-b", "main", project],
+          ["-C", project, "commit", "-q", "--allow-empty", "-m", "init"],
+        ]) {
+          const result = yield* runGit(
+            baseDir,
+            ["-c", "user.name=host", "-c", "user.email=host@example.com", ...args],
+            hostEnv,
+          );
+          assert.equal(result.exitCode, 0, result.stderr);
+        }
+        const threadId = ThreadId.make("vm-host-jailer-test");
+        const id = shortHash(`${path.join(baseDir, "userdata")}\0${threadId}`);
+        const directory = path.join(jailedRoot(JAILED_STATE_ROOT, uid), "threads", id);
+        const start = Effect.gen(function* () {
+          const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+            Scope.close(scope, Exit.void),
+          );
+          const runtime = yield* buildRuntime({
+            baseDir,
+            scope,
+            hostJailer: true,
+            repository: () =>
+              Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+          });
+          return { scope, runtime, handle: yield* runtime.ensure(threadId) };
+        });
+
+        yield* Effect.gen(function* () {
+          const first = yield* start;
+          assert.deepEqual((yield* first.runtime.availability).jailer, { status: "jailed" });
+          const pid = yield* startDetached(first.handle, "sleep 9999");
+          yield* Scope.close(first.scope, Exit.void);
+          assert.isTrue(yield* fs.exists(path.join(directory, "hibernation", "vmstate")));
+
+          const second = yield* start;
+          const found = yield* second.handle.exec({ command: ["pgrep", "-x", "-f", "sleep 9999"] });
+          assert.equal(found.stdout.trim(), pid);
+          yield* second.runtime.delete(threadId, { forget: true });
+          // systemd removes the emptied directory itself, after CleanUnit has returned.
+          const left = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
+          assert.deepEqual(left, []);
+          yield* Scope.close(second.scope, Exit.void);
+        }).pipe(
+          Effect.scoped,
+          // Whatever failed, the thread's unit and directory never outlive the test.
+          Effect.ensuring(
+            Effect.gen(function* () {
+              const units = yield* SystemdUnits.SystemdSystemUnits;
+              const unit = `f10-vm-${uid}@${id}.service`;
+              yield* units.stop(unit);
+              const names = yield* fs.readDirectory(directory);
+              yield* Effect.forEach(names, (name) =>
+                fs.remove(path.join(directory, name), { recursive: true }),
+              );
+              yield* units.clean(unit, ["state"]);
+            }).pipe(Effect.ignore, Effect.provide(SystemdUnits.layerSystem)),
+          ),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
