@@ -1,5 +1,6 @@
 /**
- * Whether this server can run VM threads now, with its image's upkeep, as every client sees it.
+ * Whether this server can run VM threads now, with its image's upkeep and jailer setup, as every
+ * client sees it.
  * Config loads, provider refreshes, settings changes and image builds starting or ending check
  * again, and a changed answer reaches every config subscriber without a reconnect.
  */
@@ -38,6 +39,13 @@ export const layer = Layer.effect(
     const changes = yield* PubSub.unbounded<VmAvailability>();
     const last = yield* Ref.make<string | undefined>(undefined);
     const updater = yield* VmImageUpdater.VmImageUpdater;
+    const requireJailer = Effect.gen(function* () {
+      if ((yield* settings.getSettings).vm.vmRequireJailer !== undefined) return;
+      yield* settings.updateSettings({ vm: { vmRequireJailer: true } });
+      yield* Effect.logInfo("VMs run only jailed from now on: the jailer setup is installed");
+    }).pipe(
+      Effect.catch((cause) => Effect.logWarning("Could not require the jailer for VMs", { cause })),
+    );
     const refresh: Effect.Effect<VmAvailability> = Effect.gen(function* () {
       const availability = yield* runtime.availability;
       // A host that can never run a VM never builds an image.
@@ -47,6 +55,8 @@ export const layer = Layer.effect(
       ) {
         return availability;
       }
+      // The first working setup turns the requirement on; only the user turns it off again.
+      if (availability.jailer?.status === "jailed") yield* requireJailer;
       const image = yield* updater.status;
       return image === undefined ? availability : { ...availability, image };
     }).pipe(

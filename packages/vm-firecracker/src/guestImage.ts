@@ -32,7 +32,7 @@ export interface PinnedFile {
   readonly archive?: { readonly sha256: string; readonly member: string };
 }
 
-const FIRECRACKER_VERSION = "v1.18.0";
+export const FIRECRACKER_VERSION = "v1.18.0";
 const FIRECRACKER_RELEASE = `firecracker-${FIRECRACKER_VERSION}-x86_64`;
 
 export const PINNED_FILES = {
@@ -52,6 +52,12 @@ export const PINNED_FILES = {
     mode: 0o644,
   },
 } satisfies Record<string, PinnedFile>;
+
+/** Firecracker's jailer, from the same release archive as `PINNED_FILES.firecracker`. */
+export const PINNED_JAILER = {
+  member: `release-${FIRECRACKER_VERSION}-x86_64/jailer-${FIRECRACKER_VERSION}-x86_64`,
+  sha256: "ddadbaa15b5c942271a83b7040ca7259c8ccf92a9e08d44cce0b86fa407ba460",
+};
 
 export const GUEST_IMAGE_FILES = ["firecracker", "vmlinux", "rootfs.ext4"] as const;
 export type GuestImageFile = (typeof GUEST_IMAGE_FILES)[number];
@@ -234,6 +240,31 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   yield* fs.rename(file, target);
   return "downloaded" as const;
 }, Effect.scoped);
+
+/**
+ * Downloads the pinned release archive into `directory` (empty, and only the caller's), checks it
+ * and extracts the pinned `firecracker` and `jailer`, each checked again.
+ */
+export const downloadFirecrackerRelease = Effect.fn("guestImage.downloadFirecrackerRelease")(
+  function* (directory: string, output: GuestImageOutput) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const pin = PINNED_FILES.firecracker;
+    const archive = path.join(directory, "release.tgz");
+    yield* say(output, `Downloading ${pin.url}`);
+    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+    const response = yield* client.get(pin.url);
+    yield* response.stream.pipe(Stream.run(fs.sink(archive)));
+    yield* verify(archive, pin.url, pin.archive.sha256);
+    const members = [pin.archive.member, PINNED_JAILER.member];
+    yield* runImageCommand(output, "tar", ["-xzf", archive, "-C", directory, "--", ...members]);
+    const firecracker = path.join(directory, pin.archive.member);
+    const jailer = path.join(directory, PINNED_JAILER.member);
+    yield* verify(firecracker, pin.url, pin.sha256);
+    yield* verify(jailer, pin.url, PINNED_JAILER.sha256);
+    return { firecracker, jailer };
+  },
+);
 
 const IMAGE_LABEL = "t3code-vm-image";
 

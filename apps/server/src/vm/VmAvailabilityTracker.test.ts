@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { FetchHttpClient } from "effect/http";
 
@@ -66,4 +67,51 @@ it.effect(
         });
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.scoped),
+);
+
+it.effect("requires the jailer once it first sees the setup, and never overrides a choice", () =>
+  Effect.gen(function* () {
+    const settings = yield* Ref.make<typeof DEFAULT_SERVER_SETTINGS>(DEFAULT_SERVER_SETTINGS);
+    const updates = yield* Ref.make(0);
+    const layer = VmAvailabilityTracker.layer.pipe(
+      Layer.provideMerge(
+        VmRuntimeFake.layer({ availability: { available: true, jailer: { status: "jailed" } } }),
+      ),
+      Layer.provide(
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          subscribeChanges: Effect.succeed(Stream.empty),
+          getSettings: Ref.get(settings),
+          updateSettings: (patch) =>
+            Ref.update(updates, (count) => count + 1).pipe(
+              Effect.andThen(
+                Ref.updateAndGet(settings, (current) => ({
+                  ...current,
+                  vm: { ...current.vm, ...patch.vm },
+                })),
+              ),
+            ),
+        }),
+      ),
+      Layer.provide(VmImageUpdater.layer),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "vm-availability-test-" })),
+      Layer.provide(
+        Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const tracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
+      yield* tracker.refresh;
+      assert.isTrue((yield* Ref.get(settings)).vm.vmRequireJailer);
+      yield* tracker.refresh;
+      assert.equal(yield* Ref.get(updates), 1);
+
+      yield* Ref.update(settings, (current) => ({
+        ...current,
+        vm: { ...current.vm, vmRequireJailer: false },
+      }));
+      yield* tracker.refresh;
+      assert.isFalse((yield* Ref.get(settings)).vm.vmRequireJailer);
+      assert.equal(yield* Ref.get(updates), 1);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped),
 );

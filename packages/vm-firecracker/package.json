@@ -31,6 +31,10 @@
       "types": "./src/systemdUnits.ts",
       "import": "./src/systemdUnits.ts"
     },
+    "./jailer": {
+      "types": "./src/jailer.ts",
+      "import": "./src/jailer.ts"
+    },
     "./process-records": {
       "types": "./src/processRecords.ts",
       "import": "./src/processRecords.ts"

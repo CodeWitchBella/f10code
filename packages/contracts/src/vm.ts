@@ -23,6 +23,11 @@ export const VmSettings = Schema.Struct({
    * turns. Implies `worktreeMeansVm`.
    */
   vmThreadsOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /**
+   * VMs never start without the jailer setup (`<server> vm install-jailer`). Unset until the
+   * server first sees a working setup, which turns it on; turning it off needs a confirmation.
+   */
+  vmRequireJailer: Schema.optionalKey(Schema.Boolean),
 });
 export type VmSettings = typeof VmSettings.Type;
 
@@ -33,6 +38,7 @@ export const VmSettingsPatch = Schema.Struct({
   idleTimeoutMinutes: Schema.optionalKey(VmIdleTimeoutMinutes),
   worktreeMeansVm: Schema.optionalKey(Schema.Boolean),
   vmThreadsOnly: Schema.optionalKey(Schema.Boolean),
+  vmRequireJailer: Schema.optionalKey(Schema.Boolean),
 });
 
 export const VM_HOST_NAME_MAX_LENGTH = 253;
@@ -186,12 +192,26 @@ export const VmImageStatus = Schema.Struct({
 });
 export type VmImageStatus = typeof VmImageStatus.Type;
 
+/**
+ * The host's jailer setup (`<server> vm install-jailer`). `jailed`: VMs run under Firecracker's
+ * jailer. `outdated`: installed for another server version or incomplete; `detail` says what.
+ */
+export const VmJailerStatus = Schema.Struct({
+  status: Schema.Literals(["jailed", "not-installed", "outdated"]),
+  detail: Schema.optionalKey(Schema.String),
+  /** The command that installs or updates it, to run in a terminal on the server's host. */
+  installCommand: Schema.optionalKey(Schema.String),
+});
+export type VmJailerStatus = typeof VmJailerStatus.Type;
+
 /** Whether this server can run VM threads; `detail` names the missing file, tool or device. */
 export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,
   reason: Schema.optionalKey(VmUnavailableReason),
   detail: Schema.optionalKey(Schema.String),
   image: Schema.optionalKey(VmImageStatus),
+  /** Absent where VMs can never run, and from servers that predate the jailer. */
+  jailer: Schema.optionalKey(VmJailerStatus),
 });
 export type VmAvailability = typeof VmAvailability.Type;
 
@@ -207,6 +227,8 @@ export const VmState = Schema.Struct({
   hibernated: Schema.optionalKey(Schema.Literal(true)),
   /** On `absent`: the thread had a VM until Delete VM removed it. */
   deleted: Schema.optionalKey(Schema.Literal(true)),
+  /** It runs, or its disk lives, under Firecracker's jailer. */
+  jailed: Schema.optionalKey(Schema.Literal(true)),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({
