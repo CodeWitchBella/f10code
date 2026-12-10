@@ -74,7 +74,7 @@ Installed copies never downgrade. Hold the staged builds that carry the problem 
 
 ## Website
 
-f10code.app's landing page is [`vm-fork/site/index.html`](../../vm-fork/site/index.html), one static file at the bucket root; R2 serves it for `/`. Upload it by hand after committing a change (the pre-commit formatter rewrites it). It is not versioned, so keep its cache short:
+f10code.app's landing page is [`vm-fork/site/index.html`](../../vm-fork/site/index.html), one static file at the bucket root; R2 serves it for `/`. Staging copies it from the stable build's commit and promotion uploads it, so the page describes the Stable build it links to: a change goes live with the first promotion that contains it. To fix a mistake sooner, upload it by hand; the next promotion replaces it with that commit's copy:
 
 ```sh
 export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true \
