@@ -943,9 +943,19 @@ const make = Effect.gen(function* () {
     yield* Deferred.await(watching);
     yield* units
       .startTransient(paths.unit, {
+        // The user manager hands units its whole environment (SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS
+        // and more), and UnsetEnvironment= only takes names. `env` execs, so MainPID stays Firecracker's.
         execStart: {
-          path: firecracker,
-          argv: [firecracker, "--api-sock", IN_VM.apiSocket, "--log-path", IN_VM.firecrackerLog],
+          path: "/usr/bin/env",
+          argv: [
+            "env",
+            "-i",
+            firecracker,
+            "--api-sock",
+            IN_VM.apiSocket,
+            "--log-path",
+            IN_VM.firecrackerLog,
+          ],
         },
         workingDirectory: paths.directory,
         before: stopsAfter === undefined ? undefined : [stopsAfter],

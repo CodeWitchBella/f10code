@@ -1009,6 +1009,7 @@ describe("FirecrackerVmRuntime", () => {
         const firecracker = `/proc/${state?.mainPid}`;
         assert.equal((yield* fs.readFileString(`${firecracker}/comm`)).trim(), "firecracker");
         assert.equal(yield* fs.readLink(`${firecracker}/cwd`), directory);
+        assert.equal(yield* fs.readFileString(`${firecracker}/environ`), "");
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(directory, "vmlinux"))).ino),
           Option.getOrUndefined((yield* fs.stat(path.join(IMAGES, "vmlinux"))).ino),
