@@ -10,7 +10,7 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 ## The boundary
 
 - **Two modes, picked per start.** With the per-user jailer setup installed (`vm install-jailer`,
-  [`VmJailerSetup.ts`](../../apps/server/src/vm/VmJailerSetup.ts),
+  [`jailerScript.ts`](../../packages/vm-firecracker/src/jailerScript.ts),
   [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)), every VM runs **jailed**; without
   it, **unjailed**. `chooseHome` in
   [`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts) is the
@@ -42,14 +42,19 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   a symlink before systemd binds it. The user's stores beside it (`images`, `layers`, `agents`,
   `claude`) are theirs. A thread directory is made by its unit's first start, so that start is
   stopped again before the boot writes in it; deleting a thread empties the directory and has
-  systemd clean it (`CleanUnit`). `vm uninstall-jailer` empties the user's folders as the user
+  systemd clean it (`CleanUnit`). The uninstall script empties the user's folders as the user
   (`runuser`) and only then removes the empty ones by name as root.
-- **The installer trusts nothing the user can write, except itself.** It runs with sudo,
-  downloads the pinned Firecracker release itself and checks the archive and both binaries,
-  because the binaries run as root and any copy in the user's files could have been swapped by
-  their processes. It names every system tool by its path, since sudo often carries the user's
-  `PATH`. The installer's own code is the exception: it runs from the server's install, so a
-  checkout or install the user can write gives their processes root once they run it. Detection
+- **No Node code runs as root: the installer is a printed script.** `vm install-jailer` and
+  `vm uninstall-jailer` run as the user and print a POSIX sh script for `sudo sh`, with the
+  account (from its passwd entry, checked again by the script with `id`), the pinned release's URL
+  and sha256s, and every file but the binaries baked in as literals, so it can be read before it
+  runs and nothing the user's processes can change between printing and running is trusted. The
+  script downloads the release itself as root and checks the archive and both binaries, because
+  they run as root and any copy in the user's files could have been swapped. It reads nothing from
+  its environment or arguments, names every tool by its path, parses whole before it runs (one
+  brace group: the script is the shell's stdin), and writes each file through a temporary file in
+  the same root-owned folder. Whatever prints the script decides what root runs: from an install
+  the user can write, only reading it protects them. Detection
   ([`detectJailer`](../../packages/vm-firecracker/src/jailer.ts)) checks each part's owner and
   mode, and the root-owned per-user `VERSION`, written last, vouches for what the user can't read
   (polkit's folder). A `VERSION` of another pin or format reads as `outdated`.

@@ -469,8 +469,8 @@ sudo usermod -aG kvm "$USER"</pre>
           </p>
           <p class="note">
             Firecracker runs as your user, under its jailer once you run
-            <code>sudo f10 vm install-jailer</code>. A VM thread stops accidents and prompt-injected
-            agents; it doesn't replace a separate machine.
+            <code>f10 vm install-jailer | sudo sh</code>. A VM thread stops accidents and
+            prompt-injected agents; it doesn't replace a separate machine.
             <a
               href="https://github.com/CodeWitchBella/t3code/blob/vm-threads/docs/user/vm-threads.md"
               >Read what is and isn't isolated</a

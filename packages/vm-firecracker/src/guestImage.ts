@@ -174,12 +174,9 @@ export const runImageCommand = Effect.fnUntraced(function* (
   command: string,
   args: ReadonlyArray<string>,
   capture = false,
-  env?: Record<string, string>,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(
-    ChildProcess.make(command, args, { stdin: "ignore", ...(env === undefined ? {} : { env }) }),
-  );
+  const child = yield* spawner.spawn(ChildProcess.make(command, args, { stdin: "ignore" }));
   const [stdout, , exitCode] = yield* Effect.all(
     [
       capture
@@ -243,39 +240,6 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   yield* fs.rename(file, target);
   return "downloaded" as const;
 }, Effect.scoped);
-
-/**
- * Downloads the pinned release archive into `directory` (empty, and only the caller's), checks it
- * and extracts the pinned `firecracker` and `jailer`, each checked again.
- */
-export const downloadFirecrackerRelease = Effect.fn("guestImage.downloadFirecrackerRelease")(
-  function* (directory: string, output: GuestImageOutput) {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const pin = PINNED_FILES.firecracker;
-    const archive = path.join(directory, "release.tgz");
-    yield* say(output, `Downloading ${pin.url}`);
-    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
-    const response = yield* client.get(pin.url);
-    yield* response.stream.pipe(Stream.run(fs.sink(archive)));
-    yield* verify(archive, pin.url, pin.archive.sha256);
-    const members = [pin.archive.member, PINNED_JAILER.member];
-    // The jailer installer runs this as root, often with the user's PATH: tar, and the gzip it
-    // runs, must be the system's.
-    yield* runImageCommand(
-      output,
-      "/usr/bin/tar",
-      ["-xzf", archive, "-C", directory, "--", ...members],
-      false,
-      { PATH: "/usr/bin:/usr/sbin" },
-    );
-    const firecracker = path.join(directory, pin.archive.member);
-    const jailer = path.join(directory, PINNED_JAILER.member);
-    yield* verify(firecracker, pin.url, pin.sha256);
-    yield* verify(jailer, pin.url, PINNED_JAILER.sha256);
-    return { firecracker, jailer };
-  },
-);
 
 const IMAGE_LABEL = "t3code-vm-image";
 

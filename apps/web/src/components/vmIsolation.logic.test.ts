@@ -183,13 +183,13 @@ describe("resolveVmImageStatus", () => {
 describe("resolveVmJailerStatus", () => {
   const missing = {
     status: "not-installed",
-    installCommand: "sudo f10 vm install-jailer",
+    installCommand: "f10 vm install-jailer | sudo sh",
   } as const;
 
   it("blocks VM starts only while the jailer is required and not working", () => {
     expect(resolveVmJailerStatus(missing, true)).toMatchObject({
       blocking: true,
-      installCommand: "sudo f10 vm install-jailer",
+      installCommand: "f10 vm install-jailer | sudo sh",
     });
     expect(resolveVmJailerStatus(missing, false).blocking).toBe(false);
     expect(

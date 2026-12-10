@@ -42,7 +42,7 @@ const config = Schema.decodeSync(ServerConfig)({
   settings: { vm: { vmRequireJailer: true } },
   vmAvailability: {
     available: true,
-    jailer: { status: "not-installed", installCommand: "sudo f10 vm install-jailer" },
+    jailer: { status: "not-installed", installCommand: "f10 vm install-jailer | sudo sh" },
   },
 });
 const environments: EnvironmentPresentation[] = [
@@ -112,7 +112,7 @@ it("asks before letting VMs run without the jailer, and shows how to install it"
     .element(screen.getByText("VMs can't start until it's installed.", { exact: false }))
     .toBeVisible();
   await expect
-    .element(screen.getByText("sudo f10 vm install-jailer", { exact: false }))
+    .element(screen.getByText("f10 vm install-jailer | sudo sh", { exact: false }))
     .toBeVisible();
   const toggle = screen.getByRole("switch", { name: "Require the jailer for VMs" });
   await expect.element(toggle).toBeChecked();

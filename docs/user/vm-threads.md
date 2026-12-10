@@ -53,19 +53,29 @@ Every VM runs T3 Code's image; you can't swap in your own. Toolchains a project 
 
 ## The jailer
 
-Firecracker's jailer locks each VM's Firecracker process into a folder of its own with no network (see [What a VM thread doesn't isolate](#what-a-vm-thread-doesnt-isolate)). It needs a one-time setup as root for your user, on the server's host:
+Firecracker's jailer locks each VM's Firecracker process into a folder of its own with no network (see [What a VM thread doesn't isolate](#what-a-vm-thread-doesnt-isolate)). It needs a one-time setup as root for your user, on the server's host. Run this as your user, not with `sudo` in front:
 
 ```sh
-sudo f10 vm install-jailer
+f10 vm install-jailer | sudo sh
 ```
 
-**Settings → Worktrees → VM isolation → Require the jailer** shows the exact command for your server, with a copy button. For a server run from a checkout, it's the `node` form: `sudo "$(command -v node)" apps/server/src/bin.ts vm install-jailer` from the checkout. The command downloads and verifies Firecracker and its jailer itself, installs them in `/usr/libexec/f10-vm`, and adds a systemd service template, a polkit rule that lets only your user start and stop your VMs, and a D-Bus policy file. On a host with SELinux on, such as Fedora, it also loads a small SELinux policy module, `f10-vm`, which lets polkit check that the service template is there. It prints every file it writes. Run it again whenever the setting says the setup is out of date, which happens after an F10 Code update that changes the setup or moves to a newer Firecracker: until then, VMs don't start (or, with **Require the jailer** off, start without the jailer).
+`f10 vm install-jailer` runs as you and only prints a shell script; `sudo sh` runs that script as root. F10 Code's own code never runs as root. To read the script first, save it, then run the saved copy:
 
-The command runs F10 Code's own code as root, from wherever the server is installed. Run it from an install only root can change, such as the packaged desktop app or a system-wide `f10`. If your user can write the install (a checkout, or a `node` in your home folder), anything running as your user could change that code before you run it, and so run as root too.
+```sh
+f10 vm install-jailer > install-jailer.sh
+less install-jailer.sh
+sudo sh install-jailer.sh
+```
+
+**Settings → Worktrees → VM isolation → Require the jailer** shows the exact command for your server, with a copy button. For a server run from a checkout, it's the `node` form, such as `node apps/server/src/bin.ts vm install-jailer | sudo sh` from the checkout.
+
+The script has your user name, uid and group, the Firecracker release's URL and checksums, and every file it writes other than the two binaries spelled out in it. It downloads Firecracker and its jailer itself with `curl`, checks them against those checksums, installs them in `/usr/libexec/f10-vm`, and adds a systemd service template, a polkit rule that lets only your user start and stop your VMs, and a D-Bus policy file. On a host with SELinux on, such as Fedora, it also loads a small SELinux policy module, `f10-vm`, which lets polkit check that the service template is there. It prints what it wrote. Run the command again whenever the setting says the setup is out of date, which happens after an F10 Code update that changes the setup or moves to a newer Firecracker: until then, VMs don't start (or, with **Require the jailer** off, start without the jailer).
+
+Whatever prints the script decides what root runs. If your user can change the install that prints it (a checkout, or an install in your home folder), anything running as your user could change the script too. Read the script before you run it, or print it from an install only root can change, such as the packaged desktop app or a system-wide `f10`.
 
 - Once it's installed, every VM runs jailed from its next start, and the VM badge's tooltip in the thread header says so. A VM made before moves to `/var/lib/f10-vm/<uid>` on its next start, with its disk; a hibernated one starts fresh instead of resuming.
 - **Require the jailer** turns on by itself the first time the server sees the setup. While it's on, a VM never starts without the jailer: if the setup is missing or out of date, starting fails and shows the install command. Turning it off asks for confirmation; VMs then run without the jailer whenever the setup isn't working. A VM that already moved to `/var/lib/f10-vm` never starts without it.
-- `sudo f10 vm uninstall-jailer` removes the setup, and refuses while a jailed VM runs. It deletes the jailed VMs' disks in `/var/lib/f10-vm/<uid>` (run it with `--yes` to confirm), or keeps them with `--keep-data`. VMs don't move back: with their disks deleted, those threads get a fresh VM from the thread's branch; with them kept, their VMs can't start until you install the jailer again.
+- `f10 vm uninstall-jailer | sudo sh` removes the setup, and refuses while a jailed VM runs. It deletes the jailed VMs' disks in `/var/lib/f10-vm/<uid>` (add `--yes` after `uninstall-jailer` to confirm), or keeps them with `--keep-data`. VMs don't move back: with their disks deleted, those threads get a fresh VM from the thread's branch; with them kept, their VMs can't start until you install the jailer again.
 - Jailed VMs are systemd system services (`f10-vm-<uid>@<id>.service`), so `journalctl -u 'f10-vm-*'` shows what systemd saw, which may need `sudo`.
 
 ## Start a VM thread

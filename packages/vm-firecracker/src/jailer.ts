@@ -1,8 +1,8 @@
 /**
- * The jailed mode's per-user host setup, which `<server> vm install-jailer` installs with sudo:
- * the pinned jailer and Firecracker, a template unit, a polkit rule for that user's units only,
- * a bus policy for CleanUnit, and under SELinux a policy module for the polkit rule. The server
- * only reads it.
+ * The jailed mode's per-user host setup, which the script `<server> vm install-jailer` prints
+ * installs as root: the pinned jailer and Firecracker, a template unit, a polkit rule for that
+ * user's units only, a bus policy for CleanUnit, and under SELinux a policy module for the polkit
+ * rule. The server only reads it.
  */
 import type { VmJailerStatus } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -14,11 +14,13 @@ import * as Path from "effect/Path";
 import { FIRECRACKER_VERSION } from "./guestImage.ts";
 
 /** Bumped whenever the installer writes something a server of this version needs differently. */
-export const JAILER_INSTALL_FORMAT = 3;
+export const JAILER_INSTALL_FORMAT = 4;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";
-const SYSTEMD_SYSTEM_DIRECTORY = "/etc/systemd/system";
+export const SYSTEMD_SYSTEM_DIRECTORY = "/etc/systemd/system";
+export const POLKIT_RULES_DIRECTORY = "/etc/polkit-1/rules.d";
+export const BUS_POLICY_DIRECTORY = "/etc/dbus-1/system.d";
 /** Where the jailer builds its chroots: a tmpfs only the unit's mount namespace sees. */
 const CHROOT_BASE = "/run/f10-vm-jail";
 
@@ -45,8 +47,8 @@ export const VmJailerHost = Context.Reference<{
     libexec: JAILER_DIRECTORY,
     stateRoot: JAILED_STATE_ROOT,
     systemdDirectory: SYSTEMD_SYSTEM_DIRECTORY,
-    polkitDirectory: "/etc/polkit-1/rules.d",
-    busPolicyDirectory: "/etc/dbus-1/system.d",
+    polkitDirectory: POLKIT_RULES_DIRECTORY,
+    busPolicyDirectory: BUS_POLICY_DIRECTORY,
     selinuxfs: "/sys/fs/selinux",
     owner: 0,
   }),

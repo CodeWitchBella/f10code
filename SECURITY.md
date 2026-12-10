@@ -136,9 +136,11 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   its chroot or network namespace through something T3 Code set up, when the
   jailer setup lets the user's processes change what runs as root, or when a
   VM starts unjailed while `vmRequireJailer` is on. `vm install-jailer` runs
-  the server's own code as root: an install the user can write (a checkout, a
-  user-owned `node`) gives the user's processes root once they run it, which
-  the user guide says, so that alone is not a finding. What a guest sends where
+  as the user and prints a shell script that the user runs as root with
+  `sudo sh`: whatever prints it decides what root runs, so a script printed
+  by an install the user can write (a checkout, a user-owned `node`) is only
+  as trustworthy as the user's processes. The user guide says to read it or
+  print it from a trusted install, so that alone is not a finding. What a guest sends where
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, its own branch, which reaches `origin` and whatever CI runs there)
   is within that grant.
@@ -159,7 +161,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
 - T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
 - Desktop preview isolation: [`preview/WebviewPreferences.ts`](apps/desktop/src/preview/WebviewPreferences.ts)
-- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the jailer setup in [`jailer.ts`](packages/vm-firecracker/src/jailer.ts) and [`vm/VmJailerSetup.ts`](apps/server/src/vm/VmJailerSetup.ts)
+- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the jailer setup in [`jailer.ts`](packages/vm-firecracker/src/jailer.ts) and the scripts that install it in [`jailerScript.ts`](packages/vm-firecracker/src/jailerScript.ts)
 
 ## How to audit and triage
 

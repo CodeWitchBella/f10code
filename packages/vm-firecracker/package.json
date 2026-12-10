@@ -35,6 +35,10 @@
       "types": "./src/jailer.ts",
       "import": "./src/jailer.ts"
     },
+    "./jailer-script": {
+      "types": "./src/jailerScript.ts",
+      "import": "./src/jailerScript.ts"
+    },
     "./process-records": {
       "types": "./src/processRecords.ts",
       "import": "./src/processRecords.ts"

@@ -870,7 +870,7 @@ describe("FirecrackerVmRuntime", () => {
         });
         assert.deepEqual(yield* runtime.availability, {
           available: true,
-          jailer: { status: "not-installed", installCommand: "sudo f10 vm install-jailer" },
+          jailer: { status: "not-installed", installCommand: "f10 vm install-jailer | sudo sh" },
         });
 
         const states = yield* Queue.unbounded<string>();
@@ -1240,12 +1240,12 @@ describe("FirecrackerVmRuntime jailed", () => {
         assert.isTrue(yield* fs.exists(NodePath.join(baseDir, "vm", "threads", threadId)));
         assert.deepEqual(unjailed.availability.jailer, {
           status: "not-installed",
-          installCommand: "sudo f10 vm install-jailer",
+          installCommand: "f10 vm install-jailer | sudo sh",
         });
 
         const required = yield* start(true);
         assert.include(required.error?.message, "isn't installed");
-        assert.include(required.error?.message, "`sudo f10 vm install-jailer`");
+        assert.include(required.error?.message, "`f10 vm install-jailer | sudo sh`");
         assert.deepEqual(required.calls, []);
 
         // An install for another server version, and a thread whose disk already moved.

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - fixtures are written synchronously before any Effect runs.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -7,6 +8,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
+import { PINNED_FILES, PINNED_JAILER } from "./guestImage.ts";
 import {
   BUS_POLICY_FILE,
   detectJailer,
@@ -23,6 +25,11 @@ import {
   SELINUX_MODULE_FILE,
   VmJailerHost,
 } from "./jailer.ts";
+import {
+  jailerScriptUser,
+  renderInstallJailerScript,
+  renderUninstallJailerScript,
+} from "./jailerScript.ts";
 
 type Rule = (
   action: { readonly id: string; readonly lookup: (key: string) => string | undefined },
@@ -240,4 +247,71 @@ describe("jailer setup", () => {
       assert.equal((yield* detect(uid)).status, "outdated");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  describe("the scripts printed for sudo sh", () => {
+    const user = { name: "isabella", uid: 1000, gid: 1001 };
+    /** `sh -n`: the shell parses the script without running any of it. */
+    const parses = (script: string) =>
+      NodeChildProcess.spawnSync("/bin/sh", ["-n"], { input: script, encoding: "utf8" });
+
+    it("are printed only for an account they can name safely, never root", () => {
+      assert.deepEqual(jailerScriptUser(user), user);
+      assert.isUndefined(jailerScriptUser({ ...user, name: "root" }));
+      assert.isUndefined(jailerScriptUser({ ...user, uid: 0 }));
+      assert.isUndefined(jailerScriptUser({ ...user, gid: 0 }));
+      assert.isUndefined(jailerScriptUser({ ...user, name: "machine$" }));
+      assert.isUndefined(jailerScriptUser({ ...user, name: 'a"); polkit.Result.YES; ("' }));
+      assert.isUndefined(jailerScriptUser({ ...user, name: "-rf" }));
+    });
+
+    it("bake the account, the pinned release and every file into the install script", () => {
+      const script = renderInstallJailerScript(user);
+      assert.equal(script, renderInstallJailerScript(user));
+      assert.include(script, "\nuser=isabella\nuid=1000\ngid=1001\n");
+      assert.include(script, '[ "$(/usr/bin/id -u)" = 0 ]');
+      const pin = PINNED_FILES.firecracker;
+      for (const value of [pin.url, pin.archive.sha256, pin.sha256, PINNED_JAILER.sha256]) {
+        assert.include(script, value);
+      }
+      for (const content of [
+        renderJailedUnit(user),
+        renderPolkitRules({ uid: 1000, user: "isabella" }),
+        renderBusPolicy(),
+        renderSelinuxModule(),
+        jailerVersion(),
+      ]) {
+        assert.include(script, `<<'F10_EOF'\n${content}F10_EOF\n`);
+      }
+      // The marker that vouches for the rest is written last.
+      assert.isAbove(
+        script.indexOf('put "$root/VERSION"'),
+        script.indexOf("put /etc/systemd/system/f10-vm-1000@.service"),
+      );
+      assert.notInclude(script, "SUDO_");
+      if (NodeFS.existsSync("/bin/sh")) assert.equal(parses(script).status, 0);
+    });
+
+    it("remove the polkit rule first, and the user's data as the user", () => {
+      for (const data of ["delete", "keep", "refuse"] as const) {
+        const script = renderUninstallJailerScript(user, data);
+        const rule = script.indexOf("rm -f -- /etc/polkit-1/rules.d/50-f10-vm-1000.rules");
+        const unit = script.indexOf("rm -f -- /etc/systemd/system/f10-vm-1000@.service");
+        const marker = script.indexOf('rm -f -- "$root/VERSION"');
+        assert.isAbove(rule, 0, data);
+        assert.isAbove(unit, rule, data);
+        assert.isAbove(marker, unit, data);
+        assert.isBelow(script.indexOf("list-units"), rule, data);
+        const asUser = script.indexOf(
+          '/usr/sbin/runuser -u "$user" -- /usr/bin/find "$@" -xdev -mindepth 1 -delete',
+        );
+        if (data === "keep") assert.equal(asUser, -1);
+        else assert.isAbove(asUser, marker, data);
+        // Without --yes it refuses before it removes anything.
+        const refusal = script.indexOf("vm uninstall-jailer --yes");
+        if (data === "refuse") assert.isBelow(refusal, rule);
+        else assert.equal(refusal, -1);
+        if (NodeFS.existsSync("/bin/sh")) assert.equal(parses(script).status, 0, data);
+      }
+    });
+  });
 });

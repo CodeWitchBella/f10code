@@ -362,7 +362,7 @@ const make = Effect.gen(function* () {
   // Callers run with their own context; the setup's location is the layer's.
   const jailerStatus = detectJailer(userId).pipe(Effect.provideService(VmJailerHost, jailerHost));
   const installJailerCommand =
-    config.installJailerCommand ?? `sudo ${CLI_COMMAND} vm install-jailer`;
+    config.installJailerCommand ?? `${CLI_COMMAND} vm install-jailer | sudo sh`;
 
   const agentDrives = yield* makeGuestAgentDrives(path.join(config.baseDir, "vm", "agents"));
   const guestAgentProbe = missingGuestAgent.pipe(provideHost);
