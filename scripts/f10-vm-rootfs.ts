@@ -42,6 +42,10 @@ class VmRootfsError extends Schema.TaggedError<VmRootfsError>()("VmRootfsError",
 
 const IMAGE_FOLDER = "packages/vm-firecracker/image";
 
+// Podman mounts a systemd service's notify socket into each RUN step, leaving its folders in
+// the image.
+delete process.env.NOTIFY_SOCKET;
+
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
 /** What a rebuild takes from a published manifest. */
@@ -138,6 +142,10 @@ const build = Effect.fn("vmRootfs.build")(function* (input: {
     return yield* new VmRootfsError({ detail: `${found.missing} was not found.` });
   }
 
+  const pinnedBase =
+    reproduce === undefined
+      ? undefined
+      : `${reproduce.baseImage.reference}@${reproduce.baseImage.digest}`;
   let packages: ReadonlyArray<string> = [];
   let sourcesList = "";
   yield* buildGuestImage({
@@ -148,10 +156,7 @@ const build = Effect.fn("vmRootfs.build")(function* (input: {
     rootfs: {
       build: found.tools,
       sourceDateEpoch,
-      baseImage:
-        reproduce === undefined
-          ? undefined
-          : `${reproduce.baseImage.reference}@${reproduce.baseImage.digest}`,
+      baseImage: pinnedBase,
       inspect: Effect.fn("vmRootfs.inspect")(function* (image) {
         sourcesList = yield* image.runBeside("cat", [`${image.mountPoint}/etc/apt/sources.list`]);
         const list = yield* image.runBeside("chroot", [
@@ -186,7 +191,7 @@ const build = Effect.fn("vmRootfs.build")(function* (input: {
     "inspect",
     "--format",
     "{{.Digest}}",
-    reference,
+    pinnedBase ?? reference,
   ]);
   const podmanVersion = (yield* capture(podman, ["--version"])).replace(/^podman version /, "");
   // mke2fs prints its version to stderr.

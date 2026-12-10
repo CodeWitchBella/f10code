@@ -435,7 +435,8 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     // mke2fs and resize2fs (e2fsprogs 1.47.1 and later) stamp the file system with it.
     const env = epoch === undefined ? undefined : { SOURCE_DATE_EPOCH: String(epoch) };
     // A fixed file system UUID and directory hash seed, so a build with SOURCE_DATE_EPOCH is
-    // byte-for-byte the same each time; mke2fs otherwise picks them at random.
+    // byte-for-byte the same each time; mke2fs otherwise picks them at random. Xattrs are left
+    // out: the image has none of its own, only the build host's SELinux labels.
     const identity =
       epoch === undefined
         ? []
@@ -444,7 +445,7 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
               "-U",
               asUuid(hash.slice(0, 32)),
               "-E",
-              `hash_seed=${asUuid(hash.slice(32))}`,
+              `hash_seed=${asUuid(hash.slice(32))},no_copy_xattrs`,
             ]),
           );
     // Rootless image mounts only exist inside podman's user namespace, where file owners are
@@ -500,12 +501,29 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
         runBeside: (command, args) => beside(command, args, true),
       });
     }
+    // Access and change times come from how this host's storage unpacked the base image, so a
+    // reproducible build writes from a copy with every atime at SOURCE_DATE_EPOCH (mke2fs clamps
+    // the copy's newer ctimes to it).
+    const tree = epoch === undefined ? mountPoint : path.join(staging, "tree");
+    if (epoch !== undefined) {
+      // Its owners are the image's, which only podman's user namespace can remove.
+      yield* Effect.acquireRelease(
+        beside("sh", [
+          "-c",
+          'cp -a "$0/." "$1" && find "$1" -exec touch -h -a -d "@$2" {} +',
+          mountPoint,
+          tree,
+          String(epoch),
+        ]),
+        () => beside("rm", ["-rf", tree], true).pipe(Effect.ignore),
+      );
+    }
     const image = path.join(staging, "rootfs.ext4");
     yield* say(input.output, "Writing rootfs.ext4");
     yield* beside(tools.mkfsExt4, [
       "-q",
       "-d",
-      mountPoint,
+      tree,
       "-L",
       "t3-rootfs",
       // Every VM mounts it read-only, so it needs no journal and no reserved blocks.
