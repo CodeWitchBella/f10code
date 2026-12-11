@@ -4,8 +4,8 @@
 # would hold its boot until the device timed out. The kernel has probed every drive before
 # systemd starts.
 case " $(cat /proc/cmdline) " in
-*" t3.setup="*) drive=vdf ;;
-*) drive=vde ;;
+*" t3.setup="*) drive=vdf user=vdg ;;
+*) drive=vde user=vdf ;;
 esac
 [ -e "/sys/block/$drive" ] || exit 0
 cat >"$1/opt-claude.mount" <<UNIT
@@ -20,3 +20,21 @@ Options=ro,nosuid,nodev
 UNIT
 mkdir -p "$1/local-fs.target.requires"
 ln -sf ../opt-claude.mount "$1/local-fs.target.requires/opt-claude.mount"
+
+# The user's Claude config comes after Claude's drive, when the host's setting hands one.
+[ -e "/sys/block/$user" ] || exit 0
+cat >"$1/t3-user-config.service" <<UNIT
+[Unit]
+Description=Lay the user's Claude config over the agent's
+DefaultDependencies=no
+RequiresMountsFor=/home/agent
+Before=t3-vm-agent.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/t3-user-config /dev/$user
+UNIT
+mkdir -p "$1/t3-vm-agent.service.wants"
+ln -sf ../t3-user-config.service "$1/t3-vm-agent.service.wants/t3-user-config.service"

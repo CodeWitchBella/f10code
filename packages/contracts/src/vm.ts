@@ -28,6 +28,11 @@ export const VmSettings = Schema.Struct({
    * server first sees a working setup, which turns it on; turning it off needs a confirmation.
    */
   vmRequireJailer: Schema.optionalKey(Schema.Boolean),
+  /**
+   * VM threads' Claude sees the user's `CLAUDE.md`, skills and enabled plugins from its instance's
+   * config folder, read-only. Never `settings.json`, which holds hooks, permissions and env values.
+   */
+  syncUserConfig: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type VmSettings = typeof VmSettings.Type;
 
@@ -39,6 +44,7 @@ export const VmSettingsPatch = Schema.Struct({
   worktreeMeansVm: Schema.optionalKey(Schema.Boolean),
   vmThreadsOnly: Schema.optionalKey(Schema.Boolean),
   vmRequireJailer: Schema.optionalKey(Schema.Boolean),
+  syncUserConfig: Schema.optionalKey(Schema.Boolean),
 });
 
 export const VM_HOST_NAME_MAX_LENGTH = 253;

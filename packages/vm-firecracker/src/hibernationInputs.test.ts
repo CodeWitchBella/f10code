@@ -38,6 +38,7 @@ describe("hibernationInputs", () => {
           agent: file("agent.sqfs"),
           setup: undefined,
           claude: file("2.1.0.sqfs"),
+          userConfig: undefined,
           dataDisk: file("data.ext4"),
           vsockPath: "/run/t3/v.sock",
           bootArgs: BOOT_ARGS,
@@ -61,12 +62,16 @@ describe("hibernationInputs", () => {
           "vsockPath",
         ]);
         assert.deepStrictEqual(yield* changed({ ...input, claude: undefined }), ["claude"]);
+        // The user's config changed, or the setting handing it was turned on.
+        assert.deepStrictEqual(yield* changed({ ...input, userConfig: file("layer") }), [
+          "userConfig",
+        ]);
         assert.deepStrictEqual(
           yield* changed({ ...input, setup: file("layer"), bootArgs: SETUP_LAYER_BOOT_ARGS }),
           ["setup", "bootArgs"],
         );
-        // Recorded before setup images: booted without one.
-        const { setup: _setup, ...older } = JSON.parse(recorded);
+        // Recorded before setup images and user config drives: booted without them.
+        const { setup: _setup, userConfig: _userConfig, ...older } = JSON.parse(recorded);
         assert.deepStrictEqual(
           yield* changedHibernationInputs(JSON.stringify(older), yield* hibernationInputs(input)),
           [],

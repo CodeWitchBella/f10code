@@ -338,7 +338,9 @@ describe("Claude in a thread's VM", () => {
         );
         yield* Deferred.await(result);
 
-        assert.equal(guest.command[0], CLAUDE_VM_BINARY);
+        // The guest shell adds the user's plugins from its own drive, then runs the CLI.
+        assert.deepEqual(guest.command.slice(0, 2), ["/bin/sh", "-c"]);
+        assert.deepEqual(guest.command.slice(3, 5), ["claude", CLAUDE_VM_BINARY]);
         assert.equal(guest.cwd, "/workspace");
         const { CLAUDE_AGENT_SDK_VERSION: _sdkVersion, ...guestEnv } = guest.env ?? {};
         assert.deepEqual(guestEnv, {

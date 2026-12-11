@@ -335,6 +335,7 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
       VmNetworkProxy.layerHandler,
       VmNetworkProxy.layerRepositorySource,
       VmClaude.layerSource,
+      VmClaude.layerUserConfigSource,
       VmImageUpdater.layerGate,
     ),
   ),

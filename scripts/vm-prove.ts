@@ -36,6 +36,7 @@ import * as SystemdUnits from "@t3tools/vm-firecracker/systemd";
 import {
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
+  VM_GUEST_USER_CONFIG,
   VM_GUEST_WORKSPACE,
 } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
@@ -1026,7 +1027,7 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
     placeholder: VM_GUEST_CREDENTIAL_PLACEHOLDER,
   });
   const found = yield* terminal.probe("search", {
-    roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, "/tmp", "/dev/shm"],
+    roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, VM_GUEST_USER_CONFIG, "/tmp", "/dev/shm"],
     needles: [...input.canaries, input.control],
     texts: [],
   });
@@ -1046,12 +1047,28 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   const shared = seen.mounts.filter(
     (mount) => SHARED_FILESYSTEMS.has(mount.type) || mount.type.startsWith("fuse"),
   );
-  const disks = seen.blockDevices.filter(
-    (device) => !/^(vda|vdb|vdc|vdd|vde|loop\d+|ram\d+)$/.test(device),
-  );
   const layerMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdc");
   const agentMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdd");
   const claudeMounts = seen.mounts.filter((mount) => mount.source === "/dev/vde");
+  // The user's Claude config, unless the server's setting is off: a read-only squashfs at
+  // /opt/claude-user, bound read-only only over files in ~/.claude. The binds also show at
+  // the home's source on the data disk (home-agent.mount binds /mnt/data/home).
+  const userConfigMounts = seen.mounts.filter((mount) => mount.source === "/dev/vdf");
+  const userConfigDrive =
+    userConfigMounts.some((mount) => mount.target === VM_GUEST_USER_CONFIG) &&
+    userConfigMounts.every(
+      (mount) =>
+        mount.type === "squashfs" &&
+        mount.options.includes("ro") &&
+        (mount.target === VM_GUEST_USER_CONFIG ||
+          mount.target.startsWith(`${VM_GUEST_HOME}/.claude/`) ||
+          mount.target.startsWith("/mnt/data/home/.claude/")),
+    );
+  const disks = seen.blockDevices.filter(
+    (device) =>
+      !/^(vda|vdb|vdc|vdd|vde|loop\d+|ram\d+)$/.test(device) &&
+      !(device === "vdf" && userConfigDrive),
+  );
   const readOnlySquashfsAt = (mounts: typeof seen.mounts, target: string) =>
     mounts.length > 0 &&
     mounts.every(
@@ -1078,7 +1095,7 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       P,
       "No shared host file system mounted; only the VM's own disks",
       shared.length === 0 && disks.length === 0,
-      `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}`,
+      `mounts: ${[...new Set(seen.mounts.map((mount) => mount.type))].join(" ")}; block devices: ${seen.blockDevices.join(" ")}; /dev/vdf: ${describeMounts(userConfigMounts)}`,
     ),
     check(
       P,
@@ -1371,7 +1388,7 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   const found = yield* terminal.probe(
     "search",
     {
-      roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, "/tmp", "/dev/shm"],
+      roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, VM_GUEST_USER_CONFIG, "/tmp", "/dev/shm"],
       needles: [...input.needles, input.control, needleFor("environment control", envControl)],
       texts: texts.map(([label, text]) => ({
         label,

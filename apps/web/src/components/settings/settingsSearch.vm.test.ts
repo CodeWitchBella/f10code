@@ -9,6 +9,7 @@ describe("searchSettings", () => {
       ["Require the jailer", "vm-require-jailer"],
       ["VM threads only", "vm-threads-only"],
       ["Worktree means VM", "vm-worktree-means-vm"],
+      ["Your Claude config in VMs", "vm-sync-user-config"],
       ["VM network allowlist", "vm-network-allowlist"],
       ["VM network credentials", "vm-network-credentials"],
       ["VM setup", "vm-setup-script"],

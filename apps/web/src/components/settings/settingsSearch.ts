@@ -355,6 +355,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("every new worktree starts a vm thread mobile agents scheduled tasks")],
   },
   {
+    id: "vm-sync-user-config",
+    title: msg("Your Claude config in VMs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("claude.md skills plugins sync user config read-only virtual machine")],
+  },
+  {
     id: "vm-vcpus",
     title: msg("VM vCPUs"),
     to: "/settings/vm-threads",

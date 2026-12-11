@@ -30,6 +30,9 @@ const encoder = new TextEncoder();
 export const VM_GUEST_WORKSPACE = "/workspace";
 /** The guest user `agent`'s home, also on the data disk. */
 export const VM_GUEST_HOME = "/home/agent";
+/** The user config drive's mount, whose `plugins/` the guest's Claude loads plugins from. */
+export const VM_GUEST_USER_CONFIG = "/opt/claude-user";
+export const VM_GUEST_USER_PLUGINS = `${VM_GUEST_USER_CONFIG}/plugins`;
 /** What the guest holds in place of a credential; the host's proxy swaps in the real one. */
 export const VM_GUEST_CREDENTIAL_PLACEHOLDER = "t3-vm-placeholder";
 /**
@@ -337,6 +340,15 @@ export const VmRepositorySource = Context.Reference<
 export const VmClaudeSource = Context.Reference<
   (threadId: ThreadId) => Effect.Effect<string | undefined, { readonly message: string }>
 >("t3/vm/VmClaudeSource", { defaultValue: () => () => Effect.undefined });
+
+/**
+ * The user config drive a thread's VM boots with, after Claude's: the user's `CLAUDE.md`, skills
+ * and plugins (`claudeUserConfig.ts`). Only a VM with Claude gets one. Without one (the default,
+ * or the setting off) the guest sees none of the user's config.
+ */
+export const VmUserConfigSource = Context.Reference<
+  (threadId: ThreadId) => Effect.Effect<string | undefined>
+>("t3/vm/VmUserConfigSource", { defaultValue: () => () => Effect.undefined });
 
 /**
  * What a VM start waits for before it boots: undefined while the image is current, otherwise the

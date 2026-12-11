@@ -17,6 +17,7 @@ import {
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
   VM_GUEST_PROXY_ENV,
+  VM_GUEST_USER_PLUGINS,
   VM_GUEST_WORKSPACE,
   type VmHandle,
   type VmPersistentProcess,
@@ -37,6 +38,18 @@ import { VM_ATTACHMENTS_DIR, type VmAttachmentPaths } from "../../vm/VmAttachmen
 import type { claudeMcpQueryOverrides, makeClaudeQueryOptions } from "./ClaudeAdapterV2.ts";
 
 export const CLAUDE_VM_BINARY = "/usr/local/bin/claude";
+/**
+ * The guest CLI's command: the shell adds one `--plugin-dir` per plugin on the user config drive
+ * the VM booted with, so the host needn't know which; a VM without the drive loads none.
+ */
+const claudeVmCommand = (command: string, args: ReadonlyArray<string>) => [
+  "/bin/sh",
+  "-c",
+  `cli=$1; shift; for dir in ${VM_GUEST_USER_PLUGINS}/*/; do [ -d "$dir" ] && set -- --plugin-dir "\${dir%/}" "$@"; done; exec "$cli" "$@"`,
+  "claude",
+  command,
+  ...args,
+];
 const GUEST_CLAUDE_DIR = `${VM_GUEST_HOME}/.claude`;
 
 /** Which placeholder the guest CLI sends: it must match the credential the proxy injects. */
@@ -166,8 +179,9 @@ export function claudeVmMcpOverrides(
 
 /**
  * What a VM thread's session uses in place of the adapter's readers of the host's Claude config.
- * Its CLI reads only the guest's own, so the host's launch arguments, settings files, skills and
- * task output must neither shape it nor reach it.
+ * Its CLI reads only the guest's own, so the host's launch arguments, settings files, skill
+ * listing and task output must neither shape it nor reach it. The user's config reaches the guest
+ * only as its read-only drive.
  */
 export const claudeVmHostReads = {
   readClaudeLaunchArgSettings: () => Effect.undefined,
@@ -278,7 +292,7 @@ export function spawnClaudeInVm(input: {
   const run = Effect.scoped(
     Effect.gen(function* () {
       const guest = yield* input.handle.spawnPersistent({
-        command: [input.options.command, ...input.options.args],
+        command: claudeVmCommand(input.options.command, input.options.args),
         env: claudeVmEnvironment(input.options.env, input.execution),
         cwd: input.options.cwd ?? VM_GUEST_WORKSPACE,
       });

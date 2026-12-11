@@ -116,6 +116,7 @@ import {
   VmProxyHandler,
   VmPullError,
   VmClaudeSource,
+  VmUserConfigSource,
   VmImageGate,
   VmRepositorySource,
   VmRuntime,
@@ -211,6 +212,7 @@ const IN_DIRECTORY = {
   rootfs: "rootfs.ext4",
   agent: "agent.sqfs",
   claude: "claude.sqfs",
+  userConfig: "user-config.sqfs",
   layer: THREAD_LAYER_FILE,
   setup: THREAD_SETUP_FILE,
   dataDisk: "data.ext4",
@@ -228,6 +230,7 @@ const IN_VM = {
   rootfs: inVm(IN_DIRECTORY.rootfs),
   agent: inVm(IN_DIRECTORY.agent),
   claude: inVm(IN_DIRECTORY.claude),
+  userConfig: inVm(IN_DIRECTORY.userConfig),
   layer: inVm(IN_DIRECTORY.layer),
   setup: inVm(IN_DIRECTORY.setup),
   dataDisk: inVm(IN_DIRECTORY.dataDisk),
@@ -240,7 +243,7 @@ const IN_VM = {
   pendingState: inVm(IN_DIRECTORY.pendingState),
 } as const;
 
-const BOOT_LINKS = ["kernel", "rootfs", "agent", "claude"] as const;
+const BOOT_LINKS = ["kernel", "rootfs", "agent", "claude", "userConfig"] as const;
 
 type ProjectLayers = Effect.Success<ReturnType<typeof makeProjectLayers>>;
 
@@ -353,6 +356,7 @@ const make = Effect.gen(function* () {
   const proxyHandler = yield* VmProxyHandler;
   const repositoryFor = yield* VmRepositorySource;
   const claudeFor = yield* VmClaudeSource;
+  const userConfigFor = yield* VmUserConfigSource;
   const imageGate = yield* VmImageGate;
   const environment = yield* HostProcess.Environment;
   const userId = yield* HostProcess.UserId;
@@ -484,6 +488,7 @@ const make = Effect.gen(function* () {
         rootfs: inDirectory(IN_DIRECTORY.rootfs),
         agent: inDirectory(IN_DIRECTORY.agent),
         claude: inDirectory(IN_DIRECTORY.claude),
+        userConfig: inDirectory(IN_DIRECTORY.userConfig),
       },
       serialLog: inDirectory(IN_DIRECTORY.serialLog),
       firecrackerLog: inDirectory(IN_DIRECTORY.firecrackerLog),
@@ -1679,20 +1684,26 @@ const make = Effect.gen(function* () {
       .ensure(tools.mksquashfs)
       .pipe(Effect.mapError(startFailure));
     const claudeDrive = yield* claudeFor(threadId).pipe(Effect.mapError(startFailure));
+    // The guest finds the user's config by its place after Claude's drive.
+    const userConfigDrive = claudeDrive === undefined ? undefined : yield* userConfigFor(threadId);
     const stored = (store: JailedStore, source: string) =>
       home.jailed ? storeCopy(home, store, source) : Effect.succeed(source);
-    const { kernel, rootfs, agent, claude } = yield* Effect.all({
+    const { kernel, rootfs, agent, claude, userConfig } = yield* Effect.all({
       kernel: stored("images", files.kernel),
       rootfs: stored("images", files.rootfs),
       agent: stored("agents", agentDrive),
       claude: claudeDrive === undefined ? Effect.undefined : stored("claude", claudeDrive),
+      // Kept beside Claude's drives, so their jailed copies share a store.
+      userConfig:
+        userConfigDrive === undefined ? Effect.undefined : stored("claude", userConfigDrive),
     }).pipe(Effect.mapError(fail("start")));
     const firecracker = home.jailed ? jailedFirecracker : files.firecracker;
 
-    const sources = { kernel, rootfs, agent, claude };
+    const sources = { kernel, rootfs, agent, claude, userConfig };
     const links = {
       ...paths.bootLinks,
       claude: claude === undefined ? undefined : paths.bootLinks.claude,
+      userConfig: userConfig === undefined ? undefined : paths.bootLinks.userConfig,
     };
     const inputsOver = (bootFiles: typeof sources) =>
       hibernationInputs({
@@ -1850,6 +1861,7 @@ const make = Effect.gen(function* () {
             agent: IN_VM.agent,
             setup: setup === undefined ? undefined : { path: IN_VM.setup, writable: false },
             claude: claude === undefined ? undefined : IN_VM.claude,
+            userConfig: userConfig === undefined ? undefined : IN_VM.userConfig,
             bootArgs,
             vcpuCount: settings.vcpuCount,
             memoryMib: settings.memoryMib,

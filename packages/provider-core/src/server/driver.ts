@@ -83,6 +83,11 @@ export interface ProviderInstance {
   readonly vmApiCredential?: (input: {
     readonly refresh: boolean;
   }) => Effect.Effect<ProviderVmApiCredential | undefined>;
+  /**
+   * The host folder holding the Claude Code config (`CLAUDE.md`, `skills/`, `plugins/`) whose
+   * user parts a VM thread's guest gets read-only, when the `syncUserConfig` VM setting is on.
+   */
+  readonly vmUserConfigDir?: string;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly auth?: ProviderAuthController;

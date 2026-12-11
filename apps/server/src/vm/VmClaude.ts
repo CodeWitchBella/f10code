@@ -12,7 +12,8 @@ import {
   type GuestClaude,
   makeClaudeDrives,
 } from "@t3tools/vm-firecracker/claude";
-import { VmClaudeSource } from "@t3tools/vm-firecracker/runtime";
+import { makeUserConfigDrives } from "@t3tools/vm-firecracker/claude-user-config";
+import { VmClaudeSource, VmUserConfigSource } from "@t3tools/vm-firecracker/runtime";
 import * as Context from "effect/Context";
 import type * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
@@ -28,7 +29,9 @@ import type { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { AGENT_SDK_VERSION, SDK_CLAUDE } from "./guestClaude.ts";
 
@@ -66,6 +69,8 @@ export interface VmClaudeProviders {
   readonly versionFor: (threadId: ThreadId) => Effect.Effect<string | null>;
   /** Every Claude instance's host version, now and after each change. */
   readonly versions: Stream.Stream<ReadonlyArray<string>>;
+  /** The config folder of the thread's provider instance, whose user parts its guest gets. */
+  readonly userConfigDirFor: (threadId: ThreadId) => Effect.Effect<string | null>;
 }
 
 export class VmClaude extends Context.Service<
@@ -75,6 +80,8 @@ export class VmClaude extends Context.Service<
     readonly driveFor: (
       threadId: ThreadId,
     ) => Effect.Effect<string, VmClaudeUnavailableError | VmClaudeUntrustedError>;
+    /** The user config drive a thread's VM boots with, if any; waits until `bind`. */
+    readonly userConfigFor: (threadId: ThreadId) => Effect.Effect<string | undefined>;
     readonly bind: (providers: VmClaudeProviders) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/vm/VmClaude") {}
@@ -90,8 +97,13 @@ export const make = Effect.gen(function* () {
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const path = yield* Path.Path;
   const environment = yield* HostProcess.Environment;
+  const settings = yield* ServerSettings.ServerSettingsService;
   const context = yield* Effect.context<DriveServices>();
   const drives = yield* makeClaudeDrives({
+    directory: path.join(baseDir, "vm", "claude"),
+    searchPath: environment.PATH,
+  });
+  const userConfigDrives = yield* makeUserConfigDrives({
     directory: path.join(baseDir, "vm", "claude"),
     searchPath: environment.PATH,
   });
@@ -152,6 +164,21 @@ export const make = Effect.gen(function* () {
       const providers = yield* Deferred.await(bound);
       return yield* driveForVersion(yield* providers.versionFor(threadId));
     }),
+    userConfigFor: Effect.fn("VmClaude.userConfigFor")(
+      function* (threadId: ThreadId) {
+        if (!(yield* settings.getSettings).vm.syncUserConfig) return undefined;
+        const providers = yield* Deferred.await(bound);
+        const configDir = yield* providers.userConfigDirFor(threadId);
+        if (configDir === null) return undefined;
+        return yield* userConfigDrives.ensure(configDir).pipe(Effect.provideContext(context));
+      },
+      // Unreadable settings, or a failed drive: the guest boots without the user's config.
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not hand the user's Claude config to a VM", cause).pipe(
+          Effect.as(undefined),
+        ),
+      ),
+    ),
     bind: Effect.fn("VmClaude.bind")(function* (providers: VmClaudeProviders) {
       yield* Deferred.succeed(bound, providers);
       yield* providers.versions.pipe(
@@ -173,11 +200,20 @@ export const layerSource = Layer.effect(
   }),
 );
 
+/** Gives VMs the user's Claude config drive; provide it to the VM runtime layer. */
+export const layerUserConfigSource = Layer.effect(
+  VmUserConfigSource,
+  Effect.gen(function* () {
+    return (yield* VmClaude).userConfigFor;
+  }),
+);
+
 /** Binds the thread's provider instance and its host version, from the layers above the VMs. */
 export const layerBind = Layer.effectDiscard(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const providers = yield* ProviderRegistry.ProviderRegistry;
+    const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const claudeVersions = (all: ReadonlyArray<{ driver: string; version: string | null }>) =>
       [
         ...new Set(
@@ -197,6 +233,15 @@ export const layerBind = Layer.effectDiscard(
             (candidate) => candidate.instanceId === thread.providerInstanceId,
           );
           return provider?.driver === CLAUDE_DRIVER ? provider.version : null;
+        },
+        Effect.orElseSucceed(() => null),
+      ),
+      userConfigDirFor: Effect.fn("VmClaude.userConfigDirFor")(
+        function* (threadId: ThreadId) {
+          const thread = yield* projections.findThread(threadId);
+          if (thread === null) return null;
+          const instance = yield* instances.getInstance(thread.providerInstanceId);
+          return instance?.vmUserConfigDir ?? null;
         },
         Effect.orElseSucceed(() => null),
       ),

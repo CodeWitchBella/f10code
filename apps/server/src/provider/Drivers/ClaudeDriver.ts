@@ -605,6 +605,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(Path.Path, path),
         ),
       vmApiCredential: vmCredential.get,
+      vmUserConfigDir: configDir,
       orchestrationAdapter,
       textGeneration,
       consumeResetCredit,

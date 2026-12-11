@@ -257,6 +257,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
   const { connectedEnvironments } = useSettingsScope();
   const worktreeMeansVm = useScopedSettings((settings) => settings.vm.worktreeMeansVm);
   const vmThreadsOnly = useScopedSettings((settings) => settings.vm.vmThreadsOnly);
+  const syncUserConfig = useScopedSettings((settings) => settings.vm.syncUserConfig);
   const updateVmSettings = useUpdateVmSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
   const readOnlyReason = vmSettingsReadOnlyReason(connectedEnvironments, manageableIds, m);
@@ -354,6 +355,21 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
             disabled={vmThreadsOnly}
             onCheckedChange={(checked) => updateVmSettings({ worktreeMeansVm: Boolean(checked) })}
             aria-label={gt`Start every new worktree as a VM thread`}
+          />
+        }
+      />
+      <SettingsRow
+        {...setting("vm-sync-user-config")}
+        serverScoped
+        settingKeys={["vm"]}
+        writeScope={AuthProvidersManageScope}
+        description={gt`Claude in VM threads sees your CLAUDE.md, skills and enabled plugins from its instance's config folder, read-only. Never settings.json, which holds hooks, permissions and environment values. The agent can read and send out what these files hold, so turn this off if they hold anything sensitive. Applies the next time a VM starts.`}
+        control={
+          <ScopedSwitch
+            settingKeys={["vm"]}
+            checked={syncUserConfig}
+            onCheckedChange={(checked) => updateVmSettings({ syncUserConfig: Boolean(checked) })}
+            aria-label={gt`Give VM threads your Claude config`}
           />
         }
       />

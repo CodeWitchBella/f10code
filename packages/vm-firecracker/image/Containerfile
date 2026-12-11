@@ -4,8 +4,9 @@
 # Projects add their toolchains with a setup (`t3-setup`), whose changes their VMs
 # mount over this image (`t3-init`). At runtime only /workspace, /home/agent, /tmp
 # and /run are writable. A project's files come from its project layer, T3 Code's
-# guest agent from its own drive at /opt/t3 and Claude from another at
-# /opt/claude, not the image.
+# guest agent from its own drive at /opt/t3, Claude from another at
+# /opt/claude and the user's Claude config, when the host hands it, from a third
+# at /opt/claude-user, not the image.
 #
 # systemd is PID 1. The disks are `.mount` units and `t3-claude-generator`, the
 # guest's services are the `t3-*` units, and the host's SendCtrlAltDel reboots
@@ -44,7 +45,7 @@ RUN --mount=type=bind,source=repro-sources-list.sh,target=/run/repro-sources-lis
   && useradd --system --gid clock --shell /usr/sbin/nologin --home-dir /nonexistent --no-create-home clock \
   && install -d -o agent -g agent -m 0755 /home/agent /workspace \
   && install -d -m 0700 /mnt/data /mnt/layer /mnt/t3-setup /mnt/t3-root /mnt/t3-old \
-  && install -d -m 0755 /opt/claude /opt/t3 /usr/local/share/t3 \
+  && install -d -m 0755 /opt/claude /opt/claude-user /opt/t3 /usr/local/share/t3 \
   && mv /etc/ssl/certs/ca-certificates.crt /usr/local/share/t3/ca-certificates.crt \
   && ln -s /run/t3/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt \
   && ln -s /opt/claude/claude /usr/local/bin/claude \
@@ -64,6 +65,7 @@ COPY --chmod=0755 t3-data-setup /usr/local/sbin/t3-data-setup
 COPY --chmod=0755 t3-ca-setup /usr/local/sbin/t3-ca-setup
 COPY --chmod=0755 t3-init /usr/local/sbin/t3-init
 COPY --chmod=0755 t3-setup /usr/local/sbin/t3-setup
+COPY --chmod=0755 t3-user-config /usr/local/sbin/t3-user-config
 COPY --chmod=0755 t3-claude-generator /etc/systemd/system-generators/t3-claude-generator
 COPY --chmod=0755 t3-setup-generator /etc/systemd/system-generators/t3-setup-generator
 COPY --chmod=0644 mnt-data.mount mnt-layer.mount opt-t3.mount workspace.mount home-agent.mount \

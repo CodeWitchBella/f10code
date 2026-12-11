@@ -21,6 +21,8 @@ const HibernationInputs = Schema.Struct({
   // Recorded only since setup images exist; a record without it booted without one.
   setup: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   claude: Schema.NullOr(Schema.String),
+  // Recorded only since user config drives exist; a record without it booted without one.
+  userConfig: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   dataDisk: Schema.String,
   // The snapshot's device state keeps the cache type it booted with.
   dataDiskCacheType: Schema.String,
@@ -69,6 +71,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
   readonly agent: string;
   readonly setup: string | undefined;
   readonly claude: string | undefined;
+  readonly userConfig: string | undefined;
   readonly dataDisk: string;
   readonly vsockPath: string;
   readonly bootArgs: string;
@@ -84,6 +87,7 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
     agent: yield* fileIdentity(fs, input.agent),
     setup: input.setup === undefined ? null : yield* fileIdentity(fs, input.setup),
     claude: input.claude === undefined ? null : yield* fileIdentity(fs, input.claude),
+    userConfig: input.userConfig === undefined ? null : yield* fileIdentity(fs, input.userConfig),
     dataDisk: input.dataDisk,
     dataDiskCacheType: DATA_DISK_CACHE_TYPE,
     vsockPath: input.vsockPath,

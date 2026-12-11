@@ -183,6 +183,8 @@ export interface VmBootConfig {
   /** The project's setup image, or the setup build's writable output; `bootArgs` must say which. */
   readonly setup?: { readonly path: string; readonly writable: boolean } | undefined;
   readonly claude: string | undefined;
+  /** The user's Claude config; only after Claude's, whose drive the guest finds it by. */
+  readonly userConfig?: string | undefined;
   readonly bootArgs: string;
   readonly vcpuCount: number;
   readonly memoryMib: number;
@@ -234,6 +236,9 @@ export const bootVm = Effect.fn("VmRuntime.bootVm")(
       ...(config.claude === undefined
         ? []
         : [["/drives/claude", drive("claude", config.claude)] as const]),
+      ...(config.claude === undefined || config.userConfig === undefined
+        ? []
+        : [["/drives/user_config", drive("user_config", config.userConfig)] as const]),
       ["/vsock", { guest_cid: config.guestCid, uds_path: config.vsockPath }],
       ["/actions", { action_type: "InstanceStart" }],
     ];

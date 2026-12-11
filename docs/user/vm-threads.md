@@ -9,7 +9,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - **Files**: The VM has its own disk holding a clone of the thread's branch at `/workspace`. Your home folder, Claude and T3 Code settings, other projects, and uncommitted changes in your project folder are not in it.
 - **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, adds the project's [network credentials](#network-credentials) to requests for their hosts, and pushes upstream with your Git credentials on the host.
 - **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
-- **Agent configuration**: Claude starts with an empty Claude folder: no MCP servers, plugins, skills, settings, or `CLAUDE.md` from your machine, and none of the provider instance's launch arguments. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
+- **Agent configuration**: Claude gets no MCP servers, settings (`settings.json` holds hooks, permissions and environment values), login, or history from your machine, and none of the provider instance's launch arguments. Unless you turn off [**Your Claude config in VMs**](#your-claude-config), it gets a read-only copy of your `CLAUDE.md`, skills and plugins. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
 - **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), and wait for its own background work (`t3_background_wait`). It can't start, read, or control other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are not available.
 
 ## What a VM thread doesn't isolate
@@ -20,7 +20,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
   Either way, don't use a VM thread in place of a separate machine or user account.
 
-- **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
+- **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
 - **Your repository**: The VM can fetch every branch of the project's repository, and its remote-tracking branches such as `origin/main` from every remote you've fetched (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository, and in your project folder's files when that branch is checked out there, and go on to your push remote as you, so treat that branch like one from an untrusted contributor, including any CI it triggers and any script in it you run.
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings), and a single push from a VM is limited to 1 GiB.
 
@@ -137,6 +137,14 @@ A VM thread's [terminals](./terminal.md) open `bash` inside its VM, as the user 
 
 A terminal's shell uses T3 Code's proxy like the agent's commands do, so allowed hosts answer there too. Outside a turn, a blocked request shows only its error in the terminal: `Blocked by T3 Code's VM network policy: …`.
 
+## Your Claude config
+
+With **Settings → VM threads → Your Claude config in VMs** on (the default), a VM thread's Claude gets your `CLAUDE.md`, your skills, and the plugins you installed for your user and turned on, from the Claude folder of the thread's Claude instance (`~/.claude`, or the instance's own folder). They're read-only in the VM: the agent can't change them, and nothing it changes reaches your machine. Settings, logins, history and the rest of the folder never go in. Plugins can bring hooks and MCP servers of their own; those run inside the VM, under its network policy.
+
+T3 Code copies these files when a VM starts, so a change shows up the next time a VM starts, and a saved VM then starts fresh. A link that leads out of the skill or plugin it's in, a link at `CLAUDE.md`, `skills` or `plugins`, files T3 Code can't read, `.git` folders, and skills or plugins past 256 MB or 20,000 files in total are left out, and the server log says which. A VM's terminals see your `CLAUDE.md` and skills; to load a plugin there too, run `claude --plugin-dir /opt/claude-user/plugins/<plugin>`.
+
+The agent can read these files and, like anything else it reads, send them to the hosts the VM can reach. Turn the setting off if they hold anything you wouldn't hand an untrusted agent; VMs then start without them.
+
 ## Network allowlist
 
 Each project has its own list in **Settings → Projects → (project) → VM threads → Network allowlist**:
@@ -207,6 +215,7 @@ The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree
 
 - **Require the jailer**: see [The jailer](#the-jailer).
 - **VM threads only** and **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
+- **Your Claude config in VMs** (on by default): see [Your Claude config](#your-claude-config).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).

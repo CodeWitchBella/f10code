@@ -1,0 +1,32 @@
+#!/bin/sh
+# Mounts the user's Claude config drive (made on the host from their CLAUDE.md, skills and
+# plugins) read-only at /opt/claude-user, and binds CLAUDE.md and skills/ over the agent's
+# ~/.claude, where Claude reads them; the host names /opt/claude-user/plugins as Claude's plugin
+# folder. What the agent keeps there itself stays underneath and returns when the host stops
+# handing the drive. Root runs this before the guest agent starts, so none of the agent's
+# processes run meanwhile; it still never mounts onto or through a link the agent left.
+set -eu
+src=/opt/claude-user
+dir=/home/agent/.claude
+mount -t squashfs -o ro,nosuid,nodev "$1" "$src"
+as_agent() { setpriv --reuid=1000 --regid=1000 --clear-groups -- "$@"; }
+if [ -L "$dir" ]; then
+  echo "t3-user-config: $dir is a link, so the user's Claude config isn't laid over it"
+  exit 0
+fi
+as_agent mkdir -p "$dir"
+for name in CLAUDE.md skills; do
+  [ -e "$src/$name" ] || continue
+  target="$dir/$name"
+  if [ -L "$target" ]; then
+    echo "t3-user-config: $target is a link, so the user's $name isn't laid over it"
+    continue
+  fi
+  if [ -d "$src/$name" ]; then
+    [ -e "$target" ] || as_agent mkdir "$target"
+  else
+    [ -e "$target" ] || as_agent touch "$target"
+  fi
+  mount --bind -o ro "$src/$name" "$target" ||
+    echo "t3-user-config: couldn't lay the user's $name over $target"
+done

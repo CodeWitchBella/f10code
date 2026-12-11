@@ -28,6 +28,7 @@ import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { makeUserConfigDrives } from "./claudeUserConfig.ts";
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
 import { currentImageDirectory } from "./guestImage.ts";
 import {
@@ -46,11 +47,13 @@ import * as SystemdUnits from "./systemdUnits.ts";
 import * as VmProxy from "./VmProxy.ts";
 import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
 import {
+  VmClaudeSource,
   VmImageGate,
   VmProxyHandler,
   VmRepositorySource,
   VmRuntime,
   VmRuntimeConfig,
+  VmUserConfigSource,
   shortHash,
   type VmBootError,
   type VmHandle,
@@ -215,6 +218,9 @@ const buildRuntime = (input: {
     Effect.Effect<void, { readonly message: string }> | undefined,
     { readonly message: string }
   >;
+  /** Drives the VM boots with for Claude and the user's Claude config. */
+  readonly claude?: string;
+  readonly userConfig?: string;
   readonly scope: Scope.Scope;
 }) =>
   Effect.sync(() => {
@@ -258,6 +264,12 @@ const buildRuntime = (input: {
           Layer.provide(Layer.succeed(VmProxyHandler, input.proxy)),
           Layer.provide(
             Layer.succeed(VmRepositorySource, input.repository ?? (() => Effect.undefined)),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(VmClaudeSource, () => Effect.succeed(input.claude)),
+              Layer.succeed(VmUserConfigSource, () => Effect.succeed(input.userConfig)),
+            ),
           ),
           Layer.provide(
             Layer.succeed(VmImageGate, {
@@ -432,6 +444,99 @@ describe("FirecrackerVmRuntime", () => {
         const refused = yield* Effect.flip(runtime.ensure(threadId));
         assert.equal(refused.message, "The VM image is out of date.");
         yield* awaitState((state) => state.failure?.message === "The VM image is out of date.");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(hasKvmAndImages)(
+    "lays the user's Claude config over the agent's, where the guest can't change it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-user-config-" });
+        const hostEnv = { PATH: HOST_PATH, HOME: baseDir, GIT_CONFIG_NOSYSTEM: "1" };
+        const project = path.join(baseDir, "project");
+        for (const args of [
+          ["init", "-q", "-b", "main", project],
+          ["-C", project, "commit", "-q", "--allow-empty", "-m", "init"],
+        ]) {
+          const result = yield* runGit(
+            baseDir,
+            ["-c", "user.name=host", "-c", "user.email=host@example.com", ...args],
+            hostEnv,
+          );
+          assert.equal(result.exitCode, 0, result.stderr);
+        }
+        // The user config drive's place comes after a Claude drive, which any squashfs stands in for.
+        const claudeContents = path.join(baseDir, "claude-contents");
+        yield* fs.makeDirectory(claudeContents);
+        yield* fs.writeFileString(path.join(claudeContents, "claude"), "#!/bin/sh\n");
+        const claude = path.join(baseDir, "claude.sqfs");
+        const squashed = yield* spawner.exitCode(
+          ChildProcess.make("mksquashfs", [claudeContents, claude, "-all-root", "-no-progress"]),
+        );
+        assert.equal(squashed, 0);
+        const config = path.join(baseDir, ".claude");
+        const plugin = path.join(config, "plugins", "cache", "market", "tool", "1.0.0");
+        yield* fs.makeDirectory(path.join(config, "skills", "review"), { recursive: true });
+        yield* fs.makeDirectory(path.join(plugin, ".claude-plugin"), { recursive: true });
+        yield* fs.writeFileString(path.join(config, "CLAUDE.md"), "Be brief.\n");
+        yield* fs.writeFileString(path.join(config, "skills", "review", "SKILL.md"), "review\n");
+        yield* fs.writeFileString(path.join(plugin, ".claude-plugin", "plugin.json"), "{}\n");
+        yield* fs.writeFileString(
+          path.join(config, "settings.json"),
+          JSON.stringify({ enabledPlugins: { "tool@market": true } }),
+        );
+        yield* fs.writeFileString(
+          path.join(config, "plugins", "installed_plugins.json"),
+          JSON.stringify({ plugins: { "tool@market": [{ scope: "user", installPath: plugin }] } }),
+        );
+        const drives = yield* makeUserConfigDrives({
+          directory: path.join(baseDir, "vm", "claude"),
+          searchPath: HOST_PATH,
+        });
+        const userConfig = yield* drives.ensure(config);
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const runtime = yield* buildRuntime({
+          baseDir,
+          scope,
+          repository: () =>
+            Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
+          claude,
+          ...(userConfig === undefined ? {} : { userConfig }),
+        });
+        const handle = yield* runtime.ensure(ThreadId.make("vm-user-config-test"));
+
+        const result = yield* handle.exec({
+          command: [
+            "sh",
+            "-c",
+            [
+              "cat /home/agent/.claude/CLAUDE.md",
+              "cat /home/agent/.claude/skills/review/SKILL.md",
+              "ls /opt/claude-user/plugins/tool@market/.claude-plugin",
+              "echo changed > /home/agent/.claude/CLAUDE.md || echo refused",
+              "touch /home/agent/.claude/skills/new || echo refused",
+              "umount /home/agent/.claude/skills || echo refused",
+              // Claude's own state beside them stays writable.
+              "mkdir -p /home/agent/.claude/projects && echo writable",
+            ].join("; "),
+          ],
+        });
+        assert.deepStrictEqual(result.stdout.trim().split("\n"), [
+          "Be brief.",
+          "review",
+          "plugin.json",
+          "refused",
+          "refused",
+          "refused",
+          "writable",
+        ]);
+        yield* Scope.close(scope, Exit.void);
+        yield* fs.remove(path.join(baseDir, "vm"), { recursive: true });
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

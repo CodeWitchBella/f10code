@@ -23,6 +23,10 @@
       "types": "./src/claudeDrives.ts",
       "import": "./src/claudeDrives.ts"
     },
+    "./claude-user-config": {
+      "types": "./src/claudeUserConfig.ts",
+      "import": "./src/claudeUserConfig.ts"
+    },
     "./proxy": {
       "types": "./src/VmProxy.ts",
       "import": "./src/VmProxy.ts"

@@ -151,6 +151,13 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   is in the VM. A guest that can push to the project folder's own branch can
   change it, as it can that folder's files. The host never boots a thread's VM
   as a setup build: only the host sets `t3.setup=build`.
+  While `syncUserConfig` is on (the default), the guest also gets a read-only
+  copy of the Claude instance's `CLAUDE.md`, skills and enabled user plugins,
+  which a prompt-injected agent can read and send out through those routes,
+  and whose plugin hooks and MCP servers run in the guest; the user guide says
+  to turn it off for sensitive content. It is a finding when anything else of
+  the config folder reaches the guest (`settings.json`, credentials, history,
+  a link out of a skill or plugin), or when the host runs anything of it.
 - An attacker already running code as the same OS user. That includes one whose
   only move is to rewrite files that user owns outside a workspace: T3 Code's
   data directory, its installed helpers, the user's own config. Another OS
@@ -168,7 +175,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
 - T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
 - Desktop preview isolation: [`preview/WebviewPreferences.ts`](apps/desktop/src/preview/WebviewPreferences.ts)
-- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the jailer setup in [`jailer.ts`](packages/vm-firecracker/src/jailer.ts) and the scripts that install it in [`jailerScript.ts`](packages/vm-firecracker/src/jailerScript.ts)
+- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), what of the user's Claude config crosses in [`claudeUserConfig.ts`](packages/vm-firecracker/src/claudeUserConfig.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the jailer setup in [`jailer.ts`](packages/vm-firecracker/src/jailer.ts) and the scripts that install it in [`jailerScript.ts`](packages/vm-firecracker/src/jailerScript.ts)
 
 ## How to audit and triage
 

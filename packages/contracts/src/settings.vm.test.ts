@@ -22,6 +22,7 @@ describe("ServerSettings VM isolation", () => {
       idleTimeoutMinutes: 2,
       worktreeMeansVm: true,
       vmThreadsOnly: true,
+      syncUserConfig: true,
     });
     expect(decodeServerSettings({ vm: { vcpuCount: 8 } }).vm).toMatchObject({
       vcpuCount: 8,

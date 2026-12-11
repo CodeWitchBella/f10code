@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { AGENT_SDK_VERSION, SDK_CLAUDE } from "./guestClaude.ts";
 import * as VmClaude from "./VmClaude.ts";
 
@@ -79,7 +80,15 @@ const releases = Layer.succeed(
 );
 
 const layer = ServerConfig.layerTest(process.cwd(), { prefix: "vm-claude-test-" }).pipe(
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, Digest.layerWebCrypto, releases, verifier)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      NodeServices.layer,
+      Digest.layerWebCrypto,
+      releases,
+      verifier,
+      ServerSettings.layerTest(),
+    ),
+  ),
 );
 
 // A T3 home whose store already holds the SDK's pin and `others`.
@@ -120,6 +129,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
         yield* claude.bind({
           versionFor: (threadId) => Effect.succeed(hostVersions[threadId] ?? null),
           versions: Stream.empty,
+          userConfigDirFor: () => Effect.succeed(null),
         });
 
         assert.equal(yield* claude.driveFor(ThreadId.make("tested")), home.drive("9.9.1"));
@@ -174,6 +184,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
             Stream.make(["9.9.1"]),
             Stream.fromEffect(Deferred.succeed(prepared, undefined)).pipe(Stream.drain),
           ),
+          userConfigDirFor: () => Effect.succeed(null),
         });
         yield* Deferred.await(prepared);
 
@@ -181,6 +192,32 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
           `${SDK_CLAUDE.version}.verified.sqfs`,
           "9.9.1.verified.sqfs",
         ]);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("hands a VM the user's Claude config only while the setting is on", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const configDir = yield* fs.makeTempDirectoryScoped({ prefix: "vm-claude-config-" });
+        yield* fs.writeFileString(`${configDir}/CLAUDE.md`, "Be brief.\n");
+        const thread = ThreadId.make("thread");
+        const userConfigFor = Effect.fn(function* (syncUserConfig: boolean) {
+          const claude = yield* VmClaude.make.pipe(
+            Effect.provide(ServerSettings.layerTest({ vm: { syncUserConfig } })),
+          );
+          yield* claude.bind({
+            versionFor: () => Effect.succeed(null),
+            versions: Stream.empty,
+            userConfigDirFor: () => Effect.succeed(configDir),
+          });
+          return yield* claude.userConfigFor(thread);
+        });
+
+        assert.match(
+          (yield* userConfigFor(true)) ?? "",
+          /\/vm\/claude\/[0-9a-f]{16}\.user-config$/u,
+        );
+        assert.isUndefined(yield* userConfigFor(false));
       }).pipe(Effect.scoped),
     );
 
@@ -195,6 +232,7 @@ describe.runIf(hasSquashfsTools)("VmClaude", () => {
             Stream.make(["9.9.1"]),
             Stream.fromEffect(Deferred.succeed(prepared, undefined)).pipe(Stream.drain),
           ),
+          userConfigDirFor: () => Effect.succeed(null),
         });
         yield* Deferred.await(prepared);
 

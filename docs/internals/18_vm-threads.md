@@ -169,14 +169,27 @@ refused.
   launch and the turn start wait for the check (`awaitProviderCheck`), so no decision does I/O. An adapter that declares it must branch on
   `runtimePolicy.isolation === "vm"` and then spawn only through the VM handle, pass an allowlisted
   environment (never the instance's), hand the guest nothing that names or comes from the host
-  (paths, launch arguments, settings files, skills), read guest state only from the mirror, and
-  skip host process tracking. The Claude
+  (paths, launch arguments, settings files) except the user config below, read guest state only
+  from the mirror, and skip host process tracking. The Claude
   adapter's [`ClaudeVm.ts`](../../apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts) is the
   reference. Its session shadows the adapter's readers of the host's Claude config with VM
   stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
   join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
+- **The user's config crosses only as a read-only copy of three things, and only while
+  `syncUserConfig` is on** ([`claudeUserConfig.ts`](../../packages/vm-firecracker/src/claudeUserConfig.ts)):
+  the instance's config folder's `CLAUDE.md`, `skills/`, and the folders of plugins installed
+  for the user that its `enabledPlugins` turns on. The guest reads these anyway as the user's
+  instructions; `settings.json` never crosses, since its hooks run commands, its permissions
+  widen what the agent may do, and its env values hold secrets. Of it, the host reads only
+  `enabledPlugins`, to pick plugin folders, and hands the guest none of it: the guest's Claude
+  loads each as a plugin folder (the guest command's shell adds one `--plugin-dir` per folder),
+  not as installed plugins, which would need the settings file and the host's install paths. A
+  link is followed only within the skill or plugin it is in, `skills/`, `plugins/` and
+  `CLAUDE.md` count only as themselves (not links), and settings files, credentials, history and
+  `.git` stay out however they're reached. Everything the guest gets this way the agent can send out through its routes, which the
+  setting's description and the user guide say.
 - **A VM request never becomes a host worktree.** Launch fails when the server, project, or
   provider can't run a VM, and the web composer refuses to send. `worktreeMeansVm` counts as on
   when the settings can't be read and the server can run VMs. Code that rebuilds a strategy, such
@@ -375,6 +388,9 @@ holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
 or `vdf` after a setup image) for one Claude version from `<T3 home>/vm/claude`
 ([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update, or a T3 Code update that
 changes only the agent, needs no new image, and the agent a VM runs is always the server's own.
+A VM with Claude may get one more, after Claude's: the user's config ([Fail closed](#fail-closed)),
+which `t3-user-config` mounts at `/opt/claude-user` and binds over the agent's `~/.claude` before
+the guest agent starts.
 
 - **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
   the provider's existing update path updates both. A release whose `manifest.json` doesn't list
@@ -394,6 +410,11 @@ changes only the agent, needs no new image, and the agent a VM runs is always th
 - **The agent's drive comes before Claude's.** The guest's mount units name drives by order: a
   setup image comes between them, and the kernel's `t3.setup=` argument tells the guest it is
   there. VMs without Claude (the runtime's own tests) have no drive for it.
+- **The user config drive is made at each boot and named by its files' hash.** It sits beside
+  Claude's drives so jailed VMs copy both into one store, and a changed file is a new drive, so
+  hibernation's inputs cold-boot a VM whose config changed. The guest's binds are read-only and
+  sit over its own files, which return when a boot has no drive; the script never mounts onto or
+  through a link the agent left in `~/.claude`.
 - **Drives are named by version (the agent's by its hash) and never change.** Servers sharing a T3 home only ever add the
   same files. A VM opens its drive at boot and isn't bound to it like a disk to its layer, so a
   version no instance runs can be removed at any time without reference counting.
