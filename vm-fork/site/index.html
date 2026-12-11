@@ -339,6 +339,7 @@
             <span id="arm64" hidden
               ><br />Also for <a href="/releases/F10-Code-arm64.AppImage">ARM64</a></span
             >
+            <br />Or as a <a href="#flatpak">Flatpak</a>
             <span id="nightly" hidden
               ><br />Nightly<span id="nightly-version"></span>:
               <a href="/releases/F10-Code-Nightly-x86_64.AppImage">x86-64</a>,
@@ -464,6 +465,21 @@ sudo usermod -aG kvm "$USER"</pre>
           <p>
             To get F10 Code in your app launcher, add the AppImage to
             <a href="https://flathub.org/apps/it.mijorus.gearlever">Gear Lever</a>.
+          </p>
+          <p id="flatpak">
+            Or install the Flatpak, from F10 Code's own repository rather than Flathub, on x86-64 or
+            ARM64. It updates with <code>flatpak update</code>:
+          </p>
+          <pre>
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --user --if-not-exists f10code https://f10code.app/flatpak/f10code.flatpakrepo
+flatpak install --user f10code app.f10code.F10Code//stable</pre>
+          <p>
+            Its server runs on the host, outside the sandbox, so the Flatpak isolates nothing the
+            AppImage doesn't; VM threads are what keep agents in.
+            <a href="https://github.com/CodeWitchBella/t3code/blob/main/docs/user/flatpak.md"
+              >More about the Flatpak</a
+            >.
           </p>
           <p>
             VM threads need x86-64 Linux with KVM and a Claude instance signed in with a
