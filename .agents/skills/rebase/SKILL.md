@@ -1,6 +1,6 @@
 ---
 name: rebase
-description: Back up the fork's main branch to a dated fork branch, rebase it onto upstream's latest release, then re-prove VM isolation (independent subagent review plus vm:prove) before force-pushing.
+description: Back up the fork's main branch to a dated fork branch, rebase it onto upstream's latest release, bump the fork's own pins (Firecracker, kernel, base images, CI tools), then re-prove VM isolation (independent subagent review plus vm:prove) before force-pushing.
 disable-model-invocation: true
 ---
 
@@ -81,7 +81,26 @@ Then list what the resolutions lost: `node .agents/skills/rebase/missing-lines.m
 
 Done when the rebase has finished, `git range-diff --creation-factor=100 OLD_BASE..RESHAPED NEW_BASE..HEAD` pairs every area commit, none dropped or emptied without a reason you can state, and you can state a reason for every line `missing-lines.mjs` still prints.
 
-## 3. Checks
+## 3. Bump the fork's pins
+
+The rebase brings upstream's dependency bumps. Nobody bumps the fork's own pins unless you do. Move each one to its newest stable release, one commit per pin (`chore(vm): Firecracker v1.19.0`), so a bump that breaks something can be dropped alone. Find the pins from the diff, not from memory: in `git diff NEW_BASE HEAD`, look for versions, `sha256`/`hash` values, `@sha256:` digests and action SHAs in lines the fork added. At the time of writing they are:
+
+- **Firecracker and its jailer**: `FIRECRACKER_VERSION`, `PINNED_FILES.firecracker` and `PINNED_JAILER` in `packages/vm-firecracker/src/guestImage.ts`, plus `firecrackerVersion` and its source hash in `nix/flake.nix`. Keep both files on the same version. Take each sha256 from upstream's published checksums, then check it against a download.
+- **Guest kernel**: `kernelVersion` and its tarball hash in `nix/flake.nix`. Use the newest patch release of the same LTS line. Moving to a new line needs Firecracker's CI guest config for that line (`microvm-kernel-ci-x86_64-<line>.config`). Then run `nix build ./nix#vmlinux` and put `sha256sum result` in `PINNED_FILES.vmlinux`.
+- **nixpkgs**: `nix flake update --flake ./nix`, or a newer `nixos-YY.MM` branch once one is released. This changes the kernel's bytes, so rebuild it and re-pin it.
+- **Rootfs base image**: the `FROM` in `packages/vm-firecracker/image/Containerfile` follows `engines.node` in `package.json` (upstream's Node). Move to a newer Debian only on purpose. `repro-sources-list.sh` is vendored unchanged: take its newest tag and update the version in the comment.
+- **CI's build container**: the `fedora:<N>@sha256:` in `f10-vm-rootfs.yml`, on the latest Fedora.
+- **rclone**: the version and sha256 in each `f10-*.yml`. All copies use the same version.
+- **Actions** in `f10-*.yml`: the commit SHA of the action's newest release tag, with that version in the comment. Upstream's workflows aren't the fork's to bump.
+- **Fork-only packages**: `cargo update` in `native/vm-agent`, and the fork's own npm dependencies such as `@particle/dbus-next` in `packages/vm-firecracker`.
+
+The fork doesn't own the cloudflared and audio.cpp pins: they follow upstream's versions, and the fork only mirrors them. The guest's Claude CLI follows the SDK version.
+
+`node scripts/f10-mirror.ts --dry-run` checks every pin against upstream or its Nix build. A new pin's f10code.app URL returns 404 until the push to `main` mirrors it, so `vm:image` can't download it yet. Put the file yourself in a scratch home at `<dir>/vm/images/<name>` (a file whose sha256 matches the pin is accepted as-is), build with `vp run vm:image --base-dir <dir>`, and run `vm:prove` in step 6 with `--images <dir>/vm/images`. A Firecracker bump also changes the jailer, which runs as root and is installed with the user's sudo (`vm install-jailer`). Before proving it, ask the user how they want it proved.
+
+Done when each pin is on its newest release or has a stated reason to stay, and the dry run passes.
+
+## 4. Checks
 
 Run `vp i`, then `vp run check:changed NEW_BASE` (it covers the whole branch), then `vp run vm:image` and `vp test run packages/vm-firecracker` on this KVM host so the VM-booting tests run too; they fail without the guest agent the image step builds.
 
@@ -91,23 +110,23 @@ Web browser tests run from `apps/web` with `vp test run --project browser <file>
 
 Done when every test file in each total ran and passed, or each failure also fails on `NEW_BASE` alone (show it).
 
-## 4. Isolation review
+## 5. Isolation review
 
-Start a fresh general-purpose subagent once step 2 is done, alongside step 3, so its read isn't anchored on your conflict resolutions. Brief it with pointers only: read `.agents/skills/rebase/isolation-review.md`, then review the worktree with `OLD_BASE`, `NEW_BASE`, `RESHAPED` and `HEAD` filled in, writing its findings to a file outside the repo whose path you give it.
+Start a fresh general-purpose subagent once steps 2 and 3 are done, alongside step 4, so its read isn't anchored on your conflict resolutions. Brief it with pointers only: read `.agents/skills/rebase/isolation-review.md`, then review the worktree with `OLD_BASE`, `NEW_BASE`, `RESHAPED` and `HEAD` filled in, writing its findings to a file outside the repo whose path you give it.
 
 Fix every finding with a test that fails before the fix. A fix for VM behaviour a resolution lost belongs in that commit: `git commit --fixup=<commit>`, then `GIT_SEQUENCE_EDITOR=true git rebase -i --autosquash NEW_BASE`. A hole the branch already had gets a commit of its own. For a finding you judge false, or real but not a hole (nothing reaches the guest and the agent can't use it), write down why. Then send the same reviewer your fixes and reasons and have it recheck each finding.
 
 Done when the reviewer agrees every finding is fixed, false, or not a hole.
 
-## 5. Prove
+## 6. Prove
 
 Run `vp run vm:image` (it rebuilds only what changed, such as a new Claude CLI version from an SDK bump), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. Ask the user which instance if the default `claudeAgent` isn't signed in.
 
 Done when `vm:prove` exits 0 on the tip you will push, after every fix.
 
-## 6. Land
+## 7. Land
 
-Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, the review's findings and fixes, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
+Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, each pin bumped or held back, the review's findings and fixes, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
 
 1. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
 2. `git push --force-with-lease=main:FORK_TIP <fork remote> main`.
