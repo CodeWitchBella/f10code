@@ -3,7 +3,7 @@
  * `git.t3.internal`: the thread's project repository over smart HTTP, served by `git
  * http-backend`, with T3's policy set from the environment over the repository's own config.
  * The guest sees branches and remote-tracking refs, and may push only its thread's branch,
- * fast-forward; the host then sends that branch on to origin with its own credentials.
+ * fast-forward; the host then sends that branch on to its push remote with its own credentials.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -85,12 +85,14 @@ exit $refused
 const UPSTREAM_TIMEOUT_SECONDS = 60;
 
 const POST_RECEIVE = `#!/bin/sh
-# Written by T3 Code: sends an accepted VM thread push on to origin with the host's credentials.
+# Written by T3 Code: sends an accepted VM thread push on to the remote a plain git push of the branch
+# on the host would use (pushRemote, then pushDefault, then origin), with the host's credentials.
 while read -r old new ref; do
   [ "$ref" = "refs/heads/$T3_PUSH_BRANCH" ] || continue
   branch=$T3_PUSH_BRANCH
-  if ! git config --get remote.origin.url >/dev/null; then
-    echo "T3 Code updated $branch in the project's repository on the host. It has no origin remote, so nothing was pushed upstream." >&2
+  remote=$(git config --get "branch.$branch.pushRemote" || git config --get remote.pushDefault || echo origin)
+  if ! git config --get "remote.$remote.url" >/dev/null; then
+    echo "T3 Code updated $branch in the project's repository on the host. It has no $remote remote, so nothing was pushed upstream." >&2
     continue
   fi
   # Only this push sees the host's environment (credential helpers, ssh agent). It runs no hooks:
@@ -99,18 +101,18 @@ while read -r old new ref; do
   for name in $T3_HOST_ENV_NAMES; do
     eval "set -- \\"\\$@\\" \\"$name=\\\${T3_HOST_ENV_$name}\\""
   done
-  echo "T3 Code is pushing $branch to origin from the host." >&2
-  # From where a push in the project runs, so a relative origin URL resolves as it does there.
+  echo "T3 Code is pushing $branch to $remote from the host." >&2
+  # From where a push in the project runs, so a relative remote URL resolves as it does there.
   git_dir=$PWD
-  # Git's own output stays on the host: it names origin's URL and host paths.
+  # Git's own output stays on the host: it names the remote's URL and host paths.
   (cd "$T3_PUSH_DIR" && exec env -i "$@" GIT_DIR="$git_dir" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
     -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
-    push origin "$ref:$ref") >/dev/null 2>&1
+    push "$remote" "$ref:$ref") >/dev/null 2>&1
   status=$?
   case $status in
-    0) echo "T3 Code pushed $branch to origin." >&2 ;;
-    124 | 137) echo "T3 Code gave up pushing $branch to origin after ${UPSTREAM_TIMEOUT_SECONDS} seconds. $branch is updated in the project's repository on the host." >&2 ;;
-    *) echo "T3 Code could not push $branch to origin (git exited with $status). $branch is updated in the project's repository on the host; pushing it from there shows why." >&2 ;;
+    0) echo "T3 Code pushed $branch to $remote." >&2 ;;
+    124 | 137) echo "T3 Code gave up pushing $branch to $remote after ${UPSTREAM_TIMEOUT_SECONDS} seconds. $branch is updated in the project's repository on the host." >&2 ;;
+    *) echo "T3 Code could not push $branch to $remote (git exited with $status). $branch is updated in the project's repository on the host; pushing it from there shows why." >&2 ;;
   esac
 done
 exit 0

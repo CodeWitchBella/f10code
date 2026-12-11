@@ -225,7 +225,8 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   push; Git silently skips a hook it can't execute, so the route refuses pushes when it can't.
   Hooks the repository's config defines (`hook.<name>.command`) run outside `core.hooksPath`, so
   the route turns each one off by name; a guest's push must never start the user's hooks.
-  Only receive-pack requests carry the host environment, for the upstream push to `origin`.
+  Only receive-pack requests carry the host environment, for the upstream push to the remote
+  a `git push` there would use (`origin` unless `pushRemote` or `pushDefault` names another).
 
 ## Project layers
 

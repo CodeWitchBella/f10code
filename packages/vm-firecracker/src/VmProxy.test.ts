@@ -865,16 +865,26 @@ describe("VmProxy git route", () => {
   );
 
   it.live(
-    "lands a fast-forward of the thread branch locally, then on origin when there is one",
+    "lands a fast-forward of the thread branch locally, then on its push remote when there is one",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         // A relative URL means the same to the host's push as to a `git push` in the project.
-        for (const origin of ["bare repository", "relative path", "unreachable", "none"] as const) {
+        for (const origin of [
+          "bare repository",
+          "relative path",
+          "push default",
+          "unreachable",
+          "none",
+        ] as const) {
           yield* Effect.gen(function* () {
             const { root, project, git, guest } = yield* gitFixture;
             const bare = `${root}/origin.git`;
-            const upstream = origin === "bare repository" || origin === "relative path";
+            const upstream =
+              origin === "bare repository" ||
+              origin === "relative path" ||
+              origin === "push default";
+            const remote = origin === "push default" ? "fork" : "origin";
             if (upstream) {
               yield* git(root, "init", "-q", "--bare", bare);
               yield* git(project, "push", "-q", bare, "main", THREAD_BRANCH);
@@ -903,12 +913,16 @@ describe("VmProxy git route", () => {
                 "remote",
                 "add",
                 "origin",
-                origin === "unreachable"
+                origin === "unreachable" || origin === "push default"
                   ? `${root}/gone.git`
                   : origin === "relative path"
                     ? "../origin.git"
                     : bare,
               );
+            }
+            if (origin === "push default") {
+              yield* git(project, "remote", "add", "fork", bare);
+              yield* git(project, "config", "remote.pushDefault", "fork");
             }
 
             yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
@@ -923,7 +937,7 @@ describe("VmProxy git route", () => {
             assert.equal(push.exitCode, 0, push.stderr);
             assert.equal(yield* git(project, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
             if (upstream) {
-              assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to origin.`);
+              assert.include(push.stderr, `remote: T3 Code pushed ${THREAD_BRANCH} to ${remote}.`);
               assert.equal(yield* git(bare, "rev-parse", `refs/heads/${THREAD_BRANCH}`), pushed);
               assert.equal(yield* fs.readFileString(`${bare}/credential-seen`), "host-only");
             } else if (origin === "unreachable") {
