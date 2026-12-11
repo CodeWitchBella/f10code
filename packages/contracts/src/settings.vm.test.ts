@@ -112,4 +112,22 @@ describe("ServerSettings VM isolation", () => {
       }),
     ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
   });
+
+  it("keeps per-project VM setup, which only provider managers change since it runs as root", () => {
+    const project = ProjectId.make("vm-project");
+    expect(decodeServerSettings({}).vmSetupScript).toBe("");
+    expect(
+      decodeServerSettings({
+        projectSettingsOverrides: { [project]: { vmSetupScript: "  apt-get install -y jq\n" } },
+      }).projectSettingsOverrides[project]?.vmSetupScript,
+    ).toBe("apt-get install -y jq");
+    expect(requiredScopesForServerSettingsPatch({ vmSetupScript: "true" })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({
+        projectSettingsOverrides: { [project]: { vmSetupScript: "true" } },
+      }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+  });
 });

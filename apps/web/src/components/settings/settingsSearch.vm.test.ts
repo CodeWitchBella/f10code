@@ -11,6 +11,7 @@ describe("searchSettings", () => {
       ["Worktree means VM", "vm-worktree-means-vm"],
       ["VM network allowlist", "vm-network-allowlist"],
       ["VM network credentials", "vm-network-credentials"],
+      ["VM setup", "vm-setup-script"],
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }

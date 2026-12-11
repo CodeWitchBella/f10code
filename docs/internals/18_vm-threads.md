@@ -263,6 +263,55 @@ it changes. The store is [`projectLayers.ts`](../../packages/vm-firecracker/src/
   compacted on the host (no `e2fsck`, `debugfs`, or hole punching). Firecracker has no discard, so
   disks only grow until **Delete VM**.
 
+A project's setup (the repository's `.f10/vm-setup.sh`, then the project settings'
+`vmSetupScript`) changes the guest's root, not `/workspace`, so it gets an image of its own in the
+same store, apart from the layers (`setup.img` in the thread directory), which threads mount at
+`vde` and `t3-init` lays over the image's root before systemd starts.
+
+- **Setup runs in a VM, never on the host.** A setup image is made in a VM of its own
+  (`runSetup`), booted with `t3.setup=build`: its guest agent runs commands as root, and `t3-setup`
+  runs both scripts in a chroot over an overlay whose upper is on a scratch disk, then writes that
+  upper as squashfs onto a raw writable drive. Its proxy connections carry `setup`: the thread's
+  allowlist and credentials, and no route but the CA's, since the result is shared and must hold
+  nothing of the thread that built it. The settings script comes from the server's settings only,
+  like the allowlist.
+- **The host never boots a thread's VM as a setup build.** Only the host sets `t3.setup=build` on
+  the kernel command line, and only for `runSetup`'s VM; that boot alone runs the guest agent as
+  root. The chroot gets none of `/run` but the CA bundle, so systemd's and D-Bus's sockets can't
+  start processes that outlive it, and its PID namespace ends every process it left.
+- **A setup build holds only its setup's lock.** It runs for up to the setup's and the capture's
+  timeouts, so other disks of the repository, and Delete VM's sweep, don't wait for it; the
+  repository's lock covers only listing, linking and sweeping.
+- **Nothing of a setup comes from a thread's branch.** A setup image is shared by every branch's
+  threads, so a branch that could change it would reach the others' VMs as root. The committed
+  script, and the `/workspace` it runs in, come from the commit checked out in the project folder,
+  which a thread can change only through a push the git route accepts for that folder's own
+  branch. A thread's layer is still its own branch's; the two only share a repository.
+- **A setup image is untrusted guest output, for its project's guests only.** The host never mounts
+  or reads it: it cuts the file to the length the guest reports and hands it to later guests of
+  the same project as a read-only drive. A project's setup can change anything in its own guests,
+  T3 Code's units included: root in the guest is within the project's grant, and nothing on the
+  host trusts a guest. `t3-setup` still restores the link to the bundle with the proxy CA, which
+  `update-ca-certificates` replaces, so an ordinary setup doesn't break credentialed hosts. Its
+  key holds the project, so projects on one repository, with their own network policies, never
+  share one.
+- **What a setup image is made of is its name.** It is named with SHA-256 hashes of the image it
+  was made over (its inputs and the file's identity, which a local rebuild changes) and of the
+  project, that image, the committed script's blob and the settings script; a new disk gets the
+  newest fresh one with its hash, so a change to any of them makes a new one. A project with
+  neither script gets no setup VM, no extra drive and the plain boot arguments. Its store, link
+  count and sweep work as a layer's do, and a sweep after a link also removes unlinked images made
+  over another image.
+- **A setup image is only booted over the image it was made over.** Unlike `/workspace`, the
+  root's overlay keeps nothing, so a disk is not bound to its setup image: a cold boot over an
+  updated image first links the project's setup image for it, made then if needed. The image a
+  thread's link was made over is found from its name in the store, so a thread whose project is
+  gone still boots while the image is unchanged. Otherwise a disk keeps the setup it was made
+  with, and `/home/agent`, seeded from it on its first boot.
+- **A failed setup replaces nothing.** A nonzero exit or the timeout stores nothing, and the start
+  fails with the end of the setup's output; a disk never boots without the setup its project asks
+  for, or with one made over another image.
+
 ## The VM image
 
 A packaged server fills its images folder (`<T3 home>/vm/images`) and keeps it current
@@ -286,23 +335,25 @@ inlines, and the Firecracker and kernel pins.
   first start waits for it, so a home where nobody starts a VM never downloads one. Availability
   checks only report the missing image, so a client can say what the first start will do.
 - **There is one image, and it is the server's.** No setting points elsewhere, so every image a
-  packaged server boots is one made for its guest files. Customization is to come as a user script
-  run over this image, never as a replacement image the server can't keep in step with them.
+  packaged server boots is one made for its guest files. Projects customize it with a setup run
+  over it ([Project layers](#project-layers)), never with a replacement image the server can't
+  keep in step with them.
 - **VM starts wait for it.** A start holds while the image is replaced and refuses an image the
   server can't update, so a guest never runs units or scripts from another server version.
 
 Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
 holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
-([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one (`vde`)
-for one Claude version from `<T3 home>/vm/claude`
+([`guestAgentDrive.ts`](../../packages/vm-firecracker/src/guestAgentDrive.ts)), and one (`vde`,
+or `vdf` after a setup image) for one Claude version from `<T3 home>/vm/claude`
 ([`VmClaude`](../../apps/server/src/vm/VmClaude.ts)). A Claude update, or a T3 Code update that
 changes only the agent, needs no new image, and the agent a VM runs is always the server's own.
 
 - **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
   the provider's existing update path updates both. A release whose `manifest.json` doesn't list
   the server's Agent SDK among its tested versions falls back to the SDK's own pin.
-- **The agent's drive comes before Claude's.** The guest's mount units name drives by order, and VMs
-  without Claude (the runtime's own tests) have no `vde`.
+- **The agent's drive comes before Claude's.** The guest's mount units name drives by order: a
+  setup image comes between them, and the kernel's `t3.setup=` argument tells the guest it is
+  there. VMs without Claude (the runtime's own tests) have no drive for it.
 - **Drives are named by version (the agent's by its hash) and never change.** Servers sharing a T3 home only ever add the
   same files. A VM opens its drive at boot and isn't bound to it like a disk to its layer, so a
   version no instance runs can be removed at any time without reference counting.

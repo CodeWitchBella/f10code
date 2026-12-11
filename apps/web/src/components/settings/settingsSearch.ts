@@ -403,6 +403,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "vm-setup-script",
+    title: msg("VM setup"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine install toolchain packages apt script root image")],
+  },
+  {
     id: "storage-artifacts",
     title: msg("Artifacts and logs"),
     to: "/settings/maintenance",

@@ -26,9 +26,11 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
 - **Block-level layering** (qcow2 backing files, dm-snapshot, a vhost-user-blk backend).
   Firecracker takes raw files only, dm-snapshot needs root, and a block backend adds a component to
   every disk read. A file-level layer can also be built from exactly what the git route serves.
-- **Building project layers in a VM.** The build reads only the host repository through upload-pack,
-  as the git route does, with no config, hooks or filters. A VM would add a boot to every build and
-  protect nothing the route doesn't already expose.
+- **Building a project layer's repository part in a VM.** The build reads only the host repository
+  through upload-pack, as the git route does, with no config, hooks or filters. A VM would add a
+  boot to every build and protect nothing the route doesn't already expose. Only a project's setup
+  image, made by running the project's own commands as root, gets a VM, and only in projects that
+  have a setup.
 - **Compacting data disks on the host** (`e2fsck -E discard`, `zerofree`, hole punching). It parses
   a file system the guest wrote, with host tools, as the server's user. Compaction has to happen in
   the guest.

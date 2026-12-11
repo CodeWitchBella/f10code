@@ -145,6 +145,9 @@ describe("resolveVmStatus", () => {
       description:
         "Downloading the VM image first, which can take a few minutes. The VM starts once it's ready.",
     });
+    expect(resolveVmStatus({ status: "starting", waitingFor: "setup" })).toMatchObject({
+      label: "Running setup",
+    });
   });
 });
 

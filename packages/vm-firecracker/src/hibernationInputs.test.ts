@@ -10,6 +10,7 @@ import {
   encodeHibernationInputs,
   hibernationInputs,
 } from "./hibernationInputs.ts";
+import { BOOT_ARGS, SETUP_LAYER_BOOT_ARGS } from "./firecracker.ts";
 
 describe("hibernationInputs", () => {
   it.layer(NodeServices.layer)((it) => {
@@ -35,9 +36,11 @@ describe("hibernationInputs", () => {
           rootfs: file("rootfs.ext4"),
           layer: file("layer"),
           agent: file("agent.sqfs"),
+          setup: undefined,
           claude: file("2.1.0.sqfs"),
           dataDisk: file("data.ext4"),
           vsockPath: "/run/t3/v.sock",
+          bootArgs: BOOT_ARGS,
           vcpuCount: 2,
           memoryMib: 1024,
         };
@@ -58,6 +61,16 @@ describe("hibernationInputs", () => {
           "vsockPath",
         ]);
         assert.deepStrictEqual(yield* changed({ ...input, claude: undefined }), ["claude"]);
+        assert.deepStrictEqual(
+          yield* changed({ ...input, setup: file("layer"), bootArgs: SETUP_LAYER_BOOT_ARGS }),
+          ["setup", "bootArgs"],
+        );
+        // Recorded before setup images: booted without one.
+        const { setup: _setup, ...older } = JSON.parse(recorded);
+        assert.deepStrictEqual(
+          yield* changedHibernationInputs(JSON.stringify(older), yield* hibernationInputs(input)),
+          [],
+        );
         // A thread's hard link is the file it links.
         yield* fs.link(file("vmlinux"), file("vmlinux.link"));
         assert.deepStrictEqual(yield* changed({ ...input, kernel: file("vmlinux.link") }), []);

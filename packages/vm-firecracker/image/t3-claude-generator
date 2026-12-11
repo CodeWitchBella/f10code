@@ -1,14 +1,19 @@
 #!/bin/sh
-# Mounts Claude's drive (vde) at /opt/claude, before local-fs.target and the guest agent.
-# A VM made without Claude (the runtime's own tests) has no vde; a .mount unit would hold its
-# boot until the device timed out. The kernel has probed every drive before systemd starts.
-[ -e /sys/block/vde ] || exit 0
-cat >"$1/opt-claude.mount" <<'UNIT'
+# Mounts Claude's drive (vde, or vdf after a setup drive) at /opt/claude, before local-fs.target
+# and the guest agent. A VM made without Claude (the runtime's own tests) has none; a .mount unit
+# would hold its boot until the device timed out. The kernel has probed every drive before
+# systemd starts.
+case " $(cat /proc/cmdline) " in
+*" t3.setup="*) drive=vdf ;;
+*) drive=vde ;;
+esac
+[ -e "/sys/block/$drive" ] || exit 0
+cat >"$1/opt-claude.mount" <<UNIT
 [Unit]
 Before=local-fs.target
 
 [Mount]
-What=/dev/vde
+What=/dev/$drive
 Where=/opt/claude
 Type=squashfs
 Options=ro,nosuid,nodev

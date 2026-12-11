@@ -118,7 +118,8 @@ const hostCredentials = (credentials: VmNetworkCredentials) =>
 
 /**
  * A thread reaches its own project's allowlist and repository (pushing only its own branch) with
- * its own provider instance's credential, and its own T3 MCP session.
+ * its own provider instance's credential, and its own T3 MCP session. Its project's VM setup comes
+ * with it, from the server's settings only.
  */
 export const makeVmNetworkPolicy = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -162,6 +163,7 @@ export const makeVmNetworkPolicy = Effect.gen(function* () {
           onSome: ({ workspaceRoot }) => ({ workspaceRoot, branch: thread.branch }),
         }),
         mcp: () => mcpTarget(threadId),
+        setup: { projectId: thread.projectId, script: resolved.vmSetupScript },
       };
     },
     Effect.orElseSucceed(() => DENY_ALL),

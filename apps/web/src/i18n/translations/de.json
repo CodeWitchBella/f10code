@@ -23302,5 +23302,15 @@
   "eebaec00c5f48aa7": "Jailer verlangen",
   "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed einsperren härtung installieren sicherheit ausbruch",
   "abae8df70165a58e": "VM-Einstellungen gelten für eine ganze Umgebung. Wähle eine aus, um fortzufahren.",
-  "44febf656b192df0": "Diese Umgebung kann keine VM-Threads ausführen."
+  "44febf656b192df0": "Diese Umgebung kann keine VM-Threads ausführen.",
+  "c9a5690f9bdb362e": "Einrichtung",
+  "8c156a3a68e10387": "Shell-Befehle, die installieren, was die VM-Threads dieses Projekts brauchen, etwa Toolchains. Sie laufen als root in einer VM über dem VM-Image, nach der .f10/vm-setup.sh, die auf dem ausgecheckten Branch des Projektordners committet ist, und mit der Netzwerk-Zulassungsliste dieses Projekts. VM-Threads, die nach einer Änderung oder nach einem Update des VM-Images gestartet werden, erhalten das neue Ergebnis.",
+  "8ca5db8a141d5598": "VM-Einrichtung entfernen",
+  "b68342837036c965": "Befehle für die VM-Einrichtung",
+  "286c606af7eedb35": "Gemischt. Gib Befehle ein, die für alle ausgewählten Ziele gelten.",
+  "f567b3efb05117ce": "VM-Einrichtung",
+  "7723a1669036b6df": "virtuelle maschine installieren toolchain pakete apt skript root image setup einrichtung",
+  "64e4a0806412ad7b": "VM-Einrichtung des Projekts läuft",
+  "5acdf6d1338f1528": "Einrichtung läuft",
+  "9d16c17a9f6aabc3": "Zuerst läuft die VM-Einrichtung des Projekts, was eine Weile dauern kann. Die VM startet, sobald sie fertig ist."
 }

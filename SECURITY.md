@@ -144,7 +144,13 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   print it from a trusted install, so that alone is not a finding. What a guest sends where
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, its own branch, which reaches `origin` and whatever CI runs there)
-  is within that grant.
+  is within that grant, and so is a project's VM setup: it runs as root in a VM
+  of its own with the project's allowlist, from the project folder's checked-out
+  commit and the server's settings, never a thread's branch, and can change
+  anything in that project's VMs, T3 Code's units included, since guest root
+  is in the VM. A guest that can push to the project folder's own branch can
+  change it, as it can that folder's files. The host never boots a thread's VM
+  as a setup build: only the host sets `t3.setup=build`.
 - An attacker already running code as the same OS user. That includes one whose
   only move is to rewrite files that user owns outside a workspace: T3 Code's
   data directory, its installed helpers, the user's own config. Another OS

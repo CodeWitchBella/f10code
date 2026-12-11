@@ -3,12 +3,22 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 /**
- * Guest contract (`../image/*.mount`): no NIC; vda, vdc, vdd, vde read-only, data disk vdb writable.
- * `reboot=k` ends Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard. systemd
- * holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets `SYSTEMD_*` as env.
+ * Guest contract (`../image/*.mount`): no NIC; vda, vdc, vdd and the rest read-only, data disk vdb
+ * writable. `reboot=k` ends Firecracker on guest shutdown; SendCtrlAltDel needs the i8042 keyboard.
+ * systemd holds mounts after 5 mount table changes a second, a 1 s boot stall; init gets
+ * `SYSTEMD_*` as env.
  */
 export const BOOT_ARGS =
   "console=ttyS0 quiet reboot=k panic=1 i8042.noaux i8042.nomux i8042.dumbkbd init=/lib/systemd/systemd SYSTEMD_DEFAULT_MOUNT_RATE_LIMIT_BURST=100";
+
+/**
+ * A VM over its project's setup image (vde, Claude then vdf): `t3-init` makes the root a read-only
+ * overlay of the image's changes over the image, then starts systemd.
+ */
+export const SETUP_LAYER_BOOT_ARGS = `${BOOT_ARGS.replace("init=/lib/systemd/systemd", "init=/usr/local/sbin/t3-init")} t3.setup=layer`;
+
+/** The VM that runs a project's setup: vde is the writable drive its image goes to. */
+export const SETUP_BUILD_BOOT_ARGS = `${BOOT_ARGS} t3.setup=build`;
 
 /**
  * Firecracker's default, Unsafe, never offers the guest a flush, so a host crash can lose writes
@@ -170,7 +180,10 @@ export interface VmBootConfig {
   readonly dataDisk: string;
   readonly layer: string;
   readonly agent: string;
+  /** The project's setup image, or the setup build's writable output; `bootArgs` must say which. */
+  readonly setup?: { readonly path: string; readonly writable: boolean } | undefined;
   readonly claude: string | undefined;
+  readonly bootArgs: string;
   readonly vcpuCount: number;
   readonly memoryMib: number;
   readonly guestCid: number;
@@ -195,7 +208,7 @@ export const bootVm = Effect.fn("VmRuntime.bootVm")(
           track_dirty_pages: true,
         },
       ],
-      ["/boot-source", { kernel_image_path: config.kernel, boot_args: BOOT_ARGS }],
+      ["/boot-source", { kernel_image_path: config.kernel, boot_args: config.bootArgs }],
       ["/drives/rootfs", drive("rootfs", config.rootfs, true)],
       [
         "/drives/data",
@@ -210,6 +223,14 @@ export const bootVm = Effect.fn("VmRuntime.bootVm")(
       ["/drives/layer", drive("layer", config.layer)],
       // Before Claude's, which the runtime's own tests leave out: mounts name drives by order.
       ["/drives/agent", drive("agent", config.agent)],
+      ...(config.setup === undefined
+        ? []
+        : [
+            [
+              "/drives/setup",
+              { ...drive("setup", config.setup.path), is_read_only: !config.setup.writable },
+            ] as const,
+          ]),
       ...(config.claude === undefined
         ? []
         : [["/drives/claude", drive("claude", config.claude)] as const]),

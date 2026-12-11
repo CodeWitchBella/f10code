@@ -431,6 +431,45 @@ describe("VmProxy", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("gives a project's setup the thread's network but none of its routes but the CA", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }));
+      const proxy = yield* VmProxy.make({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            allowlist: ["allowed.example"],
+            providerCredential: () => Effect.succeed(API_KEY),
+            git: { workspaceRoot: "/projects/app", branch: "t3/vm" },
+            mcp: () =>
+              Effect.succeed({ endpoint: "http://127.0.0.1:1/mcp", authorization: "Bearer t" }),
+          }),
+        providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+        lookup: () => Effect.succeed([{ address: PUBLIC_ADDRESS, family: 4 }]),
+        dial: () => NodeNet.connect(upstream.port, "127.0.0.1"),
+      });
+      const socketPath = yield* serveProxy(proxy, threadId, () => {}, true);
+
+      for (const host of ["api.t3.internal", "git.t3.internal", "mcp.t3.internal"]) {
+        const response = yield* guestRequest(
+          socketPath,
+          `POST /v1/messages HTTP/1.1\r\nHost: ${host}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}`,
+        );
+        assert.equal(statusLine(response), "HTTP/1.1 403 Forbidden", host);
+      }
+      const ca = yield* guestRequest(
+        socketPath,
+        "GET /ca.pem HTTP/1.1\r\nHost: ca.t3.internal\r\nConnection: close\r\n\r\n",
+      );
+      assert.equal(statusLine(ca), "HTTP/1.1 200 OK");
+      const tunnel = yield* guestTunnel(socketPath, "allowed.example:443", "allowed.example");
+      assert.equal(statusLine(tunnel.connect), "HTTP/1.1 200 Connection Established");
+      // Only the tunnel's request reached upstream; the provider route forwarded nothing.
+      assert.equal((yield* Queue.take(upstream.requests)).url, "/through");
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("opens only the Messages API on the provider route", () =>
     Effect.gen(function* () {
       const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["reached"] }));

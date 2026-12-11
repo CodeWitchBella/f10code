@@ -1,5 +1,6 @@
 # The host attaches the drives in order (`firecracker.ts`): vda is the read-only root, vdb the
-# data disk, vdc the project layer, vdd the guest agent; `t3-claude-generator` mounts vde.
+# data disk, vdc the project layer, vdd the guest agent, then the project's setup image (vde, which
+# `t3-init` mounts) when it has one, and Claude's, which `t3-claude-generator` mounts.
 [Mount]
 What=/dev/vdb
 Where=/mnt/data

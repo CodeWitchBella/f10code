@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { ThreadId } from "./baseSchemas.ts";
+import { ThreadId, TrimmedString } from "./baseSchemas.ts";
 
 const VmVcpuCount = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 64 }));
 const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1_048_576 }));
@@ -66,6 +66,15 @@ const VmNetworkAllowlistEntry = Schema.String.check(
 export const VmNetworkAllowlist = Schema.Array(VmNetworkAllowlistEntry).check(
   Schema.isMaxLength(VM_NETWORK_ALLOWLIST_MAX_ENTRIES),
 );
+
+export const VM_SETUP_SCRIPT_MAX_LENGTH = 65_536;
+
+/**
+ * Shell commands run as root over the VM image when a project's setup image is made, after the
+ * repository's own `.f10/vm-setup.sh`; empty runs nothing. Never in t3.json: the guest can edit
+ * and push repository files.
+ */
+export const VmSetupScript = TrimmedString.check(Schema.isMaxLength(VM_SETUP_SCRIPT_MAX_LENGTH));
 
 const VM_NETWORK_CREDENTIALS_MAX_ENTRIES = 100;
 
@@ -221,8 +230,11 @@ export type VmAvailability = typeof VmAvailability.Type;
  */
 export const VmState = Schema.Struct({
   status: Schema.Literals(["absent", "stopped", "starting", "running", "stopping"]),
-  /** What a start waits for: `image`, the server updating the VM image. */
-  waitingFor: Schema.optionalKey(Schema.Literals(["image"])),
+  /**
+   * What a start waits for: `image`, the server updating the VM image; `setup`, the project's
+   * VM setup running.
+   */
+  waitingFor: Schema.optionalKey(Schema.Literals(["image", "setup"])),
   /** On `stopped`: it saved its memory, and the next start resumes what it was running. */
   hibernated: Schema.optionalKey(Schema.Literal(true)),
   /** On `absent`: the thread had a VM until Delete VM removed it. */

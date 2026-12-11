@@ -1,6 +1,7 @@
 #!/bin/sh
 # Prepares the data disk (/dev/vdb, made by the host with `mkfs.ext4`) on its first boot:
-# upper/ and work/ for the /workspace overlay, and home/ for /home/agent.
+# upper/ and work/ for the /workspace overlay, and home/ for /home/agent, which starts as
+# /home/agent under it: what the project's setup put there, if anything.
 set -e
 DATA=/mnt/data
 
@@ -11,6 +12,7 @@ chmod 0700 "$DATA"
 if [ ! -d "$DATA/home" ]; then
   rm -rf "$DATA/home.new"
   cp -R /etc/skel "$DATA/home.new"
+  cp -a /home/agent/. "$DATA/home.new/"
   chown -R 1000:1000 "$DATA/home.new"
   chmod 0755 "$DATA/home.new"
   mv "$DATA/home.new" "$DATA/home"

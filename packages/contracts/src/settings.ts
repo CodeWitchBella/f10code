@@ -28,7 +28,13 @@ import {
 import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
-import { VmNetworkAllowlist, VmNetworkCredentials, VmSettings, VmSettingsPatch } from "./vm.ts";
+import {
+  VmNetworkAllowlist,
+  VmNetworkCredentials,
+  VmSettings,
+  VmSettingsPatch,
+  VmSetupScript,
+} from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
@@ -1271,6 +1277,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "disabledSkills",
   "vmNetworkAllowlist",
   "vmNetworkCredentials",
+  "vmSetupScript",
 ] as const;
 export type ProjectScopedServerSettingKey = (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number];
 
@@ -1319,6 +1326,8 @@ export const ProjectSettingsOverrides = Schema.Struct({
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
   // Replaces the environment's whole set, like the allowlist; secrets are stored per project.
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
+  // Runs as root in the project's VMs, so it changes what they hold; never in t3.json either.
+  vmSetupScript: Schema.optionalKey(VmSetupScript),
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
@@ -1719,6 +1728,7 @@ export const ServerSettings = Schema.Struct({
   vm: VmSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   vmNetworkAllowlist: VmNetworkAllowlist.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   vmNetworkCredentials: VmNetworkCredentials.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  vmSetupScript: VmSetupScript.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2363,6 +2373,7 @@ export const ServerSettingsPatch = Schema.Struct({
   vm: Schema.optionalKey(VmSettingsPatch),
   vmNetworkAllowlist: Schema.optionalKey(VmNetworkAllowlist),
   vmNetworkCredentials: Schema.optionalKey(VmNetworkCredentials),
+  vmSetupScript: Schema.optionalKey(VmSetupScript),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -2405,7 +2416,9 @@ export function requiredScopesForServerSettingsPatch(
       // Hosts on it are reachable from inside every VM thread's sandbox.
       key === "vmNetworkAllowlist" ||
       // Every VM thread's requests to these hosts carry them.
-      key === "vmNetworkCredentials"
+      key === "vmNetworkCredentials" ||
+      // Runs as root in the VM that makes a project's setup image.
+      key === "vmSetupScript"
     ) {
       changesProviders = true;
     } else {
@@ -2418,13 +2431,14 @@ export function requiredScopesForServerSettingsPatch(
   if (Object.values(patch.secretProviders ?? {}).some((entry) => entry === null)) {
     changesSettings = true;
   }
-  // A project's own server is a command too, and its VM allowlist widens the sandbox. Switching
-  // an inherited server on or off is a setting.
+  // A project's own server is a command too, its VM allowlist widens the sandbox, and its VM
+  // setup runs as root in its VMs. Switching an inherited server on or off is a setting.
   if (
     Object.values(patch.projectSettingsOverrides ?? {}).some(
       (entry) =>
         entry?.vmNetworkAllowlist !== undefined ||
         entry?.vmNetworkCredentials !== undefined ||
+        entry?.vmSetupScript !== undefined ||
         Object.values(entry?.mcpServers ?? {}).some((server) => server.transport !== undefined),
     )
   ) {

@@ -107,6 +107,7 @@ export const serveProxy = (
   proxy: VmProxy,
   threadId: ThreadId,
   holdsVm: (holds: boolean) => void = () => {},
+  setup?: true,
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -115,7 +116,7 @@ export const serveProxy = (
     const socketPath = path.join(directory, "v.sock_3128");
     const server = yield* NodeSocketServer.make({ path: socketPath });
     yield* server
-      .run((socket) => proxy.handle({ threadId, socket, holdsVm }))
+      .run((socket) => proxy.handle({ threadId, socket, holdsVm, ...(setup ? { setup } : {}) }))
       .pipe(Effect.ignore, Effect.forkScoped);
     return socketPath;
   });

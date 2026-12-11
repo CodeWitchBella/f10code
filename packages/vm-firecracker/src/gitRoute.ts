@@ -310,6 +310,19 @@ export const servedGitDirectory = (
   hostEnv: Readonly<Record<string, string | undefined>>,
 ) => revParse(workspaceRoot, { PATH: hostEnv.PATH ?? DEFAULT_PATH }, "--git-common-dir");
 
+/** The commit checked out in a project directory; `undefined` without one. */
+export const checkedOutCommit = Effect.fn("VmProxy.gitRoute.checkedOutCommit")(function* (
+  workspaceRoot: string,
+  hostEnv: Readonly<Record<string, string | undefined>>,
+) {
+  const result = yield* runGitOutput(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], {
+    cwd: workspaceRoot,
+    env: { PATH: hostEnv.PATH ?? DEFAULT_PATH },
+  });
+  const commit = result.stdout.trim();
+  return result.exitCode === 0 && /^[0-9a-f]{40,64}$/u.test(commit) ? commit : undefined;
+});
+
 /**
  * Turns off every hook the repository's config defines (`hook.<name>.command`), so a guest's push
  * runs only T3's hooks; `undefined` when the config can't be read.

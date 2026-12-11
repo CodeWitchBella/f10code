@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
-import { BOOT_ARGS, DATA_DISK_CACHE_TYPE } from "./firecracker.ts";
+import { DATA_DISK_CACHE_TYPE } from "./firecracker.ts";
 
 const HibernationInputs = Schema.Struct({
   firecracker: Schema.String,
@@ -18,6 +18,8 @@ const HibernationInputs = Schema.Struct({
   rootfs: Schema.String,
   layer: Schema.String,
   agent: Schema.String,
+  // Recorded only since setup images exist; a record without it booted without one.
+  setup: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   claude: Schema.NullOr(Schema.String),
   dataDisk: Schema.String,
   // The snapshot's device state keeps the cache type it booted with.
@@ -65,9 +67,11 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
   readonly rootfs: string;
   readonly layer: string;
   readonly agent: string;
+  readonly setup: string | undefined;
   readonly claude: string | undefined;
   readonly dataDisk: string;
   readonly vsockPath: string;
+  readonly bootArgs: string;
   readonly vcpuCount: number;
   readonly memoryMib: number;
 }) {
@@ -78,11 +82,12 @@ export const hibernationInputs = Effect.fn("hibernationInputs")(function* (input
     rootfs: yield* fileIdentity(fs, input.rootfs),
     layer: yield* fileIdentity(fs, input.layer),
     agent: yield* fileIdentity(fs, input.agent),
+    setup: input.setup === undefined ? null : yield* fileIdentity(fs, input.setup),
     claude: input.claude === undefined ? null : yield* fileIdentity(fs, input.claude),
     dataDisk: input.dataDisk,
     dataDiskCacheType: DATA_DISK_CACHE_TYPE,
     vsockPath: input.vsockPath,
-    bootArgs: BOOT_ARGS,
+    bootArgs: input.bootArgs,
     vcpuCount: input.vcpuCount,
     memoryMib: input.memoryMib,
     hostKernel: yield* HostProcess.KernelRelease,

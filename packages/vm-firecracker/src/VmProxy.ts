@@ -32,7 +32,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import { answerText, pipeUpstream } from "./http.ts";
-import { GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
+import { checkedOutCommit, GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
 import { generateLeafKey, issueLeaf, makeCa, type VmProxyCa } from "./proxyCa.ts";
 import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
 
@@ -64,6 +64,11 @@ export interface VmNetworkPolicy {
   readonly git: VmGitRepository | undefined;
   /** Where `mcp.t3.internal` goes; read for every request, since the token rotates. */
   readonly mcp: () => Effect.Effect<VmMcpTarget | undefined>;
+  /**
+   * The thread's project and its settings' VM setup. Not a network rule: it is read with the
+   * thread's other project settings, from the server's settings only.
+   */
+  readonly setup?: { readonly projectId: string; readonly script: string };
 }
 
 /** A header the proxy adds to a host's requests; its value never reaches the guest. */
@@ -416,7 +421,7 @@ export const make = Effect.fnUntraced(function* (
   const dial = options.dial ?? systemDial;
   const blockedEvents = yield* PubSub.sliding<VmBlockedRequest>(BLOCKED_EVENT_BUFFER);
   const run = yield* FiberSet.makeRuntime<never>();
-  const threads = new WeakMap<object, Pick<VmProxyConnection, "threadId" | "holdsVm">>();
+  const threads = new WeakMap<object, Pick<VmProxyConnection, "threadId" | "holdsVm" | "setup">>();
 
   const report = (threadId: ThreadId, hostname: string, method: string) =>
     PubSub.publish(blockedEvents, { threadId, hostname, method });
@@ -708,6 +713,7 @@ export const make = Effect.fnUntraced(function* (
 
   const onRequest = Effect.fn("VmProxy.onRequest")(function* (
     threadId: ThreadId,
+    setup: boolean,
     request: NodeHttp.IncomingMessage,
     response: NodeHttp.ServerResponse,
   ) {
@@ -716,7 +722,9 @@ export const make = Effect.fnUntraced(function* (
     const method = request.method ?? "";
     const denyRequest = (refused?: string) =>
       deny({ threadId, hostname, method, response, refused });
-    const route = routes.get(hostname);
+    // A setup runs for a layer every thread of the project shares, so nothing of this thread's:
+    // not its provider, branch or T3 session.
+    const route = setup && hostname !== CA_ROUTE_HOST ? undefined : routes.get(hostname);
     if (target === undefined || route === undefined) return yield* denyRequest();
     yield* route({ threadId, request, response, target, deny: denyRequest });
   });
@@ -785,7 +793,7 @@ export const make = Effect.fnUntraced(function* (
     connection.holdsVm(
       target === undefined || normalizeHostname(target.hostname) !== MCP_ROUTE_HOST,
     );
-    run(onRequest(connection.threadId, request, response));
+    run(onRequest(connection.threadId, connection.setup === true, request, response));
   });
   server.on("connect", (request: NodeHttp.IncomingMessage, socket: NodeStream.Duplex, head) => {
     const connection = threads.get(socket);
@@ -797,7 +805,11 @@ export const make = Effect.fnUntraced(function* (
   const maxConnections = options.maxConnectionsPerVm ?? MAX_CONNECTIONS_PER_VM;
   const openConnections = new Map<ThreadId, number>();
 
-  const handle = Effect.fn("VmProxy.handle")(function* ({ threadId, holdsVm }: VmProxyConnection) {
+  const handle = Effect.fn("VmProxy.handle")(function* ({
+    threadId,
+    holdsVm,
+    setup,
+  }: VmProxyConnection) {
     const netSocket = yield* Effect.serviceOption(NodeSocket.NetSocket);
     if (Option.isNone(netSocket)) return;
     const socket = netSocket.value;
@@ -816,7 +828,7 @@ export const make = Effect.fnUntraced(function* (
       if (left === 0) openConnections.delete(threadId);
       else openConnections.set(threadId, left);
     });
-    threads.set(socket, { threadId, holdsVm });
+    threads.set(socket, { threadId, holdsVm, ...(setup ? { setup } : {}) });
     yield* Effect.callback<void>((resume) => {
       const closed = () => resume(Effect.void);
       socket.once("close", closed);
@@ -830,10 +842,20 @@ export const make = Effect.fnUntraced(function* (
   });
 
   const repository = Effect.fn("VmProxy.repository")(function* (threadId: ThreadId) {
-    const { git } = yield* options.policy(threadId);
+    const { git, setup } = yield* options.policy(threadId);
     if (git === undefined || git.branch === null) return undefined;
     const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
-    return gitDirectory === undefined ? undefined : { gitDirectory, branch: git.branch };
+    if (gitDirectory === undefined) return undefined;
+    if (setup === undefined) return { gitDirectory, branch: git.branch };
+    return {
+      gitDirectory,
+      branch: git.branch,
+      setup: {
+        projectId: setup.projectId,
+        commit: checkedOutCommit(git.workspaceRoot, hostEnv),
+        ...(setup.script ? { script: setup.script } : {}),
+      },
+    };
   });
 
   return {

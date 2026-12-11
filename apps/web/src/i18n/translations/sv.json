@@ -23080,5 +23080,15 @@
   "eebaec00c5f48aa7": "Kräv jailern",
   "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed inlåsning härdning installera säkerhet utbrytning",
   "abae8df70165a58e": "VM-inställningar gäller en hel miljö. Välj en för att fortsätta.",
-  "44febf656b192df0": "Den här miljön kan inte köra VM-trådar."
+  "44febf656b192df0": "Den här miljön kan inte köra VM-trådar.",
+  "c9a5690f9bdb362e": "Installation",
+  "8c156a3a68e10387": "Skalkommandon som installerar det som projektets VM-trådar behöver, till exempel verktygskedjor. De körs som root i en VM ovanpå VM-avbilden, efter den .f10/vm-setup.sh som är incheckad på den utcheckade grenen i projektmappen, och med projektets tillåtelselista för nätverk. VM-trådar som startas efter en ändring, eller efter en uppdatering av VM-avbilden, får det nya resultatet.",
+  "8ca5db8a141d5598": "Rensa VM-installationen",
+  "b68342837036c965": "Kommandon för VM-installation",
+  "286c606af7eedb35": "Blandat. Ange kommandon som ska gälla för alla valda mål.",
+  "f567b3efb05117ce": "VM-installation",
+  "7723a1669036b6df": "virtuell maskin installera verktygskedja paket apt skript root avbild setup installation",
+  "64e4a0806412ad7b": "Kör projektets VM-installation",
+  "5acdf6d1338f1528": "Kör installation",
+  "9d16c17a9f6aabc3": "Projektets VM-installation körs först, vilket kan ta en stund. VM:en startar när den är klar."
 }

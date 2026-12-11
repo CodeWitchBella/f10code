@@ -294,12 +294,32 @@ export interface VmProxyConnection {
   readonly socket: Socket.Socket;
   /** Whether the connection keeps an idle VM from hibernating; it does until told otherwise. */
   readonly holdsVm: (holds: boolean) => void;
+  /**
+   * From the VM that makes a project's setup image for `threadId`'s start: it gets the
+   * thread's allowlist and credentials, and no route but the CA's.
+   */
+  readonly setup?: true;
 }
 
 /** What the git route serves a thread: the repository's git directory and the thread's branch. */
 export interface VmThreadRepository {
   readonly gitDirectory: string;
   readonly branch: string;
+  /** The thread's project's VM setup; absent without a project. */
+  readonly setup?: VmProjectSetup;
+}
+
+/** What a project's setup image is made from. Nothing of it comes from the thread's branch. */
+export interface VmProjectSetup {
+  /** Keys its images, so projects on one repository never share one. */
+  readonly projectId: string;
+  /**
+   * The commit checked out in the project folder: the only source of the committed script and of
+   * the setup's `/workspace`, undefined when the folder has none. Read only when a setup is linked.
+   */
+  readonly commit: Effect.Effect<string | undefined>;
+  /** The project settings' setup, run after the committed one. */
+  readonly script?: string;
 }
 
 /**

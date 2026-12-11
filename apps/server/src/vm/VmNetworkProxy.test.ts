@@ -62,6 +62,7 @@ describe("VmNetworkProxy", () => {
           accessToken: "instance-token-refreshed",
         });
         assert.deepEqual(policy.git, { workspaceRoot: "/repos/vm", branch: "t3/vm-thread" });
+        assert.deepEqual(policy.setup, { projectId: project, script: "apt-get install -y jq" });
         assert.deepEqual(yield* policy.mcp(), {
           endpoint: "http://127.0.0.1:3773/mcp",
           authorization: "Bearer vm-token",
@@ -76,6 +77,7 @@ describe("VmNetworkProxy", () => {
         assert.deepEqual(unknown.credentials, []);
         assert.isUndefined(yield* unknown.providerCredential({ refresh: false }));
         assert.isUndefined(unknown.git);
+        assert.isUndefined(unknown.setup);
         assert.isUndefined(yield* unknown.mcp());
       }).pipe(
         Effect.provide(
@@ -111,6 +113,7 @@ describe("VmNetworkProxy", () => {
               projectSettingsOverrides: {
                 [project]: {
                   vmNetworkAllowlist: ["registry.npmjs.org"],
+                  vmSetupScript: "apt-get install -y jq",
                   vmNetworkCredentials: {
                     "pypi.example.com": { scheme: "basic", name: "__token__", value: "pypi-AgEI" },
                     "*.example.org": { scheme: "bearer", value: "ghp_x" },

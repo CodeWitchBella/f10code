@@ -1760,15 +1760,15 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection,
     serverThreadShell,
   );
-  // A VM start can wait minutes while the server builds the VM image; the run would only say its
-  // provider is starting.
-  const vmWaitsForImage = useEnvironmentQuerySelector(
+  // A VM start can wait minutes for the VM image or the project's VM setup; the run would only say
+  // its provider is starting.
+  const vmWaitingFor = useEnvironmentQuerySelector(
     vmThread && isWorking
       ? orchestrationEnvironment.vmState({ environmentId, input: { threadId } })
       : null,
     (result) => {
       const state = AsyncResult.getOrElse(result, () => null);
-      return state?.status === "starting" && state.waitingFor === "image";
+      return state?.status === "starting" ? (state.waitingFor ?? null) : null;
     },
   );
   const activeWorkStartedAt =
@@ -4062,14 +4062,16 @@ export default function ChatView(props: ChatViewProps) {
                   }
                   activeTurnStartedAt={activeWorkStartedAt}
                   providerStartingLabel={
-                    vmWaitsForImage
+                    vmWaitingFor === "image"
                       ? gt`Downloading the VM image`
-                      : providerStartingRun?.providerStartingLabelMsg
-                        ? messages(providerStartingRun.providerStartingLabelMsg)
-                        : null
+                      : vmWaitingFor === "setup"
+                        ? gt`Running the project's VM setup`
+                        : providerStartingRun?.providerStartingLabelMsg
+                          ? messages(providerStartingRun.providerStartingLabelMsg)
+                          : null
                   }
                   providerStarting={
-                    !vmWaitsForImage && providerStartingRun?.providerStartingLabelMsg
+                    vmWaitingFor === null && providerStartingRun?.providerStartingLabelMsg
                       ? (providerStartingRun.providerStarting ?? null)
                       : null
                   }

@@ -23259,5 +23259,15 @@
   "eebaec00c5f48aa7": "Exigir o jailer",
   "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed enjaular endurecimento instalar segurança fuga",
   "abae8df70165a58e": "As configurações de VM se aplicam a um ambiente inteiro. Escolha um para continuar.",
-  "44febf656b192df0": "Este ambiente não pode executar threads em VM."
+  "44febf656b192df0": "Este ambiente não pode executar threads em VM.",
+  "c9a5690f9bdb362e": "Configuração inicial",
+  "8c156a3a68e10387": "Comandos de shell que instalam o que as threads em VM deste projeto precisam, como toolchains. Eles são executados como root em uma VM sobre a imagem da VM, depois do .f10/vm-setup.sh commitado na branch em checkout na pasta do projeto, e com a lista de permissões de rede deste projeto. Threads em VM iniciadas depois de uma alteração, ou depois de uma atualização da imagem da VM, recebem o novo resultado.",
+  "8ca5db8a141d5598": "Limpar a configuração inicial da VM",
+  "b68342837036c965": "Comandos de configuração inicial da VM",
+  "286c606af7eedb35": "Misto. Digite comandos para aplicar a todos os destinos selecionados.",
+  "f567b3efb05117ce": "Configuração inicial da VM",
+  "7723a1669036b6df": "máquina virtual instalar toolchain pacotes apt script root imagem setup configuração",
+  "64e4a0806412ad7b": "Executando a configuração inicial da VM do projeto",
+  "5acdf6d1338f1528": "Executando configuração inicial",
+  "9d16c17a9f6aabc3": "Primeiro é executada a configuração inicial da VM do projeto, o que pode levar um tempo. A VM inicia quando terminar."
 }

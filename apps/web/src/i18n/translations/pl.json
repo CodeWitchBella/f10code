@@ -24864,5 +24864,15 @@
   "eebaec00c5f48aa7": "Wymagaj jailera",
   "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed uwięzienie wzmocnienie instalacja bezpieczeństwo ucieczka",
   "abae8df70165a58e": "Ustawienia maszyn wirtualnych dotyczą całego środowiska. Wybierz je, aby kontynuować.",
-  "44febf656b192df0": "To środowisko nie może uruchamiać wątków VM."
+  "44febf656b192df0": "To środowisko nie może uruchamiać wątków VM.",
+  "c9a5690f9bdb362e": "Konfiguracja",
+  "8c156a3a68e10387": "Polecenia powłoki, które instalują to, czego potrzebują wątki VM tego projektu, np. toolchainy. Uruchamiane jako root w VM na obrazie VM, po .f10/vm-setup.sh zacommitowanym na gałęzi wybranej w folderze projektu, z listą dozwolonych hostów tego projektu. Wątki VM uruchomione po zmianie lub po aktualizacji obrazu VM dostają nowy wynik.",
+  "8ca5db8a141d5598": "Wyczyść konfigurację VM",
+  "b68342837036c965": "Polecenia konfiguracji VM",
+  "286c606af7eedb35": "Mieszane. Wprowadź polecenia, które mają obowiązywać dla wszystkich wybranych celów.",
+  "f567b3efb05117ce": "Konfiguracja VM",
+  "7723a1669036b6df": "maszyna wirtualna instaluj toolchain pakiety apt skrypt root obraz setup konfiguracja",
+  "64e4a0806412ad7b": "Trwa konfiguracja VM projektu",
+  "5acdf6d1338f1528": "Trwa konfiguracja",
+  "9d16c17a9f6aabc3": "Najpierw uruchamiana jest konfiguracja VM projektu, co może chwilę potrwać. VM uruchomi się, gdy się zakończy."
 }

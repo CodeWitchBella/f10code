@@ -261,21 +261,33 @@ export function resolveVmStatus(
         failure: null,
       };
     case "starting":
-      return state.waitingFor === "image"
-        ? {
-            label: resolve(msg({ context: "VM status" })`Downloading image`),
-            description: resolve(
-              msg(
-                "Downloading the VM image first, which can take a few minutes. The VM starts once it's ready.",
-              ),
+      if (state.waitingFor === "image") {
+        return {
+          label: resolve(msg({ context: "VM status" })`Downloading image`),
+          description: resolve(
+            msg(
+              "Downloading the VM image first, which can take a few minutes. The VM starts once it's ready.",
             ),
-            failure: null,
-          }
-        : {
-            label: resolve(msg({ context: "VM status" })`Starting`),
-            description: resolve(msg("The VM is starting.")),
-            failure: null,
-          };
+          ),
+          failure: null,
+        };
+      }
+      if (state.waitingFor === "setup") {
+        return {
+          label: resolve(msg({ context: "VM status" })`Running setup`),
+          description: resolve(
+            msg(
+              "Running the project's VM setup first, which can take a while. The VM starts once it's done.",
+            ),
+          ),
+          failure: null,
+        };
+      }
+      return {
+        label: resolve(msg({ context: "VM status" })`Starting`),
+        description: resolve(msg("The VM is starting.")),
+        failure: null,
+      };
     case "stopping":
       return {
         label: resolve(msg({ context: "VM status" })`Stopping`),

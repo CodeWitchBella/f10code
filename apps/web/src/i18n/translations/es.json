@@ -23235,5 +23235,15 @@
   "eebaec00c5f48aa7": "Exigir el jailer",
   "0618a336a6a3ea67": "firecracker jailer chroot namespace hardening install sudo security escape unjailed enjaular endurecimiento instalar seguridad escape",
   "abae8df70165a58e": "Los ajustes de VM se aplican a todo un entorno. Elige uno para continuar.",
-  "44febf656b192df0": "Este entorno no puede ejecutar hilos en VM."
+  "44febf656b192df0": "Este entorno no puede ejecutar hilos en VM.",
+  "c9a5690f9bdb362e": "Configuración inicial",
+  "8c156a3a68e10387": "Comandos de shell que instalan lo que necesitan los hilos en VM de este proyecto, como toolchains. Se ejecutan como root en una VM sobre la imagen de la VM, después del .f10/vm-setup.sh confirmado en la rama activa de la carpeta del proyecto, y con la lista de permitidos de red de este proyecto. Los hilos en VM iniciados después de un cambio, o después de una actualización de la imagen de la VM, obtienen el nuevo resultado.",
+  "8ca5db8a141d5598": "Borrar la configuración inicial de la VM",
+  "b68342837036c965": "Comandos de configuración inicial de la VM",
+  "286c606af7eedb35": "Mixto. Introduce comandos para aplicarlos a todos los destinos seleccionados.",
+  "f567b3efb05117ce": "Configuración inicial de la VM",
+  "7723a1669036b6df": "máquina virtual instalar toolchain paquetes apt script root imagen setup configuración",
+  "64e4a0806412ad7b": "Ejecutando la configuración inicial de la VM del proyecto",
+  "5acdf6d1338f1528": "Ejecutando configuración inicial",
+  "9d16c17a9f6aabc3": "Primero se ejecuta la configuración inicial de la VM del proyecto, lo que puede tardar un rato. La VM se inicia cuando termine."
 }

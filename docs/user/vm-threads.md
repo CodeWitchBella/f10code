@@ -48,7 +48,27 @@ A development server run from a checkout (`vp run dev`) neither downloads nor up
 
 Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts.
 
-Every VM runs T3 Code's image; you can't swap in your own. Toolchains a project needs can be installed in the VM itself, into `/workspace` or `/home/agent`, which stay on its disk. In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. On a checkout, Podman keeps the `node` base image the Containerfile names to speed up `vp run vm:image`; remove it with `podman rmi` to reclaim about 250 MB.
+Every VM runs T3 Code's image; you can't swap in your own, but a project can add the toolchains it needs to it with a [setup](#project-setup). In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. On a checkout, Podman keeps the `node` base image the Containerfile names to speed up `vp run vm:image`; remove it with `podman rmi` to reclaim about 250 MB.
+
+## Project setup
+
+A project's setup installs what its VM threads need, such as compilers, language runtimes and system packages. It runs once over T3 Code's image, and the project's VM threads start with its result. Two sources run, in this order, both as root inside a VM of their own, never on your machine:
+
+1. `.f10/vm-setup.sh` in the repository, as committed on the branch checked out in the project folder, whatever branch a VM thread works on. It runs with `bash` in `/workspace`, which holds that commit's files. A project folder with a commit no branch has fails the setup.
+2. **Settings → Projects → (project) → VM threads → Setup**: shell commands stored in the server's settings, never in the repository. Changing them needs provider management permission.
+
+```sh
+apt-get update
+apt-get install -y build-essential python3-dev
+```
+
+- The setup reaches the network like a VM thread, through the project's [network allowlist](#network-allowlist) and [credentials](#network-credentials), but not Claude, the project's repository, or T3 Code's tools. `apt-get` installs over HTTPS from `snapshot.debian.org` as of the image's build (`deb.debian.org` for an image built with `vp run vm:image`), so put that host on the allowlist.
+- What it changes anywhere in the VM's file system (`/usr`, `/opt`, `/etc`, …) stays, read-only, in the project's VM threads. Files it puts in `/home/agent` become each new VM thread's starting home folder. Changes in `/workspace` and `/tmp` are dropped, and programs it leaves running are stopped when it ends. The agent runs as the user `agent`, so install where every user finds it, such as `/usr/local/bin`.
+- While it runs, the VM thread's status says so. A setup that fails, or still runs after 30 minutes, fails the VM thread's start, which shows the end of its output. Fix it and send again; nothing runs without the setup in its place. Stopping or deleting the VM waits until the setup ends.
+- A change to `.f10/vm-setup.sh` in the project folder's commit or to **Setup** runs the setup again for the next new VM thread, and so does a week passing. Changes to other files the script reads don't: change the script to run it again. Existing VM threads keep the setup they were made with until **Delete VM**, except after an update that changes T3 Code's image: their VMs then start with the project's current setup, run over the new image.
+- A project with neither runs no setup.
+
+Only the project folder's branch decides the setup, so an agent's change to `.f10/vm-setup.sh` on its own branch has no effect until it reaches that branch. A VM thread working on the project folder's own branch can push there, so treat its changes to the script like any other code you run.
 
 ## The jailer
 
@@ -174,7 +194,7 @@ These features act on files or processes on the host, so web and desktop mark th
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor.
 - **Move to project…** and **Continue on another machine…**.
 
-VM threads also don't run setup or settle scripts (project actions still run, in the VM's terminal), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use your MCP servers. Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
+VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use your MCP servers. Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
 The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree means VM** to start VM threads from it; with **VM threads only**, a message it sends to a host thread fails with the reason. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM. Editing a VM scheduled task there keeps it a VM task.
 
@@ -192,4 +212,4 @@ Each VM's disk is in `vm/threads` in the T3 home folder, or in `/var/lib/f10-vm/
 
 When a VM fails to start or stops unexpectedly, its folder holds `serial.log` (the VM's console) and `firecracker.log`, and `journalctl --user -u 'f10-vm-*'` shows what systemd saw (for a jailed VM, see [The jailer](#the-jailer)).
 
-A project's VM threads share a read-only copy of its repository in `vm/layers`, so a VM's disk holds only the files the agent changes and those that differ on its branch. Once a copy is a week old, new VM threads get a fresh one. A copy is removed when no VM uses it any more. T3 Code also keeps a copy of each VM thread's Claude history in `vm/mirrors`, so the conversation survives **Delete VM**; it's removed with the thread.
+A project's VM threads share a read-only copy of its repository in `vm/layers`, with what its [setup](#project-setup) installed, so a VM's disk holds only the files the agent changes and those that differ on its branch. Once a copy is a week old, new VM threads get a fresh one. A copy is removed when no VM uses it any more. T3 Code also keeps a copy of each VM thread's Claude history in `vm/mirrors`, so the conversation survives **Delete VM**; it's removed with the thread.

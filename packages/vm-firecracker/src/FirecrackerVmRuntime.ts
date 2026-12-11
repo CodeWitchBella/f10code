@@ -34,6 +34,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { probeHost, type VmHostFiles, type VmHostTools } from "./availability.ts";
 import {
   apiAnswers,
+  BOOT_ARGS,
   bootVm,
   configureSerial,
   createSnapshot,
@@ -41,6 +42,8 @@ import {
   PROXY_VSOCK_PORT,
   sendCtrlAltDel,
   setVmPaused,
+  SETUP_BUILD_BOOT_ARGS,
+  SETUP_LAYER_BOOT_ARGS,
   type VmSnapshotFiles,
 } from "./firecracker.ts";
 import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
@@ -64,7 +67,13 @@ import {
   VmJailerHost,
   type JailedStore,
 } from "./jailer.ts";
-import { makeProjectLayers, THREAD_LAYER_FILE } from "./projectLayers.ts";
+import {
+  makeProjectLayers,
+  ProjectLayerError,
+  sanitizeGuestOutput,
+  THREAD_LAYER_FILE,
+  THREAD_SETUP_FILE,
+} from "./projectLayers.ts";
 import {
   isAlive,
   processIdentity,
@@ -105,12 +114,14 @@ import {
   VmRuntimeConfig,
   VmUnavailableError,
   VM_GUEST_HOME,
+  VM_GUEST_PROXY_ENV,
   VM_GUEST_WORKSPACE,
   type VmCommand,
   type VmHandle,
   type VmPersistentProcess,
   type VmProcess,
   type VmSignal,
+  type VmThreadRepository,
 } from "./VmRuntime.ts";
 
 const KVM_DEVICE = "/dev/kvm";
@@ -135,6 +146,21 @@ const STORE_COPY_GRACE = Duration.hours(1);
 const SHUTDOWN_LIMIT = Duration.seconds(15);
 // Answers within 50 ms once listening; until then Firecracker refuses the connection at once.
 const AGENT_PING_TIMEOUT = Duration.seconds(2);
+// A setup runs once per setup image; this only bounds one that hangs.
+const SETUP_TIMEOUT = Duration.minutes(30);
+const CAPTURE_TIMEOUT = Duration.minutes(10);
+const SETUP_OUTPUT_TAIL = 4096;
+// The setup VM's agent runs commands as root (`t3-setup-generator`).
+const SETUP_ENV: Readonly<Record<string, string>> = {
+  HOME: "/root",
+  USER: "root",
+  LOGNAME: "root",
+  SHELL: "/bin/bash",
+  PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+  LANG: "C.UTF-8",
+  DEBIAN_FRONTEND: "noninteractive",
+  ...VM_GUEST_PROXY_ENV,
+};
 
 /** Every guest process starts with exactly this plus its command's own `env`. */
 const GUEST_BASE_ENV: Readonly<Record<string, string>> = {
@@ -149,6 +175,7 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
 const encoder = new TextEncoder();
 const isGuestArchiveError = Schema.is(GuestArchiveError);
+const isProjectLayerError = Schema.is(ProjectLayerError);
 const isThreadId = Schema.is(ThreadId);
 const HASHED_DIRECTORY = /^id-[0-9a-f]{16}$/u;
 
@@ -177,6 +204,7 @@ const IN_DIRECTORY = {
   agent: "agent.sqfs",
   claude: "claude.sqfs",
   layer: THREAD_LAYER_FILE,
+  setup: THREAD_SETUP_FILE,
   dataDisk: "data.ext4",
   run: "run",
   vsock: "run/v.sock",
@@ -193,6 +221,7 @@ const IN_VM = {
   agent: inVm(IN_DIRECTORY.agent),
   claude: inVm(IN_DIRECTORY.claude),
   layer: inVm(IN_DIRECTORY.layer),
+  setup: inVm(IN_DIRECTORY.setup),
   dataDisk: inVm(IN_DIRECTORY.dataDisk),
   vsock: inVm(IN_DIRECTORY.vsock),
   serialLog: inVm(IN_DIRECTORY.serialLog),
@@ -228,6 +257,8 @@ interface ThreadPaths {
   readonly work: string;
   readonly dataDisk: string;
   readonly layer: string;
+  /** The project's setup image, made over the image the VM boots; absent without a setup. */
+  readonly setup: string;
   readonly bootLinks: Readonly<Record<(typeof BOOT_LINKS)[number], string>>;
   readonly serialLog: string;
   readonly firecrackerLog: string;
@@ -413,6 +444,8 @@ const make = Effect.gen(function* () {
 
   // Also the jailer's id, which allows only `[A-Za-z0-9-]`; thread directory names don't fit.
   const vmId = (threadId: ThreadId) => shortHash(`${config.stateDir}\0${threadId}`);
+  // The VM that makes a setup image for a thread's start: no thread id contains a NUL.
+  const setupBuildId = (threadId: ThreadId) => ThreadId.make(`\0setup\0${threadId}`);
 
   /** systemd names a jailed thread's directory after its unit's instance, the VM's id. */
   const directoryName = (threadId: ThreadId, home: VmHome) =>
@@ -431,6 +464,7 @@ const make = Effect.gen(function* () {
       work: inDirectory(VM_WORK),
       dataDisk: inDirectory(IN_DIRECTORY.dataDisk),
       layer: inDirectory(IN_DIRECTORY.layer),
+      setup: inDirectory(IN_DIRECTORY.setup),
       bootLinks: {
         kernel: inDirectory(IN_DIRECTORY.kernel),
         rootfs: inDirectory(IN_DIRECTORY.rootfs),
@@ -1173,7 +1207,15 @@ const make = Effect.gen(function* () {
     if ((yield* exists(from.dataDisk)) && !(yield* exists(to.dataDisk))) {
       const repository = yield* repositoryFor(threadId);
       if (repository === undefined) return yield* new VmHostStepError({ step: "repository" });
-      yield* to.home.layers.adopt({ repository, source: from.layer, target: to.layer });
+      yield* to.home.layers.adopt({
+        repository,
+        source: from.layer,
+        target: to.layer,
+        sourceSetup: (yield* exists(from.setup))
+          ? { file: from.setup, store: from.home.layers.storeOf(repository) }
+          : undefined,
+        setupTarget: to.setup,
+      });
       const pending = `${to.dataDisk}.pending`;
       yield* fs.remove(pending, { force: true });
       yield* copySparse(from.dataDisk, pending);
@@ -1260,6 +1302,255 @@ const make = Effect.gen(function* () {
     return userHome;
   });
 
+  // What a project's setup ran over: the image's recorded inputs, and the file itself, which a
+  // rebuild from the same inputs replaces.
+  const imageIdentity = Effect.fnUntraced(function* (rootfs: string) {
+    const inputs = yield* fs
+      .readFileString(`${rootfs}.inputs`)
+      .pipe(Effect.orElseSucceed(() => ""));
+    const info = yield* fs.stat(rootfs);
+    return `${inputs}\0${Option.getOrUndefined(info.ino)} ${info.size} ${Option.getOrUndefined(info.mtime)?.getTime()}`;
+  });
+
+  /** Removes a directory under `threads/`; a jailed one only systemd can remove, once emptied. */
+  const removeThreadDirectory = Effect.fnUntraced(function* (paths: ThreadPaths) {
+    if (!paths.home.jailed) {
+      return yield* fs.remove(paths.directory, { recursive: true, force: true });
+    }
+    if (!(yield* exists(paths.directory))) return;
+    for (const name of yield* fs.readDirectory(paths.directory)) {
+      yield* fs.remove(path.join(paths.directory, name), { recursive: true, force: true });
+    }
+    yield* paths.home.units.clean(paths.unit, ["state"]);
+  });
+
+  // A guest command as root in a setup VM: its exit code and the end of its output.
+  const runAsRoot = Effect.fnUntraced(function* (
+    agent: GuestAgent.GuestAgentTarget,
+    command: ReadonlyArray<string>,
+    stdin: string,
+  ) {
+    const child = yield* GuestAgent.open(agent, { command, env: SETUP_ENV, cwd: "/" });
+    const tail = (stream: Stream.Stream<Uint8Array, GuestAgent.GuestAgentError>) =>
+      stream.pipe(
+        Stream.decodeText(),
+        Stream.runFold(
+          () => "",
+          (kept: string, chunk) => (kept + chunk).slice(-SETUP_OUTPUT_TAIL),
+        ),
+      );
+    const [stdout, stderr, exit] = yield* Effect.all(
+      [
+        tail(child.stdout),
+        tail(child.stderr),
+        child
+          .write(encoder.encode(stdin))
+          .pipe(Effect.andThen(child.endInput), Effect.andThen(child.exit)),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { code: exit.code, stdout, output: `${stdout}${stderr}`.slice(-SETUP_OUTPUT_TAIL) };
+  }, Effect.scoped);
+
+  /**
+   * Makes a project's setup image in a VM of its own, never on the host: as root over the image
+   * and `workspace`, the project folder's checkout, with `threadId`'s allowlist and credentials.
+   * The guest writes the image of what it changed to a drive of its own; the host only cuts that
+   * file to the length the guest reports and hands it, unread, to the project's later guests.
+   */
+  const runSetup = Effect.fn("VmRuntime.runSetup")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly home: VmHome;
+    readonly files: VmHostFiles;
+    readonly tools: VmHostTools;
+    readonly settings: VmSettings;
+    /** In the store's build directory, as `output` is. */
+    readonly workspace: string;
+    readonly script: string | undefined;
+    readonly output: string;
+  }) {
+    const { home, settings } = input;
+    const owner = ownerStartTime;
+    if (owner === undefined) return yield* new ProjectLayerError({ step: "setup" });
+    // The thread's own: its start, under its lock, is the only one that builds with this id, and
+    // deleting its VM removes one a stopped server left behind.
+    const buildId = setupBuildId(input.threadId);
+    const paths = pathsFor(buildId, home);
+    const output = path.join(paths.directory, IN_DIRECTORY.setup);
+    const firecracker = home.jailed ? jailedFirecracker : input.files.firecracker;
+    const agent = { path: paths.vsock, vsockPort: GuestAgent.GUEST_AGENT_PORT };
+    const guestCid = allocateCid();
+    const scope = yield* Scope.fork(vmsScope);
+    let exited: Deferred.Deferred<UnitState | undefined> | undefined;
+    // Cleaned up only once this server holds the build: another's is in use, never removed.
+    let owned = false;
+    // Sanitized here, so no log of the error holds the guest's raw output.
+    const failed = ({
+      output,
+      ...failure
+    }: {
+      reason?: string;
+      output?: string;
+      exitCode?: number;
+    }) =>
+      new ProjectLayerError({
+        step: "setup",
+        ...failure,
+        ...(output === undefined ? {} : { output: sanitizeGuestOutput(output) }),
+      });
+
+    const build = Effect.gen(function* () {
+      // Left by a server that stopped mid-build.
+      yield* settlePrevious(buildId, paths);
+      owned = true;
+      yield* removeThreadDirectory(paths);
+      yield* ensureDirectory(paths);
+      const stored = (store: JailedStore, source: string) =>
+        home.jailed ? storeCopy(home, store, source) : Effect.succeed(source);
+      const sources = {
+        kernel: yield* stored("images", input.files.kernel),
+        rootfs: yield* stored("images", input.files.rootfs),
+        agent: yield* stored("agents", yield* agentDrives.ensure(input.tools.mksquashfs)),
+      };
+      for (const name of ["kernel", "rootfs", "agent"] as const) {
+        yield* fs.link(sources[name], paths.bootLinks[name]);
+      }
+      yield* fs.link(input.workspace, paths.layer);
+      yield* createDisk(paths, input.tools, settings.diskGib);
+      // As large as the scratch disk whose changes it holds, and sparse.
+      yield* fs.writeFile(output, new Uint8Array(), { mode: 0o600 });
+      yield* fs.truncate(output, settings.diskGib * 1024 ** 3);
+      yield* prepareRunDirectory(paths);
+      const unitExited = yield* startUnit(paths, firecracker, owner);
+      exited = unitExited;
+      const untilExit = <A>(effect: Effect.Effect<A>, gone: A) =>
+        effect.pipe(
+          Effect.raceFirst(Deferred.await(unitExited).pipe(Effect.as(gone))),
+          Effect.timeoutOption(BOOT_TIMEOUT),
+          Effect.map(Option.getOrElse(() => gone)),
+        );
+      // The guest's console, the only account of why; the host path to it would mean nothing.
+      const notBooted = fs.readFileString(paths.serialLog).pipe(
+        Effect.orElseSucceed(() => ""),
+        Effect.flatMap((serial) =>
+          Effect.fail(
+            failed({ reason: "its VM did not start", output: serial.slice(-SETUP_OUTPUT_TAIL) }),
+          ),
+        ),
+      );
+      const apiUp = yield* untilExit(
+        apiAnswers(paths.apiSocket).pipe(
+          Effect.repeat({ until: (up) => up, schedule: Schedule.spaced("5 millis") }),
+        ),
+        false,
+      );
+      if (!apiUp) return yield* notBooted;
+      if (proxyHandler !== undefined) {
+        const server = yield* NodeSocketServer.make({ path: paths.proxySocket }).pipe(
+          Scope.provide(scope),
+        );
+        yield* server
+          .run((socket) =>
+            proxyHandler({ threadId: input.threadId, socket, holdsVm: () => {}, setup: true }),
+          )
+          .pipe(Effect.ignore, Effect.forkIn(scope));
+      }
+      const booted =
+        (yield* configureSerial(paths.apiSocket, IN_VM.serialLog)) &&
+        (yield* bootVm(paths.apiSocket, {
+          kernel: IN_VM.kernel,
+          rootfs: IN_VM.rootfs,
+          dataDisk: IN_VM.dataDisk,
+          layer: IN_VM.layer,
+          agent: IN_VM.agent,
+          setup: { path: IN_VM.setup, writable: true },
+          claude: undefined,
+          bootArgs: SETUP_BUILD_BOOT_ARGS,
+          vcpuCount: settings.vcpuCount,
+          memoryMib: settings.memoryMib,
+          guestCid,
+          vsockPath: IN_VM.vsock,
+        }));
+      if (!booted) return yield* notBooted;
+      const version = yield* untilExit(
+        GuestAgent.ping(agent).pipe(
+          Effect.timeout(AGENT_PING_TIMEOUT),
+          Effect.option,
+          Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("50 millis") }),
+          Effect.map(Option.getOrUndefined),
+        ),
+        undefined,
+      );
+      if (version !== GuestAgent.GUEST_AGENT_PROTOCOL) return yield* notBooted;
+
+      yield* Effect.logInfo("Running a project's VM setup", { threadId: input.threadId });
+      const ran = yield* runAsRoot(
+        agent,
+        ["/usr/local/sbin/t3-setup", "run"],
+        input.script ?? "",
+      ).pipe(Effect.timeoutOption(SETUP_TIMEOUT));
+      if (Option.isNone(ran)) {
+        return yield* failed({
+          reason: `it was still running after ${Duration.format(SETUP_TIMEOUT)}`,
+        });
+      }
+      if (ran.value.code !== 0) {
+        return yield* failed({ output: ran.value.output, exitCode: ran.value.code });
+      }
+      const capturing = yield* runAsRoot(agent, ["/usr/local/sbin/t3-setup", "capture"], "").pipe(
+        Effect.timeoutOption(CAPTURE_TIMEOUT),
+      );
+      if (Option.isNone(capturing)) {
+        return yield* failed({
+          reason: `saving what it changed took longer than ${Duration.format(CAPTURE_TIMEOUT)}`,
+        });
+      }
+      const captured = capturing.value;
+      // Untrusted: a wrong length only spoils the image the project's own guests mount.
+      const length = Number(captured.stdout.trim());
+      if (captured.code !== 0 || !Number.isSafeInteger(length) || length <= 0) {
+        return yield* failed({
+          reason: "saving what it changed failed",
+          output: captured.output,
+          exitCode: captured.code,
+        });
+      }
+      // Firecracker writes nothing more once it is gone.
+      const stopped =
+        (yield* sendCtrlAltDel(paths.apiSocket)) &&
+        Option.isSome(yield* Deferred.await(unitExited).pipe(Effect.timeoutOption(GRACEFUL_STOP)));
+      if (!stopped) yield* endUnit(paths.unit, unitExited);
+      exited = undefined;
+      const rounded = Math.ceil(length / 4096) * 4096;
+      if (rounded < settings.diskGib * 1024 ** 3) yield* fs.truncate(output, rounded);
+      yield* fs.rename(output, input.output);
+    });
+
+    yield* build.pipe(
+      Effect.ensuring(
+        Effect.gen(function* () {
+          if (exited !== undefined) yield* endUnit(paths.unit, exited);
+          yield* Scope.close(scope, Exit.void);
+          usedCids.delete(guestCid);
+          if (!owned) return;
+          yield* fs.remove(paths.runtime, { recursive: true, force: true });
+          const record = yield* readRecord(paths.record);
+          if (Option.isSome(record)) {
+            yield* removeRecord({ file: paths.record, record: record.value, runtimeRoot });
+          }
+          yield* removeThreadDirectory(paths);
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not clean up after a project's VM setup", { cause }),
+          ),
+        ),
+      ),
+      Effect.mapError((cause) =>
+        isProjectLayerError(cause) ? cause : new ProjectLayerError({ step: "setup", cause }),
+      ),
+    );
+  });
+
   const boot = Effect.fn("VmRuntime.boot")(function* (
     entry: ThreadEntry,
     home: VmHome,
@@ -1288,16 +1579,69 @@ const make = Effect.gen(function* () {
       }
     }
     const createdDisk = !(yield* fs.exists(paths.dataDisk).pipe(Effect.mapError(fail("disk"))));
+    const hasSetup = yield* exists(paths.setup);
+    const linkSetup = Effect.fnUntraced(function* (repository: VmThreadRepository, image: string) {
+      yield* home.layers.linkSetup({
+        repository,
+        target: paths.setup,
+        tools,
+        setup: {
+          image,
+          run: (build) =>
+            Effect.acquireUseRelease(
+              Effect.sync(() => {
+                entry.waitingFor = "setup";
+              }).pipe(Effect.andThen(publish(threadId))),
+              () =>
+                runSetup({ threadId, home, files, tools, settings, ...build }).pipe(provideHost),
+              () =>
+                Effect.sync(() => {
+                  entry.waitingFor = undefined;
+                }).pipe(Effect.andThen(publish(threadId))),
+            ),
+        },
+      });
+    });
     // The layer link first: an overlay is only valid over the layer it was made over, so a disk
-    // never exists without its link, and the link never changes while the disk does.
-    if (createdDisk) {
+    // never exists without its link, and the link never changes while the disk does. The setup
+    // image is the root's lower layer, whose overlay keeps nothing: it can change at a cold boot,
+    // and must when the image did, since it is only valid over the image it was made over.
+    if (createdDisk || hasSetup) {
       yield* Effect.gen(function* () {
+        const image = yield* imageIdentity(files.rootfs);
+        const current =
+          !createdDisk && (yield* home.layers.setupMadeOver({ target: paths.setup, image }));
+        if (current) return;
         const repository = yield* repositoryFor(threadId);
         if (repository === undefined) return yield* new VmHostStepError({ step: "repository" });
-        yield* home.layers.link({ repository, target: paths.layer, tools });
-        yield* createDisk(paths, tools, settings.diskGib);
-      }).pipe(Effect.mapError(fail("disk")));
+        if (createdDisk) {
+          yield* home.layers.link({ repository, target: paths.layer, tools });
+          yield* linkSetup(repository, image);
+          yield* createDisk(paths, tools, settings.diskGib);
+        } else {
+          yield* Effect.logInfo("Making the thread's VM setup over the updated image", {
+            threadId,
+          });
+          yield* linkSetup(repository, image);
+        }
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new VmBootError({
+              threadId,
+              stage: "disk",
+              cause,
+              // The setup's own output says what went wrong; serial.log would not.
+              ...(isProjectLayerError(cause) && cause.step === "setup"
+                ? { detail: cause.message }
+                : {}),
+            }),
+        ),
+      );
     }
+    // Only a disk made for a project with a setup has one.
+    const setup = (yield* exists(paths.setup)) ? paths.setup : undefined;
+    const bootArgs = setup === undefined ? BOOT_ARGS : SETUP_LAYER_BOOT_ARGS;
     const startFailure = (cause: { readonly message: string }) =>
       new VmBootError({ threadId, stage: "start", cause, detail: cause.message });
     const agentDrive = yield* agentDrives
@@ -1324,8 +1668,10 @@ const make = Effect.gen(function* () {
         firecracker,
         ...bootFiles,
         layer: paths.layer,
+        setup,
         dataDisk: IN_VM.dataDisk,
         vsockPath: IN_VM.vsock,
+        bootArgs,
         vcpuCount: settings.vcpuCount,
         memoryMib: settings.memoryMib,
       });
@@ -1471,7 +1817,9 @@ const make = Effect.gen(function* () {
             dataDisk: IN_VM.dataDisk,
             layer: IN_VM.layer,
             agent: IN_VM.agent,
+            setup: setup === undefined ? undefined : { path: IN_VM.setup, writable: false },
             claude: claude === undefined ? undefined : IN_VM.claude,
+            bootArgs,
             vcpuCount: settings.vcpuCount,
             memoryMib: settings.memoryMib,
             guestCid,
@@ -2157,11 +2505,22 @@ const make = Effect.gen(function* () {
             );
           }
         }
+        // A setup build of this thread's that a stopped server left behind.
+        for (const home of homes) {
+          const build = pathsFor(setupBuildId(threadId), home);
+          if (!(yield* exists(build.directory))) continue;
+          yield* settlePrevious(setupBuildId(threadId), build).pipe(
+            Effect.andThen(removeThreadDirectory(build)),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not remove a stopped VM setup build", { threadId, cause }),
+            ),
+          );
+        }
         entry.failure = undefined;
         yield* publish(threadId);
       }),
     );
-    // Outside the thread's lock: it waits for any build of the same project.
+    // Outside the thread's lock; a repository busy with a build sweeps itself after it.
     yield* Effect.forEach(homes, (home) => home.layers.sweep, { discard: true });
   }, provideHost);
 

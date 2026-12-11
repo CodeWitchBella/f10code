@@ -1146,6 +1146,125 @@ describe("FirecrackerVmRuntime", () => {
   );
 });
 
+describe("FirecrackerVmRuntime project setup", () => {
+  it.live.runIf(hasKvmAndImages)(
+    "runs a project's setup in a VM of its own, as root, and its threads see what it installed",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-setup-" });
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const hostEnv = { PATH: HOST_PATH, HOME: baseDir, GIT_CONFIG_NOSYSTEM: "1" };
+        const project = path.join(baseDir, "project");
+        yield* fs.makeDirectory(path.join(project, ".f10"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(project, ".f10", "vm-setup.sh"),
+          // A deleted file and a replaced folder must stay so in the threads' overlay.
+          "echo committed > /usr/local/share/t3-committed\nrm /usr/bin/yes\n" +
+            "rm -r /etc/skel\nmkdir /etc/skel\ntouch /etc/skel/.only\n" +
+            // It replaces the system bundle, which must stay the link to T3 Code's.
+            "update-ca-certificates >/dev/null\n",
+        );
+        // The threads' branch changes the script; only the project folder's commit counts.
+        for (const args of [
+          ["init", "-q", "-b", "main", project],
+          ["-C", project, "add", ".f10"],
+          ["-C", project, "commit", "-q", "-m", "init"],
+          ["-C", project, "branch", "t3/vm-setup"],
+          ["-C", project, "worktree", "add", "-q", path.join(baseDir, "thread"), "t3/vm-setup"],
+          ["-C", path.join(baseDir, "thread"), "rm", "-q", ".f10/vm-setup.sh"],
+          ["-C", path.join(baseDir, "thread"), "commit", "-q", "-m", "no setup"],
+        ]) {
+          const result = yield* runGit(
+            baseDir,
+            ["-c", "user.name=host", "-c", "user.email=host@example.com", ...args],
+            hostEnv,
+          );
+          assert.equal(result.exitCode, 0, result.stderr);
+        }
+        const setupScripts = new Map<ThreadId, string>();
+        const proxy = yield* VmProxy.make({
+          policy: (threadId) =>
+            Effect.succeed({
+              allowlist: [],
+              credentials: [],
+              providerCredential: () => Effect.undefined,
+              git: { workspaceRoot: project, branch: "t3/vm-setup" },
+              mcp: () => Effect.undefined,
+              setup: { projectId: "project-vm", script: setupScripts.get(threadId) ?? "" },
+            }),
+          hostEnv,
+        });
+        const runtime = yield* buildRuntime({
+          baseDir,
+          scope,
+          proxy: proxy.handle,
+          repository: proxy.repository,
+        });
+
+        const first = ThreadId.make("vm-setup-first");
+        setupScripts.set(
+          first,
+          [
+            "id -u > /opt/t3-setup-uid",
+            "echo from-setup > /home/agent/.from-setup",
+            "echo in-checkout > /workspace/from-setup",
+            "curl -s -o /dev/null -w '%{http_code}\\n' http://git.t3.internal/ > /opt/t3-git-route",
+          ].join("\n"),
+        );
+        const vm = yield* runtime.ensure(first);
+        const seen = yield* vm.exec({
+          command: [
+            "sh",
+            "-c",
+            "cat /usr/local/share/t3-committed /opt/t3-setup-uid /opt/t3-git-route /home/agent/.from-setup; " +
+              "test -e /usr/bin/yes && echo yes-left; test -e /workspace/from-setup && echo checkout-changed; " +
+              "touch /usr/t3-probe 2>/dev/null && echo root-writable; ls -A /etc/skel; stat -f -c %T /; " +
+              "readlink /etc/ssl/certs/ca-certificates.crt",
+          ],
+        });
+        assert.deepEqual(seen.stdout.trim().split("\n"), [
+          "committed",
+          "0",
+          "403",
+          "from-setup",
+          ".only",
+          "overlayfs",
+          "/run/t3/ca-certificates.crt",
+        ]);
+        const threadDirectory = path.join(baseDir, "vm", "threads", first);
+        assert.equal(
+          Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
+          2n,
+        );
+        // Nothing of the setup VM is left: its directory, unit or runtime link.
+        assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "vm", "threads")), [first]);
+
+        // The same setup shares the image; a failing one fails the start with its output.
+        const second = ThreadId.make("vm-setup-second");
+        setupScripts.set(second, setupScripts.get(first) ?? "");
+        yield* runtime.ensure(second);
+        assert.equal(
+          Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
+          3n,
+        );
+        const broken = ThreadId.make("vm-setup-broken");
+        setupScripts.set(broken, "echo setup broke here\nexit 3");
+        const failed = yield* runtime.ensure(broken).pipe(Effect.flip);
+        assert.equal(failed._tag, "VmBootError");
+        assert.include(failed.message, "exit code 3");
+        assert.include(failed.message, "setup broke here");
+        yield* Scope.close(scope, Exit.void);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.merge(NodeServices.layer, SystemdUnits.layer("user"))),
+      ),
+  );
+});
+
 const hasKvm = (() => {
   try {
     NodeFS.accessSync("/dev/kvm", NodeFS.constants.R_OK | NodeFS.constants.W_OK);
