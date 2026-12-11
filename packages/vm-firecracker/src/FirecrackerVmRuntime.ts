@@ -2852,7 +2852,7 @@ const make = Effect.gen(function* () {
               ),
             );
           if (paths.slot === undefined) {
-            // Its unit is gone with the slots: the install's next run removes the empty folder.
+            // Its unit is gone with the slots: uninstall removes the empty folder.
             yield* forget
               ? emptied.pipe(Effect.ignore)
               : emptied.pipe(Effect.mapError(deleteError));
