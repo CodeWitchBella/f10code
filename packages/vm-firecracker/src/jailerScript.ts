@@ -99,6 +99,15 @@ Stop them first (Stop VM, or stop F10 Code), then run this again."
 
 # --- Helpers ------------------------------------------------------------------------------------
 
+# shadow-utils' lock on /etc/subuid or /etc/subgid, removed on any exit.
+held=
+release() {
+  if [ -n "$held" ]; then /usr/bin/rm -f -- "$held"; fi
+  held=
+}
+trap release EXIT
+trap 'exit 1' HUP INT TERM
+
 # Writes standard input to $1, root's with mode $2, through a new file beside it renamed over it,
 # so nothing ever reads half of it.
 put() {
@@ -116,13 +125,35 @@ lock_ranges() {
   /usr/bin/flock 9
 }
 
+# Takes $1's lock as shadow-utils (useradd, usermod) does: a link named $1.lock to a file holding
+# the pid, which fails while another holds it.
+lock_shadow() {
+  mine="$1.$$"
+  printf '%s' "$$" >"$mine"
+  tries=0
+  until /usr/bin/ln -- "$mine" "$1.lock" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 5 ]; then
+      /usr/bin/rm -f -- "$mine"
+      fail "$1.lock is held: another program is changing $1. Run this again once it's done, or remove $1.lock if nothing is."
+    fi
+    /usr/bin/sleep 1
+  done
+  held="$1.lock"
+  /usr/bin/rm -f -- "$mine"
+}
+
 # Leaves $1 (/etc/subuid or /etc/subgid) with exactly the line $2 for f10-vm-$user, or none when
 # $2 is empty, keeping every other line. A new file renamed over it keeps its owner, mode and label.
 subids() {
   [ -f "$1" ] || [ -n "$2" ] || return 0
+  lock_shadow "$1"
   current=
   if [ -f "$1" ]; then current=$(/usr/bin/awk -F: -v name="f10-vm-$user" '$1 == name' "$1"); fi
-  [ "$current" != "$2" ] || return 0
+  if [ "$current" = "$2" ]; then
+    release
+    return 0
+  fi
   pending="\${1%/*}/.\${1##*/}.f10-new"
   /usr/bin/rm -f -- "$pending"
   {
@@ -130,13 +161,14 @@ subids() {
     if [ -n "$2" ]; then printf '%s\\n' "$2"; fi
   } >"$pending"
   if [ -f "$1" ]; then
-    /usr/bin/chown --reference="$1" -- "$pending"
-    /usr/bin/chmod --reference="$1" -- "$pending"
+    /usr/bin/chown -- "$(/usr/bin/stat -c '%u:%g' -- "$1")" "$pending"
+    /usr/bin/chmod -- "$(/usr/bin/stat -c '%a' -- "$1")" "$pending"
   else
     /usr/bin/chown -- 0:0 "$pending"
     /usr/bin/chmod -- 0644 "$pending"
   fi
   /usr/bin/mv -f -T -- "$pending" "$1"
+  release
   if [ -e /sys/fs/selinux/enforce ]; then /usr/sbin/restorecon -- "$1"; fi
 }
 `;
@@ -219,8 +251,7 @@ ${relabelHelper(user)}
 # --- Download and check the pinned binaries ----------------------------------------------------
 [ -x /usr/bin/curl ] || fail "/usr/bin/curl is missing: install curl, then run this again."
 work=$(/usr/bin/mktemp -d /tmp/f10-vm-jailer.XXXXXXXXXX)
-trap '/usr/bin/rm -rf -- "$work"' EXIT
-trap 'exit 1' HUP INT TERM
+trap '/usr/bin/rm -rf -- "$work"; release' EXIT
 echo "Downloading ${firecracker.url}"
 /usr/bin/curl --proto =https --proto-redir =https --fail --silent --show-error --location \\
   --output "$work/firecracker" ${firecracker.url}
@@ -371,6 +402,8 @@ fi
 ${relabelHelper(user)}
 # --- The polkit rule first, so none of the user's VMs starts again, then the marker ---------------
 /usr/bin/rm -f -- ${rule}
+# One started since the check above: F10 Code could no longer stop it.
+/usr/bin/systemctl stop 'f10-vm-${user.uid}@*.service'
 /usr/bin/rm -f -- "$root/VERSION"
 
 if [ "$data" = keep ]; then

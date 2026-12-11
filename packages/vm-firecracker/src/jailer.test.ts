@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - fixtures are written synchronously before any Effect runs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -375,6 +376,39 @@ describe("jailer setup", () => {
       if (NodeFS.existsSync("/bin/sh")) assert.equal(parses(script).status, 0);
     });
 
+    it("rewrite a subid file under shadow-utils' lock, keeping its owner and mode", () => {
+      const script = renderUninstallJailerScript(user);
+      const from = script.indexOf("# shadow-utils' lock on");
+      const helpers = script.slice(from, script.indexOf("\n}\n", script.indexOf("subids() {")) + 3);
+      const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-subids-"));
+      try {
+        const file = NodePath.join(directory, "subuid");
+        NodeFS.writeFileSync(file, "isabella:100000:65536\nf10-vm-isabella:1:2\n", {
+          mode: 0o640,
+        });
+        const run = NodeChildProcess.spawnSync(
+          "/bin/sh",
+          [
+            "-c",
+            `set -eu\nuser=isabella\nfail() { echo "$1" >&2; exit 1; }\n${helpers}subids "$1" "$2"`,
+            "sh",
+            file,
+            "f10-vm-isabella:1879100000:100000",
+          ],
+          { encoding: "utf8" },
+        );
+        assert.equal(run.status, 0, run.stderr);
+        assert.equal(
+          NodeFS.readFileSync(file, "utf8"),
+          "isabella:100000:65536\nf10-vm-isabella:1879100000:100000\n",
+        );
+        assert.equal(NodeFS.statSync(file).mode & 0o777, 0o640);
+        assert.deepEqual(NodeFS.readdirSync(directory), ["subuid"]);
+      } finally {
+        NodeFS.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
     it("remove the polkit rule first, and the user's data as the user", () => {
       const script = renderUninstallJailerScript(user);
       const rule = script.indexOf("rm -f -- /etc/polkit-1/rules.d/50-f10-vm-1000.rules");
@@ -391,6 +425,10 @@ describe("jailer setup", () => {
       assert.isAbove(subids, unit);
       assert.isBelow(script.indexOf("list-units"), rule);
       // Without --yes or --keep-data it refuses before it removes anything.
+      // A VM started between that check and the rule's removal is stopped before anything goes.
+      const stop = script.indexOf("systemctl stop 'f10-vm-1000@*.service'");
+      assert.isAbove(stop, rule);
+      assert.isBelow(stop, marker);
       assert.isBelow(script.indexOf("Run it again with --yes"), rule);
       assert.isAbove(
         script.indexOf(

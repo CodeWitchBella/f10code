@@ -40,7 +40,8 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   own `f10-vm-<uid>@<5 digits>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
   systemd asks polkit the same question for `StartTransientUnit`, and refuses a transient unit of
   that name only while the template exists, so the rule answers only after checking the template
-  is there, and uninstalling removes the rule first. Fedora's SELinux policy lets polkitd search
+  is there, and uninstalling removes the rule first, then stops any VM started since its check of
+  running ones, which the server could no longer stop. Fedora's SELinux policy lets polkitd search
   `/etc/systemd/system` but not stat the files in it, which would fail that check closed; under
   SELinux the installer loads a module (`f10-vm.cil`) allowing exactly that. Fedora's policy also lets
   systemd (`init_t`) empty a `var_lib_t` folder but not `rmdir` it, so the same module gives
@@ -131,8 +132,9 @@ access ([`vmAccess.ts`](../../packages/vm-firecracker/src/vmAccess.ts),
   any block holding a passwd or group id or overlapping an `/etc/subuid` or `/etc/subgid` range. It
   then adds the block to both files under `f10-vm-<user>`, which names no account, so `useradd` and
   container tools never hand those ids out and `newuidmap` grants them to nobody. Uninstall removes
-  both. Subid ranges served through NSS aren't seen. Detection reads a template whose prefix isn't
-  the registry's as outdated.
+  both. Both rewrites hold shadow-utils' own lock on the file (`<file>.lock`), as `useradd` does.
+  Subid ranges served through NSS aren't seen. Detection reads a template whose prefix isn't the
+  registry's as outdated.
 - **A slot is a thread's for life.** Its uid then stays the same across restarts and hibernation,
   so its snapshot stays readable by it. The map is in `slot-map/`, a user-owned folder, because the
   jailed root is root's and the server never writes as root. It changes by rename under a `flock`
