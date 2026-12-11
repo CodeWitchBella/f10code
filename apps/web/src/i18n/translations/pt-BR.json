@@ -23044,6 +23044,11 @@
   "70e61cd37d18e6ec": "Parar VM…",
   "896482405bd18f66": "Excluir VM…",
   "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
+  "abcfdf8205230397": [
+    "O Flatpak do T3 Code não pode executar programas fora do sandbox, então o servidor dele roda dentro do sandbox, onde as threads em VM não funcionam. Permita de novo com ",
+    ["command"],
+    " e reinicie o T3 Code."
+  ],
   "fa6cc9854c4941e0": "As threads em VM precisam de KVM, e /dev/kvm não está disponível neste servidor.",
   "e1de4a1a1f5f512a": [
     "As threads de VM rodam como serviços de usuário do systemd, e o usuário deste servidor não tem um gerenciador de usuário do systemd. Em um servidor sem tela, execute ",

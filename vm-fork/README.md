@@ -13,7 +13,7 @@ Builds ship as F10 Code from f10code.app. Upstream's trademark policy requires a
 - **UI text is renamed when it is built, not in source.** GT keys every translation by a hash of upstream's English, so editing the strings would orphan every catalog. The web build swaps the name after the GT compiler has hashed the messages ([`product-name-plugin.ts`](../scripts/lib/product-name-plugin.ts)); the desktop app swaps it in `m()`. Dev servers still say T3 Code.
 - **Home is `~/.f10`.** The desktop app's first start offers to move or copy `~/.t3`. Worktrees and No project folders stay in `~/.t3` because threads store their absolute paths; a move adds the old worktrees folder to `previousWorktreesDirectories` so cleanup still covers it.
 - **Updates come from a plain feed.** Builds bake `https://f10code.app/releases` into the app in place of a GitHub repository; `T3CODE_DESKTOP_UPDATE_URL` points a build elsewhere. Stable and Nightly both read it.
-- **Releases come from CI.** Every night with changes, GitHub Actions builds Linux x64 and arm64 and publishes a nightly; the stable build of that commit becomes Stable a week later. See the [release runbook](../docs/operations/06_f10-release.md).
+- **Releases come from CI.** Every night with changes, GitHub Actions builds Linux x64 and arm64 (AppImage, .deb, server archive, and a [Flatpak](../docs/user/flatpak.md) from f10code.app's own signed repository) and publishes a nightly; the stable build of that commit becomes Stable a week later. See the [release runbook](../docs/operations/06_f10-release.md).
 - **No analytics** unless a build sets `T3CODE_TELEMETRY_KEY`.
 
 ## Where things are

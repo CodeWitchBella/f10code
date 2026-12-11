@@ -80,6 +80,11 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   themselves `Before=user@<uid>.service` for the same reason. No user manager (a headless server
   without lingering) means no VM threads, in either mode. VMs are outside the agent slice; their
   machine config bounds their memory.
+- **Units get host paths, so the server runs on the host.** Either unit opens the files the server
+  names (T3 home, images, thread directory) in the host's mount namespace. The Flatpak therefore
+  starts its server outside the sandbox (`flatpak-spawn --host`,
+  [`DesktopFlatpak.ts`](../../apps/desktop/src/app/DesktopFlatpak.ts)); a server that finds
+  `/.flatpak-info` is inside one and reports `flatpak-sandbox` instead of starting VMs.
 - **`vmRequireJailer` closes the fallback.** The server turns it on the first time it sees a
   working setup, and only the user turns it off, behind a confirmation. While it's on, a start
   without a working setup fails with the install command. A thread whose disk already moved under

@@ -5,9 +5,10 @@ commit records how.
 
 ## Next, in order
 
-1. **Flatpak.** Publish F10 Code as a Flatpak next to the AppImage, self-hosted: CI publishes a
-   `.flatpak` bundle and a flatpak repository (`.flatpakrepo`) to the f10code R2 bucket, not
-   Flathub. The sandbox must still reach `/dev/kvm` and start VMs as systemd user units on the host.
+1. **Flatpak signing key.** CI builds the Flatpak, but publishing it fails until the maintainer
+   creates the repository's signing key and adds it to the `f10-release` environment as
+   `F10_FLATPAK_GPG_PRIVATE_KEY` ([runbook](../docs/operations/06_f10-release.md#flatpak-signing-key)).
+   Then the landing page can link the Flatpak.
 2. **Claude releases are trusted over HTTPS.** A VM's Claude is checked against the checksum in
    its release's `manifest.json`, but the manifest's signature (`manifest.json.sig`) isn't verified.
    The SDK's own pin is the exception: its checksum ships with the server. A VM that boots before
@@ -35,7 +36,7 @@ commit records how.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree.
   Allowing it needs a peer capability check.
-- **Untested surfaces.** The packaged desktop app. A jailed run on Ubuntu 26.04; the jailer is checked
+- **Untested surfaces.** The packaged desktop app, and the Flatpak installed and running VMs. A jailed run on Ubuntu 26.04; the jailer is checked
   on Fedora only.
 - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
   brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.

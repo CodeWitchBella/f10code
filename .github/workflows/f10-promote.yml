@@ -63,3 +63,18 @@ jobs:
             promote) scripts/f10-release.sh promote ${VERSION:+"$VERSION"} ;;
             *) scripts/f10-release.sh "$ACTION" "${VERSION:?a version is required}" ;;
           esac
+
+      # Promoted builds' Flatpaks wait in flatpak/pending/ until this succeeds. A failure here
+      # leaves the promotion done: only the Flatpak is missing, and the next run tries again.
+      - name: Publish Flatpak
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.F10_FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          status=0
+          scripts/f10-flatpak.sh pending || status=$?
+          if ((status == 3)); then exit 0; elif ((status != 0)); then exit "$status"; fi
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          scripts/f10-flatpak.sh publish-pending

@@ -51,6 +51,7 @@ export const layer = Layer.effect(
       // A host that can never run a VM never builds an image.
       if (
         availability.reason === "unsupported-platform" ||
+        availability.reason === "flatpak-sandbox" ||
         availability.reason === "kvm-unavailable"
       ) {
         return availability;

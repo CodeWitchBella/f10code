@@ -28,6 +28,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 
 type EnvironmentPatch = Record<string, string>;
 
@@ -743,6 +744,22 @@ const PATH_ENV_NAMES: ReadonlyArray<string> = ["PATH", "__MISE_DIFF"];
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
+  // A Flatpak's shell is the sandbox's; its host server reads the user's login shell itself.
+  if (
+    Option.isSome(
+      yield* DesktopFlatpak.hostServer.pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+      ),
+    )
+  ) {
+    return DesktopShellEnvironment.of({
+      installIntoProcess: Effect.succeed(false),
+      awaitDiscovery: Effect.succeed(false),
+      awaitUserShellDiscovery: Effect.succeed(false),
+      discoveryFinished: Effect.succeed(true),
+      updates: Stream.empty,
+    });
+  }
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const scope = yield* Scope.Scope;

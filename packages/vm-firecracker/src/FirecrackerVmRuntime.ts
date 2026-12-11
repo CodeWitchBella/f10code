@@ -2555,7 +2555,12 @@ const make = Effect.gen(function* () {
       buildsMissingImage: imageGate.buildsMissing,
       userManagerSocket,
     });
-    if (availability.reason === "unsupported-platform") return availability;
+    if (
+      availability.reason === "unsupported-platform" ||
+      availability.reason === "flatpak-sandbox"
+    ) {
+      return availability;
+    }
     const jailer = yield* jailerStatus;
     return {
       ...availability,

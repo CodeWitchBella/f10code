@@ -23139,6 +23139,11 @@
   "70e61cd37d18e6ec": "Arrêter la VM…",
   "896482405bd18f66": "Supprimer la VM…",
   "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
+  "abcfdf8205230397": [
+    "Le Flatpak de T3 Code ne peut pas lancer de programmes hors de son bac à sable, donc son serveur s’y exécute, où les fils en VM ne peuvent pas fonctionner. Autorisez-le à nouveau avec ",
+    ["command"],
+    " puis redémarrez T3 Code."
+  ],
   "fa6cc9854c4941e0": "Les fils en VM nécessitent KVM, et /dev/kvm n’est pas disponible sur ce serveur.",
   "e1de4a1a1f5f512a": [
     "Les fils VM s'exécutent comme services utilisateur systemd, et l'utilisateur de ce serveur n'a pas de gestionnaire utilisateur systemd. Sur un serveur sans écran, exécutez ",

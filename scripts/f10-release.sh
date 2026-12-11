@@ -24,6 +24,9 @@ downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`, th
 `echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash)/"`). It goes into the release's
 artifacts.json, the record a cleanup of old releases and files reads.
 
+promote copies the promoted build's unsigned Flatpak bundles to flatpak/pending/v<version>/, for
+scripts/f10-flatpak.sh publish-pending.
+
 F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code); a local
 directory serves as a test feed. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
 the bucket), F10_R2_ACCESS_KEY_ID and F10_R2_SECRET_ACCESS_KEY; publishing to it checks what
@@ -274,6 +277,12 @@ cmd_promote() {
     log "staging/v$version has no artifacts.json; releases/v$version gets none"
   fi
   upload_release "$tmp" "$version" latest
+  # The Flatpak goes out in a step of its own, which needs the signing key; a failure there must
+  # not undo this promotion. Its bundles wait in the bucket, outside the staging purged below,
+  # until that step succeeds. Builds staged before the Flatpak have none.
+  if [[ -d "$tmp/flatpak" ]]; then
+    rclone copy "$tmp/flatpak" "$feed/flatpak/pending/v$version"
+  fi
   # Builds older than the one promoted can never be promoted.
   for candidate in $(staged_versions); do
     newer_than "$candidate" "$version" || rclone purge "$feed/staging/v$candidate"

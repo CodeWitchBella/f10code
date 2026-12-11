@@ -23028,6 +23028,11 @@
   "70e61cd37d18e6ec": "Detener VM…",
   "896482405bd18f66": "Eliminar VM…",
   "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
+  "abcfdf8205230397": [
+    "El Flatpak de T3 Code no puede ejecutar programas fuera de su sandbox, así que su servidor se ejecuta dentro, donde los hilos en VM no pueden. Vuelve a permitirlo con ",
+    ["command"],
+    " y reinicia T3 Code."
+  ],
   "fa6cc9854c4941e0": "Los hilos en VM necesitan KVM, y /dev/kvm no está disponible en este servidor.",
   "e1de4a1a1f5f512a": [
     "Los hilos de VM se ejecutan como servicios de usuario de systemd, y el usuario de este servidor no tiene un administrador de usuario de systemd. En un servidor sin pantalla, ejecuta ",

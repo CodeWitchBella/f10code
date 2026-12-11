@@ -112,6 +112,8 @@ export interface PreflightFailure {
   readonly reason: string;
   readonly fatal: boolean;
   readonly retryLimit?: number;
+  /** Only a restart of the app can fix it: show `reason` and stop retrying. */
+  readonly restartApp?: boolean;
 }
 
 interface BackendProcessExit {

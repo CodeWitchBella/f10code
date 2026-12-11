@@ -292,3 +292,121 @@ jobs:
       - name: Stage for Stable
         if: env.CHANNEL == 'stable'
         run: scripts/f10-release.sh stage release "$VERSION" "$SHA" "$NIGHTLY"
+
+  # The Flatpak is built from each architecture's .deb and server archive, on its own hardware.
+  # Nothing waits for it: a failed Flatpak never holds back the AppImage, .deb or server.
+  flatpak:
+    name: Flatpak ${{ matrix.arch }}
+    needs: [preflight, desktop_x64, desktop_arm64]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, deb_arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, deb_arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      BRANCH: ${{ (inputs.channel || 'nightly') == 'nightly' && 'nightly' || 'stable' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            packaging/flatpak
+
+      - name: Download desktop build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-linux-${{ matrix.arch }}
+          path: build
+
+      - name: Download server archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-linux-${{ matrix.arch }}
+          path: build
+
+      # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; flatpak-builder's
+      # bubblewrap needs them.
+      - name: Install flatpak-builder
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          scripts/f10-flatpak.sh build build/*-"$VERSION"-${{ matrix.deb_arch }}.deb \
+            "build/t3-$VERSION-linux-${{ matrix.arch }}.tar.gz" "$BRANCH" \
+            "flatpak/app.f10code.F10Code-$arch.flatpak"
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-linux-${{ matrix.arch }}
+          path: flatpak/*.flatpak
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  # A nightly's Flatpak goes into the repository at once; a stable build's waits beside its
+  # staged release for f10-promote.yml.
+  flatpak_publish:
+    name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish Flatpak' || 'Stage Flatpak' }}
+    needs: [preflight, publish, flatpak]
+    if: github.event_name == 'schedule' || inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: f10-release
+    concurrency:
+      group: f10-feed
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: scripts
+
+      - name: Download bundles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: flatpak-linux-*
+          merge-multiple: true
+          path: flatpak
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.75.2-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.75.2/$zip"
+          echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Publish Flatpak
+        if: env.CHANNEL == 'nightly'
+        env:
+          F10_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.F10_FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          scripts/f10-flatpak.sh publish flatpak "$VERSION" nightly
+
+      - name: Stage Flatpak
+        if: env.CHANNEL == 'stable'
+        run: scripts/f10-flatpak.sh stage flatpak "$VERSION"

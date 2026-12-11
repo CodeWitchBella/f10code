@@ -22744,6 +22744,11 @@
   "70e61cd37d18e6ec": "Stop VM…",
   "896482405bd18f66": "Delete VM…",
   "3cd808a818689822": "VM threads need a Linux x86-64 server.",
+  "abcfdf8205230397": [
+    "T3 Code's Flatpak can't run programs outside its sandbox, so its server runs inside it, where VM threads can't. Allow it again with ",
+    ["command"],
+    " and restart T3 Code."
+  ],
   "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
   "e1de4a1a1f5f512a": [
     "VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ",

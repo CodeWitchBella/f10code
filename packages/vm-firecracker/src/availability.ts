@@ -76,6 +76,11 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   const architecture = yield* HostProcess.Architecture;
   // The guest kernel, Firecracker and the image build are pinned for x86_64 Linux only.
   if (platform !== "linux" || architecture !== "x64") return unavailable("unsupported-platform");
+  // VMs start as host systemd units, which would get this sandbox's paths. The Flatpak runs its
+  // server on the host, so this one lost the app's host access (org.freedesktop.Flatpak).
+  if (yield* fs.exists("/.flatpak-info").pipe(Effect.orElseSucceed(() => false))) {
+    return unavailable("flatpak-sandbox");
+  }
   const missingAgent = yield* input.missingGuestAgent;
   if (missingAgent !== undefined) return unavailable("guest-agent-missing", missingAgent.detail);
 

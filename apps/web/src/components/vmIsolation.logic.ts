@@ -1,7 +1,10 @@
 import type { VmAvailability, VmJailerStatus, VmState } from "@t3tools/contracts";
+import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+
+const FLATPAK_HOST_ACCESS_COMMAND = `flatpak override --user --talk-name=org.freedesktop.Flatpak ${LINUX_DESKTOP_ENTRY_ID}`;
 
 /** Why this server can't run VM threads. `detail` is the missing path, tool or device. */
 export function resolveVmUnavailableReason(
@@ -13,6 +16,10 @@ export function resolveVmUnavailableReason(
   switch (availability.reason) {
     case "unsupported-platform":
       return resolve(msg("VM threads need a Linux x86-64 server."));
+    case "flatpak-sandbox":
+      return resolve(
+        msg`T3 Code's Flatpak can't run programs outside its sandbox, so its server runs inside it, where VM threads can't. Allow it again with ${{ command: FLATPAK_HOST_ACCESS_COMMAND }} and restart T3 Code.`,
+      );
     case "guest-agent-missing":
       return detail
         ? resolve(

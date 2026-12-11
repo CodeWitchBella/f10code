@@ -23103,6 +23103,11 @@
   "70e61cd37d18e6ec": "VM stoppen…",
   "896482405bd18f66": "VM löschen…",
   "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
+  "abcfdf8205230397": [
+    "Das Flatpak von T3 Code darf keine Programme außerhalb seiner Sandbox starten, daher läuft sein Server darin, wo VM-Threads nicht laufen können. Erlaube es wieder mit ",
+    ["command"],
+    " und starte T3 Code neu."
+  ],
   "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
   "e1de4a1a1f5f512a": [
     "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",

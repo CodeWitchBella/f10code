@@ -44,6 +44,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 ### Getting started
 
 - [Install T3 Code](./install.md) — Desktop app, `t3` CLI, mobile app, WSL, and provider setup.
+- [F10 Code as a Flatpak](./flatpak.md) — Installing from F10 Code's Flatpak repository, and what its sandbox does.
 - [Welcome page](./welcome-page.md) — First-run setup and importing existing Claude, Codex, and Pi sessions.
 - [FAQ](./faq.md) — Common questions on pricing, subscriptions, privacy, limits, and troubleshooting.
 - [Threads from older T3 Code versions](./thread-migration.md) — V1 → V2 database migration and recovery backups.

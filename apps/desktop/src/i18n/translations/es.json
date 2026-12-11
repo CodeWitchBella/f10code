@@ -91,6 +91,8 @@
     ["product"],
     " se abrirá cuando termine."
   ],
+  "515384d835dcce5a": "T3 Code se actualizó mientras estaba en ejecución y su servidor no puede iniciarse con los archivos de la versión anterior. Cierra T3 Code y vuelve a abrirlo.",
+  "d727d9bff27ebe3d": "Reinicia T3 Code",
   "4f12f349194f1c68": "El backend de WSL sigue sin estar disponible",
   "1f0546c43b56fda7": "T3 Code usará el backend de Windows en este inicio y volverá a intentar WSL la próxima vez que se abra la app.",
   "1d2cdba7f33a334f": "No se pudo iniciar el backend de WSL",

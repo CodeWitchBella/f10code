@@ -1,6 +1,6 @@
 # F10 Code release runbook
 
-F10 Code (this fork) ships Linux x64 and arm64 builds (AppImage, .deb, and the headless server archive) from GitHub Actions to `https://f10code.app/releases`, on two tracks: Nightly and Stable. Upstream's CI flow is in [03_release.md](./03_release.md); of it, F10 reuses only the per-platform [`release-desktop.yml`](../../.github/workflows/release-desktop.yml).
+F10 Code (this fork) ships Linux x64 and arm64 builds (AppImage, .deb, the headless server archive, and a [Flatpak](#flatpak)) from GitHub Actions to `https://f10code.app/releases`, on two tracks: Nightly and Stable. Upstream's CI flow is in [03_release.md](./03_release.md); of it, F10 reuses only the per-platform [`release-desktop.yml`](../../.github/workflows/release-desktop.yml).
 
 ## How a release moves
 
@@ -27,6 +27,39 @@ Builds bake `https://f10code.app/releases` into the app ([`build-desktop-artifac
 - `F10-Code-x86_64.AppImage`, `F10-Code-arm64.AppImage`, and the `F10-Code-Nightly-*` pair: the newest AppImages, the download links for new installs. They have no version in the name, so an update replaces the file in place.
 
 The bucket root serves the landing page and [`install.sh`](../../scripts/f10-install.sh), which each promotion uploads from the promoted commit. `staging/` holds builds waiting for promotion.
+
+## Flatpak
+
+The Flatpak (`app.f10code.F10Code`, [`packaging/flatpak`](../../packaging/flatpak)) is self-hosted: a GPG-signed OSTree repository at `https://f10code.app/flatpak/repo/`, described by `flatpak/f10code.flatpakrepo`, plus a single-file bundle per release. It is not on Flathub; its runtime (`org.freedesktop.Platform` with `org.electronjs.Electron2.BaseApp`) is, and the `.flatpakrepo` and bundles point there for it. Users install it as [docs/user/flatpak.md](../user/flatpak.md) says.
+
+### What runs where
+
+The manifest repacks a release's `.deb` (the Electron app) and its server archive (`t3-<version>-linux-<arch>.tar.gz`, unpacked at `/app/server`). The window runs in the sandbox under zypak. The server does not: [`DesktopFlatpak`](../../apps/desktop/src/app/DesktopFlatpak.ts) starts `/app/server/t3` on the host with `flatpak-spawn --host --watch-bus`, by its host path (`app-path` in `/.flatpak-info`), forwarding the bootstrap and telemetry descriptors. Only that command line uses the host path: a system installation's lives under `/var/lib/flatpak`, which the sandbox can't see even with `--filesystem=host`, so everything checked from the sandbox uses `/app`. Nothing secret goes on the command line, which any local user can read in `/proc`; the host server reads the session's environment and the login shell's instead. So git, provider CLIs, terminals and VMs see the host exactly as an AppImage's server does, and every path the server hands a systemd unit (`~/.f10`, the VM images, Firecracker) is a host path; nothing under `/app` or the sandbox's `/run` ever reaches one. The host server is the server archive, not Electron as Node, because Electron needs the runtime's GTK and NSS, which a host need not have; the archive needs only glibc, as `install.sh` installs do. The `f10` command points at the installation's `active/files`, which survives updates. The running server doesn't: an update moves the running commit's folder to the installation's `.removed/` (`flatpak_dir_undeploy`), which Flatpak deletes after the app exits. The server already running keeps working, but anything that starts its executable again by path fails, and the desktop can't start the server again: it sees the host path gone and asks for a restart of the app instead of retrying.
+
+Permissions: `--talk-name=org.freedesktop.Flatpak` is the host access, and with it the sandbox is no security boundary at all; `--filesystem=host` lets the window open any project and keeps the paths it shows the server's; the rest are the window's display, sound, notifications, tray and secret service. No `--device=kvm` or system bus access: VMs start from the host server. Without `org.freedesktop.Flatpak` (a user override) the app starts its server inside the sandbox instead, and that server reports VM threads unavailable (`flatpak-sandbox`). Self-updates are off in the Flatpak; `flatpak update` updates it.
+
+### Pipeline
+
+- `f10-release.yml`'s `flatpak` job builds each architecture on its own runner from that run's `.deb` and server archive (`scripts/f10-flatpak.sh build`), with flatpak-builder from Ubuntu, into an unsigned bundle of branch `nightly` or `stable`. Nothing else waits for it, so a broken Flatpak never holds back a release.
+- After a nightly's publish, `flatpak_publish` runs `scripts/f10-flatpak.sh publish` for branch `nightly`. A stable run's `flatpak_publish` instead puts the unsigned bundles in `staging/v<version>/flatpak/`. `f10-release.sh promote` copies the promoted build's to `flatpak/pending/v<version>/`, out of the staging it purges, and `f10-promote.yml`'s last step (`scripts/f10-flatpak.sh publish-pending`) publishes the newest waiting build to branch `stable` and deletes the waiting folders only then. Both run in the `f10-feed` concurrency group, so only one writes the repository at a time.
+- `publish` needs no repository state in CI: it pulls the newest commit of every `app/` ref from f10code.app into a fresh local repository (verifying the summary and commits against the signing key), adds each bundle's commit to its branch with `build-commit-from` (so the branch's history continues), signs, and regenerates the summary, summary index and appstream branches with `build-update-repo`. It uploads objects the bucket lacks (`--ignore-existing`; they are content-addressed, so never replaced), then `refs/heads`, `config` and the summary files with `Cache-Control: no-cache`, and checks f10code.app serves the new summary. Then come the signed bundles, `releases/v<version>/F10-Code-<version>-<x86_64|aarch64>.flatpak`, which carry the repository URL and key so a bundle install updates from it, the unversioned `releases/F10-Code[-Nightly]-<arch>.flatpak`, and `flatpak/f10code.flatpakrepo`, written from the key each time.
+- No static deltas: clients fetch the changed objects. Nothing deletes old commits' objects, so `flatpak update --commit=` can go back; a retention cleanup must keep every object reachable from the refs, and a later prune must not race a publish.
+
+A failed publish can run again: it starts from the summary f10code.app serves, and clients read only that summary, so a publish that failed before the summary went up left nothing they see. A summary that doesn't answer 200 or 404 fails the publish rather than starting a repository without the other branch. A failed stable publish leaves its bundles in `flatpak/pending/`, so the next `promote` run of `f10-promote.yml` (daily, or by hand) tries again and fails red until it succeeds; a nightly's is published by the next nightly, or by re-running its `flatpak_publish` job.
+
+### Flatpak signing key
+
+Flatpak remotes verify GPG signatures, so `publish` refuses to run without `F10_FLATPAK_GPG_PRIVATE_KEY`, failing only its own step. To create the key, once, on a trusted machine, in a checkout whose `gh` default repository is the fork:
+
+```sh
+export GNUPGHOME="$(mktemp -d)"
+gpg --batch --passphrase '' --quick-gen-key 'F10 Code Flatpak <flatpak@f10code.app>' rsa4096 sign never
+gpg --armor --export-secret-keys > f10code-flatpak.private.asc
+gpg --armor --export > f10code-flatpak.public.asc
+gh secret set F10_FLATPAK_GPG_PRIVATE_KEY --env f10-release < f10code-flatpak.private.asc
+```
+
+Keep `f10code-flatpak.private.asc` offline as the backup and delete the temporary `GNUPGHOME`. CI needs it without a passphrase. The public key needs no setup: `publish` exports it into the `.flatpakrepo` (`GPGKey=`, base64 of the binary key) and the bundles. Every installed copy trusts that key, so replacing it means users re-adding the remote; publishing with a new key also fails its own check against the commits the old one signed, until the repository is started afresh.
 
 ## Third-party files
 
@@ -72,7 +105,7 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 ## Setup
 
 - The bucket `f10code`, in the EU jurisdiction, with f10code.app attached as its custom domain.
-- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on the bucket). Scheduled runs only start from the default branch, which is `main`.
+- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on the bucket), and `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)). Scheduled runs only start from the default branch, which is `main`.
 
 ## Operating it
 

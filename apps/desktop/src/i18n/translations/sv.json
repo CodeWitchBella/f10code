@@ -87,6 +87,8 @@
   "e7cd50187718af6d": ["Ta med dina ", ["upstream"], "-data till ", ["product"], "?"],
   "b7c7689fa8038ac9": ["Kopierar dina ", ["upstream"], "-data"],
   "189f026cb92c9cdf": ["Det här kan ta några minuter. ", ["product"], " öppnas när det är klart."],
+  "515384d835dcce5a": "T3 Code uppdaterades medan det kördes, och servern kan inte starta från den gamla versionens filer. Avsluta T3 Code och öppna det igen.",
+  "d727d9bff27ebe3d": "Starta om T3 Code",
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "1f0546c43b56fda7": "T3 Code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",

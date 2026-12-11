@@ -169,6 +169,7 @@ export type VmNetworkCredentials = typeof VmNetworkCredentials.Type;
 
 export const VmUnavailableReason = Schema.Literals([
   "unsupported-platform",
+  "flatpak-sandbox",
   "guest-agent-missing",
   "kvm-unavailable",
   "systemd-user-manager-missing",
