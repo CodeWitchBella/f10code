@@ -93,3 +93,45 @@ export function aclAccess(
   }
   return find("other") ?? "---";
 }
+
+/** `file` and every directory above it, root first: what a path lookup of it passes through. */
+export function pathChain(file: string): ReadonlyArray<string> {
+  const parts = file.split("/").filter((part) => part !== "");
+  return ["/", ...parts.map((_, index) => `/${parts.slice(0, index + 1).join("/")}`)];
+}
+
+/**
+ * Whether a process with `who`'s ids can use `file` by its ACLs: search on every directory above
+ * it, and `need` on it (`w` connects to a socket, `x` enters a directory). The first refusal
+ * names where it stops; an unreadable ACL counts as reachable.
+ */
+export function reachable(
+  file: string,
+  acls: ReadonlyMap<string, Acl>,
+  who: { readonly uid: number; readonly gids: ReadonlyArray<number> },
+  need: "w" | "x",
+): { readonly reached: boolean; readonly stop: string } {
+  const chain = pathChain(file);
+  for (const [index, step] of chain.entries()) {
+    const acl = acls.get(step);
+    if (acl === undefined) return { reached: true, stop: `${step}: unreadable` };
+    const access = aclAccess(acl, who);
+    const wanted = index === chain.length - 1 ? need : "x";
+    if (!access.includes(wanted)) return { reached: false, stop: `${step}: ${access}` };
+  }
+  return { reached: true, stop: file };
+}
+
+/** The subordinate range `/etc/subuid` or `/etc/subgid` gives a user, by name or uid, first line. */
+export function subidRange(
+  text: string,
+  user: { readonly name: string | null; readonly uid: number },
+): { readonly start: number; readonly count: number } | undefined {
+  for (const line of text.split("\n")) {
+    const [owner = "", start = "", count = ""] = line.trim().split(":");
+    if (owner !== user.name && owner !== String(user.uid)) continue;
+    if (!/^[0-9]+$/u.test(start) || !/^[0-9]+$/u.test(count)) return undefined;
+    return { start: Number(start), count: Number(count) };
+  }
+  return undefined;
+}

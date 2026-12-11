@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 
-import { aclAccess, parseGetfacl } from "./acl.ts";
+import { type Acl, aclAccess, parseGetfacl, reachable, subidRange } from "./acl.ts";
 
 const VM = { uid: 1879100003, gids: [1879100003] };
 
@@ -113,4 +113,42 @@ it("applies owner, named user under the mask, matching groups under the mask, th
     ),
     "r--",
   );
+});
+
+it("finds where a path lookup stops for the VM's uid, and reads a user's subordinate range", () => {
+  const acl = (owner: number, perms: string): Acl => ({
+    owner,
+    group: owner,
+    entries: [
+      { tag: "user", perms: "rwx", isDefault: false },
+      { tag: "group", perms: "---", isDefault: false },
+      { tag: "other", perms, isDefault: false },
+    ],
+  });
+  const acls = new Map([
+    ["/", acl(0, "r-x")],
+    ["/run", acl(0, "r-x")],
+    ["/run/user", acl(0, "r-x")],
+    ["/run/user/1000", acl(1000, "---")],
+    ["/run/user/1000/bus", acl(1000, "rw-")],
+    ["/run/docker.sock", acl(0, "---")],
+  ]);
+  assert.deepEqual(reachable("/run/user/1000/bus", acls, VM, "w"), {
+    reached: false,
+    stop: "/run/user/1000: ---",
+  });
+  assert.deepEqual(reachable("/run/docker.sock", acls, VM, "w"), {
+    reached: false,
+    stop: "/run/docker.sock: ---",
+  });
+  assert.isTrue(reachable("/run/user", acls, VM, "x").reached);
+  assert.isTrue(reachable("/home", acls, VM, "x").reached);
+
+  const subuid = "root:100000:65536\nisabella:524288:65536\n1000:1:1\n";
+  assert.deepEqual(subidRange(subuid, { name: "isabella", uid: 1000 }), {
+    start: 524_288,
+    count: 65_536,
+  });
+  assert.deepEqual(subidRange(subuid, { name: null, uid: 1000 }), { start: 1, count: 1 });
+  assert.isUndefined(subidRange(subuid, { name: "nobody", uid: 65534 }));
 });
