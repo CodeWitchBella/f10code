@@ -14,12 +14,12 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)), every VM runs **jailed**; without
   it, **unjailed**. `chooseHome` in
   [`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts) is the
-  only place that decides. Firecracker runs as the server's OS user in both modes, so the server
-  reads every file and signals every process the same way, and its seccomp filters apply in both.
+  only place that decides. Unjailed, Firecracker runs as the server's OS user; jailed, as its
+  slot's own uid ([below](#jailed-vms-own-uids)). Its seccomp filters apply in both.
   [SECURITY.md](../../SECURITY.md) records what each mode leaves in reach of an escape.
-- **Jailed: a system unit from a root-owned template.** `f10-vm-<uid>@<id>.service` runs
+- **Jailed: a system unit from a root-owned template.** `f10-vm-<uid>@<slot>.service` runs
   Firecracker's jailer as root (`ExecStart=!`) inside the unit's own mount namespace and an empty
-  network namespace (`PrivateNetwork=`), and the jailer drops to the user's uid. `!`, not `+`:
+  network namespace (`PrivateNetwork=`), and the jailer drops to the slot's uid. `!`, not `+`:
   `+` skips the unit's sandboxing (`VM_UNIT_SANDBOX` in `jailer.ts`, which both modes share), and
   the jailer's root steps fit inside it.
 - **Root never acts in a folder the user can write.** The jailer works by path as root
@@ -37,7 +37,7 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   user unit can't open `/dev/kvm` under a device policy. Never add `PrivateDevices=`, which hides
   `/dev/kvm` from the jailer.
 - **The polkit rule is narrow and fails closed.** The user starts, stops and cleans exactly their
-  own `f10-vm-<uid>@<16 hex>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
+  own `f10-vm-<uid>@<5 digits>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
   systemd asks polkit the same question for `StartTransientUnit`, and refuses a transient unit of
   that name only while the template exists, so the rule answers only after checking the template
   is there, and uninstalling removes the rule first. Fedora's SELinux policy lets polkitd search
@@ -49,10 +49,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   relabels the user's folders as the user, never recursively as root. Never let
   the polkit rule allow `set-property` or `kill`: the unit starts root code. A server stopping ends its VMs with a stop job that ignores ordering
   (`ignore-dependencies`), not `KillUnit`: Firecracker has no SIGTERM handler.
-- **The jailed root's `threads/` stays root-owned.** systemd creates each thread directory
+- **The jailed root's `slots/` stays root-owned.** systemd creates each slot directory
   (`StateDirectory=`), owned by the user under root-owned parents, so the user can't swap one for
-  a symlink before systemd binds it. The user's stores beside it (`images`, `layers`, `agents`,
-  `claude`) are theirs. A thread directory is made by its unit's first start, so that start is
+  a symlink before systemd binds it. The user's folders beside it (`images`, `layers`, `agents`,
+  `claude`, `slot-map`) are theirs. A slot directory is made by its unit's first start, so that start is
   stopped again before the boot writes in it; deleting a thread empties the directory and has
   systemd clean it (`CleanUnit`). The uninstall script empties the user's folders as the user
   (`runuser`) and only then removes the empty ones by name as root.
@@ -110,14 +110,68 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   user manager, and `f10-vm-<uid>@*` units on the system manager where the jailed root exists, and
   stops only those whose record's server is gone; a unit no record names belongs to another T3
   home and stays. Servers that share a T3 home share `vm/threads`, and all of a user's T3 homes
-  share the jailed root (thread ids include the state directory's hash); `ensure` refuses a VM
-  another live server runs.
+  share the jailed root and its slot map (VM ids include the state directory's hash); `ensure`
+  refuses a VM another live server runs.
+
+## Jailed VMs' own uids
+
+A jailed VM's Firecracker runs as a uid of its own, so an escape that also gets out of the chroot
+reaches neither the user's files nor another VM's. The install reserves the uids
+([`jailerScript.ts`](../../packages/vm-firecracker/src/jailerScript.ts)); the runtime gives them
+access ([`vmAccess.ts`](../../packages/vm-firecracker/src/vmAccess.ts),
+[`vmSlots.ts`](../../packages/vm-firecracker/src/vmSlots.ts)).
+
+- **The uid is text: `<prefix>%i`.** systemd can't do arithmetic and the jailer takes only a
+  number, so the template glues the user's 5-digit prefix to the instance, a 5-digit slot
+  (`renderJailedUnit` in [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)). The polkit
+  rule admits only 5-digit instances, and that alone bounds every uid the user can start to their
+  own block of 100,000. No root code computes or checks it, so never loosen the rule's pattern.
+- **The block is reserved system-wide.** The install picks the user's prefix in systemd's unused uid
+  band, under a lock, records it in the root-owned registry `/var/lib/f10-vm/uid-ranges`, and skips
+  any block holding a passwd or group id or overlapping an `/etc/subuid` or `/etc/subgid` range. It
+  then adds the block to both files under `f10-vm-<user>`, which names no account, so `useradd` and
+  container tools never hand those ids out and `newuidmap` grants them to nobody. Uninstall removes
+  both. Subid ranges served through NSS aren't seen. Detection reads a template whose prefix isn't
+  the registry's as outdated.
+- **A slot is a thread's for life.** Its uid then stays the same across restarts and hibernation,
+  so its snapshot stays readable by it. The map is in `slot-map/`, a user-owned folder, because the
+  jailed root is root's and the server never writes as root. It changes by rename under a `flock`
+  held by a child process, so a server that dies never leaves it locked. A slot is freed only on
+  **Delete VM**, once `CleanUnit` removed its directory; a directory no entry names never goes to
+  another thread.
+- **Files stay the user's; the VM gets ACL entries only while it runs.** `User=` is the user, so
+  systemd never chowns anything (store inodes are hard-linked into every slot), and the server
+  reads, moves and deletes everything without root. Before the unit starts, the server adds entries
+  for the slot's uid: traverse on the slot directory and `hibernation/`, read-write on the disk and
+  the logs and snapshot files it pre-creates, and `run/`. Every stop and failed launch strips them,
+  and startup strips any in slots without a loaded unit, so a grant is never left for a stopped VM,
+  even through a hard link. The record and snapshot inputs get no entry: the VM can't rewrite them.
+  Store copies, layers and setup images are `0444`, readable only through the slot directory,
+  which is the gate; never grant on a hard-linked store file, whose ACL every slot linking it
+  shares. A setup build VM takes a slot of its own and gets its writable output too, revoked before
+  the image moves to the store. Anything new the VM must use needs an entry here, or it fails only
+  under the jailer.
+- **`StateDirectoryMode=0710`, not `0700`.** systemd chmods the slot directory on every start, and
+  with an ACL the group bits are the mask: `0700` would mask the VM's `--x` away. Revoking leaves
+  `group::---` and `mask::---`, so that chmod never opens the folder to the user's group.
+- **`run/` closes before the guest runs.** Firecracker binds its sockets there as the VM's uid, and
+  the server connects to them as the user. A VM that could still write `run/` could swap
+  `api.sock` for a link to one of the user's sockets and have the server talk to it. Once both
+  sockets are bound, and before the guest runs (before `startGuest`, or between `loadSnapshot` and
+  the resume), the server checks with `lstat` that each is a socket the VM's uid owns, then takes away
+  the VM's write access (`restrictRun`). The unit's `UMask=0007` and `run/`'s default ACL give the
+  user access to those sockets; the server's proxy socket is `0770` so the VM's inherited entry
+  applies.
+- **Rejected:** `DynamicUser=` (the state moves under root's `/var/lib/private`, and a changing uid
+  means recursive chowns), a user or template file per slot, a root launcher mapping threads to
+  uids (new root code), and a shared group (Firecracker drops supplementary groups).
 
 ## Layout
 
-A VM root holds `threads/<id>/`, the thread directory, and the stores its boot files are
-hard-linked from. The unjailed root is `<T3 home>/vm`; the jailed root is `/var/lib/f10-vm/<uid>`,
-with its own copies of the image, agent and Claude drives (`storeCopy`) and its own `layers`,
+A VM root holds the thread directories and the stores their boot files are hard-linked from. The
+unjailed root is `<T3 home>/vm`, with `threads/<thread>`. The jailed root is
+`/var/lib/f10-vm/<uid>`, with `slots/<slot>`, named by the unit's instance because systemd makes it,
+and its own copies of the image, agent and Claude drives (`storeCopy`) and its own `layers`,
 because hard links can't cross file systems. A jailed boot removes copies no thread links that
 are over an hour old and aren't the current copy of its own source, so copies of a swept image
 folder follow it. Mirrors and the proxy CA stay in the T3 home in both
@@ -128,7 +182,11 @@ starts there, so the two modes share one launch path, and snapshots record the s
 
 Installing the setup moves each VM on its next start (`moveToJailed`): its sparse data disk is
 copied, its layer adopted by the jailed layer store (whose link count still guards it), its
-hibernation snapshot dropped, and its old directory removed. There is no move back:
+hibernation snapshot dropped, and its old directory removed. A VM jailed before slots existed
+kept its directory in the jailed root's `threads/<vm id>`, which only root can remove: its first
+start takes a slot, starts and stops the slot's unit so systemd makes the slot directory, then moves
+the contents in by rename (`moveIntoSlot`), keeping the inodes and mtimes a snapshot's inputs
+record, so a hibernated VM still restores. The emptied folder stays until uninstall. There is no move back:
 the saved uninstall script deletes the jailed root's disks, or with `--keep-data` leaves them for a
 reinstall.
 
@@ -502,7 +560,7 @@ with the process.
 **Delete VM** is `ThreadManagementService.deleteVm`, behind a guarded RPC. It refuses while the
 thread has an active run, keeps the thread and its mirror, and dispatches nothing; the next
 `ensure` recreates the VM, and the next Claude turn resumes from the mirror. It leaves a `deleted`
-file in the thread's directory, so the state tells a deleted VM from one never made without
+file in the thread's directory in the T3 home, also for a jailed VM, whose slot is freed, so the state tells a deleted VM from one never made without
 clients reading the thread's history; thread deletion passes `forget` and leaves nothing.
 **Stop VM** (`stopVm`) takes the same lock and refusal and only stops the VM, dropping a
 hibernated one's snapshot: the way back from **Hibernated** that keeps the disk. Archiving stops it

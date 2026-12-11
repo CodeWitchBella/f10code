@@ -50,9 +50,16 @@ Each was weighed before v1. Revisit one only when its reason no longer holds; op
   fixes every argument, polkit lets only that user start, stop, clean and kill exactly their own
   units, and systemd owns the process, its namespaces and its exit, as the user manager already
   does for unjailed VMs.
-- **A separate uid for jailed VMs.** The server would then need root's help to read a VM's files,
-  remove its leftovers and signal it. The chroot and the empty network namespace already keep an
-  escape from the user's files and network.
+- **Other ways to give each jailed VM its own uid.** Jailed VMs run as `<prefix><slot>`, joined as
+  text in the unit, with their files left the user's and ACL entries for the VM while it runs.
+  `DynamicUser=` moves the state under root's `/var/lib/private`, out of the server's reach, and a
+  changing uid makes systemd chown the thread's folder recursively, store files hard-linked into it
+  included; nor is there a specifier the jailer could take the uid from. A static user or a
+  template file per slot needs the same chowns, plus thousands of passwd entries or unit files. A
+  root-owned launcher mapping thread ids to uids is new root code. An `EnvironmentFile=` with the
+  uid is written by the user, so nothing would check its range. A shared group needs the user in
+  every VM's group, since Firecracker drops supplementary groups, and exposes group-readable files
+  in `0750` homes.
 - **Keeping VMs running across server restarts.** The proxy socket and every agent connection end with
   the server, so the turn in flight needs the resume path either way, and a VM with no server has
   nothing to idle-stop it. The server stop hibernates every VM instead, sessions or not

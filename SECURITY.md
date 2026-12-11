@@ -127,14 +127,16 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the setting and the value still applies, or when the value leaks (see 6).
   Choosing a host does not make it trusted: what a configured endpoint can do
   to the server or its clients stays in scope.
-- VM threads are partial hardening. Firecracker runs as the server's OS user,
-  under its jailer once `vm install-jailer` set the host up (a chroot holding
-  only the thread's own folder, and an empty network namespace), otherwise
-  without it (an empty network namespace and a read-only file system except
-  the thread's folder, but no chroot).
-  A Firecracker or KVM flaw that escapes the VM lands as that user; report
-  those upstream. It is a finding here when an escaped jailed VM reaches past
-  its chroot or network namespace through something T3 Code set up, when the
+- VM threads are partial hardening. Once `vm install-jailer` set the host up,
+  Firecracker runs under its jailer as an unprivileged uid of the VM's own,
+  in a chroot holding only the thread's own folder and an empty network
+  namespace; a Firecracker or KVM flaw that escapes the VM lands as that uid,
+  with no access to the user's files or other VMs. Without the jailer it runs
+  as the server's OS user (an empty network namespace and a read-only file
+  system except the thread's folder, but no chroot), and an escape lands as
+  that user. Report Firecracker and KVM flaws upstream. It is a finding here
+  when an escaped jailed VM reaches past its chroot, network namespace or uid
+  (the user's files, another VM's) through something T3 Code set up, when the
   jailer setup lets the user's processes change what runs as root, or when a
   VM starts unjailed while `vmRequireJailer` is on. `vm install-jailer` runs
   as the user and prints a shell script that the user runs as root with
