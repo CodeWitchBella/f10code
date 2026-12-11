@@ -194,11 +194,12 @@ ${sandboxLines(VM_UNIT_SANDBOX)}ProtectHome=yes
 # The jailer's root steps only: unshare, mount and pivot_root, mknod, chown, writing into the jail
 # it has given the slot's uid, and dropping to that uid. Firecracker keeps none of them.
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD CAP_CHOWN CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
-# The jailer makes kvm and tun nodes (mknod is checked too), and Firecracker opens only kvm. The
-# empty /proc/misc above keeps it from making any other node, which this would refuse.
+# The jailer makes kvm and tun nodes (mknod is checked too), and Firecracker opens only kvm. tun
+# is allowed by its class, misc, and for mknod only: a path entry is dropped when its node is
+# missing on the host. The empty /proc/misc above keeps the jailer from making any other node.
 DevicePolicy=closed
 DeviceAllow=/dev/kvm rwm
-DeviceAllow=/dev/net/tun m
+DeviceAllow=char-misc m
 ProtectClock=yes
 ProtectKernelLogs=yes
 # Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they inherit from

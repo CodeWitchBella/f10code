@@ -30,8 +30,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   and Firecracker must open the jail's `/dev/kvm`. The unit also hides `/proc/misc`, so the
   jailer makes no `/dev/userfaultfd`, which Firecracker doesn't use.
 - **The jailed unit trims what its root steps can do.** Its capability bounding set holds only what
-  the jailer uses, its device policy allows only the kvm and tun nodes the jailer makes (with
-  `/proc/misc` visible, the jailer would make another and fail), and its system call filter covers
+  the jailer uses, its device policy lets it open only kvm and make only misc nodes, kvm and tun
+  (tun by its class, `char-misc`: systemd drops a path entry whose node is missing, and the
+  jailer's `mknod` then fails), and its system call filter covers
   Firecracker until Firecracker installs its own, after the VM is built: booting and restoring a
   snapshot run under the unit's filter alone. These live in the jailed unit only, since the unjailed
   user unit can't open `/dev/kvm` under a device policy. Never add `PrivateDevices=`, which hides

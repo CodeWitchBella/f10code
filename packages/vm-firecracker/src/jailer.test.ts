@@ -102,6 +102,7 @@ describe("jailer setup", () => {
       "CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD CAP_CHOWN CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID",
       "DevicePolicy=closed",
       "DeviceAllow=/dev/kvm rwm",
+      "DeviceAllow=char-misc m",
       "SystemCallFilter=@system-service mount umount2 pivot_root mincore",
       "UMask=0007",
     ]) {
