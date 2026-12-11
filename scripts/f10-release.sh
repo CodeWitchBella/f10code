@@ -110,6 +110,19 @@ check_build() {
   (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
 }
 
+# Servers read a feed's databaseMigration before switching tracks: the highest migration the build's
+# server knows, so a database a newer build migrated never moves to one that cannot open it.
+stamp_migration() {
+  local dir="$1" sha="$2" channel="$3" head yml
+  head="$(git ls-tree --name-only "$sha" apps/server/src/persistence/Migrations/ |
+    sed -nE 's#.*/([0-9]+)_[A-Za-z0-9_]+\.ts$#\1#p' | sort -n | tail -1)"
+  [[ -n "$head" ]] || die "$sha has no server migrations"
+  for yml in "$channel-linux.yml" "$channel-linux-arm64.yml"; do
+    sed -i '/^databaseMigration: /d' "$dir/$yml"
+    printf 'databaseMigration: %s\n' "$((10#$head))" >>"$dir/$yml"
+  done
+}
+
 check_references() {
   local file="$1/references.txt"
   [[ -f "$file" ]] || die "$file is missing"
@@ -182,6 +195,7 @@ cmd_publish() {
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || die "$version is not a nightly version"
   check_build "$dir" "$version" nightly
   check_references "$dir"
+  stamp_migration "$dir" "$sha" nightly
   use_feed
   # electron-updater only moves to a higher version. A folder above the published version is
   # unreachable until the feed names it, so a retry after a failed upload may overwrite it.
@@ -198,6 +212,7 @@ cmd_stage() {
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
   check_build "$dir" "$version" latest
   check_references "$dir"
+  stamp_migration "$dir" "$sha" latest
   use_feed
   stage="$feed/staging/v$version"
   if exists "$stage/STAGED"; then

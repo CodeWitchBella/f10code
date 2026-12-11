@@ -79,7 +79,10 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
           reason: `${PRODUCT_NAME}'s release feed returned invalid release metadata.`,
         });
       }
-      return { version };
+      const databaseMigration = /^databaseMigration:\s*(\d+)\s*$/m.exec(feed.value)?.[1];
+      return databaseMigration === undefined
+        ? { version }
+        : { version, databaseMigration: Number(databaseMigration) };
     }),
   });
   return NpmRelease.of({

@@ -60,11 +60,16 @@ it.effect("reads the feed T3CODE_RELEASE_BASE_URL names", () =>
   }),
 );
 
-it.effect("reads nightly from the feed's nightly-linux.yml", () =>
+it.effect("reads nightly and its database migration from the feed's nightly-linux.yml", () =>
   Effect.gen(function* () {
     const nightly = "0.1.14-nightly.20261209.900";
-    const { service, urls } = yield* makeService(() => new Response(`version: ${nightly}\n`));
-    expect(yield* service.get({ spec: "nightly" })).toEqual({ version: nightly });
+    const { service, urls } = yield* makeService(
+      () => new Response(`version: ${nightly}\nfiles: []\ndatabaseMigration: 133\n`),
+    );
+    expect(yield* service.get({ spec: "nightly" })).toEqual({
+      version: nightly,
+      databaseMigration: 133,
+    });
     expect(urls).toEqual([`${RELEASE_FEED_URL}/nightly-linux.yml`]);
   }),
 );

@@ -22,7 +22,7 @@ The version is written into the package manifests only inside CI, so release com
 
 Builds bake `https://f10code.app/releases` into the app ([`build-desktop-artifact.ts`](../../scripts/build-desktop-artifact.ts)) and the server (`RELEASE_FEED_URL` in [`distribution.ts`](../../packages/shared/src/distribution.ts)), so this layout can never move for installed copies. The R2 bucket serves it from `releases/`:
 
-- `latest-linux.yml`, `latest-linux-arm64.yml`, `nightly-linux.yml`, `nightly-linux-arm64.yml`: one feed per track and architecture, uploaded with `Cache-Control: no-cache` after every file they name. Desktop apps and servers alike read their own.
+- `latest-linux.yml`, `latest-linux-arm64.yml`, `nightly-linux.yml`, `nightly-linux-arm64.yml`: one feed per track and architecture, uploaded with `Cache-Control: no-cache` after every file they name. Desktop apps and servers alike read their own. Publish and stage add `databaseMigration`, the build's highest server migration, which stands in for upstream's npm `t3code.databaseMigration`: without it, switching tracks is refused as "predates database checks".
 - `v<version>/`: each release's AppImages, .debs, blockmaps, server archives `t3-<version>-linux-<x64|arm64>.tar.gz` and their `SHA256SUMS`, immutable once uploaded. This is upstream's release-download layout, so the server's download, checksum and update-mirror code works unchanged. `0.1.14-f10.336`, the first release, predates the server and sits in `0.1.14-f10.336/`.
 - `F10-Code-x86_64.AppImage`, `F10-Code-arm64.AppImage`, and the `F10-Code-Nightly-*` pair: the newest AppImages, the download links for new installs. They have no version in the name, so an update replaces the file in place.
 
