@@ -75,3 +75,7 @@ commit records how.
 - **Topology.** VM hosts other than the server's machine; the host-to-guest transport already sits
   behind `VmRuntime`.
 - **CI.** `vm:prove` in CI on KVM-capable runners.
+- **aarch64 hosts.** `aarch64-linux` outputs in `nix/flake.nix` (Firecracker, the jailer, and a
+  guest kernel from Firecracker's aarch64 CI config), an aarch64 rootfs from CI, the guest agent
+  built for aarch64, per-architecture pins in `guestImage.ts`, and an install script that accepts
+  aarch64. Needs an aarch64 host with KVM to run `vm:prove` on.
