@@ -18,7 +18,7 @@ const layerReceiptsTest = CommandReceiptStore.layer.pipe(
 
 it.effect.each([
   { action: "delete", status: "running", acted: [] },
-  { action: "delete", status: "completed", acted: ["delete"] },
+  { action: "delete", status: "completed", acted: ["release", "delete"] },
   { action: "stop", status: "running", acted: [] },
   { action: "stop", status: "completed", acted: ["stop"] },
 ] as const)(
@@ -29,13 +29,18 @@ it.effect.each([
       const actions: Array<string> = [];
       const dispatched: Array<unknown> = [];
       const layerTest = ThreadManagementService.layer.pipe(
-        Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+        Layer.provide(
+          Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+            release: () => Effect.sync(() => void actions.push("release")),
+          }),
+        ),
         Layer.provide(
           Layer.mock(Orchestrator.OrchestratorV2)({
             getThreadRecords: () =>
               Effect.succeed({
                 thread: { id: threadId, deletedAt: null, isolation: "vm" },
                 runs: [{ id: RunId.make("run:delete-vm"), ordinal: 1, status }],
+                providerThreads: [{ providerSessionId: "provider-session:delete-vm" }],
               } as unknown as OrchestrationV2ThreadProjection),
             dispatch: (command) =>
               Effect.sync(() => {

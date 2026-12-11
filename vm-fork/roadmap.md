@@ -31,7 +31,6 @@ commit records how.
 - The git route passes the host environment to all of receive-pack as prefixed variables, not only
   to the upstream push.
 - VM terminals never count as busy when a thread settles.
-- **Delete VM** on an idle Claude session logs a harmless warning.
 
 ### Blocked upstream
 

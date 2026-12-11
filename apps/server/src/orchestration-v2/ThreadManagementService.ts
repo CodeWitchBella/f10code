@@ -1732,7 +1732,24 @@ const make = Effect.gen(function* () {
     "ThreadManagementService.deleteVm",
   )(function* (threadId) {
     const onError = (cause: unknown) => new ThreadVmDeleteError({ threadId, cause });
-    yield* whenVmIdle(threadId, vmRuntime.delete(threadId).pipe(Effect.mapError(onError)), onError);
+    // The thread's Claude runs in the VM; ending its idle session first spares the adapter a
+    // query-stream failure when the VM takes the process down.
+    const releaseSessions = orchestrator.getThreadRecords(threadId, ["providerThreads"]).pipe(
+      Effect.flatMap(({ providerThreads }) =>
+        Effect.forEach(
+          new Set(providerThreads.flatMap((thread) => thread.providerSessionId ?? [])),
+          (providerSessionId) =>
+            sessions.release({ providerSessionId, reason: "manual_shutdown", detail: "Delete VM" }),
+          { discard: true },
+        ),
+      ),
+      Effect.mapError(onError),
+    );
+    yield* whenVmIdle(
+      threadId,
+      Effect.andThen(releaseSessions, vmRuntime.delete(threadId).pipe(Effect.mapError(onError))),
+      onError,
+    );
     // The disk was the only copy of the thread's checkpoints.
     yield* orchestrator
       .dispatch({
