@@ -14,7 +14,7 @@ export interface VmHostTools {
   readonly mkfsExt4: string;
   readonly git: string;
   readonly mksquashfs: string;
-  /** Jailed only: grants each VM's uid its own files. */
+  /** Slotted levels (jailed, isolated) only: grants each VM's uid its own files. */
   readonly setfacl: string | undefined;
 }
 
@@ -75,8 +75,8 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   readonly buildsMissingImage: boolean;
   /** The user manager's socket VMs run under, undefined when it can't be named. */
   readonly userManagerSocket: string | undefined;
-  /** VMs run jailed, which needs `setfacl` too. */
-  readonly jailed: boolean;
+  /** VMs run as their slots' own uids (jailed or isolated), which needs `setfacl` too. */
+  readonly slotted: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -141,8 +141,8 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   if (git === undefined) return unavailable("host-tool-missing", "git");
   const mksquashfs = yield* findTool("mksquashfs", []);
   if (mksquashfs === undefined) return unavailable("host-tool-missing", "mksquashfs");
-  const setfacl = input.jailed ? yield* findTool("setfacl", []) : undefined;
-  if (input.jailed && setfacl === undefined) return unavailable("host-tool-missing", "setfacl");
+  const setfacl = input.slotted ? yield* findTool("setfacl", []) : undefined;
+  if (input.slotted && setfacl === undefined) return unavailable("host-tool-missing", "setfacl");
 
   return {
     availability: { available: true },

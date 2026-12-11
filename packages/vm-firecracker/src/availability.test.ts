@@ -35,7 +35,7 @@ const setup = Effect.gen(function* () {
     },
     missingGuestAgent?: { readonly detail?: string },
     buildsMissingImage = false,
-    jailed = false,
+    slotted = false,
   ) =>
     probeHost({
       imageDirectory: images,
@@ -44,7 +44,7 @@ const setup = Effect.gen(function* () {
       missingGuestAgent: Effect.succeed(missingGuestAgent),
       buildsMissingImage,
       userManagerSocket: userManager,
-      jailed,
+      slotted,
     }).pipe(
       Effect.map((probe) => probe.availability),
       Effect.provideService(HostProcess.Platform, host.platform),

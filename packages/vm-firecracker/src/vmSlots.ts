@@ -1,7 +1,7 @@
 /**
- * Which slot each jailed thread's VM holds for its lifetime, and so which uid it runs as. The map
- * is the user's, in the jailed root, and all of the user's T3 homes share it as they share the
- * slots. Changes happen under `flock` on a sibling file, held by a child process: the kernel
+ * Which slot each slotted thread's VM holds for its lifetime, and so which uid it runs as. Jailed,
+ * the map is the user's, in the jailed root, and all of the user's T3 homes share it as they share
+ * the slots; isolated, each T3 home has its own, beside its `vm/slots`. Changes happen under `flock` on a sibling file, held by a child process: the kernel
  * releases it with that process, so a server that dies never leaves it held.
  */
 import * as Effect from "effect/Effect";
@@ -15,12 +15,12 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { formatSlot, VM_UID_BLOCK } from "./jailer.ts";
 
 export class VmSlotError extends Schema.TaggedError<VmSlotError>()("VmSlotError", {
-  // `full`: every slot of the user's block is taken.
+  // `full`: every slot the user's ids allow is taken.
   reason: Schema.Literals(["lock", "unreadable", "write", "full"]),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return `The jailed VMs' slot map failed (${this.reason}).`;
+    return `The VMs' slot map failed (${this.reason}).`;
   }
 }
 
@@ -41,7 +41,7 @@ const LOCK_TIMEOUT_SECONDS = "10";
 export const makeVmSlots = Effect.fnUntraced(function* (input: {
   /** The user's folder holding the map. */
   readonly mapDirectory: string;
-  /** Where systemd makes each slot's directory. */
+  /** Where each slot's directory is made. */
   readonly slotsDirectory: string;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -116,6 +116,8 @@ export const makeVmSlots = Effect.fnUntraced(function* (input: {
   const slotFor = Effect.fn("VmSlots.slotFor")(function* <E, R>(
     vmId: string,
     create: (slot: number) => Effect.Effect<void, E, R>,
+    /** Slots from 0 up to this are free to take. */
+    capacity: number = VM_UID_BLOCK,
   ) {
     const hasDirectory = (slot: number) =>
       fs
@@ -136,7 +138,8 @@ export const makeVmSlots = Effect.fnUntraced(function* (input: {
         let slot = slots.get(vmId);
         if (slot === undefined) {
           const taken = new Set(slots.values());
-          for (let free = 0; free < VM_UID_BLOCK && slot === undefined; free++) {
+          const limit = Math.min(capacity, VM_UID_BLOCK);
+          for (let free = 0; free < limit && slot === undefined; free++) {
             // A directory no entry names holds something; it never goes to another thread.
             if (!taken.has(free) && !(yield* hasDirectory(free))) slot = free;
           }

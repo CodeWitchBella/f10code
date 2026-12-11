@@ -6,7 +6,13 @@
 import * as NodeFSP from "node:fs/promises";
 
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
-import { ThreadId, type VmAvailability, type VmSettings, type VmState } from "@t3tools/contracts";
+import {
+  ThreadId,
+  type VmAvailability,
+  type VmIsolationLevel,
+  type VmSettings,
+  type VmState,
+} from "@t3tools/contracts";
 import { CLI_COMMAND } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
@@ -69,7 +75,6 @@ import {
 } from "./hibernationLimits.ts";
 import {
   detectJailer,
-  firecrackerArguments,
   formatSlot,
   JAILED_SLOT_MAP,
   jailedRoot,
@@ -81,7 +86,20 @@ import {
   VmJailerHost,
   vmUidOf,
   type JailedStore,
+  type UnitSandbox,
 } from "./jailer.ts";
+import {
+  chooseIsolation,
+  findLauncher,
+  freeSubidRange,
+  isolatedSlotCapacity,
+  isolatedVmIds,
+  LAUNCHER,
+  launcherArguments,
+  probeLauncher,
+  VmLauncherHost,
+  type LauncherProbe,
+} from "./launcher.ts";
 import {
   makeProjectLayers,
   ProjectLayerError,
@@ -106,6 +124,7 @@ import {
   SystemdSystemUnits,
   SystemdUnits,
   type SystemdConnectError,
+  type SystemdUnitError,
   type SystemdUnitsShape,
   type UnitState,
 } from "./systemdUnits.ts";
@@ -113,7 +132,7 @@ import * as GuestAgent from "./guestAgent.ts";
 import { makeGuestAgentDrives, missingGuestAgent } from "./guestAgentDrive.ts";
 import { makeGuestPty } from "./guestPty.ts";
 import { makeVmAccess, type VmAccess, type VmFiles, type VmIds } from "./vmAccess.ts";
-import { makeVmSlots } from "./vmSlots.ts";
+import { makeVmSlots, type VmSlots } from "./vmSlots.ts";
 import {
   shortHash,
   threadDirectoryName,
@@ -201,7 +220,9 @@ const HASHED_DIRECTORY = /^id-[0-9a-f]{16}$/u;
 class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepError", {
   // `repository`: the thread has no repository and branch to layer a new disk over.
   // `thread-directory`: systemd didn't create a jailed VM's directory when its unit started.
+  // `launcher`: an isolated or contained VM has no launcher to start it.
   step: Schema.Literals([
+    "launcher",
     "mkfs.ext4",
     "cp",
     "repository",
@@ -235,7 +256,7 @@ const IN_DIRECTORY = {
 } as const;
 
 /**
- * What a jailed VM's uid gets in its directory while it runs. Never its boot links, layer or setup
+ * What a slotted (jailed or isolated) VM's uid gets in its directory while it runs. Never its boot links, layer or setup
  * image: those are store files other VMs link too, readable by anyone who can reach them.
  */
 export const vmFilesIn = (directory: string): VmFiles => {
@@ -279,26 +300,43 @@ const BOOT_LINKS = ["kernel", "rootfs", "agent", "claude", "userConfig"] as cons
 type ProjectLayers = Effect.Success<ReturnType<typeof makeProjectLayers>>;
 
 /**
- * Where a thread's VM lives and which systemd manager runs it: `<T3 home>/vm` in the user
- * manager, or the jailed root (`/var/lib/f10-vm/<uid>`) in the system manager. Jailed, each VM's
- * directory is its slot's and it runs as the slot's uid; nothing else differs between the modes.
+ * Where a thread's VM lives, at which isolation level, and which systemd manager runs it.
+ * `contained`: `<T3 home>/vm/threads`, a directory per thread. `isolated`: `<T3 home>/vm/slots`.
+ * `jailed`: the jailed root (`/var/lib/f10-vm/<uid>`), in the system manager. In both slotted
+ * homes each VM's directory is its slot's and it runs as the slot's own uid.
  */
 interface VmHome {
-  readonly jailed: boolean;
+  readonly level: VmIsolationLevel;
   readonly root: string;
-  /** Where its thread directories are: `threads/`, or jailed `slots/`. */
+  /** Where its thread directories are: `threads/`, or `slots/`. */
   readonly threads: string;
   readonly units: SystemdUnitsShape;
   readonly unitPattern: string;
   readonly layers: ProjectLayers;
+  /** Which slot each VM holds; none for `contained`, whose directories are named by thread. */
+  readonly slots: VmSlots | undefined;
+}
+
+/** Stronger levels first; a thread's disk never moves to a weaker one. */
+const LEVEL_RANK: Readonly<Record<VmIsolationLevel, number>> = {
+  jailed: 0,
+  isolated: 1,
+  contained: 2,
+};
+
+/** What a rootless start runs Firecracker with; `probe` gives an isolated VM's ids. */
+interface VmLaunch {
+  readonly launcher: string | undefined;
+  readonly bwrap: string;
+  readonly probe: LauncherProbe | undefined;
 }
 
 interface ThreadPaths {
   readonly home: VmHome;
-  /** Jailed, the thread's slot; none for a directory from before slots, `threads/<vm id>`. */
+  /** Slotted, the thread's slot; jailed, none for a directory from before slots. */
   readonly slot: number | undefined;
   readonly directory: string;
-  /** Unjailed, a link to `directory` itself; see `VM_WORK`. */
+  /** Rootless, a link to `directory` itself; see `VM_WORK`. */
   readonly work: string;
   readonly dataDisk: string;
   readonly layer: string;
@@ -329,7 +367,7 @@ interface ThreadPaths {
   readonly proxySocket: string;
 }
 
-/** A jailed VM's own uid (its slot's in the user's block), and what grants it its files. */
+/** A slotted VM's own uid (its slot's), and what grants it its files. */
 interface VmJail {
   readonly slot: number;
   readonly ids: VmIds;
@@ -397,6 +435,7 @@ const make = Effect.gen(function* () {
   const units = yield* SystemdUnits;
   const systemUnits = yield* SystemdSystemUnits;
   const jailerHost = yield* VmJailerHost;
+  const launcherHost = yield* VmLauncherHost;
   const proxyHandler = yield* VmProxyHandler;
   const repositoryFor = yield* VmRepositorySource;
   const claudeFor = yield* VmClaudeSource;
@@ -417,52 +456,129 @@ const make = Effect.gen(function* () {
   // Every VM's scope forks from this one, so the graceful stop below runs before any of them closes.
   const vmsScope = yield* Scope.fork(layerScope);
 
-  const homeAt = Effect.fnUntraced(function* (
-    root: string,
-    threadsDirectory: string,
-    manager: SystemdUnitsShape,
-    unitPattern: string,
-  ) {
-    const layers = yield* makeProjectLayers({
-      directory: path.join(root, "layers"),
-      searchPath: environment.PATH,
-    });
-    return {
-      jailed: manager.manager === "system",
-      root,
-      threads: threadsDirectory,
-      units: manager,
-      unitPattern,
-      layers,
-    } satisfies VmHome;
-  });
+  const layersAt = (root: string) =>
+    makeProjectLayers({ directory: path.join(root, "layers"), searchPath: environment.PATH });
   const userRoot = path.join(config.baseDir, "vm");
-  const userHome = yield* homeAt(userRoot, path.join(userRoot, "threads"), units, "f10-vm-*");
+  const userLayers = yield* layersAt(userRoot);
+  const userHome: VmHome = {
+    level: "contained",
+    root: userRoot,
+    threads: path.join(userRoot, "threads"),
+    units,
+    unitPattern: "f10-vm-*",
+    layers: userLayers,
+    slots: undefined,
+  };
+  // On the T3 home's file system, so its VMs link the home's own images, drives and layers.
+  const isolatedSlotMap = path.join(userRoot, "slot-map");
+  const isolatedSlots = yield* makeVmSlots({
+    mapDirectory: isolatedSlotMap,
+    slotsDirectory: path.join(userRoot, "slots"),
+  });
+  const isolatedHome: VmHome = {
+    ...userHome,
+    level: "isolated",
+    threads: path.join(userRoot, "slots"),
+    slots: isolatedSlots,
+  };
   // Shared by every T3 home of the user, and so is the slot map: VM ids include the state
   // directory's hash.
-  const jailedHome =
+  const jailedHome: VmHome | undefined =
     userId === undefined
       ? undefined
-      : yield* homeAt(
-          jailedRoot(jailerHost.stateRoot, userId),
-          jailedSlots(jailerHost.stateRoot, userId),
-          systemUnits,
-          `f10-vm-${userId}@*.service`,
-        );
-  const slots =
-    jailedHome === undefined
-      ? undefined
-      : yield* makeVmSlots({
-          mapDirectory: path.join(jailedHome.root, JAILED_SLOT_MAP),
-          slotsDirectory: jailedHome.threads,
+      : yield* Effect.gen(function* () {
+          const root = jailedRoot(jailerHost.stateRoot, userId);
+          const threads = jailedSlots(jailerHost.stateRoot, userId);
+          return {
+            level: "jailed",
+            root,
+            threads,
+            units: systemUnits,
+            unitPattern: `f10-vm-${userId}@*.service`,
+            layers: yield* layersAt(root),
+            slots: yield* makeVmSlots({
+              mapDirectory: path.join(root, JAILED_SLOT_MAP),
+              slotsDirectory: threads,
+            }),
+          } satisfies VmHome;
         });
-  const homes = jailedHome === undefined ? [userHome] : [userHome, jailedHome];
+  const homes =
+    jailedHome === undefined ? [userHome, isolatedHome] : [userHome, isolatedHome, jailedHome];
+  const homeAt = (level: VmIsolationLevel) =>
+    level === "jailed" ? jailedHome : level === "isolated" ? isolatedHome : userHome;
+  const layerStores = jailedHome === undefined ? [userLayers] : [userLayers, jailedHome.layers];
   const unitsOf = (unit: string) => (unit.includes("@") ? systemUnits : units);
   const jailedFirecracker = path.join(jailerHost.libexec, "firecracker");
   // Callers run with their own context; the setup's location is the layer's.
   const jailerStatus = detectJailer(userId).pipe(Effect.provideService(VmJailerHost, jailerHost));
   const installJailerCommand =
     config.installJailerCommand ?? `${CLI_COMMAND} vm install-jailer | sudo sh`;
+
+  /**
+   * The level a start uses now, from the jailer setup and the launcher's probe. `vm:prove` can
+   * have the jailer ignored, to prove the rootless levels on a host that has it.
+   */
+  const isolationStatus = Effect.fnUntraced(
+    function* (settings: VmSettings) {
+      const jailer = yield* jailerStatus;
+      const jailed =
+        config.ignoreJailer !== true && jailer.status === "jailed" && jailedHome !== undefined;
+      const found = yield* findLauncher(config.baseDir).pipe(
+        Effect.provideService(VmLauncherHost, launcherHost),
+      );
+      const probe =
+        jailed || found.launcher === undefined ? undefined : yield* probeLauncher(found.launcher);
+      const subids = yield* Effect.forEach(["/etc/subuid", "/etc/subgid"], (file) =>
+        fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
+      );
+      const isolation = chooseIsolation({
+        jailed,
+        installJailerCommand,
+        required: settings.vmRequireJailer === true,
+        jailerIgnored: config.ignoreJailer === true,
+        probe,
+        launcherSearched: found.searched,
+        installIsolatedCommand: config.installIsolatedCommand,
+        freeSubids: freeSubidRange(subids),
+      });
+      const launch: VmLaunch = {
+        launcher: found.launcher,
+        bwrap: found.bwrap,
+        probe: probe === undefined || "error" in probe ? undefined : probe,
+      };
+      return { jailer, isolation, launch };
+    },
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+  );
+  type IsolationStatus = Effect.Success<ReturnType<typeof isolationStatus>>;
+
+  /** Why no VM starts at `status`, with its fix, as a boot error says it. */
+  const refusal = ({ isolation, jailer }: IsolationStatus) => {
+    const fix =
+      isolation.fixCommand === undefined
+        ? ""
+        : ` Run \`${isolation.fixCommand}\` in a terminal on the server's host.`;
+    const detail = isolation.detail === undefined ? "" : ` ${isolation.detail}`;
+    switch (isolation.reason) {
+      case "jailer-required": {
+        const setup =
+          jailer.status === "outdated"
+            ? `its jailer setup is out of date (${jailer.detail ?? "unknown"})`
+            : "its jailer setup isn't installed";
+        return `This server runs VMs only under Firecracker's jailer, and ${setup}.${fix}`;
+      }
+      case "launcher-missing":
+        return `VMs start through ${LAUNCHER}, which this server can't run.${detail}`;
+      case "landlock-unavailable":
+        return "VMs need Landlock, which this host's kernel doesn't enable.";
+      case "userns-unavailable":
+        return `Isolated VMs need user namespaces, which this host doesn't allow the server's user.${detail}${fix}`;
+      case "subids-missing":
+        return `Isolated VMs need subordinate ids of the server's user.${detail}${fix}`;
+      case undefined:
+        return "This server can't isolate VMs.";
+    }
+  };
 
   const agentDrives = yield* makeGuestAgentDrives(path.join(config.baseDir, "vm", "agents"));
   const guestAgentProbe = missingGuestAgent.pipe(provideHost);
@@ -474,13 +590,17 @@ const make = Effect.gen(function* () {
   const userManagerSocket = managerSocket("user", environment);
 
   for (const home of homes) {
-    // Only listed where it was ever set up: listing asks the system bus.
-    if (home.jailed && !(yield* fs.exists(home.threads).pipe(Effect.orElseSucceed(() => false)))) {
+    // Slotted homes only where they were ever set up: listing jailed units asks the system bus.
+    if (
+      home.level !== "contained" &&
+      !(yield* fs.exists(home.threads).pipe(Effect.orElseSucceed(() => false)))
+    ) {
       continue;
     }
     // A server that died with its VMs left their grants; its records name them, as they are
     // written before any grant.
-    const setfacl = home.jailed ? yield* findHostTool("setfacl", environment.PATH) : undefined;
+    const setfacl =
+      home.slots === undefined ? undefined : yield* findHostTool("setfacl", environment.PATH);
     const access = setfacl === undefined ? undefined : yield* makeVmAccess(setfacl);
     yield* reapOrphans({
       threadsDirectory: home.threads,
@@ -500,8 +620,8 @@ const make = Effect.gen(function* () {
                 ),
               ),
     });
-    yield* home.layers.sweep;
   }
+  for (const layers of layerStores) yield* layers.sweep;
   // A dev server's guest files can change while it runs, so each probe names the folder anew.
   const imageDirectory = currentImageDirectory(config.baseDir).pipe(
     Effect.provide(Digest.layerWebCrypto),
@@ -536,26 +656,31 @@ const make = Effect.gen(function* () {
   const setupBuildId = (threadId: ThreadId) => ThreadId.make(`\0setup\0${threadId}`);
 
   /**
-   * A thread's paths in `home`. Jailed, systemd names its directory after its unit's instance, its
-   * slot; without one, they are those from before slots, `threads/<vm id>`, whose unit no longer
-   * exists.
+   * A thread's paths in `home`. Slotted, its directory is named after its slot (jailed, systemd
+   * names it after its unit's instance); jailed without one, they are those from before slots,
+   * `threads/<vm id>`, whose unit no longer exists.
    */
   const pathsFor = (threadId: ThreadId, home: VmHome, slot?: number): ThreadPaths => {
     const id = vmId(threadId);
-    const jailedSlot = home.jailed ? slot : undefined;
+    const placed = home.slots === undefined ? undefined : slot;
+    const jailed = home.level === "jailed";
     const directory =
-      jailedSlot !== undefined
-        ? path.join(home.threads, formatSlot(jailedSlot))
-        : home.jailed
+      placed !== undefined
+        ? path.join(home.threads, formatSlot(placed))
+        : jailed
           ? path.join(home.root, "threads", id)
           : path.join(home.threads, threadDirectoryName(threadId));
-    const runtime = path.join(runtimeRoot, jailedSlot === undefined ? id : formatSlot(jailedSlot));
+    // As `vmRuntimeLink` names it from the unit.
+    const runtime = path.join(
+      runtimeRoot,
+      jailed && placed !== undefined ? formatSlot(placed) : id,
+    );
     const vsock = path.join(runtime, path.basename(IN_DIRECTORY.vsock));
     const hibernation = path.join(directory, "hibernation");
     const inDirectory = (relative: string) => path.join(directory, relative);
     return {
       home,
-      slot: jailedSlot,
+      slot: placed,
       directory,
       work: inDirectory(VM_WORK),
       dataDisk: inDirectory(IN_DIRECTORY.dataDisk),
@@ -580,10 +705,10 @@ const make = Effect.gen(function* () {
       pendingState: inDirectory(IN_DIRECTORY.pendingState),
       inputs: path.join(hibernation, "inputs"),
       run: inDirectory(IN_DIRECTORY.run),
-      unit: !home.jailed
+      unit: !jailed
         ? vmUnitName(id)
-        : jailedSlot !== undefined && userId !== undefined
-          ? jailedUnitName(userId, jailedSlot)
+        : placed !== undefined && userId !== undefined
+          ? jailedUnitName(userId, placed)
           : `f10-vm-${userId}@${id}.service`,
       runtime,
       apiSocket: path.join(runtime, "api.sock"),
@@ -596,23 +721,30 @@ const make = Effect.gen(function* () {
 
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
 
-  /** The thread's paths in `home`'s directory `name`: jailed, the name is its slot. */
+  /** The thread's paths in `home`'s directory `name`: slotted, the name is its slot. */
   const pathsNamed = (threadId: ThreadId, home: VmHome, name: string) =>
-    pathsFor(threadId, home, home.jailed ? Number(name) : undefined);
+    pathsFor(threadId, home, home.slots === undefined ? undefined : Number(name));
+
+  /** The thread's paths in its slot of `home`, when it has one whose directory exists. */
+  const slotted = Effect.fnUntraced(function* (threadId: ThreadId, home: VmHome | undefined) {
+    if (home?.slots === undefined) return undefined;
+    const slot = yield* home.slots.lookup(vmId(threadId)).pipe(Effect.orElseSucceed(Option.none));
+    const placed = Option.isSome(slot) ? pathsFor(threadId, home, slot.value) : undefined;
+    return placed !== undefined && (yield* exists(placed.directory)) ? placed : undefined;
+  });
 
   /**
-   * The thread's paths where its directory is: jailed once it moved there, in its slot or, until
-   * its next start moves it, in `threads/<vm id>`.
+   * The thread's paths where its directory is, strongest level first: jailed once it moved there,
+   * in its slot or, until its next start moves it, in `threads/<vm id>`; then its isolated slot.
    */
   const locate = Effect.fnUntraced(function* (threadId: ThreadId) {
-    if (jailedHome !== undefined && slots !== undefined) {
-      const slot = yield* slots.lookup(vmId(threadId)).pipe(Effect.orElseSucceed(Option.none));
-      const placed = Option.isSome(slot) ? pathsFor(threadId, jailedHome, slot.value) : undefined;
-      if (placed !== undefined && (yield* exists(placed.directory))) return placed;
+    const jailed = yield* slotted(threadId, jailedHome);
+    if (jailed !== undefined) return jailed;
+    if (jailedHome !== undefined) {
       const before = pathsFor(threadId, jailedHome);
       if ((yield* exists(before.dataDisk)) || (yield* exists(before.deleted))) return before;
     }
-    return pathsFor(threadId, userHome);
+    return (yield* slotted(threadId, isolatedHome)) ?? pathsFor(threadId, userHome);
   });
 
   const deriveState = Effect.fnUntraced(function* (threadId: ThreadId): Effect.fn.Return<VmState> {
@@ -624,7 +756,12 @@ const make = Effect.gen(function* () {
       };
     }
     if (entry?.vm !== undefined) {
-      return { status: "running", ...(entry.vm.paths.home.jailed ? { jailed: true } : {}) };
+      const level = entry.vm.paths.home.level;
+      return {
+        status: "running",
+        ...(level === "jailed" ? { jailed: true } : {}),
+        isolation: level,
+      };
     }
     const paths = yield* locate(threadId);
     const hasDisk = yield* exists(paths.dataDisk);
@@ -634,7 +771,8 @@ const make = Effect.gen(function* () {
       status: hasDisk ? "stopped" : "absent",
       ...(hibernated ? { hibernated } : {}),
       ...(deleted ? { deleted } : {}),
-      ...(hasDisk && paths.home.jailed ? { jailed: true } : {}),
+      ...(hasDisk && paths.home.level === "jailed" ? { jailed: true } : {}),
+      ...(hasDisk ? { isolation: paths.home.level } : {}),
       ...(entry?.failure === undefined ? {} : { failure: entry.failure }),
     };
   });
@@ -689,7 +827,8 @@ const make = Effect.gen(function* () {
   /**
    * Firecracker refuses to bind over a socket a crash left, and opens its logs without truncating
    * them. The host reaches the sockets through a short link in a runtime directory only we can enter.
-   * Jailed, the logs exist before the grant, so the VM's uid can open them.
+   * Slotted, the logs exist before the grant, so the VM's uid can open them. Under Landlock,
+   * Firecracker can't unlink a stale socket either, so `run` starts empty every time.
    */
   const prepareRunDirectory = Effect.fn("VmRuntime.prepareRunDirectory")(function* (
     paths: ThreadPaths,
@@ -697,7 +836,7 @@ const make = Effect.gen(function* () {
     if (encoder.encode(paths.proxySocket).length > MAX_UNIX_SOCKET_PATH) {
       return yield* new VmHostStepError({ step: "socket-path" });
     }
-    // What a jailed VM's uid made there before it lost write access may be out of the user's reach:
+    // What a slotted VM's uid made there before it lost write access may be out of the user's reach:
     // it goes aside, and its slot's clean removes it.
     yield* fs
       .remove(paths.run, { recursive: true, force: true })
@@ -709,7 +848,7 @@ const make = Effect.gen(function* () {
         ),
       );
     yield* fs.makeDirectory(paths.run, { mode: 0o700 });
-    if (!paths.home.jailed) {
+    if (paths.home.level !== "jailed") {
       yield* fs.remove(paths.work, { recursive: true, force: true });
       yield* fs.symlink(".", paths.work);
     }
@@ -726,7 +865,7 @@ const make = Effect.gen(function* () {
     yield* fs.symlink(paths.run, paths.runtime);
   });
 
-  /** Once a jailed VM stops: none of its files is its uid's any more. */
+  /** Once a slotted VM stops: none of its files is its uid's any more. */
   const revokeJail = (vm: { readonly paths: ThreadPaths; readonly jail: VmJail | undefined }) =>
     vm.jail === undefined
       ? Effect.void
@@ -858,11 +997,11 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
 
-  // A name only resolves to the thread whose lock guards it: `id-<hash>` names and jailed ones
-  // belong to threads this server knows, any other valid name is its thread's id.
+  // A name only resolves to the thread whose lock guards it: `id-<hash>` names and slots belong
+  // to threads this server knows, any other valid name is its thread's id.
   const threadIdOf = (home: VmHome, known: ReadonlyMap<string, ThreadId>, name: string) =>
     known.get(name) ??
-    (!home.jailed &&
+    (home.slots === undefined &&
     isThreadId(name) &&
     threadDirectoryName(name) === name &&
     !HASHED_DIRECTORY.test(name)
@@ -898,9 +1037,10 @@ const make = Effect.gen(function* () {
     return [usage];
   });
 
-  /** The directory names of the threads this server knows: jailed, their slots. */
+  /** The directory names of the threads this server knows: slotted, their slots. */
   const knownNames = Effect.fnUntraced(function* (home: VmHome) {
-    if (!home.jailed || slots === undefined) {
+    const slots = home.slots;
+    if (slots === undefined) {
       return new Map(Array.from(threads.keys(), (id) => [threadDirectoryName(id), id]));
     }
     const byVm = new Map(Array.from(threads.keys(), (id) => [vmId(id), id]));
@@ -1059,7 +1199,7 @@ const make = Effect.gen(function* () {
   }, Semaphore.withPermit(roomLock));
 
   /**
-   * A jailed VM can't create files in `hibernation`: the server makes the ones its snapshot writes,
+   * A slotted VM can't create files in `hibernation`: the server makes the ones its snapshot writes,
    * keeping a memory file that is the next diff's base, and grants them to it.
    */
   const snapshotFiles = Effect.fnUntraced(function* (vm: RunningVm, hasBase: boolean) {
@@ -1260,17 +1400,69 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Starts Firecracker's unit (unjailed transient, jailed the installed template's) with its exit
-   * watch in place. The record names the unit before it starts, and before the jailed VM's grant,
-   * so a restarted server always finds both to reap and revoke.
+   * Starts Firecracker's unit (rootless a transient one through the launcher, jailed the installed
+   * template's) with its exit watch in place. The record names the unit before it starts, and
+   * before the slotted VM's grant, so a restarted server always finds both to reap and revoke.
    */
   const startUnit = Effect.fnUntraced(function* (
     paths: ThreadPaths,
     firecracker: string,
     owner: string,
     jail: VmJail | undefined,
+    launch: VmLaunch,
   ) {
     const manager = paths.home.units;
+    const level = paths.home.level;
+    const launcher = launch.launcher;
+    // The user manager hands units its whole environment (SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS
+    // and more), and UnsetEnvironment= only takes names. MainPID is the launcher's (isolated, then
+    // bwrap's), not Firecracker's: nothing here reads it, and a stop ends the whole unit.
+    const transient = (argv: ReadonlyArray<string>, sandbox: UnitSandbox) =>
+      manager.startTransient(paths.unit, {
+        execStart: { path: "/usr/bin/env", argv: ["env", "-i", ...argv] },
+        workingDirectory: paths.directory,
+        before: stopsAfter === undefined ? undefined : [stopsAfter],
+        description: "F10 Code VM",
+        sandbox,
+      });
+    let starting: Effect.Effect<void, SystemdUnitError>;
+    if (level === "jailed") {
+      starting = manager.start(paths.unit);
+    } else if (launcher === undefined || (level === "isolated" && jail === undefined)) {
+      return yield* new VmHostStepError({ step: "launcher" });
+    } else if (level === "isolated" && jail !== undefined) {
+      starting = transient(
+        [
+          launcher,
+          ...launcherArguments({
+            level,
+            slot: jail.slot,
+            slotDirectory: paths.directory,
+            firecracker,
+            bwrap: launch.bwrap,
+          }),
+        ],
+        // Any of `VM_UNIT_SANDBOX` breaks newuidmap in a user unit: no_new_privs, or the user
+        // namespace systemd makes for it. The launcher's jail stands in for them. UMask:
+        // Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they
+        // inherit from run/'s default ACL takes effect.
+        { UMask: "0007" },
+      );
+    } else {
+      starting = transient(
+        [
+          launcher,
+          ...launcherArguments({ level: "contained", slotDirectory: paths.directory, firecracker }),
+        ],
+        {
+          ...VM_UNIT_SANDBOX,
+          ReadWritePaths: [paths.directory],
+          // A user manager namespaces only inside a user namespace, here of the user's own uid.
+          PrivateUsersEx: "self",
+          RestrictNamespaces: true,
+        },
+      );
+    }
     yield* writeRecord(paths.record, {
       version: 2,
       stateDir: config.stateDir,
@@ -1324,26 +1516,6 @@ const make = Effect.gen(function* () {
       Effect.forkIn(vmsScope),
     );
     yield* Deferred.await(watching);
-    const starting = paths.home.jailed
-      ? manager.start(paths.unit)
-      : manager.startTransient(paths.unit, {
-          // The user manager hands units its whole environment (SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS
-          // and more), and UnsetEnvironment= only takes names. `env` execs, so MainPID stays Firecracker's.
-          execStart: {
-            path: "/usr/bin/env",
-            argv: ["env", "-i", firecracker, ...firecrackerArguments],
-          },
-          workingDirectory: paths.directory,
-          before: stopsAfter === undefined ? undefined : [stopsAfter],
-          description: "F10 Code VM",
-          sandbox: {
-            ...VM_UNIT_SANDBOX,
-            ReadWritePaths: [paths.directory],
-            // A user manager namespaces only inside a user namespace, here of the user's own uid.
-            PrivateUsersEx: "self",
-            RestrictNamespaces: true,
-          },
-        });
     yield* starting.pipe(Effect.onError(() => Fiber.interrupt(watch)));
     started = true;
     return exited;
@@ -1364,15 +1536,15 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Unjailed, the server makes the thread directory. A jailed one systemd made as its slot was
-   * assigned (`placeJailed`), open to the user's group until its first ACL: it closes before
-   * anything goes in, and again at each start, in case a server died before it did.
+   * Contained, the server makes the thread directory. A slotted one was made as its slot was
+   * assigned (`placeInSlot`; jailed, by systemd, open to the user's group until its first ACL): it
+   * closes before anything goes in, and again at each start, in case a server died before it did.
    */
   const ensureDirectory = Effect.fnUntraced(function* (
     paths: ThreadPaths,
     jail: VmJail | undefined,
   ) {
-    if (!paths.home.jailed) {
+    if (paths.home.level === "contained") {
       return yield* fs.makeDirectory(paths.directory, { recursive: true, mode: 0o700 });
     }
     if (jail === undefined || !(yield* exists(paths.directory))) {
@@ -1382,9 +1554,9 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A VM made before the jailer setup moves under it on its next start: its disk and layer are
-   * copied (the layer into the jailed store, whose link count still guards it), its snapshot is
-   * dropped, and its old directory goes. Its mirror stays in the T3 home.
+   * A VM made before the jailer setup, contained or isolated, moves under it on its next start: its
+   * disk and layer are copied (the layer into the jailed store, whose link count still guards it),
+   * its snapshot is dropped, and its old directory goes. Its mirror stays in the T3 home.
    */
   const moveToJailed = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -1418,9 +1590,10 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A jailed VM from before slots keeps its files in `threads/<vm id>`, which only root can remove:
-   * they move into its slot by rename, so their inodes and mtimes, which its snapshot's inputs
-   * record, stay, and so do its layer's link count. Its record named a unit that no longer exists.
+   * Files on the slot's own file system move into it by rename: a jailed VM's from before slots,
+   * in `threads/<vm id>`, which only root can remove, and a contained VM's going isolated. Their
+   * inodes and mtimes, which its snapshot's inputs record, stay, and so does its layer's link
+   * count. Its record named a unit that no longer runs.
    */
   const moveIntoSlot = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -1436,7 +1609,9 @@ const make = Effect.gen(function* () {
         yield* fs.rename(source, path.join(to.directory, name));
       }
     }
-    if (names.length > 0) yield* Effect.logInfo("Moved a jailed VM into its slot", { threadId });
+    if (names.length > 0) {
+      yield* Effect.logInfo("Moved a VM into its slot", { threadId, level: to.home.level });
+    }
   });
 
   /** The store copy's name: the source's identity, so a changed source gets a new copy. */
@@ -1503,36 +1678,36 @@ const make = Effect.gen(function* () {
   yield* sweepImages;
 
   /**
-   * Where this start runs its VM: jailed whenever the setup is installed. Without it, unjailed
-   * unless `vmRequireJailer` is on, or the thread's disk already moved under the jailer.
+   * Where this start runs its VM: at the strongest level the host allows now (`isolationStatus`).
+   * A thread whose disk lives at a stronger level never moves down to a weaker one.
    */
-  const chooseHome = Effect.fnUntraced(function* (
-    threadId: ThreadId,
-    settings: VmSettings,
-    jailer: Effect.Success<typeof jailerStatus>,
-  ) {
-    if (jailer.status === "jailed" && jailedHome !== undefined) return jailedHome;
-    const setup =
-      jailer.status === "outdated"
-        ? `its jailer setup is out of date (${jailer.detail ?? "unknown"})`
-        : "its jailer setup isn't installed";
-    const fix = `Run \`${installJailerCommand}\` in a terminal on the server's host.`;
-    if (settings.vmRequireJailer === true) {
-      return yield* new VmBootError({
-        threadId,
-        stage: "start",
-        detail: `This server runs VMs only under Firecracker's jailer, and ${setup}. ${fix}`,
-      });
+  const chooseHome = Effect.fnUntraced(function* (threadId: ThreadId, status: IsolationStatus) {
+    const level = status.isolation.level;
+    const home = level === undefined ? undefined : homeAt(level);
+    if (home === undefined) {
+      return yield* new VmBootError({ threadId, stage: "start", detail: refusal(status) });
     }
     const located = yield* locate(threadId);
-    if (located.home.jailed && (yield* exists(located.dataDisk))) {
+    if (
+      LEVEL_RANK[located.home.level] < LEVEL_RANK[home.level] &&
+      (yield* exists(located.dataDisk))
+    ) {
+      const setup =
+        status.jailer.status === "outdated"
+          ? `its jailer setup is out of date (${status.jailer.detail ?? "unknown"})`
+          : status.jailer.status === "jailed"
+            ? "the jailer is ignored"
+            : "its jailer setup isn't installed";
       return yield* new VmBootError({
         threadId,
         stage: "start",
-        detail: `This thread's VM moved under Firecracker's jailer, and ${setup}. ${fix}`,
+        detail:
+          located.home.level === "jailed"
+            ? `This thread's VM moved under Firecracker's jailer, and ${setup}. Run \`${installJailerCommand}\` in a terminal on the server's host.`
+            : `This thread's VM runs isolated, and VMs can only run ${home.level} here now. ${refusal(status)}`,
       });
     }
-    return userHome;
+    return home;
   });
 
   // What a project's setup ran over: the image's recorded inputs, and the file itself, which a
@@ -1552,9 +1727,9 @@ const make = Effect.gen(function* () {
     }
   });
 
-  /** Removes a directory under `threads/`; a jailed one only systemd can remove, once emptied. */
+  /** Removes a thread's directory; a jailed one only systemd can remove, once emptied. */
   const removeThreadDirectory = Effect.fnUntraced(function* (paths: ThreadPaths) {
-    if (!paths.home.jailed) {
+    if (paths.home.level !== "jailed") {
       return yield* fs.remove(paths.directory, { recursive: true, force: true });
     }
     if (!(yield* exists(paths.directory))) return;
@@ -1562,8 +1737,9 @@ const make = Effect.gen(function* () {
     yield* paths.home.units.clean(paths.unit, ["state"]);
   });
 
-  /** A build VM's slot goes back once systemd removed its directory. */
+  /** A build VM's slot goes back once its directory is gone. */
   const freeBuildSlot = Effect.fnUntraced(function* (buildId: ThreadId, paths: ThreadPaths) {
+    const slots = paths.home.slots;
     if (slots === undefined || paths.slot === undefined || (yield* exists(paths.directory))) return;
     yield* slots.freeSlot(vmId(buildId));
   });
@@ -1608,6 +1784,7 @@ const make = Effect.gen(function* () {
     readonly files: VmHostFiles;
     readonly tools: VmHostTools;
     readonly settings: VmSettings;
+    readonly launch: VmLaunch;
     /** In the store's build directory, as `output` is. */
     readonly workspace: string;
     readonly script: string | undefined;
@@ -1619,11 +1796,12 @@ const make = Effect.gen(function* () {
     // The thread's own: its start, under its lock, is the only one that builds with this id, and
     // deleting its VM removes one a stopped server left behind.
     const buildId = setupBuildId(input.threadId);
-    const placed = home.jailed
-      ? yield* placeJailed(buildId, home, input.tools.setfacl).pipe(
-          Effect.mapError((cause) => new ProjectLayerError({ step: "setup", cause })),
-        )
-      : { paths: pathsFor(buildId, home), jail: undefined };
+    const placed =
+      home.slots !== undefined
+        ? yield* placeInSlot(buildId, home, input.tools.setfacl, input.launch.probe).pipe(
+            Effect.mapError((cause) => new ProjectLayerError({ step: "setup", cause })),
+          )
+        : { paths: pathsFor(buildId, home), jail: undefined };
     const paths = placed.paths;
     const output = path.join(paths.directory, IN_DIRECTORY.setup);
     // Its output is its own until it moves to the store; the image it boots over is shared.
@@ -1637,7 +1815,7 @@ const make = Effect.gen(function* () {
               readWrite: [...placed.jail.files.readWrite, output],
             },
           };
-    const firecracker = home.jailed ? jailedFirecracker : input.files.firecracker;
+    const firecracker = home.level === "jailed" ? jailedFirecracker : input.files.firecracker;
     const agent = { path: paths.vsock, vsockPort: GuestAgent.GUEST_AGENT_PORT };
     const guestCid = allocateCid();
     const scope = yield* Scope.fork(vmsScope);
@@ -1663,11 +1841,11 @@ const make = Effect.gen(function* () {
       // Left by a server that stopped mid-build.
       yield* settlePrevious(buildId, paths);
       owned = true;
-      // Emptied, not removed: a jailed build keeps its slot's directory, and so its slot.
+      // Emptied, not removed: a slotted build keeps its slot's directory, and so its slot.
       yield* emptyThreadDirectory(paths);
       yield* ensureDirectory(paths, jail);
       const stored = (store: JailedStore, source: string) =>
-        home.jailed ? storeCopy(home, store, source) : Effect.succeed(source);
+        home.level === "jailed" ? storeCopy(home, store, source) : Effect.succeed(source);
       const sources = {
         kernel: yield* stored("images", input.files.kernel),
         rootfs: yield* stored("images", input.files.rootfs),
@@ -1682,7 +1860,7 @@ const make = Effect.gen(function* () {
       yield* fs.writeFile(output, new Uint8Array(), { mode: 0o600 });
       yield* fs.truncate(output, settings.diskGib * 1024 ** 3);
       yield* prepareRunDirectory(paths);
-      const unitExited = yield* startUnit(paths, firecracker, owner, jail);
+      const unitExited = yield* startUnit(paths, firecracker, owner, jail, input.launch);
       exited = unitExited;
       const untilExit = <A>(effect: Effect.Effect<A>, gone: A) =>
         effect.pipe(
@@ -1819,43 +1997,79 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** A jailed thread's slot, taking the first free one on its first start, and its uid. */
-  const placeJailed = Effect.fnUntraced(function* (
+  /**
+   * A slotted thread's slot, taking the first free one on its first start, and its uid: jailed, in
+   * the block the jailer setup reserved for the user; isolated, from the top of the user's
+   * subordinate ids (`probe`), which the launcher maps the same way.
+   */
+  const placeInSlot = Effect.fnUntraced(function* (
     threadId: ThreadId,
     home: VmHome,
     setfacl: string | undefined,
+    probe: LauncherProbe | undefined,
   ) {
     const fail = (detail: string) => new VmBootError({ threadId, stage: "start", detail });
+    const slots = home.slots;
     if (slots === undefined || userId === undefined || setfacl === undefined) {
-      return yield* fail("This server can't run jailed VMs.");
+      return yield* fail(`This server can't run ${home.level} VMs.`);
     }
-    const prefix = yield* readUidPrefix(userId).pipe(
-      Effect.provideService(VmJailerHost, jailerHost),
-    );
-    if (Option.isNone(prefix)) {
-      return yield* fail(
-        `The jailer setup reserves no uids for this user. Run \`${installJailerCommand}\` in a terminal on the server's host.`,
-      );
-    }
-    // systemd makes it (`StateDirectory=`) when the unit starts; with no VM record in it yet, the
-    // unit's `ExecCondition=` skips the rest and its start job ends "done", the unit inactive.
-    const makeDirectory = Effect.fnUntraced(function* (slot: number) {
-      yield* home.units.start(pathsFor(threadId, home, slot).unit);
-      if (!(yield* exists(path.join(home.threads, formatSlot(slot))))) {
-        return yield* new VmHostStepError({ step: "thread-directory" });
+    const slotError = (cause: { readonly message: string }) =>
+      new VmBootError({ threadId, stage: "start", cause, detail: cause.message });
+    const vmUid = Effect.fnUntraced(function* () {
+      if (home.level !== "jailed") {
+        const subuid = probe?.subuid ?? undefined;
+        const subgid = probe?.subgid ?? undefined;
+        if (subuid === undefined || subgid === undefined) {
+          return yield* fail("This server has no subordinate ids for isolated VMs.");
+        }
+        const capacity = isolatedSlotCapacity(subuid, subgid);
+        yield* fs
+          .makeDirectory(home.threads, { recursive: true, mode: 0o700 })
+          .pipe(
+            Effect.andThen(fs.makeDirectory(isolatedSlotMap, { recursive: true, mode: 0o700 })),
+            Effect.mapError(slotError),
+          );
+        const slot = yield* slots
+          .slotFor(
+            vmId(threadId),
+            (free) => fs.makeDirectory(path.join(home.threads, formatSlot(free)), { mode: 0o700 }),
+            capacity,
+          )
+          .pipe(Effect.mapError(slotError));
+        // Kept from a larger range: its uid would leave the range's top half.
+        if (slot >= capacity) {
+          return yield* fail(
+            `This thread's VM holds slot ${slot}, and the server's user's subordinate ids now allow ${capacity}.`,
+          );
+        }
+        return { slot, uid: isolatedVmIds(subuid, subgid, slot).uid };
       }
-    });
-    const slot = yield* slots
-      .slotFor(vmId(threadId), makeDirectory)
-      .pipe(
-        Effect.mapError(
-          (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
-        ),
+      const prefix = yield* readUidPrefix(userId).pipe(
+        Effect.provideService(VmJailerHost, jailerHost),
       );
+      if (Option.isNone(prefix)) {
+        return yield* fail(
+          `The jailer setup reserves no uids for this user. Run \`${installJailerCommand}\` in a terminal on the server's host.`,
+        );
+      }
+      // systemd makes it (`StateDirectory=`) when the unit starts; with no VM record in it yet, the
+      // unit's `ExecCondition=` skips the rest and its start job ends "done", the unit inactive.
+      const makeDirectory = Effect.fnUntraced(function* (free: number) {
+        yield* home.units.start(pathsFor(threadId, home, free).unit);
+        if (!(yield* exists(path.join(home.threads, formatSlot(free))))) {
+          return yield* new VmHostStepError({ step: "thread-directory" });
+        }
+      });
+      const slot = yield* slots
+        .slotFor(vmId(threadId), makeDirectory)
+        .pipe(Effect.mapError(slotError));
+      return { slot, uid: vmUidOf(prefix.value, slot) };
+    });
+    const { slot, uid } = yield* vmUid();
     const paths = pathsFor(threadId, home, slot);
     const jail: VmJail = {
       slot,
-      ids: { owner: userId, vmUid: vmUidOf(prefix.value, slot) },
+      ids: { owner: userId, vmUid: uid },
       access: yield* makeVmAccess(setfacl).pipe(
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
@@ -1870,11 +2084,13 @@ const make = Effect.gen(function* () {
     files: VmHostFiles,
     tools: VmHostTools,
     settings: VmSettings,
+    rootless: VmLaunch,
   ) {
     const threadId = entry.threadId;
-    const { paths, jail } = home.jailed
-      ? yield* placeJailed(threadId, home, tools.setfacl)
-      : { paths: pathsFor(threadId, home), jail: undefined };
+    const { paths, jail } =
+      home.slots !== undefined
+        ? yield* placeInSlot(threadId, home, tools.setfacl, rootless.probe)
+        : { paths: pathsFor(threadId, home), jail: undefined };
     const fail = (stage: VmBootError["stage"]) => (cause: unknown) =>
       new VmBootError({ threadId, stage, cause });
     const owner = ownerStartTime;
@@ -1885,19 +2101,28 @@ const make = Effect.gen(function* () {
         Effect.mapError((error) => (error._tag === "VmInUseError" ? error : fail("start")(error))),
       );
     yield* settle(paths);
-    // Jailed, the slot's directory exists only once its unit started, so a move into it comes after.
+    // Slotted, the slot's directory exists only once it was placed, so a move into it comes after.
     yield* ensureDirectory(paths, jail).pipe(Effect.mapError(fail("disk")));
-    if (home.jailed) {
+    const contained = pathsFor(threadId, userHome);
+    if (home.level === "jailed") {
       const beforeSlots = pathsFor(threadId, home);
       if (yield* exists(beforeSlots.directory)) {
         yield* settle(beforeSlots);
         yield* moveIntoSlot(threadId, beforeSlots, paths).pipe(Effect.mapError(fail("disk")));
       }
-      const unjailed = pathsFor(threadId, userHome);
-      if (yield* exists(unjailed.directory)) {
-        yield* settle(unjailed);
-        yield* moveToJailed(threadId, unjailed, paths).pipe(Effect.mapError(fail("disk")));
+      const isolated = yield* slotted(threadId, isolatedHome);
+      for (const from of isolated === undefined ? [contained] : [isolated, contained]) {
+        if (!(yield* exists(from.directory))) continue;
+        yield* settle(from);
+        yield* moveToJailed(threadId, from, paths).pipe(Effect.mapError(fail("disk")));
       }
+      if (isolated !== undefined) yield* isolatedSlots.freeSlot(vmId(threadId)).pipe(Effect.ignore);
+    } else if (home.level === "isolated" && (yield* exists(contained.directory))) {
+      yield* settle(contained);
+      yield* moveIntoSlot(threadId, contained, paths).pipe(
+        Effect.andThen(fs.remove(contained.directory, { recursive: true, force: true })),
+        Effect.mapError(fail("disk")),
+      );
     }
     const createdDisk = !(yield* fs.exists(paths.dataDisk).pipe(Effect.mapError(fail("disk"))));
     const hasSetup = yield* exists(paths.setup);
@@ -1914,7 +2139,15 @@ const make = Effect.gen(function* () {
                 entry.waitingFor = "setup";
               }).pipe(Effect.andThen(publish(threadId))),
               () =>
-                runSetup({ threadId, home, files, tools, settings, ...build }).pipe(provideHost),
+                runSetup({
+                  threadId,
+                  home,
+                  files,
+                  tools,
+                  settings,
+                  launch: rootless,
+                  ...build,
+                }).pipe(provideHost),
               () =>
                 Effect.sync(() => {
                   entry.waitingFor = undefined;
@@ -1972,7 +2205,7 @@ const make = Effect.gen(function* () {
     // The guest finds the user's config by its place after Claude's drive.
     const userConfigDrive = claudeDrive === undefined ? undefined : yield* userConfigFor(threadId);
     const stored = (store: JailedStore, source: string) =>
-      home.jailed ? storeCopy(home, store, source) : Effect.succeed(source);
+      home.level === "jailed" ? storeCopy(home, store, source) : Effect.succeed(source);
     const { kernel, rootfs, agent, claude, userConfig } = yield* Effect.all({
       kernel: stored("images", files.kernel),
       rootfs: stored("images", files.rootfs),
@@ -1982,7 +2215,7 @@ const make = Effect.gen(function* () {
       userConfig:
         userConfigDrive === undefined ? Effect.undefined : stored("claude", userConfigDrive),
     }).pipe(Effect.mapError(fail("start")));
-    const firecracker = home.jailed ? jailedFirecracker : files.firecracker;
+    const firecracker = home.level === "jailed" ? jailedFirecracker : files.firecracker;
 
     const sources = { kernel, rootfs, agent, claude, userConfig };
     const links = {
@@ -2023,7 +2256,7 @@ const make = Effect.gen(function* () {
     ) {
       if (!(yield* Deferred.isDone(exited))) return new VmBootError({ threadId, stage });
       const state = yield* Deferred.await(exited);
-      const journal = `journalctl ${home.jailed ? "" : "--user "}-u ${paths.unit}`;
+      const journal = `journalctl ${home.level === "jailed" ? "" : "--user "}-u ${paths.unit}`;
       if (state?.result === "exec-condition") {
         return new VmBootError({
           threadId,
@@ -2065,7 +2298,7 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.mapError(fail("start")));
         const unitExited = yield* Effect.gen(function* () {
           yield* prepareRunDirectory(paths);
-          return yield* startUnit(paths, firecracker, owner, jail);
+          return yield* startUnit(paths, firecracker, owner, jail, rootless);
         }).pipe(Effect.mapError(fail("start")));
         exited = unitExited;
         const vm: RunningVm = {
@@ -2704,7 +2937,7 @@ const make = Effect.gen(function* () {
         }
         const settings = yield* config.settings;
         const images = yield* imageDirectory;
-        const jailer = yield* jailerStatus;
+        const status = yield* isolationStatus(settings);
         const probe = yield* probeHost({
           imageDirectory: images,
           kvmDevice: KVM_DEVICE,
@@ -2712,7 +2945,7 @@ const make = Effect.gen(function* () {
           missingGuestAgent: guestAgentProbe,
           buildsMissingImage: imageGate.buildsMissing,
           userManagerSocket,
-          jailed: jailer.status === "jailed" && jailedHome !== undefined,
+          slotted: status.isolation.level === "jailed" || status.isolation.level === "isolated",
         });
         if (!probe.availability.available || !("files" in probe)) {
           return yield* new VmUnavailableError({
@@ -2763,8 +2996,10 @@ const make = Effect.gen(function* () {
           Effect.tap(() => sweepImages),
         );
         const booted = yield* prepareImage.pipe(
-          Effect.andThen(chooseHome(threadId, settings, jailer)),
-          Effect.flatMap((home) => boot(entry, home, probe.files, probe.tools, settings)),
+          Effect.andThen(chooseHome(threadId, status)),
+          Effect.flatMap((home) =>
+            boot(entry, home, probe.files, probe.tools, settings, status.launch),
+          ),
           Effect.tap(({ vm }) =>
             Effect.sync(() => {
               entry.vm = vm;
@@ -2830,20 +3065,14 @@ const make = Effect.gen(function* () {
         yield* losePersistent(entry);
         const forget = options?.forget === true;
         const deleteError = (cause: unknown) => new VmDeleteError({ threadId, cause });
-        // Jailed, its slot's directory and the one from before slots; both may exist mid-move.
-        const slot =
-          slots === undefined
-            ? Option.none<number>()
-            : yield* slots.lookup(vmId(threadId)).pipe(Effect.mapError(deleteError));
-        const places = [
-          pathsFor(threadId, userHome),
-          ...(jailedHome === undefined
-            ? []
-            : [
-                ...(Option.isSome(slot) ? [pathsFor(threadId, jailedHome, slot.value)] : []),
-                pathsFor(threadId, jailedHome),
-              ]),
-        ];
+        // Its slots' directories and, jailed, the one from before slots; several may exist mid-move.
+        const places = [pathsFor(threadId, userHome)];
+        for (const home of [isolatedHome, jailedHome]) {
+          if (home?.slots === undefined) continue;
+          const slot = yield* home.slots.lookup(vmId(threadId)).pipe(Effect.mapError(deleteError));
+          if (Option.isSome(slot)) places.push(pathsFor(threadId, home, slot.value));
+          if (home.level === "jailed") places.push(pathsFor(threadId, home));
+        }
         let existed = false;
         for (const paths of places) {
           if (!(yield* exists(paths.directory))) continue;
@@ -2851,10 +3080,14 @@ const make = Effect.gen(function* () {
             !forget && ((yield* exists(paths.dataDisk)) || (yield* exists(paths.deleted)));
           // The disk before its layer link, which must outlive it.
           yield* fs.remove(paths.dataDisk, { force: true }).pipe(Effect.mapError(deleteError));
-          if (!paths.home.jailed) {
+          const slots = paths.home.slots;
+          if (paths.home.level !== "jailed") {
             yield* fs
               .remove(paths.directory, { recursive: true, force: true })
               .pipe(Effect.mapError(deleteError));
+            if (slots !== undefined && paths.slot !== undefined) {
+              yield* slots.freeSlot(vmId(threadId)).pipe(Effect.mapError(deleteError));
+            }
             continue;
           }
           // Only systemd can remove the directory itself: its parent is root's. What the VM's own
@@ -2892,7 +3125,7 @@ const make = Effect.gen(function* () {
           }
         }
         // The VM is gone either way; without the marker it reads as never created. It stays in
-        // the T3 home: a jailed thread's slot is free again.
+        // the T3 home: a slotted thread's slot is free again.
         if (existed) {
           const marker = pathsFor(threadId, userHome);
           yield* fs.makeDirectory(marker.directory, { recursive: true, mode: 0o700 }).pipe(
@@ -2904,16 +3137,12 @@ const make = Effect.gen(function* () {
         }
         // A setup build of this thread's that a stopped server left behind.
         const buildId = setupBuildId(threadId);
-        const buildSlot =
-          slots === undefined
-            ? Option.none<number>()
-            : yield* slots.lookup(vmId(buildId)).pipe(Effect.orElseSucceed(Option.none));
         for (const home of homes) {
-          const build = pathsFor(
-            buildId,
-            home,
-            home.jailed ? Option.getOrUndefined(buildSlot) : undefined,
-          );
+          const buildSlot =
+            home.slots === undefined
+              ? Option.none<number>()
+              : yield* home.slots.lookup(vmId(buildId)).pipe(Effect.orElseSucceed(Option.none));
+          const build = pathsFor(buildId, home, Option.getOrUndefined(buildSlot));
           if (!(yield* exists(build.directory))) continue;
           yield* settlePrevious(buildId, build).pipe(
             Effect.andThen(removeThreadDirectory(build)),
@@ -2928,7 +3157,7 @@ const make = Effect.gen(function* () {
       }),
     );
     // Outside the thread's lock; a repository busy with a build sweeps itself after it.
-    yield* Effect.forEach(homes, (home) => home.layers.sweep, { discard: true });
+    yield* Effect.forEach(layerStores, (layers) => layers.sweep, { discard: true });
   }, provideHost);
 
   const state = (threadId: ThreadId) =>
@@ -2947,6 +3176,7 @@ const make = Effect.gen(function* () {
               left.hibernated === right.hibernated &&
               left.deleted === right.deleted &&
               left.jailed === right.jailed &&
+              left.isolation === right.isolation &&
               left.failure?.message === right.failure?.message,
           ),
         );
@@ -2954,7 +3184,7 @@ const make = Effect.gen(function* () {
     );
 
   const availability = Effect.gen(function* () {
-    const jailer = yield* jailerStatus;
+    const { jailer, isolation } = yield* isolationStatus(yield* config.settings);
     const { availability } = yield* probeHost({
       imageDirectory: yield* imageDirectory,
       kvmDevice: KVM_DEVICE,
@@ -2962,7 +3192,7 @@ const make = Effect.gen(function* () {
       missingGuestAgent: guestAgentProbe,
       buildsMissingImage: imageGate.buildsMissing,
       userManagerSocket,
-      jailed: jailer.status === "jailed" && jailedHome !== undefined,
+      slotted: isolation.level === "jailed" || isolation.level === "isolated",
     });
     if (
       availability.reason === "unsupported-platform" ||
@@ -2974,6 +3204,7 @@ const make = Effect.gen(function* () {
       ...availability,
       jailer:
         jailer.status === "jailed" ? jailer : { ...jailer, installCommand: installJailerCommand },
+      isolation,
     } satisfies VmAvailability;
   });
 

@@ -1,6 +1,6 @@
 /**
- * Whether this server can run VM threads now, with its image's upkeep and jailer setup, as every
- * client sees it.
+ * Whether this server can run VM threads now, with its image's upkeep, jailer setup and isolation
+ * level, as every client sees it.
  * Config loads, provider refreshes, settings changes and image builds starting or ending check
  * again, and a changed answer reaches every config subscriber without a reconnect.
  */

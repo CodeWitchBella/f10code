@@ -24,8 +24,9 @@ export const VmSettings = Schema.Struct({
    */
   vmThreadsOnly: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * VMs never start without the jailer setup (`<server> vm install-jailer`). Unset until the
-   * server first sees a working setup, which turns it on; turning it off needs a confirmation.
+   * VMs never start below the strongest isolation level, which is `jailed` while the jailer exists
+   * (`<server> vm install-jailer`). Unset until the server first sees a working setup, which turns
+   * it on; turning it off needs a confirmation.
    */
   vmRequireJailer: Schema.optionalKey(Schema.Boolean),
   /**
@@ -222,6 +223,38 @@ export const VmJailerStatus = Schema.Struct({
 });
 export type VmJailerStatus = typeof VmJailerStatus.Type;
 
+/**
+ * How a VM's Firecracker is confined on the host, strongest first. `jailed`: Firecracker's jailer
+ * (root setup). `isolated`: its own subordinate uid, no groups, in a bubblewrap jail under
+ * Landlock. `contained`: the user's own uid in a sandboxed user unit, under Landlock.
+ */
+export const VmIsolationLevel = Schema.Literals(["jailed", "isolated", "contained"]);
+export type VmIsolationLevel = typeof VmIsolationLevel.Type;
+
+/**
+ * Why VMs don't run isolated, or, without a `level`, why none start. `launcher-missing`: no
+ * `f10-vm-launch`, or it failed. `jailer-required`: `vmRequireJailer` is on and the jailer isn't
+ * working.
+ */
+export const VmIsolationReason = Schema.Literals([
+  "launcher-missing",
+  "landlock-unavailable",
+  "userns-unavailable",
+  "subids-missing",
+  "jailer-required",
+]);
+export type VmIsolationReason = typeof VmIsolationReason.Type;
+
+/** The level a VM start uses now; absent when the server refuses to start VMs, for `reason`. */
+export const VmIsolation = Schema.Struct({
+  level: Schema.optionalKey(VmIsolationLevel),
+  reason: Schema.optionalKey(VmIsolationReason),
+  detail: Schema.optionalKey(Schema.String),
+  /** A command that fixes `reason`, to run in a terminal on the server's host. */
+  fixCommand: Schema.optionalKey(Schema.String),
+});
+export type VmIsolation = typeof VmIsolation.Type;
+
 /** Whether this server can run VM threads; `detail` names the missing file, tool or device. */
 export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,
@@ -230,6 +263,8 @@ export const VmAvailability = Schema.Struct({
   image: Schema.optionalKey(VmImageStatus),
   /** Absent where VMs can never run, and from servers that predate the jailer. */
   jailer: Schema.optionalKey(VmJailerStatus),
+  /** Absent where VMs can never run, and from servers that predate isolation levels. */
+  isolation: Schema.optionalKey(VmIsolation),
 });
 export type VmAvailability = typeof VmAvailability.Type;
 
@@ -269,6 +304,8 @@ export const VmState = Schema.Struct({
   deleted: Schema.optionalKey(Schema.Literal(true)),
   /** It runs, or its disk lives, under Firecracker's jailer. */
   jailed: Schema.optionalKey(Schema.Literal(true)),
+  /** The level it runs at, or its disk's home's, once it has one. */
+  isolation: Schema.optionalKey(VmIsolationLevel),
   /** Why the last boot failed or the VM stopped by itself; cleared by the next boot. */
   failure: Schema.optionalKey(
     Schema.Struct({

@@ -280,6 +280,10 @@ export class VmRuntimeConfig extends Context.Service<
     readonly shutdownLimit?: Duration.Duration;
     /** The terminal command that installs the jailer setup (`… vm install-jailer | sudo sh`). */
     readonly installJailerCommand?: string;
+    /** The terminal command that lets the launcher make user namespaces where the host blocks them. */
+    readonly installIsolatedCommand?: string;
+    /** Runs VMs as if the jailer weren't installed, so `vm:prove` can prove the rootless levels. */
+    readonly ignoreJailer?: boolean;
   }
 >()("@t3tools/vm-firecracker/VmRuntime/VmRuntimeConfig") {}
 

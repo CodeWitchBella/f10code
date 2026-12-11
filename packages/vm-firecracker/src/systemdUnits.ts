@@ -125,13 +125,17 @@ export interface TransientUnit {
 
 /**
  * Booleans are `b`, strings `s` and lists `as`, except `RestrictAddressFamilies`, an allow-list,
- * and `RestrictNamespaces`, a mask of the namespaces still allowed (`yes` allows none).
+ * `RestrictNamespaces`, a mask of the namespaces still allowed (`yes` allows none), and `UMask`,
+ * octal text sent as a number.
  */
 const sandboxProperty = ([name, value]: [string, UnitSandbox[string]]): [string, Variant] => {
   if (name === "RestrictAddressFamilies" && typeof value === "object") {
     return [name, new Variant("(bas)", [true, [...value]])];
   }
   if (name === "RestrictNamespaces" && value === true) return [name, new Variant("t", 0n)];
+  if (name === "UMask" && typeof value === "string") {
+    return [name, new Variant("u", Number.parseInt(value, 8))];
+  }
   if (typeof value === "boolean") return [name, new Variant("b", value)];
   if (typeof value === "string") return [name, new Variant("s", value)];
   return [name, new Variant("as", [...value])];

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - gating reads the host's KVM device and images once, before any Effect runs.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -50,6 +51,7 @@ import {
   VmJailerHost,
 } from "./jailer.ts";
 import { GUEST_AGENT_BUILD_PATH } from "./guestAgentDrive.ts";
+import { LAUNCHER, type LauncherProbe, VmLauncherHost } from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
 import * as VmProxy from "./VmProxy.ts";
@@ -108,10 +110,13 @@ const fakeManager = (
   manager: SystemdUnits.SystemdManager,
   loaded: ReadonlyArray<string>,
   stateRoot?: string,
+  /** Called as a transient unit starts, with what the server set up for it. */
+  onTransient?: (unit: SystemdUnits.TransientUnit) => void,
 ) => {
   const units = new Set(loaded);
   const stopped: Array<string> = [];
   const calls: Array<string> = [];
+  const transients: Array<SystemdUnits.TransientUnit> = [];
   const unsupported = Effect.die(new Error(`Not supported by the fake ${manager} manager.`));
   const threadDirectory = (name: string) => {
     const match = JAILED_UNIT.exec(name);
@@ -121,7 +126,21 @@ const fakeManager = (
   };
   const shape: SystemdUnits.SystemdUnitsShape = {
     manager,
-    startTransient: () => unsupported,
+    // Recorded, then failed: no Firecracker runs.
+    startTransient: (name, unit) =>
+      Effect.suspend(() => {
+        calls.push(`startTransient ${name}`);
+        transients.push(unit);
+        onTransient?.(unit);
+        return Effect.fail(
+          new SystemdUnits.SystemdJobError({
+            manager,
+            method: "StartTransientUnit",
+            unit: name,
+            result: "failed",
+          }),
+        );
+      }),
     start: (name) =>
       Effect.suspend(() => {
         calls.push(`start ${name}`);
@@ -161,12 +180,15 @@ const fakeManager = (
       ),
     watch: () => Effect.succeed(Stream.never),
   };
-  return { stopped, calls, shape };
+  return { stopped, calls, transients, shape };
 };
 
 /** A user manager that holds `loaded` units and records what it is asked to stop. */
-const fakeUnits = (loaded: ReadonlyArray<string>) => {
-  const fake = fakeManager("user", loaded);
+const fakeUnits = (
+  loaded: ReadonlyArray<string>,
+  onTransient?: (unit: SystemdUnits.TransientUnit) => void,
+) => {
+  const fake = fakeManager("user", loaded, undefined, onTransient);
   return { ...fake, layer: Layer.succeed(SystemdUnits.SystemdUnits, fake.shape) };
 };
 
@@ -251,7 +273,12 @@ const buildRuntime = (input: {
           Layer.provide(
             input.hostJailer
               ? Layer.empty
-              : Layer.succeed(VmJailerHost, jailerHostIn(input.baseDir)),
+              : Layer.mergeAll(
+                  Layer.succeed(VmJailerHost, jailerHostIn(input.baseDir)),
+                  Layer.succeed(VmLauncherHost, {
+                    systemLauncher: NodePath.join(input.baseDir, "no-system-launcher"),
+                  }),
+                ),
           ),
           Layer.provide(
             Layer.succeed(VmRuntimeConfig, {
@@ -1477,6 +1504,28 @@ const writeSlotMap = (file: string, slots: Readonly<Record<string, number>>) => 
 const bootFailure = (error: { readonly _tag: string }) =>
   error._tag === "VmBootError" ? (error as VmBootError) : undefined;
 
+/** A host whose launcher allows `isolated`: Landlock, user namespaces and useradd's subids. */
+const ISOLATED_HOST: LauncherProbe = {
+  landlockAbi: 8,
+  userns: true,
+  subuid: { start: 524_288, count: 65_536 },
+  subgid: { start: 589_824, count: 65_536 },
+  kvm: true,
+  containedSandbox: true,
+  version: "test",
+};
+/** Fedora with an SSSD user: no subordinate ids, so `contained`. */
+const NO_SUBIDS = { subuid: null, subgid: null } as const;
+
+/** The T3 home's launcher, which only answers `probe`; rewritten, the next check reads it anew. */
+const fakeLauncher = (baseDir: string, probe: Partial<LauncherProbe> = {}) => {
+  const file = NodePath.join(baseDir, "vm", "bin", LAUNCHER);
+  NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
+  const answer = JSON.stringify({ ...ISOLATED_HOST, ...probe });
+  NodeFS.writeFileSync(file, `#!/bin/sh\ncat <<'EOF'\n${answer}\nEOF\n`, { mode: 0o755 });
+  return file;
+};
+
 describe("FirecrackerVmRuntime jailed", () => {
   it.live.runIf(isLinux && hasKvm)(
     "makes a new jailed VM's directory by starting its unit, before writing anything in it",
@@ -1505,12 +1554,13 @@ describe("FirecrackerVmRuntime jailed", () => {
   );
 
   it.live.runIf(isLinux && hasKvm)(
-    "runs unjailed without the setup, unless the setting or a jailed disk requires it",
+    "runs contained without the setup and subids, unless the setting or a jailed disk requires it",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-jailed-" });
         fakeImages(baseDir);
+        fakeLauncher(baseDir, NO_SUBIDS);
         const threadId = ThreadId.make("jailed-decision");
         const thread = jailedThread(baseDir, threadId);
         const start = Effect.fnUntraced(function* (requireJailer?: boolean) {
@@ -1536,8 +1586,14 @@ describe("FirecrackerVmRuntime jailed", () => {
           status: "not-installed",
           installCommand: "f10 vm install-jailer | sudo sh",
         });
+        assert.equal(unjailed.availability.isolation?.level, "contained");
+        assert.equal(unjailed.availability.isolation?.reason, "subids-missing");
 
         const required = yield* start(true);
+        assert.deepEqual(required.availability.isolation, {
+          reason: "jailer-required",
+          fixCommand: "f10 vm install-jailer | sudo sh",
+        });
         assert.include(required.error?.message, "isn't installed");
         assert.include(required.error?.message, "`f10 vm install-jailer | sudo sh`");
         assert.deepEqual(required.calls, []);
@@ -1634,7 +1690,7 @@ describe("FirecrackerVmRuntime jailed", () => {
         const stateNow = runtime
           .state(threadId)
           .pipe(Stream.runHead, Effect.map(Option.getOrUndefined));
-        assert.deepEqual(yield* stateNow, { status: "stopped", jailed: true });
+        assert.deepEqual(yield* stateNow, { status: "stopped", jailed: true, isolation: "jailed" });
 
         yield* runtime.delete(threadId);
         assert.deepEqual(system.calls, [`clean ${thread.unit} state`]);
@@ -1689,7 +1745,7 @@ describe("FirecrackerVmRuntime jailed", () => {
         const stateNow = runtime
           .state(threadId)
           .pipe(Stream.runHead, Effect.map(Option.getOrUndefined));
-        assert.deepEqual(yield* stateNow, { status: "stopped", jailed: true });
+        assert.deepEqual(yield* stateNow, { status: "stopped", jailed: true, isolation: "jailed" });
 
         // The fake manager fails the unit start that would launch Firecracker.
         const failed = yield* Effect.flip(runtime.ensure(threadId));
@@ -1826,6 +1882,181 @@ describe("FirecrackerVmRuntime jailed", () => {
             }).pipe(Effect.ignore, Effect.provide(SystemdUnits.layerSystem)),
           ),
         );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+/** A contained thread's directory with a disk over a layer, as a VM made before `isolated` left it. */
+const containedThread = (baseDir: string, threadId: ThreadId) => {
+  const directory = NodePath.join(baseDir, "vm", "threads", threadId);
+  const layerStore = NodePath.join(baseDir, "vm", "layers", "repo");
+  const layer = NodePath.join(layerStore, "1765000000000-abcdef.sqfs");
+  NodeFS.mkdirSync(directory, { recursive: true });
+  NodeFS.mkdirSync(layerStore, { recursive: true });
+  NodeFS.writeFileSync(layer, "layer", { mode: 0o444 });
+  NodeFS.linkSync(layer, NodePath.join(directory, "layer.sqfs"));
+  NodeFS.writeFileSync(NodePath.join(directory, "data.ext4"), "disk", { mode: 0o600 });
+  return { directory, layer, disk: NodePath.join(directory, "data.ext4") };
+};
+
+describe("FirecrackerVmRuntime isolation levels", () => {
+  it.live.runIf(isLinux && hasKvm)(
+    "takes the strongest level the host allows, and names the fix for the ones it doesn't",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-levels-" });
+        fakeImages(baseDir);
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const runtime = yield* buildRuntime({ baseDir, scope, units: fakeUnits([]).layer });
+        const isolation = Effect.map(
+          runtime.availability,
+          (availability) => availability.isolation,
+        );
+
+        const launcher = NodePath.join(baseDir, "vm", "bin", LAUNCHER);
+        assert.deepEqual(yield* isolation, {
+          reason: "launcher-missing",
+          detail: `${launcher} is missing.`,
+        });
+        const refused = bootFailure(
+          yield* Effect.flip(runtime.ensure(ThreadId.make("levels-refused"))),
+        );
+        assert.include(refused?.message, `${launcher} is missing.`);
+
+        fakeLauncher(baseDir);
+        assert.deepEqual(yield* isolation, { level: "isolated" });
+
+        fakeLauncher(baseDir, NO_SUBIDS);
+        const contained = yield* isolation;
+        assert.equal(contained?.level, "contained");
+        assert.equal(contained?.reason, "subids-missing");
+        assert.match(
+          contained?.fixCommand ?? "",
+          /^sudo usermod --add-subuids (\d+)-(\d+) --add-subgids \1-\2 "\$USER"$/u,
+        );
+
+        // Too few ids is as good as none: isolated VMs take theirs from the range's top half.
+        fakeLauncher(baseDir, { subgid: { start: 100_000, count: 1000 } });
+        assert.equal((yield* isolation)?.level, "contained");
+
+        // Stock Ubuntu: AppArmor blocks user namespaces, and systemd drops a user unit's sandbox.
+        fakeLauncher(baseDir, { userns: false, containedSandbox: false });
+        const ubuntu = yield* isolation;
+        assert.equal(ubuntu?.level, undefined);
+        assert.equal(ubuntu?.reason, "userns-unavailable");
+        assert.include(ubuntu?.detail, "can't run contained either");
+
+        fakeLauncher(baseDir, { landlockAbi: 0 });
+        assert.deepEqual(yield* isolation, { reason: "landlock-unavailable" });
+
+        installFakeJailer(baseDir);
+        assert.deepEqual(yield* isolation, { level: "jailed" });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(isLinux && hasKvm)(
+    "moves a contained VM into an isolated slot, and starts it through the launcher with only a umask",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-levels-" });
+        fakeImages(baseDir);
+        const launcher = fakeLauncher(baseDir);
+        const threadId = ThreadId.make("levels-isolated");
+        const old = containedThread(baseDir, threadId);
+        const diskBefore = NodeFS.statSync(old.disk);
+        const slot = NodePath.join(baseDir, "vm", "slots", "00000");
+        // The top of each range, less the slot.
+        const vmUid = 524_288 + 65_536 - 1;
+        const acls: Array<string> = [];
+        const user = fakeUnits([], () => {
+          acls.push(NodeChildProcess.execFileSync("getfacl", ["-pn", slot], { encoding: "utf8" }));
+        });
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const runtime = yield* buildRuntime({ baseDir, scope, units: user.layer });
+
+        // The fake manager fails the unit start that would launch Firecracker.
+        const failed = yield* Effect.flip(runtime.ensure(threadId));
+        assert.equal(bootFailure(failed)?.stage, "start");
+        assert.isFalse(NodeFS.existsSync(old.directory));
+        // Renamed, not copied: the snapshot's inputs and the layer's link count stay.
+        assert.equal(NodeFS.statSync(NodePath.join(slot, "data.ext4")).ino, diskBefore.ino);
+        assert.equal(NodeFS.statSync(old.layer).nlink, 2);
+
+        const [unit] = user.transients;
+        assert.deepEqual(unit?.execStart.argv, [
+          "env",
+          "-i",
+          launcher,
+          "isolated",
+          "--slot",
+          "0",
+          "--slot-dir",
+          slot,
+          "--firecracker",
+          NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, "firecracker"),
+          "--bwrap",
+          NodePath.join(baseDir, "vm", "bin", "bwrap"),
+        ]);
+        assert.equal(unit?.workingDirectory, slot);
+        assert.deepEqual(unit?.sandbox, { UMask: "0007" });
+        // Granted to the VM's own uid before the start, and taken back after it failed.
+        assert.include(acls[0], `user:${vmUid}:--x`);
+        const after = NodeChildProcess.execFileSync("getfacl", ["-pn", slot], { encoding: "utf8" });
+        assert.notInclude(after, `user:${vmUid}`);
+        assert.deepEqual(NodeFS.readdirSync(NodePath.join(slot, "run")), []);
+
+        const state = Option.getOrUndefined(yield* runtime.state(threadId).pipe(Stream.runHead));
+        assert.equal(state?.status, "stopped");
+        assert.equal(state?.isolation, "isolated");
+
+        // Its subids gone, it stays isolated rather than move down.
+        fakeLauncher(baseDir, NO_SUBIDS);
+        const downgrade = bootFailure(yield* Effect.flip(runtime.ensure(threadId)));
+        assert.include(downgrade?.message, "This thread's VM runs isolated");
+        assert.include(downgrade?.message, "usermod --add-subuids");
+        assert.equal(user.transients.length, 1);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(isLinux && hasKvm)(
+    "starts a contained VM through the launcher, in the sandboxed user unit",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-levels-" });
+        fakeImages(baseDir);
+        const launcher = fakeLauncher(baseDir, NO_SUBIDS);
+        const threadId = ThreadId.make("levels-contained");
+        const thread = containedThread(baseDir, threadId);
+        const user = fakeUnits([]);
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const runtime = yield* buildRuntime({ baseDir, scope, units: user.layer });
+
+        const failed = yield* Effect.flip(runtime.ensure(threadId));
+        assert.equal(bootFailure(failed)?.stage, "start");
+        const [unit] = user.transients;
+        assert.deepEqual(unit?.execStart.argv, [
+          "env",
+          "-i",
+          launcher,
+          "contained",
+          "--slot-dir",
+          thread.directory,
+          "--firecracker",
+          NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, "firecracker"),
+        ]);
+        assert.equal(unit?.sandbox?.["NoNewPrivileges"], true);
+        assert.equal(unit?.sandbox?.["PrivateUsersEx"], "self");
+        assert.deepEqual(unit?.sandbox?.["ReadWritePaths"], [thread.directory]);
+        assert.equal(NodeFS.readlinkSync(NodePath.join(thread.directory, "work")), ".");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

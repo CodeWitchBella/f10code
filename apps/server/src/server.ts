@@ -358,6 +358,8 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
             Effect.orDie,
           ),
           installJailerCommand: yield* installJailerCommand,
+          // Only `vm:prove` sets it, to prove the rootless levels on a host with the jailer.
+          ignoreJailer: (yield* HostProcess.Environment).T3CODE_VM_IGNORE_JAILER === "1",
         };
       }),
     ),
