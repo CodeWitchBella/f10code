@@ -32,7 +32,7 @@ export class VmThreadNoBranchError extends Schema.TaggedError<VmThreadNoBranchEr
   { threadId: ThreadId },
 ) {
   override get message(): string {
-    return "This VM thread has no branch to clone into its VM. Start a new VM thread.";
+    return "This VM thread has no branch to clone into its VM yet. If the thread is still starting, try again in a moment; otherwise start a new VM thread.";
   }
 }
 

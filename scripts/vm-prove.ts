@@ -298,7 +298,8 @@ class VmProveTerminalError extends Schema.TaggedError<VmProveTerminalError>()(
   },
 ) {
   override get message(): string {
-    return `The VM terminal ${TERMINAL_PROBLEMS[this.problem]} while vm:prove waited for ${this.waitingFor}.`;
+    const reason = typeof this.cause === "string" ? ` The server said: ${this.cause}` : "";
+    return `The VM terminal ${TERMINAL_PROBLEMS[this.problem]} while vm:prove waited for ${this.waitingFor}.${reason}`;
   }
 }
 
@@ -1359,6 +1360,20 @@ const openTerminal = Effect.fn("vmProve.openTerminal")(function* (
     Stream.runForEach((event) => {
       switch (event.type) {
         case "snapshot":
+          // A shell that failed to start reports why only here: the matching "error" event is
+          // already covered by this snapshot, so the server doesn't send it again.
+          if (event.snapshot.status === "error") {
+            return Deferred.succeed(ended, {
+              problem: "terminal-failed",
+              cause: event.snapshot.error,
+            });
+          }
+          if (event.snapshot.status === "exited") {
+            return Deferred.succeed(ended, {
+              problem: "shell-exited",
+              cause: event.snapshot.exitCode,
+            });
+          }
           return SubscriptionRef.update(output, (text) => text + event.snapshot.history);
         case "output":
           return SubscriptionRef.update(output, (text) => text + event.data);
