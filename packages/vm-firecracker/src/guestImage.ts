@@ -58,12 +58,12 @@ export const PINNED_FILES = {
   // Static musl builds, as upstream's release binaries are, built reproducibly by nix/flake.nix.
   firecracker: mirrored(
     { nix: "firecracker" },
-    { sha256: "d8fa25983bd112a4227a5678b5c1f77418f6313295205e2cc20029c97432c506", mode: 0o755 },
+    { sha256: "679b82b0db8d5b3167b10115fbde43fccfed6b4125e5293c1c060bd158b24e42", mode: 0o755 },
   ),
   /** Installed only by the jailer setup's script, never into the VM image folder. */
   jailer: mirrored(
     { nix: "jailer" },
-    { sha256: "e71f355ce061519587774f6252e1131cdda7755e045b0f46ce9b2026a0156ae8", mode: 0o755 },
+    { sha256: "52394ab1c6841404a4bb91979aacab91003a146b0b3d5bc4c2cc41bc5510f62d", mode: 0o755 },
   ),
   // kernel.org's 6.18 (supported until 2028) with Firecracker's CI guest config, built
   // reproducibly by nix/flake.nix: virtio-vsock, ext4, devtmpfs and the KVM PTP clock built in.

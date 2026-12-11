@@ -21,12 +21,29 @@
       };
 
       # Static musl, as upstream's release binaries are; the jailer needs it, and the musl target
-      # picks Firecracker's seccomp filters for musl.
-      firecrackerBuild = pkgs.pkgsStatic.firecracker.overrideAttrs {
+      # picks Firecracker's seccomp filters for musl. Built like upstream's tools/release.sh:
+      # - nixpkgs' target rustflags replace the repository's [build] rustflags, so these restore
+      #   its -Ccodegen-units=1 (without nixpkgs' forced frame pointers) and add a build ID;
+      # - aws-lc-sys builds its bundled aws-lc with the repository's [env] (no jitter entropy, no
+      #   AVX-512), not nixpkgs' system aws-lc, which upstream never tested.
+      # Never give the release profile debug info: build.rs then embeds an allow-all filter.
+      firecrackerBuild = pkgs.pkgsStatic.firecracker.overrideAttrs (old: {
         version = firecrackerVersion;
         src = firecrackerSource;
         doCheck = false;
-      };
+        dontCargoUseSystemLibs = true;
+        # pkgsStatic propagates buildInputs, and aws-lc-sys links a system aws-lc it can find.
+        buildInputs = [ ];
+        propagatedBuildInputs = [ ];
+        env = (old.env or { }) // {
+          AWS_LC_SYS_USE_SYSTEM = "0";
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = lib.concatStringsSep " " [
+            "-Ctarget-feature=+crt-static"
+            "-Ccodegen-units=1"
+            "-Clink-arg=-Wl,--build-id=sha1"
+          ];
+        };
+      });
 
       # The guest kernel: kernel.org's source with the config Firecracker's CI builds its 6.18
       # guest kernel from (resources/rebuild.sh), which has virtio-vsock, ext4, devtmpfs and the
@@ -81,11 +98,23 @@
         pkgs.runCommand name { } ''
           install -m 0755 ${firecrackerBuild}/bin/${name} $out
         '';
+
+      # Fails unless Firecracker embeds the seccomp filters compiled from the musl target's JSON,
+      # so a build that fell back to resources/seccomp/unimplemented.json (allow-all) never ships.
+      firecracker =
+        pkgs.runCommand "firecracker" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          ${firecrackerBuild}/bin/seccompiler-bin --target-arch x86_64 \
+            --input-file ${firecrackerSource}/resources/seccomp/x86_64-unknown-linux-musl.json \
+            --output-file filters.bpf
+          python3 -c 'import sys; f = open(sys.argv[1], "rb").read(); b = open(sys.argv[2], "rb").read(); sys.exit(0 if len(f) > 1000 and f in b else "Firecracker does not embed its musl seccomp filters")' \
+            filters.bpf ${firecrackerBuild}/bin/firecracker
+          install -m 0755 ${firecrackerBuild}/bin/firecracker $out
+        '';
     in
     {
       packages.x86_64-linux = {
         inherit vmlinux;
-        firecracker = binary "firecracker";
+        inherit firecracker;
         jailer = binary "jailer";
       };
     };
