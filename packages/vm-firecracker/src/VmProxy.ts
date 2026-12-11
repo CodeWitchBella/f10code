@@ -27,6 +27,7 @@ import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import type * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -134,6 +135,19 @@ export interface VmProxy {
   readonly blocked: Stream.Stream<VmBlockedRequest>;
   /** What the git route serves the thread now; `undefined` without a repository or a branch. */
   readonly repository: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
+}
+
+/** Forwarding a guest's request to where the proxy sends it failed; the guest gets a 502. */
+class VmProxyUpstreamError extends Schema.TaggedError<VmProxyUpstreamError>()(
+  "VmProxyUpstreamError",
+  {
+    upstream: Schema.Literals(["provider", "mcp", "tunnel"]),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `The VM proxy could not reach its ${this.upstream} upstream.`;
+  }
 }
 
 // Bounded so a guest that floods denials cannot grow host memory; the oldest events go first.
@@ -436,7 +450,7 @@ export const make = Effect.fnUntraced(function* (
     readonly body: Buffer;
     readonly credential: VmProviderCredential;
   }) {
-    return yield* Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
+    return yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>((resume) => {
       const upstream = NodeHttps.request(
         {
           host: providerOrigin.host,
@@ -448,7 +462,9 @@ export const make = Effect.fnUntraced(function* (
         },
         (answer) => resume(Effect.succeed(answer)),
       );
-      upstream.on("error", (error) => resume(Effect.fail(error)));
+      upstream.on("error", (cause) =>
+        resume(Effect.fail(new VmProxyUpstreamError({ upstream: "provider", cause }))),
+      );
       upstream.end(input.body);
       return Effect.sync(() => upstream.destroy());
     });
@@ -511,24 +527,28 @@ export const make = Effect.fnUntraced(function* (
       if (mcp === undefined || !URL.canParse(mcp.endpoint)) {
         return yield* answerText(response, 503, "This thread has no T3 Code MCP session.\n");
       }
-      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
-        const upstream = NodeHttp.request(
-          new URL(mcp.endpoint),
-          {
-            method: request.method,
-            headers: {
-              ...mcpRequestHeaders(request.headers),
-              authorization: mcp.authorization,
-              "content-length": body.length,
+      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>(
+        (resume) => {
+          const upstream = NodeHttp.request(
+            new URL(mcp.endpoint),
+            {
+              method: request.method,
+              headers: {
+                ...mcpRequestHeaders(request.headers),
+                authorization: mcp.authorization,
+                "content-length": body.length,
+              },
+              agent: mcpAgent,
             },
-            agent: mcpAgent,
-          },
-          (answer) => resume(Effect.succeed(answer)),
-        );
-        upstream.on("error", (error) => resume(Effect.fail(error)));
-        upstream.end(body);
-        return Effect.sync(() => upstream.destroy());
-      });
+            (answer) => resume(Effect.succeed(answer)),
+          );
+          upstream.on("error", (cause) =>
+            resume(Effect.fail(new VmProxyUpstreamError({ upstream: "mcp", cause }))),
+          );
+          upstream.end(body);
+          return Effect.sync(() => upstream.destroy());
+        },
+      );
       response.writeHead(
         answer.statusCode ?? 502,
         answer.statusMessage,
@@ -615,16 +635,20 @@ export const make = Effect.fnUntraced(function* (
         ...(credential === undefined ? [] : [credential.header.name.toLowerCase()]),
       ]);
       if (credential !== undefined) headers[credential.header.name] = credential.header.value;
-      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, Error>((resume) => {
-        const upstream = NodeHttps.request(
-          { host: hostname, port: TUNNEL_PORT, method, path, headers, agent: tunnel.agent },
-          (answer) => resume(Effect.succeed(answer)),
-        );
-        upstream.on("error", (error) => resume(Effect.fail(error)));
-        request.on("error", () => upstream.destroy());
-        request.pipe(upstream);
-        return Effect.sync(() => upstream.destroy());
-      });
+      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>(
+        (resume) => {
+          const upstream = NodeHttps.request(
+            { host: hostname, port: TUNNEL_PORT, method, path, headers, agent: tunnel.agent },
+            (answer) => resume(Effect.succeed(answer)),
+          );
+          upstream.on("error", (cause) =>
+            resume(Effect.fail(new VmProxyUpstreamError({ upstream: "tunnel", cause }))),
+          );
+          request.on("error", () => upstream.destroy());
+          request.pipe(upstream);
+          return Effect.sync(() => upstream.destroy());
+        },
+      );
       response.writeHead(
         answer.statusCode ?? 502,
         answer.statusMessage,

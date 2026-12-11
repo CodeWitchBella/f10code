@@ -25,7 +25,6 @@ commit records how.
 ### Code health
 
 - Preview and asset URL refusals live in `ws.ts` handlers because those services can't read threads.
-- `VmProxy`'s provider forwarding fails with Node's `Error`.
 - Display-only host reads for VM threads (the auto-compact window report, the auto-mode notice)
   still read the host's Claude settings.
 - `packages/vm-firecracker` calls `process` directly.
