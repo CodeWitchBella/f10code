@@ -32,6 +32,8 @@ export interface PtyProcess {
   readonly pid: number;
   /** Path of the terminal device the shell reads, where the host has one. */
   readonly device?: string | undefined;
+  /** Whether the shell runs a command, for a PTY whose processes the host can't inspect. */
+  readonly hasRunningSubprocess?: Effect.Effect<boolean> | undefined;
   write(data: string | Buffer): void;
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;

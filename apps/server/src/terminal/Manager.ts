@@ -4829,12 +4829,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     readonly threadId: string;
   }) {
     // Settling closes stopOnSettle sessions, so their work must not hold settlement back.
-    const running = (yield* sessionsForThread(input.threadId)).filter(
+    const sessions = (yield* sessionsForThread(input.threadId)).filter(
+      (session) => session.status === "running" && !session.stopOnSettle,
+    );
+    const guestChecks = sessions.flatMap((session) =>
+      session.hostProcess || session.process?.hasRunningSubprocess === undefined
+        ? []
+        : [session.process.hasRunningSubprocess],
+    );
+    if (Option.isSome(yield* Effect.findFirst(guestChecks, (busy) => busy))) return true;
+    const running = sessions.filter(
       (session): session is TerminalSessionState & { pid: number } =>
-        session.status === "running" &&
-        Number.isInteger(session.pid) &&
-        session.hostProcess &&
-        !session.stopOnSettle,
+        Number.isInteger(session.pid) && session.hostProcess,
     );
     if (running.length === 0) return false;
     const { inspector } = yield* acquireSubprocessInspector(

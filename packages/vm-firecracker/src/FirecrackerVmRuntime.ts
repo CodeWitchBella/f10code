@@ -1844,7 +1844,22 @@ const make = Effect.gen(function* () {
           "openPty",
           { cols: input.cols, rows: input.rows },
         ).pipe(Scope.provide(scope));
-        return yield* makeGuestPty(child, provideHost(closed), scope);
+        const hasChildren = (pid: number) =>
+          runGuest(
+            entry,
+            vm,
+            { command: ["/usr/bin/pgrep", "-P", String(pid)], cwd: "/" },
+            Stream.empty,
+            "exec",
+          ).pipe(
+            Effect.map((result) => result.exitCode === 0),
+            Effect.orElseSucceed(() => false),
+            // A guest that never answers must not stall settlement sweeps; keep the thread open.
+            Effect.timeoutOption("2 seconds"),
+            Effect.map(Option.getOrElse(() => true)),
+            provideHost,
+          );
+        return yield* makeGuestPty(child, provideHost(closed), scope, hasChildren);
       });
       return yield* opened.pipe(Effect.onError(() => closed));
     }, provideHost),

@@ -88,6 +88,8 @@ export interface FakeVmPty {
   readonly size: { readonly cols: number; readonly rows: number };
   readonly emit: (data: string) => void;
   readonly exit: (exitCode: number) => void;
+  /** Whether the guest shell runs a command. */
+  busy: boolean;
 }
 
 export class FakeVmRuntime extends Context.Service<
@@ -229,6 +231,7 @@ export const layer = (
         };
         const process: PtyAdapter.PtyProcess = {
           pid: 0,
+          hasRunningSubprocess: Effect.sync(() => fakePty.busy),
           write: (data) => {
             written.push(typeof data === "string" ? data : data.toString("latin1"));
           },
@@ -246,7 +249,7 @@ export const layer = (
             return () => exitListeners.delete(listener);
           },
         };
-        ptys.push({
+        const fakePty: FakeVmPty = {
           threadId,
           process,
           written,
@@ -255,7 +258,9 @@ export const layer = (
             for (const listener of dataListeners) listener(data);
           },
           exit,
-        });
+          busy: false,
+        };
+        ptys.push(fakePty);
         return process;
       });
 

@@ -74,6 +74,9 @@ it.layer(
       yield* manager.resize({ threadId, terminalId: DEFAULT_TERMINAL_ID, cols: 120, rows: 40 });
       assert.deepEqual(fake.ptys[0]?.size, { cols: 120, rows: 40 });
       expect(yield* manager.hasActiveSubprocess({ threadId })).toBe(false);
+      // The guest reports its shell's commands; the host's process table says nothing about them.
+      fake.ptys[0]!.busy = true;
+      expect(yield* manager.hasActiveSubprocess({ threadId })).toBe(true);
 
       let guestShellEnded = false;
       fake.ptys[0]?.process.onExit(() => {

@@ -1034,7 +1034,11 @@ describe("FirecrackerVmRuntime", () => {
         pty.resize(120, 40);
         pty.write("stty size\r");
         yield* awaitOutput(ptyOutput, /40 120/u);
-        pty.write("exit\r");
+        // The host can't see the guest's processes, so the guest says when the shell runs one.
+        pty.write('sleep 1000 & echo st""arted\r');
+        yield* awaitOutput(ptyOutput, /started/u);
+        assert.isTrue(yield* pty.hasRunningSubprocess ?? Effect.succeed(false));
+        pty.write("kill %1; exit\r");
         assert.equal(yield* Queue.take(ptyExit), 0);
 
         yield* vm.copyIn({ guestPath: "/workspace/sub/notes.txt", data: encoder.encode("kept") });

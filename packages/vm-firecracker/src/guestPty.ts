@@ -28,6 +28,7 @@ export const makeGuestPty = Effect.fn("GuestPty.make")(function* (
   process: GuestAgent.GuestAgentProcess,
   onExit: Effect.Effect<void>,
   scope: Scope.Scope,
+  hasChildren: (pid: number) => Effect.Effect<boolean>,
 ) {
   const pid = (yield* process.session) ?? 0;
   const inputs = yield* Queue.unbounded<Input>();
@@ -74,6 +75,7 @@ export const makeGuestPty = Effect.fn("GuestPty.make")(function* (
 
   const pty: PtyAdapter.PtyProcess = {
     pid,
+    hasRunningSubprocess: pid === 0 ? Effect.succeed(false) : hasChildren(pid),
     write: (data) => {
       Queue.offerUnsafe(inputs, {
         _tag: "write",
