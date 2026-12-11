@@ -150,4 +150,23 @@ export const UserId = Context.Reference<number | undefined>("@t3tools/shared/Hos
   defaultValue: () => process.getuid?.(),
 });
 
+export const ProcessId = Context.Reference<number>("@t3tools/shared/HostProcess/ProcessId", {
+  defaultValue: () => process.pid,
+});
+
+/** Runs `handler` on SIGINT and SIGTERM until the returned function removes it. */
+export const OnShutdownSignal = Context.Reference<(handler: () => void) => () => void>(
+  "@t3tools/shared/HostProcess/OnShutdownSignal",
+  {
+    defaultValue: () => (handler) => {
+      process.on("SIGINT", handler);
+      process.on("SIGTERM", handler);
+      return () => {
+        process.off("SIGINT", handler);
+        process.off("SIGTERM", handler);
+      };
+    },
+  },
+);
+
 export const isWindows = Effect.map(Platform, (platform) => platform === "win32");

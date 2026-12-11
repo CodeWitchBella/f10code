@@ -317,6 +317,8 @@ const make = Effect.gen(function* () {
   const imageGate = yield* VmImageGate;
   const environment = yield* HostProcess.Environment;
   const userId = yield* HostProcess.UserId;
+  const pid = yield* HostProcess.ProcessId;
+  const onShutdownSignal = yield* HostProcess.OnShutdownSignal;
   const layerContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   // Only these: the full layer context carries the layer's Scope, which would replace a caller's
   // (a spawn's process and idle lease would then live until the server stops).
@@ -368,7 +370,7 @@ const make = Effect.gen(function* () {
   const agentDrives = yield* makeGuestAgentDrives(path.join(config.baseDir, "vm", "agents"));
   const guestAgentProbe = missingGuestAgent.pipe(provideHost);
   const runtimeRoot = yield* vmRuntimeRoot;
-  const ownerStartTime = yield* processIdentity(process.pid);
+  const ownerStartTime = yield* processIdentity(pid);
   // Shutdown stops a unit ordered before the server only once the server has stopped, so the
   // server's stop can hibernate it first. Jailed units order themselves before the user manager.
   const stopsAfter = yield* ownUserUnit;
@@ -1053,7 +1055,7 @@ const make = Effect.gen(function* () {
     yield* writeRecord(paths.record, {
       version: 2,
       stateDir: config.stateDir,
-      owner: { pid: process.pid, startTime: owner },
+      owner: { pid, startTime: owner },
       unit: paths.unit,
     });
     const exited = yield* Deferred.make<UnitState | undefined>();
@@ -1134,7 +1136,7 @@ const make = Effect.gen(function* () {
     const { owner: previousOwner, unit } = previous.value;
     const manager = unitsOf(unit);
     const loaded = (yield* manager.read(unit)) !== undefined;
-    if (loaded && previousOwner.pid !== process.pid && (yield* isAlive(previousOwner))) {
+    if (loaded && previousOwner.pid !== pid && (yield* isAlive(previousOwner))) {
       return yield* new VmInUseError({ threadId });
     }
     if (loaded) yield* manager.stop(unit);
@@ -1206,7 +1208,7 @@ const make = Effect.gen(function* () {
         yield* fs.utimes(target, now / 1000, now / 1000);
       }
     } else {
-      const pending = path.join(directory, `.${path.basename(target)}.${process.pid}`);
+      const pending = path.join(directory, `.${path.basename(target)}.${pid}`);
       yield* fs.remove(pending, { force: true });
       yield* copySparse(source, pending);
       yield* fs.rename(pending, target);
@@ -2231,19 +2233,13 @@ const make = Effect.gen(function* () {
   // The server can take far longer than VMs get to finish shutting down, so VMs stop as soon as
   // the shutdown signal arrives rather than when this layer closes.
   let signalStop: Fiber.Fiber<void> | undefined;
-  const onShutdownSignal = () => {
-    signalStop ??= runFork(Effect.suspend(() => stopAll));
-  };
   yield* Effect.acquireRelease(
-    Effect.sync(() => {
-      process.on("SIGINT", onShutdownSignal);
-      process.on("SIGTERM", onShutdownSignal);
-    }),
-    () =>
-      Effect.sync(() => {
-        process.off("SIGINT", onShutdownSignal);
-        process.off("SIGTERM", onShutdownSignal);
+    Effect.sync(() =>
+      onShutdownSignal(() => {
+        signalStop ??= runFork(Effect.suspend(() => stopAll));
       }),
+    ),
+    (remove) => Effect.sync(remove),
   );
   yield* Effect.addFinalizer(() =>
     Effect.suspend(() =>

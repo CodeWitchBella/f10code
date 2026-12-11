@@ -6,7 +6,6 @@ commit records how.
 ## Next, in order
 
 1. **Code health.**
-   - `packages/vm-firecracker` calls `process` directly.
    - The git route passes the host environment to all of receive-pack as prefixed variables, not
      only to the upstream push.
    - VM terminals never count as busy when a thread settles.
