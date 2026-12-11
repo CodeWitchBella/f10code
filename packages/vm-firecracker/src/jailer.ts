@@ -14,7 +14,7 @@ import * as Path from "effect/Path";
 import { FIRECRACKER_VERSION } from "./guestImage.ts";
 
 /** Bumped whenever the installer writes something a server of this version needs differently. */
-export const JAILER_INSTALL_FORMAT = 6;
+export const JAILER_INSTALL_FORMAT = 7;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";
@@ -89,6 +89,44 @@ export const firecrackerArguments = [
   `${VM_WORK}/firecracker.log`,
 ] as const;
 
+export type UnitSandbox = Readonly<Record<string, boolean | string | ReadonlyArray<string>>>;
+
+/**
+ * The systemd sandboxing both modes' VM units get. Never `PrivateDevices=`, `ProtectClock=` or
+ * `ProtectKernelLogs=`: each sets a device policy, which blocks `/dev/kvm`.
+ */
+export const VM_UNIT_SANDBOX = {
+  NoNewPrivileges: true,
+  PrivateNetwork: true,
+  PrivateIPC: true,
+  ProtectSystem: "strict",
+  ProtectKernelTunables: true,
+  ProtectKernelModules: true,
+  ProtectControlGroups: true,
+  ProtectHostname: true,
+  LockPersonality: true,
+  MemoryDenyWriteExecute: true,
+  RestrictRealtime: true,
+  RestrictSUIDSGID: true,
+  RestrictAddressFamilies: ["AF_UNIX"],
+  SystemCallArchitectures: ["native"],
+} as const satisfies UnitSandbox;
+
+const sandboxLines = (sandbox: UnitSandbox) =>
+  Object.entries(sandbox)
+    .map(([name, value]) => {
+      const text =
+        typeof value === "boolean"
+          ? value
+            ? "yes"
+            : "no"
+          : typeof value === "string"
+            ? value
+            : value.join(" ");
+      return `${name}=${text}\n`;
+    })
+    .join("");
+
 export const renderJailedUnit = (input: { readonly uid: number; readonly gid: number }) => {
   const { uid, gid } = input;
   const jail = `${CHROOT_BASE}/firecracker/%i/root`;
@@ -111,9 +149,11 @@ TemporaryFileSystem=${CHROOT_BASE}:dev
 BindPaths=${JAILED_STATE_ROOT}/${uid}/threads/%i:${jail}/${VM_WORK}
 # An empty /proc/misc: the jailer then makes no /dev/userfaultfd, which Firecracker doesn't use.
 BindReadOnlyPaths=/dev/null:/proc/misc
-PrivateNetwork=yes
-# \`+\`: the jailer runs as root, inside this unit's mount and network namespaces.
-ExecStart=+${JAILER_DIRECTORY}/jailer --id %i --uid ${uid} --gid ${gid} \\
+${sandboxLines(VM_UNIT_SANDBOX)}ProtectHome=yes
+# The jailer unshares a mount namespace of its own.
+RestrictNamespaces=mnt
+# \`!\`: the jailer runs as root, but under the sandboxing above, which \`+\` would skip.
+ExecStart=!${JAILER_DIRECTORY}/jailer --id %i --uid ${uid} --gid ${gid} \\
   --exec-file ${JAILER_DIRECTORY}/firecracker --chroot-base-dir ${CHROOT_BASE} \\
   -- ${firecrackerArguments.join(" ")}
 `;

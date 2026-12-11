@@ -10,6 +10,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import { VM_UNIT_SANDBOX } from "./jailer.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
 
 const signal = (fields: {
@@ -151,7 +152,16 @@ describe("the user manager", () => {
       assert.strictEqual(failed?.execMainStatus, 3);
 
       const stopped = `${prefix}-stop.service`;
-      yield* units.startTransient(stopped, unit(stopped, ["/bin/sleep", "30"]));
+      // With the unjailed VM's sandbox, so systemd rejects any property sent with the wrong type.
+      yield* units.startTransient(stopped, {
+        ...unit(stopped, ["/bin/sleep", "30"]),
+        sandbox: {
+          ...VM_UNIT_SANDBOX,
+          ReadWritePaths: [directory],
+          PrivateUsersEx: "self",
+          RestrictNamespaces: true,
+        },
+      });
       const running = yield* units.read(stopped);
       assert.strictEqual(running?.activeState, "active");
       assert.isAbove(running?.mainPid ?? 0, 0);

@@ -18,16 +18,18 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   reads every file and signals every process the same way, and its seccomp filters apply in both.
   [SECURITY.md](../../SECURITY.md) records what each mode leaves in reach of an escape.
 - **Jailed: a system unit from a root-owned template.** `f10-vm-<uid>@<id>.service` runs
-  Firecracker's jailer as root (`ExecStart=+`) inside the unit's own mount namespace and an empty
-  network namespace (`PrivateNetwork=`), and the jailer drops to the user's uid.
+  Firecracker's jailer as root (`ExecStart=!`) inside the unit's own mount namespace and an empty
+  network namespace (`PrivateNetwork=`), and the jailer drops to the user's uid. `!`, not `+`:
+  `+` skips the unit's sandboxing (`VM_UNIT_SANDBOX` in `jailer.ts`, which both modes share), and
+  the jailer's root steps fit inside it.
 - **Root never acts in a folder the user can write.** The jailer works by path as root
   (`pivot_root`, `mkdir`, `chown`, `mknod`) in its jail root, so the jail root is a root-owned
   folder on a tmpfs only the unit sees (`TemporaryFileSystem=`), and the thread directory is
   bound into it as `work`. The jail's `/dev` nodes and Firecracker's copy live and die with that
   tmpfs, out of the user's reach. The tmpfs is mounted `dev`, since systemd defaults it to `nodev`
   and Firecracker must open the jail's `/dev/kvm`. The unit also hides `/proc/misc`, so the
-  jailer makes no `/dev/userfaultfd`, which Firecracker doesn't use. Never add `PrivateDevices=` or
-  a device policy: they block `/dev/kvm`.
+  jailer makes no `/dev/userfaultfd`, which Firecracker doesn't use. Never add `PrivateDevices=`,
+  `ProtectClock=`, `ProtectKernelLogs=` or a device policy: each blocks `/dev/kvm`.
 - **The polkit rule is narrow and fails closed.** The user starts, stops and cleans exactly their
   own `f10-vm-<uid>@<16 hex>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
   systemd asks polkit the same question for `StartTransientUnit`, and refuses a transient unit of
@@ -69,7 +71,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread
   directory as its working directory. It starts through `env -i`: a unit inherits the user
   manager's whole environment (SSH agent, session bus, display), and the process an escape lands
-  in must hold none of it. A server inside the user manager orders its VMs `Before=` its own unit,
+  in must hold none of it. It gets the jailed unit's sandboxing inside a user namespace of the
+  user's own uid (a user manager namespaces only there), with only the thread directory writable
+  and no `PrivateTmp=`, which would hide a T3 home under `/tmp`. A server inside the user manager
+  orders its VMs `Before=` its own unit,
   so a shutdown stops them only after the server could hibernate them; jailed units order
   themselves `Before=user@<uid>.service` for the same reason. No user manager (a headless server
   without lingering) means no VM threads, in either mode. VMs are outside the agent slice; their

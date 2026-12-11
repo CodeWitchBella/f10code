@@ -59,6 +59,7 @@ import {
   firecrackerArguments,
   jailedRoot,
   jailedUnitName,
+  VM_UNIT_SANDBOX,
   VM_WORK,
   VmJailerHost,
   type JailedStore,
@@ -1113,6 +1114,13 @@ const make = Effect.gen(function* () {
           workingDirectory: paths.directory,
           before: stopsAfter === undefined ? undefined : [stopsAfter],
           description: "F10 Code VM",
+          sandbox: {
+            ...VM_UNIT_SANDBOX,
+            ReadWritePaths: [paths.directory],
+            // A user manager namespaces only inside a user namespace, here of the user's own uid.
+            PrivateUsersEx: "self",
+            RestrictNamespaces: true,
+          },
         });
     yield* starting.pipe(Effect.onError(() => Fiber.interrupt(watch)));
     started = true;

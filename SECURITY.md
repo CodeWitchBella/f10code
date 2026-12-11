@@ -130,7 +130,8 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - VM threads are partial hardening. Firecracker runs as the server's OS user,
   under its jailer once `vm install-jailer` set the host up (a chroot holding
   only the thread's own folder, and an empty network namespace), otherwise
-  without it.
+  without it (an empty network namespace and a read-only file system except
+  the thread's folder, but no chroot).
   A Firecracker or KVM flaw that escapes the VM lands as that user; report
   those upstream. It is a finding here when an escaped jailed VM reaches past
   its chroot or network namespace through something T3 Code set up, when the

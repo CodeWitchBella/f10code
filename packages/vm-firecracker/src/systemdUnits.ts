@@ -27,6 +27,8 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import type { UnitSandbox } from "./jailer.ts";
+
 const SYSTEMD = "org.freedesktop.systemd1";
 const MANAGER_PATH = "/org/freedesktop/systemd1";
 const MANAGER = "org.freedesktop.systemd1.Manager";
@@ -115,7 +117,23 @@ export interface TransientUnit {
   /** Units this one stops after, at shutdown; see `ownUserUnit`. */
   readonly before?: ReadonlyArray<string> | undefined;
   readonly description?: string | undefined;
+  /** systemd's D-Bus property names; see `sandboxProperty`. */
+  readonly sandbox?: UnitSandbox | undefined;
 }
+
+/**
+ * Booleans are `b`, strings `s` and lists `as`, except `RestrictAddressFamilies`, an allow-list,
+ * and `RestrictNamespaces`, a mask of the namespaces still allowed (`yes` allows none).
+ */
+const sandboxProperty = ([name, value]: [string, UnitSandbox[string]]): [string, Variant] => {
+  if (name === "RestrictAddressFamilies" && typeof value === "object") {
+    return [name, new Variant("(bas)", [true, [...value]])];
+  }
+  if (name === "RestrictNamespaces" && value === true) return [name, new Variant("t", 0n)];
+  if (typeof value === "boolean") return [name, new Variant("b", value)];
+  if (typeof value === "string") return [name, new Variant("s", value)];
+  return [name, new Variant("as", [...value])];
+};
 
 export type CleanTarget = "state" | "runtime" | "cache" | "logs" | "configuration" | "all";
 
@@ -565,6 +583,7 @@ const make = Effect.fn("SystemdUnits.make")(function* (manager: SystemdManager) 
       ],
       ["WorkingDirectory", new Variant("s", unit.workingDirectory)],
       ["CollectMode", new Variant("s", "inactive-or-failed")],
+      ...Object.entries(unit.sandbox ?? {}).map(sandboxProperty),
     ];
     if (unit.before !== undefined && unit.before.length > 0) {
       properties.push(["Before", new Variant("as", [...unit.before])]);

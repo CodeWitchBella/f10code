@@ -79,14 +79,26 @@ describe("jailer setup", () => {
     assert.include(unit, "BindReadOnlyPaths=/dev/null:/proc/misc\n");
     assert.include(
       unit,
-      "ExecStart=+/usr/libexec/f10-vm/jailer --id %i --uid 1000 --gid 1001 \\\n",
+      "ExecStart=!/usr/libexec/f10-vm/jailer --id %i --uid 1000 --gid 1001 \\\n",
     );
+    for (const line of ["NoNewPrivileges=yes", "PrivateNetwork=yes", "ProtectSystem=strict"]) {
+      assert.include(unit, `\n${line}\n`);
+    }
+    assert.include(unit, "RestrictAddressFamilies=AF_UNIX\n");
+    assert.include(unit, "RestrictNamespaces=mnt\n");
     assert.include(unit, "-- --api-sock work/run/api.sock --log-path work/firecracker.log\n");
     // Nothing runs as root against the user's directory after the stop either.
     assert.notInclude(unit, "ExecStop");
     // The template can't know a VM's size, and must never hand the user a device policy to break.
     assert.notInclude(unit, "MemoryMax");
-    assert.notInclude(unit, "PrivateDevices");
+    for (const blocksKvm of [
+      "PrivateDevices",
+      "DevicePolicy",
+      "ProtectClock",
+      "ProtectKernelLogs",
+    ]) {
+      assert.notInclude(unit, blocksKvm);
+    }
   });
 
   it("lets only its user start, stop and clean only their own VM units", () => {
