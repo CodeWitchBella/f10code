@@ -36,6 +36,7 @@ import {
   deriveLockedProvider,
   makeModelDisabledReason,
 } from "../ChatView.logic";
+import { setPendingVmThread } from "~/pendingVmThreadStore";
 interface ComposerSelectionInput {
   readonly environmentId: EnvironmentId;
   readonly composerDraftTarget: ComposerThreadTarget;
@@ -248,6 +249,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     if (canOverrideServerThreadEnvMode) {
       if (activeThread) {
         setPendingServerThreadEnvModeEntry({ threadId: activeThread.id, mode: choice });
+        setPendingVmThread(activeThread.id, choice === "vm" || choice === "vm-checkout");
       }
       scheduleComposerFocus();
       return;

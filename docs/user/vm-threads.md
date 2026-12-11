@@ -196,6 +196,12 @@ When a turn's request is blocked, the turn shows **Network request blocked** wit
 - Commits made in the VM use the global Git name and email of the server's user.
 - The Git panel, **Commit & push**, and **Create PR** are hidden for VM threads: the agent pushes from its VM.
 
+## Browse and search a VM's files
+
+The files panel, the file picker, content search, and `@` file mentions show the VM's `/workspace`, not your project folder, and opening a file from a VM thread's diff shows it there too. Opening them wakes a hibernated VM. A stopped VM isn't started just to show its files: its next turn or terminal starts it. A VM thread has nothing to show before its first turn or terminal creates its VM, or after **Delete VM**, and a new thread set to run in a VM shows no files until then. Files the agent just made can take a few seconds to show up in the file picker.
+
+Files open read-only and as text: to change one, ask the agent. Images, PDFs and other binary files don't preview, and files past 1 MB show their first 1 MB. A folder shows at most 5,000 entries, and links that lead out of `/workspace` don't open.
+
 ## Stop or delete a VM
 
 To end everything running in a VM but keep its disk, choose **Stop VM…** from the thread's menu (click the thread title), the sidebar's right-click menu, or the command palette. On a hibernated VM this discards what it saved, so the next turn or terminal starts it fresh instead of resuming it. You can't stop a VM while the agent works in it; stop the turn first.
@@ -211,7 +217,7 @@ Deleting the thread deletes its VM as well.
 These features act on files or processes on the host, so web and desktop mark them as not available in VM threads, or hide them:
 
 - Forks and side chats.
-- The files panel, file picker, content search, and `@` file mentions, and opening the agent's file links on your machine.
+- Opening the agent's file links in chat, and opening a VM's files in an editor, downloading them, or previewing them in the browser.
 - Built-in browser previews and devices.
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor.
 - **Move to project…** and **Continue on another machine…**.

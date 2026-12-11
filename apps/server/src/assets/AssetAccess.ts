@@ -1051,12 +1051,24 @@ export const createAssetUrl = Effect.fn("AssetAccess.createAssetUrl")(function* 
     input.resource._tag === "native-app-icon" ||
     input.resource._tag === "environment-theme-background" ||
     input.resource._tag === "tool-output-image" ||
-    input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
-    // A network path is served only from the thread's project, looked up below.
-    (input.resource._tag === "media-file" &&
-      path.isAbsolute(input.resource.path) &&
-      !isNetworkPath(input.resource.path))
+    input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET
   ) {
+    return yield* issueAssetUrl({ resource: input.resource });
+  }
+  // A network path is served only from the thread's project, looked up below.
+  if (
+    input.resource._tag === "media-file" &&
+    path.isAbsolute(input.resource.path) &&
+    !isNetworkPath(input.resource.path)
+  ) {
+    // A VM thread's paths name files in its guest; the host's file at that path is not one.
+    const isolation = yield* threadManagement.getThreadRecords(input.resource.threadId, []).pipe(
+      Effect.map((records) => records.thread.isolation),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (isolation === "vm") {
+      return yield* new AssetWorkspaceContextNotFoundError({ resource: input.resource });
+    }
     return yield* issueAssetUrl({ resource: input.resource });
   }
   if (input.resource._tag === "draft-workspace-file") {

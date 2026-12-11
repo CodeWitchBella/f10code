@@ -1,0 +1,314 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import { type OrchestrationV2ThreadShell, ThreadId, type VmState } from "@t3tools/contracts";
+import { type VmCommand, type VmHandle, VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProcessRunner from "../processRunner.ts";
+import * as VmWorkspaceFiles from "./VmWorkspaceFiles.ts";
+
+const vmThread = ThreadId.make("thread-vm-files");
+const hostThread = ThreadId.make("thread-host-files");
+const unreadableThread = ThreadId.make("thread-unreadable");
+
+const encoder = new TextEncoder();
+
+// The guest's workspace is a host folder here: the scripts run with the host's tools.
+const hostGuest = (runner: ProcessRunner.ProcessRunner["Service"], workspace: string): VmHandle => {
+  const unused = () => Effect.die("not used by the file browser");
+  return {
+    threadId: vmThread,
+    createdDisk: false,
+    spawn: (input: VmCommand) => {
+      const [command = "", ...args] = input.command;
+      const stdout: Uint8Array[] = [];
+      return runner
+        .run({
+          command,
+          args,
+          cwd: workspace,
+          env: { ...process.env },
+          onStdoutChunk: (chunk) => stdout.push(chunk),
+          outputMode: "truncate",
+        })
+        .pipe(
+          Effect.orDie,
+          Effect.map((result) => ({
+            stdin: Sink.drain,
+            stdout: Stream.fromIterable(stdout),
+            stderr: Stream.make(encoder.encode(result.stderr)),
+            exitCode: Effect.succeed(Number(result.code ?? 255)),
+            kill: () => Effect.void,
+          })),
+        );
+    },
+    spawnPersistent: unused,
+    exec: unused,
+    openPty: unused,
+    copyIn: unused,
+    copyInDirectory: unused,
+    pull: unused,
+  };
+};
+
+const filesFor = Effect.fn("filesFor")(function* (
+  handle: VmHandle,
+  options: { readonly state?: () => VmState; readonly onEnsure?: () => void } = {},
+) {
+  return yield* VmWorkspaceFiles.make.pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getThreadShell: (threadId) =>
+            threadId === unreadableThread
+              ? Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId }))
+              : Effect.succeed({
+                  id: threadId,
+                  ...(threadId === vmThread ? { isolation: "vm" } : {}),
+                } as unknown as OrchestrationV2ThreadShell),
+        }),
+        Layer.succeed(VmRuntime, {
+          ...VmRuntime.defaultValue(),
+          ensure: () => Effect.sync(() => (options.onEnsure?.(), handle)),
+          state: () => Stream.make(options.state?.() ?? { status: "running" }),
+        }),
+      ),
+    ),
+  );
+});
+
+const workspaceFixture = Effect.fn("workspaceFixture")(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-vm-files-" });
+  const workspace = path.join(root, "workspace");
+  const outside = path.join(root, "outside");
+  yield* fileSystem.makeDirectory(path.join(workspace, "src", "nested"), { recursive: true });
+  yield* fileSystem.makeDirectory(outside);
+  yield* fileSystem.writeFileString(path.join(outside, "secret.txt"), "host secret\n");
+  const write = (file: string, text: string | Uint8Array) =>
+    typeof text === "string"
+      ? fileSystem.writeFileString(path.join(workspace, file), text)
+      : fileSystem.writeFile(path.join(workspace, file), text);
+  yield* write("README.md", "# Hello\n");
+  yield* write("src/app.ts", "export const greeting = 'hello';\nconst other = 1;\n");
+  yield* write("src/nested/util.ts", "export const hello = () => greeting;\n");
+  yield* write("debug.log", "ignored\n");
+  yield* write(".gitignore", "*.log\n");
+  yield* write("image.bin", new Uint8Array([0x89, 0x50, 0x00, 0x01]));
+  yield* fileSystem.symlink(outside, path.join(workspace, "escape"));
+  yield* fileSystem.symlink(path.join(outside, "secret.txt"), path.join(workspace, "secret.txt"));
+  yield* fileSystem.symlink("..", path.join(workspace, "src", "loop"));
+  const runner = yield* ProcessRunner.make();
+  yield* runner.run({ command: "git", args: ["init", "--quiet"], cwd: workspace });
+  return { workspace, runner, write };
+});
+
+it.effect("lists, reads and searches a VM thread's guest workspace", () =>
+  Effect.gen(function* () {
+    const { workspace, runner } = yield* workspaceFixture();
+    const files = yield* filesFor(hostGuest(runner, workspace));
+
+    const root = yield* files.list(vmThread, { cwd: "vm-thread:x", directoryPath: "" });
+    assert.isFalse(root.truncated);
+    const expectedRoot: typeof root.entries = [
+      { path: ".gitignore", kind: "file" },
+      { path: "debug.log", kind: "file", ignored: true },
+      { path: "escape", kind: "directory" },
+      { path: "image.bin", kind: "file" },
+      { path: "README.md", kind: "file" },
+      { path: "secret.txt", kind: "file" },
+      { path: "src", kind: "directory" },
+    ];
+    const byPath = (left: { path: string }, right: { path: string }) =>
+      left.path.localeCompare(right.path);
+    assert.deepEqual(root.entries.toSorted(byPath), expectedRoot.toSorted(byPath));
+    const src = yield* files.list(vmThread, { cwd: "vm-thread:x", directoryPath: "src" });
+    assert.deepEqual(src.entries.map((entry) => entry.path).toSorted(), [
+      "src/app.ts",
+      "src/loop",
+      "src/nested",
+    ]);
+
+    // Links out of the workspace and folders that are their own ancestors stay closed.
+    const escape = yield* Effect.flip(
+      files.list(vmThread, { cwd: "vm-thread:x", directoryPath: "escape" }),
+    );
+    assert.include(escape.message, "outside the VM's workspace");
+    const loop = yield* Effect.flip(
+      files.list(vmThread, { cwd: "vm-thread:x", directoryPath: "src/loop" }),
+    );
+    assert.include(loop.message, "links back");
+    const traversal = yield* Effect.flip(
+      files.list(vmThread, { cwd: "vm-thread:x", directoryPath: "src/../.." }),
+    );
+    assert.include(traversal.message, "outside the VM's workspace");
+
+    const read = yield* files.readFile(vmThread, {
+      cwd: "vm-thread:x",
+      relativePath: "/workspace/src/app.ts",
+    });
+    assert.equal(read.relativePath, "src/app.ts");
+    assert.equal(read.contents, "export const greeting = 'hello';\nconst other = 1;\n");
+    assert.isFalse(read.truncated);
+    assert.isTrue(read.readOnly);
+
+    const failure = (relativePath: string) =>
+      files.readFile(vmThread, { cwd: "vm-thread:x", relativePath }).pipe(
+        Effect.flip,
+        Effect.map((error) => error.failure),
+      );
+    assert.equal(yield* failure("image.bin"), "binary_file");
+    assert.equal(yield* failure("secret.txt"), "resolved_path_outside_root");
+    assert.equal(yield* failure("../outside/secret.txt"), "workspace_path_outside_root");
+    assert.equal(yield* failure("/etc/passwd"), "workspace_path_outside_root");
+    assert.equal(yield* failure("~/.ssh/id_rsa"), "workspace_path_outside_root");
+    // The guest's `$(realpath …)` would drop the newline and read README.md.
+    assert.equal(yield* failure("README.md\n"), "workspace_path_outside_root");
+    assert.equal(yield* failure("src"), "path_not_file");
+    assert.equal(yield* failure("missing.txt"), "operation_failed");
+    const optional = yield* files.readFile(vmThread, {
+      cwd: "vm-thread:x",
+      relativePath: "missing.txt",
+      allowMissing: true,
+    });
+    assert.isFalse(optional.exists);
+
+    const found = yield* files.search(vmThread, { cwd: "vm-thread:x", query: "util", limit: 10 });
+    assert.deepEqual(found.entries[0], { path: "src/nested/util.ts", kind: "file" });
+    const folders = yield* files.search(vmThread, {
+      cwd: "vm-thread:x",
+      query: "nest",
+      limit: 10,
+      kind: "directory",
+    });
+    assert.deepEqual(folders.entries, [{ path: "src/nested", kind: "directory" }]);
+    // Ignored files stay out of search, as on the host.
+    const ignored = yield* files.search(vmThread, {
+      cwd: "vm-thread:x",
+      query: "debug",
+      limit: 10,
+    });
+    assert.deepEqual(ignored.entries, []);
+
+    const matches = yield* files.searchContents(vmThread, {
+      cwd: "vm-thread:x",
+      query: "greeting",
+      limit: 10,
+      caseSensitive: false,
+      wholeWord: true,
+      useRegex: false,
+    });
+    assert.deepEqual(
+      matches.matches.map((match) => [match.path, match.lineNumber]),
+      [
+        ["src/app.ts", 1],
+        ["src/nested/util.ts", 1],
+      ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a burst of name searches lists the guest's files once", () =>
+  Effect.gen(function* () {
+    const { workspace, runner } = yield* workspaceFixture();
+    const guest = hostGuest(runner, workspace);
+    let spawned = 0;
+    const files = yield* filesFor({
+      ...guest,
+      spawn: (input) => Effect.suspend(() => ((spawned += 1), guest.spawn(input))),
+    });
+    const search = (query: string) =>
+      files.search(vmThread, { cwd: "vm-thread:x", query, limit: 10 });
+    const [first, second] = yield* Effect.all([search("app"), search("util")], {
+      concurrency: "unbounded",
+    });
+    yield* search("readme");
+    assert.deepEqual(first.entries[0], { path: "src/app.ts", kind: "file" });
+    assert.deepEqual(second.entries[0], { path: "src/nested/util.ts", kind: "file" });
+    assert.equal(spawned, 1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("cuts a large file at the preview limit", () =>
+  Effect.gen(function* () {
+    const { workspace, runner, write } = yield* workspaceFixture();
+    yield* write("large.txt", "a".repeat(1024 * 1024 + 10));
+    const files = yield* filesFor(hostGuest(runner, workspace));
+    const read = yield* files.readFile(vmThread, { cwd: "vm-thread:x", relativePath: "large.txt" });
+    assert.isTrue(read.truncated);
+    assert.equal(read.byteLength, 1024 * 1024 + 10);
+    assert.lengthOf(read.contents, 1024 * 1024);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reads no guest for a host thread, an unreadable thread or a VM without a disk", () =>
+  Effect.gen(function* () {
+    let ensured = 0;
+    let state: VmState = { status: "absent" };
+    const handle = { threadId: vmThread } as VmHandle;
+    const files = yield* filesFor(handle, {
+      state: () => state,
+      onEnsure: () => (ensured += 1),
+    });
+    const list = (threadId: ThreadId) =>
+      files.list(threadId, { cwd: "vm-thread:x", directoryPath: "" }).pipe(
+        Effect.flip,
+        Effect.map((error) => error.message),
+      );
+
+    assert.include(yield* list(hostThread), "no VM");
+    assert.include(yield* list(unreadableThread), "no VM");
+    assert.include(yield* list(vmThread), "no VM yet");
+    state = { status: "absent", deleted: true };
+    assert.include(yield* list(vmThread), "was deleted");
+    // A stopped VM would boot from scratch; a hibernated one resumes.
+    state = { status: "stopped" };
+    assert.include(yield* list(vmThread), "is stopped");
+    assert.equal(ensured, 0);
+    state = { status: "stopped", hibernated: true };
+    yield* Effect.exit(list(vmThread));
+    assert.equal(ensured, 1);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it("parses a guest's listing as untrusted", () => {
+  const bytes = encoder.encode(
+    [
+      "ffgood.txt",
+      "ddfolder",
+      "ffbad/name",
+      "ff..",
+      "ff.git",
+      "lNdangling",
+      "x",
+      "",
+      "./good.txt",
+      "../outside",
+    ].join("\0") + "\0",
+  );
+  const invalidUtf8 = new Uint8Array([0x66, 0x66, 0xff, 0xfe, 0]);
+  const listing = VmWorkspaceFiles.parseListing(
+    "dir",
+    new Uint8Array([...invalidUtf8, ...bytes]),
+    false,
+  );
+  assert.deepEqual(listing, {
+    entries: [
+      { path: "dir/good.txt", kind: "file", ignored: true },
+      { path: "dir/folder", kind: "directory" },
+    ],
+    truncated: false,
+  });
+  // A cut-off answer keeps only its whole records and says it was cut.
+  assert.deepEqual(VmWorkspaceFiles.parseListing("", encoder.encode("ffa\0ffb"), true), {
+    entries: [{ path: "a", kind: "file" }],
+    truncated: true,
+  });
+});

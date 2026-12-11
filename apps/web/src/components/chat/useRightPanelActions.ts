@@ -12,6 +12,7 @@ import {
   type ScopedThreadRef,
   type PreviewSessionSnapshot,
   type ServerSettings,
+  VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -319,7 +320,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
 
     const clipboardPath = formatFilePathForClipboard(
       relativePath,
-      resolvePathLinkTarget(relativePath, gitCwd ?? activeProjectCwd ?? ""),
+      resolvePathLinkTarget(
+        relativePath,
+        // A VM thread's files are in its guest; the host folder is not where they live.
+        vmThread ? VM_WORKSPACE_PATH : (gitCwd ?? activeProjectCwd ?? ""),
+      ),
     );
     void navigator.clipboard.writeText(clipboardPath).then(undefined, (error) => {
       toastManager.add(

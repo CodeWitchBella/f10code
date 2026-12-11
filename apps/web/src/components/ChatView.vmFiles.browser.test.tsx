@@ -66,10 +66,9 @@ it("a file opened in a host thread reads the project's checkout", async () => {
   await expect.element(page.getByText("Reads files under /workspace/render")).toBeVisible();
 });
 
-// The project root is the host's checkout; a VM thread's files are in its guest.
-it("a file opened in a VM thread reads no host folder", async () => {
+// The project root is the host's checkout; a VM thread's files are read in its guest.
+it("a file opened in a VM thread reads its guest, not a host folder", async () => {
   await using _app = await openReadme("vm");
-  await expect.element(page.getByText("README.md", { exact: true }).first()).toBeVisible();
-  // The surface picks its panel in the render that shows the file's tab.
-  expect(document.body.textContent).not.toContain("Reads files under");
+  await expect.element(page.getByText("Reads files under vm-thread:vm-files")).toBeVisible();
+  expect(document.body.textContent).not.toContain("Reads files under /");
 });

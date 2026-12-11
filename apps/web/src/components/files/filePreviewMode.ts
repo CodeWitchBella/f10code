@@ -1,4 +1,9 @@
-import type { AssetResource, ProjectReadFileError, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  type AssetResource,
+  type ProjectReadFileError,
+  type ScopedThreadRef,
+  vmWorkspaceThreadId,
+} from "@t3tools/contracts";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { isHostPath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { msg } from "gt-react";
@@ -27,6 +32,10 @@ export function filePreviewReadErrorMessage(
     case "resolved_path_outside_root":
       return resolve(msg("The path resolves to a location outside the workspace."));
     case "operation_failed":
+      // The VM's reason (not started, deleted, stopped, missing file) is in the message.
+      if (error.cwd !== undefined && vmWorkspaceThreadId(error.cwd) !== undefined) {
+        return error.message;
+      }
       return error.operation === "realpath-workspace-root"
         ? resolve(msg("The workspace folder could not be accessed."))
         : resolve(

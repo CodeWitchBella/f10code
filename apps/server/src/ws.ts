@@ -2,6 +2,7 @@ import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
+  vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -343,6 +344,7 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
+import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -1149,6 +1151,12 @@ function filesystemBrowseFailureContext(error: WorkspaceEntries.WorkspaceEntries
       return unexpectedCompatibilityError(error);
   }
 }
+
+/** A guest's failure, with its message in place of one naming the `cwd` key. */
+const vmFailure = <F extends string>(error: { readonly failure: F; readonly message: string }) => ({
+  failure: error.failure,
+  message: error.message,
+});
 
 function projectFileFailureContext(
   error:
@@ -2152,6 +2160,8 @@ export const layerWsRpc = (
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      // A VM thread's files are in its guest; its `cwd` names the thread, never a host folder.
+      const vmWorkspaceFiles = yield* VmWorkspaceFiles.VmWorkspaceFiles;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -3957,77 +3967,134 @@ export const layerWsRpc = (
                 .pipe(Effect.andThen(refreshGitStatus(input.cwd))),
             ),
           ),
-        [WS_METHODS.projectsSearchEntries]: (input) =>
-          workspaceEntries.search(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectSearchEntriesError({
-                  cwd: input.cwd,
-                  queryLength: input.query.length,
-                  limit: input.limit,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
-        [WS_METHODS.projectsSearchContents]: (input) =>
-          workspaceEntries.searchContents(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectSearchContentsError({
-                  cwd: input.cwd,
-                  queryLength: input.query.length,
-                  limit: input.limit,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
-        [WS_METHODS.projectsListEntries]: (input) =>
-          workspaceEntries.list(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectListEntriesError({
-                  ...input,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
+        [WS_METHODS.projectsSearchEntries]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          const context = { cwd: input.cwd, queryLength: input.query.length, limit: input.limit };
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles
+                .search(vmThreadId, input)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProjectSearchEntriesError({ ...context, ...vmFailure(cause), cause }),
+                  ),
+                )
+            : workspaceEntries.search(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectSearchEntriesError({
+                      ...context,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
+        [WS_METHODS.projectsSearchContents]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          const context = { cwd: input.cwd, queryLength: input.query.length, limit: input.limit };
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles
+                .searchContents(vmThreadId, input)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProjectSearchContentsError({ ...context, ...vmFailure(cause), cause }),
+                  ),
+                )
+            : workspaceEntries.searchContents(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectSearchContentsError({
+                      ...context,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
+        [WS_METHODS.projectsListEntries]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles
+                .list(vmThreadId, input)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProjectListEntriesError({ cwd: input.cwd, ...vmFailure(cause), cause }),
+                  ),
+                )
+            : workspaceEntries.list(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectListEntriesError({
+                      ...input,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
         [WS_METHODS.projectsListIgnoredFiles]: (input) =>
-          workspaceEntries.listIgnoredFiles(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectListEntriesError({
-                  ...input,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
-        [WS_METHODS.projectsReadFile]: (input) =>
-          workspaceFileSystem.readFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectReadFileError({
-                  ...input,
-                  ...projectFileFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
+          // Ignored files are offered for copying into a new host worktree; a guest has none to give.
+          vmWorkspaceThreadId(input.cwd) !== undefined
+            ? Effect.succeed({ files: [], truncated: false })
+            : workspaceEntries.listIgnoredFiles(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectListEntriesError({
+                      ...input,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              ),
+        [WS_METHODS.projectsReadFile]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles.readFile(vmThreadId, input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectReadFileError({
+                      cwd: input.cwd,
+                      relativePath: input.relativePath,
+                      ...vmFailure(cause),
+                      cause,
+                    }),
+                ),
+              )
+            : workspaceFileSystem.readFile(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectReadFileError({
+                      ...input,
+                      ...projectFileFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
         [WS_METHODS.projectsWriteFile]: (input) =>
-          workspaceFileSystem.writeFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
+          vmWorkspaceThreadId(input.cwd) !== undefined
+            ? Effect.fail(
                 new ProjectWriteFileError({
                   cwd: input.cwd,
                   relativePath: input.relativePath,
-                  ...projectFileFailureContext(cause),
-                  cause,
+                  failure: "workspace_path_outside_root",
+                  message: "A VM thread's files can't be edited from here. Ask its agent instead.",
                 }),
-            ),
-          ),
+              )
+            : workspaceFileSystem.writeFile(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectWriteFileError({
+                      cwd: input.cwd,
+                      relativePath: input.relativePath,
+                      ...projectFileFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              ),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(
@@ -4045,16 +4112,22 @@ export const layerWsRpc = (
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
         [WS_METHODS.filesystemGetMetadata]: (input) => workspaceFileSystem.getMetadata(input),
         [WS_METHODS.filesystemBrowse]: (input) =>
-          workspaceEntries.browse(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new FilesystemBrowseError({
-                  ...input,
-                  ...filesystemBrowseFailureContext(cause),
-                  cause,
-                }),
+          workspaceEntries
+            .browse(
+              input.cwd !== undefined && vmWorkspaceThreadId(input.cwd) !== undefined
+                ? { partialPath: input.partialPath }
+                : input,
+            )
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new FilesystemBrowseError({
+                    ...input,
+                    ...filesystemBrowseFailureContext(cause),
+                    cause,
+                  }),
+              ),
             ),
-          ),
         [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
         [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
         [WS_METHODS.workspaceTaskFolder]: (input) =>

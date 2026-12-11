@@ -191,6 +191,8 @@ export interface RightPanelTabsProps {
   sideChatDisabledReason?: string | null;
   /** The thread runs in a VM, so browser, files, diff and devices would show the host instead. */
   vmThread?: boolean;
+  /** A VM was chosen for a thread that hasn't started, so it has no guest files yet. */
+  vmPending?: boolean;
   pullRequestStatusSeeds?: Readonly<Record<string, PullRequestTabStatusSeed>>;
   children: ReactNode;
 }
@@ -223,6 +225,7 @@ const SURFACE_DISABLED_REASONS = {
 const VM_THREAD_SURFACE_REASON = msg("Not available in VM threads.");
 // A VM thread's diff shows its turn diffs, so it opens after the first turn.
 const VM_THREAD_DIFF_REASON = msg("No completed turns yet.");
+const VM_PENDING_FILES_REASON = msg("Available after the first message.");
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
@@ -380,6 +383,7 @@ function RightPanelEmptyState(props: {
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
   vmThread: boolean;
+  vmPending: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -409,7 +413,9 @@ function RightPanelEmptyState(props: {
       icon: Files,
       shortcut: "F",
       available: props.filesAvailable,
-      disabledReason: hostSurfaceHint(SURFACE_UNAVAILABLE_HINTS.files),
+      disabledReason: messages(
+        props.vmPending ? VM_PENDING_FILES_REASON : SURFACE_UNAVAILABLE_HINTS.files,
+      ),
       onClick: props.onAddFiles,
     },
     {
@@ -1324,7 +1330,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       shortcut: "F",
       available: props.filesAvailable,
       disabledReason: messages(
-        props.vmThread ? VM_THREAD_SURFACE_REASON : SURFACE_DISABLED_REASONS.files,
+        props.vmPending ? VM_PENDING_FILES_REASON : SURFACE_DISABLED_REASONS.files,
       ),
       onClick: props.onAddFiles,
     },
@@ -1903,6 +1909,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
             vmThread={props.vmThread === true}
+            vmPending={props.vmPending === true}
           />
         ) : (
           props.children

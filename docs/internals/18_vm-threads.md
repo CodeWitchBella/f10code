@@ -236,6 +236,18 @@ refused.
   never reach the host checkout and threads don't share checkpoint locks. Reads never create a
   disk; **Delete VM** takes the snapshots with it and marks the thread's checkpoints missing
   (`checkpoint.discard`), so a rewind past it keeps only the conversation.
+- **A VM thread's files are read in its guest.** Clients pass `vmWorkspaceCwd(threadId)` as the
+  file RPCs' `cwd`, a key no host path matches, and `ws.ts` routes it to
+  [`VmWorkspaceFiles`](../../apps/server/src/vm/VmWorkspaceFiles.ts) instead of the host's
+  services. It refuses a thread that isn't, or can't be read as, a VM thread, checks the client's
+  path on the host, and runs one command in the guest per request (two for a regex search), with
+  the path as an argument, never script text. Writes are refused. Like a checkpoint diff, it wakes
+  a hibernated VM, but it refuses a stopped one rather than boot it for a restored Files tab, and
+  never makes a disk. A name search reuses the guest's file list for a few seconds, since no
+  watcher sees into the guest. Client code that turns a file panel's `cwd` into a host path (open
+  in, download, previews by path, markdown images) must check `vmWorkspaceThreadId` first; a
+  thread whose VM is chosen but not started has no guest and gets no files at all. Asset URLs for
+  a VM thread's absolute media paths are refused on the server.
 - **VM support is a provider capability.** Launch (`ThreadLaunchService.resolveWorkspaceIsolation`)
   and every runtime policy resolve check the instance snapshot's `supportsVmIsolation`, never the
   driver; a run whose provider lacks it fails visibly. Right after the server starts, a snapshot

@@ -381,6 +381,8 @@ export type ProjectEntriesFailure = typeof ProjectEntriesFailure.Type;
 
 type ProjectEntriesFailureContext = {
   readonly failure: ProjectEntriesFailure;
+  /** Replaces the default message, which names `cwd`. */
+  readonly message?: string;
   readonly normalizedCwd?: string;
   readonly timeout?: string;
   readonly detail?: string;
@@ -522,6 +524,8 @@ type ProjectFileFailureContext = {
   readonly cwd: string;
   readonly relativePath: string;
   readonly failure: ProjectFileFailure;
+  /** Replaces the default message, which names `cwd`. */
+  readonly message?: string;
   readonly resolvedPath?: string;
   readonly resolvedWorkspaceRoot?: string;
   readonly operation?: ProjectFileOperation;

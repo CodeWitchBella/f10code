@@ -56,6 +56,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
+  vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -1330,6 +1331,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const vmThread = useIsVmThread(routeThreadRef);
   const vmWorkspace = vmThread || props.vmRequested === true;
+  // `@` file search reads a VM thread's guest, never the host folder, which is not its workspace.
+  // A thread whose VM hasn't started has no guest yet, so it lists nothing.
+  const pathSearchCwd = vmThread
+    ? activeThreadId === null
+      ? null
+      : vmWorkspaceCwd(activeThreadId)
+    : vmWorkspace
+      ? null
+      : gitCwd;
   const {
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
@@ -1338,8 +1348,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerTrigger,
     environmentId,
     linkedEnvironments,
-    // `@` file search reads the host folder, which is not a VM thread's workspace.
-    gitCwd: vmThread ? null : gitCwd,
+    gitCwd: pathSearchCwd,
     activeThreadId,
     pullRequestProjectId,
     pullRequestRepository,
@@ -2226,7 +2235,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
     if (item.type === "path") {
-      if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
+      if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, pathSearchCwd))
+        return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
       const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
         snapshot.value,

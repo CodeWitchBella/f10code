@@ -11,11 +11,12 @@ import {
   VcsProcessSpawnError,
   VcsProcessTimeoutError,
   VcsUnsupportedOperationError,
+  vmWorkspaceCwd,
+  vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 import { type VmHandle, VmRepositorySource, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -23,12 +24,11 @@ import * as Stream from "effect/Stream";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES, type VcsCheckpointRange } from "../vcs/VcsDriver.ts";
 import { PATCH_RENDER_PREFIX_ARGS } from "../vcs/GitVcsDriverCore.ts";
+import { decodeGuestText, runGuestCommand } from "./guestCommand.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
-const FOLDER_KEY_PREFIX = "vm-thread:";
-
 /** The checkpoint folder of a VM thread: its guest's workspace, as the checkpoint store's `cwd`. */
-export const vmCheckpointCwd = (threadId: ThreadId): string => `${FOLDER_KEY_PREFIX}${threadId}`;
+export const vmCheckpointCwd = vmWorkspaceCwd;
 
 /** A VM thread's checkpoint scope, pointed at its guest. Never persisted: callers map per call. */
 export const vmCheckpointScope = <Scope extends { readonly cwd: string }>(
@@ -36,10 +36,7 @@ export const vmCheckpointScope = <Scope extends { readonly cwd: string }>(
   threadId: ThreadId,
 ): Scope => ({ ...scope, cwd: vmCheckpointCwd(threadId) });
 
-const guestThread = (cwd: string): ThreadId | undefined =>
-  cwd.startsWith(FOLDER_KEY_PREFIX)
-    ? ThreadId.make(cwd.slice(FOLDER_KEY_PREFIX.length))
-    : undefined;
+const guestThread = vmWorkspaceThreadId;
 
 const GIT_ENV = {
   GIT_AUTHOR_NAME: "T3 Code",
@@ -54,7 +51,6 @@ const COMMAND_TIMEOUT = Duration.seconds(30);
 // One command stages the whole workspace, where the host spends one timeout per Git step.
 const CAPTURE_TIMEOUT = Duration.seconds(120);
 const SMALL_OUTPUT_BYTES = 64 * 1024;
-const STDERR_BYTES = 16 * 1024;
 
 // The checkpoint is the workspace as a commit on HEAD, staged in a scratch index that starts
 // as a copy of the real one, so unchanged files keep their stat data and are not hashed again.
@@ -144,11 +140,6 @@ interface GuestResult {
   readonly truncated: boolean;
 }
 
-const decode = (chunks: ReadonlyArray<Uint8Array>) => {
-  const decoder = new TextDecoder();
-  return chunks.map((chunk) => decoder.decode(chunk, { stream: true })).join("") + decoder.decode();
-};
-
 /** @internal */
 export const make = Effect.gen(function* () {
   const host = yield* CheckpointStore.CheckpointStore;
@@ -189,63 +180,22 @@ export const make = Effect.gen(function* () {
     },
   ) {
     const cwd = vmCheckpointCwd(handle.threadId);
-    const limit = input.maxOutputBytes ?? SMALL_OUTPUT_BYTES;
     const timeout = input.timeout ?? COMMAND_TIMEOUT;
-    return yield* Effect.gen(function* () {
-      const child = yield* handle.spawn({ command: input.command, env: GIT_ENV });
-      const stderr = yield* child.stderr.pipe(
-        Stream.runFold(
-          () => [] as Uint8Array[],
-          (chunks, chunk) => {
-            const size = chunks.reduce((total, kept) => total + kept.length, 0);
-            if (size < STDERR_BYTES) chunks.push(chunk.subarray(0, STDERR_BYTES - size));
-            return chunks;
-          },
-        ),
-        Effect.forkScoped,
-      );
-      const stdout: Uint8Array[] = [];
-      let size = 0;
-      let truncated = false;
-      yield* Stream.runForEachWhile(child.stdout, (chunk) =>
-        Effect.sync(() => {
-          const room = limit - size;
-          if (chunk.length > room) {
-            stdout.push(chunk.subarray(0, room));
-            size = limit;
-            truncated = true;
-            return false;
-          }
-          stdout.push(chunk);
-          size += chunk.length;
-          return true;
-        }),
-      );
-      // Closing the scope ends a command stopped mid-output.
-      if (truncated) return { exitCode: -1, stdout: decode(stdout), stderr: "", truncated };
-      const exitCode = yield* child.exitCode;
-      return {
-        exitCode,
-        stdout: decode(stdout),
-        stderr: decode(yield* Fiber.join(stderr)),
-        truncated,
-      } satisfies GuestResult;
-    }).pipe(
-      Effect.scoped,
-      Effect.mapError(spawnFailure(input.operation, cwd)),
-      Effect.timeoutOrElse({
-        duration: timeout,
-        orElse: () =>
-          Effect.fail(
-            new VcsProcessTimeoutError({
-              operation: input.operation,
-              command: "git",
-              cwd,
-              timeoutMs: Duration.toMillis(timeout),
-            }),
-          ),
-      }),
-    );
+    const result = yield* runGuestCommand(handle, {
+      command: input.command,
+      env: GIT_ENV,
+      maxOutputBytes: input.maxOutputBytes ?? SMALL_OUTPUT_BYTES,
+      timeout,
+    }).pipe(Effect.mapError(spawnFailure(input.operation, cwd)));
+    if (Option.isNone(result)) {
+      return yield* new VcsProcessTimeoutError({
+        operation: input.operation,
+        command: "git",
+        cwd,
+        timeoutMs: Duration.toMillis(timeout),
+      });
+    }
+    return { ...result.value, stdout: decodeGuestText(result.value.stdout) } satisfies GuestResult;
   });
 
   const script = (body: string, ...args: ReadonlyArray<string>) => [

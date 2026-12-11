@@ -6,7 +6,13 @@ import type {
   ContextMenuItem as TreeContextMenuItem,
   ContextMenuOpenContext as TreeContextMenuOpenContext,
 } from "@pierre/trees";
-import type { ContextMenuSource, EnvironmentId, ProjectEntry } from "@t3tools/contracts";
+import {
+  type ContextMenuSource,
+  type EnvironmentId,
+  type ProjectEntry,
+  VM_WORKSPACE_PATH,
+  vmWorkspaceThreadId,
+} from "@t3tools/contracts";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
@@ -186,6 +192,8 @@ export default function FileBrowserPanel({
 }: FileBrowserPanelProps) {
   const panelPath = (relativePath: string) =>
     hostFolder ? joinHostPath(cwd, relativePath) : relativePath;
+  // A VM thread's guest: its files have no host path to open, reveal or download.
+  const vmFiles = vmWorkspaceThreadId(cwd) !== undefined;
   const gt = useGT();
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
@@ -250,7 +258,7 @@ export default function FileBrowserPanel({
         workspaceRoot: cwd,
         isDirectory: item.kind === "directory",
       };
-      const fileMenuItems = fileContextMenu.buildItems(fileTarget);
+      const fileMenuItems = vmFiles ? [] : fileContextMenu.buildItems(fileTarget);
       const canOpenPreview =
         onOpenFilePreview !== undefined &&
         entryKindsRef.current.get(relativePath) === "file" &&
@@ -262,7 +270,7 @@ export default function FileBrowserPanel({
           [
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,
-            ...(downloadFile && item.kind !== "directory"
+            ...(downloadFile && !vmFiles && item.kind !== "directory"
               ? [{ id: "download", label: gt({ context: "verb, saves a file" })`Download` }]
               : []),
             { id: "copy-path", label: gt`Copy path` },
@@ -291,7 +299,9 @@ export default function FileBrowserPanel({
         if (clicked === "copy-path" || clicked === "copy-mention") {
           const copyingPath = clicked === "copy-path";
           try {
-            await writeTextToClipboard(copyingPath ? joinHostPath(cwd, relativePath) : mention);
+            await writeTextToClipboard(
+              copyingPath ? joinHostPath(vmFiles ? VM_WORKSPACE_PATH : cwd, relativePath) : mention,
+            );
           } catch (error) {
             toastManager.add({
               type: "error",

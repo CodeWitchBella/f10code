@@ -233,6 +233,25 @@ export const VmAvailability = Schema.Struct({
 });
 export type VmAvailability = typeof VmAvailability.Type;
 
+/** Where a VM thread's repository is in its guest. */
+export const VM_WORKSPACE_PATH = "/workspace";
+const VM_WORKSPACE_CWD_PREFIX = "vm-thread:";
+const isThreadId = Schema.is(ThreadId);
+
+/**
+ * The `cwd` that names a VM thread's guest workspace to the file RPCs. No host path matches it,
+ * so a host service handed it fails instead of reading the project folder.
+ */
+export const vmWorkspaceCwd = (threadId: ThreadId): string =>
+  `${VM_WORKSPACE_CWD_PREFIX}${threadId}`;
+
+/** The thread whose guest workspace `cwd` names, if it names one. */
+export const vmWorkspaceThreadId = (cwd: string): ThreadId | undefined => {
+  if (!cwd.startsWith(VM_WORKSPACE_CWD_PREFIX)) return undefined;
+  const threadId = cwd.slice(VM_WORKSPACE_CWD_PREFIX.length);
+  return isThreadId(threadId) ? threadId : undefined;
+};
+
 /**
  * A thread's VM, derived from its disk and process, never persisted (see
  * `docs/internals/18_vm-threads.md`). `absent`: no disk, never made or deleted.

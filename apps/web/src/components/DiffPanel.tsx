@@ -8,6 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useRightPanelStore } from "~/rightPanelStore";
 import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type ReviewBranchCommitsResult,
@@ -1142,8 +1143,11 @@ export default function DiffPanel({
     ) : null;
   };
   const openDiffFile = (filePath: string) => {
-    // Its files are in the guest; the host has none of them to open.
-    if (vmThread) return;
+    // Its files are in the guest, where the Files panel reads them; the host has none to open.
+    if (vmThread) {
+      if (panelThreadRef) useRightPanelStore.getState().openFile(panelThreadRef, filePath);
+      return;
+    }
     const repositoryFile = repositoryFileTarget(filePath);
     openDiffFilePrimaryAction({
       // The file viewer reads below the thread's folder; a repository outside it opens in the editor.

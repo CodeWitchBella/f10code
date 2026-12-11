@@ -9,8 +9,7 @@ commit records how.
    creates the repository's signing key and adds it to the `f10-release` environment as
    `F10_FLATPAK_GPG_PRIVATE_KEY` ([runbook](../docs/operations/06_f10-release.md#flatpak-signing-key)).
    Then the landing page can link the Flatpak.
-2. **File browser and search** for VM threads, through the exec seam.
-3. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
+2. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
    forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
 
@@ -27,6 +26,8 @@ commit records how.
 - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
   brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
 - **Previews and dev-server detection** for VM threads, through the exec seam.
+- **File links in a VM thread's chat** don't open; the Files panel, which reads the guest, could
+  take them. Its files are also read-only and text-only there.
 - **Starting a VM thread from uncommitted local changes.** **VM on current checkout** covers
   committed work only.
 - **Jailer setup.** Moving VMs back to the T3 home on `vm uninstall-jailer` (today it deletes or

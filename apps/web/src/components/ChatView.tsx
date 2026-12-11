@@ -99,6 +99,7 @@ import {
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
+  vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import {
   canResumeThread,
@@ -2620,6 +2621,15 @@ export default function ChatView(props: ChatViewProps) {
     (canOverrideServerThreadEnvMode
       ? pendingServerThreadWorkspace === "vm" || pendingServerThreadWorkspace === "vm-checkout"
       : isLocalDraftThread && draftThread?.isolation === "vm");
+  // The Files panel reads a VM thread's guest through the file RPCs, which this key routes there.
+  // A thread whose VM hasn't started has no guest, and the host folder is not its workspace.
+  const filesWorkspaceRoot = vmThread
+    ? activeThreadId === null
+      ? undefined
+      : vmWorkspaceCwd(activeThreadId)
+    : vmRequested
+      ? undefined
+      : activeWorkspaceRoot;
   const vmWorkspaceOption =
     isLocalDraftThread || canOverrideServerThreadEnvMode
       ? resolveVmWorkspaceOption(
@@ -3843,7 +3853,7 @@ export default function ChatView(props: ChatViewProps) {
       files={{
         projectId: activeProject?.id,
         projectName: activeProject?.title ?? null,
-        workspaceRoot: activeWorkspaceRoot,
+        workspaceRoot: filesWorkspaceRoot,
         availableEditors,
         pendingSurfaceIds: pendingFileSurfaceIds,
         onOpenFile: openFileSurfaceStable,
@@ -4708,13 +4718,14 @@ export default function ChatView(props: ChatViewProps) {
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
-          filesAvailable={activeProject !== null && !vmThread}
+          filesAvailable={activeProject !== null && !vmRequested}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}
           deviceAvailable={activeThreadRef !== null && !vmThread}
           sideChatAvailable={sideChat.available}
           sideChatDisabledReason={sideChatDisabledReason}
           vmThread={vmThread}
+          vmPending={vmRequested}
         >
           {rightPanelContent}
         </ChatRightPanel>

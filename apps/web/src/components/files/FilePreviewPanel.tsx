@@ -16,7 +16,11 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
-import { AuthFilesystemWriteScope } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  VM_WORKSPACE_PATH,
+  vmWorkspaceThreadId,
+} from "@t3tools/contracts";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
@@ -1382,22 +1386,28 @@ function FilePreviewPanelContent({
   const openPreview = useAtomCommand(previewEnvironment.open, {
     reportFailure: false,
   });
-  const isVideo = relativePath !== null && isWorkspaceVideoPreviewPath(relativePath);
+  // A VM thread's files are read in its guest, as text: previews that load a file by its host
+  // path (media, documents, the browser, editors) have nothing to load.
+  const vmFiles = vmWorkspaceThreadId(cwd) !== undefined;
+  const isVideo = !vmFiles && relativePath !== null && isWorkspaceVideoPreviewPath(relativePath);
   const isAudioPath =
-    relativePath !== null && !isVideo && isWorkspaceAudioPreviewPath(relativePath);
+    !vmFiles && relativePath !== null && !isVideo && isWorkspaceAudioPreviewPath(relativePath);
   const isAudio = isAudioPath && browserCanPlayAudio({ name: relativePath });
-  const isImage = relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
+  const isImage =
+    !vmFiles && relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
   const isMedia = isImage || isVideo || isAudio;
-  const isPdf = relativePath !== null && isPdfPreviewFile(relativePath);
+  const isPdf = !vmFiles && relativePath !== null && isPdfPreviewFile(relativePath);
   const isDocument =
+    !vmFiles &&
     relativePath !== null &&
     ((isAudioPath && !isAudio) ||
       binaryPreviewKind({ name: relativePath }) !== null ||
       officePreviewKind({ name: relativePath }) !== null ||
       isWorkspaceFontPreviewPath(relativePath));
-  const isHtml = relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
+  const isHtml = !vmFiles && relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
+  // In a VM thread an absolute path is a guest path, which the guest read maps or refuses.
   const isHostFile =
-    attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
+    attachment !== undefined || (!vmFiles && relativePath !== null && isHostPath(relativePath));
   const fileAccess = useFilesystemReadAccess(environmentId, m);
   const { canReadFiles } = fileAccess;
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
@@ -1526,6 +1536,7 @@ function FilePreviewPanelContent({
       ? file.data.contents
       : null;
   const showsLargeText =
+    !vmFiles &&
     previewPath !== null &&
     attachment === undefined &&
     !isMedia &&
@@ -1612,8 +1623,10 @@ function FilePreviewPanelContent({
         : crumbPath;
     onNavigateFolder(path, retainedBreadcrumbTrail(breadcrumbTrail ?? undefined, path), !isFolder);
   };
-  const absolutePath =
-    breadcrumbPath === ""
+  // Host actions (open in, save, previews by path) take this path; a guest file has none.
+  const absolutePath = vmFiles
+    ? null
+    : breadcrumbPath === ""
       ? cwd
       : relativePath && attachment === undefined
         ? resolvePathLinkTarget(relativePath, cwd)
@@ -2000,7 +2013,7 @@ function FilePreviewPanelContent({
                     <T>
                       Workspace folder:{" "}
                       <code className="break-all font-mono select-all">
-                        <Var>{file.readError?.cwd ?? cwd}</Var>
+                        <Var>{vmFiles ? VM_WORKSPACE_PATH : (file.readError?.cwd ?? cwd)}</Var>
                       </code>
                       . Check the link's path or locate the file in Files.
                     </T>
