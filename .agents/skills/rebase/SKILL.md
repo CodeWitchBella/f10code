@@ -79,8 +79,6 @@ After the rebase, run `vp run i18n:generate` in `apps/web` and `apps/mobile`, th
 
 Then list what the resolutions lost: `node .agents/skills/rebase/missing-lines.mjs OLD_BASE RESHAPED`. It prints each line the branch added that no longer appears in its file at `HEAD`. Most hits are lines you deliberately re-implemented on upstream's new structure. The rest are losses, typically a VM case that lived inside an upstream test upstream deleted or rewrote; restore those, beside upstream's code rather than inside it.
 
-If `pnpm-lock.yaml` changed (`git diff --quiet BACKUP HEAD -- pnpm-lock.yaml` fails), run `nix/update-pnpm-hash.sh` (several minutes) and fold the new hash into the commit that adds `flake.nix`: `git commit --fixup=<that commit> nix/unwrapped.nix`, then autosquash as in step 4.
-
 Done when the rebase has finished, `git range-diff --creation-factor=100 OLD_BASE..RESHAPED NEW_BASE..HEAD` pairs every area commit, none dropped or emptied without a reason you can state, and you can state a reason for every line `missing-lines.mjs` still prints.
 
 ## 3. Checks
@@ -91,9 +89,7 @@ A typecheck can fail in `check:changed` without its error standing out: it hides
 
 Web browser tests run from `apps/web` with `vp test run --project browser <file>`; without `--project` they hang. Ones that cannot launch a browser show up only as an unhandled error, not as failed tests. After an upstream Playwright bump, install its browser as CI does: `node apps/web/node_modules/playwright/cli.js install --only-shell chromium`.
 
-Then build the flake the user's home-manager installs: `nix build .#default --no-link -L` (several minutes). Nothing else exercises it, and its `--replace-fail` patches and `pnpmDeps` hash break silently when upstream changes the text they target or the lockfile. Fix a patch whose target upstream rewrote, or drop it when upstream now does the same thing, and fold the change into the commit that adds `flake.nix` as in step 2.
-
-Done when every test file in each total ran and passed, or each failure also fails on `NEW_BASE` alone (show it), and the nix build succeeds on the tip you will push.
+Done when every test file in each total ran and passed, or each failure also fails on `NEW_BASE` alone (show it).
 
 ## 4. Isolation review
 
@@ -111,7 +107,7 @@ Done when `vm:prove` exits 0 on the tip you will push, after every fix.
 
 ## 6. Land
 
-Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, the review's findings and fixes, the nix build, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
+Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, the review's findings and fixes, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
 
 1. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
 2. `git push --force-with-lease=main:FORK_TIP <fork remote> main`.

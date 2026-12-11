@@ -14,9 +14,7 @@ const git = (...args) =>
   NodeChildProcess.execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 30 });
 // Catalogs are merged by key and regenerated; the lockfile is taken from upstream.
 const skip = (path) =>
-  /^apps\/[^/]+\/src\/i18n\/translations\/.*\.json$/.test(path) ||
-  path === "pnpm-lock.yaml" ||
-  path === "nix/unwrapped.nix";
+  /^apps\/[^/]+\/src\/i18n\/translations\/.*\.json$/.test(path) || path === "pnpm-lock.yaml";
 
 let total = 0;
 for (const path of git("diff", "--name-only", "--diff-filter=AM", oldBase, reshaped)

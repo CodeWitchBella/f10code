@@ -17,7 +17,7 @@ areas=(
   "feat(web): VM threads in the web app|apps/web/* apps/mobile/*"
   "docs: VM threads for users and maintainers|docs/* vm-fork/* AGENTS.md SECURITY.md"
   "feat(skills): the rebase skill rebases the fork and re-proves VM isolation|.agents/* .claude/*"
-  "build(nix): a flake builds the fork for home-manager|flake.nix flake.lock nix/*"
+  "build(nix): a flake builds the VM's third-party binaries reproducibly|nix/*"
 )
 
 work=$(mktemp -d)
