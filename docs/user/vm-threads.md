@@ -14,9 +14,10 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 ## What a VM thread doesn't isolate
 
-- **A flaw in Firecracker or KVM**: code that gets out of the VM lands in the Firecracker process on the host. How much it reaches there depends on whether the [jailer](#the-jailer) is installed:
-  - **Jailed**: Firecracker runs as a user ID of that VM's own, not as you, in a folder holding only that VM's own files, with no network at all, and with Firecracker's seccomp filters. Your files, your network, your local services and other VMs are out of sight, and that user ID can't open your files or other VMs' even if it gets out of the folder. Like any user on the host, it can still read files everyone may read.
-  - **Without the jailer**: Firecracker runs as your user with no network. It can read your files but write only that VM's own folder. Code that also gets past its seccomp filters has the rest of your user's access.
+- **A flaw in Firecracker or KVM**: code that gets out of the VM lands in the Firecracker process on the host. How much it reaches there depends on the VM's isolation level, the strongest your host allows, shown under **Availability** in the VM isolation settings and in the VM badge's tooltip:
+  - **Jailed**, once the [jailer](#the-jailer) is installed: Firecracker runs as a user ID of that VM's own, not as you, in a folder holding only that VM's own files, with no network at all, and with Firecracker's seccomp filters. Your files, your network, your local services and other VMs are out of sight, and that user ID can't open your files or other VMs' even if it gets out of the folder. Like any user on the host, it can still read files everyone may read.
+  - **Isolated**, with no setup as root: the same, except that the user ID is one of your subordinate user IDs (`/etc/subuid`), one per VM. Your home folder, your session's services and other VMs are out of reach.
+  - **Contained**, where neither works: Firecracker runs as your user with no network. It can read your files but write only that VM's own folder. Code that also gets past its seccomp filters has the rest of your user's access.
 
   Either way, don't use a VM thread in place of a separate machine or user account.
 
@@ -30,7 +31,8 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
 - In the [Flatpak](./flatpak.md), the app's access to run programs on the host (`org.freedesktop.Flatpak`, on unless you removed it): its server runs VMs from the host, never from inside the sandbox.
 - KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise; installing the [jailer](#the-jailer) takes `sudo` once.
-- A systemd user manager: each VM runs as a systemd user service of the server's user (or, [jailed](#the-jailer), a system service). Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
+- For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service, and otherwise don't start, with **Availability** saying why.
+- A systemd user manager: each VM runs as a systemd user service of the server's user (or, [jailed](#the-jailer), a system service), started through F10 Code's VM launcher, `f10-vm-launch`. Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
 - `git` and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`. With the [jailer](#the-jailer), also `setfacl` (the `acl` package).
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
 - A Claude instance signed in with a Claude subscription or an Anthropic API key. Instances that use a custom `ANTHROPIC_BASE_URL` or router, Bedrock, Vertex, or an `apiKeyHelper` can't run VM threads.
@@ -96,8 +98,8 @@ The script has your user name, uid and group, the URLs and checksums of Firecrac
 
 Whatever prints the script decides what root runs. If your user can change the install that prints it (a checkout, or an install in your home folder), anything running as your user could change the script too. Read the script before you run it, or print it from an install only root can change, such as the packaged desktop app or a system-wide `f10`.
 
-- Once it's installed, every VM runs jailed from its next start, and the VM badge's tooltip in the thread header says so. A VM made before moves to `/var/lib/f10-vm/<uid>` on its next start, with its disk; a hibernated one starts fresh instead of resuming.
-- **Require the jailer** turns on by itself the first time the server sees the setup. While it's on, a VM never starts without the jailer: if the setup is missing or out of date, starting fails and shows the install command. Turning it off asks for confirmation; VMs then run without the jailer whenever the setup isn't working. A VM that already moved to `/var/lib/f10-vm` never starts without it.
+- Once it's installed, every VM runs jailed from its next start, and the VM badge's tooltip in the thread header says so. A VM made before moves to `/var/lib/f10-vm/<uid>` on its next start, with its disk; a hibernated one starts fresh instead of resuming. A contained VM likewise moves to `vm/slots` when it first runs isolated.
+- **Require the jailer** turns on by itself the first time the server sees the setup. While it's on, a VM never starts without the jailer: if the setup is missing or out of date, starting fails and shows the install command. Turning it off asks for confirmation; VMs then run at the strongest level left whenever the setup isn't working. A VM never runs below a level it has already run at: one that moved to `/var/lib/f10-vm` never starts without the jailer, and one that ran isolated never runs contained.
 - The install also saves the script that removes it, `/var/lib/f10-vm/<uid>/uninstall`, so it always matches what was installed; `f10 vm uninstall-jailer` shows the command. `sudo sh /var/lib/f10-vm/<uid>/uninstall` removes the setup and releases the reserved user IDs, and refuses while a jailed VM runs or while any jailed VM has a disk: add `--yes` to delete those disks, or `--keep-data` to keep them. VMs don't move back: with their disks deleted, those threads get a fresh VM from the thread's branch; with them kept, their VMs can't start until you install the jailer again, and the uninstall script stays beside them to delete them later with `--yes`.
 - Jailed VMs are systemd system services (`f10-vm-<uid>@<number>.service`, where the number is the VM's slot and the end of its user ID), so `journalctl -u 'f10-vm-*'` shows what systemd saw, which may need `sudo`.
 
@@ -238,7 +240,7 @@ The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).
 
-Each VM's disk is in `vm/threads` in the T3 home folder, or in `/var/lib/f10-vm/<uid>/slots` when it runs jailed, and **Delete VM** frees it; archiving the thread keeps it. A disk doesn't shrink when the VM deletes files, only when you delete the VM. Keep the `vm` folder on one file system: don't move `vm/threads` or `vm/images` to another disk with a link.
+Each VM's disk is in `vm/threads` in the T3 home folder, `vm/slots` when it runs isolated, or `/var/lib/f10-vm/<uid>/slots` when it runs jailed, and **Delete VM** frees it; archiving the thread keeps it. A disk doesn't shrink when the VM deletes files, only when you delete the VM. Keep the `vm` folder on one file system: don't move `vm/threads`, `vm/slots` or `vm/images` to another disk with a link.
 
 When a VM fails to start or stops unexpectedly, its folder holds `serial.log` (the VM's console) and `firecracker.log`, and `journalctl --user -u 'f10-vm-*'` shows what systemd saw (for a jailed VM, see [The jailer](#the-jailer)).
 

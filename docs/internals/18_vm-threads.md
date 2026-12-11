@@ -9,19 +9,31 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 
 ## The boundary
 
-- **Two modes, picked per start.** With the per-user jailer setup installed (`vm install-jailer`,
+- **Three isolation levels, the strongest the host allows, picked per start.** **Jailed** while
+  the per-user jailer setup works (`vm install-jailer`,
   [`jailerScript.ts`](../../packages/vm-firecracker/src/jailerScript.ts),
-  [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)), every VM runs **jailed**; without
-  it, **unjailed**. `chooseHome` in
-  [`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts) is the
-  only place that decides. Unjailed, Firecracker runs as the server's OS user; jailed, as its
-  slot's own uid ([below](#jailed-vms-own-uids)). Its seccomp filters apply in both.
-  [SECURITY.md](../../SECURITY.md) records what each mode leaves in reach of an escape.
+  [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)): Firecracker runs as its slot's own
+  uid ([below](#jailed-vms-own-uids)). **Isolated** where user namespaces work and the user has
+  65,536 subordinate ids: Firecracker runs as a subordinate uid of its slot's, in a bubblewrap jail,
+  under Landlock ([below](#isolated-vms)). **Contained** otherwise, only where systemd sandboxes a
+  user unit: Firecracker runs as the server's OS user in that sandbox, under Landlock. With none
+  possible a start refuses, naming the fix. `chooseIsolation` in
+  [`launcher.ts`](../../packages/vm-firecracker/src/launcher.ts) decides from the jailer setup and
+  the launcher's `probe`; `chooseHome` in
+  [`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts) applies it.
+  Firecracker's seccomp filters apply at every level. [SECURITY.md](../../SECURITY.md) records what
+  each leaves in reach of an escape.
+- **Rootless levels start through `f10-vm-launch`.** The launcher is pinned, fixed-purpose and
+  never general: it runs only the pinned bwrap and Firecracker, checked against sha256s built into
+  it, and builds their arguments itself (on Ubuntu its AppArmor profile grants it user namespaces,
+  so a pass-through would be a bypass). A root install puts it in `/usr/libexec/f10-vm`, which wins;
+  otherwise it is the T3 home's `vm/bin`. Landlock is required: without it the launcher refuses, and
+  so does the level choice.
 - **Jailed: a system unit from a root-owned template.** `f10-vm-<uid>@<slot>.service` runs
   Firecracker's jailer as root (`ExecStart=!`) inside the unit's own mount namespace and an empty
   network namespace (`PrivateNetwork=`), and the jailer drops to the slot's uid. `!`, not `+`:
-  `+` skips the unit's sandboxing (`VM_UNIT_SANDBOX` in `jailer.ts`, which both modes share), and
-  the jailer's root steps fit inside it.
+  `+` skips the unit's sandboxing (`VM_UNIT_SANDBOX` in `jailer.ts`, which the contained unit
+  shares), and the jailer's root steps fit inside it.
 - **Root never acts in a folder the user can write.** The jailer works by path as root
   (`pivot_root`, `mkdir`, `chown`, `mknod`) in its jail root, so the jail root is a root-owned
   folder on a tmpfs only the unit sees (`TemporaryFileSystem=`), and the thread directory is
@@ -34,8 +46,8 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   (tun by its class, `char-misc`: systemd drops a path entry whose node is missing, and the
   jailer's `mknod` then fails), and its system call filter covers
   Firecracker until Firecracker installs its own, after the VM is built: booting and restoring a
-  snapshot run under the unit's filter alone. These live in the jailed unit only, since the unjailed
-  user unit can't open `/dev/kvm` under a device policy. Never add `PrivateDevices=`, which hides
+  snapshot run under the unit's filter alone. These live in the jailed unit only, since a user unit
+  can't open `/dev/kvm` under a device policy. Never add `PrivateDevices=`, which hides
   `/dev/kvm` from the jailer.
 - **The polkit rule is narrow and fails closed.** The user starts, stops and cleans exactly their
   own `f10-vm-<uid>@<5 digits>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
@@ -77,28 +89,34 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   mode, and the root-owned per-user `VERSION`, written last, vouches for what the user can't read
   (polkit's folder). `VERSION` records the install format and both binaries' sha256s, so a new pin, not
   only a format bump, reads as `outdated`.
-- **Unjailed: a transient user unit.** Without the setup, each VM is a transient
+- **Rootless: a transient user unit.** Isolated and contained, each VM is a transient
   `f10-vm-<id>.service` in the user manager over D-Bus
   ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread
   directory as its working directory. It starts through `env -i`: a unit inherits the user
   manager's whole environment (SSH agent, session bus, display), and the process an escape lands
-  in must hold none of it. It gets the jailed unit's sandboxing inside a user namespace of the
-  user's own uid (a user manager namespaces only there), with only the thread directory writable
-  and no `PrivateTmp=`, which would hide a T3 home under `/tmp`. A server inside the user manager
-  orders its VMs `Before=` its own unit,
-  so a shutdown stops them only after the server could hibernate them; jailed units order
-  themselves `Before=user@<uid>.service` for the same reason. No user manager (a headless server
-  without lingering) means no VM threads, in either mode. VMs are outside the agent slice; their
-  machine config bounds their memory.
+  in must hold none of it. Contained, it gets the jailed unit's sandboxing inside a user namespace
+  of the user's own uid (a user manager namespaces only there), with only the thread directory
+  writable and no `PrivateTmp=`, which would hide a T3 home under `/tmp`. Isolated, its only
+  property is `UMask=0007`: every `VM_UNIT_SANDBOX` property breaks `newuidmap` in a user unit
+  (no_new_privs, or the user namespace systemd makes), and the launcher's jail stands in for them.
+  Where AppArmor blocks user namespaces (stock Ubuntu), systemd silently drops a user unit's mount
+  sandbox, so `contained` refuses there (the probe's `containedSandbox`). MainPID is the launcher's,
+  not Firecracker's: nothing in the runtime reads it, and a stop ends the whole unit. A server
+  inside the user manager orders its VMs `Before=` its own unit, so a shutdown stops them only after
+  the server could hibernate them; jailed units order themselves `Before=user@<uid>.service` for
+  the same reason. No user manager (a headless server without lingering) means no VM threads, at
+  any level. VMs are outside the agent slice; their machine config bounds their memory.
 - **Units get host paths, so the server runs on the host.** Either unit opens the files the server
   names (T3 home, images, thread directory) in the host's mount namespace. The Flatpak therefore
   starts its server outside the sandbox (`flatpak-spawn --host`,
   [`DesktopFlatpak.ts`](../../apps/desktop/src/app/DesktopFlatpak.ts)); a server that finds
   `/.flatpak-info` is inside one and reports `flatpak-sandbox` instead of starting VMs.
-- **`vmRequireJailer` closes the fallback.** The server turns it on the first time it sees a
-  working setup, and only the user turns it off, behind a confirmation. While it's on, a start
-  without a working setup fails with the install command. A thread whose disk already moved under
-  the jailer refuses to start unjailed whatever the setting, since its old directory is gone.
+- **`vmRequireJailer` refuses anything below the strongest level.** While the jailer exists that
+  is `jailed` (`isolated` once `vm:prove --ignore-jailer` has the server ignore it,
+  `T3CODE_VM_IGNORE_JAILER`). The server turns it on the first time it sees a working setup, and
+  only the user turns it off, behind a confirmation. While it's on, a start without a working setup
+  fails with the install command. A disk never moves to a weaker level, whatever the setting: a
+  thread whose disk is jailed or isolated refuses to start below that.
 - **Two channels, both vsock.** The host reaches the guest agent
   ([`native/vm-agent`](../../native/vm-agent), vsock port 1024) to run commands, terminals and file
   copies, one connection per process. The agent runs as guest root to start processes as `agent`,
@@ -113,9 +131,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   the VM's unit and the server that owns it. At startup the runtime lists `f10-vm-*` units on the
   user manager, and `f10-vm-<uid>@*` units on the system manager where the jailed root exists, and
   stops only those whose record's server is gone; a unit no record names belongs to another T3
-  home and stays. Servers that share a T3 home share `vm/threads`, and all of a user's T3 homes
-  share the jailed root and its slot map (VM ids include the state directory's hash); `ensure`
-  refuses a VM another live server runs.
+  home and stays. Servers that share a T3 home share `vm/threads` and `vm/slots`, and all of a
+  user's T3 homes share the jailed root and its slot map (VM ids include the state directory's
+  hash); `ensure` refuses a VM another live server runs.
 
 ## Jailed VMs' own uids
 
@@ -176,23 +194,47 @@ access ([`vmAccess.ts`](../../packages/vm-firecracker/src/vmAccess.ts),
   means recursive chowns), a user or template file per slot, a root launcher mapping threads to
   uids (new root code), and a shared group (Firecracker drops supplementary groups).
 
+## Isolated VMs
+
+An isolated VM's Firecracker runs as a subordinate uid and gid of the user's, one per slot, with no
+groups, capabilities or other ids mapped, so an escape reaches neither the user's files nor
+another VM's. It needs no root setup on Fedora: `newuidmap`/`newgidmap` grant the user's own
+`/etc/subuid` and `/etc/subgid` lines.
+
+- **Ids from the top of the range.** Slot `n` runs as `start + count - 1 - n` of each range, which
+  the launcher computes the same way from `--slot`, so rootless Podman, which takes ids from the
+  bottom, rarely meets them. Slots stop at half the smaller range; a VM holding a slot the range no
+  longer allows refuses to start. Fewer than 65,536 ids means `contained`, with a `usermod` command
+  for a free range as the fix.
+- **The launcher stages the slot as the namespace's root, the user.** bwrap's `--bind-fd`
+  re-resolves `/proc/self/fd/N` after the uid switch, so it can't hide the path; binds are made
+  before the uid drops. The VM's uid never resolves a path under `$HOME`, so nothing goes on the
+  home's ACL. The slot directory still gets the [same ACL entries](#jailed-vms-own-uids) as a jailed
+  one, with the same `restrictRun` before the guest runs.
+- **`run/` starts empty every time.** Under Landlock, Firecracker can't unlink a stale socket.
+- **Slots and their map are the T3 home's** (`vm/slots`, `vm/slot-map`), so isolated VMs link the
+  home's own images, drives and layers without store copies. Two T3 homes of one user can hand the
+  same slot, and so the same uid, to two VMs; each still sees only its own slot in its jail.
+
 ## Layout
 
 A VM root holds the thread directories and the stores their boot files are hard-linked from. The
-unjailed root is `<T3 home>/vm`, with `threads/<thread>`. The jailed root is
+T3 home's root is `<T3 home>/vm`, with `threads/<thread>` contained and `slots/<slot>` isolated.
+The jailed root is
 `/var/lib/f10-vm/<uid>`, with `slots/<slot>`, named by the unit's instance because systemd makes it,
 and its own copies of the image, agent and Claude drives (`storeCopy`) and its own `layers`,
 because hard links can't cross file systems. A jailed boot removes copies no thread links that
 are over an hour old and aren't the current copy of its own source, so copies of a swept image
-folder follow it. Mirrors and the proxy CA stay in the T3 home in both
-modes. Firecracker sees the thread directory as `work` in its working directory: the jail root
-jailed, the thread directory itself unjailed, which holds a `work -> .` link. Every path it is
-given (`VM_WORK` in [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)) is relative and
-starts there, so the two modes share one launch path, and snapshots record the same paths in both.
+folder follow it. Mirrors and the proxy CA stay in the T3 home at every level. Firecracker sees
+the thread directory as `work` in its working directory: the jail root jailed, the thread directory
+itself rootless, which holds a `work -> .` link. Every path it is given (`VM_WORK` in
+[`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)) is relative and starts there, so all
+levels share one launch path, and snapshots record the same paths in each.
 
-Installing the setup moves each VM on its next start (`moveToJailed`): its sparse data disk is
-copied, its layer adopted by the jailed layer store (whose link count still guards it), its
-hibernation snapshot dropped, and its old directory removed. A VM jailed before slots existed
+A disk only moves up a level, on its next start. Contained to isolated is a rename into the slot
+(`moveIntoSlot`), on one file system. Installing the jailer setup moves a contained or isolated VM
+(`moveToJailed`): its sparse data disk is copied, its layer adopted by the jailed layer store (whose
+link count still guards it), its hibernation snapshot dropped, and its old directory removed. A VM jailed before slots existed
 kept its directory in the jailed root's `threads/<vm id>`, which only root can remove: its first
 start takes a slot, has the slot's unit make the slot directory as above, then moves
 the contents in by rename (`moveIntoSlot`), keeping the inodes and mtimes a snapshot's inputs
