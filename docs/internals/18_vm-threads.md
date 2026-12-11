@@ -112,7 +112,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 A VM root holds `threads/<id>/`, the thread directory, and the stores its boot files are
 hard-linked from. The unjailed root is `<T3 home>/vm`; the jailed root is `/var/lib/f10-vm/<uid>`,
 with its own copies of the image, agent and Claude drives (`storeCopy`) and its own `layers`,
-because hard links can't cross file systems. Mirrors and the proxy CA stay in the T3 home in both
+because hard links can't cross file systems. A jailed boot removes copies no thread links that
+are over an hour old and aren't the current copy of its own source, so copies of a swept image
+folder follow it. Mirrors and the proxy CA stay in the T3 home in both
 modes. Firecracker sees the thread directory as `work` in its working directory: the jail root
 jailed, the thread directory itself unjailed, which holds a `work -> .` link. Every path it is
 given (`VM_WORK` in [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)) is relative and
@@ -305,8 +307,8 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
   project, that image, the committed script's blob and the settings script; a new disk gets the
   newest fresh one with its hash, so a change to any of them makes a new one. A project with
   neither script gets no setup VM, no extra drive and the plain boot arguments. Its store, link
-  count and sweep work as a layer's do, and a sweep after a link also removes unlinked images made
-  over another image.
+  count and sweep work as a layer's do, per setup key: servers sharing a T3 home with other images
+  each keep the newest fresh setup image over their own.
 - **A setup image is only booted over the image it was made over.** Unlike `/workspace`, the
   root's overlay keeps nothing, so a disk is not bound to its setup image: a cold boot over an
   updated image first links the project's setup image for it, made then if needed. The image a
@@ -319,12 +321,32 @@ same store, apart from the layers (`setup.img` in the thread directory), which t
 
 ## The VM image
 
-A packaged server fills its images folder (`<T3 home>/vm/images`) and keeps it current
-([`VmImageUpdater`](../../apps/server/src/vm/VmImageUpdater.ts),
-[`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)). Each file's `<name>.inputs`
-records what it was made from: the guest files in
+An image is `rootfs.ext4`, `vmlinux` and `firecracker` in a folder of its own,
+`<T3 home>/vm/images/<hash>` ([`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)).
+The hash (`imageInputsHash`) covers what the files are made from: the guest files in
 [`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), which the server bundle
-inlines, and the Firecracker and kernel pins.
+inlines, and the Firecracker and kernel pins. Each file's `<name>.inputs` records its share, so a
+folder an interrupted download left half-made is completed, never booted.
+
+- **A server only touches its own folder.** It computes the hash from its own guest files and
+  boots, downloads into, or builds only that folder, so servers of different versions sharing a
+  T3 home (the desktop app, `npx t3`, dev servers) never replace each other's image, and a dev
+  server never boots one made from other guest files than its checkout's. The hash covers the pins,
+  unlike CI's `rootfsInputsHash`, because servers with one root filesystem and different
+  Firecracker or kernel pins would otherwise overwrite each other's pinned files.
+- **A sweep removes folders nobody uses** ([`imageFolders.ts`](../../packages/vm-firecracker/src/imageFolders.ts)):
+  one unused for 14 days that no thread links, except the two most recently used. A boot rewrites
+  the folder's `last-used` before it links anything from it; that file's mtime (or the newest of
+  the folder's, before its first boot) is when it was used. Thread directories hard-link
+  `rootfs.ext4` and `vmlinux`, or jailed, the jailed store's copies of them, which are named from
+  the source's identity, so those link counts say whether a VM holds the folder, hibernated ones
+  included, as in the layer store. Servers sharing the home sweep it in the background at start and
+  after each boot's mark, with no lock: the sweep moves a folder aside, checks it again there, and
+  moves it back if a boot marked or linked it meanwhile; a sweep that finds something another left
+  aside settles it the same way. A boot whose mark finds no folder fetches it again, or on a dev
+  server reports it missing for `vp run vm:image`. The flat image servers from before image folders
+  kept in `vm/images` itself is swept by the same rule, moved aside the same way; such a server
+  downloads it again if it starts a VM afterwards.
 
 - **Packaged servers download the root filesystem; nothing builds it on the host.** CI builds
   `rootfs.ext4` from the guest files and publishes it under their hash, which the server computes
@@ -332,19 +354,20 @@ inlines, and the Firecracker and kernel pins.
   ([release runbook](../operations/06_f10-release.md#vm-root-filesystem)). The server checks it
   against the published sha256. There is no local fallback: a packaged server needs no Podman or
   e2fsprogs for the image, and a failed download fails the VM start, which the next one retries.
-- **Only packaged servers fetch it.** A dev server in the main checkout shares the installed
-  app's T3 home. Putting the checkout's image there would undo the app's, and the app would fetch
-  its own back. A dev server's missing image makes VM threads unavailable, and `vp run vm:image`
-  builds it locally with rootless Podman.
-- **The first VM start fetches it.** A missing image doesn't make VM threads unavailable; the
-  first start waits for it, so a home where nobody starts a VM never downloads one. Availability
-  checks only report the missing image, so a client can say what the first start will do.
+- **Only packaged servers fetch it.** A dev server's guest files may be ones CI never built, so a
+  missing folder makes its VM threads unavailable, and `vp run vm:image` builds the checkout's
+  folder locally with rootless Podman.
+- **The first VM start fetches it.** A home without any image doesn't make VM threads unavailable;
+  the first start waits for it, so a home where nobody starts a VM never downloads one.
+  Availability checks only report the missing image, so a client can say what the first start
+  will do. Once the home has an image, a new version's folder downloads in the background, as an
+  update.
 - **There is one image, and it is the server's.** No setting points elsewhere, so every image a
   packaged server boots is one made for its guest files. Projects customize it with a setup run
   over it ([Project layers](#project-layers)), never with a replacement image the server can't
   keep in step with them.
-- **VM starts wait for it.** A start holds while the image is replaced and refuses an image the
-  server can't update, so a guest never runs units or scripts from another server version.
+- **VM starts wait for it.** A start holds while the image downloads and refuses one the server
+  can't complete, so a guest never runs units or scripts from another server version.
 
 Neither Claude nor the guest agent is in the image. Each VM boots with a read-only drive (`vdd`)
 holding the agent from the server's own bundle, in `<T3 home>/vm/agents`
@@ -467,7 +490,7 @@ from inside the guest through the thread's VM terminal: host files, network, all
 credentials, push policy, MCP, hibernation (with a 1-minute idle timeout, so it takes a few minutes), and shutdown. Run it after changing the runtime, proxy, git route,
 guest image, MCP allowlist, or a provider's VM mode. It needs KVM and an image from
 `vp run vm:image` on the temporary directory's file system, since threads hard-link it
-(`--images`; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends one cheap Claude
+(`--images` names the `vm/images` folder holding it; on a tmpfs `/tmp`, build one there with `--base-dir`), and spends one cheap Claude
 turn. From `~/.f10/userdata` it copies only the chosen instance's settings and secrets,
 read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
 them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude

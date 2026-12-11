@@ -23302,6 +23302,13 @@
     ["error"],
     " Le fichier build.log du dossier des images contient les détails. Démarrer une VM relance le téléchargement."
   ],
+  "f86d7227c830e363": [
+    "Le téléchargement de l’image de la VM a échoué : ",
+    ["error"],
+    " Le fichier ",
+    ["log"],
+    " contient les détails. Démarrer une VM relance le téléchargement."
+  ],
   "42f5e593876b1a46": [
     "L’image de la VM est obsolète, et sa mise à jour nécessite ",
     ["tool"],

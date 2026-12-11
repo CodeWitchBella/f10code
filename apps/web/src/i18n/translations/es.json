@@ -23183,6 +23183,13 @@
     ["error"],
     " El archivo build.log de la carpeta de imágenes tiene los detalles. Al iniciar una VM se vuelve a intentar."
   ],
+  "f86d7227c830e363": [
+    "No se pudo descargar la imagen de la VM: ",
+    ["error"],
+    " El archivo ",
+    ["log"],
+    " tiene los detalles. Al iniciar una VM se vuelve a intentar."
+  ],
   "42f5e593876b1a46": [
     "La imagen de la VM está desactualizada y actualizarla requiere ",
     ["tool"],

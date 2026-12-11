@@ -10,8 +10,8 @@ import {
   GUEST_IMAGE_FILES,
   guestImageInputs,
   guestImageSources,
+  imageDirectoryFor,
   staleGuestImageFiles,
-  vmImagesDirectory,
 } from "@t3tools/vm-firecracker/image";
 import { buildGuestAgent } from "@t3tools/vm-firecracker/agent";
 import * as Console from "effect/Console";
@@ -64,7 +64,6 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     onNone: () => env.T3CODE_HOME?.trim() || path.join(home, HOME_DIRECTORY_NAME),
     onSome: (baseDir) => path.resolve(baseDir),
   });
-  const directory = vmImagesDirectory(baseDir, path);
   const output = (chunk: Uint8Array) => Effect.sync(() => process.stdout.write(chunk));
   yield* buildGuestAgent(
     path.resolve(yield* path.fromFileUrl(new URL("..", import.meta.url))),
@@ -72,6 +71,9 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   );
   const sources = yield* guestImageSources;
   const inputs = yield* guestImageInputs(sources);
+  // The folder for exactly these sources, which only servers with them and its pins boot.
+  const directory = yield* imageDirectoryFor(baseDir, inputs);
+  yield* Console.log(`Building the VM image in ${directory}`);
   const files = input.force ? GUEST_IMAGE_FILES : yield* staleGuestImageFiles(directory, inputs);
   const found = files.includes("rootfs.ext4")
     ? yield* findGuestImageBuildTools(env.PATH)

@@ -371,14 +371,11 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
 
   /**
    * Removes a repository's layers and setup images that no thread links and no new disk would
-   * get (all but the newest fresh layer, and the newest fresh image of each setup, over `image`
-   * when given), and builds a stopped server left behind.
+   * get (all but the newest fresh layer, and the newest fresh image of each setup), and builds a
+   * stopped server left behind. A setup's key holds the image it runs over, so servers sharing
+   * the home with other images keep their own.
    */
-  const sweepRepository = Effect.fn("ProjectLayers.sweepRepository")(function* (
-    store: string,
-    image?: string,
-  ) {
-    const current = image === undefined ? undefined : sha256(image);
+  const sweepRepository = Effect.fn("ProjectLayers.sweepRepository")(function* (store: string) {
     const now = yield* Clock.currentTimeMillis;
     const names = yield* fs.readDirectory(store);
     const kept = new Set<string | undefined>();
@@ -390,11 +387,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
       kept.clear();
       for (const name of newestFirst(names, pattern)) {
         const key = keyOf(name);
-        const madeOver = SETUP_NAME.exec(name)?.[2];
-        if (
-          !kept.has(key) &&
-          (current === undefined || madeOver === undefined || madeOver === current)
-        ) {
+        if (!kept.has(key)) {
           kept.add(key);
           if (isFresh(name, now)) continue;
         }
@@ -550,7 +543,7 @@ export const makeProjectLayers = Effect.fnUntraced(function* (options: {
         store,
         Effect.gen(function* () {
           yield* fs.rename(pending, input.target).pipe(Effect.mapError(linkError));
-          yield* sweepRepository(store, input.setup.image).pipe(Effect.ignore);
+          yield* sweepRepository(store).pipe(Effect.ignore);
         }),
       );
     }),

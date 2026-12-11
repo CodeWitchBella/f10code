@@ -24,7 +24,10 @@ export type VmHostProbe =
       readonly tools: VmHostTools;
     };
 
-/** Where the VM image is: a packaged server builds and keeps it, and `vp run vm:image` writes it. */
+/**
+ * Where the VM images are, one folder per image (`currentImageDirectory`): a packaged server
+ * downloads its own, and `vp run vm:image` builds the checkout's.
+ */
 export const vmImagesDirectory = (baseDir: string, path: Path.Path) =>
   path.join(baseDir, "vm", "images");
 
@@ -60,7 +63,8 @@ const unavailable = (
 
 /** Checks what a VM needs on this host, in the order a user would fix it. */
 export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
-  readonly baseDir: string;
+  /** The server's own image folder. */
+  readonly imageDirectory: string;
   readonly kvmDevice: string;
   readonly searchPath: string | undefined;
   /** Why the server has no guest agent to give a VM, as `guestAgentDrive.missingGuestAgent`. */
@@ -111,7 +115,7 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
     return unavailable("systemd-user-manager-missing", userManager);
   }
 
-  const images = vmImagesDirectory(input.baseDir, path);
+  const images = input.imageDirectory;
   const files: VmHostFiles = {
     rootfs: path.join(images, "rootfs.ext4"),
     kernel: path.join(images, "vmlinux"),

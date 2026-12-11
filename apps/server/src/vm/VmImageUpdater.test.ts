@@ -2,8 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   type buildGuestImage,
-  guestImageInputs,
-  guestImageSources,
+  currentImageDirectory,
   VmImageDownloadError,
 } from "@t3tools/vm-firecracker/image";
 import * as Digest from "effect/crypto/Digest";
@@ -20,26 +19,21 @@ import * as VmImageUpdater from "./VmImageUpdater.ts";
 
 type BuildInput = Parameters<typeof buildGuestImage>[0];
 
-// A T3 home whose default image has current pinned files and a root filesystem built from older
-// inputs.
+// A T3 home with only an earlier version's image, in its own folder.
 const staleHome = Effect.fn(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "vm-image-updater-test-" });
-  const images = path.join(baseDir, "vm", "images");
-  yield* fs.makeDirectory(images, { recursive: true });
-  const inputs = yield* guestImageInputs(yield* guestImageSources);
+  const earlier = path.join(baseDir, "vm", "images", "0".repeat(64));
+  yield* fs.makeDirectory(earlier, { recursive: true });
   for (const name of ["firecracker", "vmlinux", "rootfs.ext4"] as const) {
-    yield* fs.writeFileString(path.join(images, name), "file\n");
-    yield* fs.writeFileString(
-      path.join(images, `${name}.inputs`),
-      name === "rootfs.ext4" ? "older inputs\n" : inputs[name],
-    );
+    yield* fs.writeFileString(path.join(earlier, name), "file\n");
+    yield* fs.writeFileString(path.join(earlier, `${name}.inputs`), "older inputs\n");
   }
-  return { baseDir, images };
+  return { baseDir, earlier, images: yield* currentImageDirectory(baseDir) };
 });
 
-// Records each build and lands its files' records once `release` is done.
+// Records each build and lands its files once `release` is done.
 const fakeBuild = Effect.fn(function* (outcome: "succeed" | "fail") {
   const builds = yield* Ref.make<ReadonlyArray<BuildInput>>([]);
   const release = yield* Deferred.make<void>();
@@ -54,6 +48,7 @@ const fakeBuild = Effect.fn(function* (outcome: "succeed" | "fail") {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       for (const name of input.files) {
+        yield* fs.writeFileString(path.join(input.directory, name), "file\n");
         yield* fs.writeFileString(path.join(input.directory, `${name}.inputs`), input.inputs[name]);
       }
     });
@@ -68,7 +63,7 @@ const DOWNLOAD_FAILED = `${ROOTFS_URL} answered HTTP 404.`;
 
 describe("VmImageUpdater", () => {
   it.layer(layer)((it) => {
-    it.effect("replaces a stale default image once, in the background, and logs the build", () =>
+    it.effect("downloads a new version's image once, in the background, into its own folder", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -89,9 +84,12 @@ describe("VmImageUpdater", () => {
 
         const builds = yield* Ref.get(fake.builds);
         assert.equal(builds.length, 1);
-        assert.deepEqual(builds[0]?.files, ["rootfs.ext4"]);
+        assert.equal(builds[0]?.directory, home.images);
+        assert.deepEqual(builds[0]?.files, ["firecracker", "vmlinux", "rootfs.ext4"]);
         assert.deepEqual(builds[0]?.rootfs, { download: ROOTFS_BASE_URL });
         assert.equal(yield* fs.readFileString(path.join(home.images, "build.log")), "building\n");
+        // The earlier version's image stays for its servers.
+        assert.equal(yield* fs.readFileString(path.join(home.earlier, "rootfs.ext4")), "file\n");
         assert.equal((yield* changes.pipe(Stream.take(2), Stream.runCollect)).length, 2);
         assert.isUndefined(yield* updater.status);
         assert.isUndefined(yield* updater.gate);
@@ -100,6 +98,7 @@ describe("VmImageUpdater", () => {
 
     it.effect("keeps a failure for availability checks, and a VM start retries it", () =>
       Effect.gen(function* () {
+        const path = yield* Path.Path;
         const home = yield* staleHome();
         const fake = yield* fakeBuild("fail");
         yield* Deferred.succeed(fake.release, undefined);
@@ -113,9 +112,13 @@ describe("VmImageUpdater", () => {
         const error = yield* Effect.flip(first ?? Effect.die("the start didn't wait"));
         assert.equal(
           error.message,
-          `Downloading the VM image failed: ${DOWNLOAD_FAILED} build.log in the images folder has the details.`,
+          `Downloading the VM image failed: ${DOWNLOAD_FAILED} ${path.join(home.images, "build.log")} has the details.`,
         );
-        const failed = { status: "failed", detail: DOWNLOAD_FAILED } as const;
+        const failed = {
+          status: "failed",
+          detail: DOWNLOAD_FAILED,
+          log: path.join(home.images, "build.log"),
+        } as const;
         assert.deepEqual(yield* updater.status, failed);
         assert.deepEqual(yield* updater.status, failed);
         assert.equal((yield* Ref.get(fake.builds)).length, 1);

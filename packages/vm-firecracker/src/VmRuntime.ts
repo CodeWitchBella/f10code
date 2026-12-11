@@ -268,7 +268,7 @@ export type VmError =
 export class VmRuntimeConfig extends Context.Service<
   VmRuntimeConfig,
   {
-    /** The T3 home: the image is in `<baseDir>/vm/images`, thread VMs live in `<baseDir>/vm/threads`. */
+    /** The T3 home: images are in `<baseDir>/vm/images`, thread VMs live in `<baseDir>/vm/threads`. */
     readonly baseDir: string;
     /** Identifies the owning server in pid records, since dev servers can share a T3 home. */
     readonly stateDir: string;

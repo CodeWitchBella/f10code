@@ -22895,6 +22895,13 @@
     ["error"],
     " build.log in the images folder has the details. Starting a VM tries again."
   ],
+  "f86d7227c830e363": [
+    "Downloading the VM image failed: ",
+    ["error"],
+    " ",
+    ["log"],
+    " has the details. Starting a VM tries again."
+  ],
   "42f5e593876b1a46": [
     "The VM image is out of date, and updating it needs ",
     ["tool"],

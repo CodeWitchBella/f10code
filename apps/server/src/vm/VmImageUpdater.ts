@@ -1,7 +1,7 @@
 /**
  * Downloads the VM image (the pinned files, and the root filesystem CI built from this server's
- * guest files) on the first VM start, and keeps it current: stale files are replaced in the
- * background and VM starts wait, so a server never boots an image made for another version.
+ * guest files) into this server's own image folder on the first VM start, and completes it when
+ * it isn't: VM starts wait, so a server never boots an image made for another version.
  */
 import type { VmImageStatus } from "@t3tools/contracts";
 import {
@@ -10,6 +10,7 @@ import {
   GUEST_IMAGE_FILES,
   guestImageInputs,
   guestImageSources,
+  imageDirectoryFor,
   staleGuestImageFiles,
   VM_ROOTFS_BASE_URL,
   vmImagesDirectory,
@@ -42,10 +43,10 @@ type BuildServices =
 
 export class VmImageUpdateError extends Schema.TaggedError<VmImageUpdateError>()(
   "VmImageUpdateError",
-  { detail: Schema.String },
+  { detail: Schema.String, log: Schema.String },
 ) {
   override get message(): string {
-    return `Downloading the VM image failed: ${this.detail} build.log in the images folder has the details.`;
+    return `Downloading the VM image failed: ${this.detail} ${this.log} has the details.`;
   }
 }
 
@@ -53,7 +54,12 @@ type State =
   | { readonly _tag: "idle" }
   | { readonly _tag: "building"; readonly done: Deferred.Deferred<void, VmImageUpdateError> }
   // Availability checks leave it for the next VM start (or restart) to retry.
-  | { readonly _tag: "failed"; readonly inputs: string; readonly detail: string };
+  | {
+      readonly _tag: "failed";
+      readonly inputs: string;
+      readonly detail: string;
+      readonly log: string;
+    };
 
 export class VmImageUpdater extends Context.Service<
   VmImageUpdater,
@@ -96,12 +102,29 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
   const state = yield* Ref.make<State>({ _tag: "idle" });
   const changes = yield* PubSub.unbounded<void>();
 
+  // Whether this home has any image yet, such as one an earlier version of this server used.
+  const hasAnyImage = Effect.gen(function* () {
+    const root = vmImagesDirectory(options.baseDir, path);
+    const entries = yield* fs
+      .readDirectory(root)
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    if (entries.includes("rootfs.ext4")) return true;
+    for (const entry of entries) {
+      const file = path.join(root, entry, "rootfs.ext4");
+      if (yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false))) return true;
+    }
+    return false;
+  });
+
   // What the image needs: undefined when it is current.
   const inspect = Effect.gen(function* () {
-    const directory = vmImagesDirectory(options.baseDir, path);
-    const missing = !(yield* fs.exists(path.join(directory, "rootfs.ext4")));
     const sources = yield* guestImageSources;
     const inputs = yield* guestImageInputs(sources);
+    const directory = yield* imageDirectoryFor(options.baseDir, inputs);
+    // A new version's folder downloads in the background, as an update; only a home without any
+    // image waits for a VM start.
+    const missing =
+      !(yield* fs.exists(path.join(directory, "rootfs.ext4"))) && !(yield* hasAnyImage);
     const files = yield* staleGuestImageFiles(directory, inputs);
     if (files.length === 0) return undefined;
     return {
@@ -147,9 +170,10 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
           Ref.set(state, { _tag: "idle" }).pipe(Effect.andThen(Deferred.succeed(done, undefined))),
         onFailure: (cause) => {
           const detail = describe(cause);
+          const log = path.join(stale.directory, "build.log");
           return Effect.logWarning("Downloading the VM image failed", cause).pipe(
-            Effect.andThen(Ref.set(state, { _tag: "failed", inputs: stale.key, detail })),
-            Effect.andThen(Deferred.fail(done, new VmImageUpdateError({ detail }))),
+            Effect.andThen(Ref.set(state, { _tag: "failed", inputs: stale.key, detail, log })),
+            Effect.andThen(Deferred.fail(done, new VmImageUpdateError({ detail, log }))),
           );
         },
       }),
@@ -168,7 +192,11 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
         return { status: stale.missing ? "building" : "updating" } satisfies VmImageStatus;
       }
       if (current._tag === "failed" && current.inputs === stale.key) {
-        return { status: "failed", detail: current.detail } satisfies VmImageStatus;
+        return {
+          status: "failed",
+          detail: current.detail,
+          log: current.log,
+        } satisfies VmImageStatus;
       }
       if (stale.missing) return { status: "missing" } satisfies VmImageStatus;
       yield* start(stale);
@@ -201,9 +229,8 @@ const inert = VmImageUpdater.of({
 });
 
 /**
- * Only a packaged server downloads the image and keeps it current. A dev server in the main
- * checkout shares the installed app's T3 home, and putting the checkout's image there would undo
- * the app's.
+ * Only a packaged server downloads its image. A dev server's guest files can be ones CI never
+ * built, so `vp run vm:image` builds its folder.
  */
 export const layer = Layer.effect(
   VmImageUpdater,

@@ -107,9 +107,15 @@ export function resolveVmImageStatus(
       };
     case "failed":
       return {
-        message: resolve(
-          msg`Downloading the VM image failed: ${{ error: detail }} build.log in the images folder has the details. Starting a VM tries again.`,
-        ),
+        // Servers from before image folders don't name the log.
+        message:
+          image.log === undefined
+            ? resolve(
+                msg`Downloading the VM image failed: ${{ error: detail }} build.log in the images folder has the details. Starting a VM tries again.`,
+              )
+            : resolve(
+                msg`Downloading the VM image failed: ${{ error: detail }} ${{ log: image.log }} has the details. Starting a VM tries again.`,
+              ),
         problem: true,
         blocking: false,
       };

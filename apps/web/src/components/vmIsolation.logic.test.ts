@@ -165,11 +165,15 @@ describe("resolveVmImageStatus", () => {
     expect(
       resolveVmImageStatus({
         available: true,
-        image: { status: "failed", detail: "`podman` exited with code 125." },
+        image: {
+          status: "failed",
+          detail: "`podman` exited with code 125.",
+          log: "/home/u/.f10/vm/images/abc/build.log",
+        },
       }),
     ).toEqual({
       message:
-        "Downloading the VM image failed: `podman` exited with code 125. build.log in the images folder has the details. Starting a VM tries again.",
+        "Downloading the VM image failed: `podman` exited with code 125. /home/u/.f10/vm/images/abc/build.log has the details. Starting a VM tries again.",
       problem: true,
       blocking: false,
     });

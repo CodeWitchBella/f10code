@@ -8,7 +8,7 @@ const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1
 const VmDiskGib = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16_384 }));
 const VmIdleTimeoutMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }));
 
-/** Firecracker VMs for VM-isolated threads. The image is always the server's, in `<T3 home>/vm/images`. */
+/** Firecracker VMs for VM-isolated threads. The image is always the server's own, in `<T3 home>/vm/images`. */
 export const VmSettings = Schema.Struct({
   vcpuCount: VmVcpuCount.pipe(Schema.withDecodingDefault(Effect.succeed(4))),
   memoryMib: VmMemoryMib.pipe(Schema.withDecodingDefault(Effect.succeed(4096))),
@@ -199,6 +199,8 @@ export const VM_THREAD_TOOLS: ReadonlySet<string> = new Set([
 export const VmImageStatus = Schema.Struct({
   status: Schema.Literals(["missing", "building", "updating", "failed", "outdated"]),
   detail: Schema.optionalKey(Schema.String),
+  /** A failed download's `build.log`, in the image's folder. */
+  log: Schema.optionalKey(Schema.String),
 });
 export type VmImageStatus = typeof VmImageStatus.Type;
 

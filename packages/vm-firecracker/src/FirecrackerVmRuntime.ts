@@ -29,9 +29,17 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
+import * as Digest from "effect/crypto/Digest";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { probeHost, type VmHostFiles, type VmHostTools } from "./availability.ts";
+import {
+  probeHost,
+  vmImagesDirectory,
+  type VmHostFiles,
+  type VmHostTools,
+} from "./availability.ts";
+import { currentImageDirectory } from "./guestImage.ts";
+import { markImageUsed, sweepImageFolders } from "./imageFolders.ts";
 import {
   apiAnswers,
   BOOT_ARGS,
@@ -420,6 +428,12 @@ const make = Effect.gen(function* () {
     });
     yield* home.layers.sweep;
   }
+  // A dev server's guest files can change while it runs, so each probe names the folder anew.
+  const imageDirectory = currentImageDirectory(config.baseDir).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+    provideHost,
+    Effect.orDie,
+  );
 
   const threads = new Map<ThreadId, ThreadEntry>();
   const changes = yield* PubSub.unbounded<ThreadId>();
@@ -1272,6 +1286,23 @@ const make = Effect.gen(function* () {
     }
     return target;
   });
+
+  // In the background, so removing a large folder never holds up a start.
+  const sweepImages = sweepImageFolders({
+    root: vmImagesDirectory(config.baseDir, path),
+    // Jailed threads link copies of the image's files, named from the source's identity.
+    copyLinked: (file) =>
+      jailedHome === undefined
+        ? Effect.succeed(false)
+        : fs.stat(file).pipe(
+            Effect.flatMap((info) =>
+              fs.stat(path.join(jailedHome.root, "images", storeName(info, file))),
+            ),
+            Effect.map((copy) => (Option.getOrUndefined(copy.nlink) ?? 1n) > 1n),
+            Effect.orElseSucceed(() => false),
+          ),
+  }).pipe(provideHost, Effect.ignore, Effect.forkIn(layerScope), Effect.asVoid);
+  yield* sweepImages;
 
   /**
    * Where this start runs its VM: jailed whenever the setup is installed. Without it, unjailed
@@ -2359,8 +2390,9 @@ const make = Effect.gen(function* () {
           });
         }
         const settings = yield* config.settings;
+        const images = yield* imageDirectory;
         const probe = yield* probeHost({
-          baseDir: config.baseDir,
+          imageDirectory: images,
           kvmDevice: KVM_DEVICE,
           searchPath: environment.PATH,
           missingGuestAgent: guestAgentProbe,
@@ -2389,12 +2421,33 @@ const make = Effect.gen(function* () {
               }),
             ),
           );
-        }).pipe(
+        });
+        const gateImage = waitForImage.pipe(
           Effect.mapError(
             (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
           ),
         );
-        const booted = yield* waitForImage.pipe(
+        // Only a missing folder fails it: a read-only images folder still boots.
+        const markUsed = markImageUsed(images).pipe(
+          Effect.catchIf(
+            (error) => error.reason._tag !== "NotFound",
+            (cause) => Effect.logWarning("Could not mark the VM image used", { cause }),
+          ),
+        );
+        // Marked before anything links from it, so no sweep takes it from this boot; a sweep that
+        // took it first leaves it to the image's download, or `vp run vm:image` on a dev server.
+        const prepareImage = gateImage.pipe(
+          Effect.andThen(markUsed),
+          Effect.catchTags({ PlatformError: () => gateImage.pipe(Effect.andThen(markUsed)) }),
+          Effect.catchTags({
+            PlatformError: () =>
+              Effect.fail(
+                new VmUnavailableError({ reason: "rootfs-missing", detail: probe.files.rootfs }),
+              ),
+          }),
+          Effect.tap(() => sweepImages),
+        );
+        const booted = yield* prepareImage.pipe(
           Effect.andThen(chooseHome(threadId, settings)),
           Effect.flatMap((home) => boot(entry, home, probe.files, probe.tools, settings)),
           Effect.tap(({ vm }) =>
@@ -2405,7 +2458,12 @@ const make = Effect.gen(function* () {
           Effect.tapError((error) =>
             Effect.sync(() => {
               entry.failure = {
-                stage: error._tag === "VmInUseError" ? "in-use" : error.stage,
+                stage:
+                  error._tag === "VmInUseError"
+                    ? "in-use"
+                    : error._tag === "VmUnavailableError"
+                      ? "start"
+                      : error.stage,
                 message: error.message,
               };
             }),
@@ -2548,7 +2606,7 @@ const make = Effect.gen(function* () {
 
   const availability = Effect.gen(function* () {
     const { availability } = yield* probeHost({
-      baseDir: config.baseDir,
+      imageDirectory: yield* imageDirectory,
       kvmDevice: KVM_DEVICE,
       searchPath: environment.PATH,
       missingGuestAgent: guestAgentProbe,

@@ -24816,6 +24816,13 @@
     ["error"],
     " Szczegóły są w pliku build.log w folderze obrazów. Uruchomienie maszyny VM spróbuje ponownie."
   ],
+  "f86d7227c830e363": [
+    "Nie udało się pobrać obrazu VM: ",
+    ["error"],
+    " Szczegóły są w pliku ",
+    ["log"],
+    ". Uruchomienie maszyny VM spróbuje ponownie."
+  ],
   "42f5e593876b1a46": [
     "Obraz VM jest nieaktualny, a jego aktualizacja wymaga narzędzia ",
     ["tool"],

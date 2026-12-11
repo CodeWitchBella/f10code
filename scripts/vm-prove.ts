@@ -23,6 +23,7 @@ import {
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import { currentImageDirectory } from "@t3tools/vm-firecracker/image";
 import { JAILED_STATE_ROOT, jailedRoot } from "@t3tools/vm-firecracker/jailer";
 import {
   readRecord,
@@ -52,6 +53,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Command, Flag } from "effect/cli";
+import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -1713,10 +1715,15 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
   const images = Option.getOrElse(options.images, () =>
     path.join(home, HOME_DIRECTORY_NAME, "vm", "images"),
   );
-  yield* checkPrerequisites(images);
+  // The checkout's own image folder in it, the only one the server boots.
+  const folder = path.basename(
+    yield* currentImageDirectory(home).pipe(Effect.provide(Digest.layerWebCrypto)),
+  );
+  const image = path.join(images, folder);
+  yield* checkPrerequisites(image);
 
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-prove-" });
-  if ((yield* fs.stat(images)).dev !== (yield* fs.stat(temp)).dev) {
+  if ((yield* fs.stat(image)).dev !== (yield* fs.stat(temp)).dev) {
     return yield* new VmProveImagesFileSystemError({ images, temp });
   }
   const base = path.join(temp, "base");
@@ -1725,9 +1732,9 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
     instanceId: options.claudeInstance,
     model: options.model,
   });
-  // The server always boots `<T3 home>/vm/images`, and a dev server never writes there.
-  yield* fs.makeDirectory(path.join(base, "vm"), { recursive: true });
-  yield* fs.symlink(path.resolve(images), path.join(base, "vm", "images"));
+  // Only the checkout's folder, so the server's sweep never sees the others in `images`.
+  yield* fs.makeDirectory(path.join(base, "vm", "images"), { recursive: true });
+  yield* fs.symlink(path.resolve(image), path.join(base, "vm", "images", folder));
   // Claude drives the installed app made spare each run a download.
   const liveDrives = path.join(home, HOME_DIRECTORY_NAME, "vm", "claude");
   if (yield* fs.exists(liveDrives)) {
@@ -2028,7 +2035,7 @@ const command = Command.make(
     ),
     images: Flag.String("images").pipe(
       Flag.withDescription(
-        "Directory with rootfs.ext4, vmlinux and firecracker (default ~/.f10/vm/images).",
+        "Images folder holding the checkout's image, as `vp run vm:image --base-dir <dir>` builds it in <dir>/vm/images (default ~/.f10/vm/images).",
       ),
       Flag.optional,
     ),

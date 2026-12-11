@@ -9,20 +9,14 @@ commit records how.
    creates the repository's signing key and adds it to the `f10-release` environment as
    `F10_FLATPAK_GPG_PRIVATE_KEY` ([runbook](../docs/operations/06_f10-release.md#flatpak-signing-key)).
    Then the landing page can link the Flatpak.
-2. **One image folder for every server.** Servers on one T3 home share `vm/images`. Two packaged
-   servers of different versions (the desktop app and `npx t3`) each download their own guest files
-   into it, back and forth, and a dev server never updates it, so it boots whatever is there, even an
-   image built from older guest files than the checkout's. Keying the folder by the image's inputs
-   hash, as CI's rootfs manifest already is, would fix both. A folder unused for 14 days and held by
-   no VM is deleted, but the two most recently used always stay.
-3. **User config in the guest.** Sync user skills, `CLAUDE.md` and plugins read-only, on by default
+2. **User config in the guest.** Sync user skills, `CLAUDE.md` and plugins read-only, on by default
    with a switch in VM settings. `settings.json` stays out: it holds hooks, permissions and env
    values.
-4. **User MCP servers.** Run user stdio MCP servers on the host and expose them through the proxy so
+3. **User MCP servers.** Run user stdio MCP servers on the host and expose them through the proxy so
    their secrets stay out of the guest. Each server is opt-in for VM threads, off by default, since
    it is a way out of the VM.
-5. **File browser and search** for VM threads, through the exec seam.
-6. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
+4. **File browser and search** for VM threads, through the exec seam.
+5. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
    forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
 

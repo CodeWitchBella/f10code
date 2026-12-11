@@ -23254,6 +23254,13 @@
     ["error"],
     " Details stehen in build.log im Image-Ordner. Beim nächsten VM-Start wird es erneut versucht."
   ],
+  "f86d7227c830e363": [
+    "Das VM-Image konnte nicht heruntergeladen werden: ",
+    ["error"],
+    " Details stehen in ",
+    ["log"],
+    ". Beim nächsten VM-Start wird es erneut versucht."
+  ],
   "42f5e593876b1a46": [
     "Das VM-Image ist veraltet, und zum Aktualisieren wird ",
     ["tool"],

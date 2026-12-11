@@ -23207,6 +23207,13 @@
     ["error"],
     " O build.log na pasta de imagens tem os detalhes. Iniciar uma VM tenta de novo."
   ],
+  "f86d7227c830e363": [
+    "Não foi possível baixar a imagem da VM: ",
+    ["error"],
+    " O arquivo ",
+    ["log"],
+    " tem os detalhes. Iniciar uma VM tenta de novo."
+  ],
   "42f5e593876b1a46": [
     "A imagem da VM está desatualizada, e atualizá-la exige ",
     ["tool"],

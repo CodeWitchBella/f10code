@@ -25,9 +25,11 @@ import * as Ref from "effect/Ref";
 import * as References from "effect/References";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Digest from "effect/crypto/Digest";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
+import { currentImageDirectory } from "./guestImage.ts";
 import {
   BUS_POLICY_FILE,
   JAILED_STATE_ROOT,
@@ -56,19 +58,28 @@ import {
   type VmThreadRepository,
 } from "./VmRuntime.ts";
 
-// T3_VM_TEST_IMAGES tests an image other than ~/.f10's; each runtime's T3 home links to it. A
-// thread hard-links its boot files, so the images must be on the temporary directory's file system.
-const IMAGES =
-  process.env.T3_VM_TEST_IMAGES ?? NodePath.join(NodeOS.homedir(), ".f10", "vm", "images");
+// T3_VM_TEST_IMAGES tests images other than ~/.f10's; each runtime's T3 home links to the
+// checkout's folder in it. A thread hard-links its boot files, so the images must be on the
+// temporary directory's file system.
+const IMAGE_FOLDER = NodePath.basename(
+  // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- The KVM gate below picks the tests to run before any runs, and needs the checkout's image folder.
+  await Effect.runPromise(
+    currentImageDirectory("/").pipe(Effect.provide([NodeServices.layer, Digest.layerWebCrypto])),
+  ),
+);
+const IMAGE = NodePath.join(
+  process.env.T3_VM_TEST_IMAGES ?? NodePath.join(NodeOS.homedir(), ".f10", "vm", "images"),
+  IMAGE_FOLDER,
+);
 const hasKvmAndImages = (() => {
   try {
     NodeFS.accessSync("/dev/kvm", NodeFS.constants.R_OK | NodeFS.constants.W_OK);
     for (const file of ["rootfs.ext4", "vmlinux", "firecracker"]) {
-      NodeFS.accessSync(NodePath.join(IMAGES, file), NodeFS.constants.R_OK);
+      NodeFS.accessSync(NodePath.join(IMAGE, file), NodeFS.constants.R_OK);
     }
     const runtimeDir = process.env.XDG_RUNTIME_DIR;
     NodeFS.accessSync(`${runtimeDir}/systemd/private`);
-    return NodeFS.statSync(IMAGES).dev === NodeFS.statSync(NodeOS.tmpdir()).dev;
+    return NodeFS.statSync(IMAGE).dev === NodeFS.statSync(NodeOS.tmpdir()).dev;
   } catch {
     return false;
   }
@@ -207,10 +218,10 @@ const buildRuntime = (input: {
   readonly scope: Scope.Scope;
 }) =>
   Effect.sync(() => {
-    const vm = NodePath.join(input.baseDir, "vm");
-    NodeFS.mkdirSync(vm, { recursive: true });
-    if (!NodeFS.existsSync(NodePath.join(vm, "images"))) {
-      NodeFS.symlinkSync(IMAGES, NodePath.join(vm, "images"));
+    const images = NodePath.join(input.baseDir, "vm", "images");
+    NodeFS.mkdirSync(images, { recursive: true });
+    if (!NodeFS.existsSync(NodePath.join(images, IMAGE_FOLDER))) {
+      NodeFS.symlinkSync(IMAGE, NodePath.join(images, IMAGE_FOLDER));
     }
   }).pipe(
     Effect.andThen(
@@ -1114,7 +1125,7 @@ describe("FirecrackerVmRuntime", () => {
         assert.equal(yield* fs.readFileString(`${firecracker}/environ`), "");
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(directory, "vmlinux"))).ino),
-          Option.getOrUndefined((yield* fs.stat(path.join(IMAGES, "vmlinux"))).ino),
+          Option.getOrUndefined((yield* fs.stat(path.join(IMAGE, "vmlinux"))).ino),
         );
         yield* runtime.delete(threadId);
         // Only the marker that tells a deleted VM from one never made stays.
@@ -1311,7 +1322,7 @@ const installFakeJailer = (baseDir: string, version = jailerVersion()) => {
 
 /** Stand-ins for the image: a jailed start copies them, and no test here boots them. */
 const fakeImages = (baseDir: string) => {
-  const images = NodePath.join(baseDir, "vm", "images");
+  const images = NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER);
   NodeFS.mkdirSync(images, { recursive: true });
   NodeFS.writeFileSync(NodePath.join(images, "vmlinux"), "kernel");
   NodeFS.writeFileSync(NodePath.join(images, "rootfs.ext4"), "rootfs");

@@ -96,7 +96,7 @@ The rebase brings upstream's dependency bumps. Nobody bumps the fork's own pins 
 
 The fork doesn't own the cloudflared and audio.cpp pins: they follow upstream's versions, and the fork only mirrors them. The guest's Claude CLI follows the SDK version.
 
-`node scripts/f10-mirror.ts --dry-run` checks every pin against upstream or its Nix build. A new pin's f10code.app URL returns 404 until the push to `main` mirrors it, so `vm:image` can't download it yet. Put the file yourself in a scratch home at `<dir>/vm/images/<name>` (a file whose sha256 matches the pin is accepted as-is), build with `vp run vm:image --base-dir <dir>`, and run `vm:prove` in step 6 with `--images <dir>/vm/images`. A Firecracker bump also changes the jailer, which runs as root and is installed with the user's sudo (`vm install-jailer`). Before proving it, ask the user how they want it proved.
+`node scripts/f10-mirror.ts --dry-run` checks every pin against upstream or its Nix build. A new pin's f10code.app URL returns 404 until the push to `main` mirrors it, so `vm:image` can't download it yet. Put the file yourself in a scratch home's image folder, `<dir>/vm/images/<hash>/<name>` (`vp run vm:image --base-dir <dir>` prints the folder before it downloads; a file whose sha256 matches the pin is accepted as-is), build with `vp run vm:image --base-dir <dir>`, and run `vm:prove` in step 6 with `--images <dir>/vm/images`. A Firecracker bump also changes the jailer, which runs as root and is installed with the user's sudo (`vm install-jailer`). Before proving it, ask the user how they want it proved.
 
 Done when each pin is on its newest release or has a stated reason to stay, and the dry run passes.
 

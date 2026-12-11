@@ -2,7 +2,8 @@
 /**
  * The VM image: the pinned Firecracker binary and guest kernel, and `rootfs.ext4` from `../image`,
  * built with rootless Podman (by `vp run vm:image`, or by CI for packaged servers to download).
- * Beside each file, `<name>.inputs` records what it was made from.
+ * Each image has its own folder, `<T3 home>/vm/images/<imageInputsHash>`; beside each file,
+ * `<name>.inputs` records what it was made from.
  */
 import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
@@ -24,9 +25,9 @@ import {
   WEBSITE_URL,
 } from "@t3tools/shared/distribution";
 
-import { findHostTool, SBIN_DIRECTORIES } from "./availability.ts";
+import { findHostTool, SBIN_DIRECTORIES, vmImagesDirectory } from "./availability.ts";
 
-export { vmImagesDirectory } from "./availability.ts";
+export { vmImagesDirectory };
 
 /** A file of the image's build context. */
 export interface GuestImageSource {
@@ -167,6 +168,29 @@ export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
 
 /** Names a root filesystem's build: its folder under {@link VM_ROOTFS_BASE_URL}. */
 export const rootfsInputsHash = (inputs: GuestImageInputs) => sha256Hex(inputs["rootfs.ext4"]);
+
+/**
+ * Names an image's folder under `vm/images`. Unlike {@link rootfsInputsHash} it covers the pins
+ * too, so servers that would make any of the files differently never share a folder.
+ */
+export const imageInputsHash = (inputs: GuestImageInputs) =>
+  sha256Hex(GUEST_IMAGE_FILES.map((name) => `${name}\0${inputs[name]}`).join("\0"));
+
+/** The folder in `baseDir`'s T3 home for an image made from `inputs`. */
+export const imageDirectoryFor = Effect.fn("guestImage.directoryFor")(function* (
+  baseDir: string,
+  inputs: GuestImageInputs,
+) {
+  const path = yield* Path.Path;
+  return path.join(vmImagesDirectory(baseDir, path), yield* imageInputsHash(inputs));
+});
+
+/** This server's image folder: the one for its own guest files and pins. */
+export const currentImageDirectory = Effect.fn("guestImage.currentDirectory")(function* (
+  baseDir: string,
+) {
+  return yield* imageDirectoryFor(baseDir, yield* guestImageInputs(yield* guestImageSources));
+});
 
 /** The files in `directory` that are missing or were made from other inputs. */
 export const staleGuestImageFiles = Effect.fn("guestImage.staleFiles")(function* (
