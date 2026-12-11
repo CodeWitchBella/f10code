@@ -28,8 +28,14 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   bound into it as `work`. The jail's `/dev` nodes and Firecracker's copy live and die with that
   tmpfs, out of the user's reach. The tmpfs is mounted `dev`, since systemd defaults it to `nodev`
   and Firecracker must open the jail's `/dev/kvm`. The unit also hides `/proc/misc`, so the
-  jailer makes no `/dev/userfaultfd`, which Firecracker doesn't use. Never add `PrivateDevices=`,
-  `ProtectClock=`, `ProtectKernelLogs=` or a device policy: each blocks `/dev/kvm`.
+  jailer makes no `/dev/userfaultfd`, which Firecracker doesn't use.
+- **The jailed unit trims what its root steps can do.** Its capability bounding set holds only what
+  the jailer uses, its device policy allows only the kvm and tun nodes the jailer makes (with
+  `/proc/misc` visible, the jailer would make another and fail), and its system call filter covers
+  Firecracker until Firecracker installs its own, after the VM is built: booting and restoring a
+  snapshot run under the unit's filter alone. These live in the jailed unit only, since the unjailed
+  user unit can't open `/dev/kvm` under a device policy. Never add `PrivateDevices=`, which hides
+  `/dev/kvm` from the jailer.
 - **The polkit rule is narrow and fails closed.** The user starts, stops and cleans exactly their
   own `f10-vm-<uid>@<16 hex>` units, and a bus-policy drop-in lets `CleanUnit` reach polkit at all.
   systemd asks polkit the same question for `StartTransientUnit`, and refuses a transient unit of

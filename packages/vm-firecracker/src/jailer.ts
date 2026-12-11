@@ -17,7 +17,7 @@ import { FIRECRACKER_VERSION, PINNED_FILES } from "./guestImage.ts";
  * Bumped whenever the installer writes something a server of this version needs differently. New
  * binary pins need no bump: `VERSION` records their sha256s.
  */
-export const JAILER_INSTALL_FORMAT = 8;
+export const JAILER_INSTALL_FORMAT = 9;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";
@@ -97,8 +97,9 @@ export const firecrackerArguments = [
 export type UnitSandbox = Readonly<Record<string, boolean | string | ReadonlyArray<string>>>;
 
 /**
- * The systemd sandboxing both modes' VM units get. Never `PrivateDevices=`, `ProtectClock=` or
- * `ProtectKernelLogs=`: each sets a device policy, which blocks `/dev/kvm`.
+ * The systemd sandboxing both modes' VM units get, as D-Bus properties for the unjailed unit too, so
+ * only booleans, strings and string lists. Never `PrivateDevices=` or `ProtectClock=` here: each
+ * sets a device policy, which blocks `/dev/kvm` unless the unit allows it, as the jailed one does.
  */
 export const VM_UNIT_SANDBOX = {
   NoNewPrivileges: true,
@@ -155,6 +156,21 @@ BindPaths=${JAILED_STATE_ROOT}/${uid}/threads/%i:${jail}/${VM_WORK}
 # An empty /proc/misc: the jailer then makes no /dev/userfaultfd, which Firecracker doesn't use.
 BindReadOnlyPaths=/dev/null:/proc/misc
 ${sandboxLines(VM_UNIT_SANDBOX)}ProtectHome=yes
+# The jailer's root steps only: unshare, mount and pivot_root, mknod, chown, writing into the jail
+# it has given the user, and dropping to the user's ids. Firecracker keeps none of them.
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD CAP_CHOWN CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
+# The jailer makes kvm and tun nodes (mknod is checked too), and Firecracker opens only kvm. The
+# empty /proc/misc above keeps it from making any other node, which this would refuse.
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rwm
+DeviceAllow=/dev/net/tun m
+ProtectClock=yes
+ProtectKernelLogs=yes
+UMask=0077
+# Firecracker filters its own threads only once the VM is built: booting and restoring a snapshot
+# run under this filter alone. mincore: Firecracker's filter allows it.
+SystemCallFilter=@system-service mount umount2 pivot_root mincore
+SystemCallErrorNumber=EPERM
 # The jailer unshares a mount namespace of its own.
 RestrictNamespaces=mnt
 # \`!\`: the jailer runs as root, but under the sandboxing above, which \`+\` would skip.

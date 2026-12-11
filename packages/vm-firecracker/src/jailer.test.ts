@@ -86,19 +86,21 @@ describe("jailer setup", () => {
     }
     assert.include(unit, "RestrictAddressFamilies=AF_UNIX\n");
     assert.include(unit, "RestrictNamespaces=mnt\n");
+    for (const line of [
+      "CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD CAP_CHOWN CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID",
+      "DevicePolicy=closed",
+      "DeviceAllow=/dev/kvm rwm",
+      "SystemCallFilter=@system-service mount umount2 pivot_root mincore",
+      "UMask=0077",
+    ]) {
+      assert.include(unit, `\n${line}\n`);
+    }
     assert.include(unit, "-- --api-sock work/run/api.sock --log-path work/firecracker.log\n");
     // Nothing runs as root against the user's directory after the stop either.
     assert.notInclude(unit, "ExecStop");
-    // The template can't know a VM's size, and must never hand the user a device policy to break.
+    // The template can't know a VM's size; PrivateDevices would hide /dev/kvm from the jailer.
     assert.notInclude(unit, "MemoryMax");
-    for (const blocksKvm of [
-      "PrivateDevices",
-      "DevicePolicy",
-      "ProtectClock",
-      "ProtectKernelLogs",
-    ]) {
-      assert.notInclude(unit, blocksKvm);
-    }
+    assert.notInclude(unit, "PrivateDevices");
   });
 
   it("lets only its user start, stop and clean only their own VM units", () => {

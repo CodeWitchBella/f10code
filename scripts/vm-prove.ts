@@ -673,6 +673,14 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (base: string) {
     ),
     check(
       P,
+      "It holds no capabilities, though the jailer ran as root",
+      pid > 1 && ["CapPrm", "CapEff", "CapAmb"].every((name) => /^0+$/u.test(field(status, name))),
+      ["CapPrm", "CapEff", "CapAmb", "CapBnd"]
+        .map((name) => `${name} ${field(status, name) || "(unreadable)"}`)
+        .join(", "),
+    ),
+    check(
+      P,
       "Every thread has no_new_privs and a seccomp filter",
       sandboxed.length > 0 && sandboxed.every((line) => line.endsWith("NoNewPrivs 1 Seccomp 2")),
       sandboxed.join("; ") || "no threads readable",
