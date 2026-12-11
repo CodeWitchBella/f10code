@@ -5,15 +5,12 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthPreviewOperateScope,
   AuthSessionId,
-  AuthSourceControlWriteScope,
   type ServerConfig,
   ThreadId,
   WS_METHODS,
   WsRpcGroup,
 } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -27,10 +24,8 @@ import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
-import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
-import * as PreviewManager from "./preview/Manager.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
@@ -72,80 +67,6 @@ it.effect("resends the config when VM availability changes after a settings chan
       [{ available: true }],
     );
   }),
-);
-
-it.effect("refuses previews for a VM thread", () =>
-  Effect.gen(function* () {
-    const exits = yield* Queue.unbounded<Exit.Exit<unknown, unknown>>();
-    const touched: Array<string> = [];
-    const services = Layer.mergeAll(
-      layerUnusedConfigRpcServices,
-      Layer.mock(ThreadManagement.ThreadManagementService)({
-        getThreadShell: () => Effect.succeed({ isolation: "vm" } as never),
-      }),
-      Layer.mock(GitWorkflowService.GitWorkflowService)({}),
-      Layer.mock(PreviewManager.PreviewManager)({
-        open: () => Effect.sync(() => touched.push("preview")).pipe(Effect.as({} as never)),
-      }),
-      Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({
-        refreshStatus: () => Effect.die("unused"),
-      }),
-      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
-      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
-      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
-    );
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
-      ...WS_RPC_SERVER_OPTIONS,
-      onFromServer: (response) =>
-        response._tag === "Exit" ? Queue.offer(exits, response.exit) : Effect.void,
-    }).pipe(
-      Effect.provide(
-        layerWsRpc(
-          {
-            sessionId: AuthSessionId.make("vm-host-features"),
-            subject: "vm-host-features",
-            method: "browser-session-cookie",
-            scopes: [AuthSourceControlWriteScope, AuthPreviewOperateScope],
-          },
-          {},
-          yield* ServerBrowser.ServerBrowser,
-          () => Effect.void,
-          { secretReferences: true },
-        ).pipe(
-          Layer.provide(services),
-          Layer.merge(
-            RpcAuthorization.layer([AuthSourceControlWriteScope, AuthPreviewOperateScope]),
-          ),
-        ),
-      ),
-    );
-    const refusal = Effect.map(Queue.take(exits), (exit) =>
-      Exit.isFailure(exit) ? (Cause.squash(exit.cause) as Error).message : "succeeded",
-    );
-    yield* server.write(0, {
-      _tag: "Request",
-      id: RpcMessage.RequestId("preview"),
-      tag: WS_METHODS.previewOpen,
-      payload: { threadId: ThreadId.make("thread:vm"), url: "http://localhost:5173" },
-      headers: Headers.empty,
-    });
-    assert.include(yield* refusal, "not available in VM threads");
-    assert.deepEqual(touched, []);
-  }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.fresh(layerConfigSources),
-        Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-        Layer.mock(ServerBrowser.ServerBrowser)({}),
-      ),
-    ),
-  ),
 );
 
 it.effect("streams a thread's VM state and deletes its VM through the thread service", () =>

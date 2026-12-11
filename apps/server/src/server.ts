@@ -624,7 +624,7 @@ const layerTerminal = TerminalManager.layer(
 
 const layerPreview = Layer.empty.pipe(
   Layer.provideMerge(PreviewTunnel.layer),
-  Layer.provideMerge(PreviewManager.layer),
+  Layer.provideMerge(PreviewManager.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   Layer.provideMerge(layerPortScanner),
 );
 

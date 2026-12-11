@@ -8,6 +8,7 @@ import * as PubSub from "effect/PubSub";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PreviewManager from "./Manager.ts";
 
 const DRAIN_LIMIT = 100;
@@ -30,7 +31,18 @@ const collectEvents = Effect.gen(function* () {
   return collector;
 }).pipe(Effect.withSpan("preview.test.collectEvents"));
 
+const VM_THREAD = ThreadId.make("vm-thread");
+const UNREADABLE_THREAD = ThreadId.make("unreadable-thread");
+
 const layer = PreviewManager.layer.pipe(
+  Layer.provide(
+    Layer.mock(ProjectionStore.ProjectionStoreV2)({
+      getThreadShell: (threadId) =>
+        threadId === UNREADABLE_THREAD
+          ? Effect.fail(new ProjectionStore.ProjectionStoreReadError({ threadId }))
+          : Effect.succeed(threadId === VM_THREAD ? ({ isolation: "vm" } as never) : null),
+    }),
+  ),
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-manager-" })),
   Layer.provide(NodeCrypto.layer),
   Layer.provide(NodeServices.layer),
@@ -55,6 +67,17 @@ it.layer(layer)("PreviewManager", (it) => {
       expect(events[0]?.type).toBe("opened");
       if (events[0]?.type === "opened") {
         expect(events[0].tabId).toBe(snapshot.tabId);
+      }
+    }),
+  );
+
+  it.effect("refuses VM threads and threads it can't read", () =>
+    Effect.gen(function* () {
+      const manager = yield* PreviewManager.PreviewManager;
+      for (const threadId of [VM_THREAD, UNREADABLE_THREAD]) {
+        const error = yield* Effect.flip(manager.open({ threadId, url: "localhost:5173" }));
+        expect(error._tag).toBe("PreviewUnavailableError");
+        expect((yield* manager.list({ threadId })).sessions).toHaveLength(0);
       }
     }),
   );

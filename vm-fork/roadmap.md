@@ -6,8 +6,6 @@ commit records how.
 ## Next, in order
 
 1. **Code health.**
-   - Preview and asset URL refusals live in `ws.ts` handlers because those services can't read
-     threads.
    - Display-only host reads for VM threads (the auto-compact window report, the auto-mode notice)
      still read the host's Claude settings.
    - `packages/vm-firecracker` calls `process` directly.

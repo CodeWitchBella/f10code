@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../../config.ts";
+import * as ProjectionStore from "../../../orchestration-v2/ProjectionStore.ts";
 import * as Preview from "../../../preview/Manager.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -52,11 +53,14 @@ it.effect.each([
     };
     const manager = yield* Preview.make.pipe(
       Effect.provide(
-        Layer.merge(
+        Layer.mergeAll(
           ServerConfig.layerTest(process.cwd(), { prefix: "t3-preview-controls-" }).pipe(
             Layer.provide(NodeServices.layer),
           ),
           NodeCrypto.layer,
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadShell: () => Effect.succeed(null),
+          }),
         ),
       ),
     );

@@ -12,6 +12,7 @@ import {
   FILL_PREVIEW_VIEWPORT,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
+  PreviewUnavailableError,
 } from "@t3tools/contracts";
 import {
   isPreviewUrlNormalizationError,
@@ -28,6 +29,8 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
+
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 
 export class PreviewManager extends Context.Service<
   PreviewManager,
@@ -128,6 +131,7 @@ const currentIsoTimestamp = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 /** @public */
 export const make = Effect.gen(function* PreviewManagerMake() {
   const random = yield* SecureRandom.SecureRandom;
+  const threads = yield* ProjectionStore.ProjectionStoreV2;
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
@@ -190,6 +194,12 @@ export const make = Effect.gen(function* PreviewManagerMake() {
 
   const open: PreviewManager["Service"]["open"] = Effect.fn("PreviewManager.open")(
     function* (input) {
+      // A VM thread's localhost is in its VM, not on this machine. An unreadable thread counts as one.
+      const inVm = yield* threads.getThreadShell(input.threadId).pipe(
+        Effect.map((shell) => shell?.isolation === "vm"),
+        Effect.orElseSucceed(() => true),
+      );
+      if (inVm) return yield* new PreviewUnavailableError({});
       const runtime = input.runtime;
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
