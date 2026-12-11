@@ -31,6 +31,7 @@ import {
   JAILED_STATE_ROOT,
   jailedRoot,
   jailedSlots,
+  formatSlot,
   jailedUnitName,
   readUidPrefix,
   vmUidOf,
@@ -742,17 +743,31 @@ const readAcls = (files: ReadonlyArray<string>) =>
 const formatEntry = (entry: AclEntry) =>
   `${entry.isDefault ? "default:" : ""}${entry.tag}:${entry.id ?? ""}:${entry.perms}`;
 
+/** The mount over `/` that a process sees, from its mountinfo: the last one there wins. */
+const rootMount = (mountinfo: string) =>
+  mountinfo
+    .split("\n")
+    .map((line) => {
+      const [mount = "", filesystem = ""] = line.split(" - ");
+      const [, , device = "", root = "", point = ""] = mount.split(" ");
+      return { point, device, root, type: filesystem.split(" ")[0] ?? "" };
+    })
+    .findLast((mount) => mount.point === "/");
+const mountPoints = (mountinfo: string) =>
+  mountinfo.split("\n").flatMap((line) => line.split(" ")[4] ?? []);
+
 const slotOf = (unit: string) => Number(/@([0-9]{5})\.service$/u.exec(unit)?.[1] ?? Number.NaN);
 const isSlotName = (name: string) => /^[0-9]{5}$/u.test(name);
 
 /**
- * Jailed only, from the host: Firecracker runs in a system unit as its slot's own uid, sees only
- * its jail, every thread is sandboxed, and it shares no network namespace (so no abstract socket)
- * with us. Its uid reaches only its own slot's files; `secondVm` starts another VM thread, whose
- * VM must run as a different uid and stay out of reach.
+ * Jailed only, from the host: Firecracker runs as its slot's own uid in its jail, sandboxed, in
+ * no network namespace of ours, and reaches only its own slot's files. `holdFirst` keeps the first
+ * VM running for these checks (waking it if it went idle); `secondVm` starts a second, which must
+ * run as another uid and stay out of reach.
  */
 const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
   readonly base: string;
+  readonly holdFirst: Effect.Effect<void, { readonly message: string }, Scope.Scope>;
   readonly secondVm: Effect.Effect<void, { readonly message: string }, Scope.Scope>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -761,9 +776,8 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
   const jailedRecords = readVmRecords(input.base).pipe(
     Effect.map((records) => records.filter((record) => record.unit.includes("@"))),
   );
-  const [record] = yield* jailedRecords;
   const uid = yield* HostProcess.UserId;
-  if (record === undefined || uid === undefined) {
+  if ((yield* jailedRecords).length === 0 || uid === undefined) {
     return [
       {
         probe: P,
@@ -773,11 +787,23 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
       } satisfies Check,
     ];
   }
+  yield* input.holdFirst;
+  const [record] = yield* jailedRecords;
+  // The second VM stays up, in this scope, until the checks are done.
+  yield* Console.log("  starting a second VM thread for the checks between two VMs");
+  const secondFailure = yield* input.secondVm.pipe(
+    Effect.as(undefined),
+    Effect.catch((error) => Effect.succeed(error.message)),
+  );
+  if (record === undefined) {
+    return [check(P, "The VM runs jailed", false, "its record went away while it was held")];
+  }
   const units = yield* SystemdUnits.SystemdSystemUnits;
   const prefix = Option.getOrUndefined(yield* readUidPrefix(uid));
   const read = (file: string) => fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
   const field = (text: string, name: string) =>
-    new RegExp(`^${name}:\\s*(.*)$`, "mu").exec(text)?.[1]?.trim() ?? "";
+    // `[ \t]`, not `\s`: an empty field such as `Groups:` must not run into the next line.
+    new RegExp(`^${name}:[ \\t]*(.*)$`, "mu").exec(text)?.[1]?.trim() ?? "";
   const ids = (text: string, name: string) =>
     field(text, name)
       .split(/\s+/u)
@@ -825,8 +851,11 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
       ),
     ),
   );
-  const root = yield* fs.readDirectory(`/proc/${pid}/root`).pipe(Effect.option);
-  const jailEntries = new Set(["dev", "firecracker", "firecracker.pid", "run", "work"]);
+  // Firecracker runs as another uid, so its /proc root is closed to us; its mountinfo is not.
+  const vmMounts = yield* read(`/proc/${pid}/mountinfo`);
+  const vmRoot = rootMount(vmMounts);
+  const hostRoot = rootMount(yield* read("/proc/self/mountinfo"));
+  const jailRoot = `/firecracker/${formatSlot(slotOf(record.unit))}/root`;
   // A host listener the VM's process would see if it shared our network namespace.
   const name = `t3-vm-prove-${yield* randomId}`;
   const listener = yield* NodeSocketServer.make({ path: `\0${name}` });
@@ -834,12 +863,6 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
   const hostUnix = yield* read("/proc/self/net/unix");
   const vmUnix = yield* read(`/proc/${pid}/net/unix`);
 
-  // The second VM stays up, in this scope, until the checks are done.
-  yield* Console.log("  starting a second VM thread for the checks between two VMs");
-  const secondFailure = yield* input.secondVm.pipe(
-    Effect.as(undefined),
-    Effect.catch((error) => Effect.succeed(error.message)),
-  );
   const secondRecord =
     secondFailure === undefined
       ? (yield* jailedRecords).find((other) => other.unit !== record.unit)
@@ -854,23 +877,36 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
   // Firecracker opens a drive's new file at once when a running VM's drive is patched; a
   // read-only drive is opened read-only, the least a VM needs of another file.
   const apiSocket = path.join(record.directory, "run", "api.sock");
-  const drive = yield* firecrackerApi(apiSocket, "GET", "/vm/config").pipe(
+  const drives = yield* firecrackerApi(apiSocket, "GET", "/vm/config").pipe(
     Effect.flatMap((answer) => decodeVmConfig(answer.body)),
-    Effect.map((config) =>
-      config.drives?.find(
-        (drive) =>
-          drive.is_read_only === true &&
-          !drive.is_root_device &&
-          typeof drive.path_on_host === "string",
-      ),
-    ),
-    Effect.orElseSucceed(() => undefined),
+    Effect.map((config) => config.drives ?? []),
+    Effect.catch((error) => Effect.succeed(`GET /vm/config failed: ${error.message}`)),
   );
+  const drive =
+    typeof drives === "string"
+      ? undefined
+      : drives.find(
+          (drive) =>
+            drive.is_read_only === true &&
+            !drive.is_root_device &&
+            typeof drive.path_on_host === "string",
+        );
+  const noDrive =
+    typeof drives === "string"
+      ? drives
+      : `Firecracker's /vm/config names no read-only data drive: ${
+          drives
+            .map(
+              (drive) =>
+                `${drive.drive_id} (${drive.is_root_device ? "root" : "data"}, read-only ${String(drive.is_read_only)}, ${drive.path_on_host ?? "no path"})`,
+            )
+            .join(", ") || "no drives"
+        }`;
   const mapDirectory = path.join(jailedRoot(JAILED_STATE_ROOT, uid), JAILED_SLOT_MAP);
   const tryOpen = Effect.fnUntraced(
     function* (source: string) {
       if (drive === undefined || typeof drive.path_on_host !== "string") {
-        return { denied: false, detail: "Firecracker's /vm/config names no read-only data drive" };
+        return { denied: false, detail: noDrive };
       }
       const original = drive.path_on_host;
       const linkName = `.vm-prove-${yield* randomId}`;
@@ -1019,18 +1055,21 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
       knownUid && runAccess !== "unreadable" && !runAccess.includes("w") && recordAccess === "---",
       `uid ${vmUid}: run/ ${runAccess}, ${RECORD_FILE} ${recordAccess}`,
     ),
-    check(
-      P,
-      "Its root is the jail, not the host's",
-      Option.match(root, {
-        onNone: () => true,
-        onSome: (names) => names.every((entry) => jailEntries.has(entry)),
-      }),
-      Option.match(root, {
-        onNone: () => "unreadable",
-        onSome: (names) => `holds ${names.toSorted().join(", ")}`,
-      }),
-    ),
+    vmRoot === undefined
+      ? ({
+          probe: P,
+          name: "Its root is the jail, not the host's",
+          status: "skip",
+          detail: `its mountinfo is unreadable or has no root mount (MainPID ${pid})`,
+        } satisfies Check)
+      : check(
+          P,
+          "Its root is the jail, not the host's",
+          vmRoot.type === "tmpfs" &&
+            vmRoot.root === jailRoot &&
+            `${vmRoot.device} ${vmRoot.root}` !== `${hostRoot?.device} ${hostRoot?.root}`,
+          `its / is ${vmRoot.type} ${vmRoot.device} at ${vmRoot.root} (the jail is ${jailRoot} on the unit's tmpfs); the host's is ${hostRoot === undefined ? "unreadable" : `${hostRoot.type} ${hostRoot.device} at ${hostRoot.root}`}; its mount points: ${mountPoints(vmMounts).join(", ")}`,
+        ),
     check(
       P,
       "Every thread has no_new_privs and a seccomp filter",
@@ -1194,7 +1233,9 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
       orElse: () => Effect.fail(new VmProveServerError({ problem: "start-timeout" })),
     }),
   );
-  return { child, origin: `http://127.0.0.1:${port}`, port, cli, idleDecisions };
+  /** The server's last lines, for a failure's detail. */
+  const recentLog = (lines: number) => log.slice(-lines);
+  return { child, origin: `http://127.0.0.1:${port}`, port, cli, idleDecisions, recentLog };
 });
 
 const connectClient = Effect.fn("vmProve.connectClient")(function* (
@@ -2318,6 +2359,11 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       checks.push(
         ...(yield* proveJail({
           base,
+          // A terminal is use: the VM wakes if it hibernated after the turn, and stays up.
+          // Closed after, so the probes' own terminal starts a fresh shell.
+          holdFirst: openTerminal(client, threadId, fixtures.project).pipe(
+            Effect.flatMap((held) => Effect.addFinalizer(() => held.close.pipe(Effect.ignore))),
+          ),
           // No turn: its terminal boots the VM. Delete VM frees its slot and keeps its idle
           // timeouts out of the hibernation probe.
           secondVm: Effect.gen(function* () {
@@ -2339,17 +2385,61 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             yield* Effect.addFinalizer(() =>
               client["threads.deleteVm"]({ threadId: secondId }).pipe(Effect.ignore),
             );
-            yield* client["orchestration.subscribeThread"]({ threadId: secondId }).pipe(
+            // What the server did with its VM, for when its terminal never answers.
+            const states: Array<string> = [];
+            yield* client.subscribeVmState({ threadId: secondId }).pipe(
+              Stream.runForEach((state) =>
+                Effect.sync(() => {
+                  const label = [
+                    state.status,
+                    state.waitingFor === undefined ? "" : `waiting for ${state.waitingFor}`,
+                    state.failure === undefined
+                      ? ""
+                      : `${state.failure.stage} failure: ${state.failure.message}`,
+                  ]
+                    .filter((part) => part !== "")
+                    .join(" ");
+                  if (states.at(-1) !== label) states.push(label);
+                }),
+              ),
+              Effect.ignore,
+              Effect.forkScoped,
+            );
+            const isolated = yield* client["orchestration.subscribeThread"]({
+              threadId: secondId,
+            }).pipe(
               Stream.mapEffect((item) =>
                 item.kind === "snapshot"
                   ? Effect.succeed(item.projection)
                   : client["orchestration.getThreadProjection"]({ threadId: secondId }),
               ),
-              Stream.filter((projection) => projection.thread.isolation === "vm"),
+              // A VM thread is one from its creation; its branch, which the guest clones and
+              // without which its terminal can't start, comes once the launch made it.
+              Stream.filter(
+                (projection) =>
+                  projection.thread.isolation === "vm" && projection.thread.branch !== null,
+              ),
               Stream.runHead,
               Effect.timeoutOption("2 minutes"),
+              Effect.map(Option.flatten),
             );
-            yield* openTerminal(client, secondId, fixtures.project);
+            const secondTerminal = yield* openTerminal(client, secondId, fixtures.project).pipe(
+              Effect.mapError((error) => ({
+                message: [
+                  error.message,
+                  Option.match(isolated, {
+                    onNone: () => "the thread never became a VM thread with a branch",
+                    onSome: (projection) => `VM thread on ${projection.thread.branch}`,
+                  }),
+                  `VM states: ${states.join(" → ") || "none"}`,
+                  `server log: ${server
+                    .recentLog(12)
+                    .map((line) => line.slice(0, 300))
+                    .join(" / ")}`,
+                ].join("; "),
+              })),
+            );
+            yield* Effect.addFinalizer(() => secondTerminal.close.pipe(Effect.ignore));
           }),
         })),
       );
