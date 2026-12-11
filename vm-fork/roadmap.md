@@ -6,8 +6,6 @@ commit records how.
 ## Next, in order
 
 1. **Code health.**
-   - Display-only host reads for VM threads (the auto-compact window report, the auto-mode notice)
-     still read the host's Claude settings.
    - `packages/vm-firecracker` calls `process` directly.
    - The git route passes the host environment to all of receive-pack as prefixed variables, not
      only to the upstream push.

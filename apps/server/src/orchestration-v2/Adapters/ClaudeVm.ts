@@ -171,6 +171,8 @@ export function claudeVmMcpOverrides(
  */
 export const claudeVmHostReads = {
   readClaudeLaunchArgSettings: () => Effect.undefined,
+  // The guest's settings decide whether it runs in auto mode; the host's say nothing about why.
+  autoModeDisabledBy: () => Effect.undefined,
   readClaudeAppendSystemPromptFile: () => Effect.undefined,
   resolveToolSearchOverride: () => Effect.undefined,
   resolveSubagentPromptCacheTtl: () => Effect.undefined,

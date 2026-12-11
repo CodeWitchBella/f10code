@@ -6887,9 +6887,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     { readonly providerTurnId: string; readonly skills: ReadonlyMap<string, ClaudeSkillTarget> }
   >();
 
+  const autoModeDisabledBy = (cwd: string | null) =>
+    resolveBypassAvailability(cwd).pipe(
+      Effect.option,
+      Effect.map((availability) => Option.getOrUndefined(availability)?.autoDisabledBy),
+    );
+
   // What a VM thread's session replaces with stand-ins; see openSession.
   const hostClaudeReads = {
     readClaudeLaunchArgSettings,
+    resolveAutoCompactWindow,
+    autoModeDisabledBy,
     readClaudeAppendSystemPromptFile,
     resolveToolSearchOverride,
     resolveSubagentPromptCacheTtl,
@@ -7015,6 +7023,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         // output or user MCP server shapes the guest's CLI or what its prompts name.
         const {
           readClaudeLaunchArgSettings,
+          resolveAutoCompactWindow,
+          autoModeDisabledBy,
           readClaudeAppendSystemPromptFile,
           resolveToolSearchOverride,
           resolveSubagentPromptCacheTtl,
@@ -7030,6 +7040,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ? hostClaudeReads
             : {
                 ...claudeVmHostReads,
+                // The guest reads only the instance's window, which its query settings carry.
+                resolveAutoCompactWindow: () =>
+                  Effect.succeed(adapterOptions.settings.autoCompactWindow),
                 claudeMcpQueryOverrides: (mcpInput) =>
                   claudeVmMcpOverrides(hostClaudeReads.claudeMcpQueryOverrides(mcpInput), {
                     name: CLAUDE_T3_MCP_SERVER,
@@ -7153,11 +7166,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const oldest = announcedAutoFallbacks.values().next().value;
             if (oldest !== undefined) announcedAutoFallbacks.delete(oldest);
           }
-          const availability = yield* resolveBypassAvailability(turn.input.runtimePolicy.cwd).pipe(
-            Effect.option,
-          );
           const notice = claudeAutoModeUnavailableNotice(
-            Option.getOrUndefined(availability)?.autoDisabledBy,
+            yield* autoModeDisabledBy(turn.input.runtimePolicy.cwd),
           );
           const nativeItemId = `auto-mode-unavailable:${turn.providerTurnId}`;
           const now = yield* DateTime.now;

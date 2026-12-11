@@ -167,7 +167,7 @@ refused.
   adapter's [`ClaudeVm.ts`](../../apps/server/src/orchestration-v2/Adapters/ClaudeVm.ts) is the
   reference. Its session shadows the adapter's readers of the host's Claude config with VM
   stand-ins in one typed destructure (`hostClaudeReads`); a new host read in the session must
-  join it, since nothing else keeps it from a VM thread. Two host reads stay outside on purpose: bypass availability (a host ban on bypass or auto mode still restricts VM threads) and the auto-compact window (it only sets the context meter). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
+  join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
 - **A VM request never becomes a host worktree.** Launch fails when the server, project, or
