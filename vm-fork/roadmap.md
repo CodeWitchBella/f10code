@@ -9,29 +9,27 @@ commit records how.
    creates the repository's signing key and adds it to the `f10-release` environment as
    `F10_FLATPAK_GPG_PRIVATE_KEY` ([runbook](../docs/operations/06_f10-release.md#flatpak-signing-key)).
    Then the landing page can link the Flatpak.
-2. **Claude releases are trusted over HTTPS.** A VM's Claude is checked against the checksum in
-   its release's `manifest.json`, but the manifest's signature (`manifest.json.sig`) isn't verified.
-   The SDK's own pin is the exception: its checksum ships with the server. A VM that boots before
-   its instance's first version check after a server start runs the pin. A release whose signature
-   doesn't verify must block the VM start, not fall back.
-3. **One image folder for every server.** Servers on one T3 home share `vm/images`. Two packaged
+2. **One image folder for every server.** Servers on one T3 home share `vm/images`. Two packaged
    servers of different versions (the desktop app and `npx t3`) each download their own guest files
    into it, back and forth, and a dev server never updates it, so it boots whatever is there, even an
    image built from older guest files than the checkout's. Keying the folder by the image's inputs
    hash, as CI's rootfs manifest already is, would fix both. A folder unused for 14 days and held by
    no VM is deleted, but the two most recently used always stay.
-4. **User config in the guest.** Sync user skills, `CLAUDE.md` and plugins read-only, on by default
+3. **User config in the guest.** Sync user skills, `CLAUDE.md` and plugins read-only, on by default
    with a switch in VM settings. `settings.json` stays out: it holds hooks, permissions and env
    values.
-5. **User MCP servers.** Run user stdio MCP servers on the host and expose them through the proxy so
+4. **User MCP servers.** Run user stdio MCP servers on the host and expose them through the proxy so
    their secrets stay out of the guest. Each server is opt-in for VM threads, off by default, since
    it is a way out of the VM.
-6. **File browser and search** for VM threads, through the exec seam.
-7. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
+5. **File browser and search** for VM threads, through the exec seam.
+6. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
    forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
 
 ## Later
+
+- **A VM can boot before its instance's version is known.** A VM that boots before its instance's
+  first version check after a server start runs the SDK's pin.
 
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree.

@@ -43,6 +43,23 @@ export class VmClaudeUnavailableError extends Schema.TaggedError<VmClaudeUnavail
   }
 }
 
+export class VmClaudeUntrustedError extends Schema.TaggedError<VmClaudeUntrustedError>()(
+  "VmClaudeUntrustedError",
+  {
+    version: Schema.String,
+    reason: Schema.Literals(["signature", "checksum"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    const problem =
+      this.reason === "signature"
+        ? "isn't signed by Anthropic"
+        : "doesn't match the checksum Anthropic signed for it";
+    return `Claude Code ${this.version} from downloads.claude.ai ${problem}, so T3 Code won't run it in this VM. Try again later, or switch this Claude instance to another version.`;
+  }
+}
+
 /** What the provider layers above the VMs tell them. */
 export interface VmClaudeProviders {
   /** The Claude version the thread's provider instance runs on the host, when known. */
@@ -55,7 +72,9 @@ export class VmClaude extends Context.Service<
   VmClaude,
   {
     /** The drive a thread's VM boots with; waits until `bind`. */
-    readonly driveFor: (threadId: ThreadId) => Effect.Effect<string, VmClaudeUnavailableError>;
+    readonly driveFor: (
+      threadId: ThreadId,
+    ) => Effect.Effect<string, VmClaudeUnavailableError | VmClaudeUntrustedError>;
     readonly bind: (providers: VmClaudeProviders) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/vm/VmClaude") {}
@@ -90,15 +109,22 @@ export const make = Effect.gen(function* () {
 
   const driveForVersion = Effect.fn("VmClaude.driveForVersion")(function* (version: string | null) {
     if (version !== null && version !== SDK_CLAUDE.version && CLAUDE_VERSION.test(version)) {
-      // A drive is only made for a release that passed the check below.
+      // A drive is only made for a release that passed the checks below; drives from before
+      // signatures were checked have other names and aren't found.
       const made = yield* drives.find(version);
       if (made !== undefined) return made;
       const drive = yield* releaseFor(version).pipe(
         Effect.flatMap((release) => (release === null ? Effect.undefined : drives.ensure(release))),
-        Effect.tapCause((cause) =>
-          Effect.logWarning("Getting the host's Claude for VMs failed; using the SDK's", cause),
+        // A release or binary that isn't Anthropic's may be an attack, so it blocks the start
+        // instead of falling back to the pin like a release that can't be reached.
+        Effect.catch((cause) =>
+          cause.step === "signature" || cause.step === "checksum"
+            ? Effect.fail(new VmClaudeUntrustedError({ version, reason: cause.step, cause }))
+            : Effect.logWarning(
+                "Getting the host's Claude for VMs failed; using the SDK's",
+                cause,
+              ).pipe(Effect.as(undefined)),
         ),
-        Effect.orElseSucceed(() => undefined),
       );
       if (drive !== undefined) return drive;
     }
@@ -114,7 +140,7 @@ export const make = Effect.gen(function* () {
   // Ahead of the next boot, only where VM threads already run: the first drive comes with the
   // first VM. Running VMs keep a removed version's drive open.
   const prepare = Effect.fn("VmClaude.prepare")(function* (versions: ReadonlyArray<string>) {
-    if ((yield* drives.versions.pipe(Effect.provideContext(context))).length === 0) return;
+    if (!(yield* drives.used.pipe(Effect.provideContext(context)))) return;
     for (const version of versions) yield* driveForVersion(version).pipe(Effect.ignore);
     yield* drives
       .sweep(new Set([SDK_CLAUDE.version, ...versions]))

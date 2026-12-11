@@ -355,7 +355,19 @@ changes only the agent, needs no new image, and the agent a VM runs is always th
 
 - **A VM thread runs its instance's host version.** Host and VM threads then behave alike, and
   the provider's existing update path updates both. A release whose `manifest.json` doesn't list
-  the server's Agent SDK among its tested versions falls back to the SDK's own pin.
+  the server's Agent SDK among its tested versions, or can't be reached, falls back to the SDK's
+  own pin, whose checksum ships with the server.
+- **A release is trusted only with Anthropic's signature.** Its `manifest.json.sig` must verify
+  against Anthropic's release key, pinned in
+  [`claudeSignature.ts`](../../packages/vm-firecracker/src/claudeSignature.ts), before the
+  manifest's checksum or tested versions are read. A missing (403/404) or bad signature, or a
+  binary that doesn't match the signed checksum, blocks the VM start instead of falling back,
+  since it may be an attack rather than an outage; other failures fall back to the pin. Anthropic
+  signs releases only from 2.1.89 on
+  ([setup docs](https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing)), so an
+  older host version runs the pin without asking for a signature. Drives made before signatures
+  were checked have the old name (`<version>.sqfs`, now `<version>.verified.sqfs`); sweeps remove
+  them, so none is ever booted.
 - **The agent's drive comes before Claude's.** The guest's mount units name drives by order: a
   setup image comes between them, and the kernel's `t3.setup=` argument tells the guest it is
   there. VMs without Claude (the runtime's own tests) have no drive for it.

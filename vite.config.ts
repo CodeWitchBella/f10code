@@ -212,6 +212,8 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      // Signed release files: formatting breaks their signature.
+      "packages/vm-firecracker/src/fixtures/**",
     ],
     sortPackageJson: {},
     overrides: [
