@@ -77,3 +77,5 @@ commit records how.
   built for aarch64, per-architecture pins in `guestImage.ts`, and an install script that accepts
   aarch64. Needs an aarch64 host with KVM to run `vm:prove` on. Untested so far: the image pins and
   the agent are x86_64 only.
+- **Flatpak.** Publish F10 Code as a Flatpak next to the AppImage. The sandbox must still reach
+  `/dev/kvm` and start VMs as systemd user units on the host.
