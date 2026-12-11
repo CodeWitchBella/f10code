@@ -86,6 +86,35 @@ it.effect(
 );
 
 it.effect(
+  "launches a VM thread on the project folder's checkout, keeping its branch's name",
+  () => {
+    // A temporary-looking name: a new VM's branch would be renamed, the user's must not be.
+    const harness = vmHarness({ git: { currentBranch: () => Effect.succeed("t3code/0a1b2c3d") } });
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "command:launch:vm-checkout",
+          thread: "thread:launch:vm-checkout",
+          message: "Fix the flaky test",
+          workspace: { type: "root", isolation: "vm" },
+        }),
+      );
+      const projection = yield* preparationSettled(launched.threadId);
+
+      assert.deepInclude(projection.thread, {
+        isolation: "vm",
+        branch: "t3code/0a1b2c3d",
+        worktreePath: null,
+      });
+      assert.equal(harness.createBranch.mock.calls.length, 0);
+      assert.equal(harness.renameBranch.mock.calls.length, 0);
+      assert.equal(harness.createWorktree.mock.calls.length, 0);
+    }).pipe(Effect.provide(harness.layer));
+  },
+);
+
+it.effect(
   "launches a VM thread right after the server starts, once the provider is checked",
   () => {
     const harness = vmHarness({
@@ -138,6 +167,13 @@ it.effect.each([
     workspace: vmStrategy,
     message:
       'Git cannot use the repository of project "Project", so it cannot start a VM thread. Check the repository\'s Git configuration, such as a core.worktree that points outside the project folder.',
+  },
+  {
+    name: "the project folder has no branch checked out",
+    options: {},
+    workspace: { type: "root", isolation: "vm" },
+    message:
+      'The folder of project "Project" has no branch checked out, so a VM can\'t work on its checkout. Switch the folder to a branch, or start a new VM.',
   },
   {
     name: "the provider cannot run in a VM",

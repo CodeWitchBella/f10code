@@ -57,9 +57,11 @@ import {
   resolveLockedWorkspaceLabel,
   resolvePreviousWorktreeLabel,
   resolvePreviousWorktreeSeed,
+  resolveVmCheckoutWorkspaceLabel,
   resolveVmWorkspaceLabel,
   resolveWorktreeStartsVmNote,
   shouldShowEnvironmentIndicator,
+  workspaceChoiceOf,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
 import { WorkspaceItemContent } from "./WorkspaceItemContent";
@@ -265,7 +267,9 @@ const RunContextSelector = memo(function RunContextSelector({
         ? FolderGitIcon
         : FolderIcon;
   const workspaceLabel = vmSelected
-    ? resolveVmWorkspaceLabel(envModeLocked, m)
+    ? !envModeLocked && effectiveEnvMode === "local"
+      ? resolveVmCheckoutWorkspaceLabel(m)
+      : resolveVmWorkspaceLabel(envModeLocked, m)
     : forceNewWorktree
       ? resolveEnvModeLabel("worktree", m)
       : envModeLocked
@@ -510,7 +514,7 @@ const RunContextSelector = memo(function RunContextSelector({
               <T>Workspace</T>
             </MenuGroupLabel>
             <MenuRadioGroup
-              value={vmSelected ? "vm" : effectiveEnvMode}
+              value={workspaceChoiceOf(vmSelected, effectiveEnvMode)}
               onValueChange={(value) => {
                 if (value === "previous-worktree") {
                   onUsePreviousWorktree();
@@ -549,6 +553,19 @@ const RunContextSelector = memo(function RunContextSelector({
                   <WorkspaceItemContent
                     icon={BoxIcon}
                     label={resolveVmWorkspaceLabel(false, m)}
+                    note={vmOption.note}
+                  />
+                </MenuRadioItem>
+              ) : null}
+              {vmOption && activeWorktreePath === null ? (
+                <MenuRadioItem
+                  disabled={envModeLocked || vmOption.disabledReason !== null}
+                  value="vm-checkout"
+                  closeOnClick
+                >
+                  <WorkspaceItemContent
+                    icon={BoxIcon}
+                    label={resolveVmCheckoutWorkspaceLabel(m)}
                     note={vmOption.note}
                   />
                 </MenuRadioItem>

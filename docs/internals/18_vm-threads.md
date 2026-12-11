@@ -120,8 +120,10 @@ reinstall.
 
 ## Wire shape
 
-A VM launch is the existing `worktree` workspace strategy plus `isolation: "vm"`
-(`isVmWorkspaceStrategy`), and a VM thread carries `isolation?: "vm"` on its app thread and shell.
+A VM launch is the existing `worktree` workspace strategy plus `isolation: "vm"`, or `root` plus it for a
+VM on the project folder's checkout (`isVmWorkspaceStrategy`), and a VM thread carries
+`isolation?: "vm"` on its app thread and shell. A `root` VM thread's branch is the user's: it is
+never created, renamed, or deleted by the launch.
 Never add a `vm` member to `workspaceStrategy`, `workspacePreparation`, `ThreadEnvMode`, or any
 other existing union. Older clients skip unknown event and turn-item types and ignore unknown
 struct keys, but fail on a known event whose payload holds an unknown union member. The
@@ -223,6 +225,11 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   hidden checkpoint commit by id. Push policy (the thread's branch read at push time,
   fast-forward only, no deletes, `fsckObjects`, a size cap) runs in T3's own hooks directory, written for each
   push; Git silently skips a hook it can't execute, so the route refuses pushes when it can't.
+  A push to a branch checked out in the project folder updates that work tree (`updateInstead`,
+  which Git refuses over uncommitted changes); one checked out in any other work tree is refused.
+  Checking out the guest's commit runs the filters its `.gitattributes` picks, and Git LFS fetches
+  from a URL its `.lfsconfig` names, so the hook refuses it while the repository's config defines
+  any filter.
   Hooks the repository's config defines (`hook.<name>.command`) run outside `core.hooksPath`, so
   the route turns each one off by name; a guest's push must never start the user's hooks.
   Only receive-pack requests carry the host environment, for the upstream push to the remote

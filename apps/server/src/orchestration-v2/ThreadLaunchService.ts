@@ -78,6 +78,7 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import {
   ThreadLaunchHostThreadRefusedError,
   type ThreadLaunchVmError,
+  ThreadLaunchVmNoCheckoutBranchError,
   ThreadLaunchVmNotRepositoryError,
   ThreadLaunchVmProviderUnsupportedError,
   ThreadLaunchVmRepositoriesError,
@@ -90,7 +91,11 @@ import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 const BRANCH_NAME_TIMEOUT = "20 seconds";
 
 export type ThreadLaunchWorkspaceStrategy =
-  | { readonly type: "root"; readonly branch?: string | undefined }
+  | {
+      readonly type: "root";
+      readonly branch?: string | undefined;
+      readonly isolation?: "vm" | undefined;
+    }
   | {
       readonly type: "existing_worktree";
       readonly worktreePath: string;
@@ -683,6 +688,16 @@ const make = Effect.gen(function* () {
           providerInstanceId: input.instanceId,
         });
       }
+      if (
+        strategy.type === "root" &&
+        project !== undefined &&
+        (yield* launchBranch(strategy, project.workspaceRoot)) === null
+      ) {
+        return yield* new ThreadLaunchVmNoCheckoutBranchError({
+          projectId,
+          projectTitle: project.title,
+        });
+      }
       return strategy;
     });
 
@@ -1152,8 +1167,11 @@ const make = Effect.gen(function* () {
         workspaceRecorded = true;
       }
 
-      // A VM thread's branch has no checkout; Git renames it in the project's repository.
-      const renameCwd = worktreePath ?? (vm ? project.workspaceRoot : null);
+      // A new VM's branch has no checkout; Git renames it in the project's repository. A VM on the
+      // project folder's checkout works on the user's branch, which keeps its name.
+      const renameCwd =
+        worktreePath ??
+        (vm && input.workspaceStrategy.type === "worktree" ? project.workspaceRoot : null);
       if (
         reused === undefined &&
         renameCwd !== null &&
@@ -1749,7 +1767,7 @@ const make = Effect.gen(function* () {
         }
 
         const workspaceStrategy: ThreadLaunchWorkspaceStrategy =
-          input.workspaceStrategy.type === "root" && Option.isNone(launchReceipt)
+          input.workspaceStrategy.type === "root" && !vm && Option.isNone(launchReceipt)
             ? Option.match(
                 yield* managedFolders
                   .folderForThread({
@@ -2063,23 +2081,31 @@ const make = Effect.gen(function* () {
     });
     const message = messages.find((candidate) => candidate.id === run.userMessageId);
     const reuse =
-      workspacePreparation.type !== "worktree" || thread.branch === null
+      thread.branch === null
         ? null
-        : isVmWorkspaceStrategy(workspacePreparation)
-          ? {
+        : workspacePreparation.type === "root" && isVmWorkspaceStrategy(workspacePreparation)
+          ? // The project folder may have switched branches since; the thread keeps its own.
+            {
               strategy: { ...workspacePreparation, branch: thread.branch },
-              reusedWorktree: { baseRef: workspacePreparation.baseRef },
+              reusedWorktree: undefined,
             }
-          : thread.worktreePath !== null
-            ? {
-                strategy: {
-                  type: "existing_worktree" as const,
-                  worktreePath: thread.worktreePath,
-                  branch: thread.branch,
-                },
-                reusedWorktree: { baseRef: workspacePreparation.baseRef },
-              }
-            : null;
+          : workspacePreparation.type !== "worktree"
+            ? null
+            : isVmWorkspaceStrategy(workspacePreparation)
+              ? {
+                  strategy: { ...workspacePreparation, branch: thread.branch },
+                  reusedWorktree: { baseRef: workspacePreparation.baseRef },
+                }
+              : thread.worktreePath !== null
+                ? {
+                    strategy: {
+                      type: "existing_worktree" as const,
+                      worktreePath: thread.worktreePath,
+                      branch: thread.branch,
+                    },
+                    reusedWorktree: { baseRef: workspacePreparation.baseRef },
+                  }
+                : null;
     return yield* schedulePreparation(
       {
         commandId: input.commandId,
@@ -2087,7 +2113,7 @@ const make = Effect.gen(function* () {
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
         ...askedByAgent(thread, message),
-        ...(reuse === null ? {} : { reusedWorktree: reuse.reusedWorktree }),
+        ...(reuse?.reusedWorktree === undefined ? {} : { reusedWorktree: reuse.reusedWorktree }),
         ...(message === undefined
           ? {}
           : {

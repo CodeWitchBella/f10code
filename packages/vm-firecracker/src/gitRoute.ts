@@ -47,8 +47,10 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["receive.denyDeletes", "true"],
   ["receive.denyNonFastForwards", "true"],
   ["receive.maxInputSize", "1g"],
-  // Never write the guest's commits into a checked-out work tree (`updateInstead`).
-  ["receive.denyCurrentBranch", "refuse"],
+  // The pre-receive hook lets a push reach only the project folder's own checkout, which Git then
+  // updates when it is clean. No fsmonitor command runs for it.
+  ["receive.denyCurrentBranch", "updateInstead"],
+  ["core.fsmonitor", "false"],
 ];
 
 const PRE_RECEIVE = `#!/bin/sh
@@ -62,9 +64,16 @@ refuse() {
 is_zero() {
   case $1 in *[!0]*) return 1 ;; esac
 }
-# Git refuses to update a branch a work tree has checked out, with advice about its config.
-checked_out() {
-  git worktree list --porcelain | grep -qxF "branch $1"
+# The work tree that has the branch checked out, if any.
+checked_out_in() {
+  git worktree list --porcelain | awk -v ref="branch $1" '
+    /^worktree / { path = substr($0, 10) }
+    $0 == ref { print path; exit }'
+}
+# Checking out the guest's commit runs filters its .gitattributes picks (Git LFS fetches from a URL
+# in its .lfsconfig), so a checkout is updated only without any.
+has_filters() {
+  git config --get-regexp '^filter\\..*\\.(smudge|process)$' >/dev/null
 }
 while read -r old new ref; do
   if [ -z "$branch" ]; then
@@ -75,8 +84,13 @@ while read -r old new ref; do
     refuse "$ref" "a VM thread cannot delete its branch."
   elif ! is_zero "$old" && ! git merge-base --is-ancestor "$old" "$new"; then
     refuse "$ref" "not a fast-forward. Fetch, rebase or merge, then push again; force-pushes are refused."
-  elif checked_out "$ref"; then
-    refuse "$ref" "$branch is checked out in a work tree on the host. Ask the user to switch that work tree to another branch, then push again."
+  else
+    work_tree=$(checked_out_in "$ref")
+    if [ -n "$work_tree" ] && [ "$work_tree" != "$T3_PUSH_DIR" ]; then
+      refuse "$ref" "$branch is checked out in another work tree on the host. Ask the user to switch that work tree to another branch, then push again."
+    elif [ -n "$work_tree" ] && has_filters; then
+      refuse "$ref" "$branch is checked out in the project folder, and the project's Git config sets up checkout filters (such as Git LFS), which T3 Code won't run for a VM's commits. Ask the user to update the folder themselves."
+    fi
   fi
 done
 exit $refused

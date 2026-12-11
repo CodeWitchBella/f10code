@@ -30,7 +30,7 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
-import type { WorkspaceChoice } from "../BranchToolbar.logic";
+import { type WorkspaceChoice, workspaceChoiceEnvMode } from "../BranchToolbar.logic";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
@@ -253,11 +253,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       return;
     }
     if (isLocalDraftThread) {
-      // A VM thread is a new worktree request marked for a VM; no env mode names it.
-      const mode: DraftThreadEnvMode = choice === "vm" ? "worktree" : choice;
+      // A VM thread is a worktree or checkout request marked for a VM; no env mode names it.
+      const mode: DraftThreadEnvMode = workspaceChoiceEnvMode(choice);
       setDraftThreadContext(composerDraftTarget, {
         envMode: mode,
-        isolation: choice === "vm" ? "vm" : null,
+        isolation: choice === "vm" || choice === "vm-checkout" ? "vm" : null,
         workspaceExplicit: true,
         startFromOrigin: resolveNewDraftStartFromOrigin({
           envMode: mode,

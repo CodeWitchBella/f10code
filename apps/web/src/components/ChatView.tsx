@@ -378,6 +378,7 @@ import {
   shouldShowComposerContextStrip,
   shouldShowEnvironmentIndicator,
   type WorkspaceChoice,
+  workspaceChoiceEnvMode,
 } from "./BranchToolbar.logic";
 import { resolveVmWorkspaceOption } from "./vmIsolation.logic";
 import {
@@ -2567,7 +2568,9 @@ export default function ChatView(props: ChatViewProps) {
       ? pendingServerThreadEnvModeEntry.mode
       : null;
   const pendingServerThreadEnvMode =
-    pendingServerThreadWorkspace === "vm" ? "worktree" : pendingServerThreadWorkspace;
+    pendingServerThreadWorkspace === null
+      ? null
+      : workspaceChoiceEnvMode(pendingServerThreadWorkspace);
   const pendingServerThreadBranchEntryForThread =
     pendingServerThreadBranchEntry?.threadId === activeThread?.id
       ? pendingServerThreadBranchEntry
@@ -2613,10 +2616,9 @@ export default function ChatView(props: ChatViewProps) {
   // starting host worktrees.
   const vmRequested =
     !vmThread &&
-    envMode === "worktree" &&
     activeWorktreePath === null &&
     (canOverrideServerThreadEnvMode
-      ? pendingServerThreadWorkspace === "vm"
+      ? pendingServerThreadWorkspace === "vm" || pendingServerThreadWorkspace === "vm-checkout"
       : isLocalDraftThread && draftThread?.isolation === "vm");
   const vmWorkspaceOption =
     isLocalDraftThread || canOverrideServerThreadEnvMode

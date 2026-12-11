@@ -1022,7 +1022,7 @@ describe("VmProxy git route", () => {
         assert.notEqual(checkedOut.exitCode, 0);
         assert.include(
           checkedOut.stderr,
-          `${THREAD_BRANCH} is checked out in a work tree on the host. Ask the user to switch that work tree to another branch, then push again.`,
+          `${THREAD_BRANCH} is checked out in another work tree on the host. Ask the user to switch that work tree to another branch, then push again.`,
         );
         yield* git(project, "worktree", "remove", `${root}/host-checkout`);
 
@@ -1038,6 +1038,43 @@ describe("VmProxy git route", () => {
         // Refused objects never reach the project's object store.
         const stored = yield* runGit(project, ["cat-file", "-e", malformed], { PATH: HOST_PATH });
         assert.notEqual(stored.exitCode, 0);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "updates the project folder's checkout of the thread's branch only when it is clean",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const { root, project, git, guest } = yield* gitFixture;
+        yield* git(project, "switch", "-q", THREAD_BRANCH);
+        yield* guest(root, "clone", "-q", VmProxy.VM_GIT_REMOTE_URL, "guest");
+        const work = `${root}/guest`;
+        yield* guest(work, "switch", "-q", THREAD_BRANCH);
+        const commit = (text: string) =>
+          fs
+            .writeFileString(`${work}/README.md`, text)
+            .pipe(Effect.andThen(guest(work, "commit", "-q", "-am", text)));
+
+        yield* commit("from the guest\n");
+        const pushed = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.equal(pushed.exitCode, 0, pushed.stderr);
+        assert.equal(yield* fs.readFileString(`${project}/README.md`), "from the guest\n");
+        assert.equal(yield* git(project, "status", "--porcelain"), "");
+
+        yield* fs.writeFileString(`${project}/README.md`, "the user's edit\n");
+        yield* commit("again\n");
+        const dirty = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.notEqual(dirty.exitCode, 0);
+        assert.include(dirty.stderr, "Working directory has unstaged changes");
+        assert.equal(yield* fs.readFileString(`${project}/README.md`), "the user's edit\n");
+
+        yield* git(project, "checkout", "--", "README.md");
+        yield* git(project, "config", "filter.lfs.process", "git-lfs filter-process");
+        const filtered = yield* guest(work, "push", "origin", THREAD_BRANCH);
+        assert.notEqual(filtered.exitCode, 0);
+        assert.include(filtered.stderr, "sets up checkout filters (such as Git LFS)");
+        assert.equal(yield* fs.readFileString(`${project}/README.md`), "from the guest\n");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

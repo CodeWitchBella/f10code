@@ -44,7 +44,18 @@ export const ADD_TO_MACHINE_LABEL_CLASS =
 export const EnvMode = Schema.Literals(["local", "worktree"]);
 export type EnvMode = typeof EnvMode.Type;
 /** A workspace picker choice. `vm` is a new worktree whose thread runs in a VM, not an env mode. */
-export type WorkspaceChoice = EnvMode | "vm";
+/** `vm` starts a new VM; `vm-checkout` runs a VM on the project folder's checkout. */
+export type WorkspaceChoice = EnvMode | "vm" | "vm-checkout";
+
+/** A VM choice is its env mode marked with `isolation: "vm"`. */
+export function workspaceChoiceEnvMode(choice: WorkspaceChoice): EnvMode {
+  return choice === "vm" ? "worktree" : choice === "vm-checkout" ? "local" : choice;
+}
+
+export function workspaceChoiceOf(vmSelected: boolean, envMode: EnvMode): WorkspaceChoice {
+  if (!vmSelected) return envMode;
+  return envMode === "local" ? "vm-checkout" : "vm";
+}
 
 const GENERIC_LOCAL_ENVIRONMENT_LABELS = new Set(["local", "local environment"]);
 
@@ -137,6 +148,10 @@ export function resolveWorktreeStartsVmNote(resolve: MessageResolver = m): strin
 /** A new thread's VM choice, or a started VM thread's workspace. */
 export function resolveVmWorkspaceLabel(started: boolean, resolve: MessageResolver = m): string {
   return started ? resolve(msg({ context: "virtual machine" })`VM`) : resolve(msg("New VM"));
+}
+
+export function resolveVmCheckoutWorkspaceLabel(resolve: MessageResolver = m): string {
+  return resolve(msg("VM on current checkout"));
 }
 
 export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {

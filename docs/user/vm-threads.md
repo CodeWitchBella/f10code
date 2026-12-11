@@ -21,7 +21,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
   Either way, don't use a VM thread in place of a separate machine or user account.
 
 - **Allowed destinations**: Anything in the VM can send what it reads to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
-- **Your repository**: The VM can fetch every branch of the project's repository, and its remote-tracking branches such as `origin/main` from every remote you've fetched (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository and go on to `origin` as you, so treat that branch like one from an untrusted contributor, including any CI it triggers.
+- **Your repository**: The VM can fetch every branch of the project's repository, and its remote-tracking branches such as `origin/main` from every remote you've fetched (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository, and in your project folder's files when that branch is checked out there, and go on to your push remote as you, so treat that branch like one from an untrusted contributor, including any CI it triggers and any script in it you run.
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings), and a single push from a VM is limited to 1 GiB.
 
 ## Requirements
@@ -85,6 +85,9 @@ To pick it by hand:
 
 1. Start a new thread in a Git project and open the composer's workspace picker.
 2. Choose **New VM**. The base branch and **Start from remote** work as for **New worktree**, so a local branch with unpushed commits works too. If **New VM** is disabled, it says why.
+
+   Or choose **VM on current checkout**: the VM works on the branch your project folder has checked out instead of a new one, and its pushes update the folder (see [Git and pushes](#git-and-pushes)). The folder needs a branch checked out, not a detached commit.
+
 3. Send your first message. T3 Code creates the thread's branch in your project's repository (without a worktree folder), starts the VM, and checks out the branch in `/workspace`. A project's first VM thread takes longer to start, because T3 Code first makes the read-only copy of the repository that the project's VM threads share.
 
 A thread is a VM thread from creation to deletion; it can't move into or out of a VM. You can switch to models of any Claude instance that can run VM threads; others are disabled in the model picker. Sending to several models at once can't start a VM thread.
@@ -93,7 +96,7 @@ Other ways to start one:
 
 - **VM threads only** (**Settings → VM threads**, on by default): no agent on this server runs outside a VM, whoever starts it. New worktrees start as VM threads, and the server refuses any other launch: the project folder, a host worktree, a project that isn't a Git repository, or a provider that can't run in a VM. Threads that already run on the host stay readable, but their composer is locked and their agent takes no new turns; continue in a new thread. With the setting off, **Worktree means VM** decides.
 - **Worktree means VM** (**Settings → VM threads**, on by default): every new worktree on this server starts as a VM thread when asked for by an app without VM threads (upstream T3 Code's web, desktop, or mobile app), an agent, a workflow, a scheduled task, or `t3 thread start --worktree`. This app's own composer offers **New VM**, so its **New worktree** stays on the host. When the server, project, or provider can't run a VM, the launch fails instead of making a worktree on the host.
-- **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM**, and each run starts a VM thread.
+- **Scheduled tasks**: in **Settings → Scheduled tasks**, set a task's workspace to **Create a new VM** or **Use the project checkout in a VM**, and each run starts a VM thread.
 - **Agents**: `delegate_task` with `isolation: "vm"`, `t3_thread_launch` with a worktree workspace and `isolation: "vm"`, or `schedule_task` with `isolation: "vm"`. Agents can start VM threads only on their own server, not on a linked machine. An agent in a VM thread can't delegate.
 
 ## While a VM thread runs
@@ -146,7 +149,8 @@ When a turn's request is blocked, the turn shows **Network request blocked** wit
 - In the VM, `origin` is your project's repository on the host, served by T3 Code (`http://git.t3.internal/project.git`).
 - `git push` from the VM can only fast-forward the thread's own branch. Pushes to other branches or tags, force-pushes, and deletions are refused with a `T3 Code refused …` message, and pushed objects are checked before they're stored. Your repository's own hooks don't run for these pushes.
 - An accepted push updates the branch in your project's repository at once, so you can review it on your machine. T3 Code then pushes the branch to your `origin` remote with your Git credentials and tells the VM whether that push worked, without Git's own output, which names your remote and folders. If that upstream push fails, or the repository has no `origin`, the branch is still updated in your repository.
-- While the thread's branch is checked out in your project folder or one of its worktrees, pushes to it from the VM are refused. To review the branch, check out its commit instead (`git switch --detach <branch>`).
+- While the thread's branch is checked out in your project folder, as it is for **VM on current checkout**, a push also updates the folder's files, but only when the folder has no uncommitted changes; otherwise the push is refused and nothing changes. It's also refused when the repository's Git config sets up checkout filters, such as Git LFS, which T3 Code won't run for a VM's commits.
+- While the thread's branch is checked out in one of the project's other worktrees, pushes to it from the VM are refused. To review the branch there, check out its commit instead (`git switch --detach <branch>`).
 - Commits made in the VM use the global Git name and email of the server's user.
 - The Git panel, **Commit & push**, and **Create PR** are hidden for VM threads: the agent pushes from its VM.
 

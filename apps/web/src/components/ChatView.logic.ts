@@ -756,7 +756,7 @@ export function resolveBackgroundDraftWorkspaceOptions(input: {
     branch: input.branch,
     worktreePath: null,
     startFromOrigin: worktree && input.startFromOrigin,
-    isolation: worktree && input.isolation === "vm" ? "vm" : null,
+    isolation: input.isolation === "vm" ? "vm" : null,
   };
 }
 

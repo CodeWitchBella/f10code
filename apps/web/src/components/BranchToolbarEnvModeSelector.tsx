@@ -8,8 +8,10 @@ import {
   resolveCurrentWorkspaceLabel,
   resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
+  resolveVmCheckoutWorkspaceLabel,
   resolveVmWorkspaceLabel,
   resolveWorktreeStartsVmNote,
+  workspaceChoiceOf,
   type EnvMode,
   type WorkspaceChoice,
 } from "./BranchToolbar.logic";
@@ -68,6 +70,12 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     "composer.workspace",
   );
   const showPreviousWorktree = Boolean(previousWorktreeLabel && onUsePreviousWorktree);
+  // A VM on the checkout runs in the project folder; an existing worktree has its own checkout.
+  const offersVmCheckout = vmOption !== null && activeWorktreePath === null;
+  const vmLabel = (locked: boolean) =>
+    !locked && effectiveEnvMode === "local"
+      ? resolveVmCheckoutWorkspaceLabel(m)
+      : resolveVmWorkspaceLabel(locked, m);
   const envModeItems = [
     {
       value: "local",
@@ -75,6 +83,9 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     },
     { value: "worktree", label: resolveEnvModeLabel("worktree", m) },
     ...(vmOption ? [{ value: "vm", label: resolveVmWorkspaceLabel(false, m) }] : []),
+    ...(offersVmCheckout
+      ? [{ value: "vm-checkout", label: resolveVmCheckoutWorkspaceLabel(m) }]
+      : []),
     ...(showPreviousWorktree && previousWorktreeLabel
       ? [{ value: PREVIOUS_WORKTREE_SELECT_VALUE, label: previousWorktreeLabel }]
       : []),
@@ -103,7 +114,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         )}
         <ComposerContextLabel>
           {vmSelected
-            ? resolveVmWorkspaceLabel(envLocked, m)
+            ? vmLabel(envLocked)
             : forceNewWorktree
               ? resolveEnvModeLabel("worktree", m)
               : resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)}
@@ -116,7 +127,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         render={lockedRow}
         label={
           vmSelected
-            ? (vmOption?.note ?? resolveVmWorkspaceLabel(envLocked, m))
+            ? (vmOption?.note ?? vmLabel(envLocked))
             : forceNewWorktree
               ? gt`Each model starts in its own worktree.`
               : (activeWorktreePath ??
@@ -129,7 +140,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   return (
     <Select
       modal={false}
-      value={vmSelected ? "vm" : effectiveEnvMode}
+      value={workspaceChoiceOf(vmSelected, effectiveEnvMode)}
       onValueChange={(value: string | null) => {
         if (value === PREVIOUS_WORKTREE_SELECT_VALUE) {
           onUsePreviousWorktree?.();
@@ -153,7 +164,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         label={
           <>
             {vmSelected
-              ? resolveVmWorkspaceLabel(false, m)
+              ? vmLabel(false)
               : effectiveEnvMode === "worktree"
                 ? resolveEnvModeLabel("worktree", m)
                 : resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
@@ -209,6 +220,15 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
               <WorkspaceItemContent
                 icon={BoxIcon}
                 label={resolveVmWorkspaceLabel(false, m)}
+                note={vmOption.note}
+              />
+            </SelectItem>
+          ) : null}
+          {offersVmCheckout ? (
+            <SelectItem value="vm-checkout" disabled={vmOption.disabledReason !== null}>
+              <WorkspaceItemContent
+                icon={BoxIcon}
+                label={resolveVmCheckoutWorkspaceLabel(m)}
                 note={vmOption.note}
               />
             </SelectItem>

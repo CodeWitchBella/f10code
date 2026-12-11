@@ -21,13 +21,22 @@ export function scheduledTaskWorktreeBaseRef(
   return "main";
 }
 
-/** A task editor's workspace choice. `vm` is a new worktree with `isolation: "vm"`. */
-export type ScheduledTaskWorkspaceMode = "worktree" | "vm" | "root" | "existing_worktree";
+/**
+ * A task editor's workspace choice. `vm` is a new worktree with `isolation: "vm"`, `vm-checkout`
+ * the project folder's checkout with it.
+ */
+export type ScheduledTaskWorkspaceMode =
+  | "worktree"
+  | "vm"
+  | "vm-checkout"
+  | "root"
+  | "existing_worktree";
 
 export function scheduledTaskWorkspaceMode(
   strategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
 ): ScheduledTaskWorkspaceMode {
-  return isVmWorkspaceStrategy(strategy) ? "vm" : strategy.type;
+  if (!isVmWorkspaceStrategy(strategy)) return strategy.type;
+  return strategy.type === "root" ? "vm-checkout" : "vm";
 }
 
 /** The strategy a task editor saves. A VM task stays one; it never falls back to the host. */
@@ -41,6 +50,8 @@ export function scheduledTaskWorkspaceStrategy(input: {
   switch (input.mode) {
     case "root":
       return { type: "root" };
+    case "vm-checkout":
+      return { type: "root", isolation: "vm" };
     case "existing_worktree":
       return { type: "existing_worktree", worktreePath: input.worktreePath.trim() };
     case "worktree":

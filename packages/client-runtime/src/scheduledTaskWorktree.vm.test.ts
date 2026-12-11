@@ -12,6 +12,7 @@ it.each([
   { type: "worktree", baseRef: "origin/main", startFromOrigin: true },
   // A VM task re-saved from an editor must stay a VM task, never quietly run on the host.
   { type: "worktree", baseRef: "main", startFromOrigin: false, isolation: "vm" },
+  { type: "root", isolation: "vm" },
 ] satisfies ReadonlyArray<OrchestrationV2ThreadLaunchWorkspaceStrategy>)(
   "an editor saves %j back unchanged",
   (strategy) => {

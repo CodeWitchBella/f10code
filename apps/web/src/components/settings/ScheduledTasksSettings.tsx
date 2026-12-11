@@ -177,6 +177,7 @@ const NEW_THREAD_DESTINATION = " new-thread";
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
   worktree: msg("Create a new worktree"),
   vm: msg("Create a new VM"),
+  "vm-checkout": msg("Use the project checkout in a VM"),
   root: msg("Use the project checkout"),
   existing_worktree: msg("Use a specific checkout"),
 };
@@ -1626,7 +1627,7 @@ function ScheduledTaskEditorForm({
           }
         : null,
       multipleModels: false,
-      selected: draft.workspaceMode === "vm",
+      selected: draft.workspaceMode === "vm" || draft.workspaceMode === "vm-checkout",
     },
     messages,
   );
@@ -1701,7 +1702,10 @@ function ScheduledTaskEditorForm({
       reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
       return;
     }
-    if (draft.workspaceMode === "vm" && vmOption?.disabledReason) {
+    if (
+      (draft.workspaceMode === "vm" || draft.workspaceMode === "vm-checkout") &&
+      vmOption?.disabledReason
+    ) {
       reportFailure(gt`Can't run this task in a VM`, vmOption.disabledReason);
       return;
     }
@@ -1931,6 +1935,16 @@ function ScheduledTaskEditorForm({
                   <SelectItem value="root">
                     <T>Use the project checkout</T>
                   </SelectItem>
+                  {vmOption ? (
+                    <SelectItem value="vm-checkout" disabled={vmOption.disabledReason !== null}>
+                      <span className="flex min-w-0 flex-col">
+                        <T>Use the project checkout in a VM</T>
+                        {vmOption.note ? (
+                          <span className="text-xs text-muted-foreground">{vmOption.note}</span>
+                        ) : null}
+                      </span>
+                    </SelectItem>
+                  ) : null}
                   <SelectItem value="existing_worktree">
                     <T>Use a specific checkout</T>
                   </SelectItem>

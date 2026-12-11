@@ -1105,6 +1105,7 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const isolation = vmRequested && baseBranchForWorktree ? ("vm" as const) : undefined;
+    const vmOnCheckout = vmRequested && !baseBranchForWorktree && sendEnvMode === "local";
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
     // across it like any other wait before a send. A VM thread runs no setup commands.
@@ -1612,7 +1613,7 @@ export function useComposerSend(input: ComposerSendInput) {
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const bootstrap =
-        isLocalDraftThread || baseBranchForWorktree
+        isLocalDraftThread || baseBranchForWorktree || vmOnCheckout
           ? {
               ...(isLocalDraftThread
                 ? {
@@ -1648,7 +1649,9 @@ export function useComposerSend(input: ComposerSendInput) {
                     },
                     runSetupScript: true,
                   }
-                : {}),
+                : vmOnCheckout
+                  ? { vmOnCheckout: true }
+                  : {}),
             }
           : undefined;
       const backgroundThreadRef =
@@ -1697,7 +1700,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 envMode: sendEnvMode,
                 branch: activeThreadBranch,
                 startFromOrigin,
-                isolation,
+                isolation: isolation ?? (vmOnCheckout ? "vm" : undefined),
               }),
             ),
           );

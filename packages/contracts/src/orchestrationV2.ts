@@ -860,14 +860,18 @@ export type OrchestrationV2RunBackgroundWorkCancelled =
 
 /** Refuses `isolation` where no VM is made: stripped as an excess key, it would start a host thread. */
 const NoVmIsolation = Schema.optionalKey(
-  Schema.Never.annotate({ message: 'isolation "vm" needs type "worktree".' }),
+  Schema.Never.annotate({ message: 'isolation "vm" needs type "worktree" or "root".' }),
 );
 
 export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
-    isolation: NoVmIsolation,
+    /**
+     * Run the thread in its own VM on the branch the project folder has checked out; its pushes
+     * update that folder.
+     */
+    isolation: Schema.optional(Schema.Literal("vm")),
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
@@ -904,11 +908,13 @@ export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
 export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
   typeof OrchestrationV2ThreadLaunchWorkspaceStrategy.Type;
 
-/** Whether a launch asks for a VM thread: a worktree request with `isolation: "vm"`. */
+/** Whether a launch asks for a VM thread: a worktree or project-folder request with `isolation: "vm"`. */
 export function isVmWorkspaceStrategy(
   strategy: { readonly type: string; readonly isolation?: "vm" | undefined } | undefined,
 ): boolean {
-  return strategy?.type === "worktree" && strategy.isolation === "vm";
+  return (
+    (strategy?.type === "worktree" || strategy?.type === "root") && strategy.isolation === "vm"
+  );
 }
 
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
