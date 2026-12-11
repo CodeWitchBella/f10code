@@ -4,7 +4,7 @@
  * the script downloads and checks the pinned release itself. It saves the matching uninstall
  * script, which `vm uninstall-jailer` points to.
  */
-import { FIRECRACKER_VERSION, PINNED_FILES, PINNED_JAILER } from "./guestImage.ts";
+import { FIRECRACKER_VERSION, PINNED_FILES } from "./guestImage.ts";
 import {
   BUS_POLICY_DIRECTORY,
   BUS_POLICY_FILE,
@@ -117,9 +117,7 @@ relabel() {
  */
 export const renderInstallJailerScript = (user: JailerScriptUser) => {
   const { root, unit, rule, busPolicy, selinuxModule } = paths(user.uid);
-  const pin = PINNED_FILES.firecracker;
-  const firecracker = pin.archive.member;
-  const jailer = PINNED_JAILER.member;
+  const { firecracker, jailer } = PINNED_FILES;
   return `#!/bin/sh
 # F10 Code's jailed VM setup for ${user.name} (uid ${user.uid}, gid ${user.gid}), Firecracker ${FIRECRACKER_VERSION}.
 #
@@ -170,30 +168,27 @@ binary() {
 }
 
 ${relabelHelper(user)}
-# --- Download and check the pinned release ------------------------------------------------------
+# --- Download and check the pinned binaries ----------------------------------------------------
 [ -x /usr/bin/curl ] || fail "/usr/bin/curl is missing: install curl, then run this again."
 work=$(/usr/bin/mktemp -d /tmp/f10-vm-jailer.XXXXXXXXXX)
 trap '/usr/bin/rm -rf -- "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-echo "Downloading ${pin.url}"
+echo "Downloading ${firecracker.url}"
 /usr/bin/curl --proto =https --proto-redir =https --fail --silent --show-error --location \\
-  --output "$work/release.tgz" ${pin.url}
+  --output "$work/firecracker" ${firecracker.url}
+echo "Downloading ${jailer.url}"
+/usr/bin/curl --proto =https --proto-redir =https --fail --silent --show-error --location \\
+  --output "$work/jailer" ${jailer.url}
 /usr/bin/sha256sum --check --quiet --strict <<EOF
-${pin.archive.sha256}  $work/release.tgz
-EOF
-# Only the two binaries, each checked again once out of the archive.
-/usr/bin/tar --extract --gzip --no-same-owner --no-same-permissions --file "$work/release.tgz" \\
-  --directory "$work" -- ${firecracker} ${jailer}
-/usr/bin/sha256sum --check --quiet --strict <<EOF
-${pin.sha256}  $work/${firecracker}
-${PINNED_JAILER.sha256}  $work/${jailer}
+${firecracker.sha256}  $work/firecracker
+${jailer.sha256}  $work/jailer
 EOF
 
 # --- Binaries -----------------------------------------------------------------------------------
 directory "$libexec" 0 0 0755
-binary "$libexec/jailer" "$work/${jailer}"
+binary "$libexec/jailer" "$work/jailer"
 # The jailer names the jail after the exec file's name, which must be exactly this.
-binary "$libexec/firecracker" "$work/${firecracker}"
+binary "$libexec/firecracker" "$work/firecracker"
 put "$libexec/VERSION" 0644 ${heredoc(jailerVersion())}
 
 # --- Folders ------------------------------------------------------------------------------------

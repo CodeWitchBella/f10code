@@ -40,8 +40,6 @@ export interface PinnedFile {
   readonly url: string;
   readonly sha256: string;
   readonly mode: number;
-  /** The URL serves a .tgz; install `member` from it after checking the archive itself. */
-  readonly archive?: { readonly sha256: string; readonly member: string };
 }
 
 /** A pin of upstream's file, or nix/flake.nix's build of it, downloaded from f10code.app's copy. */
@@ -49,26 +47,23 @@ const mirrored = <Pin extends Omit<PinnedFile, "url">>(
   source: { readonly upstream: string } | { readonly nix: string },
   pin: Pin,
 ) => {
-  const mirror: MirroredFile = { ...source, sha256: pin.archive?.sha256 ?? pin.sha256 };
+  const mirror: MirroredFile = { ...source, sha256: pin.sha256 };
   return { ...pin, mirror, url: mirroredUrl(mirror) };
 };
 
+/** Must match `firecrackerVersion` in nix/flake.nix, which builds both Firecracker pins. */
 export const FIRECRACKER_VERSION = "v1.18.0";
-const FIRECRACKER_RELEASE = `firecracker-${FIRECRACKER_VERSION}-x86_64`;
 
 export const PINNED_FILES = {
+  // Static musl builds, as upstream's release binaries are, built reproducibly by nix/flake.nix.
   firecracker: mirrored(
-    {
-      upstream: `https://github.com/firecracker-microvm/firecracker/releases/download/${FIRECRACKER_VERSION}/${FIRECRACKER_RELEASE}.tgz`,
-    },
-    {
-      sha256: "b33f46cd6d88834cf6a4f8d184f08f219809c636236bffd286d233a60602a2ba",
-      mode: 0o755,
-      archive: {
-        sha256: "1ac8eec866dd5eea14efecf6323e22b23eea24054545338a5b34bc5bca6623cd",
-        member: `release-${FIRECRACKER_VERSION}-x86_64/${FIRECRACKER_RELEASE}`,
-      },
-    },
+    { nix: "firecracker" },
+    { sha256: "d8fa25983bd112a4227a5678b5c1f77418f6313295205e2cc20029c97432c506", mode: 0o755 },
+  ),
+  /** Installed only by the jailer setup's script, never into the VM image folder. */
+  jailer: mirrored(
+    { nix: "jailer" },
+    { sha256: "e71f355ce061519587774f6252e1131cdda7755e045b0f46ce9b2026a0156ae8", mode: 0o755 },
   ),
   // kernel.org's 6.18 (supported until 2028) with Firecracker's CI guest config, built
   // reproducibly by nix/flake.nix: virtio-vsock, ext4, devtmpfs and the KVM PTP clock built in.
@@ -77,12 +72,6 @@ export const PINNED_FILES = {
     { sha256: "3a540809becae549abefd1cd7e95165d9a846aa21454853806558f8040c41e0b", mode: 0o644 },
   ),
 } satisfies Record<string, PinnedFile>;
-
-/** Firecracker's jailer, from the same release archive as `PINNED_FILES.firecracker`. */
-export const PINNED_JAILER = {
-  member: `release-${FIRECRACKER_VERSION}-x86_64/jailer-${FIRECRACKER_VERSION}-x86_64`,
-  sha256: "ddadbaa15b5c942271a83b7040ca7259c8ccf92a9e08d44cce0b86fa407ba460",
-};
 
 export const GUEST_IMAGE_FILES = ["firecracker", "vmlinux", "rootfs.ext4"] as const;
 export type GuestImageFile = (typeof GUEST_IMAGE_FILES)[number];
@@ -279,22 +268,9 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
   const response = yield* client.get(pin.url);
   yield* response.stream.pipe(Stream.run(fs.sink(download)));
-  let file = download;
-  if (pin.archive) {
-    yield* verify(download, pin.url, pin.archive.sha256);
-    yield* runImageCommand(output, "tar", [
-      "-xzf",
-      download,
-      "-C",
-      staging,
-      "--",
-      pin.archive.member,
-    ]);
-    file = path.join(staging, pin.archive.member);
-  }
-  yield* verify(file, pin.url, pin.sha256);
-  yield* fs.chmod(file, pin.mode);
-  yield* fs.rename(file, target);
+  yield* verify(download, pin.url, pin.sha256);
+  yield* fs.chmod(download, pin.mode);
+  yield* fs.rename(download, target);
   return "downloaded" as const;
 }, Effect.scoped);
 

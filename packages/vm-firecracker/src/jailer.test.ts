@@ -8,7 +8,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { PINNED_FILES, PINNED_JAILER } from "./guestImage.ts";
+import { PINNED_FILES } from "./guestImage.ts";
 import {
   BUS_POLICY_FILE,
   detectJailer,
@@ -292,8 +292,8 @@ describe("jailer setup", () => {
       const arch = script.indexOf('[ "$(/usr/bin/uname -m)" = x86_64 ]');
       assert.isAbove(arch, 0);
       assert.isBelow(arch, script.indexOf("curl"));
-      const pin = PINNED_FILES.firecracker;
-      for (const value of [pin.url, pin.archive.sha256, pin.sha256, PINNED_JAILER.sha256]) {
+      const { firecracker, jailer } = PINNED_FILES;
+      for (const value of [firecracker.url, firecracker.sha256, jailer.url, jailer.sha256]) {
         assert.include(script, value);
       }
       for (const content of [

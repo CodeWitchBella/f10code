@@ -11,10 +11,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import { FIRECRACKER_VERSION } from "./guestImage.ts";
+import { FIRECRACKER_VERSION, PINNED_FILES } from "./guestImage.ts";
 
-/** Bumped whenever the installer writes something a server of this version needs differently. */
-export const JAILER_INSTALL_FORMAT = 7;
+/**
+ * Bumped whenever the installer writes something a server of this version needs differently. New
+ * binary pins need no bump: `VERSION` records their sha256s.
+ */
+export const JAILER_INSTALL_FORMAT = 8;
 
 export const JAILER_DIRECTORY = "/usr/libexec/f10-vm";
 export const JAILED_STATE_ROOT = "/var/lib/f10-vm";
@@ -56,7 +59,9 @@ export const VmJailerHost = Context.Reference<{
 
 /** What `VERSION` holds, in the binaries' folder and in each user's jailed root. */
 export const jailerVersion = () =>
-  `firecracker ${FIRECRACKER_VERSION}\nformat ${JAILER_INSTALL_FORMAT}\n`;
+  `firecracker ${FIRECRACKER_VERSION}\nformat ${JAILER_INSTALL_FORMAT}\n` +
+  `firecracker sha256 ${PINNED_FILES.firecracker.sha256}\n` +
+  `jailer sha256 ${PINNED_FILES.jailer.sha256}\n`;
 
 export const jailedUnitTemplate = (uid: number) => `f10-vm-${uid}@.service`;
 

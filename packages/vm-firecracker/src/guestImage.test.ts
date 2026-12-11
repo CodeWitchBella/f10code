@@ -9,7 +9,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   buildGuestImage,
@@ -26,8 +25,6 @@ const KERNEL = "kernel image v1\n";
 const KERNEL_SHA256 = "fa082f4d0b4a6a8b7b335f103f6d09238d9b360af58d3996d3ca834198a6cf19";
 const TAMPERED = "tampered\n";
 const TAMPERED_SHA256 = "92e78d0b032962f47792a9fa95fd981ef63e1e3ef074d536d6304c75eddbe29f";
-const FIRECRACKER = "firecracker binary\n";
-const FIRECRACKER_SHA256 = "bda7209ed83acd121c1b7d22cc8d344a37fee9c0e55197f21a8f32cac3b5d6a3";
 const kernelPin = { url: "https://example.test/vmlinux", sha256: KERNEL_SHA256, mode: 0o644 };
 const quiet = () => Effect.void;
 const SOURCES = [
@@ -124,43 +121,6 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         assert.include(error.message, KERNEL_SHA256);
         assert.include(error.message, TAMPERED_SHA256);
         assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
-      }),
-    );
-
-    it.effect("installs the pinned member of a verified archive", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        const source = yield* tempDir;
-        yield* fs.makeDirectory(path.join(source, "release"));
-        yield* fs.writeFileString(path.join(source, "release/firecracker"), FIRECRACKER);
-        yield* fs.writeFileString(path.join(source, "release/jailer"), "jailer\n");
-        const archivePath = path.join(source, "release.tgz");
-        yield* spawner.exitCode(
-          ChildProcess.make("tar", ["-czf", archivePath, "-C", source, "release"]),
-        );
-        const archive = yield* fs.readFile(archivePath);
-        const digest = yield* Digest.Digest;
-        const archiveSha256 = yield* digest.digestHex(Digest.sha256, archive);
-        const dir = yield* tempDir;
-        const target = path.join(dir, "firecracker");
-
-        const result = yield* ensurePinnedFile(
-          target,
-          {
-            url: "https://example.test/release.tgz",
-            sha256: FIRECRACKER_SHA256,
-            mode: 0o755,
-            archive: { sha256: archiveSha256, member: "release/firecracker" },
-          },
-          quiet,
-        ).pipe(Effect.provide(serving(new Uint8Array(archive)).layer));
-
-        assert.equal(result, "downloaded");
-        assert.equal(yield* fs.readFileString(target), FIRECRACKER);
-        assert.equal((yield* fs.stat(target)).mode & 0o777, 0o755);
-        assert.deepStrictEqual(yield* fs.readDirectory(dir), ["firecracker"]);
       }),
     );
 

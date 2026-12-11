@@ -51,10 +51,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   systemd clean it (`CleanUnit`). The uninstall script empties the user's folders as the user
   (`runuser`) and only then removes the empty ones by name as root.
 - **No Node code runs as root: the installer is a printed script.** `vm install-jailer` runs as
-  the user and prints a POSIX sh script for `sudo sh`, with the account (from its passwd entry, checked again by the script with `id`), the pinned release's URL
+  the user and prints a POSIX sh script for `sudo sh`, with the account (from its passwd entry, checked again by the script with `id`), the pinned binaries' URLs
   and sha256s, and every file but the binaries baked in as literals, so it can be read before it
   runs and nothing the user's processes can change between printing and running is trusted. The
-  script downloads the release itself as root and checks the archive and both binaries, because
+  script downloads Firecracker and the jailer itself as root and checks each against its pin, because
   they run as root and any copy in the user's files could have been swapped. It reads nothing from
   its environment or arguments, names every tool by its path, parses whole before it runs (one
   brace group: the script is the shell's stdin), and writes each file through a temporary file in
@@ -65,7 +65,8 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   the user can write, only reading it protects them. Detection
   ([`detectJailer`](../../packages/vm-firecracker/src/jailer.ts)) checks each part's owner and
   mode, and the root-owned per-user `VERSION`, written last, vouches for what the user can't read
-  (polkit's folder). A `VERSION` of another pin or format reads as `outdated`.
+  (polkit's folder). `VERSION` records the install format and both binaries' sha256s, so a new pin, not
+  only a format bump, reads as `outdated`.
 - **Unjailed: a transient user unit.** Without the setup, each VM is a transient
   `f10-vm-<id>.service` in the user manager over D-Bus
   ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread
