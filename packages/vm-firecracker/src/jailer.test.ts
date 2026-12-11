@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 
 import { PINNED_FILES } from "./guestImage.ts";
 import {
@@ -14,15 +15,21 @@ import {
   detectJailer,
   JAILED_STORES,
   jailedRoot,
+  jailedSlots,
+  jailedUnitName,
   jailedUnitPattern,
   jailedUnitTemplate,
   jailerVersion,
   polkitRulesFile,
+  readUidPrefix,
   renderBusPolicy,
   renderJailedUnit,
   renderPolkitRules,
   renderSelinuxModule,
   SELINUX_MODULE_FILE,
+  UID_PREFIX_PLACEHOLDER,
+  uidRangesFile,
+  vmUidOf,
   VmJailerHost,
 } from "./jailer.ts";
 import {
@@ -66,21 +73,25 @@ const ask = (rule: Rule, user: string, unit: string | undefined, verb: string) =
 
 describe("jailer setup", () => {
   it("renders the template unit for one user", () => {
-    const unit = renderJailedUnit({ uid: 1000, gid: 1001 });
+    const unit = renderJailedUnit({ uid: 1000, prefix: 18791 });
     assert.include(unit, "Before=user@1000.service");
     assert.include(unit, "User=1000\n");
-    assert.include(unit, "StateDirectory=f10-vm/1000/threads/%i\n");
+    assert.include(unit, "StateDirectory=f10-vm/1000/slots/%i\n");
+    assert.include(unit, "\nStateDirectoryMode=0710\n");
     // The jail root is root's, on the unit's own tmpfs; the user's directory is only bound into it.
     assert.include(unit, "TemporaryFileSystem=/run/f10-vm-jail:dev\n");
     assert.include(
       unit,
-      "BindPaths=/var/lib/f10-vm/1000/threads/%i:/run/f10-vm-jail/firecracker/%i/root/work\n",
+      "BindPaths=/var/lib/f10-vm/1000/slots/%i:/run/f10-vm-jail/firecracker/%i/root/work\n",
     );
     assert.include(unit, "BindReadOnlyPaths=/dev/null:/proc/misc\n");
     assert.include(
       unit,
-      "ExecStart=!/usr/libexec/f10-vm/jailer --id %i --uid 1000 --gid 1001 \\\n",
+      "ExecStart=!/usr/libexec/f10-vm/jailer --id %i --uid 18791%i --gid 18791%i \\\n",
     );
+    // Slot 00042's Firecracker runs as uid and gid 1879100042.
+    assert.equal(jailedUnitName(1000, 42), "f10-vm-1000@00042.service");
+    assert.equal(vmUidOf(18791, 42), 1879100042);
     for (const line of ["NoNewPrivileges=yes", "PrivateNetwork=yes", "ProtectSystem=strict"]) {
       assert.include(unit, `\n${line}\n`);
     }
@@ -91,7 +102,7 @@ describe("jailer setup", () => {
       "DevicePolicy=closed",
       "DeviceAllow=/dev/kvm rwm",
       "SystemCallFilter=@system-service mount umount2 pivot_root mincore",
-      "UMask=0077",
+      "UMask=0007",
     ]) {
       assert.include(unit, `\n${line}\n`);
     }
@@ -109,7 +120,7 @@ describe("jailer setup", () => {
       spawned.push(argv);
       return "";
     });
-    const own = "f10-vm-1000@0123456789abcdef.service";
+    const own = "f10-vm-1000@00042.service";
     for (const verb of ["start", "stop", "clean", "reset-failed"]) {
       assert.equal(ask(rule, "isabella", own, verb), "yes");
     }
@@ -122,12 +133,15 @@ describe("jailer setup", () => {
       assert.equal(ask(rule, "isabella", own, verb), "not-handled");
     }
     for (const unit of [
-      "f10-vm-1001@0123456789abcdef.service",
-      "f10-vm-10000@0123456789abcdef.service",
-      "f10-vm-1000@0123456789ABCDEF.service",
-      "f10-vm-1000@0123456789abcde.service",
-      "f10-vm-1000@0123456789abcdef0.service",
-      "f10-vm-1000@0123456789abcdef.service.d",
+      "f10-vm-1001@00042.service",
+      "f10-vm-10000@00042.service",
+      // A VM id from before slots: its uid would be the prefix joined to 16 hex digits.
+      "f10-vm-1000@0123456789abcdef.service",
+      "f10-vm-1000@0042.service",
+      "f10-vm-1000@000042.service",
+      "f10-vm-1000@0004a.service",
+      "f10-vm-1000@-0042.service",
+      "f10-vm-1000@00042.service.d",
       "f10-vm-1000@.service",
       "f10-vm-0123456789abcdef.service",
       "sshd.service",
@@ -151,7 +165,7 @@ describe("jailer setup", () => {
 
   it("answers nothing once the unit template is gone or can't be checked", () => {
     // systemd asks the same for a transient unit of that name, which would be the user's own.
-    const own = "f10-vm-1000@0123456789abcdef.service";
+    const own = "f10-vm-1000@00042.service";
     const source = renderPolkitRules({ uid: 1000, user: "isabella" });
     const missing = loadRule(source, () => {
       throw new Error("Helper exited with non-zero exit status 1");
@@ -220,11 +234,15 @@ describe("jailer setup", () => {
       // Another user's setup isn't this one's.
       assert.deepEqual(yield* detect(owner), { status: "not-installed" });
 
-      write(NodePath.join(host.systemdDirectory, jailedUnitTemplate(owner)));
+      const template = NodePath.join(host.systemdDirectory, jailedUnitTemplate(owner));
+      const registry = uidRangesFile(host.stateRoot);
+      write(template, renderJailedUnit({ uid: owner, prefix: 18791 }));
+      write(registry, `${owner + 1} 18792\n${owner} 18791\n`);
       write(NodePath.join(host.polkitDirectory, polkitRulesFile(owner)));
       write(NodePath.join(host.busPolicyDirectory, BUS_POLICY_FILE));
       const root = jailedRoot(host.stateRoot, owner);
       NodeFS.mkdirSync(NodePath.join(root, "threads"), { recursive: true, mode: 0o755 });
+      NodeFS.mkdirSync(jailedSlots(host.stateRoot, owner), { mode: 0o755 });
       for (const store of JAILED_STORES) {
         NodeFS.mkdirSync(NodePath.join(root, store), { mode: 0o700 });
       }
@@ -235,6 +253,23 @@ describe("jailer setup", () => {
 
       write(NodePath.join(root, "VERSION"), jailerVersion());
       assert.deepEqual(yield* detect(owner), { status: "jailed" });
+
+      // The template's uids must be the block the registry reserves for this user.
+      write(registry, `${owner + 1} 18791\n`);
+      assert.deepEqual(yield* detect(owner), {
+        status: "outdated",
+        detail: `${registry} reserves no uids for uid ${owner}.`,
+      });
+      write(registry, `${owner} 18792\n`);
+      assert.deepEqual(yield* detect(owner), {
+        status: "outdated",
+        detail: `${template} is from another version.`,
+      });
+      write(registry, `${owner} 18791\n`);
+      assert.deepEqual(
+        yield* readUidPrefix(owner).pipe(Effect.provideService(VmJailerHost, host)),
+        Option.some(18791),
+      );
 
       // Under SELinux, polkit's template check needs the module.
       write(NodePath.join(host.selinuxfs, "enforce"), "1");
@@ -299,7 +334,6 @@ describe("jailer setup", () => {
         assert.include(script, value);
       }
       for (const content of [
-        renderJailedUnit(user),
         renderPolkitRules({ uid: 1000, user: "isabella" }),
         renderBusPolicy(),
         renderSelinuxModule(),
@@ -307,11 +341,28 @@ describe("jailer setup", () => {
       ]) {
         assert.include(script, `<<'F10_EOF'\n${content}F10_EOF\n`);
       }
-      // The marker that vouches for the rest is written last.
-      assert.isAbove(
-        script.indexOf('put "$root/VERSION"'),
-        script.indexOf("put /etc/systemd/system/f10-vm-1000@.service"),
+      // The template gets the prefix the script reserves, under the registry's lock.
+      const unit = script.indexOf(
+        `/usr/bin/sed "s/${UID_PREFIX_PLACEHOLDER}/$prefix/g" <<'F10_EOF' | put /etc/systemd/system/f10-vm-1000@.service 0644\n${renderJailedUnit({ uid: 1000, prefix: UID_PREFIX_PLACEHOLDER })}F10_EOF\n`,
       );
+      const steps = [
+        "list-units",
+        "\nlock_ranges\n",
+        "/usr/bin/getent passwd",
+        "/usr/bin/getent group",
+        'echo "$uid $prefix"; } | put "$ranges" 0644',
+        'subids /etc/subuid "f10-vm-$user:$((prefix * 100000)):100000"',
+        'subids /etc/subgid "f10-vm-$user:$((prefix * 100000)):100000"',
+      ].map((step) => script.indexOf(step));
+      assert.deepEqual(
+        steps,
+        steps.toSorted((a, b) => a - b),
+      );
+      assert.isAbove(steps[0] ?? -1, 0);
+      assert.isBelow(steps.at(-1) ?? Infinity, unit);
+      assert.include(script, 'directory "$root/slots" 0 0 0755');
+      // The marker that vouches for the rest is written last.
+      assert.isAbove(script.indexOf('put "$root/VERSION"'), unit);
       assert.notInclude(script, "SUDO_");
       // Root relabels only what it owns; the user's folders are walked as the user, here and in
       // the uninstall script it saves.
@@ -327,11 +378,17 @@ describe("jailer setup", () => {
     it("remove the polkit rule first, and the user's data as the user", () => {
       const script = renderUninstallJailerScript(user);
       const rule = script.indexOf("rm -f -- /etc/polkit-1/rules.d/50-f10-vm-1000.rules");
-      const unit = script.indexOf("rm -f -- /etc/systemd/system/f10-vm-1000@.service");
       const marker = script.indexOf('rm -f -- "$root/VERSION"');
+      const clean = script.indexOf("systemctl clean --what=state");
+      const unit = script.indexOf("rm -f -- /etc/systemd/system/f10-vm-1000@.service");
+      const subids = script.indexOf('subids /etc/subuid ""');
       assert.isAbove(rule, 0);
-      assert.isAbove(unit, rule);
-      assert.isAbove(marker, unit);
+      assert.isAbove(marker, rule);
+      // systemd cleans a slot its VM left files in only while the template is there.
+      assert.isAbove(clean, marker);
+      assert.isAbove(unit, clean);
+      assert.isAbove(script.indexOf("  lock_ranges\n"), unit);
+      assert.isAbove(subids, unit);
       assert.isBelow(script.indexOf("list-units"), rule);
       // Without --yes or --keep-data it refuses before it removes anything.
       assert.isBelow(script.indexOf("Run it again with --yes"), rule);

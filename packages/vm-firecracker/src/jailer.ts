@@ -1,8 +1,8 @@
 /**
  * The jailed mode's per-user host setup, which the script `<server> vm install-jailer` prints
- * installs as root: the pinned jailer and Firecracker, a template unit, a polkit rule for that
- * user's units only, a bus policy for CleanUnit, and under SELinux a policy module for the polkit
- * rule. The server only reads it.
+ * installs as root: the pinned jailer and Firecracker, a block of uids reserved for that user's VMs,
+ * a template unit, a polkit rule for that user's units only, a bus policy for CleanUnit, and under
+ * SELinux a policy module for the polkit rule. The server only reads it.
  */
 import type { VmJailerStatus } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -65,12 +65,26 @@ export const jailerVersion = () =>
 
 export const jailedUnitTemplate = (uid: number) => `f10-vm-${uid}@.service`;
 
-/** `id` is the VM's 16 hex digits, which the jailer also takes as its id. */
-export const jailedUnitName = (uid: number, id: string) => `f10-vm-${uid}@${id}.service`;
+/**
+ * Each user's VMs run under ids of their own block, `prefix * VM_UID_BLOCK + slot`: the install
+ * reserves the prefix, and each thread keeps a slot for its lifetime. The prefixes cover systemd's
+ * unused id band, 1879048192–2147352575, in whole blocks.
+ */
+export const VM_UID_BLOCK = 100_000;
+export const FIRST_UID_PREFIX = 18_791;
+export const LAST_UID_PREFIX = 21_472;
+
+/** A slot's instance name: always 5 digits, `00000`–`99999`, as the polkit rule demands. */
+export const formatSlot = (slot: number) => String(slot).padStart(5, "0");
+
+export const vmUidOf = (prefix: number, slot: number) => prefix * VM_UID_BLOCK + slot;
+
+export const jailedUnitName = (uid: number, slot: number) =>
+  `f10-vm-${uid}@${formatSlot(slot)}.service`;
 
 /** Exactly the units the polkit rule lets `uid` start, stop and clean. */
 export const jailedUnitPattern = (uid: number) =>
-  new RegExp(`^f10-vm-${uid}@[0-9a-f]{16}\\.service$`, "u");
+  new RegExp(`^f10-vm-${uid}@[0-9]{5}\\.service$`, "u");
 
 export const polkitRulesFile = (uid: number) => `50-f10-vm-${uid}.rules`;
 export const BUS_POLICY_FILE = "f10-vm.conf";
@@ -80,6 +94,14 @@ export const SELINUX_MODULE = "f10-vm";
 export const SELINUX_MODULE_FILE = `${SELINUX_MODULE}.cil`;
 
 export const jailedRoot = (stateRoot: string, uid: number) => `${stateRoot}/${uid}`;
+
+/** Where each slot's directory is, named by its instance. */
+export const jailedSlots = (stateRoot: string, uid: number) =>
+  `${jailedRoot(stateRoot, uid)}/slots`;
+
+/** The prefix registry: root's, one `<user uid> <prefix>` line per installed user. */
+export const uidRangesFile = (stateRoot: string) => `${stateRoot}/uid-ranges`;
+export const JAILED_UID_RANGES = uidRangesFile(JAILED_STATE_ROOT);
 
 /**
  * Firecracker's working directory holds `work`, the thread directory: jailed, the jail root is
@@ -133,8 +155,14 @@ const sandboxLines = (sandbox: UnitSandbox) =>
     })
     .join("");
 
-export const renderJailedUnit = (input: { readonly uid: number; readonly gid: number }) => {
-  const { uid, gid } = input;
+/** What the install script's template holds until it knows the prefix it reserved. */
+export const UID_PREFIX_PLACEHOLDER = "@F10_UID_PREFIX@";
+
+export const renderJailedUnit = (input: {
+  readonly uid: number;
+  readonly prefix: number | typeof UID_PREFIX_PLACEHOLDER;
+}) => {
+  const { uid, prefix } = input;
   const jail = `${CHROOT_BASE}/firecracker/%i/root`;
   return `# Written by \`vm install-jailer\`: one F10 Code VM per instance, for uid ${uid} only.
 [Unit]
@@ -146,18 +174,19 @@ CollectMode=inactive-or-failed
 [Service]
 Type=exec
 User=${uid}
-StateDirectory=f10-vm/${uid}/threads/%i
-StateDirectoryMode=0700
+StateDirectory=f10-vm/${uid}/slots/%i
+# systemd chmods it on every start; 0710 keeps the ACL mask at --x, so the slot's uid can enter.
+StateDirectoryMode=0710
 # The jail root, its /dev and Firecracker's copy are on this tmpfs, which only the unit sees: the
 # jailer acts as root, and never in a folder the user can write. \`dev\`: the jailer's /dev/kvm
 # must open from it.
 TemporaryFileSystem=${CHROOT_BASE}:dev
-BindPaths=${JAILED_STATE_ROOT}/${uid}/threads/%i:${jail}/${VM_WORK}
+BindPaths=${JAILED_STATE_ROOT}/${uid}/slots/%i:${jail}/${VM_WORK}
 # An empty /proc/misc: the jailer then makes no /dev/userfaultfd, which Firecracker doesn't use.
 BindReadOnlyPaths=/dev/null:/proc/misc
 ${sandboxLines(VM_UNIT_SANDBOX)}ProtectHome=yes
 # The jailer's root steps only: unshare, mount and pivot_root, mknod, chown, writing into the jail
-# it has given the user, and dropping to the user's ids. Firecracker keeps none of them.
+# it has given the slot's uid, and dropping to that uid. Firecracker keeps none of them.
 CapabilityBoundingSet=CAP_SYS_ADMIN CAP_MKNOD CAP_CHOWN CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
 # The jailer makes kvm and tun nodes (mknod is checked too), and Firecracker opens only kvm. The
 # empty /proc/misc above keeps it from making any other node, which this would refuse.
@@ -166,15 +195,19 @@ DeviceAllow=/dev/kvm rwm
 DeviceAllow=/dev/net/tun m
 ProtectClock=yes
 ProtectKernelLogs=yes
-UMask=0077
+# Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they inherit from
+# run/'s default ACL takes effect.
+UMask=0007
 # Firecracker filters its own threads only once the VM is built: booting and restoring a snapshot
 # run under this filter alone. mincore: Firecracker's filter allows it.
 SystemCallFilter=@system-service mount umount2 pivot_root mincore
 SystemCallErrorNumber=EPERM
 # The jailer unshares a mount namespace of its own.
 RestrictNamespaces=mnt
-# \`!\`: the jailer runs as root, but under the sandboxing above, which \`+\` would skip.
-ExecStart=!${JAILER_DIRECTORY}/jailer --id %i --uid ${uid} --gid ${gid} \\
+# \`!\`: the jailer runs as root, but under the sandboxing above, which \`+\` would skip. Firecracker
+# runs as the slot's own uid and gid: the polkit rule admits only 5-digit instances, so the joined
+# number is always in uid ${uid}'s block.
+ExecStart=!${JAILER_DIRECTORY}/jailer --id %i --uid ${prefix}%i --gid ${prefix}%i \\
   --exec-file ${JAILER_DIRECTORY}/firecracker --chroot-base-dir ${CHROOT_BASE} \\
   -- ${firecrackerArguments.join(" ")}
 `;
@@ -229,7 +262,7 @@ const SELINUX_STATE_TYPE = "f10_vm_var_lib_t";
  */
 export const renderSelinuxModule = () =>
   `; Written by \`vm install-jailer\`: lets polkitd's \`test -f\` see F10 Code's unit templates,
-; and systemd create and remove jailed VMs' thread directories, labelled ${SELINUX_STATE_TYPE}.
+; and systemd create and remove jailed VMs' slot directories, labelled ${SELINUX_STATE_TYPE}.
 (allow policykit_t systemd_unit_file_t (file (getattr)))
 (type ${SELINUX_STATE_TYPE})
 (roletype object_r ${SELINUX_STATE_TYPE})
@@ -248,6 +281,25 @@ export const selinuxEnabled = Effect.fn("VmJailer.selinuxEnabled")(function* () 
   const fs = yield* FileSystem.FileSystem;
   const host = yield* VmJailerHost;
   return yield* fs.exists(`${host.selinuxfs}/enforce`).pipe(Effect.orElseSucceed(() => false));
+});
+
+/** `uid`'s prefix from the registry, when it holds a valid one. */
+export const readUidPrefix = Effect.fn("VmJailer.readUidPrefix")(function* (uid: number) {
+  const fs = yield* FileSystem.FileSystem;
+  const host = yield* VmJailerHost;
+  const registry = yield* fs
+    .readFileString(uidRangesFile(host.stateRoot))
+    .pipe(Effect.orElseSucceed(() => ""));
+  // The first line for `uid` counts, as in the install script's awk.
+  for (const line of registry.split("\n")) {
+    const [user, prefix = ""] = line.trim().split(/\s+/u);
+    if (user !== String(uid)) continue;
+    const value = /^[0-9]{5}$/u.test(prefix) ? Number(prefix) : Number.NaN;
+    return value >= FIRST_UID_PREFIX && value <= LAST_UID_PREFIX
+      ? Option.some(value)
+      : Option.none();
+  }
+  return Option.none<number>();
 });
 
 type Status = Pick<VmJailerStatus, "status" | "detail">;
@@ -317,6 +369,13 @@ export const detectJailer = Effect.fn("VmJailer.detect")(function* (uid: number 
       ]
     : [];
 
+  const registry = uidRangesFile(host.stateRoot);
+  // The template's uids are its prefix joined to a slot: it must be the one reserved for `uid`.
+  const template = Option.match(yield* readUidPrefix(uid), {
+    onNone: () => Effect.succeed(`${registry} reserves no uids for uid ${uid}.`),
+    onSome: (prefix) => holds(unit, renderJailedUnit({ uid, prefix })),
+  });
+
   const checks: ReadonlyArray<Effect.Effect<string | undefined>> = [
     rootDirectory(host.libexec),
     holds(path.join(host.libexec, "VERSION"), jailerVersion()),
@@ -324,10 +383,13 @@ export const detectJailer = Effect.fn("VmJailer.detect")(function* (uid: number 
     rootFile(path.join(host.libexec, "firecracker")),
     ...selinuxChecks,
     rootFile(unit),
+    rootFile(registry),
+    template,
     polkitMissing,
     rootFile(path.join(host.busPolicyDirectory, BUS_POLICY_FILE)),
     rootDirectory(root),
     rootDirectory(path.join(root, "threads")),
+    rootDirectory(jailedSlots(host.stateRoot, uid)),
     ...JAILED_STORES.map((store) => ownedBy(uid, "Directory")(path.join(root, store))),
     rootFile(marker),
     holds(marker, jailerVersion()),

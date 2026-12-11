@@ -37,9 +37,12 @@ import {
   JAILED_STORES,
   JAILER_DIRECTORY,
   jailedRoot,
+  jailedSlots,
   jailedUnitTemplate,
   jailerVersion,
   polkitRulesFile,
+  renderJailedUnit,
+  uidRangesFile,
   VmJailerHost,
 } from "./jailer.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
@@ -1415,11 +1418,16 @@ const installFakeJailer = (baseDir: string, version = jailerVersion()) => {
   write(NodePath.join(host.libexec, "VERSION"), version);
   write(NodePath.join(host.libexec, "jailer"), "", 0o755);
   write(NodePath.join(host.libexec, "firecracker"), "", 0o755);
-  write(NodePath.join(host.systemdDirectory, jailedUnitTemplate(uid)), "");
+  write(uidRangesFile(host.stateRoot), `${uid} 18791\n`);
+  write(
+    NodePath.join(host.systemdDirectory, jailedUnitTemplate(uid)),
+    renderJailedUnit({ uid, prefix: 18791 }),
+  );
   write(NodePath.join(host.polkitDirectory, polkitRulesFile(uid)), "");
   write(NodePath.join(host.busPolicyDirectory, BUS_POLICY_FILE), "");
   const root = jailedRoot(host.stateRoot, uid);
   NodeFS.mkdirSync(NodePath.join(root, "threads"), { recursive: true, mode: 0o755 });
+  NodeFS.mkdirSync(jailedSlots(host.stateRoot, uid), { mode: 0o755 });
   for (const store of JAILED_STORES) NodeFS.mkdirSync(NodePath.join(root, store), { mode: 0o700 });
   write(NodePath.join(root, "VERSION"), jailerVersion());
   return root;
