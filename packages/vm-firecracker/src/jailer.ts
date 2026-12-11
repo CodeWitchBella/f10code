@@ -34,6 +34,12 @@ const CHROOT_BASE = "/run/f10-vm-jail";
 export const JAILED_STORES = ["images", "layers", "agents", "claude"] as const;
 export type JailedStore = (typeof JAILED_STORES)[number];
 
+/** The user's folder for the slot map (`vmSlots.ts`): the jailed root itself is root's. */
+export const JAILED_SLOT_MAP = "slot-map";
+
+/** Every folder of the user's under the jailed root. */
+export const JAILED_USER_FOLDERS = [...JAILED_STORES, JAILED_SLOT_MAP] as const;
+
 /** Where the setup lives; tests point it at a temporary directory owned by themselves. */
 export const VmJailerHost = Context.Reference<{
   readonly libexec: string;
@@ -390,7 +396,7 @@ export const detectJailer = Effect.fn("VmJailer.detect")(function* (uid: number 
     rootDirectory(root),
     rootDirectory(path.join(root, "threads")),
     rootDirectory(jailedSlots(host.stateRoot, uid)),
-    ...JAILED_STORES.map((store) => ownedBy(uid, "Directory")(path.join(root, store))),
+    ...JAILED_USER_FOLDERS.map((folder) => ownedBy(uid, "Directory")(path.join(root, folder))),
     rootFile(marker),
     holds(marker, jailerVersion()),
   ];

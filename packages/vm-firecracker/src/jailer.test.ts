@@ -13,7 +13,7 @@ import { PINNED_FILES } from "./guestImage.ts";
 import {
   BUS_POLICY_FILE,
   detectJailer,
-  JAILED_STORES,
+  JAILED_USER_FOLDERS,
   jailedRoot,
   jailedSlots,
   jailedUnitName,
@@ -243,7 +243,7 @@ describe("jailer setup", () => {
       const root = jailedRoot(host.stateRoot, owner);
       NodeFS.mkdirSync(NodePath.join(root, "threads"), { recursive: true, mode: 0o755 });
       NodeFS.mkdirSync(jailedSlots(host.stateRoot, owner), { mode: 0o755 });
-      for (const store of JAILED_STORES) {
+      for (const store of JAILED_USER_FOLDERS) {
         NodeFS.mkdirSync(NodePath.join(root, store), { mode: 0o700 });
       }
       assert.deepEqual(yield* detect(owner), {

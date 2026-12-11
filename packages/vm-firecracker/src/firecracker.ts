@@ -192,8 +192,11 @@ export interface VmBootConfig {
   readonly vsockPath: string;
 }
 
-/** Configures a fresh Firecracker and starts its guest: whether every call was accepted. */
-export const bootVm = Effect.fn("VmRuntime.bootVm")(
+/**
+ * Configures a fresh Firecracker, which binds the vsock socket, without starting its guest:
+ * whether every call was accepted.
+ */
+export const configureVm = Effect.fn("VmRuntime.configureVm")(
   function* (apiSocket: string, config: VmBootConfig) {
     const drive = (id: string, file: string, root = false) => ({
       drive_id: id,
@@ -240,13 +243,19 @@ export const bootVm = Effect.fn("VmRuntime.bootVm")(
         ? []
         : [["/drives/user_config", drive("user_config", config.userConfig)] as const]),
       ["/vsock", { guest_cid: config.guestCid, uds_path: config.vsockPath }],
-      ["/actions", { action_type: "InstanceStart" }],
     ];
     for (const [route, payload] of calls) {
       if (!(yield* callApi(apiSocket, "PUT", route, payload))) return false;
     }
     return true;
   },
+  Effect.timeout("30 seconds"),
+  Effect.orElseSucceed(() => false),
+);
+
+/** Starts a configured VM's guest. */
+export const startGuest = Effect.fn("VmRuntime.startGuest")(
+  (apiSocket: string) => callApi(apiSocket, "PUT", "/actions", { action_type: "InstanceStart" }),
   Effect.timeout("30 seconds"),
   Effect.orElseSucceed(() => false),
 );

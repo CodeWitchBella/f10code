@@ -10,7 +10,7 @@ import {
   BUS_POLICY_FILE,
   FIRST_UID_PREFIX,
   JAILED_STATE_ROOT,
-  JAILED_STORES,
+  JAILED_USER_FOLDERS,
   JAILED_UID_RANGES,
   JAILER_DIRECTORY,
   jailedRoot,
@@ -147,7 +147,7 @@ subids() {
  * rights only. A file the user can't relabel is reported, not fatal.
  */
 const relabelHelper = (user: JailerScriptUser) => {
-  const stores = JAILED_STORES.map((store) => `"$root/${store}"`).join(" ");
+  const stores = JAILED_USER_FOLDERS.map((folder) => `"$root/${folder}"`).join(" ");
   return `# Labels ${JAILED_STATE_ROOT} and $user's folders in it by the SELinux policy now loaded.
 relabel() {
   for folder in ${JAILED_STATE_ROOT} "$ranges" "$ranges.lock" "$root" "$root/threads" "$root/slots" \\
@@ -246,8 +246,8 @@ directory "$root" 0 0 0755
 # chowns it. threads/ holds VMs from before slots, which F10 Code moves into slots/ as they start.
 directory "$root/threads" 0 0 0755
 directory "$root/slots" 0 0 0755
-# ${user.name}'s own; everything linked into a thread folder comes from them.
-${JAILED_STORES.map((store) => `directory "$root/${store}" "$uid" "$gid" 0700`).join("\n")}
+# ${user.name}'s own: everything linked into a slot comes from them, and the map of slots.
+${JAILED_USER_FOLDERS.map((folder) => `directory "$root/${folder}" "$uid" "$gid" 0700`).join("\n")}
 # What removes this setup, saved with it so the two always match.
 put ${jailerUninstallPath(user.uid)} 0644 ${heredoc(renderUninstallJailerScript(user))}
 
@@ -321,7 +321,7 @@ if [ "$selinux" = yes ]; then /usr/sbin/restorecon -- "$root/VERSION"; fi
 
 echo "Set up jailed VMs for $user (uid $uid):"
 echo "  $libexec/jailer, $libexec/firecracker and $libexec/VERSION"
-echo "  $root, with root's slots/ and threads/, and $user's ${JAILED_STORES.join(", ")}"
+echo "  $root, with root's slots/ and threads/, and $user's ${JAILED_USER_FOLDERS.join(", ")}"
 echo "  uids and gids $((prefix * ${VM_UID_BLOCK}))-$((prefix * ${VM_UID_BLOCK} + ${VM_UID_BLOCK - 1})) for $user's VMs, in $ranges, /etc/subuid and /etc/subgid"
 echo "  ${unit}"
 echo "  ${rule}"
@@ -344,7 +344,7 @@ export const jailerUninstallPath = (uid: number) => `${paths(uid).root}/uninstal
  */
 export const renderUninstallJailerScript = (user: JailerScriptUser) => {
   const { root, unit, rule, busPolicy, selinuxModule } = paths(user.uid);
-  const stores = JAILED_STORES.map((store) => `"$root/${store}"`).join(" ");
+  const stores = JAILED_USER_FOLDERS.map((folder) => `"$root/${folder}"`).join(" ");
   const self = jailerUninstallPath(user.uid);
   return `#!/bin/sh
 # Removes F10 Code's jailed VM setup for ${user.name} (uid ${user.uid}). ${JAILER_DIRECTORY},

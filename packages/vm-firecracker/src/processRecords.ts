@@ -18,8 +18,8 @@ const ProcessIdentity = Schema.Struct({
 });
 type ProcessIdentity = typeof ProcessIdentity.Type;
 
-// `f10-vm-<id>.service` in the user manager, `f10-vm-<uid>@<id>.service` jailed in the system's.
-const UNIT_NAME = /^f10-vm-(?:\d+@)?([0-9a-f]{16})\.service$/u;
+// `f10-vm-<id>.service` in the user manager, `f10-vm-<uid>@<slot>.service` jailed in the system's.
+const UNIT_NAME = /^f10-vm-(?:([0-9a-f]{16})|\d+@([0-9]{5}))\.service$/u;
 
 /** Only names the runtime gives, so a record on disk can never name another unit to stop. */
 const VmUnitName = Schema.String.check(Schema.isPattern(UNIT_NAME));
@@ -51,9 +51,11 @@ export const vmRuntimeRoot = Effect.gen(function* () {
     : `/tmp/t3vm-${(yield* HostProcess.UserId) ?? "user"}`;
 });
 
-/** The link in `runtimeRoot` to a unit's socket directory. */
-export const vmRuntimeLink = (runtimeRoot: string, unit: string, path: Path.Path) =>
-  path.join(runtimeRoot, UNIT_NAME.exec(unit)?.[1] ?? unit);
+/** The link in `runtimeRoot` to a unit's socket directory, named by its VM id or slot. */
+export const vmRuntimeLink = (runtimeRoot: string, unit: string, path: Path.Path) => {
+  const match = UNIT_NAME.exec(unit);
+  return path.join(runtimeRoot, match?.[1] ?? match?.[2] ?? unit);
+};
 
 /** `<boot id>:<start time>`, or undefined when the process is gone or a zombie. */
 export const processIdentity = Effect.fn("VmRuntime.processIdentity")(function* (pid: number) {
@@ -79,7 +81,10 @@ export const writeRecord = Effect.fn("VmRuntime.writeRecord")(function* (
 ) {
   const fs = yield* FileSystem.FileSystem;
   const pending = `${file}.pending`;
-  yield* fs.writeFileString(pending, yield* encodeRecord(record).pipe(Effect.orDie));
+  // Owner only: a jailed VM's uid enters the directory, and must not read who runs it.
+  yield* fs.writeFileString(pending, yield* encodeRecord(record).pipe(Effect.orDie), {
+    mode: 0o600,
+  });
   yield* fs.rename(pending, file);
 });
 

@@ -35,6 +35,7 @@ const setup = Effect.gen(function* () {
     },
     missingGuestAgent?: { readonly detail?: string },
     buildsMissingImage = false,
+    jailed = false,
   ) =>
     probeHost({
       imageDirectory: images,
@@ -43,6 +44,7 @@ const setup = Effect.gen(function* () {
       missingGuestAgent: Effect.succeed(missingGuestAgent),
       buildsMissingImage,
       userManagerSocket: userManager,
+      jailed,
     }).pipe(
       Effect.map((probe) => probe.availability),
       Effect.provideService(HostProcess.Platform, host.platform),
@@ -108,6 +110,15 @@ describe("VM availability", () => {
         detail: path.join(images, "firecracker"),
       });
       yield* fs.chmod(path.join(images, "firecracker"), 0o755);
+      // Only jailed VMs get ACLs.
+      assert.deepEqual(yield* probe(kvm, linux, undefined, false, true), {
+        available: false,
+        reason: "host-tool-missing",
+        detail: "setfacl",
+      });
+      yield* fs.writeFileString(path.join(bin, "setfacl"), "#!/bin/sh\n");
+      yield* fs.chmod(path.join(bin, "setfacl"), 0o755);
+      assert.deepEqual(yield* probe(kvm, linux, undefined, false, true), { available: true });
       yield* fs.remove(path.join(bin, "mksquashfs"));
       assert.deepEqual(yield* probe(), {
         available: false,

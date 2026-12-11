@@ -33,6 +33,7 @@ import * as Digest from "effect/crypto/Digest";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
+  findHostTool,
   probeHost,
   vmImagesDirectory,
   type VmHostFiles,
@@ -43,8 +44,8 @@ import { markImageUsed, sweepImageFolders } from "./imageFolders.ts";
 import {
   apiAnswers,
   BOOT_ARGS,
-  bootVm,
   configureSerial,
+  configureVm,
   createSnapshot,
   loadSnapshot,
   PROXY_VSOCK_PORT,
@@ -52,6 +53,7 @@ import {
   setVmPaused,
   SETUP_BUILD_BOOT_ARGS,
   SETUP_LAYER_BOOT_ARGS,
+  startGuest,
   type VmSnapshotFiles,
 } from "./firecracker.ts";
 import { GuestArchiveError, replaceDirectoryFromTar } from "./guestTar.ts";
@@ -68,10 +70,16 @@ import {
 import {
   detectJailer,
   firecrackerArguments,
+  formatSlot,
+  JAILED_SLOT_MAP,
   jailedRoot,
+  jailedSlots,
+  jailedUnitName,
+  readUidPrefix,
   VM_UNIT_SANDBOX,
   VM_WORK,
   VmJailerHost,
+  vmUidOf,
   type JailedStore,
 } from "./jailer.ts";
 import {
@@ -104,6 +112,8 @@ import {
 import * as GuestAgent from "./guestAgent.ts";
 import { makeGuestAgentDrives, missingGuestAgent } from "./guestAgentDrive.ts";
 import { makeGuestPty } from "./guestPty.ts";
+import { makeVmAccess, type VmAccess, type VmFiles, type VmIds } from "./vmAccess.ts";
+import { makeVmSlots } from "./vmSlots.ts";
 import {
   shortHash,
   threadDirectoryName,
@@ -219,6 +229,7 @@ const IN_DIRECTORY = {
   vsock: "run/v.sock",
   firecrackerLog: "firecracker.log",
   serialLog: "serial.log",
+  hibernation: "hibernation",
   snapshot: { state: "hibernation/vmstate", memory: "hibernation/memory" },
   pendingState: "hibernation/vmstate.pending",
 } as const;
@@ -248,12 +259,13 @@ type ProjectLayers = Effect.Success<ReturnType<typeof makeProjectLayers>>;
 
 /**
  * Where a thread's VM lives and which systemd manager runs it: `<T3 home>/vm` in the user
- * manager, or the jailed root (`/var/lib/f10-vm/<uid>`) in the system manager. Nothing else
- * differs between the modes.
+ * manager, or the jailed root (`/var/lib/f10-vm/<uid>`) in the system manager. Jailed, each VM's
+ * directory is its slot's and it runs as the slot's uid; nothing else differs between the modes.
  */
 interface VmHome {
   readonly jailed: boolean;
   readonly root: string;
+  /** Where its thread directories are: `threads/`, or jailed `slots/`. */
   readonly threads: string;
   readonly units: SystemdUnitsShape;
   readonly unitPattern: string;
@@ -262,6 +274,8 @@ interface VmHome {
 
 interface ThreadPaths {
   readonly home: VmHome;
+  /** Jailed, the thread's slot; none for a directory from before slots, `threads/<vm id>`. */
+  readonly slot: number | undefined;
   readonly directory: string;
   /** Unjailed, a link to `directory` itself; see `VM_WORK`. */
   readonly work: string;
@@ -294,9 +308,19 @@ interface ThreadPaths {
   readonly proxySocket: string;
 }
 
+/** A jailed VM's own uid (its slot's in the user's block), and what grants it its files. */
+interface VmJail {
+  readonly slot: number;
+  readonly ids: VmIds;
+  readonly access: VmAccess;
+  readonly files: VmFiles;
+}
+
 interface RunningVm {
   readonly threadId: ThreadId;
+  /** Its unit is `paths.unit`. */
   readonly paths: ThreadPaths;
+  readonly jail: VmJail | undefined;
   readonly scope: Scope.Closeable;
   /** Done when the unit is gone, with the last state systemd reported for it. */
   readonly exited: Deferred.Deferred<UnitState | undefined>;
@@ -374,6 +398,7 @@ const make = Effect.gen(function* () {
 
   const homeAt = Effect.fnUntraced(function* (
     root: string,
+    threadsDirectory: string,
     manager: SystemdUnitsShape,
     unitPattern: string,
   ) {
@@ -384,23 +409,32 @@ const make = Effect.gen(function* () {
     return {
       jailed: manager.manager === "system",
       root,
-      threads: path.join(root, "threads"),
+      threads: threadsDirectory,
       units: manager,
       unitPattern,
       layers,
     } satisfies VmHome;
   });
-  const userHome = yield* homeAt(path.join(config.baseDir, "vm"), units, "f10-vm-*");
-  // Shared by every T3 home of the user: thread directories are named by ids that include the
-  // state directory's hash.
+  const userRoot = path.join(config.baseDir, "vm");
+  const userHome = yield* homeAt(userRoot, path.join(userRoot, "threads"), units, "f10-vm-*");
+  // Shared by every T3 home of the user, and so is the slot map: VM ids include the state
+  // directory's hash.
   const jailedHome =
     userId === undefined
       ? undefined
       : yield* homeAt(
           jailedRoot(jailerHost.stateRoot, userId),
+          jailedSlots(jailerHost.stateRoot, userId),
           systemUnits,
           `f10-vm-${userId}@*.service`,
         );
+  const slots =
+    jailedHome === undefined
+      ? undefined
+      : yield* makeVmSlots({
+          mapDirectory: path.join(jailedHome.root, JAILED_SLOT_MAP),
+          slotsDirectory: jailedHome.threads,
+        });
   const homes = jailedHome === undefined ? [userHome] : [userHome, jailedHome];
   const unitsOf = (unit: string) => (unit.includes("@") ? systemUnits : units);
   const jailedFirecracker = path.join(jailerHost.libexec, "firecracker");
@@ -418,6 +452,27 @@ const make = Effect.gen(function* () {
   const stopsAfter = yield* ownUserUnit;
   const userManagerSocket = managerSocket("user", environment);
 
+  /**
+   * What a jailed VM's uid gets in its directory while it runs. Never its boot links, layer or
+   * setup image: those are store files other VMs link too, readable by anyone who can reach them.
+   */
+  const vmFilesIn = (directory: string): VmFiles => {
+    const inDirectory = (relative: string) => path.join(directory, relative);
+    return {
+      directory,
+      hibernation: inDirectory(IN_DIRECTORY.hibernation),
+      readWrite: [
+        IN_DIRECTORY.dataDisk,
+        IN_DIRECTORY.firecrackerLog,
+        IN_DIRECTORY.serialLog,
+        IN_DIRECTORY.snapshot.memory,
+        IN_DIRECTORY.snapshot.state,
+        IN_DIRECTORY.pendingState,
+      ].map(inDirectory),
+      run: inDirectory(IN_DIRECTORY.run),
+    };
+  };
+
   for (const home of homes) {
     // Only listed where it was ever set up: listing asks the system bus.
     if (home.jailed && !(yield* fs.exists(home.threads).pipe(Effect.orElseSucceed(() => false)))) {
@@ -430,6 +485,22 @@ const make = Effect.gen(function* () {
       pattern: home.unitPattern,
     });
     yield* home.layers.sweep;
+    const setfacl = home.jailed ? yield* findHostTool("setfacl", environment.PATH) : undefined;
+    if (setfacl !== undefined && userId !== undefined) {
+      const loaded = yield* home.units.list(home.unitPattern).pipe(
+        Effect.map((listed) => new Set(listed.map((unit) => unit.name))),
+        Effect.option,
+      );
+      if (Option.isSome(loaded)) {
+        const access = yield* makeVmAccess(setfacl);
+        yield* access.sweepGrants({
+          slotsDirectory: home.threads,
+          filesIn: vmFilesIn,
+          running: (slot) =>
+            !/^[0-9]{5}$/u.test(slot) || loaded.value.has(jailedUnitName(userId, Number(slot))),
+        });
+      }
+    }
   }
   // A dev server's guest files can change while it runs, so each probe names the folder anew.
   const imageDirectory = currentImageDirectory(config.baseDir).pipe(
@@ -464,19 +535,27 @@ const make = Effect.gen(function* () {
   // The VM that makes a setup image for a thread's start: no thread id contains a NUL.
   const setupBuildId = (threadId: ThreadId) => ThreadId.make(`\0setup\0${threadId}`);
 
-  /** systemd names a jailed thread's directory after its unit's instance, the VM's id. */
-  const directoryName = (threadId: ThreadId, home: VmHome) =>
-    home.jailed ? vmId(threadId) : threadDirectoryName(threadId);
-
-  const pathsFor = (threadId: ThreadId, home: VmHome): ThreadPaths => {
-    const directory = path.join(home.threads, directoryName(threadId, home));
+  /**
+   * A thread's paths in `home`. Jailed, systemd names its directory after its unit's instance, its
+   * slot; without one, they are those from before slots, `threads/<vm id>`, whose unit no longer
+   * exists.
+   */
+  const pathsFor = (threadId: ThreadId, home: VmHome, slot?: number): ThreadPaths => {
     const id = vmId(threadId);
-    const runtime = path.join(runtimeRoot, id);
+    const jailedSlot = home.jailed ? slot : undefined;
+    const directory =
+      jailedSlot !== undefined
+        ? path.join(home.threads, formatSlot(jailedSlot))
+        : home.jailed
+          ? path.join(home.root, "threads", id)
+          : path.join(home.threads, threadDirectoryName(threadId));
+    const runtime = path.join(runtimeRoot, jailedSlot === undefined ? id : formatSlot(jailedSlot));
     const vsock = path.join(runtime, path.basename(IN_DIRECTORY.vsock));
     const hibernation = path.join(directory, "hibernation");
     const inDirectory = (relative: string) => path.join(directory, relative);
     return {
       home,
+      slot: jailedSlot,
       directory,
       work: inDirectory(VM_WORK),
       dataDisk: inDirectory(IN_DIRECTORY.dataDisk),
@@ -501,7 +580,11 @@ const make = Effect.gen(function* () {
       pendingState: inDirectory(IN_DIRECTORY.pendingState),
       inputs: path.join(hibernation, "inputs"),
       run: inDirectory(IN_DIRECTORY.run),
-      unit: home.jailed && userId !== undefined ? `f10-vm-${userId}@${id}.service` : vmUnitName(id),
+      unit: !home.jailed
+        ? vmUnitName(id)
+        : jailedSlot !== undefined && userId !== undefined
+          ? jailedUnitName(userId, jailedSlot)
+          : `f10-vm-${userId}@${id}.service`,
       runtime,
       apiSocket: path.join(runtime, "api.sock"),
       vsock,
@@ -513,12 +596,23 @@ const make = Effect.gen(function* () {
 
   const exists = (file: string) => fs.exists(file).pipe(Effect.orElseSucceed(() => false));
 
-  /** The home whose directory the thread has: jailed once it moved there. */
+  /** The thread's paths in `home`'s directory `name`: jailed, the name is its slot. */
+  const pathsNamed = (threadId: ThreadId, home: VmHome, name: string) =>
+    pathsFor(threadId, home, home.jailed ? Number(name) : undefined);
+
+  /**
+   * The thread's paths where its directory is: jailed once it moved there, in its slot or, until
+   * its next start moves it, in `threads/<vm id>`.
+   */
   const locate = Effect.fnUntraced(function* (threadId: ThreadId) {
-    return jailedHome !== undefined &&
-      (yield* exists(path.join(jailedHome.threads, directoryName(threadId, jailedHome))))
-      ? jailedHome
-      : userHome;
+    if (jailedHome !== undefined && slots !== undefined) {
+      const slot = yield* slots.lookup(vmId(threadId)).pipe(Effect.orElseSucceed(Option.none));
+      const placed = Option.isSome(slot) ? pathsFor(threadId, jailedHome, slot.value) : undefined;
+      if (placed !== undefined && (yield* exists(placed.directory))) return placed;
+      const before = pathsFor(threadId, jailedHome);
+      if ((yield* exists(before.dataDisk)) || (yield* exists(before.deleted))) return before;
+    }
+    return pathsFor(threadId, userHome);
   });
 
   const deriveState = Effect.fnUntraced(function* (threadId: ThreadId): Effect.fn.Return<VmState> {
@@ -532,7 +626,7 @@ const make = Effect.gen(function* () {
     if (entry?.vm !== undefined) {
       return { status: "running", ...(entry.vm.paths.home.jailed ? { jailed: true } : {}) };
     }
-    const paths = pathsFor(threadId, yield* locate(threadId));
+    const paths = yield* locate(threadId);
     const hasDisk = yield* exists(paths.dataDisk);
     const hibernated = hasDisk && (yield* exists(paths.snapshot.state));
     const deleted = !hasDisk && (yield* exists(paths.deleted));
@@ -595,14 +689,26 @@ const make = Effect.gen(function* () {
   /**
    * Firecracker refuses to bind over a socket a crash left, and opens its logs without truncating
    * them. The host reaches the sockets through a short link in a runtime directory only we can enter.
+   * Jailed, the logs exist before the grant, so the VM's uid can open them.
    */
   const prepareRunDirectory = Effect.fn("VmRuntime.prepareRunDirectory")(function* (
     paths: ThreadPaths,
+    jail: VmJail | undefined,
   ) {
     if (encoder.encode(paths.proxySocket).length > MAX_UNIX_SOCKET_PATH) {
       return yield* new VmHostStepError({ step: "socket-path" });
     }
-    yield* fs.remove(paths.run, { recursive: true, force: true });
+    // What a jailed VM's uid made there before it lost write access may be out of the user's reach:
+    // it goes aside, and its slot's clean removes it.
+    yield* fs
+      .remove(paths.run, { recursive: true, force: true })
+      .pipe(
+        Effect.catch(() =>
+          Clock.currentTimeMillis.pipe(
+            Effect.flatMap((now) => fs.rename(paths.run, `${paths.run}.stale-${now}`)),
+          ),
+        ),
+      );
     yield* fs.makeDirectory(paths.run, { mode: 0o700 });
     if (!paths.home.jailed) {
       yield* fs.remove(paths.work, { recursive: true, force: true });
@@ -619,7 +725,41 @@ const make = Effect.gen(function* () {
     }
     yield* fs.remove(paths.runtime, { recursive: true, force: true });
     yield* fs.symlink(paths.run, paths.runtime);
+    if (jail !== undefined) {
+      yield* jail.access.grantVm(jail.files, jail.ids);
+    }
   });
+
+  /** Once a jailed VM stops: none of its files is its uid's any more. */
+  const revokeJail = (vm: { readonly paths: ThreadPaths; readonly jail: VmJail | undefined }) =>
+    vm.jail === undefined
+      ? Effect.void
+      : vm.jail.access.revokeVm(vm.jail.files).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not revoke a stopped VM's file access", {
+              unit: vm.paths.unit,
+              cause,
+            }),
+          ),
+        );
+
+  /**
+   * A guest that broke out could swap a socket for a link to one of the user's, which the server
+   * would then connect to: once Firecracker bound both, and before the guest runs, its uid can't
+   * change anything in `run`.
+   */
+  const restrictRun = (paths: ThreadPaths, jail: VmJail | undefined) =>
+    jail === undefined
+      ? Effect.void
+      : jail.access.restrictRun(
+          paths.run,
+          [path.basename(paths.apiSocket), path.basename(IN_DIRECTORY.vsock)],
+          jail.ids,
+        );
+
+  /** The proxy socket's default ACL names the VM's uid, which only a group mode of rwx lets in. */
+  const openProxySocket = (paths: ThreadPaths, jail: VmJail | undefined) =>
+    jail === undefined ? Effect.void : fs.chmod(paths.proxySocket, 0o770);
 
   // A snapshot is only valid over the disk as the guest left it, so none may outlive a cold boot.
   const discardHibernation = (paths: ThreadPaths) =>
@@ -671,6 +811,7 @@ const make = Effect.gen(function* () {
         : false;
     if (!exitedInTime) yield* endUnit(vm.paths.unit, vm.exited);
     yield* Scope.close(vm.scope, Exit.void);
+    yield* revokeJail(vm);
     const record = yield* readRecord(vm.paths.record);
     if (Option.isSome(record)) {
       yield* removeRecord({ file: vm.paths.record, record: record.value, runtimeRoot });
@@ -748,7 +889,7 @@ const make = Effect.gen(function* () {
         allocated += Number(Option.getOrElse(info.value.blocks, () => 0)) * 512;
       }
     }
-    const paths = threadId === undefined ? undefined : pathsFor(threadId, home);
+    const paths = threadId === undefined ? undefined : pathsNamed(threadId, home, name);
     const usage: ScannedUsage = {
       home,
       directory: name,
@@ -761,27 +902,43 @@ const make = Effect.gen(function* () {
     return [usage];
   });
 
+  /** The directory names of the threads this server knows: jailed, their slots. */
+  const knownNames = Effect.fnUntraced(function* (home: VmHome) {
+    if (!home.jailed || slots === undefined) {
+      return new Map(Array.from(threads.keys(), (id) => [threadDirectoryName(id), id]));
+    }
+    const byVm = new Map(Array.from(threads.keys(), (id) => [vmId(id), id]));
+    const assigned = yield* slots.read.pipe(Effect.orElseSucceed(() => new Map<string, number>()));
+    return new Map(
+      Array.from(assigned).flatMap(([vm, slot]) => {
+        const threadId = byVm.get(vm);
+        return threadId === undefined ? [] : [[formatSlot(slot), threadId] as const];
+      }),
+    );
+  });
+
   // Per home: each is its own file system.
   const hibernationUsages = (home: VmHome) =>
-    Effect.suspend(() => {
-      const known = new Map(Array.from(threads.keys(), (id) => [directoryName(id, home), id]));
-      return fs.readDirectory(home.threads).pipe(
-        Effect.orElseSucceed(() => []),
-        Effect.flatMap((names) =>
-          Effect.forEach(names, (name) => hibernationUsage(home, known, name), {
-            concurrency: 8,
-          }),
+    knownNames(home).pipe(
+      Effect.flatMap((known) =>
+        fs.readDirectory(home.threads).pipe(
+          Effect.orElseSucceed(() => []),
+          Effect.flatMap((names) =>
+            Effect.forEach(names, (name) => hibernationUsage(home, known, name), {
+              concurrency: 8,
+            }),
+          ),
+          Effect.map((usages) => usages.flat()),
         ),
-        Effect.map((usages) => usages.flat()),
-      );
-    });
+      ),
+    );
 
   // Never waits for another thread's lock: one that holds it is starting or hibernating, and a
   // hibernate holding its own lock would deadlock with another doing the same.
   const dropSnapshot = (usage: ScannedUsage, reason: "expired" | "disk-space") => {
     const threadId = usage.threadId;
     if (threadId === undefined) return Effect.succeed(false);
-    const paths = pathsFor(threadId, usage.home);
+    const paths = pathsNamed(threadId, usage.home, usage.directory);
     return Semaphore.withPermitsIfAvailable(
       entryFor(threadId).lock,
       1,
@@ -906,6 +1063,19 @@ const make = Effect.gen(function* () {
   }, Semaphore.withPermit(roomLock));
 
   /**
+   * A jailed VM can't create files in `hibernation`: the server makes the ones its snapshot writes,
+   * keeping a memory file that is the next diff's base, and grants them to it.
+   */
+  const snapshotFiles = Effect.fnUntraced(function* (vm: RunningVm, hasBase: boolean) {
+    const jail = vm.jail;
+    if (jail === undefined) return;
+    const paths = vm.paths;
+    if (!hasBase) yield* fs.writeFile(paths.snapshot.memory, new Uint8Array(), { mode: 0o600 });
+    yield* fs.writeFile(paths.pendingState, new Uint8Array(), { mode: 0o600 });
+    yield* jail.access.grantSnapshot(jail.files, jail.ids);
+  });
+
+  /**
    * Snapshots a VM's memory and stops it, so what the agent left running survives. A restore resets
    * vsock, so an idle VM with leases or proxied guest connections keeps running; persistent
    * processes are reattached after it. Under the thread's lock.
@@ -959,8 +1129,9 @@ const make = Effect.gen(function* () {
           ),
         )) &&
         (yield* fs.makeDirectory(paths.hibernation, { recursive: true, mode: 0o700 }).pipe(
-          Effect.andThen(fs.writeFileString(paths.inputs, vm.inputs)),
+          Effect.andThen(fs.writeFileString(paths.inputs, vm.inputs, { mode: 0o600 })),
           Effect.andThen(fs.exists(paths.snapshot.memory)),
+          Effect.tap((hasBase) => snapshotFiles(vm, hasBase)),
           // A diff without its base would restore a guest missing every page it left out.
           Effect.flatMap((hasBase) =>
             createSnapshot(
@@ -1247,6 +1418,28 @@ const make = Effect.gen(function* () {
     yield* fs.remove(from.directory, { recursive: true, force: true });
   });
 
+  /**
+   * A jailed VM from before slots keeps its files in `threads/<vm id>`, which only root can remove:
+   * they move into its slot by rename, so their inodes and mtimes, which its snapshot's inputs
+   * record, stay, and so do its layer's link count. Its record named a unit that no longer exists.
+   */
+  const moveIntoSlot = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    from: ThreadPaths,
+    to: ThreadPaths,
+  ) {
+    const names = yield* fs.readDirectory(from.directory);
+    for (const name of names) {
+      const source = path.join(from.directory, name);
+      if (name === RECORD_FILE || name === IN_DIRECTORY.run) {
+        yield* fs.remove(source, { recursive: true, force: true });
+      } else if (!(yield* exists(path.join(to.directory, name)))) {
+        yield* fs.rename(source, path.join(to.directory, name));
+      }
+    }
+    if (names.length > 0) yield* Effect.logInfo("Moved a jailed VM into its slot", { threadId });
+  });
+
   /** The store copy's name: the source's identity, so a changed source gets a new copy. */
   const storeName = (info: FileSystem.File.Info, source: string) =>
     `${shortHash(`${Option.getOrUndefined(info.ino)} ${info.size} ${Option.getOrUndefined(info.mtime)?.getTime()}`)}-${path.basename(source)}`;
@@ -1273,6 +1466,8 @@ const make = Effect.gen(function* () {
       yield* copySparse(source, pending);
       yield* fs.rename(pending, target);
     }
+    // Each VM's uid reads it through the link in its slot; a chmod leaves the mtime a snapshot needs.
+    yield* fs.chmod(target, 0o444);
     const graceMs = Duration.toMillis(STORE_COPY_GRACE);
     for (const name of yield* fs.readDirectory(directory)) {
       const file = path.join(directory, name);
@@ -1312,8 +1507,11 @@ const make = Effect.gen(function* () {
    * Where this start runs its VM: jailed whenever the setup is installed. Without it, unjailed
    * unless `vmRequireJailer` is on, or the thread's disk already moved under the jailer.
    */
-  const chooseHome = Effect.fnUntraced(function* (threadId: ThreadId, settings: VmSettings) {
-    const jailer = yield* jailerStatus;
+  const chooseHome = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    settings: VmSettings,
+    jailer: Effect.Success<typeof jailerStatus>,
+  ) {
     if (jailer.status === "jailed" && jailedHome !== undefined) return jailedHome;
     const setup =
       jailer.status === "outdated"
@@ -1327,7 +1525,8 @@ const make = Effect.gen(function* () {
         detail: `This server runs VMs only under Firecracker's jailer, and ${setup}. ${fix}`,
       });
     }
-    if (jailedHome !== undefined && (yield* exists(pathsFor(threadId, jailedHome).dataDisk))) {
+    const located = yield* locate(threadId);
+    if (located.home.jailed && (yield* exists(located.dataDisk))) {
       return yield* new VmBootError({
         threadId,
         stage: "start",
@@ -1357,6 +1556,12 @@ const make = Effect.gen(function* () {
       yield* fs.remove(path.join(paths.directory, name), { recursive: true, force: true });
     }
     yield* paths.home.units.clean(paths.unit, ["state"]);
+  });
+
+  /** A build VM's slot goes back once systemd removed its directory. */
+  const freeBuildSlot = Effect.fnUntraced(function* (buildId: ThreadId, paths: ThreadPaths) {
+    if (slots === undefined || paths.slot === undefined || (yield* exists(paths.directory))) return;
+    yield* slots.freeSlot(vmId(buildId));
   });
 
   // A guest command as root in a setup VM: its exit code and the end of its output.
@@ -1410,8 +1615,24 @@ const make = Effect.gen(function* () {
     // The thread's own: its start, under its lock, is the only one that builds with this id, and
     // deleting its VM removes one a stopped server left behind.
     const buildId = setupBuildId(input.threadId);
-    const paths = pathsFor(buildId, home);
+    const placed = home.jailed
+      ? yield* placeJailed(buildId, home, input.tools.setfacl).pipe(
+          Effect.mapError((cause) => new ProjectLayerError({ step: "setup", cause })),
+        )
+      : { paths: pathsFor(buildId, home), jail: undefined };
+    const paths = placed.paths;
     const output = path.join(paths.directory, IN_DIRECTORY.setup);
+    // Its output is its own until it moves to the store; the image it boots over is shared.
+    const jail =
+      placed.jail === undefined
+        ? undefined
+        : {
+            ...placed.jail,
+            files: {
+              ...placed.jail.files,
+              readWrite: [...placed.jail.files.readWrite, output],
+            },
+          };
     const firecracker = home.jailed ? jailedFirecracker : input.files.firecracker;
     const agent = { path: paths.vsock, vsockPort: GuestAgent.GUEST_AGENT_PORT };
     const guestCid = allocateCid();
@@ -1455,7 +1676,7 @@ const make = Effect.gen(function* () {
       // As large as the scratch disk whose changes it holds, and sparse.
       yield* fs.writeFile(output, new Uint8Array(), { mode: 0o600 });
       yield* fs.truncate(output, settings.diskGib * 1024 ** 3);
-      yield* prepareRunDirectory(paths);
+      yield* prepareRunDirectory(paths, jail);
       const unitExited = yield* startUnit(paths, firecracker, owner);
       exited = unitExited;
       const untilExit = <A>(effect: Effect.Effect<A>, gone: A) =>
@@ -1489,10 +1710,11 @@ const make = Effect.gen(function* () {
             proxyHandler({ threadId: input.threadId, socket, holdsVm: () => {}, setup: true }),
           )
           .pipe(Effect.ignore, Effect.forkIn(scope));
+        yield* openProxySocket(paths, jail);
       }
-      const booted =
+      const configured =
         (yield* configureSerial(paths.apiSocket, IN_VM.serialLog)) &&
-        (yield* bootVm(paths.apiSocket, {
+        (yield* configureVm(paths.apiSocket, {
           kernel: IN_VM.kernel,
           rootfs: IN_VM.rootfs,
           dataDisk: IN_VM.dataDisk,
@@ -1506,7 +1728,9 @@ const make = Effect.gen(function* () {
           guestCid,
           vsockPath: IN_VM.vsock,
         }));
-      if (!booted) return yield* notBooted;
+      if (!configured) return yield* notBooted;
+      yield* restrictRun(paths, jail);
+      if (!(yield* startGuest(paths.apiSocket))) return yield* notBooted;
       const version = yield* untilExit(
         GuestAgent.ping(agent).pipe(
           Effect.timeout(AGENT_PING_TIMEOUT),
@@ -1556,6 +1780,8 @@ const make = Effect.gen(function* () {
         Option.isSome(yield* Deferred.await(unitExited).pipe(Effect.timeoutOption(GRACEFUL_STOP)));
       if (!stopped) yield* endUnit(paths.unit, unitExited);
       exited = undefined;
+      // The image goes to the store without the build VM's entry.
+      yield* revokeJail({ paths, jail });
       const rounded = Math.ceil(length / 4096) * 4096;
       if (rounded < settings.diskGib * 1024 ** 3) yield* fs.truncate(output, rounded);
       yield* fs.rename(output, input.output);
@@ -1568,12 +1794,14 @@ const make = Effect.gen(function* () {
           yield* Scope.close(scope, Exit.void);
           usedCids.delete(guestCid);
           if (!owned) return;
+          yield* revokeJail({ paths, jail });
           yield* fs.remove(paths.runtime, { recursive: true, force: true });
           const record = yield* readRecord(paths.record);
           if (Option.isSome(record)) {
             yield* removeRecord({ file: paths.record, record: record.value, runtimeRoot });
           }
           yield* removeThreadDirectory(paths);
+          yield* freeBuildSlot(buildId, paths);
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not clean up after a project's VM setup", { cause }),
@@ -1586,6 +1814,43 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** A jailed thread's slot, taking the first free one on its first start, and its uid. */
+  const placeJailed = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    home: VmHome,
+    setfacl: string | undefined,
+  ) {
+    const fail = (detail: string) => new VmBootError({ threadId, stage: "start", detail });
+    if (slots === undefined || userId === undefined || setfacl === undefined) {
+      return yield* fail("This server can't run jailed VMs.");
+    }
+    const prefix = yield* readUidPrefix(userId).pipe(
+      Effect.provideService(VmJailerHost, jailerHost),
+    );
+    if (Option.isNone(prefix)) {
+      return yield* fail(
+        `The jailer setup reserves no uids for this user. Run \`${installJailerCommand}\` in a terminal on the server's host.`,
+      );
+    }
+    const slot = yield* slots
+      .slotFor(vmId(threadId))
+      .pipe(
+        Effect.mapError(
+          (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
+        ),
+      );
+    const paths = pathsFor(threadId, home, slot);
+    const jail: VmJail = {
+      slot,
+      ids: { owner: userId, vmUid: vmUidOf(prefix.value, slot) },
+      access: yield* makeVmAccess(setfacl).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      ),
+      files: vmFilesIn(paths.directory),
+    };
+    return { paths, jail };
+  });
+
   const boot = Effect.fn("VmRuntime.boot")(function* (
     entry: ThreadEntry,
     home: VmHome,
@@ -1594,7 +1859,9 @@ const make = Effect.gen(function* () {
     settings: VmSettings,
   ) {
     const threadId = entry.threadId;
-    const paths = pathsFor(threadId, home);
+    const { paths, jail } = home.jailed
+      ? yield* placeJailed(threadId, home, tools.setfacl)
+      : { paths: pathsFor(threadId, home), jail: undefined };
     const fail = (stage: VmBootError["stage"]) => (cause: unknown) =>
       new VmBootError({ threadId, stage, cause });
     const owner = ownerStartTime;
@@ -1605,8 +1872,14 @@ const make = Effect.gen(function* () {
         Effect.mapError((error) => (error._tag === "VmInUseError" ? error : fail("start")(error))),
       );
     yield* settle(paths);
+    // Jailed, the slot's directory exists only once its unit started, so a move into it comes after.
     yield* ensureDirectory(paths).pipe(Effect.mapError(fail("disk")));
     if (home.jailed) {
+      const beforeSlots = pathsFor(threadId, home);
+      if (yield* exists(beforeSlots.directory)) {
+        yield* settle(beforeSlots);
+        yield* moveIntoSlot(threadId, beforeSlots, paths).pipe(Effect.mapError(fail("disk")));
+      }
       const unjailed = pathsFor(threadId, userHome);
       if (yield* exists(unjailed.directory)) {
         yield* settle(unjailed);
@@ -1757,6 +2030,7 @@ const make = Effect.gen(function* () {
       const cleanup = Effect.gen(function* () {
         if (exited !== undefined) yield* endUnit(paths.unit, exited);
         yield* Scope.close(scope, Exit.void);
+        yield* revokeJail({ paths, jail });
         yield* fs.remove(paths.runtime, { recursive: true, force: true }).pipe(Effect.ignore);
         yield* fs.remove(paths.record, { force: true }).pipe(Effect.ignore);
         usedCids.delete(guestCid);
@@ -1770,13 +2044,14 @@ const make = Effect.gen(function* () {
           return yield* encodeHibernationInputs(yield* inputsOver(links));
         }).pipe(Effect.mapError(fail("start")));
         const unitExited = yield* Effect.gen(function* () {
-          yield* prepareRunDirectory(paths);
+          yield* prepareRunDirectory(paths, jail);
           return yield* startUnit(paths, firecracker, owner);
         }).pipe(Effect.mapError(fail("start")));
         exited = unitExited;
         const vm: RunningVm = {
           threadId,
           paths,
+          jail,
           scope,
           exited: unitExited,
           guestCid,
@@ -1832,6 +2107,7 @@ const make = Effect.gen(function* () {
             Scope.provide(scope),
             Effect.mapError(fail("start")),
           );
+          yield* openProxySocket(paths, jail).pipe(Effect.mapError(fail("start")));
           yield* server
             .run((socket) => {
               let holding = false;
@@ -1851,8 +2127,9 @@ const make = Effect.gen(function* () {
           return yield* yield* unitFailure("start", unitExited);
         }
 
+        const beforeGuestRuns = restrictRun(paths, jail).pipe(Effect.mapError(fail("start")));
         if (restore === undefined) {
-          const booted = yield* bootVm(paths.apiSocket, {
+          const booted = yield* configureVm(paths.apiSocket, {
             kernel: IN_VM.kernel,
             rootfs: IN_VM.rootfs,
             dataDisk: IN_VM.dataDisk,
@@ -1868,6 +2145,10 @@ const make = Effect.gen(function* () {
             vsockPath: IN_VM.vsock,
           });
           if (!booted) return yield* yield* unitFailure("start", unitExited);
+          yield* beforeGuestRuns;
+          if (!(yield* startGuest(paths.apiSocket))) {
+            return yield* yield* unitFailure("start", unitExited);
+          }
         } else {
           if (!(yield* loadSnapshot(paths.apiSocket, IN_VM.snapshot))) {
             return yield* yield* unitFailure("start", unitExited);
@@ -1883,6 +2164,7 @@ const make = Effect.gen(function* () {
               detail: `Inputs changed during the restore: ${reopened.join(", ")}.`,
             });
           }
+          yield* beforeGuestRuns;
           // Used once: gone before the guest runs, so the snapshot never outlives the disk it
           // matches. `memory` without it is only the next diff's base, never restorable.
           yield* fs.remove(paths.snapshot.state).pipe(Effect.mapError(fail("start")));
@@ -2402,6 +2684,7 @@ const make = Effect.gen(function* () {
         }
         const settings = yield* config.settings;
         const images = yield* imageDirectory;
+        const jailer = yield* jailerStatus;
         const probe = yield* probeHost({
           imageDirectory: images,
           kvmDevice: KVM_DEVICE,
@@ -2409,6 +2692,7 @@ const make = Effect.gen(function* () {
           missingGuestAgent: guestAgentProbe,
           buildsMissingImage: imageGate.buildsMissing,
           userManagerSocket,
+          jailed: jailer.status === "jailed" && jailedHome !== undefined,
         });
         if (!probe.availability.available || !("files" in probe)) {
           return yield* new VmUnavailableError({
@@ -2459,7 +2743,7 @@ const make = Effect.gen(function* () {
           Effect.tap(() => sweepImages),
         );
         const booted = yield* prepareImage.pipe(
-          Effect.andThen(chooseHome(threadId, settings)),
+          Effect.andThen(chooseHome(threadId, settings, jailer)),
           Effect.flatMap((home) => boot(entry, home, probe.files, probe.tools, settings)),
           Effect.tap(({ vm }) =>
             Effect.sync(() => {
@@ -2502,7 +2786,7 @@ const make = Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
         // A stop ends everything the agent started, hibernated or not.
         yield* locate(threadId).pipe(
-          Effect.flatMap((home) => discardHibernation(pathsFor(threadId, home))),
+          Effect.flatMap(discardHibernation),
           Effect.catch((cause) =>
             Effect.logWarning("Could not discard a hibernated VM", { threadId, cause }),
           ),
@@ -2525,61 +2809,95 @@ const make = Effect.gen(function* () {
         if (entry.vm !== undefined) yield* stopVm(entry, entry.vm);
         yield* losePersistent(entry);
         const forget = options?.forget === true;
-        for (const home of homes) {
-          const paths = pathsFor(threadId, home);
+        const deleteError = (cause: unknown) => new VmDeleteError({ threadId, cause });
+        // Jailed, its slot's directory and the one from before slots; both may exist mid-move.
+        const slot =
+          slots === undefined
+            ? Option.none<number>()
+            : yield* slots.lookup(vmId(threadId)).pipe(Effect.mapError(deleteError));
+        const places = [
+          pathsFor(threadId, userHome),
+          ...(jailedHome === undefined
+            ? []
+            : [
+                ...(Option.isSome(slot) ? [pathsFor(threadId, jailedHome, slot.value)] : []),
+                pathsFor(threadId, jailedHome),
+              ]),
+        ];
+        let existed = false;
+        for (const paths of places) {
           if (!(yield* exists(paths.directory))) continue;
-          const existed =
+          existed ||=
             !forget && ((yield* exists(paths.dataDisk)) || (yield* exists(paths.deleted)));
-          const deleteError = (cause: unknown) => new VmDeleteError({ threadId, cause });
           // The disk before its layer link, which must outlive it.
           yield* fs.remove(paths.dataDisk, { force: true }).pipe(Effect.mapError(deleteError));
-          if (home.jailed) {
-            // Only systemd can remove the directory itself: its parent is root's.
-            const emptied = fs
-              .readDirectory(paths.directory)
-              .pipe(
-                Effect.flatMap((names) =>
-                  Effect.forEach(
-                    names,
-                    (name) =>
-                      fs.remove(path.join(paths.directory, name), { recursive: true, force: true }),
-                    { discard: true },
-                  ),
-                ),
-              );
-            if (!forget) yield* emptied.pipe(Effect.mapError(deleteError));
-            else {
-              yield* emptied.pipe(Effect.ignore);
-              yield* home.units.clean(paths.unit, ["state"]).pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("Could not remove a jailed VM's directory", {
-                    threadId,
-                    cause,
-                  }),
-                ),
-              );
-            }
-          } else {
+          if (!paths.home.jailed) {
             yield* fs
               .remove(paths.directory, { recursive: true, force: true })
               .pipe(Effect.mapError(deleteError));
+            continue;
           }
-          // The VM is gone either way; without the marker it reads as never created.
-          if (existed) {
-            yield* fs.makeDirectory(paths.directory, { recursive: true, mode: 0o700 }).pipe(
-              Effect.andThen(fs.writeFile(paths.deleted, new Uint8Array())),
-              Effect.catch((cause) =>
-                Effect.logWarning("Could not mark a deleted VM", { threadId, cause }),
+          // Only systemd can remove the directory itself: its parent is root's. What the VM's own
+          // uid made there it removes too.
+          const emptied = fs
+            .readDirectory(paths.directory)
+            .pipe(
+              Effect.flatMap((names) =>
+                Effect.forEach(
+                  names,
+                  (name) =>
+                    fs.remove(path.join(paths.directory, name), { recursive: true, force: true }),
+                  { discard: true },
+                ),
               ),
             );
+          if (paths.slot === undefined) {
+            // Its unit is gone with the slots: the install's next run removes the empty folder.
+            yield* forget
+              ? emptied.pipe(Effect.ignore)
+              : emptied.pipe(Effect.mapError(deleteError));
+            continue;
+          }
+          yield* emptied.pipe(Effect.ignore);
+          yield* paths.home.units
+            .clean(paths.unit, ["state"])
+            .pipe(
+              Effect.catch((cause) =>
+                Effect.logWarning("Could not remove a jailed VM's directory", { threadId, cause }),
+              ),
+            );
+          // A slot whose directory stays never goes to another thread.
+          if (slots !== undefined && !(yield* exists(paths.directory))) {
+            yield* slots.freeSlot(vmId(threadId)).pipe(Effect.mapError(deleteError));
           }
         }
+        // The VM is gone either way; without the marker it reads as never created. It stays in
+        // the T3 home: a jailed thread's slot is free again.
+        if (existed) {
+          const marker = pathsFor(threadId, userHome);
+          yield* fs.makeDirectory(marker.directory, { recursive: true, mode: 0o700 }).pipe(
+            Effect.andThen(fs.writeFile(marker.deleted, new Uint8Array())),
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not mark a deleted VM", { threadId, cause }),
+            ),
+          );
+        }
         // A setup build of this thread's that a stopped server left behind.
+        const buildId = setupBuildId(threadId);
+        const buildSlot =
+          slots === undefined
+            ? Option.none<number>()
+            : yield* slots.lookup(vmId(buildId)).pipe(Effect.orElseSucceed(Option.none));
         for (const home of homes) {
-          const build = pathsFor(setupBuildId(threadId), home);
+          const build = pathsFor(
+            buildId,
+            home,
+            home.jailed ? Option.getOrUndefined(buildSlot) : undefined,
+          );
           if (!(yield* exists(build.directory))) continue;
-          yield* settlePrevious(setupBuildId(threadId), build).pipe(
+          yield* settlePrevious(buildId, build).pipe(
             Effect.andThen(removeThreadDirectory(build)),
+            Effect.andThen(freeBuildSlot(buildId, build)),
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not remove a stopped VM setup build", { threadId, cause }),
             ),
@@ -2616,6 +2934,7 @@ const make = Effect.gen(function* () {
     );
 
   const availability = Effect.gen(function* () {
+    const jailer = yield* jailerStatus;
     const { availability } = yield* probeHost({
       imageDirectory: yield* imageDirectory,
       kvmDevice: KVM_DEVICE,
@@ -2623,6 +2942,7 @@ const make = Effect.gen(function* () {
       missingGuestAgent: guestAgentProbe,
       buildsMissingImage: imageGate.buildsMissing,
       userManagerSocket,
+      jailed: jailer.status === "jailed" && jailedHome !== undefined,
     });
     if (
       availability.reason === "unsupported-platform" ||
@@ -2630,7 +2950,6 @@ const make = Effect.gen(function* () {
     ) {
       return availability;
     }
-    const jailer = yield* jailerStatus;
     return {
       ...availability,
       jailer:
