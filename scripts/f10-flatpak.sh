@@ -222,6 +222,8 @@ cmd_pending() {
 cmd_publish_pending() {
   local listing version v
   local -a versions
+  # pending_versions runs in a subshell, so its use_feed doesn't reach the copies below.
+  use_feed
   listing="$(pending_versions)"
   mapfile -t versions < <(sed '/^$/d' <<<"$listing")
   if ((${#versions[@]} == 0)); then
