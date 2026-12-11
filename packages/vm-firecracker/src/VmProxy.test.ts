@@ -783,13 +783,31 @@ const gitFixture = Effect.gen(function* () {
   yield* git(project, "commit", "-q", "-m", "init");
   yield* git(project, "branch", THREAD_BRANCH);
 
+  // The route's git logs its environment, except for the upstream push, which alone may hold the host's.
+  const routeGitLog = path.join(root, "route-git-env");
+  const realGit = yield* Effect.findFirst(
+    HOST_PATH.split(":").map((directory) => path.join(directory, "git")),
+    (candidate) => fs.exists(candidate),
+  );
+  const routeBin = path.join(root, "route-bin");
+  yield* fs.makeDirectory(routeBin);
+  yield* fs.writeFileString(
+    path.join(routeBin, "git"),
+    `#!/bin/sh\ncase " $* " in *" push "*) ;; *) env >> '${routeGitLog}' ;; esac\nexec '${Option.getOrThrow(realGit)}' "$@"\n`,
+  );
+  yield* fs.chmod(path.join(routeBin, "git"), 0o755);
+
   const branch = yield* Ref.make<string | null>(THREAD_BRANCH);
   const proxy = yield* VmProxy.make({
     policy: () =>
       Ref.get(branch).pipe(
         Effect.map((current) => ({ ...denyAll, git: { workspaceRoot: project, branch: current } })),
       ),
-    hostEnv: { ...env, T3_TEST_HOST_CREDENTIAL: "host-only" },
+    hostEnv: {
+      ...env,
+      PATH: `${routeBin}:${HOST_PATH}`,
+      T3_TEST_HOST_CREDENTIAL: "host-only",
+    },
   });
   const blocked = yield* Queue.unbounded<VmProxy.VmBlockedRequest>();
   yield* proxy.blocked.pipe(
@@ -802,6 +820,7 @@ const gitFixture = Effect.gen(function* () {
     root,
     project,
     branch,
+    routeGitLog,
     blocked,
     socketPath: yield* serveProxy(proxy, threadId),
     git,
@@ -878,7 +897,7 @@ describe("VmProxy git route", () => {
           "none",
         ] as const) {
           yield* Effect.gen(function* () {
-            const { root, project, git, guest } = yield* gitFixture;
+            const { root, project, routeGitLog, git, guest } = yield* gitFixture;
             const bare = `${root}/origin.git`;
             const upstream =
               origin === "bare repository" ||
@@ -952,6 +971,9 @@ describe("VmProxy git route", () => {
               );
             }
             assert.notInclude(push.stderr, "host-only");
+            const routeEnv = yield* fs.readFileString(routeGitLog);
+            assert.include(routeEnv, "QUERY_STRING=");
+            assert.notInclude(routeEnv, "host-only");
             // Git's upstream output names origin's URL and the host's paths.
             assert.notInclude(push.stderr, root);
             assert.isFalse(yield* fs.exists(hooksRan));

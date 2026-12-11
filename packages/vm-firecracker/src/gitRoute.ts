@@ -109,17 +109,14 @@ while read -r old new ref; do
     echo "T3 Code updated $branch in the project's repository on the host. It has no $remote remote, so nothing was pushed upstream." >&2
     continue
   fi
-  # Only this push sees the host's environment (credential helpers, ssh agent). It runs no hooks:
-  # a guest must not be able to start the repository's hooks on the host.
-  set --
-  for name in $T3_HOST_ENV_NAMES; do
-    eval "set -- \\"\\$@\\" \\"$name=\\\${T3_HOST_ENV_$name}\\""
-  done
   echo "T3 Code is pushing $branch to $remote from the host." >&2
   # From where a push in the project runs, so a relative remote URL resolves as it does there.
   git_dir=$PWD
-  # Git's own output stays on the host: it names the remote's URL and host paths.
-  (cd "$T3_PUSH_DIR" && exec env -i "$@" GIT_DIR="$git_dir" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
+  # Only this push sees the host's environment (credential helpers, ssh agent): sourcing the file
+  # sets "$@" to its NAME=value pairs. It runs no hooks: a guest must not be able to start the
+  # repository's hooks on the host. Git's own output stays on the host: it names the remote's URL
+  # and host paths.
+  (. "$T3_HOST_ENV_FILE" && cd "$T3_PUSH_DIR" && exec env -i "$@" GIT_DIR="$git_dir" timeout -k 5 ${UPSTREAM_TIMEOUT_SECONDS} git \\
     -c core.hooksPath=/dev/null -c hook.pre-push.enabled=false -c hook.reference-transaction.enabled=false \\
     push "$remote" "$ref:$ref") >/dev/null 2>&1
   status=$?
@@ -131,6 +128,8 @@ while read -r old new ref; do
 done
 exit 0
 `;
+
+const HOST_ENV_FILE = "host-env";
 
 const HOOKS = [
   ["pre-receive", PRE_RECEIVE],
@@ -156,13 +155,14 @@ export const configEnv = (entries: ReadonlyArray<readonly [string, string]>) => 
   return env;
 };
 
-/** The host environment, as prefixed variables the post-receive hook turns back into an environment. */
-const hostEnvForHook = (hostEnv: Readonly<Record<string, string | undefined>>) => {
-  const env: Record<string, string | undefined> = { ...hostEnv, ...NON_INTERACTIVE_ENV };
-  const names = Object.keys(env).filter((name) => SHELL_NAME.test(name) && env[name] !== undefined);
-  const forHook: Record<string, string> = { T3_HOST_ENV_NAMES: names.join(" ") };
-  for (const name of names) forHook[`T3_HOST_ENV_${name}`] = env[name]!;
-  return forHook;
+/** The upstream push's environment, as a script that sets "$@" to its NAME=value pairs. */
+const hostEnvScript = (hostEnv: Readonly<Record<string, string | undefined>>) => {
+  const pairs = Object.entries({ ...hostEnv, ...NON_INTERACTIVE_ENV }).flatMap(([name, value]) =>
+    value === undefined || !SHELL_NAME.test(name)
+      ? []
+      : [`'${`${name}=${value}`.replaceAll("'", "'\\''")}'`],
+  );
+  return `set -- ${pairs.join(" ")}\n`;
 };
 
 interface Endpoint {
@@ -340,14 +340,24 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
   const path = yield* Path.Path;
   const baseEnv = { PATH: options.hostEnv.PATH ?? DEFAULT_PATH };
 
-  // Fresh per push, so nothing (a /tmp cleaner) can remove them between pushes.
+  // Fresh per push, so nothing (a /tmp cleaner) can remove them between pushes. The host
+  // environment goes in a file beside them, so receive-pack and the processes it starts never
+  // hold it; only the post-receive hook's upstream push reads it. The per-user runtime tmpfs
+  // keeps that file off disk when a crash skips the cleanup.
   const writeHooks = Effect.fn("VmProxy.gitRoute.writeHooks")(function* () {
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-git-hooks-" });
+    const runtimeDirectory = options.hostEnv.XDG_RUNTIME_DIR;
+    const directory = yield* fs.makeTempDirectoryScoped({
+      prefix: "t3-vm-git-hooks-",
+      ...(runtimeDirectory ? { directory: runtimeDirectory } : {}),
+    });
     for (const [name, script] of HOOKS) {
       const file = path.join(directory, name);
       yield* fs.writeFileString(file, script);
       yield* fs.chmod(file, 0o700);
     }
+    yield* fs.writeFileString(path.join(directory, HOST_ENV_FILE), hostEnvScript(options.hostEnv), {
+      mode: 0o600,
+    });
     // Git silently skips a hook it can't execute (a noexec /tmp), which would let any push in.
     const runnable = yield* Effect.promise(() =>
       NodeFS.promises.access(path.join(directory, "pre-receive"), NodeFS.constants.X_OK).then(
@@ -414,7 +424,7 @@ export const makeGitRoute = Effect.fn("VmProxy.makeGitRoute")(function* (options
           // The work tree's top, where git resolves the remote's URL; a bare repository has none.
           T3_PUSH_DIR:
             (yield* revParse(git.workspaceRoot, baseEnv, "--show-toplevel")) ?? repository,
-          ...hostEnvForHook(options.hostEnv),
+          T3_HOST_ENV_FILE: path.join(hooks, HOST_ENV_FILE),
         },
       });
     },

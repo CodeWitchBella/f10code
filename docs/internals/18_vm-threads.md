@@ -233,8 +233,10 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   any filter.
   Hooks the repository's config defines (`hook.<name>.command`) run outside `core.hooksPath`, so
   the route turns each one off by name; a guest's push must never start the user's hooks.
-  Only receive-pack requests carry the host environment, for the upstream push to the remote
-  a `git push` there would use (`origin` unless `pushRemote` or `pushDefault` names another).
+  Only the upstream push, to the remote a `git push` there would use (`origin` unless
+  `pushRemote` or `pushDefault` names another), gets the host environment: the post-receive hook
+  reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
+  never hold it.
 
 ## Project layers
 

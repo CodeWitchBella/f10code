@@ -6,8 +6,6 @@ commit records how.
 ## Next, in order
 
 1. **Code health.**
-   - The git route passes the host environment to all of receive-pack as prefixed variables, not
-     only to the upstream push.
    - VM terminals never count as busy when a thread settles.
 2. **Project setup scripts.** Project toolchains through setup that runs over the base image, the
    server's only customization point (the images folder and per-file paths are gone). Two sources,
