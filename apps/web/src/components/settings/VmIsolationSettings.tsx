@@ -28,6 +28,7 @@ import {
 import { Button } from "../ui/button";
 import {
   resolveVmImageStatus,
+  resolveVmIsolation,
   resolveVmJailerStatus,
   resolveVmUnavailableReason,
 } from "../vmIsolation.logic";
@@ -265,15 +266,19 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
   const statuses = offered.map((environment) => {
     const availability = environment.serverConfig?.vmAvailability;
     const image = availability ? resolveVmImageStatus(availability, m) : null;
+    const isolation =
+      availability?.isolation === undefined ? null : resolveVmIsolation(availability.isolation, m);
     return {
       environmentId: environment.environmentId,
       label: environment.label,
       // An image no VM can start without is why the server isn't ready.
       reason:
         (availability ? resolveVmUnavailableReason(availability, m) : null) ??
-        (image?.blocking === true ? image.message : null),
+        (image?.blocking === true ? image.message : null) ??
+        (isolation?.blocking === true ? isolation.message : null),
       image: image?.blocking === true ? null : image,
       imageMissing: availability?.image?.status === "missing",
+      isolation,
     };
   });
 
@@ -321,6 +326,42 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
                     {statuses.length > 1 ? `${status.label}: ` : null}
                     {status.image.message}
                   </span>
+                </li>
+              ),
+              status.isolation === null ? null : (
+                <li key={`${status.environmentId}:isolation`} className="space-y-1.5">
+                  <div className="flex items-start gap-1.5">
+                    {status.isolation.blocking ? (
+                      <CircleAlertIcon
+                        aria-hidden
+                        className="mt-0.5 size-3.5 shrink-0 text-warning"
+                      />
+                    ) : status.isolation.reason === null ? (
+                      <ShieldCheckIcon
+                        aria-hidden
+                        className="mt-0.5 size-3.5 shrink-0 text-success"
+                      />
+                    ) : (
+                      <InfoIcon
+                        aria-hidden
+                        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                      />
+                    )}
+                    <span className="min-w-0 break-words">
+                      {statuses.length > 1 ? `${status.label}: ` : null}
+                      {/* Blocking, the availability line above already says VMs can't start. */}
+                      {[
+                        status.isolation.blocking ? null : status.isolation.message,
+                        status.isolation.reason,
+                        status.isolation.fixPrompt,
+                      ]
+                        .filter((part) => part !== null)
+                        .join(" ")}
+                    </span>
+                  </div>
+                  {status.isolation.fixCommand === null ? null : (
+                    <CommandBlock command={status.isolation.fixCommand} />
+                  )}
                 </li>
               ),
             ])}

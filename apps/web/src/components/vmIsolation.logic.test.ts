@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resolveVmImageStatus,
+  resolveVmIsolation,
   resolveVmJailerStatus,
   resolveVmJailing,
   resolveVmStatus,
@@ -82,6 +83,21 @@ describe("resolveVmWorkspaceOption", () => {
       "the image isn't built and can't be",
       { availability: { available: true, image: { status: "missing", detail: "podman" } } },
       "The VM image isn't built yet, and building it needs podman on this server.",
+    ],
+    [
+      "no isolation level can run",
+      {
+        availability: {
+          available: true,
+          isolation: { reason: "landlock-unavailable" },
+        },
+      },
+      "This host's kernel has no Landlock, which every VM needs.",
+    ],
+    [
+      "VMs run contained",
+      { availability: { available: true, isolation: { level: "contained" } } },
+      null,
     ],
     ["no provider is selected", { provider: null }, "The selected provider can't run VM threads."],
     [
@@ -216,8 +232,48 @@ describe("resolveVmJailerStatus", () => {
   });
 });
 
+describe("resolveVmIsolation", () => {
+  it("shows the level, why it isn't higher, and the command that raises it", () => {
+    const fixCommand =
+      'sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"';
+    expect(
+      resolveVmIsolation({ level: "contained", reason: "subids-missing", fixCommand }),
+    ).toMatchObject({
+      blocking: false,
+      fixPrompt: "To isolate them, run this in a terminal on the server's host:",
+      fixCommand,
+    });
+    expect(resolveVmIsolation({ level: "isolated" })).toMatchObject({
+      reason: null,
+      blocking: false,
+      fixCommand: null,
+    });
+    expect(
+      resolveVmIsolation({ reason: "userns-unavailable", fixCommand: "install" }),
+    ).toMatchObject({
+      message: "VMs can't start on this server.",
+      reason: "This host doesn't allow the user namespaces isolated VMs need.",
+      fixPrompt: "To fix it, run this in a terminal on the server's host:",
+      blocking: true,
+    });
+    // The jailer's own row shows its install command.
+    expect(
+      resolveVmIsolation({
+        reason: "jailer-required",
+        fixCommand: "f10 vm install-jailer | sudo sh",
+      }),
+    ).toMatchObject({ blocking: true, fixCommand: null });
+  });
+});
+
 describe("resolveVmJailing", () => {
-  it("says a VM is jailed, and that a running one isn't", () => {
+  it("says how a VM is isolated, and that a running one from an older server isn't jailed", () => {
+    expect(resolveVmJailing({ status: "stopped", isolation: "isolated" })).toBe(
+      "Isolated: runs as a user ID of its own, under Landlock.",
+    );
+    expect(resolveVmJailing({ status: "running", isolation: "contained" })).toBe(
+      "Contained: runs as your user, sandboxed, under Landlock.",
+    );
     expect(resolveVmJailing({ status: "stopped", jailed: true })).toBe(
       "Jailed by Firecracker's jailer.",
     );

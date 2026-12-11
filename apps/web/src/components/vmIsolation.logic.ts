@@ -1,4 +1,4 @@
-import type { VmAvailability, VmJailerStatus, VmState } from "@t3tools/contracts";
+import type { VmAvailability, VmIsolation, VmJailerStatus, VmState } from "@t3tools/contracts";
 import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
 import { msg } from "gt-react";
 
@@ -179,6 +179,77 @@ export function resolveVmJailerStatus(
 }
 
 /**
+ * The isolation level VMs start at, as the VM settings show it. `blocking`: no level is possible,
+ * so no VM starts. `fixCommand` raises the level, or lets VMs start at all.
+ */
+export function resolveVmIsolation(
+  isolation: VmIsolation,
+  resolve: MessageResolver = m,
+): {
+  readonly message: string;
+  readonly reason: string | null;
+  /** Leads into `fixCommand`. */
+  readonly fixPrompt: string | null;
+  readonly blocking: boolean;
+  readonly fixCommand: string | null;
+} {
+  const message =
+    isolation.level === "jailed"
+      ? resolve(msg("VMs run jailed, under Firecracker's jailer."))
+      : isolation.level === "isolated"
+        ? resolve(
+            msg(
+              "VMs run isolated: each as a user ID of its own with no groups, in a jail under Landlock.",
+            ),
+          )
+        : isolation.level === "contained"
+          ? resolve(
+              msg(
+                "VMs run contained: as your user, in a sandboxed service under Landlock, but not isolated from each other.",
+              ),
+            )
+          : resolve(msg("VMs can't start on this server."));
+  const reason = (() => {
+    switch (isolation.reason) {
+      case "launcher-missing":
+        return isolation.detail === undefined
+          ? resolve(msg("The VM launcher, f10-vm-launch, is missing."))
+          : resolve(
+              msg`The VM launcher, f10-vm-launch, can't run: ${{ detail: isolation.detail }}`,
+            );
+      case "landlock-unavailable":
+        return resolve(msg("This host's kernel has no Landlock, which every VM needs."));
+      case "userns-unavailable":
+        return resolve(msg("This host doesn't allow the user namespaces isolated VMs need."));
+      case "subids-missing":
+        return resolve(
+          msg(
+            "Your user has too few subordinate IDs (/etc/subuid and /etc/subgid) for isolated VMs.",
+          ),
+        );
+      case "jailer-required":
+        return resolve(msg("VMs are required to run under the jailer, which isn't working."));
+      default:
+        return null;
+    }
+  })();
+  // The jailer's row shows its install command.
+  const fixCommand = isolation.reason === "jailer-required" ? null : (isolation.fixCommand ?? null);
+  return {
+    message,
+    reason,
+    fixPrompt:
+      fixCommand === null
+        ? null
+        : isolation.level === undefined
+          ? resolve(msg("To fix it, run this in a terminal on the server's host:"))
+          : resolve(msg("To isolate them, run this in a terminal on the server's host:")),
+    blocking: isolation.level === undefined,
+    fixCommand,
+  };
+}
+
+/**
  * A VM workspace choice on offer, disabled while `disabledReason` says why. `note` is what its
  * menu entry says: the disabled reason, or what the VM image's build means for a start.
  */
@@ -222,9 +293,14 @@ export function resolveVmWorkspaceOption(
     return null;
   }
   const image = resolveVmImageStatus(availability, resolve);
+  const isolation =
+    availability.isolation === undefined
+      ? null
+      : resolveVmIsolation(availability.isolation, resolve);
   const disabledReason =
     resolveVmUnavailableReason(availability, resolve) ??
     (image?.blocking === true ? image.message : null) ??
+    (isolation?.blocking === true ? (isolation.reason ?? isolation.message) : null) ??
     (!input.projectIsGitRepo
       ? resolve(msg("VM threads need the project folder to be a Git repository."))
       : input.multipleModels
@@ -348,12 +424,20 @@ export function resolveVmStatus(
   }
 }
 
-/** Whether the VM is jailed, for the VM badge's tooltip. Only a running VM says it isn't. */
+/** How the VM is isolated, for the VM badge's tooltip. Only a running VM says it isn't. */
 export function resolveVmJailing(
   state: VmState | undefined,
   resolve: MessageResolver = m,
 ): string | null {
-  if (state?.jailed === true) return resolve(msg("Jailed by Firecracker's jailer."));
+  if (state?.jailed === true || state?.isolation === "jailed") {
+    return resolve(msg("Jailed by Firecracker's jailer."));
+  }
+  if (state?.isolation === "isolated") {
+    return resolve(msg("Isolated: runs as a user ID of its own, under Landlock."));
+  }
+  if (state?.isolation === "contained") {
+    return resolve(msg("Contained: runs as your user, sandboxed, under Landlock."));
+  }
   if (state?.status === "running") return resolve(msg("Runs without Firecracker's jailer."));
   return null;
 }
