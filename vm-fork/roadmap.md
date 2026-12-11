@@ -5,11 +5,7 @@ commit records how.
 
 ## Next, in order
 
-1. **Flatpak signing key.** CI builds the Flatpak, but publishing it fails until the maintainer
-   creates the repository's signing key and adds it to the `f10-release` environment as
-   `F10_FLATPAK_GPG_PRIVATE_KEY` ([runbook](../docs/operations/06_f10-release.md#flatpak-signing-key)).
-   Then the landing page can link the Flatpak.
-2. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
+1. **More MCP for VM threads**, each only once it can be scoped correctly: creating threads in the
    same VM or a new VM (children inherit isolation), read-only access to other threads and projects,
    forge tools through a policy, `html_preview` and `html_render`, `request_secret`, `t3_feedback`.
 
