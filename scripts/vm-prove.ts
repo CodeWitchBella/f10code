@@ -24,6 +24,7 @@ import {
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import { vmFilesIn } from "@t3tools/vm-firecracker/firecracker";
 import { currentImageDirectory } from "@t3tools/vm-firecracker/image";
 import {
   JAILED_SLOT_MAP,
@@ -1047,7 +1048,8 @@ const proveJail = Effect.fn("vmProve.proveJail")(function* (input: {
 
 /**
  * After the server stopped its VMs: no slot directory whose unit is stopped, this run's included,
- * keeps an ACL entry naming a uid. An empty mask stays, by design.
+ * nor any file in it the VM's uid was granted, keeps an ACL entry naming a uid. An empty mask
+ * stays, by design.
  */
 const proveStoppedSlots = Effect.fn("vmProve.proveStoppedSlots")(function* (
   records: ReadonlyArray<{ readonly unit: string; readonly directory: string }>,
@@ -1070,23 +1072,30 @@ const proveStoppedSlots = Effect.fn("vmProve.proveStoppedSlots")(function* (
       Effect.orElseSucceed(() => false),
     ),
   )).map((slot) => path.join(slotsDirectory, slot));
-  const acls = yield* readAcls(stopped);
-  const named = stopped.flatMap((directory) => {
-    const acl = acls.get(directory);
-    if (acl === undefined) return [`${directory}: unreadable`];
+  const granted = yield* Effect.filter(
+    stopped.flatMap((directory) => {
+      const files = vmFilesIn(directory);
+      return [files.directory, files.hibernation, files.run, ...files.readWrite];
+    }),
+    (file) => fs.exists(file).pipe(Effect.orElseSucceed(() => false)),
+  );
+  const acls = yield* readAcls(granted);
+  const named = granted.flatMap((file) => {
+    const acl = acls.get(file);
+    if (acl === undefined) return [`${file}: unreadable`];
     const extra = acl.entries.filter(
       (entry) => entry.id !== undefined || (entry.tag === "mask" && entry.perms !== "---"),
     );
-    return extra.length === 0 ? [] : [`${directory}: ${extra.map(formatEntry).join(", ")}`];
+    return extra.length === 0 ? [] : [`${file}: ${extra.map(formatEntry).join(", ")}`];
   });
   const ourStopped = ours.filter((record) => stopped.includes(record.directory)).length;
   return [
     check(
       "9 jail",
-      "Once stopped, no slot directory, this run's included, names a uid in its ACL",
+      "Once stopped, no slot directory or file in it, this run's included, names a uid in its ACL",
       ourStopped > 0 && named.length === 0,
       named.length === 0
-        ? `${stopped.length} stopped slot directories, ${ourStopped} of them this run's, hold only owner, group, other and an empty mask`
+        ? `${stopped.length} stopped slot directories, ${ourStopped} of them this run's, and their ${granted.length - stopped.length} disks, logs, snapshot files and run folders hold only owner, group, other and an empty mask`
         : named.join("; "),
     ),
   ];
