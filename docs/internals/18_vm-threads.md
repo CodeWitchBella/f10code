@@ -136,16 +136,20 @@ access ([`vmAccess.ts`](../../packages/vm-firecracker/src/vmAccess.ts),
 - **A slot is a thread's for life.** Its uid then stays the same across restarts and hibernation,
   so its snapshot stays readable by it. The map is in `slot-map/`, a user-owned folder, because the
   jailed root is root's and the server never writes as root. It changes by rename under a `flock`
-  held by a child process, so a server that dies never leaves it locked. A slot is freed only on
-  **Delete VM**, once `CleanUnit` removed its directory; a directory no entry names never goes to
-  another thread.
+  held by a child process, so a server that dies never leaves it locked. A slot's directory is
+  made under that lock as the slot is assigned, so there an entry without a directory is a deleted
+  VM's whose slot never went back, and it is dropped. A slot is freed on **Delete VM**, once
+  `CleanUnit` removed its directory (systemd replies before its removal ends, so `clean` waits for
+  the unit to leave `maintenance`); a directory no entry names never goes to another thread.
 - **Files stay the user's; the VM gets ACL entries only while it runs.** `User=` is the user, so
   systemd never chowns anything (store inodes are hard-linked into every slot), and the server
   reads, moves and deletes everything without root. Before the unit starts, the server adds entries
   for the slot's uid: traverse on the slot directory and `hibernation/`, read-write on the disk and
   the logs and snapshot files it pre-creates, and `run/`. Every stop and failed launch strips them,
-  and startup strips any in slots without a loaded unit, so a grant is never left for a stopped VM,
-  even through a hard link. The record and snapshot inputs get no entry: the VM can't rewrite them.
+  and so does a later server reaping a dead one's VMs: the record is written before any grant, and
+  only records say which slot is whose, as another T3 home's VMs share `slots/`. A grant is never
+  left for a stopped VM, even through a hard link. The record and snapshot inputs get no entry: the
+  VM can't rewrite them.
   Store copies, layers and setup images are `0444`, readable only through the slot directory,
   which is the gate; never grant on a hard-linked store file, whose ACL every slot linking it
   shares. A setup build VM takes a slot of its own and gets its writable output too, revoked before
@@ -153,7 +157,8 @@ access ([`vmAccess.ts`](../../packages/vm-firecracker/src/vmAccess.ts),
   under the jailer.
 - **`StateDirectoryMode=0710`, not `0700`.** systemd chmods the slot directory on every start, and
   with an ACL the group bits are the mask: `0700` would mask the VM's `--x` away. Revoking leaves
-  `group::---` and `mask::---`, so that chmod never opens the folder to the user's group.
+  `group::---` and `mask::---`, so that chmod never opens the folder to the user's group. A new
+  slot directory has no ACL, so each boot revokes before anything goes in.
 - **`run/` closes before the guest runs.** Firecracker binds its sockets there as the VM's uid, and
   the server connects to them as the user. A VM that could still write `run/` could swap
   `api.sock` for a link to one of the user's sockets and have the server talk to it. Once both

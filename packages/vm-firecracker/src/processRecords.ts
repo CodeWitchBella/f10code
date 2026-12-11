@@ -113,13 +113,15 @@ export const removeRecord = Effect.fn("VmRuntime.removeRecord")(function* (input
 /**
  * Stops VM units whose owning server is gone, and removes their records and socket links. Units
  * of a live server (another one using this T3 home) stay, and so do units no record names: they
- * belong to another T3 home. `units` and `pattern` name the manager the threads' VMs run in.
+ * belong to another T3 home. `units` and `pattern` name the manager the threads' VMs run in;
+ * `release` undoes what a stopped VM's directory granted it, before its record goes.
  */
 export const reapOrphans = Effect.fn("VmRuntime.reapOrphans")(function* (input: {
   readonly threadsDirectory: string;
   readonly runtimeRoot: string;
   readonly units: SystemdUnitsShape;
   readonly pattern: string;
+  readonly release?: ((directory: string) => Effect.Effect<void>) | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -146,6 +148,8 @@ export const reapOrphans = Effect.fn("VmRuntime.reapOrphans")(function* (input: 
       );
       if (!stopped) continue;
     }
+    if (input.release !== undefined)
+      yield* input.release(path.join(input.threadsDirectory, thread));
     yield* removeRecord({ file, record: record.value, runtimeRoot: input.runtimeRoot });
   }
 });

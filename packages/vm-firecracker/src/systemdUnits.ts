@@ -20,6 +20,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -42,6 +43,7 @@ const UNKNOWN_OBJECT = "org.freedesktop.DBus.Error.UnknownObject";
 // A call in flight when the socket closes never settles in the library, and systemd answers in
 // milliseconds, so a call this slow is treated as lost.
 const CALL_TIMEOUT = Duration.seconds(10);
+const CLEAN_TIMEOUT = Duration.seconds(60);
 // Covers a user manager re-exec (`daemon-reexec`), which closes the socket for a moment.
 const RECONNECT = Schedule.exponential("50 millis");
 const RECONNECT_ATTEMPTS = 8;
@@ -623,14 +625,6 @@ const make = Effect.fn("SystemdUnits.make")(function* (manager: SystemdManager) 
     );
   });
 
-  const clean = Effect.fn("SystemdUnits.clean")(function* (
-    name: string,
-    what: ReadonlyArray<CleanTarget>,
-  ) {
-    yield* Effect.annotateCurrentSpan({ unit: name });
-    yield* call("CleanUnit", { signature: "sas", body: [name, [...what]], unit: name });
-  });
-
   const list = Effect.fn("SystemdUnits.list")(function* (pattern: string) {
     const [units] = yield* call("ListUnitsByPatterns", {
       signature: "asas",
@@ -702,6 +696,38 @@ const make = Effect.fn("SystemdUnits.make")(function* (manager: SystemdManager) 
       ),
     );
   });
+
+  // systemd replies once its removal starts; the unit is `maintenance` until the removal ends.
+  const clean = Effect.fn("SystemdUnits.clean")(function* (
+    name: string,
+    what: ReadonlyArray<CleanTarget>,
+  ) {
+    yield* Effect.annotateCurrentSpan({ unit: name });
+    const events = yield* watch(name);
+    yield* call("CleanUnit", { signature: "sas", body: [name, [...what]], unit: name });
+    const cleaning = read(name).pipe(Effect.map((state) => state?.activeState === "maintenance"));
+    if (!(yield* cleaning)) return;
+    // Any other event is confirmed by a read: one queued before the clean began says nothing.
+    const ended = yield* events.pipe(
+      Stream.filter(
+        (event) => event._tag !== "Changed" || event.state.activeState !== "maintenance",
+      ),
+      Stream.mapEffect((event) =>
+        event._tag === "Removed" ? Effect.succeed(true) : Effect.map(cleaning, (still) => !still),
+      ),
+      Stream.filter((done) => done),
+      Stream.runHead,
+      Effect.timeoutOption(CLEAN_TIMEOUT),
+    );
+    if (Option.isNone(ended)) {
+      return yield* new SystemdJobError({
+        manager,
+        method: "CleanUnit",
+        unit: name,
+        result: "timeout",
+      });
+    }
+  }, Effect.scoped);
 
   return {
     manager,

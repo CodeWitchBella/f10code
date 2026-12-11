@@ -234,6 +234,27 @@ const IN_DIRECTORY = {
   pendingState: "hibernation/vmstate.pending",
 } as const;
 
+/**
+ * What a jailed VM's uid gets in its directory while it runs. Never its boot links, layer or setup
+ * image: those are store files other VMs link too, readable by anyone who can reach them.
+ */
+export const vmFilesIn = (directory: string): VmFiles => {
+  const inDirectory = (relative: string) => `${directory}/${relative}`;
+  return {
+    directory,
+    hibernation: inDirectory(IN_DIRECTORY.hibernation),
+    readWrite: [
+      IN_DIRECTORY.dataDisk,
+      IN_DIRECTORY.firecrackerLog,
+      IN_DIRECTORY.serialLog,
+      IN_DIRECTORY.snapshot.memory,
+      IN_DIRECTORY.snapshot.state,
+      IN_DIRECTORY.pendingState,
+    ].map(inDirectory),
+    run: inDirectory(IN_DIRECTORY.run),
+  };
+};
+
 const inVm = (file: string) => `${VM_WORK}/${file}`;
 const IN_VM = {
   kernel: inVm(IN_DIRECTORY.kernel),
@@ -452,55 +473,34 @@ const make = Effect.gen(function* () {
   const stopsAfter = yield* ownUserUnit;
   const userManagerSocket = managerSocket("user", environment);
 
-  /**
-   * What a jailed VM's uid gets in its directory while it runs. Never its boot links, layer or
-   * setup image: those are store files other VMs link too, readable by anyone who can reach them.
-   */
-  const vmFilesIn = (directory: string): VmFiles => {
-    const inDirectory = (relative: string) => path.join(directory, relative);
-    return {
-      directory,
-      hibernation: inDirectory(IN_DIRECTORY.hibernation),
-      readWrite: [
-        IN_DIRECTORY.dataDisk,
-        IN_DIRECTORY.firecrackerLog,
-        IN_DIRECTORY.serialLog,
-        IN_DIRECTORY.snapshot.memory,
-        IN_DIRECTORY.snapshot.state,
-        IN_DIRECTORY.pendingState,
-      ].map(inDirectory),
-      run: inDirectory(IN_DIRECTORY.run),
-    };
-  };
-
   for (const home of homes) {
     // Only listed where it was ever set up: listing asks the system bus.
     if (home.jailed && !(yield* fs.exists(home.threads).pipe(Effect.orElseSucceed(() => false)))) {
       continue;
     }
+    // A server that died with its VMs left their grants; its records name them, as they are
+    // written before any grant.
+    const setfacl = home.jailed ? yield* findHostTool("setfacl", environment.PATH) : undefined;
+    const access = setfacl === undefined ? undefined : yield* makeVmAccess(setfacl);
     yield* reapOrphans({
       threadsDirectory: home.threads,
       runtimeRoot,
       units: home.units,
       pattern: home.unitPattern,
+      release:
+        access === undefined
+          ? undefined
+          : (directory) =>
+              access.revokeVm(vmFilesIn(directory)).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not revoke a stopped VM's file access", {
+                    directory,
+                    cause,
+                  }),
+                ),
+              ),
     });
     yield* home.layers.sweep;
-    const setfacl = home.jailed ? yield* findHostTool("setfacl", environment.PATH) : undefined;
-    if (setfacl !== undefined && userId !== undefined) {
-      const loaded = yield* home.units.list(home.unitPattern).pipe(
-        Effect.map((listed) => new Set(listed.map((unit) => unit.name))),
-        Effect.option,
-      );
-      if (Option.isSome(loaded)) {
-        const access = yield* makeVmAccess(setfacl);
-        yield* access.sweepGrants({
-          slotsDirectory: home.threads,
-          filesIn: vmFilesIn,
-          running: (slot) =>
-            !/^[0-9]{5}$/u.test(slot) || loaded.value.has(jailedUnitName(userId, Number(slot))),
-        });
-      }
-    }
   }
   // A dev server's guest files can change while it runs, so each probe names the folder anew.
   const imageDirectory = currentImageDirectory(config.baseDir).pipe(
@@ -671,7 +671,7 @@ const make = Effect.gen(function* () {
     yield* fs.remove(pending, { force: true });
     // Sized first, mkfs discards it and trusts the zeros, so neither it nor the guest's lazy init
     // writes the inode tables (about 320 MiB at 20 GiB); a small, unzeroed journal for the same.
-    yield* fs.writeFile(pending, new Uint8Array());
+    yield* fs.writeFile(pending, new Uint8Array(), { mode: 0o600 });
     yield* fs.truncate(pending, diskGib * 1024 ** 3);
     yield* runTool("mkfs.ext4", tools.mkfsExt4, [
       "-q",
@@ -693,7 +693,6 @@ const make = Effect.gen(function* () {
    */
   const prepareRunDirectory = Effect.fn("VmRuntime.prepareRunDirectory")(function* (
     paths: ThreadPaths,
-    jail: VmJail | undefined,
   ) {
     if (encoder.encode(paths.proxySocket).length > MAX_UNIX_SOCKET_PATH) {
       return yield* new VmHostStepError({ step: "socket-path" });
@@ -725,9 +724,6 @@ const make = Effect.gen(function* () {
     }
     yield* fs.remove(paths.runtime, { recursive: true, force: true });
     yield* fs.symlink(paths.run, paths.runtime);
-    if (jail !== undefined) {
-      yield* jail.access.grantVm(jail.files, jail.ids);
-    }
   });
 
   /** Once a jailed VM stops: none of its files is its uid's any more. */
@@ -1264,15 +1260,15 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Starts Firecracker's unit with its exit watch already in place, so an early exit isn't missed.
-   * The record names the unit before it starts, so a restarted server always finds it to reap.
-   * Unjailed, it is a transient unit of `firecracker`; jailed, an instance of the installed
-   * template, which runs the installed Firecracker.
+   * Starts Firecracker's unit (unjailed transient, jailed the installed template's) with its exit
+   * watch in place. The record names the unit before it starts, and before the jailed VM's grant,
+   * so a restarted server always finds both to reap and revoke.
    */
   const startUnit = Effect.fnUntraced(function* (
     paths: ThreadPaths,
     firecracker: string,
     owner: string,
+    jail: VmJail | undefined,
   ) {
     const manager = paths.home.units;
     yield* writeRecord(paths.record, {
@@ -1281,6 +1277,7 @@ const make = Effect.gen(function* () {
       owner: { pid, startTime: owner },
       unit: paths.unit,
     });
+    if (jail !== undefined) yield* jail.access.grantVm(jail.files, jail.ids);
     const exited = yield* Deferred.make<UnitState | undefined>();
     const watching = yield* Deferred.make<void, SystemdConnectError>();
     let started = false;
@@ -1367,20 +1364,21 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Unjailed, the server makes the thread directory. A jailed one sits in a folder only root can
-   * write, and systemd makes it (`StateDirectory=`) as it starts the unit; the start that makes it
-   * is stopped again, and the boot then goes on as in an existing directory.
+   * Unjailed, the server makes the thread directory. A jailed one systemd made as its slot was
+   * assigned (`placeJailed`), open to the user's group until its first ACL: it closes before
+   * anything goes in, and again at each start, in case a server died before it did.
    */
-  const ensureDirectory = Effect.fnUntraced(function* (paths: ThreadPaths) {
+  const ensureDirectory = Effect.fnUntraced(function* (
+    paths: ThreadPaths,
+    jail: VmJail | undefined,
+  ) {
     if (!paths.home.jailed) {
       return yield* fs.makeDirectory(paths.directory, { recursive: true, mode: 0o700 });
     }
-    if (yield* exists(paths.directory)) return;
-    yield* paths.home.units.start(paths.unit);
-    yield* paths.home.units.stop(paths.unit);
-    if (!(yield* exists(paths.directory))) {
+    if (jail === undefined || !(yield* exists(paths.directory))) {
       return yield* new VmHostStepError({ step: "thread-directory" });
     }
+    yield* jail.access.revokeVm(jail.files);
   });
 
   /**
@@ -1408,6 +1406,7 @@ const make = Effect.gen(function* () {
       const pending = `${to.dataDisk}.pending`;
       yield* fs.remove(pending, { force: true });
       yield* copySparse(from.dataDisk, pending);
+      yield* fs.chmod(pending, 0o600);
       yield* fs.rename(pending, to.dataDisk);
       yield* Effect.logInfo("Moved a VM under the jailer", { threadId });
     } else if ((yield* exists(from.deleted)) && !(yield* exists(to.dataDisk))) {
@@ -1546,15 +1545,20 @@ const make = Effect.gen(function* () {
     return `${inputs}\0${Option.getOrUndefined(info.ino)} ${info.size} ${Option.getOrUndefined(info.mtime)?.getTime()}`;
   });
 
+  const emptyThreadDirectory = Effect.fnUntraced(function* (paths: ThreadPaths) {
+    if (!(yield* exists(paths.directory))) return;
+    for (const name of yield* fs.readDirectory(paths.directory)) {
+      yield* fs.remove(path.join(paths.directory, name), { recursive: true, force: true });
+    }
+  });
+
   /** Removes a directory under `threads/`; a jailed one only systemd can remove, once emptied. */
   const removeThreadDirectory = Effect.fnUntraced(function* (paths: ThreadPaths) {
     if (!paths.home.jailed) {
       return yield* fs.remove(paths.directory, { recursive: true, force: true });
     }
     if (!(yield* exists(paths.directory))) return;
-    for (const name of yield* fs.readDirectory(paths.directory)) {
-      yield* fs.remove(path.join(paths.directory, name), { recursive: true, force: true });
-    }
+    yield* emptyThreadDirectory(paths);
     yield* paths.home.units.clean(paths.unit, ["state"]);
   });
 
@@ -1659,8 +1663,9 @@ const make = Effect.gen(function* () {
       // Left by a server that stopped mid-build.
       yield* settlePrevious(buildId, paths);
       owned = true;
-      yield* removeThreadDirectory(paths);
-      yield* ensureDirectory(paths);
+      // Emptied, not removed: a jailed build keeps its slot's directory, and so its slot.
+      yield* emptyThreadDirectory(paths);
+      yield* ensureDirectory(paths, jail);
       const stored = (store: JailedStore, source: string) =>
         home.jailed ? storeCopy(home, store, source) : Effect.succeed(source);
       const sources = {
@@ -1676,8 +1681,8 @@ const make = Effect.gen(function* () {
       // As large as the scratch disk whose changes it holds, and sparse.
       yield* fs.writeFile(output, new Uint8Array(), { mode: 0o600 });
       yield* fs.truncate(output, settings.diskGib * 1024 ** 3);
-      yield* prepareRunDirectory(paths, jail);
-      const unitExited = yield* startUnit(paths, firecracker, owner);
+      yield* prepareRunDirectory(paths);
+      const unitExited = yield* startUnit(paths, firecracker, owner, jail);
       exited = unitExited;
       const untilExit = <A>(effect: Effect.Effect<A>, gone: A) =>
         effect.pipe(
@@ -1832,8 +1837,17 @@ const make = Effect.gen(function* () {
         `The jailer setup reserves no uids for this user. Run \`${installJailerCommand}\` in a terminal on the server's host.`,
       );
     }
+    // As systemd makes it (`StateDirectory=`) when it starts the unit, which then stops again.
+    const makeDirectory = Effect.fnUntraced(function* (slot: number) {
+      const unit = pathsFor(threadId, home, slot).unit;
+      yield* home.units.start(unit);
+      yield* home.units.stop(unit);
+      if (!(yield* exists(path.join(home.threads, formatSlot(slot))))) {
+        return yield* new VmHostStepError({ step: "thread-directory" });
+      }
+    });
     const slot = yield* slots
-      .slotFor(vmId(threadId))
+      .slotFor(vmId(threadId), makeDirectory)
       .pipe(
         Effect.mapError(
           (cause) => new VmBootError({ threadId, stage: "start", cause, detail: cause.message }),
@@ -1873,7 +1887,7 @@ const make = Effect.gen(function* () {
       );
     yield* settle(paths);
     // Jailed, the slot's directory exists only once its unit started, so a move into it comes after.
-    yield* ensureDirectory(paths).pipe(Effect.mapError(fail("disk")));
+    yield* ensureDirectory(paths, jail).pipe(Effect.mapError(fail("disk")));
     if (home.jailed) {
       const beforeSlots = pathsFor(threadId, home);
       if (yield* exists(beforeSlots.directory)) {
@@ -2044,8 +2058,8 @@ const make = Effect.gen(function* () {
           return yield* encodeHibernationInputs(yield* inputsOver(links));
         }).pipe(Effect.mapError(fail("start")));
         const unitExited = yield* Effect.gen(function* () {
-          yield* prepareRunDirectory(paths, jail);
-          return yield* startUnit(paths, firecracker, owner);
+          yield* prepareRunDirectory(paths);
+          return yield* startUnit(paths, firecracker, owner, jail);
         }).pipe(Effect.mapError(fail("start")));
         exited = unitExited;
         const vm: RunningVm = {

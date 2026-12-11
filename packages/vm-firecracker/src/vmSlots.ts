@@ -108,27 +108,45 @@ export const makeVmSlots = Effect.fnUntraced(function* (input: {
   const lookup = (vmId: string) =>
     read.pipe(Effect.map((slots) => Option.fromNullishOr(slots.get(vmId))));
 
-  /** The VM's slot, assigning it the first free one: in no map entry and with no directory. */
-  const slotFor = Effect.fn("VmSlots.slotFor")(function* (vmId: string) {
+  /**
+   * The VM's slot, assigning it the first free one: in no map entry and with no directory. Its
+   * directory is made by `create` under the lock, so there an entry without one is left by a
+   * delete whose slot never went back, and it is dropped; a slot with a directory never is.
+   */
+  const slotFor = Effect.fn("VmSlots.slotFor")(function* <E, R>(
+    vmId: string,
+    create: (slot: number) => Effect.Effect<void, E, R>,
+  ) {
+    const hasDirectory = (slot: number) =>
+      fs
+        .exists(path.join(input.slotsDirectory, formatSlot(slot)))
+        .pipe(Effect.orElseSucceed(() => true));
     const known = yield* lookup(vmId);
-    if (Option.isSome(known)) return known.value;
+    if (Option.isSome(known) && (yield* hasDirectory(known.value))) return known.value;
     return yield* locked(
       Effect.gen(function* () {
-        const slots = yield* read;
-        const held = slots.get(vmId);
-        if (held !== undefined) return held;
-        const taken = new Set(slots.values());
-        for (let slot = 0; slot < VM_UID_BLOCK; slot++) {
-          if (taken.has(slot)) continue;
-          // A directory no entry names holds something; it never goes to another thread.
-          const leftover = yield* fs
-            .exists(path.join(input.slotsDirectory, formatSlot(slot)))
-            .pipe(Effect.orElseSucceed(() => true));
-          if (leftover) continue;
-          yield* write(new Map(slots).set(vmId, slot));
-          return slot;
+        const slots = new Map(yield* read);
+        let changed = false;
+        for (const [vm, slot] of slots) {
+          if (vm !== vmId && !(yield* hasDirectory(slot))) {
+            slots.delete(vm);
+            changed = true;
+          }
         }
-        return yield* new VmSlotError({ reason: "full" });
+        let slot = slots.get(vmId);
+        if (slot === undefined) {
+          const taken = new Set(slots.values());
+          for (let free = 0; free < VM_UID_BLOCK && slot === undefined; free++) {
+            // A directory no entry names holds something; it never goes to another thread.
+            if (!taken.has(free) && !(yield* hasDirectory(free))) slot = free;
+          }
+          if (slot === undefined) return yield* new VmSlotError({ reason: "full" });
+          slots.set(vmId, slot);
+          changed = true;
+        }
+        if (changed) yield* write(slots);
+        if (!(yield* hasDirectory(slot))) yield* create(slot);
+        return slot;
       }),
     );
   });

@@ -194,29 +194,7 @@ export const makeVmAccess = Effect.fnUntraced(function* (setfacl: string) {
     yield* apply("revoke", revokeSpec(files, yield* existing(files)));
   });
 
-  /**
-   * At startup: a server that died with its VMs left their grants. Revokes them in every slot
-   * directory whose unit isn't loaded; `running` names the loaded ones.
-   */
-  const sweepGrants = Effect.fn("VmAccess.sweepGrants")(function* (input: {
-    readonly slotsDirectory: string;
-    readonly filesIn: (directory: string) => VmFiles;
-    readonly running: (slot: string) => boolean;
-  }) {
-    const slots = yield* fs
-      .readDirectory(input.slotsDirectory)
-      .pipe(Effect.orElseSucceed(() => []));
-    for (const slot of slots) {
-      if (input.running(slot)) continue;
-      yield* revokeVm(input.filesIn(path.join(input.slotsDirectory, slot))).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Could not revoke a stopped VM's file access", { slot, cause }),
-        ),
-      );
-    }
-  });
-
-  return { grantVm, grantSnapshot, restrictRun, revokeVm, sweepGrants };
+  return { grantVm, grantSnapshot, restrictRun, revokeVm };
 });
 
 export type VmAccess = Effect.Success<ReturnType<typeof makeVmAccess>>;
