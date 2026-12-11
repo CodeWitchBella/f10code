@@ -27,9 +27,19 @@
       # - aws-lc-sys builds its bundled aws-lc with the repository's [env] (no jitter entropy, no
       #   AVX-512), not nixpkgs' system aws-lc, which upstream never tested.
       # Never give the release profile debug info: build.rs then embeds an allow-all filter.
+      # firecracker/Cargo.lock is v1.18.0's with serde_json 1.0.157 (RUSTSEC-2026-0649, -0650,
+      # -0659) and serde 1.0.230 (1.0.229 is yanked), as upstream's main has them. Drop it once a
+      # Firecracker release has these versions.
       firecrackerBuild = pkgs.pkgsStatic.firecracker.overrideAttrs (old: {
         version = firecrackerVersion;
         src = firecrackerSource;
+        postPatch = (old.postPatch or "") + ''
+          cp ${./firecracker/Cargo.lock} Cargo.lock
+        '';
+        cargoDeps = pkgs.pkgsStatic.rustPlatform.importCargoLock {
+          lockFile = ./firecracker/Cargo.lock;
+          outputHashes."micro_http-0.1.0" = "sha256-UTj6L1WjgWgopiAic/30KfTS/U84tuXZpJjiChCR+/k=";
+        };
         doCheck = false;
         dontCargoUseSystemLibs = true;
         # pkgsStatic propagates buildInputs, and aws-lc-sys links a system aws-lc it can find.
