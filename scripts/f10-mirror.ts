@@ -69,11 +69,17 @@ const isServed = Effect.fn("mirror.isServed")(function* (url: string) {
   return yield* new MirrorError({ detail: `HEAD ${url} answered ${response.status}` });
 });
 
+/** Flake outputs built with cargo-auditable, whose embedded dependency list the audit checks. */
+const AUDITED_OUTPUTS = new Set(["firecracker", "jailer"]);
+
+const flakeDirectory = Effect.flatMap(Effect.service(Path.Path), (path) =>
+  path.fromFileUrl(new URL("../nix", import.meta.url)),
+);
+
 /** Builds the flake output `attribute`, and answers the file in the Nix store it built. */
 const nixBuild = Effect.fn("mirror.nixBuild")(function* (attribute: string) {
-  const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const flake = yield* path.fromFileUrl(new URL("../nix", import.meta.url));
+  const flake = yield* flakeDirectory;
   const child = yield* spawner.spawn(
     ChildProcess.make(
       "nix",
@@ -99,21 +105,29 @@ const nixBuild = Effect.fn("mirror.nixBuild")(function* (attribute: string) {
   return output.trim();
 }, Effect.scoped);
 
-/** Downloads `file` from upstream to `work`, or builds it with Nix; answers it after checking its sha256. */
-const fetchFile = Effect.fn("mirror.fetch")(function* (file: MirroredFile, work: string) {
+/**
+ * Downloads `file` from upstream to `work`, or from the bucket when `mirrored`, or builds it with
+ * Nix; answers it after checking its sha256.
+ */
+const fetchFile = Effect.fn("mirror.fetch")(function* (
+  file: MirroredFile,
+  work: string,
+  mirrored = false,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   let local: string;
-  if ("upstream" in file) {
-    local = path.join(work, "download");
+  if ("nix" in file && !mirrored) {
+    local = yield* nixBuild(file.nix);
+  } else {
+    const url = "upstream" in file && !mirrored ? file.upstream : mirroredUrl(file);
+    local = path.join(work, file.sha256);
     const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
     // GitHub's release downloads answer the odd 5xx.
-    yield* client.get(file.upstream).pipe(
+    yield* client.get(url).pipe(
       Effect.flatMap((response) => response.stream.pipe(Stream.run(fs.sink(local)))),
       Effect.retry({ times: 3, schedule: Schedule.exponential("2 seconds") }),
     );
-  } else {
-    local = yield* nixBuild(file.nix);
   }
   const digest = yield* Digest.Digest;
   const actual = yield* digest.digestHex(Digest.sha256, yield* fs.readFile(local));
@@ -123,6 +137,25 @@ const fetchFile = Effect.fn("mirror.fetch")(function* (file: MirroredFile, work:
     });
   }
   return local;
+});
+
+/** Runs the flake's `audit` app, `cargo audit bin` with its ignore list, on `files`. */
+const audit = Effect.fn("mirror.audit")(function* (files: ReadonlyArray<string>) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const flake = yield* flakeDirectory;
+  const exitCode = yield* spawner.exitCode(
+    ChildProcess.make("nix", ["run", `path:${flake}#audit`, "--", ...files], {
+      stdin: "ignore",
+      stdout: "inherit",
+      stderr: "inherit",
+    }),
+  );
+  if (Number(exitCode) !== 0) {
+    return yield* new MirrorError({
+      detail:
+        "cargo audit failed on Firecracker's binaries: bump the dependency, or ignore the advisory in nix/flake.nix with the reason",
+    });
+  }
 });
 
 const R2Config = Config.all({
@@ -172,6 +205,14 @@ const mirror = Effect.fn("mirror")(function* (input: {
   }
   const fs = yield* FileSystem.FileSystem;
   const work = yield* fs.makeTempDirectoryScoped({ prefix: "f10-mirror-" });
+  // Runs on every pin, mirrored or not, so a new advisory fails the scheduled run too.
+  const audited: Array<string> = [];
+  for (const file of mirroredFiles()) {
+    if (!("nix" in file) || !AUDITED_OUTPUTS.has(file.nix)) continue;
+    const served = yield* isServed(file.url);
+    audited.push(yield* fetchFile(file, work, served && !input.dryRun));
+  }
+  yield* audit(audited);
   let uploads = 0;
   for (const file of mirroredFiles()) {
     const served = yield* isServed(file.url);

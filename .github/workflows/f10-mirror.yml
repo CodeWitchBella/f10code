@@ -2,7 +2,8 @@ name: F10 mirror
 
 # Copies the third-party files F10 Code downloads at runtime to f10code.app/deps/, from the pins
 # in the code, building those pinned to a Nix build with nix/flake.nix. f10-release.yml runs it
-# before publishing, so no release names a missing file.
+# before publishing, so no release names a missing file. Firecracker's binaries must pass
+# cargo audit first; the weekly run catches advisories published since.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -16,6 +17,8 @@ on:
       - nix/**
       - scripts/f10-mirror.ts
       - .github/workflows/f10-mirror.yml
+  schedule:
+    - cron: "17 5 * * 1"
   workflow_dispatch:
   workflow_call:
     inputs:

@@ -110,12 +110,41 @@
             filters.bpf ${firecrackerBuild}/bin/firecracker
           install -m 0755 ${firecrackerBuild}/bin/firecracker $out
         '';
+
+      # RustSec advisories that don't apply to the binaries, each with the reason.
+      auditIgnores = { };
+
+      # Checks the Rust binaries given against the RustSec advisory DB, from the dependency list
+      # cargo-auditable embeds. A sandboxed check could not fetch the DB, so this is an app.
+      audit = pkgs.writeShellApplication {
+        name = "audit";
+        runtimeInputs = [
+          pkgs.cargo-audit
+          pkgs.binutils-unwrapped
+        ];
+        text = ''
+          for file in "$@"; do
+            readelf -S "$file" | grep -q '\.dep-v0' || {
+              echo "$file has no cargo-auditable dependency list" >&2
+              exit 1
+            }
+          done
+          cargo-audit audit ${
+            lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
+          } bin "$@"
+        '';
+      };
     in
     {
       packages.x86_64-linux = {
         inherit vmlinux;
         inherit firecracker;
         jailer = binary "jailer";
+      };
+
+      apps.x86_64-linux.audit = {
+        type = "app";
+        program = lib.getExe audit;
       };
     };
 }
