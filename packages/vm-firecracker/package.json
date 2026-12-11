@@ -43,6 +43,10 @@
       "types": "./src/jailerScript.ts",
       "import": "./src/jailerScript.ts"
     },
+    "./launcher-script": {
+      "types": "./src/launcherScript.ts",
+      "import": "./src/launcherScript.ts"
+    },
     "./process-records": {
       "types": "./src/processRecords.ts",
       "import": "./src/processRecords.ts"
