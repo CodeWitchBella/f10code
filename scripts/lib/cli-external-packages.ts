@@ -50,6 +50,9 @@ export function isRuntimeExternalCliDependency(id: string): boolean {
 
 /** Use neverBundle: false from alwaysBundle means no opinion and leaves transitive packages bundled. */
 export function isExternalCliDependency(id: string): boolean {
+  // zod is staged for Cursor's files on disk; bundled code (the MCP SDK) gets its own copy, as a
+  // single-executable can't import a staged package.
+  if (id === "zod" || id.startsWith("zod/")) return false;
   return isRuntimeExternalCliDependency(id);
 }
 
