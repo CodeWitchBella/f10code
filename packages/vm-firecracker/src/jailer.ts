@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { FIRECRACKER_VERSION, PINNED_FILES } from "./guestImage.ts";
+import { RECORD_FILE } from "./processRecords.ts";
 
 /**
  * Bumped whenever the installer writes something a server of this version needs differently. New
@@ -211,6 +212,9 @@ SystemCallFilter=@system-service mount umount2 pivot_root mincore
 SystemCallErrorNumber=EPERM
 # The jailer unshares a mount namespace of its own.
 RestrictNamespaces=mnt
+# Runs as the user once systemd made the slot directory. Without the VM record a boot writes first,
+# the unit skips, not failing: the start that only makes the directory runs no jailer or Firecracker.
+ExecCondition=/usr/bin/test -f ${JAILED_STATE_ROOT}/${uid}/slots/%i/${RECORD_FILE}
 # \`!\`: the jailer runs as root, but under the sandboxing above, which \`+\` would skip. Firecracker
 # runs as the slot's own uid and gid: the polkit rule admits only 5-digit instances, so the joined
 # number is always in uid ${uid}'s block.

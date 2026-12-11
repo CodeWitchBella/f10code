@@ -100,8 +100,9 @@ const JAILED_UNIT = /^f10-vm-(\d+)@([0-9]{5})\.service$/u;
 
 /**
  * A manager that holds `loaded` units and records what it is asked. As the system manager, a
- * jailed unit's first start makes its slot's directory under `stateRoot`, as `StateDirectory=`
- * does, and a later one fails: these tests stop before any Firecracker would run.
+ * jailed unit's start makes its slot's directory under `stateRoot`, as `StateDirectory=` does,
+ * and with no VM record in it skips, as `ExecCondition=` does; with one it fails: these tests stop
+ * before any Firecracker would run.
  */
 const fakeManager = (
   manager: SystemdUnits.SystemdManager,
@@ -111,7 +112,6 @@ const fakeManager = (
   const units = new Set(loaded);
   const stopped: Array<string> = [];
   const calls: Array<string> = [];
-  const started = new Set<string>();
   const unsupported = Effect.die(new Error(`Not supported by the fake ${manager} manager.`));
   const threadDirectory = (name: string) => {
     const match = JAILED_UNIT.exec(name);
@@ -127,7 +127,8 @@ const fakeManager = (
         calls.push(`start ${name}`);
         const directory = threadDirectory(name);
         if (directory === undefined) return unsupported;
-        if (started.has(name)) {
+        NodeFS.mkdirSync(directory, { recursive: true, mode: 0o700 });
+        if (NodeFS.existsSync(NodePath.join(directory, RECORD_FILE))) {
           return Effect.fail(
             new SystemdUnits.SystemdJobError({
               manager,
@@ -137,8 +138,6 @@ const fakeManager = (
             }),
           );
         }
-        started.add(name);
-        NodeFS.mkdirSync(directory, { recursive: true, mode: 0o700 });
         return Effect.void;
       }),
     stop: (name) =>
@@ -1499,7 +1498,7 @@ describe("FirecrackerVmRuntime jailed", () => {
         // No repository to layer a disk over: the boot stops right after the directory.
         const failed = yield* Effect.flip(runtime.ensure(threadId));
         assert.equal(bootFailure(failed)?.stage, "disk");
-        assert.deepEqual(system.calls, [`start ${thread.unit}`, `stop ${thread.unit}`]);
+        assert.deepEqual(system.calls, [`start ${thread.unit}`]);
         assert.deepEqual(NodeFS.readdirSync(thread.directory), []);
         assert.isFalse(yield* fs.exists(NodePath.join(baseDir, "vm", "threads")));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
@@ -1591,11 +1590,7 @@ describe("FirecrackerVmRuntime jailed", () => {
         // The fake manager fails the unit start that would launch Firecracker.
         const failed = yield* Effect.flip(runtime.ensure(threadId));
         assert.equal(bootFailure(failed)?.stage, "start");
-        assert.deepEqual(system.calls, [
-          `start ${thread.unit}`,
-          `stop ${thread.unit}`,
-          `start ${thread.unit}`,
-        ]);
+        assert.deepEqual(system.calls, [`start ${thread.unit}`, `start ${thread.unit}`]);
 
         assert.isFalse(NodeFS.existsSync(old));
         assert.equal(NodeFS.statSync(layer).nlink, 1);
@@ -1700,11 +1695,7 @@ describe("FirecrackerVmRuntime jailed", () => {
         const failed = yield* Effect.flip(runtime.ensure(threadId));
         assert.equal(bootFailure(failed)?.stage, "start");
         // systemd made the slot's directory before anything moved into it.
-        assert.deepEqual(system.calls, [
-          `start ${thread.unit}`,
-          `stop ${thread.unit}`,
-          `start ${thread.unit}`,
-        ]);
+        assert.deepEqual(system.calls, [`start ${thread.unit}`, `start ${thread.unit}`]);
         assert.deepEqual(NodeFS.readdirSync(thread.beforeSlots), []);
         const after = NodeFS.statSync(NodePath.join(thread.directory, "data.ext4"));
         assert.equal(after.ino, before.ino);

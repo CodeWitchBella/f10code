@@ -86,6 +86,11 @@ describe("jailer setup", () => {
       "BindPaths=/var/lib/f10-vm/1000/slots/%i:/run/f10-vm-jail/firecracker/%i/root/work\n",
     );
     assert.include(unit, "BindReadOnlyPaths=/dev/null:/proc/misc\n");
+    // Without `!`: the check runs as the user, and only a boot's record lets the jailer start.
+    assert.include(
+      unit,
+      "\nExecCondition=/usr/bin/test -f /var/lib/f10-vm/1000/slots/%i/firecracker.pid.json\n",
+    );
     assert.include(
       unit,
       "ExecStart=!/usr/libexec/f10-vm/jailer --id %i --uid 18791%i --gid 18791%i \\\n",

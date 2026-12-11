@@ -1837,11 +1837,10 @@ const make = Effect.gen(function* () {
         `The jailer setup reserves no uids for this user. Run \`${installJailerCommand}\` in a terminal on the server's host.`,
       );
     }
-    // As systemd makes it (`StateDirectory=`) when it starts the unit, which then stops again.
+    // systemd makes it (`StateDirectory=`) when the unit starts; with no VM record in it yet, the
+    // unit's `ExecCondition=` skips the rest and its start job ends "done", the unit inactive.
     const makeDirectory = Effect.fnUntraced(function* (slot: number) {
-      const unit = pathsFor(threadId, home, slot).unit;
-      yield* home.units.start(unit);
-      yield* home.units.stop(unit);
+      yield* home.units.start(pathsFor(threadId, home, slot).unit);
       if (!(yield* exists(path.join(home.threads, formatSlot(slot))))) {
         return yield* new VmHostStepError({ step: "thread-directory" });
       }
@@ -2024,8 +2023,15 @@ const make = Effect.gen(function* () {
     ) {
       if (!(yield* Deferred.isDone(exited))) return new VmBootError({ threadId, stage });
       const state = yield* Deferred.await(exited);
-      const how = state === undefined ? "" : ` (${state.result}, status ${state.execMainStatus})`;
       const journal = `journalctl ${home.jailed ? "" : "--user "}-u ${paths.unit}`;
+      if (state?.result === "exec-condition") {
+        return new VmBootError({
+          threadId,
+          stage,
+          detail: `systemd skipped the VM for thread ${threadId}: its unit found no ${RECORD_FILE} in ${paths.directory}. \`${journal}\` has details.`,
+        });
+      }
+      const how = state === undefined ? "" : ` (${state.result}, status ${state.execMainStatus})`;
       return new VmBootError({
         threadId,
         stage,

@@ -54,8 +54,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 - **The jailed root's `slots/` stays root-owned.** systemd creates each slot directory
   (`StateDirectory=`), owned by the user under root-owned parents, so the user can't swap one for
   a symlink before systemd binds it. The user's folders beside it (`images`, `layers`, `agents`,
-  `claude`, `slot-map`) are theirs. A slot directory is made by its unit's first start, so that start is
-  stopped again before the boot writes in it; deleting a thread empties the directory and has
+  `claude`, `slot-map`) are theirs. A slot directory is made by its unit's first start, which the
+  unit's `ExecCondition=` skips cleanly (no jailer, no Firecracker) because the VM record a boot
+  writes before its start isn't there yet. A `Condition…=` check can't do this: systemd evaluates it
+  before making the directory. Deleting a thread empties the directory and has
   systemd clean it (`CleanUnit`). The uninstall script empties the user's folders as the user
   (`runuser`) and only then removes the empty ones by name as root.
 - **No Node code runs as root: the installer is a printed script.** `vm install-jailer` runs as
@@ -192,7 +194,7 @@ Installing the setup moves each VM on its next start (`moveToJailed`): its spars
 copied, its layer adopted by the jailed layer store (whose link count still guards it), its
 hibernation snapshot dropped, and its old directory removed. A VM jailed before slots existed
 kept its directory in the jailed root's `threads/<vm id>`, which only root can remove: its first
-start takes a slot, starts and stops the slot's unit so systemd makes the slot directory, then moves
+start takes a slot, has the slot's unit make the slot directory as above, then moves
 the contents in by rename (`moveIntoSlot`), keeping the inodes and mtimes a snapshot's inputs
 record, so a hibernated VM still restores. The emptied folder stays until uninstall. There is no move back:
 the saved uninstall script deletes the jailed root's disks, or with `--keep-data` leaves them for a
