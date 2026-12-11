@@ -22970,5 +22970,12 @@
   "7723a1669036b6df": "virtual machine install toolchain packages apt script root image",
   "64e4a0806412ad7b": "Running the project's VM setup",
   "5acdf6d1338f1528": "Running setup",
-  "9d16c17a9f6aabc3": "Running the project's VM setup first, which can take a while. The VM starts once it's done."
+  "9d16c17a9f6aabc3": "Running the project's VM setup first, which can take a while. The VM starts once it's done.",
+  "b097edfca3727043": ["Couldn't change ", ["server"]],
+  "720c3755efe78b45": "MCP servers VM threads may use. Each runs on this host with its command and secrets, as a separate process for every VM thread that uses it, and the VM sees only its tools. Each one is a way out of the VM: the agent can call any of its tools with your credentials. Only servers that run a command can be used. Turning one on applies from a thread's next turn, turning it off at once.",
+  "98e477d32b34af1e": "This environment has no MCP servers that run a command. Add one under Tools.",
+  "1622a8ffed684ad2": ["Available in VM threads: ", ["server"]],
+  "131c788f096346b0": "MCP servers in VMs",
+  "6910c757a3e39015": "mcp tools stdio opt in host secrets virtual machine",
+  "4e6f634ba10b2326": "Available in VM threads"
 }

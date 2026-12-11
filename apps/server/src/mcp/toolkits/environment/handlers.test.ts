@@ -270,3 +270,46 @@ it.effect("t3_mcp_server_update with projectId switches the environment's server
     ),
   );
 });
+
+it.effect("t3_mcp_server_update opts a command server into VM threads only when asked", () => {
+  const saved: Array<ServerSettingsPatch> = [];
+  return Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const update = (server: { readonly [key: string]: string | boolean | ReadonlyArray<string> }) =>
+      toolkit.handle("t3_mcp_server_update", { name: "docs", server }).pipe(
+        Stream.unwrap,
+        Stream.runCollect,
+        Effect.map((result) => result.at(-1)?.result),
+      );
+
+    expect(yield* update({ command: "docs-mcp", vmThreads: true })).toEqual({
+      servers: { docs: { enabled: true, vmThreads: true, command: "docs-mcp", args: [], env: {} } },
+    });
+    // A replace that leaves it out takes the server back out of VM threads.
+    yield* update({ command: "docs-mcp", args: ["--verbose"] });
+    expect(saved.map((patch) => patch.mcpServers?.docs?.vmThreads)).toEqual([true, undefined]);
+    // VM threads reach only servers the host runs.
+    expect(yield* update({ url: "https://docs.example.com/mcp", vmThreads: true })).toMatchObject({
+      code: "invalid_request",
+    });
+    expect(saved).toHaveLength(2);
+  }).pipe(
+    Effect.provide(
+      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
+        Layer.provideMerge(
+          layerEnvironment({
+            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
+            updateSettings: (patch) =>
+              Effect.sync(() => {
+                saved.push(patch);
+                return {
+                  ...DEFAULT_SERVER_SETTINGS,
+                  mcpServers: { docs: patch.mcpServers!.docs! },
+                };
+              }),
+          }),
+        ),
+      ),
+    ),
+  );
+});

@@ -23261,5 +23261,12 @@
   "7723a1669036b6df": "máquina virtual instalar toolchain paquetes apt script root imagen setup configuración",
   "64e4a0806412ad7b": "Ejecutando la configuración inicial de la VM del proyecto",
   "5acdf6d1338f1528": "Ejecutando configuración inicial",
-  "9d16c17a9f6aabc3": "Primero se ejecuta la configuración inicial de la VM del proyecto, lo que puede tardar un rato. La VM se inicia cuando termine."
+  "9d16c17a9f6aabc3": "Primero se ejecuta la configuración inicial de la VM del proyecto, lo que puede tardar un rato. La VM se inicia cuando termine.",
+  "b097edfca3727043": ["No se pudo cambiar ", ["server"]],
+  "720c3755efe78b45": "Servidores MCP que pueden usar los hilos de VM. Cada uno se ejecuta en este host con su comando y sus secretos, como un proceso aparte para cada hilo de VM que lo usa, y la VM solo ve sus herramientas. Cada uno es una salida de la VM: el agente puede llamar a cualquiera de sus herramientas con tus credenciales. Solo se pueden usar servidores que ejecutan un comando. Activar uno se aplica desde el siguiente turno de un hilo; desactivarlo, al instante.",
+  "98e477d32b34af1e": "Este entorno no tiene servidores MCP que ejecuten un comando. Añade uno en Herramientas.",
+  "1622a8ffed684ad2": ["Disponible en hilos de VM: ", ["server"]],
+  "131c788f096346b0": "Servidores MCP en VMs",
+  "6910c757a3e39015": "mcp herramientas stdio activar host secretos máquina virtual",
+  "4e6f634ba10b2326": "Disponible en hilos de VM"
 }

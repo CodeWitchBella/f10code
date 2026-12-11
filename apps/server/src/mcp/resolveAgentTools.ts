@@ -36,6 +36,29 @@ export function resolveAgentTools(
   return agentTools(servers, effective.disabledSkills);
 }
 
+/**
+ * The user's servers a VM thread may use: stdio servers the environment opted into VM threads,
+ * on for the thread. A project's own server of the same name doesn't carry the opt-in.
+ */
+export function vmThreadMcpServerNames(
+  settings: ServerSettings,
+  projectId: ProjectId | null,
+  threadOverrides?: ThreadToolOverrides,
+): ReadonlySet<string> {
+  const effective = applyThreadToolOverrides(
+    resolveProjectSettings(settings, projectId).settings,
+    threadOverrides,
+  );
+  return new Set(
+    Object.entries(effective.mcpServers)
+      .filter(
+        ([, server]) =>
+          server.enabled && server.vmThreads === true && server.transport.type === "stdio",
+      )
+      .map(([name]) => name),
+  );
+}
+
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,

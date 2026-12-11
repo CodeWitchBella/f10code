@@ -23106,5 +23106,12 @@
   "7723a1669036b6df": "virtuell maskin installera verktygskedja paket apt skript root avbild setup installation",
   "64e4a0806412ad7b": "Kör projektets VM-installation",
   "5acdf6d1338f1528": "Kör installation",
-  "9d16c17a9f6aabc3": "Projektets VM-installation körs först, vilket kan ta en stund. VM:en startar när den är klar."
+  "9d16c17a9f6aabc3": "Projektets VM-installation körs först, vilket kan ta en stund. VM:en startar när den är klar.",
+  "b097edfca3727043": ["Kunde inte ändra ", ["server"]],
+  "720c3755efe78b45": "MCP-servrar som VM-trådar får använda. Var och en körs på den här värden med sitt kommando och sina hemligheter, som en egen process för varje VM-tråd som använder den, och VM:en ser bara dess verktyg. Var och en är en väg ut ur VM:en: agenten kan anropa vilket av dess verktyg som helst med dina inloggningsuppgifter. Bara servrar som kör ett kommando kan användas. Att slå på en gäller från en tråds nästa tur, att slå av den direkt.",
+  "98e477d32b34af1e": "Den här miljön har inga MCP-servrar som kör ett kommando. Lägg till en under Verktyg.",
+  "1622a8ffed684ad2": ["Tillgänglig i VM-trådar: ", ["server"]],
+  "131c788f096346b0": "MCP-servrar i VM:ar",
+  "6910c757a3e39015": "mcp verktyg stdio aktivera värd hemligheter virtuell maskin",
+  "4e6f634ba10b2326": "Tillgänglig i VM-trådar"
 }

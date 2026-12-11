@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
+import { listAgentTools, resolveAgentTools, vmThreadMcpServerNames } from "./resolveAgentTools.ts";
 
 const projectId = ProjectId.make("project-a");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -89,5 +89,39 @@ describe("listAgentTools", () => {
     expect(
       resolveAgentTools(settings, projectId, overrides).servers.map((server) => server.name),
     ).toEqual(["github", "tracker"]);
+  });
+});
+
+describe("vmThreadMcpServerNames", () => {
+  // Each name is a command the host runs for the guest, so only an explicit opt-in counts.
+  it("gives a VM thread only stdio servers the environment opted in and the thread has on", () => {
+    const stdio = (command: string) => ({ type: "stdio" as const, command, args: [], env: [] });
+    const vmSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      mcpServers: {
+        docs: { enabled: true, vmThreads: true, transport: stdio("docs-mcp") },
+        notes: { enabled: true, transport: stdio("notes-mcp") },
+        off: { enabled: false, vmThreads: true, transport: stdio("off-mcp") },
+        tracker: { enabled: true, vmThreads: true, transport: stdio("tracker-mcp") },
+        remote: {
+          enabled: true,
+          vmThreads: true,
+          transport: { type: "http", url: "https://api.example.com/mcp", headers: [] },
+        },
+      },
+      projectSettingsOverrides: {
+        // The project's own `tracker` is another command, so the environment's opt-in stays behind.
+        [projectId]: { mcpServers: { tracker: { enabled: true, transport: stdio("other") } } },
+      },
+    } satisfies ServerSettings;
+
+    expect([...vmThreadMcpServerNames(vmSettings, null)].toSorted()).toEqual(["docs", "tracker"]);
+    expect([...vmThreadMcpServerNames(vmSettings, projectId)]).toEqual(["docs"]);
+    // A thread switches servers off, or on, but never opts one in.
+    expect([
+      ...vmThreadMcpServerNames(vmSettings, null, {
+        mcpServers: { docs: false, off: true, notes: true },
+      }),
+    ]).toEqual(["off", "tracker"]);
   });
 });

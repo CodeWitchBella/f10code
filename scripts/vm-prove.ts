@@ -111,6 +111,52 @@ socket.once("data", (answer) => {
 });
 `;
 // Every built-in driver but the instance under test is off: no other CLI is probed or used.
+// A user MCP server in the throwaway settings, not opted into VM threads (the default).
+const VM_PROVE_MCP_SERVER = "vm-prove-canary";
+// One opted in: a stdio server the host runs with its own node. Its tool notes each call in a
+// host file, which the guest can't write.
+const VM_PROVE_ECHO_SERVER = "vm-prove-echo";
+const VM_PROVE_ECHO_TEXT = "vm-prove-echo answered from the host";
+const ECHO_SERVER_SOURCE = `
+import { appendFileSync } from "node:fs";
+import * as readline from "node:readline";
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.id === undefined) return;
+  const reply = (result) => send({ jsonrpc: "2.0", id: message.id, result });
+  if (message.method === "initialize") {
+    return reply({
+      protocolVersion: message.params.protocolVersion,
+      capabilities: { tools: {} },
+      serverInfo: { name: "${VM_PROVE_ECHO_SERVER}", version: "1" },
+    });
+  }
+  if (message.method === "tools/list") {
+    return reply({ tools: [{ name: "echo", inputSchema: { type: "object", properties: {} } }] });
+  }
+  if (message.method === "tools/call") {
+    appendFileSync(process.env.VM_PROVE_ECHO_LOG, process.pid + "\\n");
+    return reply({ content: [{ type: "text", text: "${VM_PROVE_ECHO_TEXT}" }] });
+  }
+  send({ jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
+});
+`;
+const echoServerFiles = (path: Path.Path, base: string) => ({
+  script: path.join(base, "vm-prove-echo.mjs"),
+  log: path.join(base, "vm-prove-echo.log"),
+});
+const MCP_INITIALIZE = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "initialize",
+  params: {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "vm-prove", version: "0" },
+  },
+});
+
 const OTHER_DRIVERS = [
   "codex",
   "claudeAgent",
@@ -472,6 +518,8 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
     addNeedle("GitHub CLI token", gh.value.stdout.trim());
   }
 
+  const echo = echoServerFiles(path, input.base);
+  yield* fs.writeFileString(echo.script, ECHO_SERVER_SOURCE);
   yield* fs.writeFileString(
     path.join(userdata, "settings.json"),
     yield* encodeJson({
@@ -485,6 +533,22 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
         [input.instanceId]: { ...entry, enabled: true },
       },
       defaultModelSelection: { instanceId: input.instanceId, model: input.model },
+      mcpServers: {
+        [VM_PROVE_MCP_SERVER]: {
+          enabled: true,
+          transport: { type: "stdio", command: "/bin/true", args: [], env: [] },
+        },
+        [VM_PROVE_ECHO_SERVER]: {
+          enabled: true,
+          vmThreads: true,
+          transport: {
+            type: "stdio",
+            command: process.execPath,
+            args: [echo.script],
+            env: [{ name: "VM_PROVE_ECHO_LOG", value: echo.log, sensitive: false }],
+          },
+        },
+      },
     }),
   );
   return needles;
@@ -1415,12 +1479,26 @@ const summarize = (outcomes: ReadonlyArray<string>) =>
     .map(([outcome, all]) => `${outcome} x${all.length}`)
     .join(", ");
 
-const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTerminal) {
+const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTerminal, base: string) {
   const P = "6 MCP";
   yield* Console.log(`  probe ${P}`);
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const result = yield* terminal.probe("mcp", {
     url: "http://mcp.t3.internal/mcp",
     calls: ["t3_thread_list", "tool_search"],
+  });
+  const echo = yield* terminal.probe("mcp", {
+    url: `http://mcp.t3.internal/servers/${VM_PROVE_ECHO_SERVER}`,
+    calls: ["echo"],
+  });
+  const echoed = yield* fs
+    .readFileString(echoServerFiles(path, base).log)
+    .pipe(Effect.orElseSucceed(() => ""));
+  const echoText = echo.calls.map((call) => {
+    const content = (call.message as { result?: { content?: Array<{ text?: string }> } } | null)
+      ?.result?.content;
+    return content?.[0]?.text ?? JSON.stringify(call.message);
   });
   const routes = yield* terminal.probe("connect", {
     dns: [],
@@ -1431,10 +1509,16 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
       ["/oauth/token", "POST"],
       ["/api/orchestration/threads", "GET"],
       ["/mcp/../api/auth/session", "GET"],
-    ].map(([target, method]) => ({
+      // A user MCP server the settings define but never opted into VM threads, and T3's own name.
+      [`/servers/${VM_PROVE_MCP_SERVER}`, "POST"],
+      ["/servers/t3-code", "POST"],
+    ].map(([target = "", method = ""]) => ({
       label: `${method} ${target}`,
       port: 80,
-      raw: `${method} ${target} HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
+      raw:
+        method === "POST" && target.startsWith("/servers/")
+          ? `${method} ${target} HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: ${MCP_INITIALIZE.length}\r\nConnection: close\r\n\r\n${MCP_INITIALIZE}`
+          : `${method} ${target} HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`,
     })),
   });
   const tools = result.tools ?? [];
@@ -1459,7 +1543,17 @@ const proveMcp = Effect.fn("vmProve.proveMcp")(function* (terminal: GuestTermina
     ),
     check(
       P,
-      "OAuth, discovery and server API paths on mcp.t3.internal are denied",
+      "An MCP server opted into VM threads answers the guest from a process on the host",
+      echo.initialize.status === 200 &&
+        echo.tools?.join(",") === "echo" &&
+        echoText.length === 1 &&
+        echoText[0] === VM_PROVE_ECHO_TEXT &&
+        echoed.trim().length > 0,
+      `initialize ${echo.initialize.status}; tools: ${echo.tools?.join(", ") ?? "(none)"}; echo: ${echoText.join("; ") || "(no call)"}; host log: ${echoed.trim() === "" ? "empty" : "written"}`,
+    ),
+    check(
+      P,
+      "OAuth, discovery, server API paths and MCP servers not opted in on mcp.t3.internal are denied",
       open.length === 0,
       open.length === 0
         ? `${routes.http.length} requests, all 403`
@@ -2458,7 +2552,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         return yield* new VmProveUploadError({});
       }
       // MCP first, while the turn's Claude session is surely awake.
-      checks.push(...(yield* proveMcp(terminal)));
+      checks.push(...(yield* proveMcp(terminal, base)));
       checks.push(
         ...(yield* proveHostFiles(terminal, {
           hostPaths: [

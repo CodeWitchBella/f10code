@@ -12,7 +12,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { type ChatAttachment, ClaudeSettings, ThreadId } from "@t3tools/contracts";
 import type { ProviderVmApiCredential } from "@t3tools/provider-core/server/driver";
-import { VM_MCP_URL } from "@t3tools/vm-firecracker/proxy";
+import { VM_MCP_URL, vmUserMcpUrl } from "@t3tools/vm-firecracker/proxy";
 import {
   VM_GUEST_CREDENTIAL_PLACEHOLDER,
   VM_GUEST_HOME,
@@ -119,25 +119,35 @@ type ClaudeQueryOptionsInput = Parameters<typeof makeClaudeQueryOptions>[0];
 type ClaudeMcpOverrides = ReturnType<typeof claudeMcpQueryOverrides>;
 type ClaudeVmT3McpServer = { readonly name: string; readonly timeout: number };
 
-/** T3's server through the guest proxy, which adds the token; the user's servers run on the host. */
-const vmT3McpServers = (
+/**
+ * T3's server through the guest proxy, which adds the token, and each of the user's stdio servers
+ * the session kept (those opted into VM threads) as its route there: they run on the host, so
+ * neither their command nor their environment reaches the guest. HTTP servers never cross.
+ */
+const vmMcpServers = (
   mcpServers: ClaudeQueryOptionsInput["mcpServers"],
   t3McpServer: ClaudeVmT3McpServer,
-): Pick<ClaudeQueryOptionsInput, "mcpServers"> =>
-  mcpServers?.[t3McpServer.name] === undefined
-    ? {}
-    : {
-        mcpServers: {
-          [t3McpServer.name]: { type: "http", url: VM_MCP_URL, timeout: t3McpServer.timeout },
-        },
-      };
+): Pick<ClaudeQueryOptionsInput, "mcpServers"> => {
+  if (mcpServers?.[t3McpServer.name] === undefined) return {};
+  const user = Object.entries(mcpServers).flatMap(([name, server]) =>
+    name !== t3McpServer.name && server.type === "stdio"
+      ? [[name, { type: "http" as const, url: vmUserMcpUrl(name) }] as const]
+      : [],
+  );
+  return {
+    mcpServers: {
+      ...Object.fromEntries(user),
+      [t3McpServer.name]: { type: "http", url: VM_MCP_URL, timeout: t3McpServer.timeout },
+    },
+  };
+};
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
 
 /**
  * What a VM thread's CLI is built from. It is rebuilt, not filtered: guest paths and binary, no
  * launch arguments or files from the host, and T3's MCP server through the guest proxy without
- * its token. The user's MCP servers run on the host, so none of them cross.
+ * its token. The user's MCP servers run on the host; the guest gets only routes to them.
  */
 export function claudeVmQueryInput(
   input: ClaudeQueryOptionsInput,
@@ -164,7 +174,7 @@ export function claudeVmQueryInput(
       ...(typeof sdkSettings === "object" ? sdkSettings : {}),
       skipWebFetchPreflight: true,
     } as ClaudeSdkSettings,
-    ...vmT3McpServers(mcpServers, t3McpServer),
+    ...vmMcpServers(mcpServers, t3McpServer),
   };
 }
 
@@ -174,7 +184,7 @@ export function claudeVmMcpOverrides(
   t3McpServer: ClaudeVmT3McpServer,
 ): ClaudeMcpOverrides {
   const { mcpServers, ...rest } = overrides;
-  return { ...rest, ...vmT3McpServers(mcpServers, t3McpServer) };
+  return { ...rest, ...vmMcpServers(mcpServers, t3McpServer) };
 }
 
 /**

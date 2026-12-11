@@ -12,7 +12,7 @@ import {
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
-import { BuildingIcon, CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
+import { BoxIcon, BuildingIcon, CheckIcon, EllipsisIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -575,6 +575,21 @@ function McpGatewayServerRow({
               <BuildingIcon aria-hidden className="size-3.5" />
             </SharedTooltipTrigger>
           )}
+          {config?.vmThreads === true && config.transport.type === "stdio" ? (
+            <SharedTooltipTrigger
+              render={
+                <span
+                  tabIndex={0}
+                  role="img"
+                  aria-label={gt`Available in VM threads`}
+                  className="inline-flex shrink-0 cursor-default items-center rounded-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                />
+              }
+              label={gt`Available in VM threads`}
+            >
+              <BoxIcon aria-hidden className="size-3.5" />
+            </SharedTooltipTrigger>
+          ) : null}
           {note === null ? null : (
             <span className="inline-flex shrink-0 @min-[42rem]/tools-table:hidden">
               <McpServerNoteBadge note={note} />

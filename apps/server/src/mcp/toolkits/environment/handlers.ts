@@ -55,37 +55,41 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
     );
   return {
     servers: Object.fromEntries(
-      Object.entries(servers).map(([name, { enabled, transport }]) => [
-        name,
-        transport === undefined
-          ? { enabled }
-          : transport.type === "stdio"
-            ? {
-                enabled,
-                command: transport.command,
-                args: transport.args,
-                env: values(transport.env),
-              }
-            : {
-                enabled,
-                url: transport.url,
-                headers: values(transport.headers),
-                ...(transport.oauth === undefined
-                  ? {}
-                  : {
-                      oauth: {
-                        clientId: transport.oauth.clientId,
-                        ...(transport.oauth.clientSecret === undefined
-                          ? {}
-                          : {
-                              clientSecret: transport.oauth.clientSecret.sensitive
-                                ? { stored: transport.oauth.clientSecret.value !== "" }
-                                : transport.oauth.clientSecret.value,
-                            }),
-                      },
-                    }),
-              },
-      ]),
+      Object.entries(servers).map(([name, entry]) => {
+        const { enabled, transport } = entry;
+        return [
+          name,
+          transport === undefined
+            ? { enabled }
+            : transport.type === "stdio"
+              ? {
+                  enabled,
+                  ...("vmThreads" in entry && entry.vmThreads === true ? { vmThreads: true } : {}),
+                  command: transport.command,
+                  args: transport.args,
+                  env: values(transport.env),
+                }
+              : {
+                  enabled,
+                  url: transport.url,
+                  headers: values(transport.headers),
+                  ...(transport.oauth === undefined
+                    ? {}
+                    : {
+                        oauth: {
+                          clientId: transport.oauth.clientId,
+                          ...(transport.oauth.clientSecret === undefined
+                            ? {}
+                            : {
+                                clientSecret: transport.oauth.clientSecret.sensitive
+                                  ? { stored: transport.oauth.clientSecret.value !== "" }
+                                  : transport.oauth.clientSecret.value,
+                              }),
+                        },
+                      }),
+                },
+        ];
+      }),
     ),
   };
 }
@@ -96,6 +100,7 @@ type McpValue =
   | { readonly stored: true };
 interface McpServerInput {
   readonly enabled?: boolean;
+  readonly vmThreads?: boolean;
   readonly command?: string;
   readonly args?: ReadonlyArray<string>;
   readonly env?: { readonly [name: string]: McpValue };
@@ -122,6 +127,9 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
   }
   if (server.command !== undefined && server.oauth !== undefined) {
     return yield* invalid("`oauth` goes with `url`.");
+  }
+  if (server.vmThreads === true && server.command === undefined) {
+    return yield* invalid("Only a `command` server can be used in VM threads.");
   }
   const entries = Object.entries(
     (server.command === undefined ? server.headers : server.env) ?? {},
@@ -202,6 +210,7 @@ const mcpServerConfig = Effect.fn("EnvironmentToolkit.mcpServerConfig")(function
         };
   return {
     enabled: server.enabled ?? true,
+    ...(server.vmThreads === true ? { vmThreads: true } : {}),
     transport:
       server.command === undefined
         ? { type: "http" as const, url: server.url!, headers: variables, ...oauth }
@@ -221,6 +230,9 @@ const projectServerEntry = Effect.fn("EnvironmentToolkit.projectServerEntry")(fu
   inherited: McpServerConfig | undefined,
   projectId: ProjectId | undefined,
 ) {
+  if (server.vmThreads !== undefined) {
+    return yield* invalid("`vmThreads` is set on the environment's server, not a project's.");
+  }
   if (server.command !== undefined || server.url !== undefined) {
     return yield* mcpServerConfig(server, existing, projectId);
   }

@@ -87,7 +87,16 @@ const hostMcpSession = (
       servers: [
         {
           name: "host-db",
-          transport: { type: "stdio", command: "/home/host-user/db-mcp", args: [], env: [] },
+          transport: {
+            type: "stdio",
+            command: "/home/host-user/db-mcp",
+            args: [],
+            env: [{ name: "DB_TOKEN", value: "db-secret", sensitive: true }],
+          },
+        },
+        {
+          name: "host-api",
+          transport: { type: "http", url: "https://mcp.example.com/host-api", headers: [] },
         },
       ],
       disabledSkills: [],
@@ -138,7 +147,8 @@ describe("Claude query options in a VM", () => {
     assert.equal(options.pathToClaudeCodeExecutable, CLAUDE_VM_BINARY);
   });
 
-  it("gives a VM thread only T3's server, through the proxy and without its token", () => {
+  // The session keeps only the stdio servers opted into VM threads; they run on the host.
+  it("gives a VM thread T3's server and its stdio servers as proxy routes, with no token or command", () => {
     const threadId = ThreadId.make("thread-claude-mcp-vm");
     const vmOverrides = (authorizationHeader: string) =>
       claudeVmMcpOverrides(
@@ -153,6 +163,7 @@ describe("Claude query options in a VM", () => {
     assert.deepEqual(overrides, {
       allowedTools: ["Read", CLAUDE_T3_MCP_TOOL_WILDCARD],
       mcpServers: {
+        "host-db": { type: "http", url: "http://mcp.t3.internal/servers/host-db" },
         "t3-code": {
           type: "http",
           url: "http://mcp.t3.internal/mcp",
@@ -182,6 +193,7 @@ describe("Claude query options in a VM", () => {
       ...(hostOverrides.mcpServers === undefined ? {} : { mcpServers: hostOverrides.mcpServers }),
     });
     assert.deepEqual(options.mcpServers, {
+      "host-db": { type: "http", url: "http://mcp.t3.internal/servers/host-db" },
       "t3-code": {
         type: "http",
         url: "http://mcp.t3.internal/mcp",
@@ -189,7 +201,15 @@ describe("Claude query options in a VM", () => {
       },
     });
     const serialized = JSON.stringify(options);
-    for (const hostValue of ["t3-secret", "Bearer", "127.0.0.1", "host-db", "/home/host-user"]) {
+    for (const hostValue of [
+      "t3-secret",
+      "Bearer",
+      "127.0.0.1",
+      "db-secret",
+      "DB_TOKEN",
+      "host-api",
+      "/home/host-user",
+    ]) {
       assert.notInclude(serialized, hostValue);
     }
   });

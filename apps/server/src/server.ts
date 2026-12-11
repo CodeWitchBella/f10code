@@ -158,6 +158,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
+import * as VmUserMcp from "./vm/VmUserMcp.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmCheckpointStore from "./vm/VmCheckpointStore.ts";
 import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
@@ -858,6 +859,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
   VmNetworkProxy.layerPolicy.pipe(
+    Layer.provide(VmUserMcp.layer),
     Layer.provide(
       Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer, IdAllocator.layer),
     ),

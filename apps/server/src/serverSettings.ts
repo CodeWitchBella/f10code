@@ -546,7 +546,8 @@ function readMcpServerSnippet(entry: unknown): unknown {
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    const vmThreads = "vmThreads" in entry ? { vmThreads: entry.vmThreads } : {};
+    return { ...enabled, ...vmThreads, transport: withoutUndefined(transport) };
   }
   // Google's docs and some editors write `serverUrl`.
   const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;

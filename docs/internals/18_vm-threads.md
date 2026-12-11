@@ -329,6 +329,23 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   `pushRemote` or `pushDefault` names another), gets the host environment: the post-receive hook
   reads it from a file in that push's hooks directory, so receive-pack and the processes it starts
   never hold it.
+- **User MCP servers run on the host, one process group per thread.** `mcp.t3.internal/servers/<name>`
+  reaches the environment's stdio server `<name>` only while it is opted into VM threads
+  (`vmThreads`, off by default, set with the server like its command) and on for the thread, read
+  per request; anything else is a 403 like an unknown host. The path must be exactly one valid
+  server name, so it can't name a T3 route. A project's own server of that name is another command
+  and doesn't carry the opt-in. [`VmUserMcp`](../../apps/server/src/vm/VmUserMcp.ts) relays the
+  guest's streamable HTTP to the server's stdio with the MCP SDK's HTTP transport and spawns it
+  from the config the thread's session resolved, in an empty folder of its own (a VM thread has no
+  host checkout) and a process group of its own, so wrappers such as `npx` go with it. A guest
+  controls when processes start: only an `initialize` the SDK would accept starts one, one at a
+  time per thread and server, after signalling the one it replaces, and only a few a minute. The
+  process ends with the session, the opt-in or command (checked again once it has started, so a
+  change during the start isn't missed), or the VM leaving `running` for `stopping`, `stopped` or
+  `absent`; not on `starting`, since a restored guest's Claude already runs then. Closing signals
+  the group and doesn't wait, so no guest request waits on another process exiting. Its command
+  and environment never reach the guest, which gets only the URL (`ClaudeVm.ts`). HTTP servers
+  aren't offered: their credential would need its own route.
 
 ## Project layers
 
@@ -507,6 +524,10 @@ the guest agent starts.
   headers. For each request the proxy reads the thread's current MCP session and injects its token
   only if the registry says it was issued to that thread as a VM thread; a host-thread credential
   would open every tool.
+- **The user's servers are a separate grant.** A VM thread's session keeps only the user servers
+  opted into VM threads (`vmThreadMcpServerNames`), and the guest reaches them on their own route
+  ([Guest proxy](#guest-proxy)), never through T3's server. `t3_mcp_server_update` can set the
+  opt-in, so it must stay out of `VM_THREAD_TOOLS`.
 
 ## Hibernation
 
@@ -527,8 +548,10 @@ memory then belongs to one moment of its data disk.
   leases, and the proxy counts connections. A new channel across vsock must be counted the same
   way, or hibernation silently cuts it. The exception is a persistent process (VM Claude): its
   agent session is detachable, so it holds a lease only while awake and is reattached by id after
-  a restore, and connections on the MCP route, only ever Claude's, don't count either (its
-  `subscriptions/listen` stream stays open for as long as it runs). A cold boot or any
+  a restore, and connections to `mcp.t3.internal`, only ever Claude's, don't count either (its
+  `subscriptions/listen` stream and a user server's event stream stay open for as long as it
+  runs). A user server's host process ends with the VM's running, so a restored guest starts a
+  new session with a new one. A cold boot or any
   non-hibernating stop ends it, and so does an agent restart, so the agent's unit kills
   everything it started. A server stop kills guest sessions after `sync`, before the
   snapshot, because restart recovery re-runs interrupted turns.

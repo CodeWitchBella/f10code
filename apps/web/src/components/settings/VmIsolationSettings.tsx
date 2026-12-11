@@ -44,6 +44,7 @@ import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { type SettingsSearchItemId, useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { offersVmIsolation, vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
+import { VmMcpServersRow } from "./VmMcpServersSettings";
 
 type VmNumberKey = "vcpuCount" | "memoryMib" | "diskGib" | "idleTimeoutMinutes";
 
@@ -373,6 +374,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
           />
         }
       />
+      <VmMcpServersRow />
       <VmNumberRow
         id="vm-vcpus"
         settingKey="vcpuCount"

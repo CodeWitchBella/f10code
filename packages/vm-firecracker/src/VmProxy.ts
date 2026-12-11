@@ -65,6 +65,11 @@ export interface VmNetworkPolicy {
   /** Where `mcp.t3.internal` goes; read for every request, since the token rotates. */
   readonly mcp: () => Effect.Effect<VmMcpTarget | undefined>;
   /**
+   * The user's MCP server `name` as the thread may reach it now, bridged on the host; undefined
+   * (or no function) refuses it. Read for every request, so turning a server off applies at once.
+   */
+  readonly userMcp?: (name: string) => Effect.Effect<VmUserMcpHandler | undefined>;
+  /**
    * The thread's project and its settings' VM setup. Not a network rule: it is read with the
    * thread's other project settings, from the server's settings only.
    */
@@ -83,6 +88,16 @@ export interface VmMcpTarget {
   readonly endpoint: string;
   readonly authorization: string;
 }
+
+/**
+ * Answers one guest request to a user MCP server the thread may use. `body` is the parsed JSON of
+ * a POST, else undefined. The guest sent no credential, and the handler adds none to its answer.
+ */
+export type VmUserMcpHandler = (input: {
+  readonly request: NodeHttp.IncomingMessage;
+  readonly response: NodeHttp.ServerResponse;
+  readonly body: unknown;
+}) => Effect.Effect<void>;
 
 export interface VmGitRepository {
   /** The project's directory; the repository it is in is served. */
@@ -377,6 +392,11 @@ const MCP_ROUTE_HOST = "mcp.t3.internal";
 const MCP_PATH = "/mcp";
 /** Where a guest reaches its thread's T3 MCP session. */
 export const VM_MCP_URL = `http://${MCP_ROUTE_HOST}${MCP_PATH}`;
+// T3's MCP server names (`McpServerName`): nothing a path could smuggle a segment or host through.
+const USER_MCP_PATH = /^\/servers\/([a-z][a-z0-9_-]{0,47})$/u;
+const decodeJsonBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+/** Where a guest reaches the user's MCP server `name`, which runs on the host. */
+export const vmUserMcpUrl = (name: string) => `http://${MCP_ROUTE_HOST}/servers/${name}`;
 const MCP_METHODS = new Set(["GET", "POST", "DELETE"]);
 // Requests to the tools a VM thread has are small; responses stream.
 const MAX_MCP_REQUEST_BYTES = 4 * 1024 * 1024;
@@ -518,16 +538,48 @@ export const make = Effect.fnUntraced(function* (
   const mcpAgent = new NodeHttp.Agent({ keepAlive: true });
   yield* Effect.addFinalizer(() => Effect.sync(() => mcpAgent.destroy()));
 
+  // A user MCP server the thread may use now, by the name in the path; the host runs it.
+  const userMcpRoute = Effect.fn("VmProxy.userMcpRoute")(
+    function* ({ threadId, request, response, deny }: RouteRequest, name: string, body: Buffer) {
+      const handler = yield* (yield* options.policy(threadId)).userMcp?.(name) ?? Effect.undefined;
+      if (handler === undefined) {
+        return yield* deny(`the MCP server ${name} is not available in this VM thread`);
+      }
+      const parsed =
+        request.method === "POST"
+          ? decodeJsonBody(body.toString("utf8"))
+          : Option.some<unknown>(undefined);
+      if (Option.isNone(parsed)) {
+        return yield* answerText(response, 400, "The request is not JSON.\n");
+      }
+      yield* handler({ request, response, body: parsed.value });
+    },
+    (effect, { response }) =>
+      effect.pipe(
+        Effect.catchCause(() =>
+          answerText(response, 502, "T3 Code could not run the MCP server.\n"),
+        ),
+      ),
+  );
+
   // The thread's own T3 MCP session, with the token T3 holds for it; the guest sends none.
   const mcpRoute: Route = Effect.fn("VmProxy.mcpRoute")(
-    function* ({ threadId, request, response, target, deny }: RouteRequest) {
-      if (target.pathname !== MCP_PATH || !MCP_METHODS.has(request.method ?? "")) {
-        return yield* deny(`${target.hostname} only answers T3 Code's MCP endpoint`);
+    function* (input: RouteRequest) {
+      const { threadId, request, response, target, deny } = input;
+      const user = USER_MCP_PATH.exec(target.pathname);
+      if (
+        (target.pathname !== MCP_PATH && user === null) ||
+        !MCP_METHODS.has(request.method ?? "")
+      ) {
+        return yield* deny(
+          `${target.hostname} only answers T3 Code's MCP endpoint and MCP servers opted into VM threads`,
+        );
       }
       const body = yield* readBody(request, MAX_MCP_REQUEST_BYTES);
       if (body === undefined) {
         return yield* answerText(response, 413, "The request is too large.\n");
       }
+      if (user !== null) return yield* userMcpRoute(input, user[1]!, body);
       const mcp = yield* (yield* options.policy(threadId)).mcp();
       if (mcp === undefined || !URL.canParse(mcp.endpoint)) {
         return yield* answerText(response, 503, "This thread has no T3 Code MCP session.\n");

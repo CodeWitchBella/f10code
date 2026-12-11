@@ -1,6 +1,7 @@
 import {
   type EnvironmentId,
   isVmInternalHostName,
+  type McpServerConfig,
   normalizeVmHostName,
   type VmAvailability,
   VM_NETWORK_ALLOWLIST_MAX_ENTRIES,
@@ -154,4 +155,20 @@ export function validateVmCredentialDraft(
   }
   if (draft.value === "") return refuse(null);
   return { host: host.entry, credential, error: null };
+}
+
+/** The environment's MCP servers VM threads could use, by name: only those that run a command. */
+export function vmMcpServerChoices(
+  configs: Readonly<Record<string, McpServerConfig>>,
+): ReadonlyArray<{ readonly name: string; readonly config: McpServerConfig }> {
+  return Object.entries(configs)
+    .filter(([, config]) => config.transport.type === "stdio")
+    .map(([name, config]) => ({ name, config }))
+    .toSorted((left, right) => left.name.localeCompare(right.name));
+}
+
+/** The server's saved entry with VM threads switched; redacted secrets are kept by the save. */
+export function withVmThreads(config: McpServerConfig, on: boolean): McpServerConfig {
+  const { vmThreads: _previous, ...rest } = config;
+  return on ? { ...rest, vmThreads: true } : rest;
 }

@@ -781,6 +781,136 @@ describe("VmProxy", () => {
   );
 });
 
+describe("VmProxy user MCP route", () => {
+  it.live(
+    "hands a user MCP server's requests to its host bridge only while the thread may use it",
+    () =>
+      Effect.gen(function* () {
+        const optedIn = yield* Ref.make(true);
+        const asked: Array<{ readonly thread: string; readonly name: string }> = [];
+        const served: Array<{ readonly method: string | undefined; readonly body: unknown }> = [];
+        const holds: Array<boolean> = [];
+        const { socketPath, blocked } = yield* startProxy(
+          {
+            policy: (thread) =>
+              Effect.succeed({
+                ...denyAll,
+                userMcp: (name) =>
+                  Effect.gen(function* () {
+                    asked.push({ thread, name });
+                    if (name !== "github" || !(yield* Ref.get(optedIn))) return undefined;
+                    return ({ request, response, body: received }) =>
+                      Effect.sync(() => {
+                        served.push({ method: request.method, body: received });
+                        response.writeHead(200, { "content-type": "application/json" });
+                        response.end('{"bridged":true}');
+                      });
+                  }),
+              }),
+          },
+          (held) => holds.push(held),
+        );
+        const request = (method: string, target: string, payload = "") =>
+          guestRequest(
+            socketPath,
+            `${method} ${target} HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: ${payload.length}\r\nConnection: close\r\n\r\n${payload}`,
+          );
+
+        const ok = yield* request("POST", "http://mcp.t3.internal/servers/github", '{"id":1}');
+        assert.equal(statusLine(ok), "HTTP/1.1 200 OK");
+        assert.include(body(ok), "bridged");
+        const deleted = yield* request("DELETE", "/servers/github");
+        assert.equal(statusLine(deleted), "HTTP/1.1 200 OK");
+        assert.deepEqual(served, [
+          { method: "POST", body: { id: 1 } },
+          { method: "DELETE", body: undefined },
+        ]);
+        // The thread is the connection's; the name is the path's.
+        assert.deepEqual(asked, [
+          { thread: threadId, name: "github" },
+          { thread: threadId, name: "github" },
+        ]);
+        // Like T3's own MCP route, its open streams don't keep the VM from hibernating.
+        assert.deepEqual(holds, [false, false]);
+
+        const notJson = yield* request("POST", "/servers/github", "{");
+        assert.equal(statusLine(notJson), "HTTP/1.1 400 Bad Request");
+
+        // A server the thread hasn't opted in, and one turned off since, are refused like a host.
+        yield* Ref.set(optedIn, false);
+        for (const name of ["github", "slack"]) {
+          const refused = yield* request("POST", `/servers/${name}`, "{}");
+          assert.equal(statusLine(refused), "HTTP/1.1 403 Forbidden", name);
+          assert.include(body(refused), `the MCP server ${name} is not available`);
+          assert.deepEqual(yield* Queue.take(blocked), {
+            threadId,
+            hostname: "mcp.t3.internal",
+            method: "POST",
+          });
+        }
+
+        // Paths that aren't exactly one valid server name, and other methods, never reach a bridge.
+        yield* Ref.set(optedIn, true);
+        asked.length = 0;
+        for (const [method, target] of [
+          ["POST", "/servers/github/tools"],
+          ["POST", "/servers/"],
+          ["POST", "/servers"],
+          ["POST", "/servers/GitHub"],
+          ["POST", "/servers/1github"],
+          ["POST", "/servers/git%2Fhub"],
+          ["POST", "/servers/github%00"],
+          ["POST", "/servers/github/"],
+          ["POST", "/mcp/servers/github"],
+          ["PUT", "/servers/github"],
+          ["OPTIONS", "/servers/github"],
+          ["PATCH", "/servers/github"],
+        ] as const) {
+          const refused = yield* request(method, target);
+          assert.equal(statusLine(refused), "HTTP/1.1 403 Forbidden", `${method} ${target}`);
+          assert.deepEqual(yield* Queue.take(blocked), {
+            threadId,
+            hostname: "mcp.t3.internal",
+            method,
+          });
+        }
+        assert.deepEqual(asked, []);
+        assert.equal(served.length, 2);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("refuses user MCP servers to a policy without them and to a project's setup", () =>
+    Effect.gen(function* () {
+      const { socketPath } = yield* startProxy();
+      const refused = yield* guestRequest(
+        socketPath,
+        "POST /servers/github HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+      assert.equal(statusLine(refused), "HTTP/1.1 403 Forbidden");
+
+      const proxy = yield* VmProxy.make({
+        policy: () =>
+          Effect.succeed({
+            ...denyAll,
+            userMcp: () =>
+              Effect.succeed(({ response }) =>
+                Effect.sync(() => {
+                  response.writeHead(200);
+                  response.end("bridged");
+                }),
+              ),
+          }),
+      });
+      const setupSocket = yield* serveProxy(proxy, threadId, () => {}, true);
+      const fromSetup = yield* guestRequest(
+        setupSocket,
+        "POST /servers/github HTTP/1.1\r\nHost: mcp.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+      assert.equal(statusLine(fromSetup), "HTTP/1.1 403 Forbidden");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
 const GIT_IDENTITY = {
   GIT_AUTHOR_NAME: "Test",
   GIT_AUTHOR_EMAIL: "test@example.com",

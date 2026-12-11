@@ -64,7 +64,7 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
-import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { agentTools, resolveAgentTools, vmThreadMcpServerNames } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -532,6 +532,28 @@ export const layerWithOptions = (
         }
         return agentTools(expanded.servers, tools.disabledSkills);
       });
+      // A VM thread's guest gets only the stdio servers opted into VM threads, which run on the
+      // host behind its proxy. Unreadable settings or thread give it none.
+      const vmThreadTools = Effect.fn("ProviderSessionManagerV2.vmThreadTools")(function* (
+        thread: Option.Option<OrchestrationV2AppThread>,
+        tools: McpProviderSessionTools,
+      ) {
+        const settings = Option.isNone(serverSettings)
+          ? Option.none()
+          : yield* serverSettings.value.getSettings.pipe(Effect.option);
+        if (Option.isNone(settings) || Option.isNone(thread)) {
+          return agentTools([], tools.disabledSkills);
+        }
+        const names = vmThreadMcpServerNames(
+          settings.value,
+          thread.value.projectId,
+          thread.value.toolOverrides,
+        );
+        return agentTools(
+          tools.servers.filter((server) => names.has(server.name)),
+          tools.disabledSkills,
+        );
+      });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
@@ -764,6 +786,7 @@ export const layerWithOptions = (
                 const thread = yield* projectionStore.getThread(threadId).pipe(Effect.option);
                 // A thread that can't be read gets a VM thread's credential, which can do least.
                 const vm = Option.isNone(thread) || thread.value.isolation === "vm";
+                const vmTools = vm ? yield* vmThreadTools(thread, tools) : tools;
                 const subagent =
                   Option.isSome(thread) && thread.value.lineage.relationshipToParent === "subagent";
                 // The browser and devices are on the host, out of a VM thread's reach.
@@ -819,7 +842,7 @@ export const layerWithOptions = (
                         ...existing,
                         ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
                         tools: vm
-                          ? tools
+                          ? vmTools
                           : yield* routeThroughGateway(
                               threadId,
                               providerInstanceId,
@@ -860,10 +883,11 @@ export const layerWithOptions = (
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
-                  // The user's own MCP servers stay on the host; a guest gets no relay to them.
+                  // The user's own MCP servers stay on the host; a guest reaches only those opted
+                  // into VM threads, through its proxy.
                   ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
                   tools: vm
-                    ? tools
+                    ? vmTools
                     : yield* routeThroughGateway(
                         threadId,
                         providerInstanceId,

@@ -10,6 +10,7 @@ describe("searchSettings", () => {
       ["VM threads only", "vm-threads-only"],
       ["Worktree means VM", "vm-worktree-means-vm"],
       ["Your Claude config in VMs", "vm-sync-user-config"],
+      ["MCP servers in VMs", "vm-mcp-servers"],
       ["VM network allowlist", "vm-network-allowlist"],
       ["VM network credentials", "vm-network-credentials"],
       ["VM setup", "vm-setup-script"],

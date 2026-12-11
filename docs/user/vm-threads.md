@@ -8,9 +8,9 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 - **Files**: The VM has its own disk holding a clone of the thread's branch at `/workspace`. Your home folder, Claude and T3 Code settings, other projects, and uncommitted changes in your project folder are not in it.
 - **Logins and secrets**: No environment variable or credential from your machine enters the VM. T3 Code adds your Claude login to the agent's requests to Claude on the host, adds the project's [network credentials](#network-credentials) to requests for their hosts, and pushes upstream with your Git credentials on the host.
-- **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
-- **Agent configuration**: Claude gets no MCP servers, settings (`settings.json` holds hooks, permissions and environment values), login, or history from your machine, and none of the provider instance's launch arguments. Unless you turn off [**Your Claude config in VMs**](#your-claude-config), it gets a read-only copy of your `CLAUDE.md`, skills and plugins. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
-- **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), and wait for its own background work (`t3_background_wait`). It can't start, read, or control other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are not available.
+- **Network**: The VM has no network card and no DNS. Every request goes through T3 Code, which blocks everything except Claude, the project's repository, T3 Code's tools for the thread, [MCP servers you allow](#mcp-servers), and HTTPS to hosts on the project's [network allowlist](#network-allowlist). Your computer, your local network, and the T3 Code server are not reachable from the VM.
+- **Agent configuration**: Claude gets no MCP server configuration, settings (`settings.json` holds hooks, permissions and environment values), login, or history from your machine, and none of the provider instance's launch arguments. Unless you turn off [**Your Claude config in VMs**](#your-claude-config), it gets a read-only copy of your `CLAUDE.md`, skills and plugins. The project's own `.claude` folder and `CLAUDE.md` come with the clone and apply.
+- **T3 Code tools**: The agent can message you (`send_to_user`), hand back results (`t3_submit_output`), and wait for its own background work (`t3_background_wait`). It can't start, read, or control other threads, projects, previews, devices, worktrees, or settings, and your own [MCP servers](./tools.md) are available only if you [allow them](#mcp-servers).
 
 ## What a VM thread doesn't isolate
 
@@ -21,6 +21,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
   Either way, don't use a VM thread in place of a separate machine or user account.
 
 - **Allowed destinations**: Anything in the VM can send what it reads, including [your Claude config](#your-claude-config) while it's handed to the VM, to the hosts on the allowlist, can make Claude requests on your account, which count against your plan or API credits, and can use the project's network credentials for anything their hosts allow.
+- **MCP servers you allow**: The agent can call any tool of an [MCP server you allow in VM threads](#mcp-servers), with the credentials you gave it, and send what the tools return wherever the VM can reach.
 - **Your repository**: The VM can fetch every branch of the project's repository, and its remote-tracking branches such as `origin/main` from every remote you've fetched (not tags, stashes or T3 Code's own refs). Its pushes to its branch land in your repository, and in your project folder's files when that branch is checked out there, and go on to your push remote as you, so treat that branch like one from an untrusted contributor, including any CI it triggers and any script in it you run.
 - **Resources**: Each VM can use the CPUs, memory, and disk set in [settings](#settings), and a single push from a VM is limited to 1 GiB.
 
@@ -145,6 +146,16 @@ T3 Code copies these files when a VM starts, so a change shows up the next time 
 
 The agent can read these files and, like anything else it reads, send them to the hosts the VM can reach. Turn the setting off if they hold anything you wouldn't hand an untrusted agent; VMs then start without them.
 
+## MCP servers
+
+VM threads get none of your [MCP servers](./tools.md) until you allow one in **Settings → VM threads → MCP servers in VMs**. Only servers that run a command can be allowed; servers you reach at an address can't be used in VM threads.
+
+An allowed server runs on your machine, not in the VM, with the command and secrets you configured, in an empty folder rather than your project. From your own environment it gets only `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM` and `USER`; anything else it needs goes in its environment variables in **Settings → Tools**. Each VM thread that uses it gets its own copy of the server, which stops, with anything it started, when the thread's VM stops or is saved. The VM never sees the server's command or secrets, only its tools. If it stops by itself, T3 Code's log has the end of what it printed.
+
+Changing an allowed server's command or arguments turns it off for VM threads again, so allow it once more if you still want it there.
+
+Each allowed server is a way out of the VM: the agent can call any of its tools, with your credentials, whatever you ask it to do. Allow only servers whose every tool you'd hand an untrusted agent. A thread's agent picks up a newly allowed server on its next turn; turning one off cuts it off at once.
+
 ## Network allowlist
 
 Each project has its own list in **Settings → Projects → (project) → VM threads → Network allowlist**:
@@ -205,7 +216,7 @@ These features act on files or processes on the host, so web and desktop mark th
 - Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor.
 - **Move to project…** and **Continue on another machine…**.
 
-VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use your MCP servers. Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
+VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.
 
 The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree means VM** to start VM threads from it; with **VM threads only**, a message it sends to a host thread fails with the reason. It shows VM threads without the VM badge, and its Git and file views for them show your project folder on the host, not the VM. Its terminals open in the VM. Editing a VM scheduled task there keeps it a VM task.
 
@@ -216,6 +227,7 @@ The mobile app has no VM controls yet. Turn on **VM threads only** or **Worktree
 - **Require the jailer**: see [The jailer](#the-jailer).
 - **VM threads only** and **Worktree means VM**: see [Start a VM thread](#start-a-vm-thread).
 - **Your Claude config in VMs** (on by default): see [Your Claude config](#your-claude-config).
+- **MCP servers in VMs** (all off by default): see [MCP servers](#mcp-servers).
 - **vCPUs** (default 4) and **Memory** (default 4096 MiB): per VM, from its next start (a saved VM then starts fresh).
 - **Disk size** (default 20 GiB): for new VM disks. A disk takes up only the space the VM has written, and existing VMs keep their size until you delete them.
 - **Idle timeout** (default 2 minutes).

@@ -362,6 +362,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("claude.md skills plugins sync user config read-only virtual machine")],
   },
   {
+    id: "vm-mcp-servers",
+    title: msg("MCP servers in VMs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("mcp tools stdio opt in host secrets virtual machine")],
+  },
+  {
     id: "vm-vcpus",
     title: msg("VM vCPUs"),
     to: "/settings/vm-threads",

@@ -23380,5 +23380,12 @@
   "7723a1669036b6df": "machine virtuelle installer toolchain paquets apt script root image setup installation",
   "64e4a0806412ad7b": "Installation de la VM du projet en cours",
   "5acdf6d1338f1528": "Installation en cours",
-  "9d16c17a9f6aabc3": "L’installation de la VM du projet s’exécute d’abord, ce qui peut prendre un moment. La VM démarre une fois qu’elle est terminée."
+  "9d16c17a9f6aabc3": "L’installation de la VM du projet s’exécute d’abord, ce qui peut prendre un moment. La VM démarre une fois qu’elle est terminée.",
+  "b097edfca3727043": ["Impossible de modifier ", ["server"]],
+  "720c3755efe78b45": "Serveurs MCP que les fils VM peuvent utiliser. Chacun s'exécute sur cet hôte avec sa commande et ses secrets, dans un processus distinct pour chaque fil VM qui l'utilise, et la VM ne voit que ses outils. Chacun est une porte de sortie de la VM : l'agent peut appeler n'importe lequel de ses outils avec vos identifiants. Seuls les serveurs qui exécutent une commande peuvent être utilisés. L'activation s'applique dès le prochain tour d'un fil, la désactivation immédiatement.",
+  "98e477d32b34af1e": "Cet environnement n'a aucun serveur MCP qui exécute une commande. Ajoutez-en un dans Outils.",
+  "1622a8ffed684ad2": ["Disponible dans les fils VM : ", ["server"]],
+  "131c788f096346b0": "Serveurs MCP dans les VM",
+  "6910c757a3e39015": "mcp outils stdio activer hôte secrets machine virtuelle",
+  "4e6f634ba10b2326": "Disponible dans les fils VM"
 }

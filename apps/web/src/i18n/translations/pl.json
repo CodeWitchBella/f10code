@@ -24890,5 +24890,12 @@
   "7723a1669036b6df": "maszyna wirtualna instaluj toolchain pakiety apt skrypt root obraz setup konfiguracja",
   "64e4a0806412ad7b": "Trwa konfiguracja VM projektu",
   "5acdf6d1338f1528": "Trwa konfiguracja",
-  "9d16c17a9f6aabc3": "Najpierw uruchamiana jest konfiguracja VM projektu, co może chwilę potrwać. VM uruchomi się, gdy się zakończy."
+  "9d16c17a9f6aabc3": "Najpierw uruchamiana jest konfiguracja VM projektu, co może chwilę potrwać. VM uruchomi się, gdy się zakończy.",
+  "b097edfca3727043": ["Nie udało się zmienić ", ["server"]],
+  "720c3755efe78b45": "Serwery MCP, z których mogą korzystać wątki VM. Każdy działa na tym hoście ze swoim poleceniem i sekretami, jako osobny proces dla każdego wątku VM, który go używa, a VM widzi tylko jego narzędzia. Każdy jest drogą wyjścia z VM: agent może wywołać dowolne z jego narzędzi z Twoimi danymi uwierzytelniającymi. Można używać tylko serwerów uruchamiających polecenie. Włączenie działa od następnej tury wątku, wyłączenie od razu.",
+  "98e477d32b34af1e": "To środowisko nie ma serwerów MCP uruchamiających polecenie. Dodaj jeden w Narzędziach.",
+  "1622a8ffed684ad2": ["Dostępny w wątkach VM: ", ["server"]],
+  "131c788f096346b0": "Serwery MCP w VM",
+  "6910c757a3e39015": "mcp narzędzia stdio włącz host sekrety maszyna wirtualna",
+  "4e6f634ba10b2326": "Dostępny w wątkach VM"
 }

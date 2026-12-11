@@ -23328,5 +23328,12 @@
   "7723a1669036b6df": "virtuelle maschine installieren toolchain pakete apt skript root image setup einrichtung",
   "64e4a0806412ad7b": "VM-Einrichtung des Projekts läuft",
   "5acdf6d1338f1528": "Einrichtung läuft",
-  "9d16c17a9f6aabc3": "Zuerst läuft die VM-Einrichtung des Projekts, was eine Weile dauern kann. Die VM startet, sobald sie fertig ist."
+  "9d16c17a9f6aabc3": "Zuerst läuft die VM-Einrichtung des Projekts, was eine Weile dauern kann. Die VM startet, sobald sie fertig ist.",
+  "b097edfca3727043": ["Konnte nicht geändert werden: ", ["server"]],
+  "720c3755efe78b45": "MCP-Server, die VM-Threads nutzen dürfen. Jeder läuft auf diesem Host mit seinem Befehl und seinen Secrets, als eigener Prozess für jeden VM-Thread, der ihn nutzt, und die VM sieht nur seine Tools. Jeder ist ein Weg aus der VM hinaus: Der Agent kann jedes seiner Tools mit deinen Zugangsdaten aufrufen. Nur Server, die einen Befehl ausführen, können genutzt werden. Einschalten gilt ab dem nächsten Turn eines Threads, Ausschalten sofort.",
+  "98e477d32b34af1e": "Diese Umgebung hat keine MCP-Server, die einen Befehl ausführen. Füge unter Werkzeuge einen hinzu.",
+  "1622a8ffed684ad2": ["In VM-Threads verfügbar: ", ["server"]],
+  "131c788f096346b0": "MCP-Server in VMs",
+  "6910c757a3e39015": "mcp tools stdio aktivieren host secrets virtuelle maschine",
+  "4e6f634ba10b2326": "In VM-Threads verfügbar"
 }
