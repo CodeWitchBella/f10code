@@ -104,6 +104,7 @@ import { sourceControlDefinitions } from "./sourceControl/sourceControlDefinitio
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as AppSsh from "./appSsh.ts";
+import { SshClientArgs } from "@t3tools/ssh/appIdentity";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts";
@@ -1152,7 +1153,7 @@ const layerMakeServer = Layer.unwrap(
     yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
     const sandboxMode = yield* SandboxMode.detectSandboxMode;
     yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared, sandboxMode });
-    yield* AppSsh.useAppSshForGit({ sandboxMode, baseDir: config.baseDir });
+    const sshClientArgs = yield* AppSsh.useAppSshForGit({ sandboxMode, baseDir: config.baseDir });
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {
@@ -1502,6 +1503,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
       Layer.provide(Layer.succeed(SandboxMode.SandboxMode, sandboxMode)),
+      Layer.provide(Layer.succeed(SshClientArgs, sshClientArgs)),
     );
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));

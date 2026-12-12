@@ -3,6 +3,7 @@ import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   appGitSshCommand,
+  appSshArgs,
   appSshFiles,
   ensureAppSshKey,
   FLATPAK_SSH_AUTH_SOCKET,
@@ -22,18 +23,19 @@ import { SandboxMode } from "./sandboxMode.ts";
 /**
  * In sandbox mode every git this server starts, the VM git route's upstream push included, goes
  * over ssh with the app's own files: the sandbox has no `~/.ssh`. Before anything reads the
- * environment.
+ * environment. Returns the args for the server's own ssh runs (`SshClientArgs`).
  */
 export const useAppSshForGit = Effect.fn("AppSsh.useForGit")(function* (options: {
   readonly sandboxMode: boolean;
   readonly baseDir: string;
 }) {
-  if (!options.sandboxMode) return;
+  if (!options.sandboxMode) return [];
   const files = appSshFiles(yield* Path.Path, options.baseDir);
   yield* prepareAppSsh(files).pipe(
     Effect.catch((cause) => Effect.logWarning("Could not prepare the app's ssh config.", cause)),
   );
   (yield* HostProcess.Environment).GIT_SSH_COMMAND = appGitSshCommand(files);
+  return appSshArgs(files);
 });
 
 const flatpakOverride = (flag: string) =>

@@ -96,7 +96,7 @@ describe("AppSsh", () => {
       yield* use(true);
       assert.equal(
         env.GIT_SSH_COMMAND,
-        `'ssh' '-F' '${baseDir}/ssh/config' '-i' '${baseDir}/ssh/id_ed25519' '-o' 'UserKnownHostsFile="${baseDir}/ssh/known_hosts"'`,
+        `'ssh' '-F' '${baseDir}/ssh/config' '-o' 'IdentityFile="${baseDir}/ssh/id_ed25519"' '-o' 'UserKnownHostsFile="${baseDir}/ssh/known_hosts"'`,
       );
       assert.isTrue(yield* fs.exists(`${baseDir}/ssh/config`));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

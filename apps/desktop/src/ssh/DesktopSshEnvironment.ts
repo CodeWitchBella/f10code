@@ -86,11 +86,11 @@ export interface DesktopSshEnvironmentLayerOptions {
   readonly clientArgs?: ReadonlyArray<string>;
 }
 
-/** A Flatpak has no `~/.ssh`: its ssh uses the app's own files, as its server's git does. */
+/** A sandboxed Flatpak has no `~/.ssh`: its ssh uses the app's own files, as its server's git does. */
 export const resolveClientArgs = Effect.fn("desktop.ssh.resolveClientArgs")(function* (
   baseDir: string,
 ) {
-  if (!(yield* DesktopFlatpak.isSandboxed)) return [];
+  if (!(yield* DesktopFlatpak.serverInSandbox)) return [];
   const files = appSshFiles(yield* Path.Path, baseDir);
   yield* prepareAppSsh(files).pipe(
     Effect.catch((cause) => Effect.logWarning("Could not prepare the app's ssh config.", cause)),

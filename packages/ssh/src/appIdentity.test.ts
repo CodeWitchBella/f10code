@@ -9,10 +9,10 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { appGitSshCommand, appSshFiles, ensureAppSshKey, prepareAppSsh } from "./appIdentity.ts";
 
-const exited = (exitCode: number) =>
+const exited = (exitCode: number, stdout = "") =>
   ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(1),
-    stdout: Stream.empty,
+    stdout: stdout === "" ? Stream.empty : Stream.make(new TextEncoder().encode(stdout)),
     stderr: Stream.empty,
     all: Stream.empty,
     exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
@@ -85,13 +85,43 @@ describe("app ssh identity", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("quotes Git's ssh command for its shell", () =>
+  it.effect("quotes Git's ssh command for its shell and escapes ssh's % tokens", () =>
     Effect.gen(function* () {
-      const files = appSshFiles(yield* Path.Path, "/home/o'neil/app data");
+      const files = appSshFiles(yield* Path.Path, "/home/o'neil/app data %h");
       assert.equal(
         appGitSshCommand(files),
-        `'ssh' '-F' '/home/o'\\''neil/app data/ssh/config' '-i' '/home/o'\\''neil/app data/ssh/id_ed25519' '-o' 'UserKnownHostsFile="/home/o'\\''neil/app data/ssh/known_hosts"'`,
+        `'ssh' '-F' '/home/o'\\''neil/app data %h/ssh/config' '-o' 'IdentityFile="/home/o'\\''neil/app data %%h/ssh/id_ed25519"' '-o' 'UserKnownHostsFile="/home/o'\\''neil/app data %%h/ssh/known_hosts"'`,
       );
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("refuses a folder ssh can't quote", () =>
+    Effect.gen(function* () {
+      const files = appSshFiles(yield* Path.Path, '/home/a"b');
+      const error = yield* prepareAppSsh(files).pipe(Effect.flip);
+      assert.include(error.message, "double quote");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("rewrites a lost public key from the private one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const files = appSshFiles(yield* Path.Path, yield* fs.makeTempDirectoryScoped());
+      yield* prepareAppSsh(files);
+      yield* fs.writeFileString(files.identity, "PRIVATE");
+      const calls: Array<ReadonlyArray<string>> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (ChildProcess.isStandardCommand(command)) {
+          calls.push([command.command, ...command.args.map(String)]);
+        }
+        return Effect.succeed(exited(0, "ssh-ed25519 BBBB F10 Code\n"));
+      });
+      const key = yield* ensureAppSshKey(files).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+      assert.equal(key, "ssh-ed25519 BBBB F10 Code");
+      assert.deepEqual(calls, [["ssh-keygen", "-y", "-f", files.identity]]);
+      assert.equal(yield* fs.readFileString(files.publicKey), "ssh-ed25519 BBBB F10 Code\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

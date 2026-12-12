@@ -1,3 +1,4 @@
+import { SshClientArgs } from "@t3tools/ssh/appIdentity";
 import type { RepositoryIdentity, SourceControlProviderError } from "@t3tools/contracts";
 import { parseGitRemoteHost } from "@t3tools/source-control-core/shared/definition";
 import { repositoryPathFromRemoteUrl } from "@t3tools/source-control-core/server/SourceControlProvider";
@@ -178,6 +179,8 @@ const IPV4 = /^[\d.]+$/u;
 // replaces it. `ssh -G` prints the configuration it would use and opens no connection.
 const sshResolvedRemoteUrl = Effect.fn("RepositoryIdentityResolver.sshResolvedRemoteUrl")(
   function* (remoteUrl: string) {
+    // The aliases are the app's own config's in sandbox mode.
+    const clientArgs = yield* SshClientArgs;
     const match = isSshRemoteUrl(remoteUrl) ? SSH_REMOTE.exec(remoteUrl.trim()) : null;
     if (!match) return remoteUrl;
     const [, scheme = "", user = "", host = "", rest = ""] = match;
@@ -186,7 +189,7 @@ const sshResolvedRemoteUrl = Effect.fn("RepositoryIdentityResolver.sshResolvedRe
     const result = yield* processRunner
       .run({
         command: "ssh",
-        args: ["-G", `${user}${host}`],
+        args: [...clientArgs, "-G", `${user}${host}`],
         timeout: Duration.seconds(5),
         maxOutputBytes: 64_000,
         outputMode: "truncate",
@@ -408,6 +411,7 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const clientArgs = yield* SshClientArgs;
   const cacheCapacity = options.cacheCapacity ?? DEFAULT_REPOSITORY_IDENTITY_CACHE_CAPACITY;
   const refine = options.refine ?? Effect.succeed;
   const timeToLive = (exit: Exit.Exit<unknown>) =>
@@ -434,6 +438,7 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     (cacheKey) =>
       resolveRepositoryIdentityFromCacheKey(cacheKey).pipe(
         Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
+        Effect.provideService(SshClientArgs, clientArgs),
         Effect.filterOrElse(
           (identity): identity is null => identity === null,
           (identity) => refine(identity).pipe(Effect.orElseSucceed(() => identity)),

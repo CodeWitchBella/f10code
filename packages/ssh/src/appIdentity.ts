@@ -31,14 +31,18 @@ export const appSshFiles = (path: Path.Path, baseDir: string): AppSshFiles => {
   };
 };
 
-/** Every ssh the app runs reads only the app's files. `UserKnownHostsFile` splits on spaces unquoted. */
+// ssh expands `%` tokens in these options and splits them on spaces unless quoted; `-F` takes its
+// path as is. Not `-i`: it checks the unexpanded path exists, so an escaped `%%` drops the key.
+const sshPathOption = (name: string, path: string) => `${name}="${path.replaceAll("%", "%%")}"`;
+
+/** Every ssh the app runs reads only the app's files. */
 export const appSshArgs = (files: AppSshFiles): ReadonlyArray<string> => [
   "-F",
   files.config,
-  "-i",
-  files.identity,
   "-o",
-  `UserKnownHostsFile="${files.knownHosts}"`,
+  sshPathOption("IdentityFile", files.identity),
+  "-o",
+  sshPathOption("UserKnownHostsFile", files.knownHosts),
 ];
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -54,10 +58,22 @@ Host *
     StrictHostKeyChecking accept-new
 `;
 
+class AppSshKeyError extends Schema.TaggedError<AppSshKeyError>()("AppSshKeyError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
+const isAppSshKeyError = Schema.is(AppSshKeyError);
+
 /** Creates the app's ssh folder and config; keeps a config that exists. The key waits for `ensureAppSshKey`. */
 export const prepareAppSsh = Effect.fn("ssh/appIdentity.prepareAppSsh")(function* (
   files: AppSshFiles,
 ) {
+  if (files.directory.includes('"')) {
+    return yield* new AppSshKeyError({
+      message: `ssh can't use the app's files: their folder ${files.directory} has a double quote in its path.`,
+    });
+  }
   const fs = yield* FileSystem.FileSystem;
   yield* fs.makeDirectory(files.directory, { recursive: true, mode: 0o700 });
   yield* fs.writeFileString(files.config, DEFAULT_CONFIG, { flag: "wx", mode: 0o600 }).pipe(
@@ -68,12 +84,24 @@ export const prepareAppSsh = Effect.fn("ssh/appIdentity.prepareAppSsh")(function
   );
 });
 
-class AppSshKeyError extends Schema.TaggedError<AppSshKeyError>()("AppSshKeyError", {
-  message: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
-}) {}
-
-const isAppSshKeyError = Schema.is(AppSshKeyError);
+const runKeygen = Effect.fn("ssh/appIdentity.runKeygen")(function* (args: ReadonlyArray<string>) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const child = yield* spawner.spawn(ChildProcess.make("ssh-keygen", args, { stdin: "ignore" }));
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [
+      Stream.mkString(Stream.decodeText(child.stdout)),
+      Stream.mkString(Stream.decodeText(child.stderr)),
+      child.exitCode,
+    ],
+    { concurrency: 3 },
+  );
+  if (exitCode !== 0) {
+    return yield* new AppSshKeyError({
+      message: `ssh-keygen exited with ${exitCode}: ${stderr.trim()}`,
+    });
+  }
+  return stdout;
+});
 
 /** The app's public key, made with ssh-keygen the first time. Callers serialize: two runs race on the files. */
 export const ensureAppSshKey = Effect.fn("ssh/appIdentity.ensureAppSshKey")(
@@ -81,23 +109,11 @@ export const ensureAppSshKey = Effect.fn("ssh/appIdentity.ensureAppSshKey")(
     const fs = yield* FileSystem.FileSystem;
     yield* prepareAppSsh(files);
     if (!(yield* fs.exists(files.identity))) {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      const child = yield* spawner.spawn(
-        ChildProcess.make(
-          "ssh-keygen",
-          ["-q", "-t", "ed25519", "-N", "", "-C", PRODUCT_NAME, "-f", files.identity],
-          { stdin: "ignore" },
-        ),
-      );
-      const [stderr, exitCode] = yield* Effect.all(
-        [Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode],
-        { concurrency: 2 },
-      );
-      if (exitCode !== 0) {
-        return yield* new AppSshKeyError({
-          message: `ssh-keygen exited with ${exitCode}: ${stderr.trim()}`,
-        });
-      }
+      yield* runKeygen(["-q", "-t", "ed25519", "-N", "", "-C", PRODUCT_NAME, "-f", files.identity]);
+    } else if (!(yield* fs.exists(files.publicKey))) {
+      // A lost `.pub` would otherwise fail every call; the private key holds it.
+      const publicKey = yield* runKeygen(["-y", "-f", files.identity]);
+      yield* fs.writeFileString(files.publicKey, publicKey, { mode: 0o644 });
     }
     return (yield* fs.readFileString(files.publicKey)).trim();
   },
