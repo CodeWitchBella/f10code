@@ -34,7 +34,6 @@ import * as Option from "effect/Option";
 import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
 import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 
 import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
@@ -89,8 +88,9 @@ export interface DesktopSshEnvironmentLayerOptions {
 /** A sandboxed Flatpak has no `~/.ssh`: its ssh uses the app's own files, as its server's git does. */
 export const resolveClientArgs = Effect.fn("desktop.ssh.resolveClientArgs")(function* (
   baseDir: string,
+  serverInFlatpakSandbox: boolean,
 ) {
-  if (!(yield* DesktopFlatpak.serverInSandbox)) return [];
+  if (!serverInFlatpakSandbox) return [];
   const files = appSshFiles(yield* Path.Path, baseDir);
   yield* prepareAppSsh(files).pipe(
     Effect.catch((cause) => Effect.logWarning("Could not prepare the app's ssh config.", cause)),
