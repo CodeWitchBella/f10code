@@ -42,10 +42,14 @@ pub struct Slot {
 pub enum Command {
     Probe,
     Broker(Broker),
+    /// `broker install`: the broker's units and uninstall script (setup.rs).
+    BrokerInstall,
     Slot(Slot),
     Isolated(Isolated),
     Contained(Contained),
-    Confine { writable_setup: bool },
+    Confine {
+        writable_setup: bool,
+    },
 }
 
 /// An absolute path with no empty, `.` or `..` component, so it names one place on its face.
@@ -154,6 +158,12 @@ pub fn parse(args: &[OsString]) -> Result<Command, String> {
                 firecracker: absolute_path("--firecracker", required(&seen, "--firecracker")?)?,
                 writable_setup: present(&seen, "--writable-setup"),
             }))
+        }
+        b"broker" if rest.first().map(|arg| arg.as_bytes()) == Some(b"install") => {
+            if rest.len() > 1 {
+                return Err("broker install takes no arguments".into());
+            }
+            Ok(Command::BrokerInstall)
         }
         b"broker" => {
             let seen = flags(BROKER, rest)?;
@@ -395,5 +405,20 @@ mod tests {
             assert!(with_dir(bad.into()).is_err(), "{bad:?}");
         }
         assert!(with_dir(format!("/{}", "a".repeat(5000)).into()).is_err());
+    }
+
+    #[test]
+    fn broker_install_takes_no_arguments() {
+        assert_eq!(
+            parse(&args(&["broker", "install"])),
+            Ok(Command::BrokerInstall)
+        );
+        assert!(parse(&args(&["broker", "install", "--vm-dir", "/x"])).is_err());
+        assert_eq!(
+            parse(&args(&["broker", "--vm-dir", "/x/vm"])),
+            Ok(Command::Broker(Broker {
+                vm_dir: "/x/vm".into()
+            }))
+        );
     }
 }
