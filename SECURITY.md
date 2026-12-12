@@ -143,15 +143,11 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   something T3 Code set up, when a root-installed `f10-vm-launch` gives its
   caller more than ptrace of a launcher they started already does, or when a
   VM runs contained while `vmRequireIsolation` is on, or below a level its
-  disk already ran at. `vm install-launcher` and `vm uninstall-launcher` run
-  as the user and print a shell script that the user runs as root with
-  `sudo sh`: whatever prints it decides what root runs, so a script printed
-  by an install the user can write (a checkout, a user-owned `node`) is only
-  as trustworthy as the user's processes. The user guide says to read it or
-  print it from a trusted install, so that alone is not a finding. On Ubuntu,
-  the `f10code-vm-launcher` apt package, which `vm install-launcher`
-  installs, gives the root-installed `f10-vm-launch` an AppArmor profile
-  allowing user namespaces. A user's processes can then get a user
+  disk already ran at. F10 Code never runs anything as root itself: on
+  Ubuntu, the user installs the `f10code-vm-launcher` package from F10 Code's
+  signed apt repository, which they enable themselves, and it gives the
+  root-installed `f10-vm-launch` an AppArmor profile allowing user
+  namespaces. A user's processes can then get a user
   namespace with capabilities through it (ptrace a launcher they started, or
   join a namespace it made), as every process can where AppArmor doesn't
   restrict them. The launcher's pin check is no boundary against its caller,
@@ -159,8 +155,8 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   only keeps the launcher from running other programs under its profile
   beyond what that ptrace allows. The same package makes `/dev/kvm` 0666, as
   Fedora has it by default, since a VM's uid has no groups for a `kvm` grant
-  to reach: every account on the host can then use KVM. The script and user
-  guide say so, so neither alone is a finding. What a guest sends where
+  to reach: every account on the host can then use KVM. The package's
+  description and the user guide say so, so neither alone is a finding. What a guest sends where
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, its own branch, which reaches `origin` and whatever CI runs there)
   is within that grant, and so is a project's VM setup: it runs as root in a VM
@@ -203,7 +199,7 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - Managed policy: [`apps/server/src/policy`](apps/server/src/policy)
 - T3 Connect: [`cloud/CloudLink.ts`](apps/server/src/cloud/CloudLink.ts), [`EnvironmentConnector.ts`](infra/relay/src/environments/EnvironmentConnector.ts)
 - Desktop preview isolation: [`preview/WebviewPreferences.ts`](apps/desktop/src/preview/WebviewPreferences.ts)
-- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), what of the user's Claude config crosses in [`claudeUserConfig.ts`](packages/vm-firecracker/src/claudeUserConfig.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), the user MCP servers it runs for them in [`vm/VmUserMcp.ts`](apps/server/src/vm/VmUserMcp.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the root scripts in [`launcherScript.ts`](packages/vm-firecracker/src/launcherScript.ts) and [`legacyJailerScript.ts`](packages/vm-firecracker/src/legacyJailerScript.ts)
+- VM threads: [`VmProxy.ts`](packages/vm-firecracker/src/VmProxy.ts), [`gitRoute.ts`](packages/vm-firecracker/src/gitRoute.ts), what of the user's Claude config crosses in [`claudeUserConfig.ts`](packages/vm-firecracker/src/claudeUserConfig.ts), [`vm/VmNetworkProxy.ts`](apps/server/src/vm/VmNetworkProxy.ts), the user MCP servers it runs for them in [`vm/VmUserMcp.ts`](apps/server/src/vm/VmUserMcp.ts), `VM_THREAD_TOOLS` in [`mcp/McpInvocationContext.ts`](apps/server/src/mcp/McpInvocationContext.ts), the root-installed launcher's package in [`packaging/apt/vm-launcher`](packaging/apt/vm-launcher)
 
 ## How to audit and triage
 

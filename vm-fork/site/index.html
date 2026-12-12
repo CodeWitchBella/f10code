@@ -484,7 +484,7 @@ flatpak install --user f10code app.f10code.F10Code//stable</pre>
           <p id="apt">
             On Debian 13 or Ubuntu 26.04 and newer, install it from F10 Code's apt repository, on
             x86-64 or ARM64. It updates with <code>apt upgrade</code>, and on x86-64 brings the VM
-            launcher along:
+            launcher along, from the same release:
           </p>
           <pre>
 sudo install -d /usr/share/keyrings
@@ -498,8 +498,9 @@ Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
 EOF
 sudo apt update &amp;&amp; sudo apt install f10code</pre>
           <p>
-            For Nightly, use <code>Suites: nightly</code>. A <code>.deb</code> from the releases
-            page adds the same repository when you install it.
+            For Nightly, use <code>Suites: nightly</code>. Nightly versions sort above Stable, so to
+            go back, wait for the next Stable release or run
+            <code>sudo apt install --allow-downgrades f10code=&lt;version&gt;</code>.
           </p>
           <p>
             VM threads need x86-64 Linux with KVM and a Claude instance signed in with a
@@ -512,9 +513,9 @@ sudo apt update &amp;&amp; sudo apt install f10code</pre>
             breaks out of a VM still can't see your files, your network or other VMs. Fedora needs
             no setup for it. On Ubuntu 26.04 or newer it needs the VM launcher package,
             <code>f10code-vm-launcher</code>: installing F10 Code from the apt repository brings it
-            in, and <code>sudo apt install f10code-vm-launcher</code> adds it otherwise. Without the
-            repository, the VM isolation settings show a command that sets it up; F10 Code itself
-            never runs as root.
+            in. With the AppImage, the Flatpak or a server, add the repository as above and run
+            <code>sudo apt install f10code-vm-launcher</code> instead; F10 Code itself never runs as
+            root.
           </p>
           <p class="note">
             A VM thread stops accidents and prompt-injected agents; it doesn't replace a separate

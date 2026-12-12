@@ -35,7 +35,7 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
-  it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
+  it.effect("leaves Linux .deb and other non-AppImage installs to update outside the app", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>
         Effect.scoped(
@@ -51,8 +51,9 @@ describe("DesktopUpdates", () => {
         ).pipe(Effect.provide(makeHarness({ platform: "linux", packageType }).layer));
 
       const deb = yield* linuxState("deb\n");
-      assert.equal(deb.state.status, "idle");
-      assert.isTrue(deb.canInstallUpdates);
+      assert.equal(deb.state.status, "disabled");
+      assert.equal(deb.state.message, "This .deb updates through apt: run sudo apt upgrade.");
+      assert.isFalse(deb.canInstallUpdates);
 
       const unmarked = yield* linuxState(undefined);
       assert.equal(unmarked.state.status, "disabled");

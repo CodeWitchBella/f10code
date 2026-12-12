@@ -48,21 +48,21 @@ node apps/server/dist/bin.mjs
 
 Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or install via a package manager:
 
-| Platform                | Command                                                          |
-| ----------------------- | ---------------------------------------------------------------- |
-| macOS                   | `brew install --cask t3-code`                                    |
-| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code` |
-| Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                               |
-| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`     |
+| Platform                | Command                                                            |
+| ----------------------- | ------------------------------------------------------------------ |
+| macOS                   | `brew install --cask t3-code`                                      |
+| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code`   |
+| Debian / Ubuntu         | F10 Code's apt repository: [Debian and Ubuntu](#debian-and-ubuntu) |
+| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)               |
+| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`       |
 
-- **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). `.deb` self-updates with a password prompt; update AUR packages via your AUR helper (`yay -Syu`).
+- **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). Update AUR packages via your AUR helper (`yay -Syu`).
 - **Linux Flatpak**: F10 Code's own repository, with what the sandbox does and doesn't do: [Flatpak](./flatpak.md).
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
 ### Debian and Ubuntu
 
-F10 Code has its own apt repository for Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64. `apt upgrade` then keeps F10 Code up to date, and on x86-64 it also installs the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu.
+On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, install F10 Code from its own apt repository. `sudo apt upgrade` updates it; the app doesn't update itself. On x86-64 it also installs the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, and `apt upgrade` keeps the two from the same release.
 
 ```bash
 sudo install -d /usr/share/keyrings
@@ -77,7 +77,7 @@ EOF
 sudo apt update && sudo apt install f10code
 ```
 
-For the Nightly track, use `Suites: nightly`. Installing a `.deb` from `https://f10code.app/releases/` adds the same repository for its track, so apt keeps that install updated too.
+For the Nightly track, use `Suites: nightly`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, switch the suite, run `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code=<version>` (add `f10code-vm-launcher=<version>` if you have the VM launcher), where `apt policy f10code` lists the versions.
 
 ### The `t3` command
 

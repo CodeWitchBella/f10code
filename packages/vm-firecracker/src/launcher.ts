@@ -4,6 +4,7 @@
  * bwrap and Firecracker, and builds their arguments itself. Its `probe` says what the host allows.
  */
 import type { VmIsolation, VmIsolationLevel } from "@t3tools/contracts";
+import { WEBSITE_URL } from "@t3tools/shared/distribution";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,8 +27,11 @@ export const SYSTEM_LAUNCHER = `${SYSTEM_VM_DIRECTORY}/${LAUNCHER}`;
 /** The apt package of the root-installed launcher, from F10 Code's apt repository. */
 export const LAUNCHER_PACKAGE = "f10code-vm-launcher";
 
-/** Updates a root-installed launcher this server can't use. */
+/** Installs the root-installed launcher, or updates one this server can't use. */
 export const UPDATE_LAUNCHER_PACKAGE_COMMAND = `sudo apt update && sudo apt install ${LAUNCHER_PACKAGE}`;
+
+/** Where the user enables F10 Code's apt repository, which the package comes from. */
+const LAUNCHER_PACKAGE_SOURCE = `The ${LAUNCHER_PACKAGE} package needs F10 Code's apt repository (${WEBSITE_URL}/#apt).`;
 
 /**
  * Root-installed launcher versions (their Cargo version) this server drives. Bumping the Cargo
@@ -270,8 +274,6 @@ export interface IsolationChoiceInput {
   readonly probe: LauncherProbe | { readonly error: string } | undefined;
   /** Where the launcher was looked for, when it wasn't found. */
   readonly launcherSearched: string;
-  /** The command that sets up `isolated` where the host needs a root step (Ubuntu's AppArmor). */
-  readonly installIsolatedCommand: string | undefined;
   /** Why a root-installed launcher didn't count; updating its package (or F10 Code) is then the fix. */
   readonly systemLauncherRejected?: string | undefined;
   /** What `usermod --add-subuids` would add; see `freeSubidRange`. */
@@ -314,14 +316,11 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
   ].filter((line) => line !== undefined);
   const whyNotIsolated: VmIsolation =
     hostMissing.length > 0
-      ? input.systemLauncherRejected === undefined
-        ? refuse("userns-unavailable", hostMissing.join(" "), input.installIsolatedCommand)
-        : refuse(
-            "userns-unavailable",
-            input.systemLauncherRejected,
-            // The install script adds the repository a host may lack, then upgrades the package.
-            input.installIsolatedCommand ?? UPDATE_LAUNCHER_PACKAGE_COMMAND,
-          )
+      ? refuse(
+          "userns-unavailable",
+          `${input.systemLauncherRejected ?? hostMissing.join(" ")} ${LAUNCHER_PACKAGE_SOURCE}`,
+          UPDATE_LAUNCHER_PACKAGE_COMMAND,
+        )
       : subuid === null ||
           subgid === null ||
           subuid.count < MIN_SUBID_COUNT ||

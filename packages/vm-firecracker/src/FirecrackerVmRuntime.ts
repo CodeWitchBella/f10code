@@ -484,7 +484,6 @@ const make = Effect.gen(function* () {
         required: settings.vmRequireIsolation === true,
         probe,
         launcherSearched: found.searched,
-        installIsolatedCommand: config.installIsolatedCommand,
         systemLauncherRejected: found.systemRejected,
         freeSubids: freeSubidRange(subids),
       });

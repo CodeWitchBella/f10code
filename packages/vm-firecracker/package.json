@@ -39,10 +39,6 @@
       "types": "./src/vmLayout.ts",
       "import": "./src/vmLayout.ts"
     },
-    "./launcher-script": {
-      "types": "./src/launcherScript.ts",
-      "import": "./src/launcherScript.ts"
-    },
     "./process-records": {
       "types": "./src/processRecords.ts",
       "import": "./src/processRecords.ts"

@@ -80,25 +80,15 @@ Only the project folder's branch decides the setup, so an agent's change to `.f1
 
 Ubuntu restricts user namespaces with AppArmor, doesn't install `newuidmap` and `newgidmap`, and opens `/dev/kvm` only to the `kvm` group, so out of the box VMs can't run isolated there, and not contained either. F10 Code's VM launcher package, `f10code-vm-launcher`, sets it up. It needs Ubuntu 26.04 or newer; 24.04 isn't supported.
 
-If you installed F10 Code from its [apt repository](./install.md#debian-and-ubuntu), the package comes with it, as a recommended package. Otherwise, with the repository set up, install it yourself:
+If you installed F10 Code from its [apt repository](./install.md#debian-and-ubuntu), the package comes with it, as a recommended package. For any other install, such as the AppImage, the Flatpak, or a server installed with `install.sh`, enable that repository with the commands in [Debian and Ubuntu](./install.md#debian-and-ubuntu), but install the launcher instead of `f10code`:
 
 ```sh
-sudo apt install f10code-vm-launcher
+sudo apt update && sudo apt install f10code-vm-launcher
 ```
 
-For any other install, such as the AppImage, the Flatpak, or a server installed with `install.sh`, **Availability** shows the command that sets it up, run as your user:
-
-```sh
-f10 vm install-launcher | sudo sh
-```
-
-It adds F10 Code's apt repository and installs `f10code-vm-launcher` from it, so later launcher updates come with `apt upgrade`. `f10 vm install-launcher` runs as you and only prints a shell script; `sudo sh` runs that script as root, and F10 Code's own code never runs as root. To read it first, save it (`f10 vm install-launcher > install-launcher.sh`), read it, then run `sudo sh install-launcher.sh`. For a server run from a checkout, it's the `node` form, such as `node apps/server/src/bin.ts vm install-launcher | sudo sh` from the checkout.
-
-The package installs F10 Code's VM launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages it needs. If **Availability** says the launcher is outdated, run `sudo apt update && sudo apt install f10code-vm-launcher`. To remove it, run `sudo apt purge f10code-vm-launcher` (or `f10 vm uninstall-launcher | sudo sh`); that leaves the repository and the `uidmap` and `acl` packages in place.
+The package installs F10 Code's VM launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages it needs. `sudo apt upgrade` keeps it current. If **Availability** says the launcher doesn't match, run `sudo apt update && sudo apt upgrade`, so the app and the launcher come from the same release; with an install that isn't from apt, also update F10 Code itself. To remove it, run `sudo apt purge f10code-vm-launcher`; that leaves the repository and the `uidmap` and `acl` packages in place.
 
 The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. Its `/dev/kvm` rule likewise lets every account on the host use KVM, as Fedora does by default: each VM's own user ID has no groups, so the `kvm` group can't grant it. If you rely on Ubuntu's restriction or on the `kvm` group, don't install it (install F10 Code with `apt install --no-install-recommends`, or purge the package): VM threads then can't run on that host.
-
-Whatever prints a script decides what root runs. If your user can change the install that prints it (a checkout, or an install in your home folder), anything running as your user could change the script too. Read the script before you run it, or print it from an install only root can change, such as the packaged desktop app or a system-wide `f10`.
 
 ## Start a VM thread
 

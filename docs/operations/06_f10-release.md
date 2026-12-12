@@ -23,7 +23,7 @@ The version is written into the package manifests only inside CI, so release com
 Builds bake `https://f10code.app/releases` into the app ([`build-desktop-artifact.ts`](../../scripts/build-desktop-artifact.ts)) and the server (`RELEASE_FEED_URL` in [`distribution.ts`](../../packages/shared/src/distribution.ts)), so this layout can never move for installed copies. The R2 bucket serves it from `releases/`:
 
 - `latest-linux.yml`, `latest-linux-arm64.yml`, `nightly-linux.yml`, `nightly-linux-arm64.yml`: one feed per track and architecture, uploaded with `Cache-Control: no-cache` after every file they name. Desktop apps and servers alike read their own. Publish and stage add `databaseMigration`, the build's highest server migration, which stands in for upstream's npm `t3code.databaseMigration`: without it, switching tracks is refused as "predates database checks".
-- `v<version>/`: each release's AppImages, .debs, blockmaps, server archives `t3-<version>-linux-<x64|arm64>.tar.gz` and their `SHA256SUMS`, immutable once uploaded. This is upstream's release-download layout, so the server's download, checksum and update-mirror code works unchanged. `0.1.14-f10.336`, the first release, predates the server and sits in `0.1.14-f10.336/`.
+- `v<version>/`: each release's AppImages, .debs (not linked anywhere: they're there as the source the [apt repository](#apt-repository)'s `stable` suite takes them from on promotion), blockmaps, server archives `t3-<version>-linux-<x64|arm64>.tar.gz` and their `SHA256SUMS`, immutable once uploaded. This is upstream's release-download layout, so the server's download, checksum and update-mirror code works unchanged. `0.1.14-f10.336`, the first release, predates the server and sits in `0.1.14-f10.336/`.
 - `F10-Code-x86_64.AppImage`, `F10-Code-arm64.AppImage`, and the `F10-Code-Nightly-*` pair: the newest AppImages, the download links for new installs. They have no version in the name, so an update replaces the file in place.
 
 The bucket root serves the landing page and [`install.sh`](../../scripts/f10-install.sh), which each promotion uploads from the promoted commit. `staging/` holds builds waiting for promotion.
@@ -70,7 +70,7 @@ A signed apt repository at `https://f10code.app/apt` (the bucket's `apt/`) lists
 - `dists/<suite>/`: `Release`, `InRelease` and `Release.gpg`, and `main/binary-<arch>/Packages(.gz)`, all `Cache-Control: no-cache`. The indexes are also at `by-hash/SHA256/<sha256>` (`Acquire-By-Hash`), so a client that read the previous `InRelease` while a publish was uploading still finds the indexes it names.
 - `f10code-archive-keyring.gpg`: the public key, binary. The committed [`packaging/apt/f10code-archive-keyring.asc`](../../packaging/apt/f10code-archive-keyring.asc) is the same key, armored.
 
-The launcher's package ([`packaging/apt/vm-launcher`](../../packaging/apt/vm-launcher)) holds the pinned `f10-vm-launch` (`PINNED_FILES` in [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)) at `/usr/libexec/f10-vm/`, its AppArmor profile (a conffile) and its `/dev/kvm` udev rule; its maintainer scripts load and unload both and remove what the old `vm install-launcher` script left in `/etc/udev/rules.d` and `/usr/libexec/f10-vm`. The app's amd64 .deb recommends it. Every app .deb ships the keyring at `/usr/share/f10code/`, and its postinst, appended to electron-builder's own, copies it to `/usr/share/keyrings/` and writes `/etc/apt/sources.list.d/f10code.sources` for its track, unless the file exists and isn't exactly what it writes for either track. dpkg owns neither file, because `vm install-launcher` writes the same two: removing the app deletes them only while `f10code-vm-launcher` isn't installed, so the launcher keeps getting updates. Builds skip both, with a warning, while the committed key is the placeholder.
+The launcher's package ([`packaging/apt/vm-launcher`](../../packaging/apt/vm-launcher)) holds the pinned `f10-vm-launch` (`PINNED_FILES` in [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)) at `/usr/libexec/f10-vm/`, its AppArmor profile (a conffile) and its `/dev/kvm` udev rule; its maintainer scripts load and unload both and remove what the old `vm install-launcher` script left in `/etc/udev/rules.d` and `/usr/libexec/f10-vm`. The app's amd64 .deb recommends it. The app .deb keeps electron-builder's own maintainer scripts and neither ships the keyring nor writes an apt source: users add the repository themselves ([install.md](../user/install.md#debian-and-ubuntu)), and the app doesn't update itself from a .deb install.
 
 ### Pipeline
 
@@ -82,7 +82,7 @@ Nothing waits for `apt_publish`, so a failure never holds back the rest of the r
 
 ### Apt signing key
 
-apt verifies the repository's signatures against the keyring every app .deb ships, so `publish` refuses to run without `F10_APT_GPG_PRIVATE_KEY`, or when its key isn't the committed public key, failing only its own step. To create the key, once, on a trusted machine, in a checkout whose `gh` default repository is the fork:
+apt verifies the repository's signatures against the keyring users download from `apt/f10code-archive-keyring.gpg`, so `publish` refuses to run without `F10_APT_GPG_PRIVATE_KEY`, or when its key isn't the committed public key, failing only its own step. To create the key, once, on a trusted machine, in a checkout whose `gh` default repository is the fork:
 
 ```sh
 export GNUPGHOME="$(mktemp -d)"
@@ -92,7 +92,7 @@ gpg --armor --export > packaging/apt/f10code-archive-keyring.asc
 gh secret set F10_APT_GPG_PRIVATE_KEY --env f10-release < f10code-apt.private.asc
 ```
 
-Paste the same armored key into `APT_ARCHIVE_KEY` in [`launcherScript.ts`](../../packages/vm-firecracker/src/launcherScript.ts), which `f10 vm install-launcher` prints (a test keeps the two equal), commit both, keep `f10code-apt.private.asc` offline as the backup, and delete the temporary `GNUPGHOME`. CI needs it without a passphrase. Every host with the source trusts that key, so replacing it means every app .deb and host keyring changing with it: ship the new key in the keyring, alongside the old, before signing with it.
+Commit the public key, keep `f10code-apt.private.asc` offline as the backup, and delete the temporary `GNUPGHOME`. CI needs it without a passphrase. Every host with the source trusts that key through the keyring file it downloaded once, so replacing it means every host fetching a new keyring: publish the new key alongside the old, and give users time to fetch it, before signing with it.
 
 ## Third-party files
 

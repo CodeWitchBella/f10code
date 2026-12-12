@@ -1505,7 +1505,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.deepEqual(yield* isolation, {
           level: "contained",
           reason: "userns-unavailable",
-          detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release.`,
+          detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release. The f10code-vm-launcher package needs F10 Code's apt repository (https://f10code.app/#apt).`,
           fixCommand: UPDATE_LAUNCHER_PACKAGE_COMMAND,
         });
         NodeFS.rmSync(systemLauncher);
@@ -1537,6 +1537,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         for (const missing of ["user namespace", "newuidmap", "/dev/kvm", "contained either"]) {
           assert.include(ubuntu?.detail, missing);
         }
+        assert.equal(ubuntu?.fixCommand, UPDATE_LAUNCHER_PACKAGE_COMMAND);
         // Below Landlock ABI 9 a contained VM could connect to the user's bus: none start.
         fakeLauncher(baseDir, { ...NO_SUBIDS, landlockAbi: 8 });
         const oldKernel = yield* isolation;

@@ -372,12 +372,15 @@ function getAutoUpdateDisabledReason(args: {
   if (args.disabledByEnv) {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
-  // The Flatpak unpacks the .deb, whose package-type marker would have electron-updater run dpkg.
+  // The Flatpak unpacks the .deb, so it carries the .deb's package-type marker too.
   if (args.isFlatpak) {
     return "This Flatpak updates through Flatpak: run flatpak update.";
   }
-  if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return "Automatic updates on Linux require the AppImage or the .deb package.";
+  if (args.isDebPackage) {
+    return "This .deb updates through apt: run sudo apt upgrade.";
+  }
+  if (args.platform === "linux" && !args.appImage) {
+    return "Automatic updates on Linux require the AppImage.";
   }
   return null;
 }
@@ -477,7 +480,7 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  // electron-updater uses this marker to install .deb updates with dpkg.
+  // electron-builder writes this marker into a .deb install, which apt updates instead.
   const isDebPackage =
     environment.platform === "linux" && environment.isPackaged
       ? yield* fileSystem

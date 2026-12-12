@@ -40,12 +40,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   apt fix. Landlock is
   required: without it the launcher refuses, and so does the level choice. Its exit codes 64 to 72
   (`main.rs`) become boot errors that say which step failed.
-- **No Node code runs as root: root setup is a printed script.** `vm install-launcher` runs as the
-  user and prints a POSIX sh script for `sudo sh`, which parses whole before it runs (one brace
-  group: the script is the shell's stdin). It only adds the apt repository (keyring and source,
-  on the server's release track) and installs the package; apt verifies what it installs.
-  Whatever prints the script decides what root runs: from an install the user can write, only
-  reading it protects them.
+- **F10 Code sets up nothing as root.** The only root step is the user's own
+  `apt install` of `f10code-vm-launcher`, from the repository they enabled; apt verifies it and
+  then keeps it current with the app. Availability names that command and the repository; the
+  server never prints a script for root or writes apt sources.
 - **A transient user unit.** Isolated and contained, each VM is a transient
   `f10-vm-<id>.service` in the user manager over D-Bus
   ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread
