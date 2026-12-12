@@ -26,9 +26,12 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 - **Rootless levels start through `f10-vm-launch`.** The launcher is pinned, fixed-purpose and
   never general: it runs only the pinned bwrap and Firecracker, checked against sha256s built into
   it, and builds their arguments itself (on Ubuntu its AppArmor profile grants it user namespaces,
-  so a pass-through would be a bypass). A root install puts it in `/usr/libexec/f10-vm`, which wins;
-  otherwise it is the T3 home's `vm/bin`. Landlock is required: without it the launcher refuses, and
-  so does the level choice.
+  so a pass-through would be a bypass). It ships in each image folder beside the Firecracker and
+  bwrap it pins. A root install (`vm install-launcher`, Ubuntu's AppArmor profile) at
+  `/usr/libexec/f10-vm` wins, but only while it is root's and has the pinned sha256: an older
+  install falls back to the image folder's copy, which the restricted host then refuses. Landlock is
+  required: without it the launcher refuses, and so does the level choice. Its exit codes 64 to 72
+  (`main.rs`) become boot errors that say which step failed.
 - **Jailed: a system unit from a root-owned template.** `f10-vm-<uid>@<slot>.service` runs
   Firecracker's jailer as root (`ExecStart=!`) inside the unit's own mount namespace and an empty
   network namespace (`PrivateNetwork=`), and the jailer drops to the slot's uid. `!`, not `+`:
@@ -211,10 +214,15 @@ another VM's. It needs no root setup on Fedora: `newuidmap`/`newgidmap` grant th
   before the uid drops. The VM's uid never resolves a path under `$HOME`, so nothing goes on the
   home's ACL. The slot directory still gets the [same ACL entries](#jailed-vms-own-uids) as a jailed
   one, with the same `restrictRun` before the guest runs.
-- **`run/` starts empty every time.** Under Landlock, Firecracker can't unlink a stale socket.
-- **Slots and their map are the T3 home's** (`vm/slots`, `vm/slot-map`), so isolated VMs link the
-  home's own images, drives and layers without store copies. Two T3 homes of one user can hand the
-  same slot, and so the same uid, to two VMs; each still sees only its own slot in its jail.
+- **`run/` starts empty every time.** Under Landlock, Firecracker can't unlink a stale socket, so the
+  launcher removes everything in it but folders before Firecracker starts (and makes
+  `hibernation/`).
+- **Slots are the T3 home's, their map the user's.** Slots live in `vm/slots`, so isolated VMs link
+  the home's own images, drives and layers without store copies. The map is in
+  `$XDG_STATE_HOME/f10-vm/isolated-slots` because the subordinate ids are the user's: every T3 home
+  (a `vm:prove` home beside the app's) takes slots from it, so no two VMs share a uid. Each entry
+  names its home's slots folder, and an entry whose slot directory is gone (its thread deleted, or
+  its whole T3 home) is free to take.
 
 ## Layout
 
@@ -226,8 +234,8 @@ and its own copies of the image, agent and Claude drives (`storeCopy`) and its o
 because hard links can't cross file systems. A jailed boot removes copies no thread links that
 are over an hour old and aren't the current copy of its own source, so copies of a swept image
 folder follow it. Mirrors and the proxy CA stay in the T3 home at every level. Firecracker sees
-the thread directory as `work` in its working directory: the jail root jailed, the thread directory
-itself rootless, which holds a `work -> .` link. Every path it is given (`VM_WORK` in
+the thread directory as `work` in its working directory: the jail root jailed or in the isolated
+jail, the thread directory itself contained, which holds a `work -> .` link the launcher makes. Every path it is given (`VM_WORK` in
 [`jailer.ts`](../../packages/vm-firecracker/src/jailer.ts)) is relative and starts there, so all
 levels share one launch path, and snapshots record the same paths in each.
 

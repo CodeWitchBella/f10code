@@ -31,7 +31,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
 - In the [Flatpak](./flatpak.md), the app's access to run programs on the host (`org.freedesktop.Flatpak`, on unless you removed it): its server runs VMs from the host, never from inside the sandbox.
 - KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise; installing the [jailer](#the-jailer) takes `sudo` once.
-- For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service, and otherwise don't start, with **Availability** saying why.
+- For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service, and otherwise don't start, with **Availability** saying why. Ubuntu needs a one-time root step first; see [Isolated VMs on Ubuntu](#isolated-vms-on-ubuntu).
 - A systemd user manager: each VM runs as a systemd user service of the server's user (or, [jailed](#the-jailer), a system service), started through F10 Code's VM launcher, `f10-vm-launch`. Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
 - `git` and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`. With the [jailer](#the-jailer), also `setfacl` (the `acl` package).
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
@@ -45,6 +45,7 @@ The first VM thread you start downloads the VM image from f10code.app, about 90 
 
 - `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built by F10 Code's CI from `packages/vm-firecracker/image/Containerfile` for your version.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker.
+- `f10-vm-launch` and `bwrap`: F10 Code's VM launcher and the bubblewrap it jails isolated VMs with.
 
 Every file is checksum-verified before it's used. When an update to T3 Code changes the image, the server downloads the new one into a new folder in the background, writing its progress to `build.log` there. A VM that starts during an update waits for it, and VMs already running pick up the new image the next time they start. **Availability** in the VM isolation settings shows an update in progress or a failed one; the next VM start tries again.
 
@@ -102,6 +103,18 @@ Whatever prints the script decides what root runs. If your user can change the i
 - **Require the jailer** turns on by itself the first time the server sees the setup. While it's on, a VM never starts without the jailer: if the setup is missing or out of date, starting fails and shows the install command. Turning it off asks for confirmation; VMs then run at the strongest level left whenever the setup isn't working. A VM never runs below a level it has already run at: one that moved to `/var/lib/f10-vm` never starts without the jailer, and one that ran isolated never runs contained.
 - The install also saves the script that removes it, `/var/lib/f10-vm/<uid>/uninstall`, so it always matches what was installed; `f10 vm uninstall-jailer` shows the command. `sudo sh /var/lib/f10-vm/<uid>/uninstall` removes the setup and releases the reserved user IDs, and refuses while a jailed VM runs or while any jailed VM has a disk: add `--yes` to delete those disks, or `--keep-data` to keep them. VMs don't move back: with their disks deleted, those threads get a fresh VM from the thread's branch; with them kept, their VMs can't start until you install the jailer again, and the uninstall script stays beside them to delete them later with `--yes`.
 - Jailed VMs are systemd system services (`f10-vm-<uid>@<number>.service`, where the number is the VM's slot and the end of its user ID), so `journalctl -u 'f10-vm-*'` shows what systemd saw, which may need `sudo`.
+
+## Isolated VMs on Ubuntu
+
+Ubuntu restricts user namespaces with AppArmor, doesn't install `newuidmap` and `newgidmap`, and opens `/dev/kvm` only to the `kvm` group, so out of the box VMs can't run isolated there, and not contained either. **Availability** shows the command that sets it up, run as your user:
+
+```sh
+f10 vm install-launcher | sudo sh
+```
+
+As with the jailer, `f10 vm install-launcher` only prints a script for `sudo sh` to run; save it and read it first if you like. It installs the pinned launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages if they're missing. Run it again after an F10 Code update that changes the launcher. `f10 vm uninstall-launcher | sudo sh` removes it all but the packages.
+
+The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. If you rely on Ubuntu's restriction, use the [jailer](#the-jailer) instead.
 
 ## Start a VM thread
 

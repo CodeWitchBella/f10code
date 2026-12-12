@@ -151,7 +151,13 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   `sudo sh`: whatever prints it decides what root runs, so a script printed
   by an install the user can write (a checkout, a user-owned `node`) is only
   as trustworthy as the user's processes. The user guide says to read it or
-  print it from a trusted install, so that alone is not a finding. What a guest sends where
+  print it from a trusted install, so that alone is not a finding. On Ubuntu,
+  `vm install-launcher` gives the root-installed `f10-vm-launch` an AppArmor
+  profile allowing user namespaces. A user's processes can then get a user
+  namespace with capabilities through it (ptrace a launcher they started, or
+  join a namespace it made), as every process can where AppArmor doesn't
+  restrict them; the script and user guide say so, so that alone is not a
+  finding either. What a guest sends where
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, its own branch, which reaches `origin` and whatever CI runs there)
   is within that grant, and so is a project's VM setup: it runs as root in a VM
