@@ -104,6 +104,8 @@ import {
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectWriteFileError,
+  SourceControlProviderKind,
+  SourceControlRepositoryError,
   ProjectMutationError,
   ProviderUploadFeedbackError,
   ProviderSetupError,
@@ -3935,33 +3937,48 @@ export const layerWsRpc = (
         [WS_METHODS.sourceControlStarred]: (input) => sourceControlSignIn.starred(input),
         [WS_METHODS.sourceControlStar]: (input) => sourceControlSignIn.star(input),
         [WS_METHODS.projectCloneStart]: (input) =>
-          projectCloneTracker.start(input, {
-            createProject: (project) =>
-              projectService
-                .create({
-                  commandId: CommandId.make(`project-clone-create:${project.projectId}`),
-                  projectId: project.projectId,
-                  title: project.title,
-                  workspaceRoot: project.workspaceRoot,
-                  createWorkspaceRootIfMissing: true,
-                })
-                .pipe(
-                  Effect.asVoid,
-                  Effect.mapError((cause) =>
-                    cause._tag === "ProjectConflictError"
-                      ? cause
-                      : new OrchestrationDispatchCommandError({
-                          message: "Failed to create clone project.",
-                          cause,
-                        }),
-                  ),
-                ),
-            onCloned: (clone) =>
-              projectService.finishClone(clone).pipe(
-                Effect.flatMap((project) => refreshGitStatus(project.workspaceRoot)),
-                Effect.ignoreCause({ log: true }),
+          projectService
+            .requireVisibleCloneDestination(input.projectId, input.destinationPath)
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new SourceControlRepositoryError({
+                    provider: SourceControlProviderKind.make("unknown"),
+                    operation: "cloneRepository",
+                    detail: cause.message,
+                    hostFolderOverride: cause.override,
+                  }),
               ),
-          }),
+              Effect.andThen(
+                projectCloneTracker.start(input, {
+                  createProject: (project) =>
+                    projectService
+                      .create({
+                        commandId: CommandId.make(`project-clone-create:${project.projectId}`),
+                        projectId: project.projectId,
+                        title: project.title,
+                        workspaceRoot: project.workspaceRoot,
+                        createWorkspaceRootIfMissing: true,
+                      })
+                      .pipe(
+                        Effect.asVoid,
+                        Effect.mapError((cause) =>
+                          cause._tag === "ProjectConflictError"
+                            ? cause
+                            : new OrchestrationDispatchCommandError({
+                                message: "Failed to create clone project.",
+                                cause,
+                              }),
+                        ),
+                      ),
+                  onCloned: (clone) =>
+                    projectService.finishClone(clone).pipe(
+                      Effect.flatMap((project) => refreshGitStatus(project.workspaceRoot)),
+                      Effect.ignoreCause({ log: true }),
+                    ),
+                }),
+              ),
+            ),
         [WS_METHODS.projectsEnsureScratch]: () =>
           managedFolders.ensureScratchProject.pipe(
             Effect.mapError(

@@ -185,6 +185,11 @@ export class ProjectService extends Context.Service<
       readonly workspaceRoot: string;
       readonly subdirectory: string | null;
     }) => Effect.Effect<Project, ProjectServiceError>;
+    /** On a sandboxed server, fails unless the clone lands in a folder the host keeps. */
+    readonly requireVisibleCloneDestination: (
+      projectId: ProjectId,
+      destinationPath: string,
+    ) => Effect.Effect<void, ProjectHostFolderNotVisibleError>;
     /** On a sandboxed server, a removed host folder also carries the command revoking its grant. */
     readonly delete: (
       input: ProjectDeleteInput,
@@ -226,6 +231,8 @@ export class ProjectService extends Context.Service<
 >()("t3/project/ProjectService") {}
 
 const FOLDER_SYNC_INTERVAL_MS = 30_000;
+// Where the document portal mounts files and folders it hands a Flatpak app.
+const PORTAL_DOCUMENT_PATH = /^\/run\/(?:user\/\d+|flatpak)\/doc(?:\/|$)/u;
 
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -694,20 +701,52 @@ export const make = Effect.gen(function* () {
   });
 
   // The sandbox sees a host folder only once the user grants it; one made here is not the host's.
+  // A folder still to be made must go inside the app's own folder or a granted one: any folder
+  // above a grant lives only in the sandbox's temporary home.
   const requireVisibleHostFolder = Effect.fn("ProjectService.requireVisibleHostFolder")(function* (
     projectId: ProjectId,
     workspaceRoot: string,
+    createIfMissing: boolean,
   ) {
     if (!sandboxMode) return;
     const home = yield* HostProcess.HomeDirectory;
     const resolved = path.resolve(expandHomePath(workspaceRoot.trim(), home));
     if (isWithinRoot(path, resolved, baseDir)) return;
-    if (yield* fileSystem.exists(resolved).pipe(Effect.orElseSucceed(() => true))) return;
+    // A portal path exists in the sandbox, but stands in for the folder only until a restart.
+    if (PORTAL_DOCUMENT_PATH.test(resolved)) {
+      return yield* new ProjectHostFolderNotVisibleError({
+        projectId,
+        override: {
+          kind: "refused",
+          path: resolved,
+          reason:
+            "This folder came through the desktop's file portal, which lends it to the app only until it restarts. Enter the folder's own path instead.",
+        },
+      });
+    }
+    const exists = (target: string) =>
+      fileSystem.exists(target).pipe(Effect.orElseSucceed(() => true));
+    if (yield* exists(resolved)) return;
+    const target = yield* grantableHostFolder(resolved, home);
+    if (!createIfMissing || target.kind === "refused") {
+      return yield* new ProjectHostFolderNotVisibleError({ projectId, override: target });
+    }
+    let missing = resolved;
+    let existing = path.dirname(resolved);
+    while (existing !== missing && !(yield* exists(existing))) {
+      missing = existing;
+      existing = path.dirname(existing);
+    }
+    const visible = yield* grantableHostFolder(existing, home);
+    if (visible.kind === "command") return;
     return yield* new ProjectHostFolderNotVisibleError({
       projectId,
-      override: yield* grantableHostFolder(workspaceRoot, home),
+      override: missing === resolved ? visible : yield* grantableHostFolder(missing, home),
     });
   });
+
+  const requireVisibleCloneDestination = (projectId: ProjectId, destinationPath: string) =>
+    requireVisibleHostFolder(projectId, destinationPath, true);
 
   const hostFolderRevokeCommand = Effect.fn("ProjectService.hostFolderRevokeCommand")(function* (
     workspaceRoot: string,
@@ -720,7 +759,11 @@ export const make = Effect.gen(function* () {
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
       yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
-      yield* requireVisibleHostFolder(input.projectId, input.workspaceRoot);
+      yield* requireVisibleHostFolder(
+        input.projectId,
+        input.workspaceRoot,
+        input.createWorkspaceRootIfMissing ?? false,
+      );
       const workspaceRoot = yield* normalizeWorkspaceRoot({
         projectId: input.projectId,
         workspaceRoot: input.workspaceRoot,
@@ -1101,6 +1144,7 @@ export const make = Effect.gen(function* () {
     bootstrap,
     update,
     finishClone,
+    requireVisibleCloneDestination,
     delete: deleteProject,
     getById,
     getByWorkspaceRoot,
