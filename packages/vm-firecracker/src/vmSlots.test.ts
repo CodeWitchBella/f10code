@@ -63,6 +63,44 @@ describe("vmSlots", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("shares one map between T3 homes with slots folders of their own", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slots-" });
+      const mapDirectory = path.join(root, "state");
+      yield* fs.makeDirectory(mapDirectory);
+      const home = (name: string) => {
+        const slotsDirectory = path.join(root, name, "vm", "slots");
+        const create = (slot: number) =>
+          fs.makeDirectory(path.join(slotsDirectory, String(slot).padStart(5, "0")), {
+            recursive: true,
+          });
+        return makeVmSlots({ mapDirectory, slotsDirectory, shared: true }).pipe(
+          Effect.map((slots) => ({ slots, create })),
+        );
+      };
+      const app = yield* home("app");
+      const prove = yield* home("prove");
+
+      // Each slot is one uid: a second home never gets one the first holds.
+      assert.equal(yield* app.slots.slotFor("app-vm", app.create), 0);
+      assert.equal(yield* prove.slots.slotFor("prove-vm", prove.create), 1);
+      assert.deepEqual([...(yield* app.slots.read)], [["app-vm", 0]]);
+      assert.deepEqual([...(yield* prove.slots.read)], [["prove-vm", 1]]);
+      const written = JSON.parse(yield* fs.readFileString(path.join(mapDirectory, SLOT_MAP_FILE)));
+      assert.deepEqual(written.slots["prove-vm"], {
+        slot: 1,
+        slotsDirectory: path.join(root, "prove", "vm", "slots"),
+      });
+
+      // A T3 home deleted with its VMs (a finished vm:prove) leaves its slots to take.
+      yield* fs.remove(path.join(root, "prove"), { recursive: true });
+      assert.equal(yield* app.slots.slotFor("app-vm-2", app.create), 1);
+      assert.equal(yield* app.slots.slotFor("app-vm", app.create), 0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("never reads an unreadable map as empty", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
