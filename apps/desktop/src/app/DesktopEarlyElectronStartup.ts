@@ -151,6 +151,26 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
   );
 }
 
+const SECRET_PORTAL_ENCRYPTION_FEATURE = "SecretPortalKeyProviderUseForEncryption";
+
+// A Flatpak keeps safeStorage's key in the Secret portal: the Secret Service would expose the
+// whole keyring, and Chromium only encrypts with the portal's key behind this feature.
+export function resolveFlatpakEnableFeaturesSwitch(input: {
+  readonly flatpak: boolean;
+  readonly enableFeatures: string | null;
+}): string | null {
+  if (
+    !input.flatpak ||
+    featureListNames(input.enableFeatures).includes(SECRET_PORTAL_ENCRYPTION_FEATURE)
+  ) {
+    return null;
+  }
+  return [
+    ...(input.enableFeatures === null ? [] : [input.enableFeatures]),
+    SECRET_PORTAL_ENCRYPTION_FEATURE,
+  ].join(",");
+}
+
 export function resolveEarlyLinuxElectronOptions(
   input: EarlyLinuxElectronOptionsInput,
 ): EarlyLinuxElectronOptions {

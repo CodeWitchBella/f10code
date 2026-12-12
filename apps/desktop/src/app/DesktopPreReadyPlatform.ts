@@ -12,6 +12,8 @@ import * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as DesktopEarlyElectronStartup from "./DesktopEarlyElectronStartup.ts";
+import * as DesktopFlatpak from "./DesktopFlatpak.ts";
+import * as DesktopPreReadyFileSystem from "./DesktopPreReadyFileSystem.ts";
 import { trimmedString } from "./DesktopConfig.ts";
 import { resolveDesktopAppBranding } from "./DesktopEnvironment.ts";
 import {
@@ -70,6 +72,9 @@ export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
+  const flatpak = Option.isSome(
+    yield* DesktopFlatpak.read.pipe(Effect.provide(DesktopPreReadyFileSystem.layer)),
+  );
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
     const linuxPasswordStoreCommandLine =
       platform === "linux"
@@ -183,7 +188,15 @@ export const make = Effect.gen(function* () {
       if (linux.passwordStore !== null && linuxPasswordStoreCommandLine === null) {
         Electron.app.commandLine.appendSwitch("password-store", linux.passwordStore);
       }
-      // Chromium keeps only the last --disable-features value, so pass the merged list.
+      // Chromium keeps only the last --enable-features and --disable-features value, so pass
+      // merged lists.
+      const enableFeatures = DesktopEarlyElectronStartup.resolveFlatpakEnableFeaturesSwitch({
+        flatpak,
+        enableFeatures: readCommandLineSwitchValue(Electron.app.commandLine, "enable-features"),
+      });
+      if (enableFeatures !== null) {
+        Electron.app.commandLine.appendSwitch("enable-features", enableFeatures);
+      }
       const disableFeatures = DesktopEarlyElectronStartup.resolveLinuxDisableFeaturesSwitch({
         env: process.env,
         ozonePlatform: readCommandLineSwitchValue(Electron.app.commandLine, "ozone-platform"),

@@ -5,6 +5,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   restoreEarlyLinuxDeviceScaleFactor,
   resolveEarlyLinuxPasswordStorePreference,
+  resolveFlatpakEnableFeaturesSwitch,
   resolveLinuxDisableFeaturesSwitch,
 } from "./DesktopEarlyElectronStartup.ts";
 
@@ -86,6 +87,26 @@ describe("DesktopEarlyElectronStartup", () => {
         null,
       );
     });
+  });
+
+  it("encrypts through the Secret portal in a Flatpak, keeping the user's list", () => {
+    const feature = "SecretPortalKeyProviderUseForEncryption";
+    assert.equal(
+      resolveFlatpakEnableFeaturesSwitch({ flatpak: false, enableFeatures: null }),
+      null,
+    );
+    assert.equal(
+      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: null }),
+      feature,
+    );
+    assert.equal(
+      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: "Foo" }),
+      `Foo,${feature}`,
+    );
+    assert.equal(
+      resolveFlatpakEnableFeaturesSwitch({ flatpak: true, enableFeatures: `Foo,${feature}` }),
+      null,
+    );
   });
 });
 

@@ -455,7 +455,9 @@ export const make = Effect.gen(function* () {
   )(function* (
     contents: string,
     encryptedCatalog: Uint8Array,
-    decryptError: ElectronSafeStorage.ElectronSafeStorageDecryptError,
+    decryptError:
+      | ElectronSafeStorage.ElectronSafeStorageDecryptError
+      | ElectronSafeStorage.ElectronSafeStorageUnreadableError,
   ) {
     const digest = NodeCrypto.createHash("sha256").update(encryptedCatalog).digest("hex");
     const backupPath = `${catalogPath}.${digest}.undecryptable`;
@@ -492,6 +494,10 @@ export const make = Effect.gen(function* () {
         Effect.asSome,
         Effect.catchTags({
           ElectronSafeStorageDecryptError: (error) =>
+            preserveUndecryptableCatalog(snapshot.raw, encryptedCatalog, error).pipe(
+              Effect.as(Option.none<string>()),
+            ),
+          ElectronSafeStorageUnreadableError: (error) =>
             preserveUndecryptableCatalog(snapshot.raw, encryptedCatalog, error).pipe(
               Effect.as(Option.none<string>()),
             ),

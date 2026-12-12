@@ -83,6 +83,14 @@ function layerSafeStorageFor(input: {
       }
 
       const decoded = textDecoder.decode(value);
+      if (decoded.startsWith("v11")) {
+        return Effect.fail(
+          new ElectronSafeStorage.ElectronSafeStorageUnreadableError({
+            format: "v11",
+            cause: new Error("no Secret Service in the Flatpak"),
+          }),
+        );
+      }
       if (!decoded.startsWith("enc:")) {
         return Effect.fail(
           new ElectronSafeStorage.ElectronSafeStorageDecryptError({
@@ -198,6 +206,20 @@ describe("DesktopSavedEnvironments", () => {
         assert.deepEqual(
           yield* savedEnvironments.getSecret(savedRegistryRecord.environmentId),
           Option.some("bearer-token"),
+        );
+      }),
+    ),
+  );
+
+  it.effect("reads a secret the Flatpak can't decrypt as absent", () =>
+    withSavedEnvironments(
+      Effect.gen(function* () {
+        const savedEnvironments = yield* DesktopSavedEnvironments.DesktopSavedEnvironments;
+        yield* seedSavedEnvironmentRegistry(Base64.encode(textEncoder.encode("v11secret")));
+
+        assert.deepEqual(
+          yield* savedEnvironments.getSecret(savedRegistryRecord.environmentId),
+          Option.none(),
         );
       }),
     ),
