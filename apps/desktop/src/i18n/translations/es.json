@@ -221,5 +221,59 @@
   "699e785bd8e7ccee": "Copiar dirección de correo",
   "7b82ecc522028dbb": "Copiar imagen",
   "a99041bf11de0677": "Configuración de escritorio",
-  "4188ef53a7b02ef1": "Imágenes"
+  "4188ef53a7b02ef1": "Imágenes",
+  "e27979b23bf954ce": ["No se pudo traer ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " se está ejecutando"],
+  "738a51cee9c66d74": [
+    "Cierra ",
+    ["upstream"],
+    " y detén cualquier servidor ",
+    ["command"],
+    " que use ",
+    ["upstreamHome"],
+    "; luego vuelve a elegir."
+  ],
+  "995f5ef4140db523": [["product"], " no pudo terminar"],
+  "d0b736dd409bc52e": [
+    "No se eliminó nada. Abre ",
+    ["product"],
+    " de nuevo para continuar donde se detuvo."
+  ],
+  "191ffc46b65992a3": "Empezar de cero",
+  "ab74db6a16f540b5": "Mover",
+  "5f9d97e3bc8b61f6": "Copiar",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " guarda sus datos en ",
+    ["home"],
+    ". Tus hilos, proyectos, ajustes e inicios de sesión de ",
+    ["upstream"],
+    " están en ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Mover: ",
+    ["product"],
+    " se queda con los datos y ",
+    ["upstream"],
+    " empieza vacío."
+  ],
+  "87fc899a869b7dde": "Copiar: cada app conserva su propia copia a partir de ahora. Los hilos de VM inician VM nuevas.",
+  "d3fccb1c3a11dd27": [
+    "En ambos casos, los worktrees y las carpetas «Sin proyecto» se quedan en ",
+    ["upstreamHome"],
+    ", donde tus hilos los esperan. ",
+    ["product"],
+    " se reinicia al terminar."
+  ],
+  "e7cd50187718af6d": ["¿Traer tus datos de ", ["upstream"], " a ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Copiando tus datos de ", ["upstream"]],
+  "189f026cb92c9cdf": [
+    "Esto puede tardar unos minutos. ",
+    ["product"],
+    " se abrirá cuando termine."
+  ],
+  "515384d835dcce5a": "T3 Code se actualizó mientras estaba en ejecución y su servidor no puede iniciarse con los archivos de la versión anterior. Cierra T3 Code y vuelve a abrirlo.",
+  "d727d9bff27ebe3d": "Reinicia T3 Code"
 }
