@@ -276,6 +276,44 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect.each([
+    { mode: "host", env: { T3CODE_TAILSCALE_SERVE: "1" }, enabled: true },
+    {
+      mode: "sandbox",
+      env: { T3CODE_TAILSCALE_SERVE: "1", T3CODE_SANDBOX_MODE: "1" },
+      enabled: false,
+    },
+  ])("in $mode mode, Tailscale Serve is enabled: $enabled", ({ env, enabled }) =>
+    Effect.gen(function* () {
+      const baseDir = yield* FileSystem.FileSystem.pipe(
+        Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-cli-tailscale-" })),
+      );
+      const resolved = yield* resolveServerConfig(
+        {
+          mode: Option.some("web" as const),
+          port: Option.some(8788),
+          host: Option.none<string>(),
+          baseDir: Option.some(baseDir),
+          cwd: Option.none<string>(),
+          devUrl: Option.none<URL>(),
+          noBrowser: Option.none<boolean>(),
+          bootstrapFd: Option.none<number>(),
+          autoBootstrapProjectFromCwd: Option.none<boolean>(),
+          logWebSocketEvents: Option.none<boolean>(),
+          tailscaleServeEnabled: Option.none<boolean>(),
+          tailscaleServePort: Option.none<number>(),
+          lan: Option.none<boolean>(),
+        },
+        Option.none(),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(ConfigProvider.layer(ConfigProvider.fromEnv({ env })), NetService.layer),
+        ),
+      );
+      expect(resolved.tailscaleServeEnabled).toBe(enabled);
+    }),
+  );
+
   it.effect("applies flag then env precedence over bootstrap envelope values", () =>
     Effect.gen(function* () {
       const { join } = yield* Path.Path;

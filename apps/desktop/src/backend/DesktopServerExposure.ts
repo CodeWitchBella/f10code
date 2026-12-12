@@ -22,6 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -493,10 +494,14 @@ export const make = Effect.gen(function* () {
     Effect.map((found) => found?.document.limits?.clients?.includes("remote") ?? true),
     Effect.orElseSucceed(() => false),
   );
+  // The Flatpak sandbox has no tailscale CLI; the saved Serve choice stays for other builds.
+  const sandboxed = yield* DesktopFlatpak.isSandboxed;
   const withinPolicy = (settings: DesktopAppSettings.DesktopSettings) =>
-    remoteAllowed
-      ? settings
-      : { ...settings, serverExposureMode: "local-only" as const, tailscaleServeEnabled: false };
+    !remoteAllowed
+      ? { ...settings, serverExposureMode: "local-only" as const, tailscaleServeEnabled: false }
+      : sandboxed
+        ? { ...settings, tailscaleServeEnabled: false }
+        : settings;
 
   const readCurrentState = (currentNetworkInterfaces: DesktopNetworkInterfaces.NetworkInterfaces) =>
     Ref.get(stateRef).pipe(
@@ -624,10 +629,9 @@ export const make = Effect.gen(function* () {
       serveEnabled: state.tailscaleServeEnabled,
       servePort: state.tailscaleServePort,
       networkInterfaces: currentNetworkInterfaces,
-      readStatus: Cache.get(
-        tailscaleStatusCache,
-        tailscaleIpv4AddressKey(currentNetworkInterfaces),
-      ),
+      readStatus: sandboxed
+        ? Effect.succeed(null)
+        : Cache.get(tailscaleStatusCache, tailscaleIpv4AddressKey(currentNetworkInterfaces)),
     }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, childProcessSpawner),
       Effect.provideService(HttpClient.HttpClient, httpClient),
