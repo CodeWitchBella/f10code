@@ -16,9 +16,17 @@ export function resolveDesktopBaseDir(input: {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
+  /**
+   * The app's `$XDG_DATA_HOME` when the server runs in the Flatpak sandbox. Not a `--persist`
+   * folder: the host broker uses the slot paths the server sends, so they must match outside.
+   */
+  readonly flatpakDataHome: Option.Option<string>;
 }): string {
   return Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
-    input.joinPath(input.homeDirectory, HOME_DIRECTORY_NAME),
+    Option.match(input.flatpakDataHome, {
+      onNone: () => input.joinPath(input.homeDirectory, HOME_DIRECTORY_NAME),
+      onSome: (dataHome) => input.joinPath(dataHome, HOME_DIRECTORY_NAME.replace(/^\./u, "")),
+    }),
   );
 }
 

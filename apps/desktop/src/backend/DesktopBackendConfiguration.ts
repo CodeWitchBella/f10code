@@ -537,6 +537,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       readonly desktopAppUpdate: boolean;
       /** Set when the server runs on the host, outside this app's Flatpak sandbox. */
       readonly flatpakHost: Option.Option<DesktopFlatpak.FlatpakSandbox>;
+      readonly serverInFlatpakSandbox: boolean;
     },
   ): Effect.fn.Return<
     DesktopBackendManager.DesktopBackendStartConfig,
@@ -604,6 +605,29 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         extendEnv: true,
         // The host server reads its own login shell's environment.
         bootstrap: { ...hostBootstrap, shellEnvironmentPrepared: false },
+        bootstrapDelivery: "fd3",
+        httpBaseUrl: backendExposure.httpBaseUrl,
+        captureOutput: true,
+        preflightFailure: Option.none(),
+      } satisfies DesktopBackendManager.DesktopBackendStartConfig;
+    }
+
+    // The server archive, like the host server's; it inherits the sandbox's environment, so the
+    // manifest's CLAUDE_CONFIG_DIR stays the Claude driver's default home.
+    if (input.serverInFlatpakSandbox) {
+      return {
+        executablePath: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
+        args: ["--bootstrap-fd", "3"],
+        entryPath: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
+        cwd: environment.backendCwd,
+        env: {
+          ...backendChildEnvPatch(),
+          T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1",
+          T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
+          [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
+        },
+        extendEnv: true,
+        bootstrap,
         bootstrapDelivery: "fd3",
         httpBaseUrl: backendExposure.httpBaseUrl,
         captureOutput: true,
@@ -945,6 +969,7 @@ export const make = Effect.gen(function* () {
       cliPath,
       shellEnvironmentPrepared,
       flatpakHost,
+      serverInFlatpakSandbox: environment.serverInFlatpakSandbox,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),
     }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
