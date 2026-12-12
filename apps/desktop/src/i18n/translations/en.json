@@ -278,6 +278,5 @@
   "e7cd50187718af6d": ["Bring your ", ["upstream"], " data into ", ["product"], "?"],
   "b7c7689fa8038ac9": ["Copying your ", ["upstream"], " data"],
   "189f026cb92c9cdf": ["This can take a few minutes. ", ["product"], " opens when it is done."],
-  "515384d835dcce5a": "T3 Code was updated while it was running, and its server can't start from the old version's files. Quit T3 Code and open it again.",
   "d727d9bff27ebe3d": "Restart T3 Code"
 }

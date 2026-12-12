@@ -6,7 +6,6 @@ import * as Option from "effect/Option";
 import * as Random from "effect/Random";
 
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
-import * as DesktopFlatpak from "./DesktopFlatpak.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 
 // AppImage mounts change each run; the launcher must mount the image itself.
@@ -26,8 +25,6 @@ const MOVED = "T3 Code has moved or been removed. Open the app once to update th
 export type CliShimTarget =
   | { readonly kind: "appimage"; readonly appImage: string; readonly executableName: string }
   | { readonly kind: "direct"; readonly executable: string; readonly entry: string }
-  /** The Flatpak's server archive, by its host path: it needs no Electron. */
-  | { readonly kind: "executable"; readonly executable: string }
   | { readonly kind: "windows"; readonly executable: string; readonly entry: string };
 
 /** Embed this install's home and executable path so `sudo`, which clears the environment, uses the same install. */
@@ -78,16 +75,13 @@ export const renderCliShim = (input: {
     `export T3CODE_CLI_PATH=${shellWord(input.shimPath)}`,
     `home=${shellWord(input.t3Home)}`,
     'export T3CODE_HOME="${T3CODE_HOME:-$home}"',
-    ...(target.kind === "executable" ? [] : ["export ELECTRON_RUN_AS_NODE=1"]),
+    "export ELECTRON_RUN_AS_NODE=1",
     `app=${shellWord(target.kind === "appimage" ? target.appImage : target.executable)}`,
     'if [ ! -x "$app" ]; then',
     `  echo "${MOVED}" >&2`,
     "  exit 127",
     "fi",
   ];
-  if (target.kind === "executable") {
-    return [...header, 'exec "$app" "$@"', ""].join("\n");
-  }
   if (target.kind === "direct") {
     return [...header, `exec "$app" ${shellWord(target.entry)} "$@"`, ""].join("\n");
   }
@@ -182,25 +176,16 @@ export const install = Effect.gen(function* () {
   const windows = environment.platform === "win32";
   const shimPath = launcherPath(environment);
   const entry = path.join(environment.serverRoot, SERVER_ENTRY);
-  const flatpak = yield* DesktopFlatpak.read;
   const target: CliShimTarget = windows
     ? { kind: "windows", executable: process.execPath, entry }
-    : Option.isSome(flatpak)
-      ? {
-          kind: "executable",
-          executable: DesktopFlatpak.activeHostPath(
-            flatpak.value,
-            DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
-          ),
-        }
-      : Option.match(environment.appImagePath, {
-          onSome: (appImage) => ({
-            kind: "appimage" as const,
-            appImage,
-            executableName: path.basename(process.execPath),
-          }),
-          onNone: () => ({ kind: "direct" as const, executable: process.execPath, entry }),
-        });
+    : Option.match(environment.appImagePath, {
+        onSome: (appImage) => ({
+          kind: "appimage" as const,
+          appImage,
+          executableName: path.basename(process.execPath),
+        }),
+        onNone: () => ({ kind: "direct" as const, executable: process.execPath, entry }),
+      });
   const content = renderCliShim({ target, shimPath, t3Home: environment.baseDir });
 
   return yield* Effect.gen(function* () {

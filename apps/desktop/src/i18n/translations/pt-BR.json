@@ -282,6 +282,5 @@
   "e7cd50187718af6d": ["Trazer seus dados do ", ["upstream"], " para o ", ["product"], "?"],
   "b7c7689fa8038ac9": ["Copiando seus dados do ", ["upstream"]],
   "189f026cb92c9cdf": ["Isso pode levar alguns minutos. O ", ["product"], " abre quando terminar."],
-  "515384d835dcce5a": "O T3 Code foi atualizado enquanto estava em execução, e o servidor não consegue iniciar com os arquivos da versão antiga. Feche o T3 Code e abra-o novamente.",
   "d727d9bff27ebe3d": "Reinicie o T3 Code"
 }

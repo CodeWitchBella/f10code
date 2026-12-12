@@ -66,11 +66,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   the server could hibernate them. A server stopping ends its VMs with a stop job that ignores
   ordering (`ignore-dependencies`), not `KillUnit`: Firecracker has no SIGTERM handler. No user manager (a headless server without lingering) means no VM threads, at
   any level. VMs are outside the agent slice; their machine config bounds their memory.
-- **Units get host paths, so the server runs on the host.** Either unit opens the files the server
-  names (T3 home, images, thread directory) in the host's mount namespace. The Flatpak therefore
-  starts its server outside the sandbox (`flatpak-spawn --host`,
-  [`DesktopFlatpak.ts`](../../apps/desktop/src/app/DesktopFlatpak.ts)); a server that finds
-  `/.flatpak-info` is inside one and reports `flatpak-sandbox` instead of starting VMs.
+- **Units get host paths.** Either unit opens the files the server names (T3 home, images, thread
+  directory) in the host's mount namespace. The Flatpak's server runs inside the sandbox, so its home
+  is under the app's `$XDG_DATA_HOME`, a path that is the same inside and outside, and a broker on the
+  host starts its VMs; a server that finds `/.flatpak-info` is in sandbox mode.
 - **`vmRequireIsolation` refuses `contained`.** The server turns it on the first time it sees the
   host can run VMs isolated, and only the user turns it off, behind a confirmation. While it's on, a
   start on a host that can't isolate fails with the fix. A disk never moves to a weaker level,

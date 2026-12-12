@@ -107,7 +107,7 @@ const layerDesktopEnvironment = Layer.unwrap(
       platform,
       processArch,
       ...metadata,
-      serverInFlatpakSandbox: yield* DesktopFlatpak.serverInSandbox,
+      serverInFlatpakSandbox: yield* DesktopFlatpak.isSandboxed,
     });
   }),
 );

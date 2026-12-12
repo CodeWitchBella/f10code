@@ -29,7 +29,6 @@ import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopBackendRecoveryProcess from "./DesktopBackendRecoveryProcess.ts";
 import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
-import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -50,8 +49,6 @@ const makeRecovery = Effect.gen(function* () {
     environment.platform === "linux" ||
     (environment.platform === "darwin" && environment.isPackaged);
   if (!supported) return undefined;
-  // The server runs on the host there, out of the sandbox's sight, under `flatpak-spawn`.
-  if (Option.isSome(yield* DesktopFlatpak.hostServer)) return undefined;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   return DesktopBackendRecoveryProcess.make({
     appDataDirectory: environment.appDataDirectory,

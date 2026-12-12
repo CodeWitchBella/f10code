@@ -288,7 +288,6 @@ describe("DesktopBackendConfiguration", () => {
         const environment = yield* DesktopEnvironment.DesktopEnvironment;
         const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
 
-        // No /.flatpak-info here, so nothing grants org.freedesktop.Flatpak.
         const config = yield* configuration.resolvePrimary.pipe(
           Effect.provideService(HostProcess.Environment, {
             FLATPAK_ID: "app.f10code.F10Code",
