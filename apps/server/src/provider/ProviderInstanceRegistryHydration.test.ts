@@ -14,9 +14,11 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { BUILT_IN_DRIVERS } from "./builtInDrivers.ts";
 import {
   deriveProviderInstanceConfigMap,
   layerSettingsWatcher,
+  sandboxBlockedReason,
 } from "./ProviderInstanceRegistryHydration.ts";
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
 
@@ -56,6 +58,17 @@ describe("deriveProviderInstanceConfigMap", () => {
     const merged = deriveProviderInstanceConfigMap(settings);
 
     expect(merged[instanceId]).toBe(settings.providerInstances[instanceId]);
+  });
+});
+
+describe("sandboxBlockedReason", () => {
+  it("leaves only Claude runnable, and says why for every other driver", () => {
+    const runnable = BUILT_IN_DRIVERS.filter(
+      (driver) => sandboxBlockedReason(driver.driverKind) === undefined,
+    ).map((driver) => driver.driverKind);
+
+    expect(runnable).toEqual([ProviderDriverKind.make("claudeAgent")]);
+    expect(sandboxBlockedReason(ProviderDriverKind.make("codex"))).toMatch(/only Claude/);
   });
 });
 

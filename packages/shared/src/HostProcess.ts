@@ -2,6 +2,8 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as NodeDns from "node:dns";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- a reference default is read synchronously, like the os facts beside it.
+import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodeSea from "node:sea";
 
@@ -113,6 +115,11 @@ export const InvokedAs = Context.Reference<string>("@t3tools/shared/HostProcess/
 
 export const IsExecutable = Context.Reference<boolean>("@t3tools/shared/HostProcess/IsExecutable", {
   defaultValue: () => NodeSea.isSea(),
+});
+
+/** Whether this process runs inside a Flatpak sandbox: Flatpak writes this keyfile into every one. */
+export const InFlatpak = Context.Reference<boolean>("@t3tools/shared/HostProcess/InFlatpak", {
+  defaultValue: () => NodeFS.existsSync("/.flatpak-info"),
 });
 
 export class HostnameLookupError extends Schema.TaggedError<HostnameLookupError>()(

@@ -50,6 +50,7 @@ import {
 } from "./httpResponseErrorGuard.ts";
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
+import * as SandboxMode from "./sandboxMode.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1148,7 +1149,8 @@ const layerMakeServer = Layer.unwrap(
     const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);
     // Before fixPath: its login shell probe inherits PATH.
     yield* pointServicePathAtRuntime(config.baseDir, packageJson.version);
-    yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared });
+    const sandboxMode = yield* SandboxMode.detectSandboxMode;
+    yield* fixPath({ shellEnvironmentPrepared: config.shellEnvironmentPrepared, sandboxMode });
 
     const layerHttpListening = Layer.effectDiscard(
       Effect.gen(function* () {
@@ -1497,6 +1499,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(layerPlatformServices),
       Layer.provideMerge(FeatureFlags.layer),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
+      Layer.provide(Layer.succeed(SandboxMode.SandboxMode, sandboxMode)),
     );
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));

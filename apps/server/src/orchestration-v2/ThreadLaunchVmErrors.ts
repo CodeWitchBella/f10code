@@ -37,6 +37,15 @@ export class ThreadLaunchVmNotRepositoryError extends Schema.TaggedError<ThreadL
   }
 }
 
+export class ThreadLaunchVmNoProjectError extends Schema.TaggedError<ThreadLaunchVmNoProjectError>()(
+  "ThreadLaunchVmNoProjectError",
+  { projectId: ProjectId },
+) {
+  override get message(): string {
+    return "A thread without a project cannot start a VM thread: a VM works on a project's Git repository. Start the thread in a project instead.";
+  }
+}
+
 export class ThreadLaunchVmNoCheckoutBranchError extends Schema.TaggedError<ThreadLaunchVmNoCheckoutBranchError>()(
   "ThreadLaunchVmNoCheckoutBranchError",
   { projectId: ProjectId, projectTitle: Schema.optional(Schema.String) },
@@ -55,6 +64,19 @@ export class ThreadLaunchVmProviderUnsupportedError extends Schema.TaggedError<T
   }
 }
 
+export class ThreadLaunchVmProviderNotReadyError extends Schema.TaggedError<ThreadLaunchVmProviderNotReadyError>()(
+  "ThreadLaunchVmProviderNotReadyError",
+  {
+    projectId: ProjectId,
+    providerInstanceId: ProviderInstanceId,
+    detail: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    return `Provider instance "${this.providerInstanceId}" is not ready${this.detail === undefined ? "" : ` (${this.detail})`}, so it cannot start a VM thread. Set it up in Settings → Providers first.`;
+  }
+}
+
 export class ThreadLaunchHostThreadRefusedError extends Schema.TaggedError<ThreadLaunchHostThreadRefusedError>()(
   "ThreadLaunchHostThreadRefusedError",
   { projectId: ProjectId },
@@ -69,7 +91,9 @@ export const ThreadLaunchVmError = Schema.Union([
   ThreadLaunchVmRepositoriesError,
   ThreadLaunchVmUnavailableError,
   ThreadLaunchVmNotRepositoryError,
+  ThreadLaunchVmNoProjectError,
   ThreadLaunchVmNoCheckoutBranchError,
+  ThreadLaunchVmProviderNotReadyError,
   ThreadLaunchVmProviderUnsupportedError,
 ]);
 export type ThreadLaunchVmError = typeof ThreadLaunchVmError.Type;

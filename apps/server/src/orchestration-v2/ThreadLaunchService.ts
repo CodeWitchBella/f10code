@@ -23,6 +23,7 @@ import {
   type RunId,
   type RuntimeMode,
   type ScheduledTaskId,
+  type ServerProvider,
   type GitCommandError,
   type GitManagerServiceError,
   TaskFolderError,
@@ -79,13 +80,24 @@ import {
   ThreadLaunchHostThreadRefusedError,
   type ThreadLaunchVmError,
   ThreadLaunchVmNoCheckoutBranchError,
+  ThreadLaunchVmNoProjectError,
   ThreadLaunchVmNotRepositoryError,
+  ThreadLaunchVmProviderNotReadyError,
   ThreadLaunchVmProviderUnsupportedError,
   ThreadLaunchVmRepositoriesError,
   ThreadLaunchVmUnavailableError,
 } from "./ThreadLaunchVmErrors.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { SandboxMode } from "../sandboxMode.ts";
+
+// A checked provider that can't run at all says why, rather than that it can't run in a VM.
+const providerReady = (provider: ServerProvider) =>
+  provider.enabled &&
+  provider.installed &&
+  provider.status !== "error" &&
+  provider.status !== "disabled" &&
+  provider.auth.status !== "unauthenticated";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -379,6 +391,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const vmRuntime = yield* VmRuntime;
+  const sandboxMode = yield* SandboxMode;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
   const launchBranch = (strategy: ThreadLaunchWorkspaceStrategy, workspaceRoot: string) =>
     strategy.type === "root" && strategy.branch === undefined
@@ -650,14 +663,16 @@ const make = Effect.gen(function* () {
   const resolveWorkspaceIsolation: ThreadLaunchService["Service"]["resolveWorkspaceIsolation"] =
     Effect.fn("ThreadLaunchService.resolveWorkspaceIsolation")(function* (input) {
       const requested = input.workspaceStrategy;
+      // A sandboxed server can start nothing on the host: its project folder and worktree
+      // launches become VM launches, whatever the settings or the client chose.
       const strategy: ThreadLaunchWorkspaceStrategy =
-        requested.type === "worktree" &&
+        (requested.type === "worktree" || (sandboxMode && requested.type === "root")) &&
         requested.isolation === undefined &&
-        (yield* worktreeMeansVm(input.isolationChosen))
+        (sandboxMode || (yield* worktreeMeansVm(input.isolationChosen)))
           ? { ...requested, isolation: "vm" }
           : requested;
       if (!isVmWorkspaceStrategy(strategy)) {
-        if (input.empty !== true && (yield* vmThreadsOnly)) {
+        if (sandboxMode || (input.empty !== true && (yield* vmThreadsOnly))) {
           return yield* new ThreadLaunchHostThreadRefusedError({ projectId: input.projectId });
         }
         return strategy;
@@ -683,8 +698,11 @@ const make = Effect.gen(function* () {
       const project = Option.getOrUndefined(
         yield* projects.getById(input.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
       );
+      if (project !== undefined && (yield* managedFolders.isScratchProject(project.id))) {
+        return yield* new ThreadLaunchVmNoProjectError({ projectId });
+      }
       const repository =
-        project === undefined || (yield* managedFolders.isScratchProject(project.id))
+        project === undefined
           ? Result.succeed(false)
           : yield* checkpointStore.isGitRepository(project.workspaceRoot).pipe(Effect.result);
       if (Result.isFailure(repository) || !repository.success) {
@@ -698,10 +716,16 @@ const make = Effect.gen(function* () {
         Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providerInstances),
       );
       if (provider?.supportsVmIsolation !== true) {
-        return yield* new ThreadLaunchVmProviderUnsupportedError({
-          projectId,
-          providerInstanceId: input.instanceId,
-        });
+        return yield* provider !== undefined && !providerReady(provider)
+          ? new ThreadLaunchVmProviderNotReadyError({
+              projectId,
+              providerInstanceId: input.instanceId,
+              ...(provider.message === undefined ? {} : { detail: provider.message }),
+            })
+          : new ThreadLaunchVmProviderUnsupportedError({
+              projectId,
+              providerInstanceId: input.instanceId,
+            });
       }
       if (
         strategy.type === "root" &&

@@ -92,6 +92,32 @@ effectIt.effect("falls back to existing CLI dirs when probes return no PATH", ()
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+effectIt.effect("puts ~/.local/bin on PATH once, in sandbox mode only", () =>
+  Effect.gen(function* () {
+    const cases = [
+      {
+        sandboxMode: true,
+        path: "/app/bin:/usr/bin",
+        expected: "/home/user/.local/bin:/app/bin:/usr/bin",
+      },
+      {
+        sandboxMode: true,
+        path: "/home/user/.local/bin:/usr/bin",
+        expected: "/home/user/.local/bin:/usr/bin",
+      },
+      { sandboxMode: false, path: "/app/bin:/usr/bin", expected: "/app/bin:/usr/bin" },
+    ];
+    for (const testCase of cases) {
+      const env: NodeJS.ProcessEnv = { HOME: "/home/user", PATH: testCase.path };
+      yield* fixPath({ shellEnvironmentPrepared: true, sandboxMode: testCase.sandboxMode }).pipe(
+        Effect.provideService(HostProcess.Platform, "linux"),
+        Effect.provideService(HostProcess.Environment, env),
+      );
+      assert.equal(env.PATH, testCase.expected);
+    }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 const timedOut = (file: string) =>
   Object.assign(new Error(`spawnSync ${file} ETIMEDOUT`), { code: "ETIMEDOUT" });
 

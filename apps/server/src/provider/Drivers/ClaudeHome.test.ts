@@ -2,6 +2,7 @@ import * as NodeOS from "node:os";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -28,6 +29,17 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         expect(yield* makeClaudeCapabilitiesCacheKey({ binaryPath: "claude", homePath })).toBe(
           `claude\0${resolved}\0`,
         );
+      }),
+    );
+
+    // In the sandbox the server's home holds the persisted ~/.claude a VM's user config comes from.
+    it.effect("defaults to the .claude folder of the server's own home, and nowhere else", () =>
+      Effect.gen(function* () {
+        const resolved = yield* resolveClaudeHomePath({ homePath: "" }, {}).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, "/sandbox/home"),
+        );
+
+        expect(resolved).toBe("/sandbox/home/.claude");
       }),
     );
 
