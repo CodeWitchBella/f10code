@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# F10 Code's Flatpak: builds a bundle from a release's .deb and server archive, and publishes it to
+# F10 Code's Flatpak: builds it from a release's .deb and server archive, and publishes it to
 # the signed OSTree repository f10code.app/flatpak/repo/ serves. CI runs this from
 # .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#flatpak.
@@ -9,13 +9,14 @@ usage() {
   cat <<'EOF'
 Usage: scripts/f10-flatpak.sh <command>
 
-  build <deb> <server-archive> <nightly|stable> <out.flatpak>
-                                Build the Flatpak of this architecture into an unsigned bundle
-  stage <dir> <version>         Put a stable build's unsigned bundles (dir/*.flatpak) beside its
+  build <deb> <server-archive> <nightly|stable> <out.tar>
+                                Build the Flatpak of this architecture into an unsigned OSTree
+                                repository, tarred
+  stage <dir> <version>         Put a stable build's tarred repositories (dir/*.tar) beside its
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
-                                Commit the unsigned bundles in dir to the repository's branch,
-                                signed, and publish signed bundles in releases/v<version>/
+                                Commit the builds in dir (tarred repositories, or bundles staged
+                                before them) to the repository's branch, signed
   pending                       Print the newest promoted build waiting in flatpak/pending/;
                                 exit 3 when none waits
   publish-pending               Publish that build to the stable branch, then drop it and any
@@ -57,13 +58,14 @@ use_feed() {
   fi
 }
 
-# Into the array named $2, so a missing bundle stops the script rather than a subshell.
-bundles_in() {
+# Into the array named $2, so a missing build stops the script rather than a subshell. Builds
+# staged before the tarred repositories are .flatpak bundles.
+builds_in() {
   local -n into="$2"
   shopt -s nullglob
-  into=("$1"/*.flatpak)
+  into=("$1"/*.tar "$1"/*.flatpak)
   shopt -u nullglob
-  ((${#into[@]} > 0)) || die "$1 has no .flatpak bundles"
+  ((${#into[@]} > 0)) || die "$1 has no Flatpak builds"
 }
 
 cmd_build() {
@@ -81,19 +83,21 @@ cmd_build() {
   flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
     --default-branch="$branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
   mkdir -p "$(dirname "$out")"
-  flatpak build-bundle --runtime-repo="$flathub" "$work/repo" "$out" "$app_id" "$branch"
+  # Not a bundle: build-bundle LZMA-compresses the whole app on one core, which took 8 minutes.
+  # The repository's objects are compressed already.
+  tar -cf "$out" -C "$work/repo" .
   log "Built $out"
 }
 
-# The stable build is staged next to its release. scripts/f10-release.sh promote moves its bundles to
+# The stable build is staged next to its release. scripts/f10-release.sh promote moves its builds to
 # flatpak/pending/v<version>/, where they wait until `publish-pending` gets them out.
 cmd_stage() {
-  local dir="$1" version="$2" bundle
-  local -a bundles
-  bundles_in "$dir" bundles
+  local dir="$1" version="$2" build
+  local -a builds
+  builds_in "$dir" builds
   use_feed
-  for bundle in "${bundles[@]}"; do
-    rclone copyto "$bundle" "$feed/staging/v$version/flatpak/$(basename "$bundle")"
+  for build in "${builds[@]}"; do
+    rclone copyto "$build" "$feed/staging/v$version/flatpak/$(basename "$build")"
   done
   log "Staged the Flatpak of $version"
 }
@@ -103,12 +107,12 @@ cmd_stage() {
 # architectures. Only objects the bucket lacks go up, all before the refs and summary that name
 # them; nothing is ever deleted, so older commits stay installable.
 cmd_publish() {
-  local dir="$1" version="$2" branch="$3" repo keyid bundle import ref arch name
-  local -a bundles refs committed=()
+  local dir="$1" version="$2" branch="$3" repo keyid build import ref name
+  local -a builds refs
   check_branch "$branch"
   [[ -n "${F10_FLATPAK_GPG_PRIVATE_KEY:-}" ]] ||
     die "F10_FLATPAK_GPG_PRIVATE_KEY is not set in the f10-release environment, so the Flatpak of $version is not published. The rest of the release is unaffected. See docs/operations/06_f10-release.md#flatpak-signing-key."
-  bundles_in "$dir" bundles
+  builds_in "$dir" builds
   use_feed
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
@@ -143,30 +147,25 @@ cmd_publish() {
     die "${repo_url}summary answered HTTP $status"
   fi
 
-  for bundle in "${bundles[@]}"; do
+  for build in "${builds[@]}"; do
     import="$work/import"
     rm -rf "$import"
-    ostree --repo="$import" init --mode=archive-z2
-    flatpak build-import-bundle --no-update-summary "$import" "$bundle"
-    ref="$(ostree --repo="$import" refs | grep "^app/$app_id/")" || die "$bundle holds no $app_id"
-    [[ "$ref" == "app/$app_id/"*"/$branch" ]] || die "$bundle is $ref, not branch $branch"
+    if [[ "$build" == *.tar ]]; then
+      mkdir "$import"
+      tar -xf "$build" -C "$import"
+    else
+      ostree --repo="$import" init --mode=archive-z2
+      flatpak build-import-bundle --no-update-summary "$import" "$build"
+    fi
+    ref="$(ostree --repo="$import" refs | grep "^app/$app_id/")" || die "$build holds no $app_id"
+    [[ "$ref" == "app/$app_id/"*"/$branch" ]] || die "$build is $ref, not branch $branch"
     # A new commit on the published branch, so `flatpak remote-info --log` shows its history.
     flatpak build-commit-from --src-repo="$import" --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" \
       --no-update-summary "$repo" "$ref"
-    committed+=("$ref")
     log "Committed $ref"
   done
   flatpak build-update-repo --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --title="F10 Code" \
     --homepage="$site_url" --default-branch=stable "$repo"
-
-  mkdir "$work/out"
-  for ref in "${committed[@]}"; do
-    arch="$(cut -d/ -f3 <<<"$ref")"
-    name="F10-Code-$version-$arch.flatpak"
-    # A bundle installed with this URL and key updates from the repository like a remote install.
-    flatpak build-bundle --arch="$arch" --gpg-keys="$work/key.gpg" --repo-url="$repo_url" \
-      --runtime-repo="$flathub" "$repo" "$work/out/$name" "$app_id" "$branch"
-  done
 
   local dest="$feed/flatpak/repo"
   rclone copy --ignore-existing --transfers 32 --header-upload "$immutable" "$repo/objects" "$dest/objects"
@@ -183,15 +182,6 @@ cmd_publish() {
       die "${repo_url}summary is not the summary just uploaded"
   fi
 
-  for bundle in "$work/out"/*.flatpak; do
-    rclone copyto --header-upload "$immutable" "$bundle" "$feed/releases/v$version/$(basename "$bundle")"
-    arch="$(basename "$bundle" .flatpak)"
-    arch="${arch##*-}"
-    # The newest bundle under a fixed name, like the AppImages.
-    name="F10-Code-$arch.flatpak"
-    if [[ "$branch" == nightly ]]; then name="F10-Code-Nightly-$arch.flatpak"; fi
-    rclone copyto --header-upload "$fresh" "$bundle" "$feed/releases/$name"
-  done
   {
     printf '[Flatpak Repo]\nTitle=F10 Code\nUrl=%s\nHomepage=%s\n' "$repo_url" "$site_url"
     printf 'Comment=F10 Code, a desktop GUI for coding agents\n'
@@ -201,7 +191,7 @@ cmd_publish() {
   log "Published the $branch Flatpak of $version"
 }
 
-# Bundles wait in the bucket until a publish succeeds, so a failed one (no signing key yet, say)
+# Builds wait in the bucket until a publish succeeds, so a failed one (no signing key yet, say)
 # runs again with the next promotion run. Only the newest matters: it replaces the older on the branch.
 pending_versions() {
   local listing

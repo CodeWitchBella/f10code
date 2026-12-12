@@ -16,8 +16,6 @@ This installs for your user. To install for everyone on the computer, leave out 
 
 For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Updates come with `flatpak update`, not from the app.
 
-Each release also has a single-file bundle, `F10-Code-<version>-<x86_64|aarch64>.flatpak` in its folder under `https://f10code.app/releases/`, and the newest at `https://f10code.app/releases/F10-Code-x86_64.flatpak` (`F10-Code-Nightly-x86_64.flatpak` for Nightly). `flatpak install --user ./F10-Code-x86_64.flatpak` installs it and adds the repository, so it updates like the install above.
-
 ## What the sandbox does
 
 Almost nothing. F10 Code's server runs coding agents, git, terminals and VMs on your computer, so the Flatpak starts its server outside the sandbox, on the host, as your user, through Flatpak's `org.freedesktop.Flatpak` service. The app window stays in the sandbox, but it can read and write every file you can (`--filesystem=host`), and it can start any program on the host. Treat the Flatpak like the AppImage: it protects you from nothing the AppImage doesn't. What protects you from an agent is [VM threads](./vm-threads.md).
