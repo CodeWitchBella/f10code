@@ -13,6 +13,7 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -31,7 +32,12 @@ it.effect.each([
     name: "a worktree that Worktree means VM runs in a VM",
     workspaceStrategy: { type: "worktree", baseRef: "main" },
   },
-])("never runs the gate script of $name on the host", ({ workspaceStrategy }) =>
+  {
+    name: "a host thread bound on a sandboxed server",
+    workspaceStrategy: { type: "root" },
+    boundHostThread: true,
+  },
+] as const)("never runs the gate script of $name on the host", (testCase) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
     const gateRuns = yield* Ref.make(0);
@@ -55,7 +61,17 @@ it.effect.each([
             namedProjectsRoot: "/projects",
             isScratchProject: () => Effect.succeed(false),
           }),
-          Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (threadId) =>
+              Effect.succeed({
+                id: threadId,
+                projectId: "project-vm-gate",
+                deletedAt: null,
+                archivedAt: null,
+              } as never),
+            getThreadRecords: () => Effect.succeed({ runs: [], providerThreads: [] } as never),
+          }),
+          Layer.succeed(SandboxMode, "boundHostThread" in testCase),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ProcessRunner.ProcessRunner)({
             run: () =>
@@ -74,7 +90,8 @@ it.effect.each([
           prompt: "Review the open pull requests.",
           enabled: true,
           projectId: "project-vm-gate",
-          workspaceStrategy,
+          workspaceStrategy: testCase.workspaceStrategy,
+          ...("boundHostThread" in testCase ? { threadId: "thread-host" } : {}),
           modelSelection: { instanceId: "claudeAgent", model: "claude-haiku-4-5" },
           runtimeMode: "full-access",
           interactionMode: "default",

@@ -91,13 +91,15 @@ import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import { SandboxMode } from "../sandboxMode.ts";
 
-// A checked provider that can't run at all says why, rather than that it can't run in a VM.
-const providerReady = (provider: ServerProvider) =>
-  provider.enabled &&
-  provider.installed &&
-  provider.status !== "error" &&
-  provider.status !== "disabled" &&
-  provider.auth.status !== "unauthenticated";
+// Only Claude runs in a VM. When it can't run at all, the launch says why rather than that it
+// can't run in a VM; any other provider is unsupported, set up or not.
+const vmProviderNotReady = (provider: ServerProvider | undefined): provider is ServerProvider =>
+  provider?.driver === "claudeAgent" &&
+  (!provider.enabled ||
+    !provider.installed ||
+    provider.status === "error" ||
+    provider.status === "disabled" ||
+    provider.auth.status === "unauthenticated");
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -716,7 +718,7 @@ const make = Effect.gen(function* () {
         Effect.provideService(ProviderInstanceRegistry.ProviderInstanceRegistry, providerInstances),
       );
       if (provider?.supportsVmIsolation !== true) {
-        return yield* provider !== undefined && !providerReady(provider)
+        return yield* vmProviderNotReady(provider)
           ? new ThreadLaunchVmProviderNotReadyError({
               projectId,
               providerInstanceId: input.instanceId,

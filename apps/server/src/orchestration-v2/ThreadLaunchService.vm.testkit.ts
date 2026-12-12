@@ -183,11 +183,12 @@ it.effect.each([
     message: 'Provider instance "codex" cannot run VM threads. Choose one that can.',
   },
   {
-    name: "the provider is not set up",
+    name: "Claude is not set up",
     options: {
       providers: [
         {
           instanceId: modelSelection.instanceId,
+          driver: "claudeAgent",
           enabled: true,
           installed: false,
           status: "error",
@@ -199,6 +200,24 @@ it.effect.each([
     workspace: vmStrategy,
     message:
       'Provider instance "codex" is not ready (Claude Code CLI is not installed.), so it cannot start a VM thread. Set it up in Settings → Providers first.',
+  },
+  {
+    name: "a provider that can never run in a VM is not set up either",
+    options: {
+      providers: [
+        {
+          instanceId: modelSelection.instanceId,
+          driver: "codex",
+          enabled: true,
+          installed: false,
+          status: "error",
+          auth: { status: "unknown" },
+          message: "Codex CLI is not installed.",
+        } as ServerProvider,
+      ],
+    },
+    workspace: vmStrategy,
+    message: 'Provider instance "codex" cannot run VM threads. Choose one that can.',
   },
   {
     name: "the thread has no project",
@@ -459,6 +478,37 @@ it.effect.each([
     }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
   },
 );
+
+// Sandbox launches above go through thread.create with isolation "vm" and are let through.
+it.effect("in sandbox mode, a client's own thread.create of a host thread is refused", () => {
+  const harness = vmHarness({ sandboxMode: true });
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const create = (thread: string) =>
+      threads.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`command:create:${thread}`),
+        threadId: ThreadId.make(thread),
+        projectId,
+        title: "Direct",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+
+    const refused = yield* create("thread:create:host").pipe(Effect.flip);
+    assert.equal(refused._tag, "OrchestratorCommandRejectedError");
+    assert.include(
+      String((refused as { cause?: unknown }).cause),
+      "creates no thread outside a VM",
+    );
+    assert.isNull(yield* threads.getThreadShell(ThreadId.make("thread:create:host")));
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect("in sandbox mode, a launch into an existing host worktree is refused, even empty", () => {
   const harness = vmHarness({

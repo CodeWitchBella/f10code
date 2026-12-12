@@ -350,7 +350,6 @@ export function makeHarness(options: HarnessOptions = {}) {
           : Layer.mock(ServerSettings.ServerSettingsService)({
               getSettings: options.getLaunchSettings,
             }),
-        Layer.succeed(SandboxMode, options.sandboxMode === true),
       ),
     ),
   );
@@ -398,7 +397,10 @@ export function makeHarness(options: HarnessOptions = {}) {
       layerOutbox,
       layerDatabase,
       layerExternalServices,
-    ).pipe(Layer.provideMerge(NodeCrypto.layer)),
+    ).pipe(
+      Layer.provideMerge(NodeCrypto.layer),
+      Layer.provide(Layer.succeed(SandboxMode, options.sandboxMode === true)),
+    ),
     createWorktree,
     removeWorktree,
     deleteLocalBranch,
