@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   ServerSettingsError,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -37,6 +38,7 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectEnrichmentService from "./ProjectEnrichmentService.ts";
@@ -110,7 +112,7 @@ const layerTestFor = (
     Layer.provideMerge(projectMetadataLayer),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provideMerge(ServerSettings.layerTest()),
-    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "project-service-test-" })),
     Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(layerEnrichmentCompletions),
   );
@@ -826,6 +828,118 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 });
+
+it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
+  "ProjectService in sandbox mode",
+  (it) => {
+    it.effect("asks for a host folder's override until it exists, and revokes it on removal", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        const hostFolders = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-folders-" }),
+        );
+        const workspaceRoot = `${hostFolders}/project`;
+        const projectId = ProjectId.make("project:host-folder");
+        const create = (attempt: string) =>
+          service.create({
+            commandId: CommandId.make(`command:host-folder:${attempt}`),
+            projectId,
+            title: "Project",
+            workspaceRoot,
+            createWorkspaceRootIfMissing: true,
+          });
+
+        const absent = yield* Effect.flip(create("absent"));
+        assert.deepEqual(
+          absent,
+          new ProjectService.ProjectHostFolderNotVisibleError({
+            projectId,
+            override: {
+              kind: "command",
+              path: workspaceRoot,
+              grantCommand: `flatpak override --user --filesystem=${workspaceRoot} app.f10code.F10Code`,
+              revokeCommand: `flatpak override --user --nofilesystem=${workspaceRoot} app.f10code.F10Code`,
+            },
+          }),
+        );
+        assert.isFalse(yield* fileSystem.exists(workspaceRoot));
+
+        yield* fileSystem.makeDirectory(workspaceRoot, { recursive: true });
+        assert.equal((yield* create("present")).workspaceRoot, workspaceRoot);
+
+        const removed = yield* service.delete({
+          commandId: CommandId.make("command:host-folder:delete"),
+          projectId,
+        });
+        assert.equal(
+          removed.hostFolderRevokeCommand,
+          `flatpak override --user --nofilesystem=${workspaceRoot} app.f10code.F10Code`,
+        );
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      ),
+    );
+
+    it.effect("refuses a host folder reached through a symlink, even a dangling one", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        const granted = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-folders-" }),
+        );
+        // An agent in a granted folder points a link at a hidden folder the sandbox can't see.
+        yield* fileSystem.symlink("/home/ada/.config", `${granted}/x`);
+        for (const workspaceRoot of [`${granted}/x`, `${granted}/x/project`]) {
+          const refused = yield* Effect.flip(
+            service.create({
+              commandId: CommandId.make(`command:symlink:${workspaceRoot}`),
+              projectId: ProjectId.make("project:symlink"),
+              title: "Linked",
+              workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            }),
+          );
+          assert.deepInclude(refused, {
+            _tag: "ProjectHostFolderNotVisibleError",
+            override: {
+              kind: "refused",
+              path: workspaceRoot,
+              reason: `${granted}/x is a symbolic link, and Flatpak would grant the folder it points to. Enter the real folder's path.`,
+            },
+          });
+        }
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      ),
+    );
+
+    it.effect("creates and removes folders in the server home without an override", () =>
+      Effect.gen(function* () {
+        const service = yield* ProjectService.ProjectService;
+        const { baseDir } = yield* ServerConfig.ServerConfig;
+        const projectId = ProjectId.make("project:private-clone");
+        const created = yield* service.create({
+          commandId: CommandId.make("command:private-clone:create"),
+          projectId,
+          title: "Clone",
+          workspaceRoot: `${baseDir}/projects/clone`,
+          createWorkspaceRootIfMissing: true,
+        });
+        assert.equal(created.workspaceRoot, `${baseDir}/projects/clone`);
+        const removed = yield* service.delete({
+          commandId: CommandId.make("command:private-clone:delete"),
+          projectId,
+        });
+        assert.notProperty(removed, "hostFolderRevokeCommand");
+      }),
+    );
+  },
+);
 
 it.effect("keeps project snapshots available when optional metadata enrichment fails", () =>
   Effect.gen(function* () {

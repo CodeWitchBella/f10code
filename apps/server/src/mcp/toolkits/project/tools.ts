@@ -13,6 +13,7 @@ import {
   RuntimeMode,
   ProviderInteractionMode,
   Project,
+  ProjectMutationResult,
   ProjectCreatePayload,
   ProjectUpdatePayload,
   ProjectId,
@@ -108,6 +109,7 @@ const ProjectUpdateTool = Tool.make("t3_project_update", {
 const ProjectDeleteTool = Tool.make("t3_project_delete", {
   ...shared,
   description: "Delete one project. Nonempty needs `force: true`. Folder on disk stays.",
+  success: ProjectMutationResult,
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     projectId: ProjectId,

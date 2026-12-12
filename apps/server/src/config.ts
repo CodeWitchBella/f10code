@@ -144,6 +144,10 @@ export const otlpResource = (
 
 export const layer = (config: ServerConfig["Service"]) => Layer.succeed(ServerConfig, make(config));
 
+/** Projects the server makes itself: named projects, and a sandboxed server's clones. */
+export const newProjectsFolder = (baseDir: string, path: Path.Path) =>
+  path.resolve(baseDir, "projects");
+
 export const deriveServerPaths = Effect.fn(function* (
   baseDir: ServerConfig["Service"]["baseDir"],
   devUrl: ServerConfig["Service"]["devUrl"],

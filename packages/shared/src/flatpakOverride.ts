@@ -1,0 +1,102 @@
+import type { HostFolderOverride } from "@t3tools/contracts";
+
+import { LINUX_DESKTOP_ENTRY_ID } from "./distribution.ts";
+
+const SHELL_SAFE = /^[\w@%+=,./-]+$/;
+
+const shellQuote = (value: string) =>
+  SHELL_SAFE.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+
+const SYSTEM_FOLDERS: ReadonlyArray<readonly [folder: string, holds: string]> = [
+  ["/run", "runtime sockets, such as Docker's, that control the host"],
+  ["/var/run", "runtime sockets, such as Docker's, that control the host"],
+  ["/proc", "the host's running processes"],
+  ["/sys", "the host's kernel and hardware settings"],
+  ["/dev", "the host's devices"],
+  ["/etc", "the host's system configuration"],
+  ["/usr", "the host's system programs"],
+  ["/boot", "the host's kernel and boot loader"],
+  ["/var/lib", "the data of the host's system services"],
+];
+
+function normalizePosix(path: string): string {
+  const segments: Array<string> = [];
+  for (const segment of path.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") segments.pop();
+    else segments.push(segment);
+  }
+  return `/${segments.join("/")}`;
+}
+
+const isSameOrInside = (path: string, folder: string) =>
+  path === folder || path.startsWith(folder === "/" ? "/" : `${folder}/`);
+
+// Silverblue and Kinoite keep homes in /var/home and link /home to it.
+const withHomeAlias = (path: string) =>
+  isSameOrInside(path, "/var/home") ? `/home${path.slice("/var/home".length)}` : path;
+
+const hasControlCharacter = (path: string) =>
+  Array.from(path).some((char) => {
+    const code = char.charCodeAt(0);
+    return code < 0x20 || code === 0x7f;
+  });
+
+/**
+ * The Flatpak overrides granting and revoking `hostPath`, shown to the user, never written. Refuses
+ * home and what holds it, hidden folders of home, system folders, `:` (a mode suffix) and `\`
+ * (unescaped by `--filesystem=`). The server checks symlinks, which need the disk.
+ */
+export function composeHostFolderOverride(
+  hostPath: string,
+  homeDirectory: string,
+): HostFolderOverride {
+  const trimmed = hostPath.trim();
+  const refused = (reason: string): HostFolderOverride => ({
+    kind: "refused",
+    path: trimmed,
+    reason,
+  });
+  const expanded =
+    trimmed === "~" || trimmed.startsWith("~/") ? homeDirectory + trimmed.slice(1) : trimmed;
+  if (!expanded.startsWith("/")) {
+    return refused("Enter the folder's full path, starting with / or ~/.");
+  }
+  const path = normalizePosix(expanded);
+  if (path.includes(":")) {
+    return refused("Flatpak can't grant a path that contains ':'. Rename the folder first.");
+  }
+  if (path.includes("\\")) {
+    return refused("Flatpak reads '\\' in a path as an escape. Rename the folder first.");
+  }
+  if (hasControlCharacter(path)) {
+    return refused("The path contains a line break or control character. Rename the folder first.");
+  }
+  const home = normalizePosix(homeDirectory);
+  if (isSameOrInside(home, path) || isSameOrInside(withHomeAlias(home), withHomeAlias(path))) {
+    return refused("This would give the app your whole home folder. Choose a project folder.");
+  }
+  if (withHomeAlias(path).startsWith(`${withHomeAlias(home)}/.`)) {
+    return refused(
+      "Folders inside hidden folders of your home hold settings that can run code at login, so the app won't ask for them. Move the project elsewhere.",
+    );
+  }
+  for (const [folder, holds] of SYSTEM_FOLDERS) {
+    if (isSameOrInside(path, folder)) {
+      return refused(`${folder} holds ${holds}, so the app won't ask for it.`);
+    }
+    if (isSameOrInside(folder, path)) {
+      return refused(
+        `${path} contains ${folder}, which holds ${holds}, so the app won't ask for it.`,
+      );
+    }
+  }
+  const command = (flag: string) =>
+    `flatpak override --user --${flag}=${shellQuote(path)} ${LINUX_DESKTOP_ENTRY_ID}`;
+  return {
+    kind: "command",
+    path,
+    grantCommand: command("filesystem"),
+    revokeCommand: command("nofilesystem"),
+  };
+}

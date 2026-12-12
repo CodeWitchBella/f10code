@@ -1,15 +1,18 @@
 import {
   CommandId,
+  HostFolderOverride,
   type OrchestrationProjectShell,
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectId,
   type Project,
   type ProjectCreatePayload,
+  type ProjectMutationResult,
   type ProjectTrackedFolder,
   type ProjectUpdatePayload,
   type ProjectSnapshot,
   type ThreadId,
 } from "@t3tools/contracts";
+import { composeHostFolderOverride } from "@t3tools/shared/flatpakOverride";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
@@ -26,6 +29,8 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as ServerConfig from "../config.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -40,6 +45,7 @@ import {
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
@@ -139,7 +145,20 @@ export class ProjectOperationError extends Schema.TaggedError<ProjectOperationEr
   }
 }
 
+/** A sandboxed server can't see a host folder until the user grants it with a Flatpak override. */
+export class ProjectHostFolderNotVisibleError extends Schema.TaggedError<ProjectHostFolderNotVisibleError>()(
+  "ProjectHostFolderNotVisibleError",
+  { projectId: ProjectId, override: HostFolderOverride },
+) {
+  override get message(): string {
+    return this.override.kind === "command"
+      ? `This app runs in a sandbox and can't see ${this.override.path} yet. Run this on the host, then restart the app: ${this.override.grantCommand}`
+      : `This app runs in a sandbox and can't see ${this.override.path || "that folder"}. ${this.override.reason}`;
+  }
+}
+
 export type ProjectServiceError =
+  | ProjectHostFolderNotVisibleError
   | ProjectNotFoundError
   | ProjectConflictError
   | ProjectNotEmptyError
@@ -166,7 +185,10 @@ export class ProjectService extends Context.Service<
       readonly workspaceRoot: string;
       readonly subdirectory: string | null;
     }) => Effect.Effect<Project, ProjectServiceError>;
-    readonly delete: (input: ProjectDeleteInput) => Effect.Effect<Project, ProjectServiceError>;
+    /** On a sandboxed server, a removed host folder also carries the command revoking its grant. */
+    readonly delete: (
+      input: ProjectDeleteInput,
+    ) => Effect.Effect<ProjectMutationResult, ProjectServiceError>;
     readonly getById: (
       projectId: ProjectId,
       options?: { readonly includeDeleted?: boolean },
@@ -217,6 +239,8 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const sandboxMode = yield* SandboxMode;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
@@ -637,9 +661,66 @@ export const make = Effect.gen(function* () {
           ),
         );
 
+  // Flatpak grants a symlink's target, so no folder on the way may be one. A link that dangles in
+  // the sandbox (say ~/code/x -> ~/.config) still counts; Silverblue's /home -> var/home is fine.
+  const firstSymlink = Effect.fn("ProjectService.firstSymlink")(function* (target: string) {
+    let current = "/";
+    for (const segment of target.split("/").filter(Boolean)) {
+      current = path.join(current, segment);
+      const info = yield* fileSystem.lstat(current).pipe(Effect.option);
+      if (Option.isNone(info)) return undefined;
+      if (info.value.type !== "SymbolicLink") continue;
+      const link = yield* fileSystem.readLink(current).pipe(Effect.option);
+      if (current === "/home" && Option.exists(link, (to) => path.resolve("/", to) === "/var/home"))
+        continue;
+      return current;
+    }
+    return undefined;
+  });
+
+  const grantableHostFolder = Effect.fn("ProjectService.grantableHostFolder")(function* (
+    workspaceRoot: string,
+    home: string,
+  ) {
+    const override = composeHostFolderOverride(workspaceRoot, home);
+    if (override.kind !== "command") return override;
+    const link = yield* firstSymlink(override.path);
+    if (link === undefined) return override;
+    return {
+      kind: "refused" as const,
+      path: override.path,
+      reason: `${link} is a symbolic link, and Flatpak would grant the folder it points to. Enter the real folder's path.`,
+    };
+  });
+
+  // The sandbox sees a host folder only once the user grants it; one made here is not the host's.
+  const requireVisibleHostFolder = Effect.fn("ProjectService.requireVisibleHostFolder")(function* (
+    projectId: ProjectId,
+    workspaceRoot: string,
+  ) {
+    if (!sandboxMode) return;
+    const home = yield* HostProcess.HomeDirectory;
+    const resolved = path.resolve(expandHomePath(workspaceRoot.trim(), home));
+    if (isWithinRoot(path, resolved, baseDir)) return;
+    if (yield* fileSystem.exists(resolved).pipe(Effect.orElseSucceed(() => true))) return;
+    return yield* new ProjectHostFolderNotVisibleError({
+      projectId,
+      override: yield* grantableHostFolder(workspaceRoot, home),
+    });
+  });
+
+  const hostFolderRevokeCommand = Effect.fn("ProjectService.hostFolderRevokeCommand")(function* (
+    workspaceRoot: string,
+  ) {
+    if (!sandboxMode || isWithinRoot(path, workspaceRoot, baseDir)) return undefined;
+    const override = yield* grantableHostFolder(workspaceRoot, yield* HostProcess.HomeDirectory);
+    return override.kind === "command" ? override.revokeCommand : undefined;
+  });
+
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
     function* (input) {
       yield* rejectWslSharePath(input.projectId, input.workspaceRoot);
+      yield* requireVisibleHostFolder(input.projectId, input.workspaceRoot);
       const workspaceRoot = yield* normalizeWorkspaceRoot({
         projectId: input.projectId,
         workspaceRoot: input.workspaceRoot,
@@ -937,7 +1018,11 @@ export const make = Effect.gen(function* () {
         yield* clearProjectSettingsOverrides(projectId);
       }
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);
-      return yield* readCommitted(projectId);
+      const project = yield* readCommitted(projectId);
+      const revokeCommand = yield* hostFolderRevokeCommand(existing.value.workspaceRoot);
+      return revokeCommand === undefined
+        ? project
+        : { ...project, hostFolderRevokeCommand: revokeCommand };
     },
   );
 
