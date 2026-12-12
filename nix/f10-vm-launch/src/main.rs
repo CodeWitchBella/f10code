@@ -5,8 +5,9 @@
 //!       "kvm", "containedSandbox", "version"}. `userns`: this launcher can make a user namespace
 //!       and hold capabilities there. `newuidmap`: shadow-utils' helpers are installed, root's and
 //!       privileged. `subuid`/`subgid`: the caller's range, {"start","count"}, or null. `kvm`:
-//!       a uid with no groups can open /dev/kvm read-write. `containedSandbox`: systemd can
-//!       sandbox a user unit (unprivileged user namespaces aren't restricted, as AppArmor does).
+//!       a uid with no groups can open /dev/kvm read-write. `containedSandbox`: `contained` can
+//!       run: systemd can sandbox a user unit (unprivileged user namespaces aren't restricted, as
+//!       AppArmor does), and Landlock is at ABI 9.
 //!
 //!   f10-vm-launch isolated --slot N --slot-dir DIR --firecracker FILE --bwrap FILE [--writable-setup]
 //!       Maps a new user namespace's uid and gid 0 to the caller and 1 to the caller's subordinate
@@ -18,9 +19,12 @@
 //!       call allowlist (seccomp.rs) and execs Firecracker.
 //!
 //!   f10-vm-launch contained --slot-dir DIR --firecracker FILE [--writable-setup]
-//!       As the caller, with no namespace of its own: confines itself with Landlock on DIR and
-//!       execs Firecracker in it. Only inside a systemd user unit whose sandbox applied (its `/`
-//!       is read-only, as `ProtectSystem=strict` makes it), on a host that lets systemd apply one.
+//!       As the caller, with no namespace of its own: confines itself with Landlock on DIR and the
+//!       system call allowlist, and execs Firecracker in it. Only inside a systemd user unit whose
+//!       sandbox applied (its `/` is read-only, as `ProtectSystem=strict` makes it), on a host that
+//!       lets systemd apply one, with Landlock ABI 9: below it, Landlock can't keep Firecracker
+//!       from connecting to the user's sockets (the user bus, docker.sock), nor, below 6, from
+//!       signalling the user's processes.
 //!
 //!   f10-vm-launch confine [--writable-setup]
 //!       Internal, the last step of `isolated` inside the jail: Firecracker is descriptor 3.
@@ -44,7 +48,8 @@
 //!   68  Landlock is unavailable or did not apply
 //!   69  the user namespace, its id maps or its capabilities could not be had (newuidmap or
 //!       newgidmap missing or refusing, or AppArmor restricting user namespaces)
-//!   70  `contained` outside a sandboxed user unit, or on a host where systemd can't sandbox one
+//!   70  `contained` outside a sandboxed user unit, on a host where systemd can't sandbox one, or
+//!       below Landlock ABI 9
 //!   71  any other system call failed
 //!   72  the launcher is setuid or setgid, which it never is meant to be
 
@@ -78,6 +83,10 @@ const EXIT_USERNS: i32 = 69;
 const EXIT_UNSANDBOXED: i32 = 70;
 const EXIT_SYSTEM: i32 = 71;
 const EXIT_SETID: i32 = 72;
+
+/// `contained` runs as the user: only Landlock's `RESOLVE_UNIX` (ABI 9) and signal scope (ABI 6)
+/// keep Firecracker from the user's sockets and processes.
+pub const CONTAINED_LANDLOCK_ABI: i32 = 9;
 
 /// Where `isolated` stages the jail's sources, on a tmpfs in its own mount namespace.
 const STAGED_WORK: &CStr = c"/tmp/work";
@@ -399,6 +408,15 @@ fn unit_sandbox_applied() -> bool {
 }
 
 fn contained(args: Contained) -> Result<(), Failure> {
+    let abi = sys::landlock_abi();
+    if abi < CONTAINED_LANDLOCK_ABI {
+        return Err(failure(
+            EXIT_UNSANDBOXED,
+            format!(
+                "contained needs Landlock ABI {CONTAINED_LANDLOCK_ABI}, and this kernel has {abi}"
+            ),
+        ));
+    }
     if !probe::unprivileged_userns_allowed() {
         return Err(failure(
             EXIT_UNSANDBOXED,

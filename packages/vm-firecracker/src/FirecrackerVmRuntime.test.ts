@@ -1569,7 +1569,7 @@ const bootFailure = (error: { readonly _tag: string }) =>
 
 /** A host whose launcher allows `isolated`: Landlock, user namespaces and useradd's subids. */
 const ISOLATED_HOST: LauncherProbe = {
-  landlockAbi: 8,
+  landlockAbi: 9,
   userns: true,
   newuidmap: true,
   subuid: { start: 524_288, count: 65_536 },
@@ -2034,6 +2034,11 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         for (const missing of ["user namespace", "newuidmap", "/dev/kvm", "contained either"]) {
           assert.include(ubuntu?.detail, missing);
         }
+        // Below Landlock ABI 9 a contained VM could connect to the user's bus: none start.
+        fakeLauncher(baseDir, { ...NO_SUBIDS, landlockAbi: 8 });
+        const oldKernel = yield* isolation;
+        assert.equal(oldKernel?.level, undefined);
+        assert.include(oldKernel?.detail, "Landlock ABI 9");
         // Without the helpers, a user namespace alone doesn't make isolated VMs.
         fakeLauncher(baseDir, { newuidmap: false });
         assert.equal((yield* isolation)?.reason, "userns-unavailable");

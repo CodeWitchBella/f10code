@@ -53,8 +53,8 @@ export type SubidRange = typeof SubidRange.Type;
 /**
  * What `f10-vm-launch probe` prints. `landlockAbi` is 0 without Landlock. `userns`: the launcher
  * gets a user namespace with capabilities. `newuidmap`: newuidmap and newgidmap are root's and
- * privileged. `kvm`: a uid with no groups can open /dev/kvm. `containedSandbox`: systemd can
- * sandbox a user unit.
+ * privileged. `kvm`: a uid with no groups can open /dev/kvm. `containedSandbox`: `contained` can
+ * run: systemd can sandbox a user unit, and Landlock is at {@link CONTAINED_LANDLOCK_ABI}.
  */
 export const LauncherProbe = Schema.Struct({
   landlockAbi: Schema.Int,
@@ -70,6 +70,13 @@ export type LauncherProbe = typeof LauncherProbe.Type;
 const decodeProbe = Schema.decodeUnknownEffect(Schema.fromJsonString(LauncherProbe));
 
 const PROBE_TIMEOUT = "5 seconds";
+
+/**
+ * A contained VM runs as the user: only Landlock's `RESOLVE_UNIX` (ABI 9, Linux 7.1) keeps it from
+ * connecting to the user's bus and docker.sock, and its signal scope (ABI 6) from signalling the
+ * user's processes. The launcher refuses `contained` below it.
+ */
+export const CONTAINED_LANDLOCK_ABI = 9;
 
 /**
  * Isolated VMs take host ids from the top of the user's subordinate range, at most one per id in
@@ -132,7 +139,7 @@ export const launcherExitReason = (code: number): string | undefined => {
     case 69:
       return "The launcher couldn't get its user namespace or map the VM's ids: newuidmap or newgidmap is missing or refused, or AppArmor restricts user namespaces.";
     case 70:
-      return "Contained VMs need a systemd user service whose sandbox applies, which this host doesn't allow.";
+      return `Contained VMs need a systemd user service whose sandbox applies and Landlock ABI ${CONTAINED_LANDLOCK_ABI} (Linux 7.1) or later, which this host doesn't have.`;
     case 71:
       return `A system call ${LAUNCHER} needs failed.`;
     case 72:
@@ -287,9 +294,11 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
           )
         : { level: "isolated" };
   if (whyNotIsolated.level !== undefined || input.required) return whyNotIsolated;
-  if (!probe.containedSandbox) {
+  if (!probe.containedSandbox || probe.landlockAbi < CONTAINED_LANDLOCK_ABI) {
     const notContained =
-      "systemd can't sandbox a user service here, so VMs can't run contained either.";
+      probe.landlockAbi < CONTAINED_LANDLOCK_ABI
+        ? `VMs can't run contained either: that needs Landlock ABI ${CONTAINED_LANDLOCK_ABI} (Linux 7.1) or later, to keep them from the user's sockets and processes, and this kernel has ABI ${probe.landlockAbi}.`
+        : "systemd can't sandbox a user service here, so VMs can't run contained either.";
     return {
       ...whyNotIsolated,
       detail:

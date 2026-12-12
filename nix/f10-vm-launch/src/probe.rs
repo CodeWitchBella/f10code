@@ -4,7 +4,7 @@ use std::ffi::CStr;
 use std::os::unix::fs::MetadataExt;
 
 use crate::ids::Range;
-use crate::{caller_ranges, sys, NEWGIDMAP, NEWUIDMAP};
+use crate::{caller_ranges, sys, CONTAINED_LANDLOCK_ABI, NEWGIDMAP, NEWUIDMAP};
 
 /// Whether this process can make a user namespace and hold capabilities in it: mounting needs
 /// them, and AppArmor's userns restriction (Ubuntu) leaves the namespace but takes them away.
@@ -80,15 +80,16 @@ fn range_json(range: Option<Range>) -> String {
 pub fn run() -> i32 {
     let (subuid, subgid) = caller_ranges();
     let userns = userns_works();
+    let abi = sys::landlock_abi();
     println!(
         "{{\"landlockAbi\":{},\"userns\":{},\"newuidmap\":{},\"subuid\":{},\"subgid\":{},\"kvm\":{},\"containedSandbox\":{},\"version\":\"{}\"}}",
-        sys::landlock_abi(),
+        abi,
         userns,
         privileged_helper(NEWUIDMAP) && privileged_helper(NEWGIDMAP),
         range_json(subuid),
         range_json(subgid),
         kvm_open_to_all(),
-        userns && unprivileged_userns_allowed(),
+        userns && unprivileged_userns_allowed() && abi >= CONTAINED_LANDLOCK_ABI,
         env!("CARGO_PKG_VERSION"),
     );
     0

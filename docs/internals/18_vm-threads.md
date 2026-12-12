@@ -109,7 +109,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   property is `UMask=0007`: every `VM_UNIT_SANDBOX` property breaks `newuidmap` in a user unit
   (no_new_privs, or the user namespace systemd makes), and the launcher's jail stands in for them.
   Where AppArmor blocks user namespaces (stock Ubuntu), systemd silently drops a user unit's mount
-  sandbox, so `contained` refuses there (the probe's `containedSandbox`). MainPID is the launcher's,
+  sandbox, so `contained` refuses there (the probe's `containedSandbox`). It also refuses below
+  Landlock ABI 9: running as the user, only `RESOLVE_UNIX` keeps it from connecting to the user
+  bus (whose `StartTransientUnit` runs code as the user) and `docker.sock`, and only the signal
+  scope (ABI 6) from signalling the user's processes. MainPID is the launcher's,
   not Firecracker's: nothing in the runtime reads it, and a stop ends the whole unit. A server
   inside the user manager orders its VMs `Before=` its own unit, so a shutdown stops them only after
   the server could hibernate them; jailed units order themselves `Before=user@<uid>.service` for
