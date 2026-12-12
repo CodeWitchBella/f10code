@@ -1,0 +1,30 @@
+# VM fork
+
+This repository is a fork of [T3 Code](https://github.com/pingdotgg/t3code) that adds VM threads: a thread whose agent runs in a Firecracker microVM with no network card, behind a deny-by-default proxy, with none of the user's files or credentials. It stays a fork; nothing here is meant for upstream. The work lives on the `main` branch, rebased onto upstream's latest release.
+
+The fork changes the server, web and desktop, never the mobile app. The unchanged app keeps working with a VM-enabled server (it decodes VM threads, and **Worktree means VM** turns its new worktrees into VMs), but it has no VM controls and shows the host project folder in its Git and file views for VM threads. Leave mobile gaps out of the roadmap.
+
+VM threads let an agent work on input you don't trust (issues from strangers, new dependencies, web content). They defend against accidental damage and against a malicious or prompt-injected agent, including one trying to send data out.
+
+## Distribution as F10 Code
+
+Builds ship as F10 Code from f10code.app. Upstream's trademark policy requires a fork to carry its own name and icons, and running beside an upstream install requires its own identity, so the two never share a home, app id, link scheme or desktop entry. [`packages/shared/src/distribution.ts`](../packages/shared/src/distribution.ts) holds that identity; internal names (packages, `T3CODE_*` variables, the `t3` CLI) stay upstream's to keep rebases small.
+
+- **UI text is renamed when it is built, not in source.** GT keys every translation by a hash of upstream's English, so editing the strings would orphan every catalog. The web build swaps the name after the GT compiler has hashed the messages ([`product-name-plugin.ts`](../scripts/lib/product-name-plugin.ts)); the desktop app swaps it in `m()`. Dev servers still say T3 Code.
+- **Home is `~/.f10`.** The desktop app's first start offers to move or copy `~/.t3`. Worktrees and No project folders stay in `~/.t3` because threads store their absolute paths; a move adds the old worktrees folder to `previousWorktreesDirectories` so cleanup still covers it.
+- **Updates come from a plain feed.** Builds bake `https://f10code.app/releases` into the app in place of a GitHub repository; `T3CODE_DESKTOP_UPDATE_URL` points a build elsewhere. Stable and Nightly both read it.
+- **Releases come from CI.** Every night with changes, GitHub Actions builds Linux x64 and arm64 (AppImage, server archive, a [Flatpak](../docs/user/flatpak.md) and .debs, the last two from f10code.app's own signed Flatpak and [apt](../docs/user/install.md#debian-and-ubuntu) repositories) and publishes a nightly; the stable build of that commit becomes Stable a week later. See the [release runbook](../docs/operations/06_f10-release.md).
+- **No analytics** unless a build sets `T3CODE_TELEMETRY_KEY`.
+
+## Where things are
+
+- [User guide](../docs/user/vm-threads.md): what VM threads isolate and what they don't, setup, and use.
+- [Internals](../docs/internals/18_vm-threads.md): the invariants VM code must keep. Read it before changing anything VM threads touch.
+- [design.md](design.md): the alternatives v1 rejected, and why.
+- [roadmap.md](roadmap.md): known gaps and ideas.
+- [hibernation.md](hibernation.md): hibernating idle VMs: what's built, why, and what's left.
+
+## Keeping the fork healthy
+
+- `vp run vm:image` builds the guest image. `vp run vm:prove` proves isolation from inside a real VM thread (KVM host, one cheap Claude turn); run it after any change to VM code.
+- To take upstream changes, run the [`rebase`](../.agents/skills/rebase/SKILL.md) skill. It rebases in a worktree, has a subagent review isolation against the internals doc, runs `vm:prove`, and asks before force-pushing the fork.

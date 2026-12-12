@@ -23,3 +23,5 @@ Repository and package scripts are written in TypeScript with Effect and `effect
 ## Exceptions
 
 Thin bootstrap shims that run before dependencies exist (such as `scripts/install.sh` / `scripts/install.ps1` and the zero-dependency `scripts/npm-launcher/t3.mjs`) and e2e test files under `scripts/scenarios/` (which run under the `e2e` runner) do not use `effect/cli`.
+
+[`scripts/vm-prove/guest-probe.ts`](../../scripts/vm-prove/guest-probe.ts) runs inside a VM thread's guest, which has Node and no `node_modules`. It uses only Node built-ins and reads `process.argv` directly; `vm-prove.ts` imports its types and hashing helper.
