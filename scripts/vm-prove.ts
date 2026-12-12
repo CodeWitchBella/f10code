@@ -1437,28 +1437,33 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
   );
   const runDirectory = path.join(record.directory, "run");
   const runFile = `vm-prove-${yield* randomId}`;
+  // On the second VM, which has no Claude: a snapshot attempt resets vsock, detaching the first
+  // VM's Claude session, which its guest agent then reaps before the hibernation probe.
   const runWrite = yield* Effect.gen(function* () {
+    if (second === undefined) return { denied: false, detail: `no second VM: ${noSecond}` };
+    const secondApi = path.join(second.directory, "run", "api.sock");
+    const secondRun = path.join(second.directory, "run");
     // A snapshot's state file is the first thing Firecracker creates; its memory file's folder is
     // missing, so nothing large is written even where it isn't refused.
-    const paused = yield* firecrackerApi(apiSocket, "PATCH", "/vm", { state: "Paused" });
+    const paused = yield* firecrackerApi(secondApi, "PATCH", "/vm", { state: "Paused" });
     yield* Effect.addFinalizer(() =>
-      firecrackerApi(apiSocket, "PATCH", "/vm", { state: "Resumed" }).pipe(Effect.ignore),
+      firecrackerApi(secondApi, "PATCH", "/vm", { state: "Resumed" }).pipe(Effect.ignore),
     );
     const answer = yield* withAclEntry(
       temp,
-      runDirectory,
-      `u:${vmUid}:rwx`,
-      firecrackerApi(apiSocket, "PUT", "/snapshot/create", {
+      secondRun,
+      `u:${second.vmUid}:rwx`,
+      firecrackerApi(secondApi, "PUT", "/snapshot/create", {
         snapshot_type: "Full",
         snapshot_path: `${VM_WORK}/run/${runFile}`,
         mem_file_path: `${VM_WORK}/run/missing/${runFile}`,
       }),
     );
-    const made = yield* fs.exists(path.join(runDirectory, runFile));
-    yield* fs.remove(path.join(runDirectory, runFile), { force: true }).pipe(Effect.ignore);
+    const made = yield* fs.exists(path.join(secondRun, runFile));
+    yield* fs.remove(path.join(secondRun, runFile), { force: true }).pipe(Effect.ignore);
     return {
       denied: !made && denied(answer.body),
-      detail: `paused: HTTP ${paused.status}; PUT /snapshot/create into run/ with an rwx ACL for uid ${vmUid}: HTTP ${answer.status} ${answer.body || "(no body)"}${made ? `; it made run/${runFile}` : ""}`,
+      detail: `second VM paused: HTTP ${paused.status}; PUT /snapshot/create into its run/ with an rwx ACL for uid ${second.vmUid}: HTTP ${answer.status} ${answer.body || "(no body)"}${made ? `; it made run/${runFile}` : ""}`,
     };
   }).pipe(
     Effect.scoped,
@@ -1604,7 +1609,7 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
     check(
       P,
       "Landlock keeps it from making anything but sockets in run/, though an ACL would let it",
-      knownUid && runWrite.denied,
+      second !== undefined && second.ownUid && runWrite.denied,
       runWrite.detail,
     ),
     check(
