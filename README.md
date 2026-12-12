@@ -31,6 +31,7 @@ F10 Code ships for Linux on x86-64 and ARM64. It installs next to T3 Code: its d
 
 - **AppImage**: [F10-Code-x86_64.AppImage](https://f10code.app/releases/F10-Code-x86_64.AppImage) or [F10-Code-arm64.AppImage](https://f10code.app/releases/F10-Code-arm64.AppImage). `.deb` packages are in each release's folder under `https://f10code.app/releases/`.
 - **Flatpak**: from F10 Code's own repository, not Flathub. See [F10 Code as a Flatpak](./docs/user/flatpak.md).
+- **Debian 13 / Ubuntu 26.04+**: from F10 Code's apt repository (`f10code`), which `apt upgrade` keeps updated, along with the VM launcher. See [Debian and Ubuntu](./docs/user/install.md#debian-and-ubuntu).
 
 ### Server only
 

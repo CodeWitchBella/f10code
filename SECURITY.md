@@ -149,14 +149,15 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   by an install the user can write (a checkout, a user-owned `node`) is only
   as trustworthy as the user's processes. The user guide says to read it or
   print it from a trusted install, so that alone is not a finding. On Ubuntu,
-  `vm install-launcher` gives the root-installed `f10-vm-launch` an AppArmor
-  profile allowing user namespaces. A user's processes can then get a user
+  the `f10code-vm-launcher` apt package, which `vm install-launcher`
+  installs, gives the root-installed `f10-vm-launch` an AppArmor profile
+  allowing user namespaces. A user's processes can then get a user
   namespace with capabilities through it (ptrace a launcher they started, or
   join a namespace it made), as every process can where AppArmor doesn't
   restrict them. The launcher's pin check is no boundary against its caller,
   who can rewrite their own Firecracker between the check and the exec: it
   only keeps the launcher from running other programs under its profile
-  beyond what that ptrace allows. The same script makes `/dev/kvm` 0666, as
+  beyond what that ptrace allows. The same package makes `/dev/kvm` 0666, as
   Fedora has it by default, since a VM's uid has no groups for a `kvm` grant
   to reach: every account on the host can then use KVM. The script and user
   guide say so, so neither alone is a finding. What a guest sends where

@@ -32,9 +32,15 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { makeUserConfigDrives } from "./claudeUserConfig.ts";
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
-import { currentImageDirectory } from "./guestImage.ts";
+import { currentImageDirectory, PINNED_FILES } from "./guestImage.ts";
 import { GUEST_AGENT_BUILD_PATH } from "./guestAgentDrive.ts";
-import { LAUNCHER, type LauncherProbe, VmLauncherHost } from "./launcher.ts";
+import {
+  COMPATIBLE_LAUNCHER_VERSIONS,
+  LAUNCHER,
+  type LauncherProbe,
+  UPDATE_LAUNCHER_PACKAGE_COMMAND,
+  VmLauncherHost,
+} from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
 import { formatSlot } from "./vmLayout.ts";
 import { SLOT_MAP_FILE } from "./vmSlots.ts";
@@ -1411,6 +1417,8 @@ const ISOLATED_HOST: LauncherProbe = {
   kvm: true,
   containedSandbox: true,
   version: "test",
+  firecrackerSha256: null,
+  bwrapSha256: null,
 };
 /** Fedora with an SSSD user: no subordinate ids, so `contained`. */
 const NO_SUBIDS = { subuid: null, subgid: null } as const;
@@ -1476,10 +1484,31 @@ describe("FirecrackerVmRuntime isolation levels", () => {
 
         fakeLauncher(baseDir);
         assert.deepEqual(yield* isolation, { level: "isolated" });
-        // A root-installed launcher counts only as the pinned build.
-        NodeFS.copyFileSync(launcher, launcherHostIn(baseDir).systemLauncher);
+        // A root-installed launcher counts only at a compatible version, with this server's pins.
+        const { systemLauncher } = launcherHostIn(baseDir);
+        const compatible = {
+          version: [...COMPATIBLE_LAUNCHER_VERSIONS][0] ?? "",
+          firecrackerSha256: PINNED_FILES.firecracker.sha256,
+          bwrapSha256: PINNED_FILES.bwrap.sha256,
+        };
+        NodeFS.copyFileSync(fakeLauncher(baseDir, compatible), systemLauncher);
+        NodeFS.writeFileSync(launcher, "#!/bin/sh\nexit 1\n");
+        assert.deepEqual(yield* isolation, { level: "isolated" });
+        NodeFS.copyFileSync(
+          fakeLauncher(baseDir, { ...compatible, bwrapSha256: null }),
+          systemLauncher,
+        );
         NodeFS.writeFileSync(launcher, "#!/bin/sh\nexit 1\n");
         assert.equal((yield* isolation)?.reason, "launcher-missing");
+        // On Ubuntu the image folder's launcher is refused, so the fix is updating the package.
+        fakeLauncher(baseDir, { userns: false });
+        assert.deepEqual(yield* isolation, {
+          level: "contained",
+          reason: "userns-unavailable",
+          detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release.`,
+          fixCommand: UPDATE_LAUNCHER_PACKAGE_COMMAND,
+        });
+        NodeFS.rmSync(systemLauncher);
 
         fakeLauncher(baseDir, NO_SUBIDS);
         const contained = yield* isolation;

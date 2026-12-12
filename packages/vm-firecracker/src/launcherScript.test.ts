@@ -1,16 +1,17 @@
 // @effect-diagnostics nodeBuiltinImport:off - the scripts are parsed by /bin/sh synchronously.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 
-import { PINNED_FILES } from "./guestImage.ts";
 import {
-  LAUNCHER_PATH,
-  LAUNCHER_UNINSTALL_PATH,
+  APT_ARCHIVE_KEY,
+  APT_KEYRING_PATH,
+  APT_SOURCE_PATH,
+  dearmoredBase64,
+  renderAptSource,
   renderInstallLauncherScript,
-  renderKvmRule,
-  renderLauncherProfile,
   renderUninstallLauncherScript,
 } from "./launcherScript.ts";
 
@@ -18,28 +19,44 @@ import {
 const parses = (script: string) =>
   NodeChildProcess.spawnSync("/bin/sh", ["-n"], { input: script, encoding: "utf8" }).status === 0;
 
+const COMMITTED_KEY = NodePath.join(
+  import.meta.dirname,
+  "../../../packaging/apt/f10code-archive-keyring.asc",
+);
+
 describe("the launcher setup printed for sudo sh", () => {
-  it("installs the pinned launcher, checked before anything else is written", () => {
-    const script = renderInstallLauncherScript();
-    const { url, sha256 } = PINNED_FILES["f10-vm-launch"];
-    assert.include(script, url);
-    const check = script.indexOf(`${sha256}  $work/f10-vm-launch`);
-    assert.isAbove(check, script.indexOf(url));
-    for (const write of ["install -d -o 0", "put /etc/apparmor.d", "put /etc/udev"]) {
-      assert.isAbove(script.indexOf(write), check, write);
-    }
-    // The profile grants user namespaces to the launcher's path only.
-    assert.include(renderLauncherProfile(), `profile f10-vm-launch ${LAUNCHER_PATH} `);
-    for (const content of [renderLauncherProfile(), renderKvmRule()]) {
-      assert.include(script, `<<'F10_EOF'\n${content}F10_EOF\n`);
-    }
-    assert.include(
-      script,
-      `put ${LAUNCHER_UNINSTALL_PATH} 0644 <<'F10_EOF'\n${renderUninstallLauncherScript()}F10_EOF\n`,
+  it("adds the repository on the server's track before installing the package from it", () => {
+    const script = renderInstallLauncherScript("nightly");
+    const update = script.indexOf("apt-get update");
+    assert.isAbove(update, script.indexOf(`put ${APT_KEYRING_PATH}`));
+    assert.isAbove(update, script.indexOf(`put ${APT_SOURCE_PATH}`));
+    assert.isAbove(
+      script.indexOf("apt-get install -y -o Dpkg::Options::=--force-confnew f10code-vm-launcher"),
+      update,
     );
+    assert.include(script, `<<'F10_EOF'\n${renderAptSource("nightly")}F10_EOF\n`);
+    assert.include(renderAptSource("stable"), "Suites: stable\n");
+    // Without the key, it refuses before it writes anything.
+    if (APT_ARCHIVE_KEY === undefined) {
+      assert.isBelow(script.indexOf("has no signing key yet"), script.indexOf("mktemp"));
+    }
+    assert.include(renderUninstallLauncherScript(), "apt-get purge -y f10code-vm-launcher\n");
     if (NodeFS.existsSync("/bin/sh")) {
       assert.isTrue(parses(script));
       assert.isTrue(parses(renderUninstallLauncherScript()));
     }
+  });
+
+  it("carries the committed signing key, as the keyring apt reads", () => {
+    const committed = NodeFS.existsSync(COMMITTED_KEY)
+      ? NodeFS.readFileSync(COMMITTED_KEY, "utf8")
+      : "";
+    assert.equal(
+      APT_ARCHIVE_KEY,
+      committed.startsWith("-----BEGIN PGP PUBLIC KEY BLOCK-----") ? committed : undefined,
+    );
+    const armored =
+      "-----BEGIN PGP PUBLIC KEY BLOCK-----\nComment: test\n\nAAEC\nAwQ=\n=abcd\n-----END PGP PUBLIC KEY BLOCK-----\n";
+    assert.equal(dearmoredBase64(armored), "AAEC\nAwQ=");
   });
 });

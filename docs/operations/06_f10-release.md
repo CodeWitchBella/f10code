@@ -1,6 +1,6 @@
 # F10 Code release runbook
 
-F10 Code (this fork) ships Linux x64 and arm64 builds (AppImage, .deb, the headless server archive, and a [Flatpak](#flatpak)) from GitHub Actions to `https://f10code.app/releases`, on two tracks: Nightly and Stable. Upstream's CI flow is in [03_release.md](./03_release.md); of it, F10 reuses only the per-platform [`release-desktop.yml`](../../.github/workflows/release-desktop.yml).
+F10 Code (this fork) ships Linux x64 and arm64 builds (AppImage, .deb, the headless server archive, a [Flatpak](#flatpak), and an [apt repository](#apt-repository)) from GitHub Actions to `https://f10code.app/releases`, on two tracks: Nightly and Stable. Upstream's CI flow is in [03_release.md](./03_release.md); of it, F10 reuses only the per-platform [`release-desktop.yml`](../../.github/workflows/release-desktop.yml).
 
 ## How a release moves
 
@@ -61,6 +61,39 @@ gh secret set F10_FLATPAK_GPG_PRIVATE_KEY --env f10-release < f10code-flatpak.pr
 
 Keep `f10code-flatpak.private.asc` offline as the backup and delete the temporary `GNUPGHOME`. CI needs it without a passphrase. The public key needs no setup: `publish` exports it into the `.flatpakrepo` (`GPGKey=`, base64 of the binary key). Every installed copy trusts that key, so replacing it means users re-adding the remote; publishing with a new key also fails its own check against the commits the old one signed, until the repository is started afresh.
 
+## Apt repository
+
+A signed apt repository at `https://f10code.app/apt` (the bucket's `apt/`) lists the app's .debs and `f10code-vm-launcher`, the rootless VM launcher ([`nix/f10-vm-launch`](../../nix/f10-vm-launch)) as its own amd64 package, so `apt upgrade` keeps both current. [`scripts/f10-apt.sh`](../../scripts/f10-apt.sh) builds the launcher's package and publishes the repository.
+
+- Suites `stable` and `nightly`, one per track, component `main`, architectures `amd64` and `arm64`. Each suite lists one release: its two app .debs and its launcher. Both packages take the release's version with every `-` as `~`, as electron-builder writes the app's (`0.1.14~f10.336`, `0.1.14~nightly.20261212.485`); `~` sorts below anything, so versions still rise within a track.
+- `pool/<sha256>/<package>_<version>_<arch>.deb`: content-addressed like `deps/`, because a re-run builds the same version with other bytes. Immutable; nothing deletes old ones yet.
+- `dists/<suite>/`: `Release`, `InRelease` and `Release.gpg`, and `main/binary-<arch>/Packages(.gz)`, all `Cache-Control: no-cache`. The indexes are also at `by-hash/SHA256/<sha256>` (`Acquire-By-Hash`), so a client that read the previous `InRelease` while a publish was uploading still finds the indexes it names.
+- `f10code-archive-keyring.gpg`: the public key, binary. The committed [`packaging/apt/f10code-archive-keyring.asc`](../../packaging/apt/f10code-archive-keyring.asc) is the same key, armored.
+
+The launcher's package ([`packaging/apt/vm-launcher`](../../packaging/apt/vm-launcher)) holds the pinned `f10-vm-launch` (`PINNED_FILES` in [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)) at `/usr/libexec/f10-vm/`, its AppArmor profile (a conffile) and its `/dev/kvm` udev rule; its maintainer scripts load and unload both and remove what the old `vm install-launcher` script left in `/etc/udev/rules.d` and `/usr/libexec/f10-vm`. The app's amd64 .deb recommends it. Every app .deb ships the keyring at `/usr/share/f10code/`, and its postinst, appended to electron-builder's own, copies it to `/usr/share/keyrings/` and writes `/etc/apt/sources.list.d/f10code.sources` for its track, unless the file exists and isn't exactly what it writes for either track. dpkg owns neither file, because `vm install-launcher` writes the same two: removing the app deletes them only while `f10code-vm-launcher` isn't installed, so the launcher keeps getting updates. Builds skip both, with a warning, while the committed key is the placeholder.
+
+### Pipeline
+
+- `f10-release.yml`'s `vm_launcher_deb` job runs `f10-apt.sh build-launcher` after the bundle and the mirror, so only on publishing runs: it downloads the pinned launcher from `deps/`, or builds it with `nix build ./nix#f10-vm-launch`, checks it against the pin the bundle job listed, and packs it with `dpkg-deb --root-owner-group`.
+- After a nightly's publish, `apt_publish` runs `f10-apt.sh publish` for suite `nightly` with that run's .debs. A stable run's `apt_publish` puts the launcher's .deb in `staging/v<version>/apt/`; `f10-release.sh promote` copies it to `apt/pending/v<version>/`, and `f10-promote.yml`'s last step (`f10-apt.sh publish-pending`) publishes the newest waiting one, with the app .debs promotion just put in `releases/v<version>/`, to suite `stable`, then deletes the waiting folders. `apt_publish` runs in a concurrency group of its own per track (`f10-apt-<track>`), not `f10-feed`, where a third queued job would cancel it while it waits; each writer touches only its own suite plus content-addressed pool files, so they can overlap.
+- `publish` keeps no state: it copies the .debs into a fresh tree, generates the indexes with `apt-ftparchive`, signs, and uploads the pool and `by-hash/` files the bucket lacks, then the indexes, then `Release` and its signatures, and checks f10code.app serves the new `InRelease`. It refuses a version older than the suite lists.
+
+Nothing waits for `apt_publish`, so a failure never holds back the rest of the release. A failed nightly publish is fixed by the next nightly, or by re-running the job; a failed stable one leaves its launcher in `apt/pending/`, so the next `promote` run tries again and fails red until it succeeds.
+
+### Apt signing key
+
+apt verifies the repository's signatures against the keyring every app .deb ships, so `publish` refuses to run without `F10_APT_GPG_PRIVATE_KEY`, or when its key isn't the committed public key, failing only its own step. To create the key, once, on a trusted machine, in a checkout whose `gh` default repository is the fork:
+
+```sh
+export GNUPGHOME="$(mktemp -d)"
+gpg --batch --passphrase '' --quick-gen-key 'F10 Code apt <apt@f10code.app>' rsa4096 sign never
+gpg --armor --export-secret-keys > f10code-apt.private.asc
+gpg --armor --export > packaging/apt/f10code-archive-keyring.asc
+gh secret set F10_APT_GPG_PRIVATE_KEY --env f10-release < f10code-apt.private.asc
+```
+
+Paste the same armored key into `APT_ARCHIVE_KEY` in [`launcherScript.ts`](../../packages/vm-firecracker/src/launcherScript.ts), which `f10 vm install-launcher` prints (a test keeps the two equal), commit both, keep `f10code-apt.private.asc` offline as the backup, and delete the temporary `GNUPGHOME`. CI needs it without a passphrase. Every host with the source trusts that key, so replacing it means every app .deb and host keyring changing with it: ship the new key in the keyring, alongside the old, before signing with it.
+
 ## Third-party files
 
 The third-party binaries F10 Code downloads at runtime (Firecracker, the guest kernel, cloudflared, audio.cpp's libraries and data) come from the bucket's `deps/<sha256>/<file name>`: upstream's bytes unchanged, or the fork's own reproducible build (see below), so f10code.app is the only host the fork depends on. Claude stays on Anthropic's downloads.claude.ai. Each pin is an `upstream` URL or a flake output, and the sha256 of the bytes it serves, kept beside the code that downloads it (`PINNED_FILES` in [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts), `CLOUDFLARED_RELEASE_ASSETS` in [`relayClient.ts`](../../packages/shared/src/relayClient.ts), [`audio-cpp/src/runtime.ts`](../../packages/audio-cpp/src/runtime.ts)); [`mirroredUrl`](../../packages/shared/src/distribution.ts) derives the download URL from it.
@@ -107,7 +140,8 @@ Servers take every release from the feed: `f10 update` reads its track's feed, a
 ## Setup
 
 - The bucket `f10code`, in the EU jurisdiction, with f10code.app attached as its custom domain.
-- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on the bucket), and `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)). Scheduled runs only start from the default branch, which is `main`.
+- The GitHub environment `f10-release`, limited to the `main` branch, with the secrets `F10_R2_ENDPOINT` (the bucket's S3 API URL without the bucket, `https://<account>.eu.r2.cloudflarestorage.com`), `F10_R2_ACCESS_KEY_ID` and `F10_R2_SECRET_ACCESS_KEY` (an R2 token with Object Read & Write on the bucket), `F10_FLATPAK_GPG_PRIVATE_KEY` ([Flatpak signing key](#flatpak-signing-key)) and `F10_APT_GPG_PRIVATE_KEY` ([Apt signing key](#apt-signing-key)). Scheduled runs only start from the default branch, which is `main`.
+- The apt key's public part, committed as `packaging/apt/f10code-archive-keyring.asc` ([Apt signing key](#apt-signing-key)).
 
 ## Operating it
 

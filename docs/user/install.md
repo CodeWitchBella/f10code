@@ -60,6 +60,25 @@ Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or
 - **Linux Flatpak**: F10 Code's own repository, with what the sandbox does and doesn't do: [Flatpak](./flatpak.md).
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
+### Debian and Ubuntu
+
+F10 Code has its own apt repository for Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64. `apt upgrade` then keeps F10 Code up to date, and on x86-64 it also installs the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu.
+
+```bash
+sudo install -d /usr/share/keyrings
+curl -fsSL https://f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg >/dev/null
+sudo tee /etc/apt/sources.list.d/f10code.sources >/dev/null <<'EOF'
+Types: deb
+URIs: https://f10code.app/apt
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
+EOF
+sudo apt update && sudo apt install f10code
+```
+
+For the Nightly track, use `Suites: nightly`. Installing a `.deb` from `https://f10code.app/releases/` adds the same repository for its track, so apt keeps that install updated too.
+
 ### The `t3` command
 
 The desktop app bundles `t3` and sets it up on first launch (manage anytime under **Settings → About → t3 command**). Use **Add to PATH** if needed, then open a new terminal.

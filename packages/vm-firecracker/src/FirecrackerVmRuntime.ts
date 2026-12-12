@@ -82,7 +82,6 @@ import {
   LAUNCHER,
   launcherArguments,
   launcherExitReason,
-  probeLauncher,
   VmLauncherHost,
   type LauncherProbe,
 } from "./launcher.ts";
@@ -477,7 +476,7 @@ const make = Effect.gen(function* () {
       const found = yield* findLauncher(yield* imageDirectory).pipe(
         Effect.provideService(VmLauncherHost, launcherHost),
       );
-      const probe = found.launcher === undefined ? undefined : yield* probeLauncher(found.launcher);
+      const { probe } = found;
       const subids = yield* Effect.forEach(["/etc/subuid", "/etc/subgid"], (file) =>
         fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
       );
@@ -486,6 +485,7 @@ const make = Effect.gen(function* () {
         probe,
         launcherSearched: found.searched,
         installIsolatedCommand: config.installIsolatedCommand,
+        systemLauncherRejected: found.systemRejected,
         freeSubids: freeSubidRange(subids),
       });
       const launch: VmLaunch = {

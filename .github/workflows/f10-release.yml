@@ -410,3 +410,102 @@ jobs:
       - name: Stage Flatpak
         if: env.CHANNEL == 'stable'
         run: scripts/f10-flatpak.sh stage flatpak "$VERSION"
+
+  # The rootless VM launcher's .deb, for the apt repository: amd64 only, as VMs run on x86_64 only.
+  # It packages the pinned launcher the mirror job uploads, so it waits for that job when it runs.
+  vm_launcher_deb:
+    name: VM launcher .deb
+    needs: [preflight, bundle, mirror]
+    # Without a mirror run (publish off) a new launcher pin isn't on f10code.app yet.
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.mirror.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      REFERENCES: ${{ needs.bundle.outputs.references }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            packaging/apt
+
+      # The launcher's pin is the bundle job's f10-mirror.ts --list line for it.
+      - name: Build
+        run: |
+          set -euo pipefail
+          F10_LAUNCHER_SHA256="$(sed -n 's#^deps/\([0-9a-f]\{64\}\)/f10-vm-launch$#\1#p' <<<"$REFERENCES")" \
+            scripts/f10-apt.sh build-launcher "$VERSION" apt
+
+      - name: Upload build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vm-launcher-deb
+          path: apt/*.deb
+          if-no-files-found: error
+          retention-days: 1
+
+  # A nightly goes into the apt repository's nightly suite at once; a stable build's launcher waits
+  # beside its staged release for f10-promote.yml. Nothing waits for this job, so a failure here
+  # never holds back the rest of the release.
+  apt_publish:
+    name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish apt' || 'Stage apt' }}
+    needs: [preflight, publish, vm_launcher_deb]
+    if: github.event_name == 'schedule' || inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: f10-release
+    # Not f10-feed: a third job queued there would cancel this one while it waits. It writes
+    # only its own suite and content-addressed files, so it can run beside the other feeds.
+    concurrency:
+      group: f10-apt-${{ inputs.channel || 'nightly' }}
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            packaging/apt
+
+      - name: Download launcher
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-launcher-deb
+          path: apt
+
+      - name: Download desktop builds
+        if: env.CHANNEL == 'nightly'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-linux-*
+          merge-multiple: true
+          path: apt
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.75.2-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.75.2/$zip"
+          echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Publish apt
+        if: env.CHANNEL == 'nightly'
+        env:
+          F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
+        run: scripts/f10-apt.sh publish apt "$VERSION" nightly
+
+      - name: Stage apt
+        if: env.CHANNEL == 'stable'
+        run: scripts/f10-apt.sh stage apt "$VERSION"

@@ -2,12 +2,14 @@
 //!
 //!   f10-vm-launch probe
 //!       One line of JSON on stdout: {"landlockAbi", "userns", "newuidmap", "subuid", "subgid",
-//!       "kvm", "containedSandbox", "version"}. `userns`: this launcher can make a user namespace
-//!       and hold capabilities there. `newuidmap`: shadow-utils' helpers are installed, root's and
-//!       privileged. `subuid`/`subgid`: the caller's range, {"start","count"}, or null. `kvm`:
-//!       a uid with no groups can open /dev/kvm read-write. `containedSandbox`: `contained` can
-//!       run: systemd can sandbox a user unit (unprivileged user namespaces aren't restricted, as
-//!       AppArmor does), and Landlock is at ABI 9.
+//!       "kvm", "containedSandbox", "version", "firecrackerSha256", "bwrapSha256"}. `userns`: this
+//!       launcher can make a user namespace and hold capabilities there. `newuidmap`: shadow-utils'
+//!       helpers are installed, root's and privileged. `subuid`/`subgid`: the caller's range,
+//!       {"start","count"}, or null. `kvm`: a uid with no groups can open /dev/kvm read-write.
+//!       `containedSandbox`: `contained` can run: systemd can sandbox a user unit (unprivileged
+//!       user namespaces aren't restricted, as AppArmor does), and Landlock is at ABI 9.
+//!       `version`: Cargo's. `firecrackerSha256`/`bwrapSha256`: the pins it was built with, or
+//!       null. Whether this launcher suits a server is the server's call, by these.
 //!
 //!   f10-vm-launch isolated --slot N --slot-dir DIR --firecracker FILE --bwrap FILE [--writable-setup]
 //!       Maps a new user namespace's uid and gid 0 to the caller and 1 to the caller's subordinate

@@ -2803,6 +2803,115 @@ export function resolveDesktopProductName(version: string): string {
     : PRODUCT_NAME;
 }
 
+const APT_KEYRING_PATH = "/usr/share/keyrings/f10code-archive-keyring.gpg";
+/**
+ * The packaged copy postinst installs at APT_KEYRING_PATH. dpkg never owns that path, so removing
+ * the app can leave it for an installed f10code-vm-launcher, which `vm install-launcher` also writes.
+ */
+const APT_PACKAGED_KEYRING_PATH = "/usr/share/f10code/f10code-archive-keyring.gpg";
+const APT_SOURCES_PATH = "/etc/apt/sources.list.d/f10code.sources";
+
+/** The app .deb's apt files, staged by {@link stageDebAptFiles}. */
+export interface DebAptFiles {
+  readonly keyring: string;
+  readonly afterInstall: string;
+  readonly afterRemove: string;
+}
+
+/** The binary keyring of an ASCII-armored public key; undefined for packaging/apt's placeholder. */
+export function dearmorPublicKey(armored: string): Uint8Array | undefined {
+  const block =
+    /-----BEGIN PGP PUBLIC KEY BLOCK-----\r?\n([\s\S]*?)-----END PGP PUBLIC KEY BLOCK-----/.exec(
+      armored,
+    )?.[1];
+  if (block === undefined) return undefined;
+  const lines = block.split(/\r?\n/);
+  // Armor headers end at the first empty line; the line starting with = is the CRC24.
+  const body = lines.slice(lines.findIndex((line) => line.trim() === "") + 1);
+  const base64 = body.filter((line) => line !== "" && !line.startsWith("=")).join("");
+  return base64 === "" ? undefined : new Uint8Array(Buffer.from(base64, "base64"));
+}
+
+// Appended to electron-builder's own maintainer scripts, which substitute ${name} macros, so
+// these use $name only. The source is rewritten only while it is one this package wrote, so a
+// user's edit stays. Removing the app leaves the repository to an installed launcher package.
+const aptSourceFunction = `f10_apt_source() {
+  printf 'Types: deb\\nURIs: https://f10code.app/apt\\nSuites: %s\\nComponents: main\\nSigned-By: ${APT_KEYRING_PATH}\\n' "$1"
+}
+f10_apt_source_is_ours() {
+  [ "$(cat '${APT_SOURCES_PATH}' 2>/dev/null)" = "$(f10_apt_source stable)" ] ||
+    [ "$(cat '${APT_SOURCES_PATH}' 2>/dev/null)" = "$(f10_apt_source nightly)" ]
+}
+`;
+
+export const renderDebAptAfterInstall = (suite: "stable" | "nightly") => `
+# F10 Code's apt repository, so apt upgrades the app and its VM launcher.
+${aptSourceFunction}
+if [ -f '${APT_PACKAGED_KEYRING_PATH}' ] && [ -d /etc/apt/sources.list.d ]; then
+  install -d -m 0755 /usr/share/keyrings
+  install -m 0644 '${APT_PACKAGED_KEYRING_PATH}' '${APT_KEYRING_PATH}'
+  if [ ! -e '${APT_SOURCES_PATH}' ] || f10_apt_source_is_ours; then
+    f10_apt_source ${suite} > '${APT_SOURCES_PATH}'
+  fi
+fi
+`;
+
+export const renderDebAptAfterRemove = () => `
+# F10 Code's apt repository source, unless the user changed it.
+${aptSourceFunction}
+if { [ "$1" = remove ] || [ "$1" = purge ]; } &&
+  ! dpkg -s f10code-vm-launcher 2>/dev/null | grep -qx 'Status: install ok installed'; then
+  if f10_apt_source_is_ours; then
+    rm -f '${APT_SOURCES_PATH}' '${APT_KEYRING_PATH}'
+  fi
+fi
+`;
+
+/**
+ * Stages the app .deb's keyring, from packaging/apt's public key, and electron-builder's maintainer
+ * scripts extended to write and remove the apt source. Skipped while the key is the placeholder.
+ */
+const stageDebAptFiles = Effect.fn("stageDebAptFiles")(function* (
+  stageRoot: string,
+  version: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const repoRoot = yield* RepoRoot;
+  const keyring = dearmorPublicKey(
+    yield* fs.readFileString(path.join(repoRoot, "packaging/apt/f10code-archive-keyring.asc")),
+  );
+  if (keyring === undefined) {
+    yield* Effect.logWarning(
+      "[desktop-artifact] packaging/apt/f10code-archive-keyring.asc is still the placeholder: the .deb ships no apt keyring or source.",
+    );
+    return undefined;
+  }
+  const templates = NodeModule.createRequire(
+    NodeModule.createRequire(path.join(repoRoot, "apps/desktop/package.json")).resolve(
+      "electron-builder/package.json",
+    ),
+  );
+  const template = (name: string) =>
+    fs.readFileString(templates.resolve(`app-builder-lib/templates/linux/${name}`));
+  const suite = resolveDesktopUpdateChannel(version) === "nightly" ? "nightly" : "stable";
+  const files: DebAptFiles = {
+    keyring: path.join(stageRoot, "f10code-archive-keyring.gpg"),
+    afterInstall: path.join(stageRoot, "deb-after-install.tpl"),
+    afterRemove: path.join(stageRoot, "deb-after-remove.tpl"),
+  };
+  yield* fs.writeFile(files.keyring, keyring);
+  yield* fs.writeFileString(
+    files.afterInstall,
+    (yield* template("after-install.tpl")) + renderDebAptAfterInstall(suite),
+  );
+  yield* fs.writeFileString(
+    files.afterRemove,
+    (yield* template("after-remove.tpl")) + renderDebAptAfterRemove(),
+  );
+  return files;
+});
+
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
@@ -2818,6 +2927,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  debApt?: DebAptFiles,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
@@ -2994,7 +3104,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       fpm: [
         `${path.join(repoRoot, `apps/desktop/resources/linux/${DESKTOP_APP_ID}.metainfo.xml`)}=/usr/share/metainfo/${DESKTOP_APP_ID}.metainfo.xml`,
         `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/${DESKTOP_EXECUTABLE_NAME}/copyright`,
+        ...(debApt ? [`${debApt.keyring}=${APT_PACKAGED_KEYRING_PATH}`] : []),
       ],
+      ...(debApt ? { afterInstall: debApt.afterInstall, afterRemove: debApt.afterRemove } : {}),
+      // electron-builder's default, and the VM launcher where VMs run: x86_64 only.
+      recommends: ["libappindicator3-1", ...(arch === "x64" ? ["f10code-vm-launcher"] : [])],
       // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
       depends: [
         "libasound2t64 | libasound2",
@@ -4110,6 +4224,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      options.platform === "linux" ? yield* stageDebAptFiles(stageRoot, appVersion) : undefined,
     ),
     dependencies: stageDependencies,
     devDependencies: {

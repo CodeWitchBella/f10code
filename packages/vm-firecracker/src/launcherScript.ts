@@ -1,35 +1,77 @@
 /**
  * The root step `isolated` VMs need on Ubuntu, printed as a POSIX sh script to pipe into `sudo sh`:
- * the pinned launcher, an AppArmor profile granting it `userns`, a udev rule opening /dev/kvm to
- * every uid, and newuidmap, newgidmap and setfacl. It saves its uninstall script beside the launcher.
+ * it adds F10 Code's apt repository and installs the `f10code-vm-launcher` package (the launcher,
+ * its AppArmor profile granting `userns`, a udev rule opening /dev/kvm to every uid, and uidmap
+ * and acl), which `apt upgrade` then keeps current.
  */
-import { PINNED_FILES } from "./guestImage.ts";
-import { SYSTEM_VM_DIRECTORY } from "./launcher.ts";
+import { WEBSITE_URL } from "@t3tools/shared/distribution";
 
-export const LAUNCHER_PATH = `${SYSTEM_VM_DIRECTORY}/f10-vm-launch`;
-export const LAUNCHER_UNINSTALL_PATH = `${SYSTEM_VM_DIRECTORY}/uninstall-launcher`;
-export const LAUNCHER_APPARMOR_PROFILE = "/etc/apparmor.d/f10-vm-launch";
-export const KVM_UDEV_RULE = "/etc/udev/rules.d/65-f10-vm-kvm.rules";
+import { LAUNCHER_PACKAGE, SYSTEM_VM_DIRECTORY } from "./launcher.ts";
 
-// Unconfined but named, like Ubuntu's own profiles for browsers that sandbox with user namespaces.
-export const renderLauncherProfile = () =>
-  `# F10 Code's VM launcher may make user namespaces, which this host restricts to profiles allowing it.
-abi <abi/4.0>,
-include <tunables/global>
+export const APT_REPOSITORY_URL = `${WEBSITE_URL}/apt`;
+export const APT_KEYRING_PATH = "/usr/share/keyrings/f10code-archive-keyring.gpg";
+export const APT_SOURCE_PATH = "/etc/apt/sources.list.d/f10code.sources";
 
-profile f10-vm-launch ${LAUNCHER_PATH} flags=(unconfined) {
-  userns,
-}
+/** The apt suite of each release track. */
+export type AptTrack = "stable" | "nightly";
+
+/**
+ * F10 Code's apt signing key, exactly as `packaging/apt/f10code-archive-keyring.asc` (a test
+ * keeps them equal). Undefined while that file is a placeholder: the script then refuses to run.
+ * The server's bundle can't read repository files, so the key lives here as well.
+ */
+export const APT_ARCHIVE_KEY: string | undefined = `-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mQINBGsdlI8BEADucWN19F8Tv5nAC065EPHCXlY1yQJl/RpiUGlVTnl3SCVdqdMi
+QifDNHwAMOjUcD+mLB7vgwUeZlziabRZHH2HZCI4LaoNOgPbt93TN88Z7KcLcRqV
+Nu4aZf5N7PWS+o4JzXa4Rs8BfkETwXZl37DZWkQZbIlq6HNiRpi4lFHK3KjrM9m0
+0bkO6nAMk+A3yu2dhGLpnkJMjBkzHTagR/E7ATZuxkPn2zAxSzSbF6u4JNbaQjgQ
+pijvBMXzvq+nZdmhve2Zogi3bMQotDiYe9jibJGqSAfaWIph8AbKYclSBQuxU6bG
+zjdHGXPfrjcE1CEHw1a4w2umK30ZCcr5X8LcrXuugGetk6h5TkqSG75Znu06n+18
+ygzJ+HRzupxapWqOWjPVt9QJlhPi1OyRk5JNL4UbP0ph9cupg60X5KwFLEQp6yQg
+A6FbB7VyOazYw0aV72jPoqZNP/0O6adrmtfalbyaNNVHvw0VVjHvzPTIBwzoTIG6
+jrockctfYKADoy6l7j+HbNtwj3+m5zEYPlHBeC2zAQby450G5x0711Cj+IPdcu2A
+vN3wWhY1IhRf8e7Vyhk2yqFHMge/lNyIPBsAmY3snFR4Br6plcsntixmV3ZVt2J5
+zW6t5BNFjUNTf4tYlCymifoJtHQuFfH/p5n43LdxIzS9dRfnn+vQL6IOEQARAQAB
+tB5GMTAgQ29kZSBhcHQgPGFwdEBmMTBjb2RlLmFwcD6JAlEEEwEKADsWIQR/2RuW
+oUlwnth3eQnvydP8+FkBBAUCax2UjwIbAwULCQgHAgIiAgYVCgkICwIEFgIDAQIe
+BwIXgAAKCRDvydP8+FkBBKjoD/92lCPSxjxjcJKTYuxrcd+f9SvAAAzE7JSBYllt
+SVwiFtwavV6vznxJOe6ZkWjLMAFV4gIHkBV9CmD8o3BOFRoyg1AVUStXyLAU9bfZ
+2dd5TrzfPZaRHNwUqoEPLmolnCX0DWEfyVxBgF7gTDRVPL5b+xhC931kDh31lh3R
+XXGrjKL3g6E+No2dEzP0/fkDk+TWN1I5PI+WGA1WCYIiztRQ+0ODVtf4stSuslSl
+pmp24OUsqANJ0ghM7Z2p9nuzJ3o22460RKh5T/Vd6ZTiHalCUKxZbAqPaeUJEKTs
+LNafR7/0pbNwGJQpkKzUUrr+DS45rD4nSxLjv/WauGlXBYgeP4KHmagZzdxi9yFL
+Q0wEYQd3DaEDZV8GfOVFAYLjbEb4yBREllVDaNZyE4Iz71dC/LRIlgOrtOLp7L33
+n7pXRs55g1jJgAvulbKHMhl4klQefpjde/ZnQbZK2YU1EO/VRlf1W1QtCuaRLwf+
+Dy86Ylth83KUxYe80Q3zR9ahKg276brse4jQrSS5ksfvsc5YN31gQdmP48ffuZrY
+y/UdMOngOtQxbHRXErQCatbuJGUkSgQl7yMwxr3SCUqSjKFlA8XaiC2ilIT6sr04
+yK3INviKCKQJFVFEW2z83C1tnQ2PF5hhGbTdg4xIC4w+zN3iBhKS9ozeQ+0g+4KG
+Y+13Fw==
+=sM/Z
+-----END PGP PUBLIC KEY BLOCK-----
 `;
 
-// After Ubuntu's own kvm rule, which makes it 0660 root:kvm.
-export const renderKvmRule = () =>
-  `# F10 Code: /dev/kvm for every user, as Fedora has it, so each VM's own uid can open it.
-KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"
+/** An ASCII-armored key's body, which is the binary keyring Signed-By wants, base64-encoded. */
+export const dearmoredBase64 = (armored: string) => {
+  const lines = armored.split("\n").map((line) => line.trim());
+  const body = lines.slice(lines.indexOf("") + 1);
+  const end = body.findIndex((line) => line.startsWith("-----END"));
+  // Base64 lines never start with "="; the armor's checksum line does.
+  return body
+    .slice(0, end)
+    .filter((line) => line !== "" && !line.startsWith("="))
+    .join("\n");
+};
+
+export const renderAptSource = (track: AptTrack) => `Types: deb
+URIs: ${APT_REPOSITORY_URL}
+Suites: ${track}
+Components: main
+Signed-By: ${APT_KEYRING_PATH}
 `;
 
 /** Quoted, so the shell expands nothing in `content`. */
-const heredoc = (content: string) => `<<'F10_EOF'\n${content}F10_EOF`;
+const heredoc = (content: string) => `<<'F10_EOF'\n${content}\nF10_EOF`;
 
 /**
  * Both scripts' fixed environment and checks. The braces make the shell read all of it before
@@ -49,114 +91,84 @@ fail() {
 }
 
 [ "$(/usr/bin/id -u)" = 0 ] || fail "run this as root, with sudo sh."
-
-# Writes standard input to $1, root's with mode $2, through a new file beside it renamed over it.
-put() {
-  pending="\${1%/*}/.\${1##*/}.f10-new"
-  /usr/bin/rm -f -- "$pending"
-  /usr/bin/cat >"$pending"
-  /usr/bin/chown -- 0:0 "$pending"
-  /usr/bin/chmod -- "$2" "$pending"
-  /usr/bin/mv -f -T -- "$pending" "$1"
-}
-
-# udev applies the rules to /dev/kvm as they are now; its default permissions apply on "add" only.
-reload_kvm() {
-  /usr/bin/udevadm control --reload
-  if [ -e /dev/kvm ]; then /usr/bin/udevadm trigger --action=add --sysname-match=kvm --settle; fi
-}
+[ "$#" = 0 ] || fail "it takes no arguments."
+[ -x /usr/bin/apt-get ] || fail "this is for hosts with apt, as Ubuntu and Debian have."
 `;
 
 /**
- * Installs or updates the launcher setup. Idempotent: every file is replaced and the profile and
- * rule reloaded. `--from FILE` installs a local copy of the launcher instead of downloading it,
- * still checked against the pin.
+ * Installs or updates the launcher package from F10 Code's apt repository on `track`. Idempotent:
+ * the keyring and source are replaced, and apt installs the newest package.
  */
-export const renderInstallLauncherScript = () => {
-  const launcher = PINNED_FILES["f10-vm-launch"];
+export const renderInstallLauncherScript = (track: AptTrack) => {
+  const key = APT_ARCHIVE_KEY;
   return `#!/bin/sh
-# F10 Code's rootless VM launcher for Ubuntu. Read it, then run it with sudo sh. It installs:
-#   - ${LAUNCHER_PATH}: downloaded and checked against its pinned sha256
-#   - ${LAUNCHER_APPARMOR_PROFILE}: lets that launcher make user namespaces, which Ubuntu
-#     otherwise restricts. In effect this lifts the restriction for this host's users: a user's
-#     process can ptrace a launcher that user started, or join a user namespace it made, and so
-#     hold capabilities in a user namespace, as any process can on Fedora and most distributions
-#   - ${KVM_UDEV_RULE}: /dev/kvm usable by every user, so each VM can run as its own uid
-#   - the uidmap and acl packages, for newuidmap, newgidmap and setfacl, if they're missing
-#   - ${LAUNCHER_UNINSTALL_PATH}, which removes it all again but the packages
-# Running it again updates the setup. It runs nothing until it's all read.
-${preamble("install-launcher")}
-case "$#:\${1-}" in
-  0:) from= ;;
-  2:--from) from=$2 ;;
-  *) fail "it takes no arguments, or --from FILE to install FILE rather than download it." ;;
-esac
-# The pinned launcher is x86_64's: elsewhere it would pass its check and never run.
+# F10 Code's rootless VM launcher for Ubuntu and Debian. Read it, then run it with sudo sh. It adds
+# F10 Code's apt repository, so apt upgrade keeps the launcher current, and installs its
+# ${LAUNCHER_PACKAGE} package:
+#   - ${APT_KEYRING_PATH}: the repository's signing key, which apt checks it by
+#   - ${APT_SOURCE_PATH}: the repository, on F10 Code's ${track} track
+#   - ${LAUNCHER_PACKAGE}: the launcher, and an AppArmor profile that lets it make user
+#     namespaces, which Ubuntu otherwise restricts. In effect this lifts the restriction for this
+#     host's users: a user's process can ptrace a launcher that user started, or join a user
+#     namespace it made, and so hold capabilities in a user namespace, as any process can on Fedora
+#     and most distributions. Also a udev rule making /dev/kvm usable by every user, so each VM can
+#     run as its own uid, and the uidmap and acl packages, for newuidmap, newgidmap and setfacl.
+# sudo apt purge ${LAUNCHER_PACKAGE} removes the package again. Running this again updates the
+# setup. It runs nothing until it's all read.
+${preamble("install-launcher")}${
+    key === undefined
+      ? `fail "F10 Code's apt repository has no signing key yet, so the launcher can't be installed."\n`
+      : ""
+  }
+# The launcher package is x86_64's, as VMs are.
 [ "$(/usr/bin/uname -m)" = x86_64 ] || fail "VMs run on x86_64 only, and this host is $(/usr/bin/uname -m)."
 [ -x /usr/sbin/apparmor_parser ] && [ -d /etc/apparmor.d ] || fail "this is for hosts with AppArmor, as Ubuntu has."
 
-# --- Packages ------------------------------------------------------------------------------------
-if [ ! -x /usr/bin/newuidmap ] || [ ! -x /usr/bin/newgidmap ] || [ ! -x /usr/bin/setfacl ]; then
-  DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update
-  DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y --no-install-recommends uidmap acl
-fi
-
-# --- The launcher, checked against its pin -------------------------------------------------------
 work=$(/usr/bin/mktemp -d /tmp/f10-vm-launch.XXXXXXXXXX)
 trap '/usr/bin/rm -rf -- "$work"' EXIT
 trap 'exit 1' HUP INT TERM
-if [ -n "$from" ]; then
-  /usr/bin/cp -- "$from" "$work/f10-vm-launch"
-else
-  [ -x /usr/bin/curl ] || fail "/usr/bin/curl is missing: install curl, then run this again."
-  echo "Downloading ${launcher.url}"
-  /usr/bin/curl --proto =https --proto-redir =https --fail --silent --show-error --location \\
-    --output "$work/f10-vm-launch" ${launcher.url}
-fi
-/usr/bin/sha256sum --check --quiet --strict <<EOF
-${launcher.sha256}  $work/f10-vm-launch
-EOF
-if [ -L ${SYSTEM_VM_DIRECTORY} ] || { [ -e ${SYSTEM_VM_DIRECTORY} ] && [ ! -d ${SYSTEM_VM_DIRECTORY} ]; }; then
-  fail "${SYSTEM_VM_DIRECTORY} is not a folder: move it away, then run this again."
-fi
-/usr/bin/install -d -o 0 -g 0 -m 0755 -- ${SYSTEM_VM_DIRECTORY}
-/usr/bin/install -o 0 -g 0 -m 0755 -- "$work/f10-vm-launch" ${SYSTEM_VM_DIRECTORY}/.f10-vm-launch.f10-new
-/usr/bin/mv -f -T -- ${SYSTEM_VM_DIRECTORY}/.f10-vm-launch.f10-new ${LAUNCHER_PATH}
-put ${LAUNCHER_UNINSTALL_PATH} 0644 ${heredoc(renderUninstallLauncherScript())}
 
-# --- Its AppArmor profile, and /dev/kvm ----------------------------------------------------------
-put ${LAUNCHER_APPARMOR_PROFILE} 0644 ${heredoc(renderLauncherProfile())}
-/usr/sbin/apparmor_parser --replace -- ${LAUNCHER_APPARMOR_PROFILE}
-put ${KVM_UDEV_RULE} 0644 ${heredoc(renderKvmRule())}
-reload_kvm
+# Writes $work/file to $1, root's with mode 0644, through a new file beside it renamed over it.
+put() {
+  pending="\${1%/*}/.\${1##*/}.f10-new"
+  /usr/bin/install -o 0 -g 0 -m 0644 -- "$work/file" "$pending"
+  /usr/bin/mv -f -T -- "$pending" "$1"
+}
 
-echo "Set up rootless VMs:"
-echo "  ${LAUNCHER_PATH}, which may make user namespaces (${LAUNCHER_APPARMOR_PROFILE})"
-echo "  /dev/kvm for every user (${KVM_UDEV_RULE})"
-echo "  sudo sh ${LAUNCHER_UNINSTALL_PATH} removes them again."
+# --- The repository ------------------------------------------------------------------------------
+/usr/bin/base64 -d >"$work/file" ${heredoc(key === undefined ? "" : dearmoredBase64(key))}
+/usr/bin/install -d -m 0755 -- ${APT_KEYRING_PATH.slice(0, APT_KEYRING_PATH.lastIndexOf("/"))}
+put ${APT_KEYRING_PATH}
+/usr/bin/cat >"$work/file" ${heredoc(renderAptSource(track).trimEnd())}
+put ${APT_SOURCE_PATH}
+
+# --- The launcher package ------------------------------------------------------------------------
+DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get update
+# The old script's AppArmor profile becomes the package's conffile without a prompt, edited or not.
+DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y -o Dpkg::Options::=--force-confnew ${LAUNCHER_PACKAGE}
+
+echo "Installed ${LAUNCHER_PACKAGE} from ${APT_REPOSITORY_URL} (${track}); apt upgrade keeps it current."
 }
 `;
 };
 
-/** Removes the launcher setup; the packages stay, as other software may use them. */
+/** The uninstall script `vm install-launcher` saved before the launcher became a package. */
+const LEGACY_UNINSTALL_PATH = `${SYSTEM_VM_DIRECTORY}/uninstall-launcher`;
+
+/** Removes the launcher package; the repository stays, as the app's own package may use it. */
 export const renderUninstallLauncherScript = () => `#!/bin/sh
-# Removes F10 Code's rootless VM launcher, its AppArmor profile and its /dev/kvm rule. VMs it
-# runs keep running until they stop, without the profile. Run it with sudo sh. It runs nothing
-# until it's all read.
+# Removes F10 Code's rootless VM launcher package, ${LAUNCHER_PACKAGE}, with its AppArmor
+# profile and /dev/kvm rule. VMs it runs keep running until they stop, without the profile.
+# F10 Code's apt repository stays configured. Run it with sudo sh. It runs nothing until it's
+# all read.
 ${preamble("uninstall-launcher")}
-[ "$#" = 0 ] || fail "it takes no arguments."
-
-if [ -e ${LAUNCHER_APPARMOR_PROFILE} ]; then
-  /usr/sbin/apparmor_parser --remove -- ${LAUNCHER_APPARMOR_PROFILE} || :
-  /usr/bin/rm -f -- ${LAUNCHER_APPARMOR_PROFILE}
+if /usr/bin/dpkg -s ${LAUNCHER_PACKAGE} >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get purge -y ${LAUNCHER_PACKAGE}
+elif [ -f ${LEGACY_UNINSTALL_PATH} ]; then
+  # A launcher the script installed before the package existed.
+  /bin/sh ${LEGACY_UNINSTALL_PATH}
+else
+  echo "${LAUNCHER_PACKAGE} isn't installed."
 fi
-/usr/bin/rm -f -- ${LAUNCHER_PATH} ${LAUNCHER_UNINSTALL_PATH}
-/usr/bin/rmdir -- ${SYSTEM_VM_DIRECTORY} 2>/dev/null || :
-if [ -e ${KVM_UDEV_RULE} ]; then
-  /usr/bin/rm -f -- ${KVM_UDEV_RULE}
-  reload_kvm
-fi
-
-echo "Removed ${LAUNCHER_PATH}, its AppArmor profile and the /dev/kvm rule."
 }
 `;

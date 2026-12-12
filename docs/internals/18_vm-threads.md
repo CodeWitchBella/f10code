@@ -29,15 +29,23 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   so a pass-through would be a bypass). The pin is no boundary against the caller, who can rewrite
   their own Firecracker between the check and the exec; it only keeps a root-installed launcher
   from running other programs under its profile beyond what ptrace of it allows anyway. It ships in each image folder beside the Firecracker and
-  bwrap it pins. A root install (`vm install-launcher`, Ubuntu's AppArmor profile) at
-  `/usr/libexec/f10-vm` wins, but only while it is root's and has the pinned sha256: an older
-  install falls back to the image folder's copy, which the restricted host then refuses. Landlock is
+  bwrap it pins. On Ubuntu and Debian it also ships as the `f10code-vm-launcher` package from
+  F10 Code's apt repository (`packaging/apt/`), at `/usr/libexec/f10-vm` with its AppArmor
+  profile, so `apt upgrade` keeps it current. That root install wins while it is root's and not
+  group- or world-writable, and its `probe` reports a version in the server's
+  `COMPATIBLE_LAUNCHER_VERSIONS` and the server's Firecracker and bwrap pins. The server judges
+  compatibility, not the launcher, and by version rather than sha256 so a server accepts any
+  build of a compatible launcher: bumping its Cargo version is what retires old installs. Otherwise
+  the image folder's copy runs, which the restricted host then refuses, and the refusal names the
+  apt fix. Landlock is
   required: without it the launcher refuses, and so does the level choice. Its exit codes 64 to 72
   (`main.rs`) become boot errors that say which step failed.
 - **No Node code runs as root: root setup is a printed script.** `vm install-launcher` runs as the
   user and prints a POSIX sh script for `sudo sh`, which parses whole before it runs (one brace
-  group: the script is the shell's stdin). Whatever prints the script decides what root runs: from
-  an install the user can write, only reading it protects them.
+  group: the script is the shell's stdin). It only adds the apt repository (keyring and source,
+  on the server's release track) and installs the package; apt verifies what it installs.
+  Whatever prints the script decides what root runs: from an install the user can write, only
+  reading it protects them.
 - **A transient user unit.** Isolated and contained, each VM is a transient
   `f10-vm-<id>.service` in the user manager over D-Bus
   ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread

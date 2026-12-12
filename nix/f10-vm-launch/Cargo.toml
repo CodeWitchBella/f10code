@@ -1,5 +1,7 @@
 [package]
 name = "f10-vm-launch"
+# Servers accept a root-installed launcher by this version (COMPATIBLE_LAUNCHER_VERSIONS in
+# packages/vm-firecracker/src/launcher.ts): bump it when a change breaks what servers expect.
 version = "0.1.0"
 edition = "2021"
 license = "MIT"

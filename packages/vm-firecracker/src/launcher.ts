@@ -5,7 +5,6 @@
  */
 import type { VmIsolation, VmIsolationLevel } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -18,11 +17,23 @@ import { PINNED_FILES } from "./guestImage.ts";
 
 export const LAUNCHER = "f10-vm-launch";
 
-/** Root's folder for F10 Code's VM files, which `vm install-launcher` writes. */
+/** Root's folder for F10 Code's VM files, which the `f10code-vm-launcher` package installs. */
 export const SYSTEM_VM_DIRECTORY = "/usr/libexec/f10-vm";
 
 /** Where a root install (Ubuntu's) puts it, under an AppArmor profile granting user namespaces. */
 export const SYSTEM_LAUNCHER = `${SYSTEM_VM_DIRECTORY}/${LAUNCHER}`;
+
+/** The apt package of the root-installed launcher, from F10 Code's apt repository. */
+export const LAUNCHER_PACKAGE = "f10code-vm-launcher";
+
+/** Updates a root-installed launcher this server can't use. */
+export const UPDATE_LAUNCHER_PACKAGE_COMMAND = `sudo apt update && sudo apt install ${LAUNCHER_PACKAGE}`;
+
+/**
+ * Root-installed launcher versions (their Cargo version) this server drives. Bumping the Cargo
+ * version is how a launcher change becomes incompatible with servers that predate it.
+ */
+export const COMPATIBLE_LAUNCHER_VERSIONS: ReadonlySet<string> = new Set(["0.1.0"]);
 
 /** Where the root-installed launcher would be and who owns it; tests point it elsewhere. */
 export const VmLauncherHost = Context.Reference<{
@@ -67,6 +78,9 @@ export const LauncherProbe = Schema.Struct({
   kvm: Schema.Boolean,
   containedSandbox: Schema.Boolean,
   version: Schema.String,
+  /** Its pins: a root-installed launcher counts only with this server's. */
+  firecrackerSha256: Schema.NullOr(Schema.String),
+  bwrapSha256: Schema.NullOr(Schema.String),
 });
 export type LauncherProbe = typeof LauncherProbe.Type;
 const decodeProbe = Schema.decodeUnknownEffect(Schema.fromJsonString(LauncherProbe));
@@ -152,38 +166,6 @@ export const launcherExitReason = (code: number): string | undefined => {
   }
 };
 
-/**
- * The launcher and bwrap a start uses: the root-installed launcher when it is root's and the
- * pinned build, else the image folder's (`launcher` undefined while it has none). The launcher
- * checks bwrap and Firecracker against its own pins.
- */
-export const findLauncher = Effect.fn("VmLauncher.find")(function* (imageDirectory: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const host = yield* VmLauncherHost;
-  const own = path.join(imageDirectory, LAUNCHER);
-  const system = yield* Effect.gen(function* () {
-    const info = yield* fs.stat(host.systemLauncher);
-    const rootOnly =
-      info.type === "File" &&
-      Option.getOrUndefined(info.uid) === host.systemOwner &&
-      (info.mode & 0o022) === 0;
-    if (!rootOnly) return false;
-    const digest = yield* Digest.Digest;
-    const sha256 = yield* digest.digestHex(Digest.sha256, yield* fs.readFile(host.systemLauncher));
-    return sha256 === PINNED_FILES[LAUNCHER].sha256;
-  }).pipe(
-    Effect.provide(Digest.layerWebCrypto),
-    Effect.orElseSucceed(() => false),
-  );
-  const ownExists = yield* fs.exists(own).pipe(Effect.orElseSucceed(() => false));
-  return {
-    launcher: system ? host.systemLauncher : ownExists ? own : undefined,
-    searched: own,
-    bwrap: path.join(imageDirectory, "bwrap"),
-  };
-});
-
 /** `launcher probe`'s answer, or why there is none. */
 export const probeLauncher = Effect.fn("VmLauncher.probe")(
   function* (launcher: string) {
@@ -214,6 +196,60 @@ export const probeLauncher = Effect.fn("VmLauncher.probe")(
 );
 
 /**
+ * The launcher a start uses, its probe, and its bwrap: the root-installed one while it is root's,
+ * not writable by others, compatible and built with this server's pins; else the image folder's
+ * (none while it is missing), whose pin its download checked. `systemRejected` says why not root's.
+ */
+export const findLauncher = Effect.fn("VmLauncher.find")(function* (imageDirectory: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const host = yield* VmLauncherHost;
+  const own = path.join(imageDirectory, LAUNCHER);
+  const bwrap = path.join(imageDirectory, "bwrap");
+  const system = yield* Effect.gen(function* () {
+    const info = yield* fs.stat(host.systemLauncher).pipe(Effect.option);
+    if (Option.isNone(info)) return { rejected: undefined };
+    const rootOnly =
+      info.value.type === "File" &&
+      Option.getOrUndefined(info.value.uid) === host.systemOwner &&
+      (info.value.mode & 0o022) === 0;
+    if (!rootOnly) return { rejected: "it isn't root's, or others can write it" };
+    const probe = yield* probeLauncher(host.systemLauncher);
+    if ("error" in probe) return { rejected: probe.error.replace(/\.$/u, "") };
+    if (!COMPATIBLE_LAUNCHER_VERSIONS.has(probe.version)) {
+      return { rejected: `it is version ${probe.version}` };
+    }
+    if (
+      probe.firecrackerSha256 !== PINNED_FILES.firecracker.sha256 ||
+      probe.bwrapSha256 !== PINNED_FILES.bwrap.sha256
+    ) {
+      return { rejected: "it pins another Firecracker or bwrap" };
+    }
+    return { probe };
+  });
+  if ("probe" in system) {
+    return {
+      launcher: host.systemLauncher,
+      probe: system.probe,
+      searched: own,
+      bwrap,
+      systemRejected: undefined,
+    };
+  }
+  const ownExists = yield* fs.exists(own).pipe(Effect.orElseSucceed(() => false));
+  return {
+    launcher: ownExists ? own : undefined,
+    probe: ownExists ? yield* probeLauncher(own) : undefined,
+    searched: own,
+    bwrap,
+    systemRejected:
+      system.rejected === undefined
+        ? undefined
+        : `${host.systemLauncher} doesn't match this server (${system.rejected}): F10 Code and the ${LAUNCHER_PACKAGE} package must come from the same release.`,
+  };
+});
+
+/**
  * A free subordinate id range for a `usermod` fix: the first whole 65536 at or above 100000 past
  * every range `/etc/subuid` and `/etc/subgid` already give.
  */
@@ -236,6 +272,8 @@ export interface IsolationChoiceInput {
   readonly launcherSearched: string;
   /** The command that sets up `isolated` where the host needs a root step (Ubuntu's AppArmor). */
   readonly installIsolatedCommand: string | undefined;
+  /** Why a root-installed launcher didn't count; updating its package (or F10 Code) is then the fix. */
+  readonly systemLauncherRejected?: string | undefined;
   /** What `usermod --add-subuids` would add; see `freeSubidRange`. */
   readonly freeSubids: string;
 }
@@ -276,7 +314,14 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
   ].filter((line) => line !== undefined);
   const whyNotIsolated: VmIsolation =
     hostMissing.length > 0
-      ? refuse("userns-unavailable", hostMissing.join(" "), input.installIsolatedCommand)
+      ? input.systemLauncherRejected === undefined
+        ? refuse("userns-unavailable", hostMissing.join(" "), input.installIsolatedCommand)
+        : refuse(
+            "userns-unavailable",
+            input.systemLauncherRejected,
+            // The install script adds the repository a host may lack, then upgrades the package.
+            input.installIsolatedCommand ?? UPDATE_LAUNCHER_PACKAGE_COMMAND,
+          )
       : subuid === null ||
           subgid === null ||
           subuid.count < MIN_SUBID_COUNT ||

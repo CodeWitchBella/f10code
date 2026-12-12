@@ -29,8 +29,8 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
 - In the [Flatpak](./flatpak.md), the app's access to run programs on the host (`org.freedesktop.Flatpak`, on unless you removed it): its server runs VMs from the host, never from inside the sandbox.
-- KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise, except once on [Ubuntu](#isolated-vms-on-ubuntu).
-- For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service and the kernel is Linux 7.1 or later (Landlock ABI 9), and otherwise don't start, with **Availability** saying why. Ubuntu needs a one-time root step first; see [Isolated VMs on Ubuntu](#isolated-vms-on-ubuntu).
+- KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise, except to install the VM launcher package on [Ubuntu](#isolated-vms-on-ubuntu).
+- For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service and the kernel is Linux 7.1 or later (Landlock ABI 9), and otherwise don't start, with **Availability** saying why. Ubuntu needs F10 Code's VM launcher package first; see [Isolated VMs on Ubuntu](#isolated-vms-on-ubuntu).
 - A systemd user manager: each VM runs as a systemd user service of the server's user, started through F10 Code's VM launcher, `f10-vm-launch`. Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
 - `git` and `mksquashfs` (squashfs-tools) on the server's `PATH`, and `mkfs.ext4` (e2fsprogs) on the `PATH` or in `/usr/sbin` or `/sbin`. For the isolated level, also `setfacl` (the `acl` package).
 - A Git project. Folders without Git and threads without a project can't start VM threads. In a [multi-repo project](./multi-repo-projects.md), the VM gets only the project folder's own repository.
@@ -78,15 +78,25 @@ Only the project folder's branch decides the setup, so an agent's change to `.f1
 
 ## Isolated VMs on Ubuntu
 
-Ubuntu restricts user namespaces with AppArmor, doesn't install `newuidmap` and `newgidmap`, and opens `/dev/kvm` only to the `kvm` group, so out of the box VMs can't run isolated there, and not contained either. **Availability** shows the command that sets it up, run as your user:
+Ubuntu restricts user namespaces with AppArmor, doesn't install `newuidmap` and `newgidmap`, and opens `/dev/kvm` only to the `kvm` group, so out of the box VMs can't run isolated there, and not contained either. F10 Code's VM launcher package, `f10code-vm-launcher`, sets it up. It needs Ubuntu 26.04 or newer; 24.04 isn't supported.
+
+If you installed F10 Code from its [apt repository](./install.md#debian-and-ubuntu), the package comes with it, as a recommended package. Otherwise, with the repository set up, install it yourself:
+
+```sh
+sudo apt install f10code-vm-launcher
+```
+
+For any other install, such as the AppImage, the Flatpak, or a server installed with `install.sh`, **Availability** shows the command that sets it up, run as your user:
 
 ```sh
 f10 vm install-launcher | sudo sh
 ```
 
-`f10 vm install-launcher` runs as you and only prints a shell script; `sudo sh` runs that script as root, and F10 Code's own code never runs as root. To read it first, save it (`f10 vm install-launcher > install-launcher.sh`), read it, then run `sudo sh install-launcher.sh`. For a server run from a checkout, it's the `node` form, such as `node apps/server/src/bin.ts vm install-launcher | sudo sh` from the checkout. It installs the pinned launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages if they're missing. Run it again after an F10 Code update that changes the launcher. `f10 vm uninstall-launcher | sudo sh` removes it all but the packages.
+It adds F10 Code's apt repository and installs `f10code-vm-launcher` from it, so later launcher updates come with `apt upgrade`. `f10 vm install-launcher` runs as you and only prints a shell script; `sudo sh` runs that script as root, and F10 Code's own code never runs as root. To read it first, save it (`f10 vm install-launcher > install-launcher.sh`), read it, then run `sudo sh install-launcher.sh`. For a server run from a checkout, it's the `node` form, such as `node apps/server/src/bin.ts vm install-launcher | sudo sh` from the checkout.
 
-The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. Its `/dev/kvm` rule likewise lets every account on the host use KVM, as Fedora does by default: each VM's own user ID has no groups, so the `kvm` group can't grant it. If you rely on Ubuntu's restriction or on the `kvm` group, don't install it: VM threads then can't run on that host.
+The package installs F10 Code's VM launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages it needs. If **Availability** says the launcher is outdated, run `sudo apt update && sudo apt install f10code-vm-launcher`. To remove it, run `sudo apt purge f10code-vm-launcher` (or `f10 vm uninstall-launcher | sudo sh`); that leaves the repository and the `uidmap` and `acl` packages in place.
+
+The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. Its `/dev/kvm` rule likewise lets every account on the host use KVM, as Fedora does by default: each VM's own user ID has no groups, so the `kvm` group can't grant it. If you rely on Ubuntu's restriction or on the `kvm` group, don't install it (install F10 Code with `apt install --no-install-recommends`, or purge the package): VM threads then can't run on that host.
 
 Whatever prints a script decides what root runs. If your user can change the install that prints it (a checkout, or an install in your home folder), anything running as your user could change the script too. Read the script before you run it, or print it from an install only root can change, such as the packaged desktop app or a system-wide `f10`.
 

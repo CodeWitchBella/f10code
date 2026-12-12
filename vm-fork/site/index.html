@@ -481,6 +481,26 @@ flatpak install --user f10code app.f10code.F10Code//stable</pre>
               >More about the Flatpak</a
             >.
           </p>
+          <p id="apt">
+            On Debian 13 or Ubuntu 26.04 and newer, install it from F10 Code's apt repository, on
+            x86-64 or ARM64. It updates with <code>apt upgrade</code>, and on x86-64 brings the VM
+            launcher along:
+          </p>
+          <pre>
+sudo install -d /usr/share/keyrings
+curl -fsSL https://f10code.app/apt/f10code-archive-keyring.gpg | sudo tee /usr/share/keyrings/f10code-archive-keyring.gpg &gt;/dev/null
+sudo tee /etc/apt/sources.list.d/f10code.sources &gt;/dev/null &lt;&lt;'EOF'
+Types: deb
+URIs: https://f10code.app/apt
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
+EOF
+sudo apt update &amp;&amp; sudo apt install f10code</pre>
+          <p>
+            For Nightly, use <code>Suites: nightly</code>. A <code>.deb</code> from the releases
+            page adds the same repository when you install it.
+          </p>
           <p>
             VM threads need x86-64 Linux with KVM and a Claude instance signed in with a
             subscription or API key. F10 Code installs beside T3 Code, and on first start offers to
@@ -490,8 +510,10 @@ flatpak install --user f10code app.f10code.F10Code//stable</pre>
           <p>
             Where the host allows, each VM's Firecracker runs as a user ID of its own, so code that
             breaks out of a VM still can't see your files, your network or other VMs. Fedora needs
-            no setup for it. On Ubuntu, the VM isolation settings show a command that sets it up
-            once: it prints a short script that you run with <code>sudo sh</code>; F10 Code itself
+            no setup for it. On Ubuntu 26.04 or newer it needs the VM launcher package,
+            <code>f10code-vm-launcher</code>: installing F10 Code from the apt repository brings it
+            in, and <code>sudo apt install f10code-vm-launcher</code> adds it otherwise. Without the
+            repository, the VM isolation settings show a command that sets it up; F10 Code itself
             never runs as root.
           </p>
           <p class="note">

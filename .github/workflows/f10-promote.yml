@@ -42,7 +42,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            packaging/apt
 
       # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
       - name: Install rclone
@@ -78,3 +80,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak ostree
           scripts/f10-flatpak.sh publish-pending
+
+      # Promoted builds' launcher .debs wait in apt/pending/ until this succeeds; it lists them with
+      # the promoted release's app .debs in suite stable. A failure leaves the promotion done.
+      - name: Publish apt
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
+        run: scripts/f10-apt.sh publish-pending
