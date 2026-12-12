@@ -15,6 +15,7 @@ const vmMockSoupAllowlist = [
   "apps/server/src/orchestration-v2/ThreadManagementService.vm.test.ts",
   "apps/server/src/orchestration-v2/ThreadMessageIntake.vm.test.ts",
   "apps/server/src/preview/Manager.vm.test.ts",
+  "apps/server/src/scheduledTasks/ScheduledTaskService.vm.test.ts",
   "apps/server/src/vm/VmAvailabilityTracker.test.ts",
   "apps/server/src/vm/VmCheckpointStore.test.ts",
   "apps/server/src/vm/VmNetworkProxy.test.ts",

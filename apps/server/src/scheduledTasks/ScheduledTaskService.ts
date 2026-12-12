@@ -27,6 +27,7 @@ import {
   managedPolicyDeniedMessage,
   scheduledTaskThreadMode,
   managedRuntimeModeDenial,
+  isVmWorkspaceStrategy,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1137,6 +1138,23 @@ export const layer = Layer.effect(
       if (task.threadId !== null && thread === null) {
         return "Could not find the thread for the gate script.";
       }
+      // A VM run has no host checkout, and the guest can push to the project folder.
+      const vmRun =
+        thread !== null
+          ? thread.isolation === "vm"
+          : yield* resolveWorkspaceStrategy(task.projectId, task.workspaceStrategy).pipe(
+              Effect.flatMap((workspaceStrategy) =>
+                threadLaunch.resolveWorkspaceIsolation({
+                  projectId: task.projectId,
+                  instanceId: task.modelSelection.instanceId,
+                  workspaceStrategy,
+                  empty: true,
+                }),
+              ),
+              Effect.map(isVmWorkspaceStrategy),
+              Effect.orElseSucceed(() => true),
+            );
+      if (vmRun) return "Gate scripts do not run for VM tasks: they would run on the host.";
       const [project] = yield* sql<{ readonly workspace_root: string }>`
         SELECT workspace_root FROM projection_projects
         WHERE project_id = ${thread?.projectId ?? task.projectId} AND deleted_at IS NULL
