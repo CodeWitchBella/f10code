@@ -293,17 +293,17 @@ jobs:
         if: env.CHANNEL == 'stable'
         run: scripts/f10-release.sh stage release "$VERSION" "$SHA" "$NIGHTLY"
 
-  # The Flatpak is built from each architecture's .deb and server archive, on its own hardware.
-  # Nothing waits for it: a failed Flatpak never holds back the AppImage, .deb or server.
+  # The Flatpak is built from the x64 .deb and server archive. It is x86-64 only, as it runs VM
+  # threads only; publish marks its arm64 branches end-of-life. Nothing waits for it: a failed
+  # Flatpak never holds back the AppImage, .deb or server.
   flatpak:
     name: Flatpak ${{ matrix.arch }}
-    needs: [preflight, desktop_x64, desktop_arm64]
+    needs: [preflight, desktop_x64]
     strategy:
       fail-fast: false
       matrix:
         include:
           - { arch: x64, deb_arch: amd64, runner: ubuntu-24.04 }
-          - { arch: arm64, deb_arch: arm64, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
