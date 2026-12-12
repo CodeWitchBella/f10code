@@ -58,14 +58,14 @@
       # The guest kernel: kernel.org's source with the config Firecracker's CI builds its 6.18
       # guest kernel from (resources/rebuild.sh), which has virtio-vsock, ext4, devtmpfs and the
       # KVM PTP clock built in.
-      kernelVersion = "6.18.62";
+      kernelVersion = "6.18.67";
       guestConfigs = "${firecrackerSource}/resources/guest_configs";
       vmlinux = pkgs.stdenv.mkDerivation {
         pname = "vmlinux";
         version = kernelVersion;
         src = pkgs.fetchurl {
           url = "mirror://kernel/linux/kernel/v6.x/linux-${kernelVersion}.tar.xz";
-          hash = "sha256-SQp67fGzVcVl06bAUzPMzLXaggZOyka1kESKcJnX1lE=";
+          hash = "sha256-UQGuy5GYyBU/aRW19RhjM7jl8Bt/Ga5GXznBTcOgpUw=";
         };
         nativeBuildInputs = with pkgs; [
           bc

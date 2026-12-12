@@ -76,7 +76,7 @@ export const PINNED_FILES = {
   // reproducibly by nix/flake.nix: virtio-vsock, ext4, devtmpfs and the KVM PTP clock built in.
   vmlinux: mirrored(
     { nix: "vmlinux" },
-    { sha256: "3a540809becae549abefd1cd7e95165d9a846aa21454853806558f8040c41e0b", mode: 0o644 },
+    { sha256: "c06cbd6668d556f32fb08b999a71764ba272d450b2635dc9f9bed34adf1a41a0", mode: 0o644 },
   ),
 } satisfies Record<string, PinnedFile>;
 
