@@ -26,7 +26,15 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import type { UnitSandbox } from "./vmLayout.ts";
+import { LAUNCHER, launcherArguments } from "./launcher.ts";
+import type { BrokerReply, VmBrokerClient, VmBrokerError } from "./vmBroker.ts";
+import {
+  ISOLATED_UNIT_SANDBOX,
+  SLOT_LIMIT,
+  type UnitSandbox,
+  VM_UNIT_DESCRIPTION,
+  vmExecStart,
+} from "./vmLayout.ts";
 
 const SYSTEMD = "org.freedesktop.systemd1";
 const MANAGER_PATH = "/org/freedesktop/systemd1";
@@ -57,12 +65,15 @@ export class SystemdCallError extends Schema.TaggedError<SystemdCallError>()("Sy
   unit: Schema.optional(Schema.String),
   /** The D-Bus error name, such as `org.freedesktop.DBus.Error.AccessDenied`; none for a timeout or a closed connection. */
   dbusError: Schema.optional(Schema.String),
+  /** Why the host VM broker refused or couldn't send the call. */
+  detail: Schema.optional(Schema.String),
   cause: Schema.Defect(),
 }) {
   override get message(): string {
     const unit = this.unit === undefined ? "" : ` for ${this.unit}`;
     const reason = this.dbusError === undefined ? "" : `: ${this.dbusError}`;
-    return `systemd's ${this.method}${unit} failed${reason}.`;
+    const detail = this.detail === undefined ? "" : ` ${this.detail}`;
+    return `systemd's ${this.method}${unit} failed${reason}.${detail}`;
   }
 }
 
@@ -653,3 +664,237 @@ const make = Effect.fn("SystemdUnits.make")(function* () {
 });
 
 export const layer = Layer.effect(SystemdUnits, make());
+
+/** The launchers a sandboxed server's VMs may start through, as the host VM broker names them. */
+export interface BrokerLaunchers {
+  /** The Flatpak's folder of the launcher, bwrap and Firecracker: the broker's `app` launcher. */
+  readonly binaries: string;
+  /** Root's launcher: the broker's `system` one, which runs the same bwrap and Firecracker. */
+  readonly systemLauncher: string;
+}
+
+/** The only units the broker lists, and so the only pattern it can answer. */
+const BROKER_UNITS = "f10-vm-*";
+
+/** The D-Bus method each broker op stands for, as its errors name them. */
+const BROKER_METHODS: Readonly<Record<string, string>> = {
+  start: "StartTransientUnit",
+  stop: "StopUnit",
+  list: "ListUnitsByPatterns",
+  read: "GetUnit",
+  watch: "Subscribe",
+};
+
+const RUNNING = new Set(["active", "activating", "reloading"]);
+
+/**
+ * A sandboxed server's units, through the host VM broker, which builds a VM's command and unit
+ * itself: a start sends only the unit, its slot and the launcher, and anything else is refused.
+ * Except `before`: the broker orders no unit after a caller's, so at logout these VMs stop beside
+ * the server instead of being hibernated first.
+ */
+export const makeBrokerUnits = (
+  broker: VmBrokerClient,
+  launchers: BrokerLaunchers,
+): SystemdUnitsShape => {
+  const methodOf = (op: string) => BROKER_METHODS[op] ?? op;
+  const unitError = (error: VmBrokerError, unit?: string): SystemdUnitError => {
+    if (error.reason === "unreachable" || error.code === 73) {
+      return new SystemdConnectError({ cause: error });
+    }
+    const method = error.method ?? methodOf(error.op);
+    if (error.code === 75 && unit !== undefined) {
+      return new SystemdJobError({ method, unit, result: error.result ?? "failed" });
+    }
+    return new SystemdCallError({
+      method,
+      unit,
+      dbusError: error.dbusError,
+      detail: error.message,
+      cause: error,
+    });
+  };
+  const refuse = (method: string, unit: string | undefined, detail: string) =>
+    new SystemdCallError({
+      method,
+      unit,
+      detail: `The host VM broker can't do that: ${detail}`,
+      cause: new Error(detail),
+    });
+  const answer = <Type extends BrokerReply["type"]>(
+    op: string,
+    reply: BrokerReply,
+    type: Type,
+    unit?: string,
+  ) =>
+    Effect.succeed(reply).pipe(
+      Effect.filterOrFail(
+        (answered): answered is Extract<BrokerReply, { readonly type: Type }> =>
+          answered.type === type,
+        () => refuse(methodOf(op), unit, `it answered ${reply.type} to ${op}.`),
+      ),
+    );
+
+  /** What a start asks the broker for, or why the broker can't run it. */
+  const startRequest = (name: string, unit: TransientUnit) => {
+    const argv = unit.execStart.argv;
+    const launcher = argv[2];
+    const slot = Number(argv[5]);
+    const choice =
+      launcher === `${launchers.binaries}/${LAUNCHER}`
+        ? "app"
+        : launcher === launchers.systemLauncher
+          ? "system"
+          : undefined;
+    if (choice === undefined || launcher === undefined) {
+      return `it runs only its own launchers, not ${String(launcher)}.`;
+    }
+    if (!Number.isInteger(slot) || slot < 0 || slot >= SLOT_LIMIT) {
+      return "it starts only isolated VMs.";
+    }
+    const writableSetup = argv.at(-1) === "--writable-setup";
+    const expected = vmExecStart([
+      launcher,
+      ...launcherArguments({
+        level: "isolated",
+        slot,
+        slotDirectory: unit.workingDirectory,
+        firecracker: `${launchers.binaries}/firecracker`,
+        bwrap: `${launchers.binaries}/bwrap`,
+        writableSetup,
+      }),
+    ]);
+    if (JSON.stringify(unit.execStart) !== JSON.stringify(expected)) {
+      return "it builds an isolated VM's command line itself, from its slot folder.";
+    }
+    if (JSON.stringify(unit.sandbox ?? null) !== JSON.stringify(ISOLATED_UNIT_SANDBOX)) {
+      return "it sets an isolated VM's unit properties itself.";
+    }
+    if (unit.description !== undefined && unit.description !== VM_UNIT_DESCRIPTION) {
+      return "it describes a VM's unit itself.";
+    }
+    return { op: "start", unit: name, slot, launcher: choice, writableSetup } as const;
+  };
+
+  const read = Effect.fn("SystemdUnits.read")(function* (name: string) {
+    yield* Effect.annotateCurrentSpan({ unit: name });
+    const reply = yield* broker
+      .call({ op: "read", unit: name })
+      .pipe(Effect.mapError((error) => unitError(error, name)));
+    const unit = yield* answer("read", reply, "unit", name);
+    return unit.state ?? undefined;
+  });
+
+  /**
+   * Sends a start or stop. The broker hanging up without an answer doesn't undo it, so the unit's
+   * state then says whether it happened.
+   */
+  const runJob = (
+    name: string,
+    request: Parameters<VmBrokerClient["call"]>[0],
+    settled: (state: UnitState | undefined) => boolean,
+  ) =>
+    broker.call(request).pipe(
+      Effect.catchIf(
+        (error) => error.reason === "lost",
+        (error) =>
+          read(name).pipe(
+            Effect.flatMap((state) =>
+              settled(state)
+                ? Effect.succeed({ type: "done" } as const)
+                : Effect.fail(unitError(error, name)),
+            ),
+          ),
+      ),
+      Effect.mapError((error) => (error._tag === "VmBrokerError" ? unitError(error, name) : error)),
+      Effect.flatMap((reply) => answer(request.op, reply, "done", name)),
+      Effect.asVoid,
+    );
+
+  const startTransient = Effect.fn("SystemdUnits.startTransient")(function* (
+    name: string,
+    unit: TransientUnit,
+  ) {
+    yield* Effect.annotateCurrentSpan({ unit: name });
+    const request = startRequest(name, unit);
+    if (typeof request === "string") return yield* refuse("StartTransientUnit", name, request);
+    yield* runJob(name, request, (state) => state !== undefined && RUNNING.has(state.activeState));
+  });
+
+  const stop = Effect.fn("SystemdUnits.stop")(function* (
+    name: string,
+    options?: { readonly wait?: boolean },
+  ) {
+    yield* Effect.annotateCurrentSpan({ unit: name });
+    const wait = options?.wait !== false;
+    yield* runJob(name, { op: "stop", unit: name, wait }, (state) =>
+      state === undefined
+        ? true
+        : wait
+          ? state.activeState === "inactive" || state.activeState === "failed"
+          : !RUNNING.has(state.activeState),
+    );
+  });
+
+  const list = Effect.fn("SystemdUnits.list")(function* (pattern: string) {
+    if (pattern !== BROKER_UNITS) {
+      return yield* refuse("ListUnitsByPatterns", undefined, `it lists only ${BROKER_UNITS}.`);
+    }
+    const reply = yield* broker
+      .call({ op: "list" })
+      .pipe(Effect.mapError((error) => unitError(error)));
+    return (yield* answer("list", reply, "units")).units;
+  });
+
+  const watch = Effect.fn("SystemdUnits.watch")(function* (name: string) {
+    yield* Effect.annotateCurrentSpan({ unit: name });
+    const connectError = (cause: unknown) => new SystemdConnectError({ cause });
+    // `watching` comes once the broker subscribed, so a start after it can't be missed.
+    const opening = broker.open({ op: "watch", unit: name }).pipe(
+      Effect.tap((connection) =>
+        connection.next.pipe(
+          Effect.filterOrFail(
+            (reply) => reply.type === "watching",
+            (reply) => refuse("Subscribe", name, `it answered ${reply.type} to watch.`),
+          ),
+        ),
+      ),
+      Effect.mapError(connectError),
+    );
+    const events = yield* Queue.unbounded<UnitEvent, SystemdConnectError>();
+    // Ends with the connection: the broker hung up, or lost systemd and said so.
+    const follow = (connection: Effect.Success<typeof opening>) =>
+      connection.next.pipe(
+        Effect.flatMap((reply) =>
+          reply.type === "changed"
+            ? Queue.offer(events, { _tag: "Changed", state: reply.state })
+            : reply.type === "removed"
+              ? Queue.offer(events, { _tag: "Removed", state: reply.state ?? undefined })
+              : Effect.fail(reply),
+        ),
+        Effect.forever,
+        Effect.ignore,
+      );
+    const first = yield* opening;
+    yield* Effect.gen(function* () {
+      yield* follow(first);
+      while (true) {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const again = yield* opening.pipe(
+              Effect.retry({ schedule: RECONNECT, times: RECONNECT_ATTEMPTS }),
+            );
+            yield* Queue.offer(events, { _tag: "Resync" });
+            yield* follow(again);
+          }),
+        );
+      }
+    }).pipe(
+      Effect.catch((error) => Queue.fail(events, error)),
+      Effect.forkScoped,
+    );
+    return Stream.fromQueue(events);
+  });
+
+  return { startTransient, stop, list, read, watch } satisfies SystemdUnitsShape;
+};

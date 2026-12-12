@@ -5,7 +5,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import { makeVmSlots, SLOT_MAP_FILE } from "./vmSlots.ts";
+import { makeVmBroker } from "./vmBroker.ts";
+import { fakeBroker } from "./vmBroker.testkit.ts";
+import { brokerSlotHost, makeVmSlots, SLOT_MAP_FILE } from "./vmSlots.ts";
 
 const VM = "0123456789abcdef";
 
@@ -108,6 +110,94 @@ echo 3`,
       assert.equal((yield* Effect.flip(slots.read)).reason, "unreadable");
       assert.equal((yield* Effect.flip(slots.slotFor(VM))).reason, "unreadable");
       assert.deepEqual(yield* calls, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("vmSlots through the host VM broker", () => {
+  it.live("reads the broker's home, and asks it for a slot and to free one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const slotsDirectory = path.join(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slots-" }),
+        "slots",
+      );
+      const held = new Map([["00000000000000bb", 4]]);
+      const broker = yield* fakeBroker((request, { send }) =>
+        Effect.gen(function* () {
+          const vm = String(request.unit).slice("f10-vm-".length, -".service".length);
+          switch (request.op) {
+            case "slots":
+              return yield* send({
+                type: "slots",
+                slots: [...held].map(([id, slot]) => ({ unit: `f10-vm-${id}.service`, slot })),
+              });
+            case "allocate":
+              // As the broker does: the folder, then the map entry.
+              yield* fs.makeDirectory(path.join(slotsDirectory, "00003"), { recursive: true });
+              held.set(vm, 3);
+              return yield* send({ type: "slot", slot: 3 });
+            default:
+              return yield* send({ type: "error", code: 71, message: "the map lock was held" });
+          }
+        }).pipe(Effect.orDie),
+      );
+      const slots = yield* brokerSlotHost(makeVmBroker(broker.socket)).slots({
+        mapDirectory: "/unused",
+        slotsDirectory,
+        launcher: Effect.die("no launcher runs"),
+        runtimeDirectory: undefined,
+      });
+
+      assert.equal(yield* slots.slotFor(VM), 3);
+      // Held, with its folder: no allocation.
+      assert.equal(yield* slots.slotFor(VM), 3);
+      assert.deepEqual(
+        [...(yield* slots.read)],
+        [
+          ["00000000000000bb", 4],
+          [VM, 3],
+        ],
+      );
+      assert.isTrue(Option.isSome(yield* slots.lookup("00000000000000bb")));
+      // A release never fails a delete.
+      yield* slots.freeSlot(VM);
+      assert.deepEqual(
+        broker.requests.map(({ op, unit }) => [op, unit]),
+        [
+          ["slots", undefined],
+          ["allocate", `f10-vm-${VM}.service`],
+          ["slots", undefined],
+          ["slots", undefined],
+          ["slots", undefined],
+          ["release", `f10-vm-${VM}.service`],
+        ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("says why the broker gave no slot", () =>
+    Effect.gen(function* () {
+      const failure = Effect.fnUntraced(function* (code: number, op = "allocate") {
+        const broker = yield* fakeBroker((request, { send }) =>
+          request.op === op
+            ? send({ type: "error", code, message: `refused with ${code}` })
+            : send({ type: "slots", slots: [] }),
+        );
+        const slots = yield* brokerSlotHost(makeVmBroker(broker.socket)).slots({
+          mapDirectory: "/unused",
+          slotsDirectory: "/nonexistent",
+          launcher: Effect.die("no launcher runs"),
+          runtimeDirectory: undefined,
+        });
+        return yield* Effect.flip(slots.slotFor(VM));
+      });
+      assert.equal((yield* failure(77)).reason, "full");
+      assert.equal((yield* failure(76, "slots")).reason, "unreadable");
+      const elsewhere = yield* failure(79);
+      assert.equal(elsewhere.reason, "launcher");
+      assert.include(elsewhere.message, "refused with 79");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

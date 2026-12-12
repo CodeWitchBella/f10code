@@ -9,7 +9,16 @@ import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { RUN_SOCKETS, vmFilesIn } from "./FirecrackerVmRuntime.ts";
-import { grantSpec, makeVmAccess, restrictRunSpec, revokeSpec, type VmFiles } from "./vmAccess.ts";
+import {
+  brokerVmAccess,
+  grantSpec,
+  makeVmAccess,
+  restrictRunSpec,
+  revokeSpec,
+  type VmFiles,
+} from "./vmAccess.ts";
+import { makeVmBroker } from "./vmBroker.ts";
+import { fakeBroker } from "./vmBroker.testkit.ts";
 
 const hasAclTools = ["/usr/bin/setfacl", "/usr/bin/getfacl"].every((tool) =>
   NodeFS.existsSync(tool),
@@ -177,6 +186,49 @@ describe("vmAccess", () => {
       for (const file of [directory, real.run, path.join(directory, "data.ext4")]) {
         assert.notInclude(yield* acl(file), "1879100042");
       }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("vmAccess through the host VM broker", () => {
+  it.live("asks the broker to grant and restrict a slot it names by unit and number", () =>
+    Effect.gen(function* () {
+      const broker = yield* fakeBroker((request, { send }) =>
+        request.op === "restrictRun"
+          ? send({
+              type: "error",
+              code: 66,
+              message: "run/v.sock is not a socket the VM's own uid bound",
+            })
+          : send({ type: "done" }),
+      );
+      const vm = { unit: "f10-vm-0123456789abcdef.service", slot: 42, files: vmFilesIn(slot) };
+      const local = yield* makeVmAccess("/nonexistent/setfacl");
+      const access = brokerVmAccess(makeVmBroker(broker.socket), local, vm);
+
+      yield* access.grantVm(vmFilesIn(slot), ids);
+      yield* access.grantSnapshot(vmFilesIn(slot), ids);
+      const restricted = yield* Effect.flip(
+        access.restrictRun(`${slot}/run`, [RUN_SOCKETS.api, RUN_SOCKETS.vsock], ids),
+      );
+      assert.equal(restricted.step, "restrict-run");
+      assert.include(restricted.message, "run/v.sock is not a socket the VM's own uid bound");
+      // Its fixed names only: a setup build's image is not one of them.
+      const setup = vmFilesIn(slot);
+      const extra = yield* Effect.flip(
+        access.grantVm({ ...setup, readWrite: [...setup.readWrite, `${slot}/setup.img`] }, ids),
+      );
+      assert.equal(extra.step, "grant");
+      assert.include(extra.message, "host VM broker");
+
+      assert.deepStrictEqual(
+        broker.requests.map(({ protocol: _, ...request }) => request),
+        [
+          { op: "grantVm", unit: vm.unit, slot: 42 },
+          { op: "grantSnapshot", unit: vm.unit, slot: 42 },
+          { op: "restrictRun", unit: vm.unit, slot: 42 },
+        ],
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

@@ -80,14 +80,13 @@ export const PINNED_FILES = {
   ),
 } satisfies Record<string, PinnedFile>;
 
-// The launcher pins this Firecracker and bwrap by sha256, so the three ship in one folder.
-export const GUEST_IMAGE_FILES = [
-  "firecracker",
-  "f10-vm-launch",
-  "bwrap",
-  "vmlinux",
-  "rootfs.ext4",
-] as const;
+/**
+ * The launcher pins this Firecracker and bwrap by sha256, so the three ship in one folder. A
+ * sandboxed server's are the Flatpak's own, which the host VM broker runs, so it downloads none.
+ */
+export const VM_HOST_BINARIES = ["firecracker", "f10-vm-launch", "bwrap"] as const;
+
+export const GUEST_IMAGE_FILES = [...VM_HOST_BINARIES, "vmlinux", "rootfs.ext4"] as const;
 export type GuestImageFile = (typeof GUEST_IMAGE_FILES)[number];
 export type GuestImageInputs = Readonly<Record<GuestImageFile, string>>;
 
@@ -207,14 +206,15 @@ export const currentImageDirectory = Effect.fn("guestImage.currentDirectory")(fu
   return yield* imageDirectoryFor(baseDir, yield* guestImageInputs(yield* guestImageSources));
 });
 
-/** The files in `directory` that are missing or were made from other inputs. */
+/** The files of `names` in `directory` that are missing or were made from other inputs. */
 export const staleGuestImageFiles = Effect.fn("guestImage.staleFiles")(function* (
   directory: string,
   inputs: GuestImageInputs,
+  names: ReadonlyArray<GuestImageFile> = GUEST_IMAGE_FILES,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  return yield* Effect.filter(GUEST_IMAGE_FILES, (name) =>
+  return yield* Effect.filter(names, (name) =>
     Effect.zipWith(
       fs.exists(path.join(directory, name)),
       fs.readFileString(path.join(directory, `${name}.inputs`)),

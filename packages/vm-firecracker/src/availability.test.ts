@@ -39,6 +39,7 @@ const setup = Effect.gen(function* () {
   ) =>
     probeHost({
       imageDirectory: images,
+      binaryDirectory: images,
       kvmDevice,
       searchPath: bin,
       missingGuestAgent: Effect.succeed(missingGuestAgent),

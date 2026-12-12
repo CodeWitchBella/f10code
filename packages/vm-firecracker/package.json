@@ -35,6 +35,10 @@
       "types": "./src/systemdUnits.ts",
       "import": "./src/systemdUnits.ts"
     },
+    "./host": {
+      "types": "./src/vmHost.ts",
+      "import": "./src/vmHost.ts"
+    },
     "./layout": {
       "types": "./src/vmLayout.ts",
       "import": "./src/vmLayout.ts"

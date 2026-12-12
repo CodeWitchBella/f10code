@@ -42,8 +42,10 @@ import {
   VmLauncherHost,
 } from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
+import { makeVmBroker } from "./vmBroker.ts";
+import { fakeBroker, type FakeBrokerRequest } from "./vmBroker.testkit.ts";
 import { formatSlot } from "./vmLayout.ts";
-import { SLOT_MAP_FILE } from "./vmSlots.ts";
+import { brokerSlotHost, SLOT_MAP_FILE, VmSlotHost } from "./vmSlots.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
 import * as VmProxy from "./VmProxy.ts";
 import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
@@ -208,6 +210,8 @@ const buildRuntime = (input: {
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly units?: Layer.Layer<SystemdUnits.SystemdUnits>;
+  /** A sandboxed server's host: units, slots and grants through this broker, binaries there. */
+  readonly broker?: { readonly socket: string; readonly binaries: string };
   readonly requireIsolation?: boolean;
   readonly imageGate?: Effect.Effect<
     Effect.Effect<void, { readonly message: string }> | undefined,
@@ -230,9 +234,27 @@ const buildRuntime = (input: {
     Effect.andThen(
       Layer.buildWithScope(
         FirecrackerVmRuntime.layer.pipe(
-          Layer.provide(input.units ?? SystemdUnits.layer),
+          Layer.provide(
+            input.broker === undefined
+              ? (input.units ?? SystemdUnits.layer)
+              : Layer.mergeAll(
+                  Layer.succeed(
+                    SystemdUnits.SystemdUnits,
+                    SystemdUnits.makeBrokerUnits(makeVmBroker(input.broker.socket), {
+                      binaries: input.broker.binaries,
+                      systemLauncher: launcherHostIn(input.baseDir).systemLauncher,
+                    }),
+                  ),
+                  Layer.succeed(VmSlotHost, brokerSlotHost(makeVmBroker(input.broker.socket))),
+                ),
+          ),
           // Never the host's isolated slot map.
-          Layer.provide(Layer.succeed(VmLauncherHost, launcherHostIn(input.baseDir))),
+          Layer.provide(
+            Layer.succeed(VmLauncherHost, {
+              ...launcherHostIn(input.baseDir),
+              binaries: input.broker?.binaries,
+            }),
+          ),
           Layer.provide(
             Layer.succeed(VmRuntimeConfig, {
               baseDir: input.baseDir,
@@ -335,6 +357,51 @@ describe("FirecrackerVmRuntime", () => {
         assert.isFalse(yield* fs.exists(record("orphan")));
         assert.isTrue(yield* fs.exists(record("live")));
         yield* Scope.close(scope, Exit.void);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(HostProcess.Platform.defaultValue() === "linux")(
+    "in a sandboxed server, stops a dead server's VMs through the host VM broker",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-reap-" });
+        const orphan = "f10-vm-00000000000000aa.service";
+        const record = path.join(baseDir, "vm", "threads", "orphan", RECORD_FILE);
+        yield* fs.makeDirectory(path.dirname(record), { recursive: true });
+        yield* writeRecord(record, {
+          version: 2,
+          stateDir: path.join(baseDir, "userdata"),
+          owner: { pid: 999_999_999, startTime: "gone" },
+          unit: orphan,
+        });
+        const broker = yield* fakeBroker((request, { send }) => {
+          switch (request.op) {
+            case "list":
+              return send({ type: "units", units: [{ name: orphan, activeState: "active" }] });
+            case "slots":
+              return send({ type: "slots", slots: [] });
+            default:
+              return send({ type: "done" });
+          }
+        });
+
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        yield* buildRuntime({
+          baseDir,
+          scope,
+          broker: { socket: broker.socket, binaries: path.join(baseDir, "app") },
+        });
+
+        assert.deepEqual(
+          broker.requests.map(({ protocol: _, ...request }) => request),
+          // The slots: the expiry sweep's, which knows the isolated VMs by them.
+          [{ op: "list" }, { op: "stop", unit: orphan, wait: true }, { op: "slots" }],
+        );
+        assert.isFalse(yield* fs.exists(record));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
@@ -1427,8 +1494,12 @@ const NO_SUBIDS = { subuid: null, subgid: null } as const;
  * The image folder's launcher, which answers `probe`, and `slot` for one VM, always slot 0;
  * rewritten, the next check reads it anew.
  */
-const fakeLauncher = (baseDir: string, probe: Partial<LauncherProbe> = {}) => {
-  const file = NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, LAUNCHER);
+const fakeLauncher = (
+  baseDir: string,
+  probe: Partial<LauncherProbe> = {},
+  directory = NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER),
+) => {
+  const file = NodePath.join(directory, LAUNCHER);
   NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
   const answer = JSON.stringify({ ...ISOLATED_HOST, ...probe });
   // `slot allocate --map M --slots-dir S --vm V`
@@ -1662,6 +1733,85 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.equal(unit?.sandbox?.["PrivateUsersEx"], "self");
         assert.equal(unit?.sandbox?.["KeyringMode"], "private");
         assert.deepEqual(unit?.sandbox?.["ReadWritePaths"], [thread.directory]);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(isLinux && hasKvm)(
+    "in a sandboxed server, places and starts an isolated VM through the host VM broker",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-levels-" });
+        fakeImages(baseDir);
+        // The Flatpak's own binaries, which the broker runs; the image folder has none.
+        const binaries = NodePath.join(baseDir, "app");
+        NodeFS.rmSync(NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, "firecracker"));
+        fakeLauncher(baseDir, {}, binaries);
+        NodeFS.writeFileSync(NodePath.join(binaries, "firecracker"), "", { mode: 0o755 });
+        const threadId = ThreadId.make("levels-broker");
+        containedThread(baseDir, threadId);
+        const slotDirectory = NodePath.join(baseDir, "vm", "slots", "00000");
+        const held = new Map<string, number>();
+        const broker = yield* fakeBroker((request, { send, closed }) =>
+          Effect.gen(function* () {
+            switch (request.op) {
+              case "slots":
+                return yield* send({
+                  type: "slots",
+                  slots: [...held].map(([unit, slot]) => ({ unit, slot })),
+                });
+              case "allocate":
+                NodeFS.mkdirSync(slotDirectory, { recursive: true, mode: 0o700 });
+                held.set(String(request.unit), 0);
+                return yield* send({ type: "slot", slot: 0 });
+              case "watch":
+                yield* send({ type: "watching" });
+                return yield* Deferred.await(closed);
+              case "start":
+                return yield* send({
+                  type: "error",
+                  code: 75,
+                  message: "the job ended failed",
+                  method: "StartTransientUnit",
+                  result: "failed",
+                });
+              case "read":
+                return yield* send({ type: "unit", state: null });
+              case "list":
+                return yield* send({ type: "units", units: [] });
+              default:
+                return yield* send({ type: "done" });
+            }
+          }),
+        );
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const runtime = yield* buildRuntime({
+          baseDir,
+          scope,
+          broker: { socket: broker.socket, binaries },
+        });
+
+        const failed = yield* Effect.flip(runtime.ensure(threadId));
+        assert.equal(bootFailure(failed)?.stage, "start");
+        assert.isTrue(NodeFS.existsSync(NodePath.join(slotDirectory, "data.ext4")));
+        const requests = broker.requests.map(({ protocol: _, ...request }) => request);
+        const [unit] = [...held.keys()];
+        const sent = (op: string): ReadonlyArray<FakeBrokerRequest> =>
+          requests.filter((request) => request.op === op);
+        assert.deepEqual(sent("allocate"), [{ op: "allocate", unit }]);
+        assert.deepEqual(sent("grantVm"), [{ op: "grantVm", unit, slot: 0 }]);
+        assert.deepEqual(sent("start"), [
+          { op: "start", unit, slot: 0, launcher: "app", writableSetup: false },
+        ]);
+        // Watched before the start, granted before it too.
+        assert.deepEqual(
+          requests
+            .map((request) => request.op)
+            .filter((op) => ["grantVm", "watch", "start"].includes(String(op))),
+          ["grantVm", "watch", "start"],
+        );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

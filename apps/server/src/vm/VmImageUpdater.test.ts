@@ -6,6 +6,7 @@ import {
   GUEST_IMAGE_FILES,
   VmImageDownloadError,
 } from "@t3tools/vm-firecracker/image";
+import { SandboxMode } from "@t3tools/shared/SandboxMode";
 import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -127,6 +128,28 @@ describe("VmImageUpdater", () => {
         const retry = yield* updater.gate;
         yield* Effect.flip(retry ?? Effect.die("the start didn't retry"));
         assert.equal((yield* Ref.get(fake.builds)).length, 2);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("in sandbox mode downloads only the kernel and root filesystem", () =>
+      Effect.gen(function* () {
+        const home = yield* staleHome();
+        const fake = yield* fakeBuild("succeed");
+        // The Flatpak ships the launcher, bwrap and Firecracker, which the host VM broker runs.
+        const updater = yield* VmImageUpdater.make({
+          baseDir: home.baseDir,
+          rootfsBaseUrl: ROOTFS_BASE_URL,
+          build: fake.build,
+        }).pipe(Effect.provideService(SandboxMode, true));
+
+        const wait = yield* updater.gate;
+        yield* Deferred.succeed(fake.release, undefined);
+        yield* wait ?? Effect.die("the start didn't wait for the build");
+
+        const builds = yield* Ref.get(fake.builds);
+        assert.deepEqual(builds[0]?.files, ["vmlinux", "rootfs.ext4"]);
+        assert.isUndefined(yield* updater.status);
+        assert.isUndefined(yield* updater.gate);
       }).pipe(Effect.scoped),
     );
 

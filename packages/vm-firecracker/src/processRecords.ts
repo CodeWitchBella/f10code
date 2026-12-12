@@ -41,7 +41,11 @@ export const RECORD_FILE = "firecracker.pid.json";
 /** `<id>` is the VM id, 16 hex digits. */
 export const vmUnitName = (id: string) => `f10-vm-${id}.service`;
 
-/** Where the host reaches VMs' sockets: short, since a unix socket path must fit in 107 bytes. */
+/**
+ * Where the host reaches VMs' sockets: short, since a unix socket path must fit in 107 bytes. In a
+ * Flatpak, its own `XDG_RUNTIME_DIR`, private to the sandbox; the links resolve to the slots'
+ * `run` folders, whose paths are the same inside and out.
+ */
 export const vmRuntimeRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -51,11 +55,12 @@ export const vmRuntimeRoot = Effect.gen(function* () {
     : `/tmp/t3vm-${(yield* HostProcess.UserId) ?? "user"}`;
 });
 
+/** The VM id a unit is named after; undefined for any other unit. */
+export const vmIdOfUnit = (unit: string): string | undefined => UNIT_NAME.exec(unit)?.[1];
+
 /** The link in `runtimeRoot` to a unit's socket directory, named by its VM id. */
-export const vmRuntimeLink = (runtimeRoot: string, unit: string, path: Path.Path) => {
-  const match = UNIT_NAME.exec(unit);
-  return path.join(runtimeRoot, match?.[1] ?? unit);
-};
+export const vmRuntimeLink = (runtimeRoot: string, unit: string, path: Path.Path) =>
+  path.join(runtimeRoot, vmIdOfUnit(unit) ?? unit);
 
 /** `<boot id>:<start time>`, or undefined when the process is gone or a zombie. */
 export const processIdentity = Effect.fn("VmRuntime.processIdentity")(function* (pid: number) {

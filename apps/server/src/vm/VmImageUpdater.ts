@@ -8,13 +8,16 @@ import {
   buildGuestImage,
   GUEST_IMAGE_BUNDLED,
   GUEST_IMAGE_FILES,
+  type GuestImageFile,
   guestImageInputs,
   guestImageSources,
   imageDirectoryFor,
   staleGuestImageFiles,
+  VM_HOST_BINARIES,
   VM_ROOTFS_BASE_URL,
   vmImagesDirectory,
 } from "@t3tools/vm-firecracker/image";
+import { SandboxMode } from "@t3tools/shared/SandboxMode";
 import { VmImageGate } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -101,6 +104,11 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
   const build = options.build ?? buildGuestImage;
   const state = yield* Ref.make<State>({ _tag: "idle" });
   const changes = yield* PubSub.unbounded<void>();
+  const shipped: ReadonlySet<GuestImageFile> = new Set(
+    (yield* SandboxMode) ? VM_HOST_BINARIES : [],
+  );
+  // A sandboxed server boots the Flatpak's own launcher, bwrap and Firecracker.
+  const imageFiles = GUEST_IMAGE_FILES.filter((name) => !shipped.has(name));
 
   // Whether this home has any image yet, such as one an earlier version of this server used.
   const hasAnyImage = Effect.gen(function* () {
@@ -125,7 +133,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
     // image waits for a VM start.
     const missing =
       !(yield* fs.exists(path.join(directory, "rootfs.ext4"))) && !(yield* hasAnyImage);
-    const files = yield* staleGuestImageFiles(directory, inputs);
+    const files = yield* staleGuestImageFiles(directory, inputs, imageFiles);
     if (files.length === 0) return undefined;
     return {
       directory,
@@ -133,7 +141,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
       sources,
       inputs,
       files,
-      key: GUEST_IMAGE_FILES.map((name) => inputs[name]).join(""),
+      key: imageFiles.map((name) => inputs[name]).join(""),
     };
   }).pipe(Effect.provideContext(buildContext));
   type Stale = NonNullable<Effect.Success<typeof inspect>>;

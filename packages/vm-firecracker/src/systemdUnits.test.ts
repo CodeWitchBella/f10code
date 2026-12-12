@@ -5,12 +5,32 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { Message, MessageType, Variant } from "@particle/dbus-next";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SandboxMode } from "@t3tools/shared/SandboxMode";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
-import { VM_UNIT_SANDBOX } from "./vmLayout.ts";
+import {
+  FLATPAK_VM_DIRECTORY,
+  launcherArguments,
+  SYSTEM_LAUNCHER,
+  VmLauncherHost,
+} from "./launcher.ts";
+import { makeVmBroker } from "./vmBroker.ts";
+import * as VmHost from "./vmHost.ts";
+import { makeVmSlots, VmSlotHost } from "./vmSlots.ts";
+import { fakeBroker, type FakeBrokerRequest } from "./vmBroker.testkit.ts";
+import {
+  ISOLATED_UNIT_SANDBOX,
+  VM_UNIT_DESCRIPTION,
+  VM_UNIT_SANDBOX,
+  vmExecStart,
+} from "./vmLayout.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
 
 const signal = (fields: {
@@ -191,5 +211,286 @@ describe("the user manager", () => {
       assert.strictEqual(yield* units.read(ended), undefined);
       yield* units.stop(ended, { wait: false });
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(SystemdUnits.layer, NodeServices.layer))),
+  );
+});
+
+const UNIT = "f10-vm-0123456789abcdef.service";
+const SLOT_DIRECTORY = "/home/ada/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007";
+const BINARIES = "/app/libexec/f10-vm";
+const ACTIVE = { mainPid: 42, activeState: "active", result: "success", execMainStatus: 0 };
+
+/** What the VM runtime asks for an isolated VM in slot 7. */
+const isolatedUnit = (launcher: string, writableSetup = false): SystemdUnits.TransientUnit => ({
+  execStart: vmExecStart([
+    launcher,
+    ...launcherArguments({
+      level: "isolated",
+      slot: 7,
+      slotDirectory: SLOT_DIRECTORY,
+      firecracker: `${BINARIES}/firecracker`,
+      bwrap: `${BINARIES}/bwrap`,
+      writableSetup,
+    }),
+  ]),
+  workingDirectory: SLOT_DIRECTORY,
+  // The sandboxed server's own scope: the broker sets no ordering, so it is dropped.
+  before: ["app-flatpak-app.f10code.F10Code-1.scope"],
+  description: VM_UNIT_DESCRIPTION,
+  sandbox: ISOLATED_UNIT_SANDBOX,
+});
+
+const brokerUnits = (socket: string | undefined) =>
+  SystemdUnits.makeBrokerUnits(makeVmBroker(socket), {
+    binaries: BINARIES,
+    systemLauncher: SYSTEM_LAUNCHER,
+  });
+
+const withoutProtocol = (requests: ReadonlyArray<FakeBrokerRequest>) =>
+  requests.map(({ protocol, ...request }) => {
+    assert.strictEqual(protocol, 1);
+    return request;
+  });
+
+describe("SystemdUnits through the host VM broker", () => {
+  it.live("starts, stops, lists and reads units as the broker's requests", () =>
+    Effect.gen(function* () {
+      const broker = yield* fakeBroker((request, { send }) => {
+        switch (request.op) {
+          case "list":
+            return send({ type: "units", units: [{ name: UNIT, activeState: "active" }] });
+          case "read":
+            return send({ type: "unit", state: request.unit === UNIT ? ACTIVE : null });
+          default:
+            return send({ type: "done" });
+        }
+      });
+      const units = brokerUnits(broker.socket);
+
+      yield* units.startTransient(UNIT, isolatedUnit(`${BINARIES}/f10-vm-launch`));
+      yield* units.startTransient(UNIT, isolatedUnit(SYSTEM_LAUNCHER, true));
+      yield* units.stop(UNIT);
+      yield* units.stop(UNIT, { wait: false });
+      assert.deepStrictEqual(yield* units.list("f10-vm-*"), [
+        { name: UNIT, activeState: "active" },
+      ]);
+      assert.deepStrictEqual(yield* units.read(UNIT), ACTIVE);
+      assert.strictEqual(yield* units.read("f10-vm-00000000000000ff.service"), undefined);
+
+      assert.deepStrictEqual(withoutProtocol(broker.requests), [
+        { op: "start", unit: UNIT, slot: 7, launcher: "app", writableSetup: false },
+        { op: "start", unit: UNIT, slot: 7, launcher: "system", writableSetup: true },
+        { op: "stop", unit: UNIT, wait: true },
+        { op: "stop", unit: UNIT, wait: false },
+        { op: "list" },
+        { op: "read", unit: UNIT },
+        { op: "read", unit: "f10-vm-00000000000000ff.service" },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("refuses what the broker can't express, without asking it", () =>
+    Effect.gen(function* () {
+      const broker = yield* fakeBroker((_request, { send }) => send({ type: "done" }));
+      const units = brokerUnits(broker.socket);
+      const app = isolatedUnit(`${BINARIES}/f10-vm-launch`);
+      const refusals: ReadonlyArray<SystemdUnits.TransientUnit> = [
+        {
+          ...app,
+          execStart: vmExecStart([
+            `${BINARIES}/f10-vm-launch`,
+            ...launcherArguments({
+              level: "contained",
+              slotDirectory: SLOT_DIRECTORY,
+              firecracker: `${BINARIES}/firecracker`,
+              writableSetup: false,
+            }),
+          ]),
+          sandbox: VM_UNIT_SANDBOX,
+        },
+        isolatedUnit("/home/ada/.var/app/app.f10code.F10Code/data/f10/vm/images/x/f10-vm-launch"),
+        { ...app, execStart: { path: "/bin/sh", argv: ["sh", "-c", "id"] } },
+        { ...app, workingDirectory: "/home/ada" },
+        { ...app, sandbox: { ...ISOLATED_UNIT_SANDBOX, ReadWritePaths: ["/home/ada"] } },
+        { ...app, sandbox: undefined },
+        { ...app, description: "Something else" },
+      ];
+      for (const unit of refusals) {
+        const error = yield* Effect.flip(units.startTransient(UNIT, unit));
+        assert.strictEqual(error._tag, "SystemdCallError");
+        assert.include(error.message, "host VM broker");
+      }
+      const listed = yield* Effect.flip(units.list("f10-vm-test-*"));
+      assert.strictEqual(listed._tag, "SystemdCallError");
+      assert.deepStrictEqual(broker.requests, []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("maps the broker's refusals to systemd's errors", () =>
+    Effect.gen(function* () {
+      const broker = yield* fakeBroker((request, { send }) => {
+        switch (request.op) {
+          case "start":
+            return send({
+              type: "error",
+              code: 75,
+              message: "the job ended failed",
+              method: "StartTransientUnit",
+              result: "failed",
+            });
+          case "stop":
+            return send({
+              type: "error",
+              code: 74,
+              message: "access denied",
+              method: "StopUnit",
+              dbusError: "org.freedesktop.DBus.Error.AccessDenied",
+            });
+          case "read":
+            return send({ type: "error", code: 73, message: "no user manager" });
+          default:
+            return send({ type: "error", code: 66, message: "slot folder is a symlink" });
+        }
+      });
+      const units = brokerUnits(broker.socket);
+
+      const job = yield* Effect.flip(
+        units.startTransient(UNIT, isolatedUnit(`${BINARIES}/f10-vm-launch`)),
+      );
+      assert.deepInclude(job, { _tag: "SystemdJobError", unit: UNIT, result: "failed" });
+      const call = yield* Effect.flip(units.stop(UNIT));
+      assert.deepInclude(call, {
+        _tag: "SystemdCallError",
+        method: "StopUnit",
+        unit: UNIT,
+        dbusError: "org.freedesktop.DBus.Error.AccessDenied",
+      });
+      assert.strictEqual((yield* Effect.flip(units.read(UNIT)))._tag, "SystemdConnectError");
+      const other = yield* Effect.flip(units.list("f10-vm-*"));
+      assert.strictEqual(other._tag, "SystemdCallError");
+      assert.include(other.message, "slot folder is a symlink");
+
+      // Never a guess at another protocol, and nothing reaches a missing broker.
+      const newer = yield* fakeBroker((_request, { send }) => send({ type: "done" }), {
+        protocol: 2,
+      });
+      const mismatch = yield* Effect.flip(brokerUnits(newer.socket).stop(UNIT));
+      assert.strictEqual(mismatch._tag, "SystemdConnectError");
+      assert.deepStrictEqual(newer.requests, []);
+      const missing = yield* Effect.flip(brokerUnits(`${broker.socket}.missing`).read(UNIT));
+      assert.strictEqual(missing._tag, "SystemdConnectError");
+      assert.strictEqual(
+        (yield* Effect.flip(brokerUnits(undefined).read(UNIT)))._tag,
+        "SystemdConnectError",
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("reads the unit when the broker hangs up on a start or stop, which still ran", () =>
+    Effect.gen(function* () {
+      let state: typeof ACTIVE | null = ACTIVE;
+      const broker = yield* fakeBroker((request, { send }) =>
+        request.op === "read" ? send({ type: "unit", state }) : Effect.void,
+      );
+      const units = brokerUnits(broker.socket);
+      const unit = isolatedUnit(`${BINARIES}/f10-vm-launch`);
+
+      yield* units.startTransient(UNIT, unit);
+      assert.strictEqual((yield* Effect.flip(units.stop(UNIT)))._tag, "SystemdCallError");
+      state = null;
+      yield* units.stop(UNIT);
+      assert.strictEqual(
+        (yield* Effect.flip(units.startTransient(UNIT, unit)))._tag,
+        "SystemdCallError",
+      );
+      assert.deepStrictEqual(
+        withoutProtocol(broker.requests).map((request) => request.op),
+        ["start", "read", "stop", "read", "stop", "read", "start", "read"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("watches a unit, resyncs after the broker hangs up, and ends the watch by closing", () =>
+    Effect.gen(function* () {
+      const inactive = { ...ACTIVE, mainPid: 0, activeState: "inactive", execMainStatus: 15 };
+      let watches = 0;
+      const lastClosed = yield* Deferred.make<void>();
+      const broker = yield* fakeBroker((_request, { send, closed }) =>
+        Effect.gen(function* () {
+          watches += 1;
+          yield* send({ type: "watching" });
+          if (watches === 1) {
+            yield* send({ type: "changed", state: ACTIVE });
+            yield* send({ type: "removed", state: inactive });
+            yield* send({ type: "removed", state: null });
+            return;
+          }
+          yield* send({ type: "changed", state: inactive });
+          yield* Deferred.await(closed);
+          yield* Deferred.succeed(lastClosed, undefined);
+        }),
+      );
+      const units = brokerUnits(broker.socket);
+
+      const events = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const stream = yield* units.watch(UNIT);
+          return yield* stream.pipe(Stream.take(5), Stream.runCollect);
+        }),
+      );
+      assert.deepStrictEqual(events, [
+        { _tag: "Changed", state: ACTIVE },
+        { _tag: "Removed", state: inactive },
+        { _tag: "Removed", state: undefined },
+        { _tag: "Resync" },
+        { _tag: "Changed", state: inactive },
+      ]);
+      yield* Deferred.await(lastClosed).pipe(Effect.timeout("5 seconds"));
+      assert.deepStrictEqual(withoutProtocol(broker.requests), [
+        { op: "watch", unit: UNIT },
+        { op: "watch", unit: UNIT },
+      ]);
+
+      const refused = yield* fakeBroker((_request, { send }) =>
+        send({ type: "error", code: 78, message: "not this home's VM" }),
+      );
+      const error = yield* Effect.flip(Effect.scoped(brokerUnits(refused.socket).watch(UNIT)));
+      assert.strictEqual(error._tag, "SystemdConnectError");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("is the VM runtime's host only in sandbox mode, read when the layer is built", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-runtime-" });
+      const appDir = path.join(runtimeDir, "app", "cz.example.F10Test");
+      yield* fs.makeDirectory(appDir, { recursive: true });
+      const broker = yield* fakeBroker(
+        (_request, { send }) => send({ type: "unit", state: ACTIVE }),
+        {
+          socket: path.join(appDir, "f10-vm-broker.sock"),
+        },
+      );
+
+      const sandboxed = yield* Layer.build(VmHost.layer).pipe(
+        Effect.provideService(SandboxMode, true),
+        Effect.provideService(HostProcess.Environment, {
+          XDG_RUNTIME_DIR: runtimeDir,
+          FLATPAK_ID: "cz.example.F10Test",
+        }),
+      );
+      assert.deepStrictEqual(
+        yield* Context.get(sandboxed, SystemdUnits.SystemdUnits).read(UNIT),
+        ACTIVE,
+      );
+      assert.strictEqual(broker.requests.length, 1);
+      assert.strictEqual(Context.get(sandboxed, VmLauncherHost).binaries, FLATPAK_VM_DIRECTORY);
+      assert.notStrictEqual(Context.get(sandboxed, VmSlotHost).slots, makeVmSlots);
+
+      const host = yield* Layer.build(VmHost.layer);
+      assert.isTrue(Option.isSome(Context.getOption(host, SystemdUnits.SystemdUnits)));
+      assert.isUndefined(Context.get(host, VmLauncherHost).binaries);
+      assert.strictEqual(Context.get(host, VmSlotHost).slots, makeVmSlots);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
