@@ -9,6 +9,7 @@ import {
   setWindowsPath,
   windowsEnvironmentValueCommand,
 } from "@t3tools/shared/shell";
+import { FLATPAK_SSH_AUTH_SOCKET } from "@t3tools/ssh/appIdentity";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -568,7 +569,13 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
     if (Option.isSome(mergedPath)) {
       config.env.PATH = mergedPath.value;
     }
-    if (!config.env.SSH_AUTH_SOCK && shellEnvironment.SSH_AUTH_SOCK) {
+    // In a Flatpak the host agent the user granted is the only one the sandbox can reach.
+    const flatpakAgent =
+      Boolean(config.env.FLATPAK_ID) &&
+      (yield* fileSystem.exists(FLATPAK_SSH_AUTH_SOCKET).pipe(Effect.orElseSucceed(() => false)));
+    if (flatpakAgent) {
+      config.env.SSH_AUTH_SOCK = FLATPAK_SSH_AUTH_SOCKET;
+    } else if (!config.env.SSH_AUTH_SOCK && shellEnvironment.SSH_AUTH_SOCK) {
       config.env.SSH_AUTH_SOCK = shellEnvironment.SSH_AUTH_SOCK;
     }
 

@@ -32,6 +32,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { SshClientArgs } from "./appIdentity.ts";
 import * as SshAuth from "./auth.ts";
 import {
   baseSshArgs,
@@ -1722,7 +1723,8 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
           stdin: "pipe" as const,
         };
   const sshCommand = yield* resolveSshCommand;
-  const tunnelCommand = [sshCommand, ...args];
+  const clientArgs = yield* SshClientArgs;
+  const tunnelCommand = [sshCommand, ...clientArgs, ...args];
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   if (controlPath !== null) {
     const fileSystemService = yield* FileSystem.FileSystem;
@@ -1756,7 +1758,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   });
   const child = yield* spawner
     .spawn(
-      ChildProcess.make(sshCommand, args, {
+      ChildProcess.make(sshCommand, [...clientArgs, ...args], {
         env: childEnvironment,
         extendEnv: true,
         stdin,

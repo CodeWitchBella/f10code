@@ -420,6 +420,8 @@ import {
   ServerSelfUpdateError,
   ServerNpmRelease,
   ServerNpmReleaseError,
+  ServerSshKey,
+  ServerSshKeyError,
   ServerNpmReleaseInput,
   ServerSelfUpdateInput,
   ServerSelfUpdateProgressEvent,
@@ -663,6 +665,7 @@ export const WS_METHODS = {
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
+  serverGetSshKey: "server.getSshKey",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
@@ -1190,6 +1193,13 @@ const WsServerCheckSecretSourceRpc = Rpc.make(WS_METHODS.serverCheckSecretSource
   payload: Schema.Struct({ source: SecretReference }),
   success: SecretSourceCheckResult,
   error: EnvironmentAuthorizationError,
+});
+
+/** Makes the key on first call; `null` outside sandbox mode, where ssh uses the user's own setup. */
+const WsServerGetSshKeyRpc = Rpc.make(WS_METHODS.serverGetSshKey, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(ServerSshKey),
+  error: Schema.Union([ServerSshKeyError, EnvironmentAuthorizationError]),
 });
 
 const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
@@ -2789,6 +2799,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
+  WsServerGetSshKeyRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
   WsServerUninstallAcpRegistryManagedBinaryRpc,
