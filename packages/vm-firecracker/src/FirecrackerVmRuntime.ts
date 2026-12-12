@@ -1255,6 +1255,9 @@ const make = Effect.gen(function* () {
       return Deferred.succeed(awake, undefined);
     });
     const dropPending = fs.remove(paths.pendingState, { force: true }).pipe(Effect.ignore);
+    // Firecracker resets vsock as it starts a snapshot, made or not: a VM that runs on after it
+    // must reattach its persistent processes, or the guest agent reaps them.
+    let vsockReset = false;
     const releaseRoom = Effect.sync(() => reservedRoom.delete(paths.directory));
 
     yield* Effect.gen(function* () {
@@ -1276,6 +1279,11 @@ const make = Effect.gen(function* () {
           Effect.andThen(fs.writeFileString(paths.inputs, vm.inputs, { mode: 0o600 })),
           Effect.andThen(fs.exists(paths.snapshot.memory)),
           Effect.tap((hasBase) => snapshotFiles(vm, hasBase)),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              vsockReset = true;
+            }),
+          ),
           // A diff without its base would restore a guest missing every page it left out.
           Effect.flatMap((hasBase) =>
             createSnapshot(
@@ -1335,6 +1343,7 @@ const make = Effect.gen(function* () {
         yield* Effect.logWarning("Could not hibernate a VM; stopping it", { threadId, reason });
         return yield* stopVm(entry, vm, stopHow);
       }
+      if (vsockReset) yield* reattachPersistent(entry, vm);
       yield* Effect.logInfo("Kept an idle VM running: it has open sessions or connections", {
         threadId,
         sessions: vm.leases,

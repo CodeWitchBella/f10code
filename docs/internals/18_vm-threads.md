@@ -622,7 +622,8 @@ memory then belongs to one moment of its data disk.
   restores over a disk it just created; anything that rewrites the data disk in place must delete
   the directory first.
 - **A restore resets vsock.** It drops guest agent connections and guest connections through the
-  proxy socket, so an idle VM hibernates only when it has neither: agent connections hold runtime
+  proxy socket (so does starting any snapshot, made or not: a VM that runs on after one reattaches
+  its persistent processes), so an idle VM hibernates only when it has neither: agent connections hold runtime
   leases, and the proxy counts connections. A new channel across vsock must be counted the same
   way, or hibernation silently cuts it. The exception is a persistent process (VM Claude): its
   agent session is detachable, so it holds a lease only while awake and is reattached by id after
