@@ -57,6 +57,10 @@ const READ_WRITE: [(&CStr, bool); 6] = [
     (c"vmstate", true),
     (c"vmstate.pending", true),
 ];
+/// A setup build's output (`THREAD_SETUP_FILE`), its VM's own until it moves to the store, so
+/// granted only when asked (`writableSetup`). A thread's `setup.img` is a hard link to the store's
+/// image, which the hard-link check refuses anyway.
+const SETUP: &CStr = c"setup.img";
 /// What Firecracker binds in `run`: its API socket and the vsock (`RUN_SOCKETS` in
 /// `FirecrackerVmRuntime.ts`, held equal by the fixture).
 const RUN_SOCKETS: [&CStr; 2] = [c"api.sock", c"v.sock"];
@@ -125,8 +129,9 @@ fn run_defaults(ids: Ids) -> Entries {
     ]
 }
 
-/// What `op` sets, in `vmAccess.ts`'s order, each with its whole ACL.
-fn targets(op: Op, ids: Ids) -> Vec<Target> {
+/// What `op` sets, in `vmAccess.ts`'s order, each with its whole ACL. `setup`: a setup build's,
+/// whose output follows the six files, as the server appends it.
+fn targets(op: Op, setup: bool, ids: Ids) -> Vec<Target> {
     let folder = |name, optional| Target {
         name,
         in_hibernation: false,
@@ -151,16 +156,22 @@ fn targets(op: Op, ids: Ids) -> Vec<Target> {
         return vec![run(R | X)];
     }
     let mut targets = vec![folder(c".", false), folder(HIBERNATION, true)];
-    targets.extend(READ_WRITE.iter().map(|&(name, in_hibernation)| Target {
-        name,
-        in_hibernation,
-        kind: Kind::File,
-        optional: true,
-        acl: Acl {
-            access: with_vm(R | W, ids.vm_uid, R | W),
-            default: None,
-        },
-    }));
+    let setup = setup.then_some((SETUP, false));
+    targets.extend(
+        READ_WRITE
+            .iter()
+            .chain(&setup)
+            .map(|&(name, in_hibernation)| Target {
+                name,
+                in_hibernation,
+                kind: Kind::File,
+                optional: true,
+                acl: Acl {
+                    access: with_vm(R | W, ids.vm_uid, R | W),
+                    default: None,
+                },
+            }),
+    );
     if op == Op::GrantVm {
         targets.push(run(R | W | X));
     }
@@ -343,11 +354,12 @@ fn set(fd: BorrowedFd, name: &str, kind: Kind, acl: &Acl) -> Result<(), Failure>
 }
 
 /// Sets `op`'s ACLs in the slot folder `slot` (a descriptor opened through no symlink, as
-/// `open_slot_dir` gives it), for the VM uid the broker derived itself.
-pub fn apply(op: Op, slot: BorrowedFd, ids: Ids) -> Result<(), Failure> {
+/// `open_slot_dir` gives it), for the VM uid the broker derived itself; `setup` adds a setup
+/// build's output.
+pub fn apply(op: Op, setup: bool, slot: BorrowedFd, ids: Ids) -> Result<(), Failure> {
     let mut opened = Vec::new();
     let mut hibernation: Option<OwnedFd> = None;
-    for target in targets(op, ids) {
+    for target in targets(op, setup, ids) {
         let dir = match (target.in_hibernation, &hibernation) {
             (false, _) => slot,
             (true, Some(fd)) => fd.as_fd(),
@@ -424,8 +436,8 @@ mod tests {
     }
 
     /// `vmAccess.ts`'s `restoreSpec` text for what `op` sets when `existing` exist.
-    fn spec(op: Op, directory: &str, existing: &[String], ids: Ids) -> String {
-        targets(op, ids)
+    fn spec(op: Op, setup: bool, directory: &str, existing: &[String], ids: Ids) -> String {
+        targets(op, setup, ids)
             .iter()
             .filter(|target| {
                 !target.optional || existing.iter().any(|name| *name == name_of(target))
@@ -442,6 +454,7 @@ mod tests {
 
     #[derive(Debug)]
     enum Json {
+        Bool(bool),
         Text(String),
         Number(u32),
         List(Vec<Json>),
@@ -511,6 +524,13 @@ mod tests {
                 }
                 Json::Object(fields)
             }
+            first @ ('t' | 'f') => {
+                let mut word = first.to_string();
+                while let Some(letter) = text.next_if(char::is_ascii_alphabetic) {
+                    word.push(letter);
+                }
+                Json::Bool(word == "true")
+            }
             first => {
                 let mut digits = first.to_string();
                 while let Some(digit) = text.next_if(char::is_ascii_digit) {
@@ -533,9 +553,13 @@ mod tests {
         let Json::List(cases) = golden.get("cases") else {
             panic!()
         };
-        assert_eq!(cases.len(), 4);
+        assert_eq!(cases.len(), 5);
         for case in cases {
             let op = Op::parse(&case.get("op").text()).unwrap();
+            let Json::Object(fields) = case else { panic!() };
+            let setup = fields
+                .iter()
+                .any(|(key, value)| key == "writableSetup" && matches!(value, Json::Bool(true)));
             let ids = Ids {
                 owner: case.get("owner").number(),
                 vm_uid: case.get("vmUid").number(),
@@ -545,7 +569,7 @@ mod tests {
             };
             let existing: Vec<String> = existing.iter().map(Json::text).collect();
             assert_eq!(
-                spec(op, &case.get("directory").text(), &existing, ids),
+                spec(op, setup, &case.get("directory").text(), &existing, ids),
                 case.get("spec").text(),
                 "{op:?} {existing:?}"
             );
@@ -600,7 +624,7 @@ mod tests {
         }
 
         fn apply(&self, op: Op) -> Result<(), Failure> {
-            apply(op, self.open().as_fd(), self.ids)
+            apply(op, false, self.open().as_fd(), self.ids)
         }
     }
 
@@ -641,7 +665,7 @@ mod tests {
         };
         std::fs::create_dir(slot.root.join("probe")).unwrap();
         let probe = folder(&slot.root.join("probe"));
-        let target = &targets(Op::RestrictRun, slot.ids)[0];
+        let target = &targets(Op::RestrictRun, false, slot.ids)[0];
         match set(probe.as_fd(), "probe", Kind::Folder, &target.acl) {
             Ok(()) => Some(slot),
             Err(failure) => {
@@ -713,7 +737,7 @@ mod tests {
         let Some(slot) = slot("grant") else { return };
         let ids = slot.ids;
         // A default ACL on the slot folder goes, as `setfacl --restore` drops one not listed.
-        let target = &targets(Op::GrantVm, ids)[8];
+        let target = &targets(Op::GrantVm, false, ids)[8];
         set(folder(&slot.dir).as_fd(), ".", Kind::Folder, &target.acl).unwrap();
         assert!(default(&slot.dir).is_some());
         std::fs::remove_file(slot.dir.join("hibernation/vmstate")).unwrap();
@@ -751,7 +775,7 @@ mod tests {
             return eprintln!("skipped: no /usr/bin/getfacl");
         }
         slot.apply(Op::GrantVm).unwrap();
-        for target in targets(Op::GrantVm, slot.ids) {
+        for target in targets(Op::GrantVm, false, slot.ids) {
             let output = std::process::Command::new("/usr/bin/getfacl")
                 .args(["-cpnE"])
                 .arg(slot.dir.join(name_of(&target)))
@@ -763,6 +787,30 @@ mod tests {
                 lines(&target.acl)
             );
         }
+    }
+
+    #[test]
+    fn grants_a_setup_builds_output_only_when_asked() {
+        let Some(slot) = slot("setup") else { return };
+        let output = slot.dir.join("setup.img");
+        std::fs::write(&output, "").unwrap();
+        slot.apply(Op::GrantVm).unwrap();
+        assert_eq!(access(&output), None);
+        apply(Op::GrantVm, true, slot.open().as_fd(), slot.ids).unwrap();
+        assert_eq!(
+            access(&output),
+            Some(xattr(&with_vm(R | W, slot.ids.vm_uid, R | W)))
+        );
+        // A thread's setup.img is the store's image, hard-linked: never granted.
+        std::fs::remove_file(&output).unwrap();
+        std::fs::hard_link(slot.outside.join("secret"), &output).unwrap();
+        let error = apply(Op::GrantVm, true, slot.open().as_fd(), slot.ids).unwrap_err();
+        assert_eq!(error.code, EXIT_SLOT_DIR);
+        assert!(
+            error.message.contains("setup.img has other hard links"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -785,7 +833,7 @@ mod tests {
         slot.apply(Op::GrantSnapshot).unwrap();
         assert!(access(&slot.dir.join("data.ext4")).is_some());
         // Its files are opened beneath its descriptor, so they are where it is.
-        let names: Vec<String> = targets(Op::GrantSnapshot, slot.ids)
+        let names: Vec<String> = targets(Op::GrantSnapshot, false, slot.ids)
             .iter()
             .filter(|target| target.in_hibernation)
             .map(path_of)
@@ -896,7 +944,7 @@ mod tests {
             owner: slot.ids.vm_uid,
             vm_uid: slot.ids.owner,
         };
-        let error = apply(Op::GrantVm, slot.open().as_fd(), not_owner).unwrap_err();
+        let error = apply(Op::GrantVm, false, slot.open().as_fd(), not_owner).unwrap_err();
         assert_eq!(error.message, "the slot folder is not yours");
     }
 
@@ -951,7 +999,7 @@ mod tests {
         symlink(&slot.outside, &slot.dir).unwrap();
         std::fs::create_dir(slot.outside.join("run")).unwrap();
         std::fs::write(slot.outside.join("data.ext4"), "").unwrap();
-        apply(Op::GrantVm, fd.as_fd(), slot.ids).unwrap();
+        apply(Op::GrantVm, false, fd.as_fd(), slot.ids).unwrap();
         assert!(access(&moved.join("data.ext4")).is_some());
         for name in ["run", "data.ext4"] {
             assert_eq!(access(&slot.outside.join(name)), None, "{name}");

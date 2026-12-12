@@ -123,6 +123,7 @@ describe("vmAccess", () => {
       readonly runSockets: ReadonlyArray<string>;
       readonly cases: ReadonlyArray<{
         readonly op: "grantVm" | "grantSnapshot" | "restrictRun";
+        readonly writableSetup?: boolean;
         readonly directory: string;
         readonly owner: number;
         readonly vmUid: number;
@@ -138,8 +139,20 @@ describe("vmAccess", () => {
     // restrictRun's sockets: the broker checks the same two.
     assert.deepStrictEqual(golden.runSockets, [RUN_SOCKETS.api, RUN_SOCKETS.vsock]);
     assert.isNotEmpty(golden.cases);
-    for (const { op, directory, owner, vmUid, existing, spec: expected } of golden.cases) {
-      const slotFiles = vmFilesIn(directory);
+    for (const {
+      op,
+      writableSetup,
+      directory,
+      owner,
+      vmUid,
+      existing,
+      spec: expected,
+    } of golden.cases) {
+      const own = vmFilesIn(directory);
+      // A setup build's output follows the VM's own files, as the runtime appends it.
+      const slotFiles = writableSetup
+        ? { ...own, readWrite: [...own.readWrite, `${directory}/setup.img`] }
+        : own;
       const present = existing.map((name) => `${directory}/${name}`);
       const vm = { owner, vmUid };
       assert.equal(
@@ -213,10 +226,11 @@ describe("vmAccess through the host VM broker", () => {
       );
       assert.equal(restricted.step, "restrict-run");
       assert.include(restricted.message, "run/v.sock is not a socket the VM's own uid bound");
-      // Its fixed names only: a setup build's image is not one of them.
-      const setup = vmFilesIn(slot);
+      // A setup build's output too, which the broker grants when asked; nothing else.
+      const own = vmFilesIn(slot);
+      yield* access.grantVm({ ...own, readWrite: [...own.readWrite, `${slot}/setup.img`] }, ids);
       const extra = yield* Effect.flip(
-        access.grantVm({ ...setup, readWrite: [...setup.readWrite, `${slot}/setup.img`] }, ids),
+        access.grantVm({ ...own, readWrite: [...own.readWrite, `${slot}/layer.sqfs`] }, ids),
       );
       assert.equal(extra.step, "grant");
       assert.include(extra.message, "host VM broker");
@@ -224,9 +238,10 @@ describe("vmAccess through the host VM broker", () => {
       assert.deepStrictEqual(
         broker.requests.map(({ protocol: _, ...request }) => request),
         [
-          { op: "grantVm", unit: vm.unit, slot: 42 },
-          { op: "grantSnapshot", unit: vm.unit, slot: 42 },
+          { op: "grantVm", writableSetup: false, unit: vm.unit, slot: 42 },
+          { op: "grantSnapshot", writableSetup: false, unit: vm.unit, slot: 42 },
           { op: "restrictRun", unit: vm.unit, slot: 42 },
+          { op: "grantVm", writableSetup: true, unit: vm.unit, slot: 42 },
         ],
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

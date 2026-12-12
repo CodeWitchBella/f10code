@@ -1801,7 +1801,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         const sent = (op: string): ReadonlyArray<FakeBrokerRequest> =>
           requests.filter((request) => request.op === op);
         assert.deepEqual(sent("allocate"), [{ op: "allocate", unit }]);
-        assert.deepEqual(sent("grantVm"), [{ op: "grantVm", unit, slot: 0 }]);
+        assert.deepEqual(sent("grantVm"), [{ op: "grantVm", writableSetup: false, unit, slot: 0 }]);
         assert.deepEqual(sent("start"), [
           { op: "start", unit, slot: 0, launcher: "app", writableSetup: false },
         ]);
