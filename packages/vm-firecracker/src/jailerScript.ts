@@ -378,9 +378,9 @@ export const renderUninstallJailerScript = (user: JailerScriptUser) => {
   const stores = JAILED_USER_FOLDERS.map((folder) => `"$root/${folder}"`).join(" ");
   const self = jailerUninstallPath(user.uid);
   return `#!/bin/sh
-# Removes F10 Code's jailed VM setup for ${user.name} (uid ${user.uid}). ${JAILER_DIRECTORY},
-# ${busPolicy} and the SELinux module ${SELINUX_MODULE} go too, unless another user's
-# setup still uses them.
+# Removes F10 Code's jailed VM setup for ${user.name} (uid ${user.uid}). The jailer and Firecracker
+# in ${JAILER_DIRECTORY}, ${busPolicy} and the SELinux module ${SELINUX_MODULE} go too,
+# unless another user's setup still uses them.
 #
 # Saved by the install script as ${self}; run it with sudo sh. With no arguments it
 # refuses while ${root} holds a jailed VM's disk: --yes deletes them, --keep-data keeps them.
@@ -475,7 +475,10 @@ if [ "$shared" = no ]; then
     if [ -d ${JAILED_STATE_ROOT} ]; then relabel; fi
   fi
   if [ ! -s "$ranges" ]; then /usr/bin/rm -f -- "$ranges" "$ranges.lock"; fi
-  /usr/bin/rm -rf -- "$libexec"
+  # Only the jailer's own files: the launcher's root install (vm install-launcher) shares the folder.
+  /usr/bin/rm -f -- "$libexec/jailer" "$libexec/firecracker" "$libexec/VERSION" ${selinuxModule} \
+    "$libexec/.jailer.f10-new" "$libexec/.firecracker.f10-new" "$libexec/.VERSION.f10-new"
+  /usr/bin/rmdir -- "$libexec" 2>/dev/null || :
   /usr/bin/rmdir -- ${JAILED_STATE_ROOT} 2>/dev/null || :
 fi
 
@@ -483,7 +486,7 @@ fi
 /usr/bin/busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig
 
 echo "Removed the jailed VM setup of $user (uid $uid)."
-if [ "$shared" = no ]; then echo "Removed $libexec and ${busPolicy}, unused by anyone else."; fi
+if [ "$shared" = no ]; then echo "Removed the jailer from $libexec, and ${busPolicy}, unused by anyone else."; fi
 }
 `;
 };

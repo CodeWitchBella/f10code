@@ -74,8 +74,9 @@ export const renderInstallLauncherScript = () => {
 # F10 Code's rootless VM launcher for Ubuntu. Read it, then run it with sudo sh. It installs:
 #   - ${LAUNCHER_PATH}: downloaded and checked against its pinned sha256
 #   - ${LAUNCHER_APPARMOR_PROFILE}: lets that launcher make user namespaces, which Ubuntu
-#     otherwise restricts. Anyone who can run the launcher can use that: ptrace it, or join the
-#     namespaces of the VMs it runs, for a user namespace with capabilities of their own
+#     otherwise restricts. In effect this lifts the restriction for this host's users: a user's
+#     process can ptrace a launcher that user started, or join a user namespace it made, and so
+#     hold capabilities in a user namespace, as any process can on Fedora and most distributions
 #   - ${KVM_UDEV_RULE}: /dev/kvm usable by every user, so each VM can run as its own uid
 #   - the uidmap and acl packages, for newuidmap, newgidmap and setfacl, if they're missing
 #   - ${LAUNCHER_UNINSTALL_PATH}, which removes it all again but the packages

@@ -280,7 +280,7 @@ export class VmRuntimeConfig extends Context.Service<
     readonly shutdownLimit?: Duration.Duration;
     /** The terminal command that installs the jailer setup (`… vm install-jailer | sudo sh`). */
     readonly installJailerCommand?: string;
-    /** The terminal command that lets the launcher make user namespaces where the host blocks them. */
+    /** The terminal command that sets up isolated VMs where the host needs root for it (`… vm install-launcher | sudo sh`). */
     readonly installIsolatedCommand?: string;
     /** Runs VMs as if the jailer weren't installed, so `vm:prove` can prove the rootless levels. */
     readonly ignoreJailer?: boolean;
