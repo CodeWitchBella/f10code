@@ -7,7 +7,9 @@ import { msg } from "gt-react";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
 import { releaseProjectDraftUploads } from "../lib/composerDraftUploads";
-import { waitForProjectRemoval } from "../state/entities";
+import { readProject, waitForProjectRemoval } from "../state/entities";
+import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import { hostCommandMachine, openHostFolderAccess } from "../components/HostFolderAccessDialog";
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
@@ -16,9 +18,12 @@ import { m } from "../i18n/messages";
 export function useRemoveClonedProject() {
   const router = useRouter();
   const deleteProject = useAtomCommand(projectEnvironment.delete, { reportFailure: false });
+  const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
 
   return async (projectRef: ScopedProjectRef) => {
     const draftStore = useComposerDraftStore.getState();
+    const workspaceRoot = readProject(projectRef)?.workspaceRoot;
     const result = await deleteProject({
       environmentId: projectRef.environmentId,
       // Leave deletion unforced so a thread created since the failed clone cannot be silently deleted.
@@ -34,6 +39,25 @@ export function useRemoveClonedProject() {
         }),
       );
       return false;
+    }
+    const environment = environments.find(
+      (candidate) => candidate.environmentId === projectRef.environmentId,
+    );
+    if (
+      result.value.hostFolderRevokeCommand !== undefined &&
+      environment !== undefined &&
+      workspaceRoot !== undefined
+    ) {
+      openHostFolderAccess({
+        kind: "revoke",
+        folders: [
+          {
+            path: workspaceRoot,
+            command: result.value.hostFolderRevokeCommand,
+            machine: hostCommandMachine(environment, primaryEnvironmentId),
+          },
+        ],
+      });
     }
     await waitForProjectRemoval(projectRef);
     // Re-read the route after deletion; the user may have left this project.

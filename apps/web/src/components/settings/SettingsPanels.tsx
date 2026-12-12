@@ -492,6 +492,20 @@ function AboutVersionSection() {
   );
 }
 
+/**
+ * A sandboxed server reads an empty `addProjectBaseDirectory` as its private projects folder and
+ * sends that folder, so the folder counts as the default there.
+ */
+function useAddProjectBaseDirectoryDefault() {
+  const { target, connectedEnvironments } = useSettingsScope();
+  const config = connectedEnvironments.find(
+    (environment) => environment.environmentId === target?.environmentId,
+  )?.serverConfig;
+  return config?.sandboxMode === true && config.newProjectsRoot !== undefined
+    ? config.newProjectsRoot
+    : DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory;
+}
+
 export function useSettingsRestore(onRestored?: () => void) {
   const messages = useMessages();
   const gt = useGT();
@@ -507,6 +521,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   } = useTheme();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const addProjectBaseDirectoryDefault = useAddProjectBaseDirectoryDefault();
 
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,
@@ -648,7 +663,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.newWorktreesStartFromOrigin
       ? [gt`New worktrees start from remote`]
       : []),
-    ...(settings.addProjectBaseDirectory !== DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
+    ...(settings.addProjectBaseDirectory !== addProjectBaseDirectoryDefault
       ? [gt`Add project base directory`]
       : []),
     ...(settings.ghqCloneLayout !== DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout
@@ -2053,6 +2068,11 @@ export function ThreadsSettingsPanel() {
     true,
   );
   const mixedAddProjectBaseDirectory = useScopedSettingsMixed(["addProjectBaseDirectory"]);
+  const addProjectBaseDirectoryDefault = useAddProjectBaseDirectoryDefault();
+  const sandboxedProjectsFolder =
+    addProjectBaseDirectoryDefault === DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory
+      ? null
+      : addProjectBaseDirectoryDefault;
   const mixedTextGenerationModel = useScopedSettingsMixed(["textGenerationModelSelection"]);
 
   return (
@@ -2062,10 +2082,13 @@ export function ThreadsSettingsPanel() {
           serverScoped
           settingKeys={["addProjectBaseDirectory"]}
           {...setting("add-project-starts-in")}
-          description={gt`Leave empty to use "~/" when the Add Project browser opens.`}
+          description={
+            sandboxedProjectsFolder === null
+              ? gt`Leave empty to use "~/" when the Add Project browser opens.`
+              : gt`Leave empty to clone into the app's own projects folder.`
+          }
           resetAction={
-            settings.addProjectBaseDirectory !==
-            DEFAULT_UNIFIED_SETTINGS.addProjectBaseDirectory ? (
+            settings.addProjectBaseDirectory !== addProjectBaseDirectoryDefault ? (
               <SettingResetButton
                 ariaLabel={gt`Reset add project base directory to default`}
                 onClick={() =>
@@ -2083,7 +2106,9 @@ export function ThreadsSettingsPanel() {
               value={mixedAddProjectBaseDirectory ? "" : settings.addProjectBaseDirectory}
               onCommit={(next) => updateSettings({ addProjectBaseDirectory: next })}
               normalizeDraft={resolvePastedPath}
-              placeholder={mixedAddProjectBaseDirectory ? gt`Mixed` : "~/"}
+              placeholder={
+                mixedAddProjectBaseDirectory ? gt`Mixed` : (sandboxedProjectsFolder ?? "~/")
+              }
               spellCheck={false}
               aria-label={gt`Add project base directory`}
             />

@@ -109,6 +109,12 @@ import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
+import { APP_BASE_NAME } from "../branding";
+import {
+  hostCommandMachine,
+  hostFolderOverrideOf,
+  openHostFolderAccess,
+} from "./HostFolderAccessDialog";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
@@ -857,6 +863,8 @@ function OpenCommandPaletteDialog(props: {
     environments.find((environment) => environment.environmentId === browseEnvironmentId) ?? null;
   const browseEnvironmentIsDesktopLocal =
     browseEnvironment !== null && isDesktopLocalConnectionTarget(browseEnvironment.entry.target);
+  // A sandboxed server neither creates a missing host folder nor reads a picked one.
+  const browseSandboxed = browseEnvironment?.serverConfig?.sandboxMode === true;
   // pickFolder routes desktop-local environments by pool id, not catalog environmentId.
   const browseDesktopInstanceId = (() => {
     if (!browseEnvironmentIsDesktopLocal || browseEnvironment === null) {
@@ -1232,7 +1240,15 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const startAddProjectBrowse = async (environmentId: EnvironmentId): Promise<void> => {
-    const initialQuery = getAddProjectInitialQueryForEnvironment(environmentId);
+    const config = environments.find(
+      (candidate) => candidate.environmentId === environmentId,
+    )?.serverConfig;
+    // A sandboxed server's default is its private projects folder; a host folder is the point here.
+    const initialQuery =
+      config?.sandboxMode === true &&
+      config.settings.addProjectBaseDirectory === config.newProjectsRoot
+        ? "~/"
+        : getAddProjectInitialQueryForEnvironment(environmentId);
     const initialBrowsePath = getBrowseDirectoryPath(initialQuery);
     const browseCwd = getBrowseCwdForEnvironment(environmentId);
     const view: CommandPaletteView = {
@@ -1299,20 +1315,27 @@ function OpenCommandPaletteDialog(props: {
     environmentId: EnvironmentId,
     readinessBySource: AddProjectRemoteSourceReadiness,
   ): CommandPaletteView["groups"] => {
-    const sourceItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [
-      {
-        kind: "action",
-        value: `action:add-project:${environmentId}:local`,
-        searchTerms: ["local", "folder", "directory", "browse"],
-        title: gt`Local folder`,
-        description: gt`Browse a folder on disk`,
-        icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
-        keepOpen: true,
-        run: async () => {
-          await startAddProjectBrowse(environmentId);
-        },
+    const sandboxed =
+      environments.find((candidate) => candidate.environmentId === environmentId)?.serverConfig
+        ?.sandboxMode === true;
+    const folderItem: CommandPaletteActionItem = {
+      kind: "action",
+      value: `action:add-project:${environmentId}:local`,
+      searchTerms: ["local", "folder", "directory", "browse", "host"],
+      title: sandboxed ? gt`Host folder` : gt`Local folder`,
+      description: sandboxed
+        ? gt`Enter a folder's path to give ${{ app: APP_BASE_NAME }} access to it`
+        : gt`Browse a folder on disk`,
+      icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
+      run: async () => {
+        await startAddProjectBrowse(environmentId);
       },
-    ];
+    };
+    // A sandboxed server sees a host folder only after the user grants it, so cloning leads.
+    const sourceItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = sandboxed
+      ? []
+      : [folderItem];
 
     if (newProjectsRootFor(environmentId) !== null) {
       sourceItems.unshift({
@@ -1396,6 +1419,13 @@ function OpenCommandPaletteDialog(props: {
           startAddProjectClone(environmentId, source);
         },
       });
+    }
+    if (sandboxed) {
+      const newProject = sourceItems.findIndex(
+        (item) => item.value === `action:add-project:${environmentId}:new`,
+      );
+      if (newProject !== -1) sourceItems.push(...sourceItems.splice(newProject, 1));
+      sourceItems.push(folderItem);
     }
 
     return [{ value: `sources:${environmentId}`, label: gt`Sources`, items: sourceItems }];
@@ -2412,6 +2442,15 @@ function OpenCommandPaletteDialog(props: {
     if (createResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(createResult)) {
         const error = squashAtomCommandFailure(createResult);
+        const override = hostFolderOverrideOf(error);
+        if (override !== null && environment !== undefined) {
+          openHostFolderAccess({
+            kind: "grant",
+            override,
+            machine: hostCommandMachine(environment, primaryEnvironmentId),
+          });
+          return;
+        }
         toastManager.add(
           stackedThreadToast({
             type: "error",
@@ -3028,7 +3067,7 @@ function OpenCommandPaletteDialog(props: {
         ? willCreateProjectPath
           ? gt`Create & Clone`
           : gt`Clone`
-        : willCreateProjectPath
+        : willCreateProjectPath && !browseSandboxed
           ? gt`Create & Add`
           : gt`Add`;
   const addShortcutLabel = hasHighlightedBrowseItem ? `${submitModifierLabel} Enter` : "Enter";
@@ -3056,6 +3095,7 @@ function OpenCommandPaletteDialog(props: {
   const canOpenProjectFromFileManager =
     isBrowsing &&
     browseEnvironmentId !== null &&
+    !browseSandboxed &&
     (workspaceFolder === null
       ? browseEnvironmentId === primaryEnvironmentId ||
         (browseEnvironmentIsDesktopLocal && browseDesktopInstanceId !== null)
@@ -3674,7 +3714,9 @@ function OpenCommandPaletteDialog(props: {
                 ? { emptyStateMessage: gt`Relative paths require an active project.` }
                 : willCreateProjectPath
                   ? {
-                      emptyStateMessage: gt`Press Enter to create this folder and add it as a project.`,
+                      emptyStateMessage: browseSandboxed
+                        ? gt`Press Enter to add this folder as a project.`
+                        : gt`Press Enter to create this folder and add it as a project.`,
                     }
                   : isThreadSearchPending
                     ? { emptyStateMessage: gt`Searching thread messages…` }
