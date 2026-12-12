@@ -5,6 +5,7 @@ import {
   hostCommandArgs,
   hostPath,
   parseFlatpakInfo,
+  serverRunsInSandbox,
   type FlatpakSandbox,
 } from "./DesktopFlatpak.ts";
 
@@ -33,6 +34,16 @@ describe("parseFlatpakInfo", () => {
     // `flatpak override --no-talk-name` leaves the name out or at `none`.
     expect(parseFlatpakInfo(info("org.freedesktop.Flatpak=none"))?.hostCommands).toBe(false);
     expect(parseFlatpakInfo("[Application]\nname=x\n")).toBeUndefined();
+  });
+});
+
+describe("serverRunsInSandbox", () => {
+  it("is true in a Flatpak that may not run host commands", () => {
+    const id = "app.f10code.F10Code";
+    expect(serverRunsInSandbox(id, info(""))).toBe(true);
+    expect(serverRunsInSandbox(id, undefined)).toBe(true);
+    expect(serverRunsInSandbox(id, info("org.freedesktop.Flatpak=talk"))).toBe(false);
+    expect(serverRunsInSandbox(undefined, info(""))).toBe(false);
   });
 });
 

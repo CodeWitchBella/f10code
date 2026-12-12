@@ -29,6 +29,8 @@ export interface MakeDesktopEnvironmentInput {
   readonly isPackaged: boolean;
   readonly resourcesPath: string;
   readonly runningUnderArm64Translation: boolean;
+  /** Set when this run's server runs in the Flatpak sandbox. */
+  readonly serverInFlatpakSandbox?: boolean;
 }
 
 export class DesktopEnvironment extends Context.Service<
@@ -162,6 +164,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
     homeDirectory,
     joinPath: path.join,
     t3Home: config.t3Home,
+    flatpakDataHome: input.serverInFlatpakSandbox ? config.xdgDataHome : Option.none(),
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;

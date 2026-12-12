@@ -5,6 +5,18 @@
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
   "e65bbe9fcd576a10": "OK",
+  "7efa63434248ed87": [
+    "Nothing from the earlier version carried over: its threads, projects, settings and sign-ins stay in ",
+    ["home"],
+    ", which the sandbox can't read. Threads and terminals on your computer are gone here; this app runs agents only in VM threads."
+  ],
+  "9e9176b5199facb6": "Sign in to Claude again. Your Claude settings, MCP servers and skills from your computer don't carry over either.",
+  "be31a633899eb721": [
+    "For threads on your computer and your earlier data, use the AppImage or the .deb, which still use ",
+    ["home"],
+    "."
+  ],
+  "12d1d96f47340b19": "T3 Code now runs in a sandbox",
   "0d4569fb5cff90e0": "Checking for a newer version…",
   "be924a534cb8ecc5": ["Version ", ["version"], " is available. It can contain a fix."],
   "72dea87608e4858d": ["Update to ", ["version"]],
