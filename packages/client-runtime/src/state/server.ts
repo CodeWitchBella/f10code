@@ -1987,6 +1987,12 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
+    /** A sandboxed server's own SSH key, made on first call, and the host agent opt-in. */
+    getSshKey: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-ssh-key",
+      tag: WS_METHODS.serverGetSshKey,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     prepareTriage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:prepare-triage",
       tag: WS_METHODS.serverPrepareTriage,

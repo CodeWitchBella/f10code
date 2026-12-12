@@ -85,6 +85,9 @@ export function useAvailableSettingsSearchItems() {
   const allEnvironmentsSandboxed =
     environments.length > 0 &&
     environments.every((environment) => environment.serverConfig?.sandboxMode === true);
+  const anyEnvironmentSandboxed = environments.some(
+    (environment) => environment.serverConfig?.sandboxMode === true,
+  );
   const primarySandboxed =
     environments.find((environment) => environment.environmentId === primaryEnvironmentId)
       ?.serverConfig?.sandboxMode === true;
@@ -124,5 +127,6 @@ export function useAvailableSettingsSearchItems() {
     hasMcpGatewayEnvironment,
     primarySandboxed,
     allEnvironmentsSandboxed,
+    anyEnvironmentSandboxed,
   });
 }
