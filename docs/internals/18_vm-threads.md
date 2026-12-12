@@ -21,7 +21,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   [`launcher.ts`](../../packages/vm-firecracker/src/launcher.ts) decides from the jailer setup and
   the launcher's `probe`; `chooseHome` in
   [`FirecrackerVmRuntime.ts`](../../packages/vm-firecracker/src/FirecrackerVmRuntime.ts) applies it.
-  Firecracker's seccomp filters apply at every level. [SECURITY.md](../../SECURITY.md) records what
+  Firecracker's seccomp filters apply at every level, and before them, while it builds or restores
+  a VM, a `@system-service` allowlist: the jailed unit's `SystemCallFilter=`, or the launcher's
+  ([`seccomp.rs`](../../nix/f10-vm-launch/src/seccomp.rs)). [SECURITY.md](../../SECURITY.md) records what
   each leaves in reach of an escape.
 - **Rootless levels start through `f10-vm-launch`.** The launcher is pinned, fixed-purpose and
   never general: it runs only the pinned bwrap and Firecracker, checked against sha256s built into
@@ -49,7 +51,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   (tun by its class, `char-misc`: systemd drops a path entry whose node is missing, and the
   jailer's `mknod` then fails), and its system call filter covers
   Firecracker until Firecracker installs its own, after the VM is built: booting and restoring a
-  snapshot run under the unit's filter alone. These live in the jailed unit only, since a user unit
+  snapshot (whose `vmstate` the VM's own uid can write) run under that filter alone. Rootless, the
+  launcher installs the same allowlist, less the jailer's mount calls, just before it execs
+  Firecracker. The bounding set and device policy live in the jailed unit only, since a user unit
   can't open `/dev/kvm` under a device policy. Never add `PrivateDevices=`, which hides
   `/dev/kvm` from the jailer.
 - **The polkit rule is narrow and fails closed.** The user starts, stops and cleans exactly their

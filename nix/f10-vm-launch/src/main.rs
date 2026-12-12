@@ -51,6 +51,7 @@ mod args;
 mod confine;
 mod ids;
 mod probe;
+mod seccomp;
 mod sha256;
 mod sys;
 
@@ -418,6 +419,7 @@ fn contained(args: Contained) -> Result<(), Failure> {
     let abi = confine::restrict(slot_dir.as_fd(), firecracker.as_fd(), args.writable_setup)
         .map_err(|message| failure(EXIT_LANDLOCK, message))?;
     eprintln!("f10-vm-launch: contained, Landlock ABI {abi}");
+    seccomp::install().map_err(or_fail(EXIT_SYSTEM, "seccomp"))?;
     let error = sys::execveat(firecracker.as_fd(), &FIRECRACKER_ARGV);
     Err(or_fail(EXIT_SYSTEM, "firecracker")(error))
 }
@@ -448,6 +450,7 @@ fn confine(writable_setup: bool) -> Result<(), Failure> {
     let abi = confine::restrict(work.as_fd(), firecracker, writable_setup)
         .map_err(|message| failure(EXIT_LANDLOCK, message))?;
     eprintln!("f10-vm-launch: isolated, Landlock ABI {abi}");
+    seccomp::install().map_err(or_fail(EXIT_SYSTEM, "seccomp"))?;
     let error = sys::execveat(firecracker, &FIRECRACKER_ARGV);
     Err(or_fail(EXIT_SYSTEM, "firecracker")(error))
 }
