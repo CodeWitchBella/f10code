@@ -1,9 +1,12 @@
-import type { ServerSshKey } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, type ServerSshKey } from "@t3tools/contracts";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
 
 import "~/index.css";
 import { render } from "../../../test/render";
-import { AppSshKeyView } from "./AppSshKeySettings";
+import { serverEnvironment } from "../../state/server";
+import { AppSshKeySettings, AppSshKeyView } from "./AppSshKeySettings";
 
 const key = (hostAgentConnected: boolean): ServerSshKey => ({
   publicKey: "ssh-ed25519 AAAAC3NzaTEST f10code",
@@ -46,4 +49,26 @@ it("says when the server keeps its own SSH setup", async () => {
 
   await expect.element(screen.getByText("This server uses its own SSH setup.")).toBeVisible();
   await expect.element(screen.getByText("Host SSH agent")).not.toBeInTheDocument();
+});
+
+it("reads the key through the guarded query", async () => {
+  const environmentId = EnvironmentId.make("sandboxed");
+  const sshKey = key(false);
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [serverEnvironment.getSshKey.permissionAtom(environmentId), true],
+      [serverEnvironment.sshKey({ environmentId, input: {} }), AsyncResult.success(sshKey)],
+    ],
+  });
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  await using screen = await render(
+    <RegistryContext value={registry}>
+      <AppSshKeySettings environmentId={environmentId} machine={null} />
+    </RegistryContext>,
+  );
+
+  await expect.element(screen.getByText(sshKey.publicKey)).toBeVisible();
+  await expect
+    .element(screen.getByText(sshKey.hostAgentGrantCommand, { exact: false }))
+    .toBeVisible();
 });

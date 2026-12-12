@@ -1,14 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ServerSshKey } from "@t3tools/contracts";
-import { msg, T, useGT, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { useEffect, useState } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { CommandBlock } from "../CommandBlock";
 import { Button } from "../ui/button";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -39,29 +37,17 @@ export function AppSshKeySettings({
   readonly machine: string | null;
 }) {
   const allowed = useAtomValue(serverEnvironment.getSshKey.permissionAtom(environmentId));
-  const getSshKey = useAtomCommand(serverEnvironment.getSshKey, { reportFailure: false });
-  const [state, setState] = useState<KeyState>({ kind: "loading" });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for its key, which it makes on the first ask, when the section shows
-  useEffect(() => {
-    if (!allowed) return;
-    let current = true;
-    void getSshKey({ environmentId, input: {} }).then((result) => {
-      if (!current) return;
-      if (result._tag === "Success") {
-        setState(result.value === null ? { kind: "none" } : { kind: "ready", key: result.value });
-        return;
-      }
-      const cause = squashAtomCommandFailure(result);
-      setState({
-        kind: "failed",
-        message: cause instanceof Error ? cause.message : null,
-      });
-    });
-    return () => {
-      current = false;
-    };
-  }, [allowed, environmentId, getSshKey]);
-
+  const key = useEnvironmentQuery(
+    allowed ? serverEnvironment.sshKey({ environmentId, input: {} }) : null,
+    useMessages(),
+  );
+  const state: KeyState = key.isSuccess
+    ? key.data === null
+      ? { kind: "none" }
+      : { kind: "ready", key: key.data }
+    : key.error !== null
+      ? { kind: "failed", message: key.error }
+      : { kind: "loading" };
   return <AppSshKeyView allowed={allowed} state={state} machine={machine} />;
 }
 
