@@ -969,9 +969,7 @@ export const make = Effect.gen(function* () {
       cliPath,
       shellEnvironmentPrepared,
       flatpakHost,
-      serverInFlatpakSandbox: yield* DesktopFlatpak.serverInSandbox.pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-      ),
+      serverInFlatpakSandbox: environment.serverInFlatpakSandbox,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),
     }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),

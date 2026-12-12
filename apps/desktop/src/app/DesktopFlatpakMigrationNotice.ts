@@ -7,24 +7,36 @@ import { msg } from "gt-i18n";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
-import * as DesktopFlatpak from "./DesktopFlatpak.ts";
 
 /**
  * A Flatpak whose server moved into the sandbox gets a new home, so nothing from its host-server
  * days carries over. Its window data (Electron's userData, in the app's own config folder) stays,
- * which tells an update from a new install. The sandbox home's database marks the notice seen.
+ * which tells an update from a new install. A marker in the new home records the decision, so the
+ * notice shows at most once and never on an install that started sandboxed.
  */
-export const isDue = Effect.fn("desktop.flatpakMigrationNotice.isDue")(function* (
-  userDataPath: string,
-) {
-  if (!(yield* DesktopFlatpak.serverInSandbox)) return false;
+const MARKER = "flatpak-sandbox-notice";
+
+const writeMarker = Effect.fn("desktop.flatpakMigrationNotice.writeMarker")(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  yield* fs.makeDirectory(environment.stateDir, { recursive: true });
+  yield* fs.writeFileString(path.join(environment.stateDir, MARKER), "");
+}, Effect.ignore);
+
+export const isDue = Effect.fn("desktop.flatpakMigrationNotice.isDue")(function* (
+  userDataPath: string,
+) {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  if (!environment.serverInFlatpakSandbox) return false;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const exists = (target: string) => fs.exists(target).pipe(Effect.orElseSucceed(() => false));
+  if (yield* exists(path.join(environment.stateDir, MARKER))) return false;
   // Checked before Electron gets this userData path: this run can't have written it yet.
-  if (!(yield* exists(path.join(userDataPath, "Local State")))) return false;
-  return !(yield* exists(path.join(environment.stateDir, "statev2.sqlite")));
+  if (yield* exists(path.join(userDataPath, "Local State"))) return true;
+  yield* writeMarker();
+  return false;
 });
 
 export const show = Effect.fn("desktop.flatpakMigrationNotice.show")(function* () {
@@ -52,4 +64,5 @@ export const show = Effect.fn("desktop.flatpakMigrationNotice.show")(function* (
       noLink: true,
     })
     .pipe(Effect.ignore);
+  yield* writeMarker();
 });

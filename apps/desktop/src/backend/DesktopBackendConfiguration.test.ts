@@ -73,6 +73,7 @@ function layerEnvironment(
     readonly otlpTracesUrl?: string;
     readonly otlpMetricsUrl?: string;
     readonly otlpLogsUrl?: string;
+    readonly serverInFlatpakSandbox?: boolean;
   },
 ) {
   return DesktopEnvironment.layer({
@@ -85,6 +86,7 @@ function layerEnvironment(
     isPackaged: options?.isPackaged ?? true,
     resourcesPath: options?.resourcesPath ?? "/missing/resources",
     runningUnderArm64Translation: false,
+    serverInFlatpakSandbox: options?.serverInFlatpakSandbox ?? false,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -115,6 +117,7 @@ const withHarness = <A, E, R>(
     | DesktopBackendConfiguration.DesktopBackendConfiguration
   >,
   prepared = true,
+  environmentOptions?: Parameters<typeof layerEnvironment>[1],
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -129,7 +132,7 @@ const withHarness = <A, E, R>(
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
-          Layer.provideMerge(layerEnvironment(baseDir)),
+          Layer.provideMerge(layerEnvironment(baseDir, environmentOptions)),
         ),
       ),
     );
@@ -303,6 +306,8 @@ describe("DesktopBackendConfiguration", () => {
         assert.notProperty(config.env, "CLAUDE_CONFIG_DIR");
         assert.isUndefined(config.env.ELECTRON_RUN_AS_NODE);
       }),
+      true,
+      { serverInFlatpakSandbox: true },
     ),
   );
 

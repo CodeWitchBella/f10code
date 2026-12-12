@@ -10,7 +10,6 @@ import {
   type LinuxPasswordStoreSwitch,
   type LinuxPasswordStorePreference,
 } from "../linuxSecretStorage.ts";
-import { FLATPAK_INFO_PATH, serverRunsInSandbox } from "./DesktopFlatpak.ts";
 import {
   resolveDesktopBaseDir,
   resolveDesktopStateDir,
@@ -22,6 +21,8 @@ interface EarlyDesktopSettingsInput {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly readFileString: (path: string) => string;
+  /** `DesktopFlatpak.serverInSandbox`, decided once for the process. */
+  readonly serverInFlatpakSandbox: boolean;
 }
 
 type EarlyLinuxElectronOptionsInput = EarlyDesktopSettingsInput;
@@ -54,21 +55,13 @@ const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
 
 function resolveEarlyDesktopSettingsPath(input: EarlyDesktopSettingsInput): string {
   const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
-  const readFlatpakInfo = () => {
-    try {
-      return input.readFileString(FLATPAK_INFO_PATH);
-    } catch {
-      return undefined;
-    }
-  };
   const baseDir = resolveDesktopBaseDir({
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
-    flatpakDataHome:
-      input.env.FLATPAK_ID && serverRunsInSandbox(input.env.FLATPAK_ID, readFlatpakInfo())
-        ? Option.fromNullishOr(trimNonEmpty(input.env.XDG_DATA_HOME))
-        : Option.none(),
+    flatpakDataHome: input.serverInFlatpakSandbox
+      ? Option.fromNullishOr(trimNonEmpty(input.env.XDG_DATA_HOME))
+      : Option.none(),
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,
