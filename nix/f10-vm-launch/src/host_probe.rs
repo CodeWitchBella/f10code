@@ -13,6 +13,9 @@ use crate::ids::{self, Range};
 use crate::json;
 use crate::probe::range_json;
 
+/// How long the user manager check may take; `probe`'s worst case is this plus two
+/// [`PROBE_TIMEOUT`]s.
+pub const USER_MANAGER_TIMEOUT: Duration = Duration::from_secs(2);
 /// As `PROBE_TIMEOUT` in `launcher.ts`.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A probe prints one short line; more than this is kept only in part.
@@ -41,19 +44,24 @@ pub struct SystemLauncher {
     pub probe: Option<Run>,
 }
 
-/// One of `/etc/subuid` and `/etc/subgid`: the caller's range, and the whole file for the server's
-/// `freeSubidRange`. Both `None` when the file is missing or unreadable.
+/// One of `/etc/subuid` and `/etc/subgid`: the caller's range, and every line's range without its
+/// owner, which is all the server's `freeSubidRange` reads. Empty when the file is missing or
+/// unreadable.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Subids {
     pub range: Option<Range>,
-    pub file: Option<String>,
+    pub ranges: Vec<Range>,
 }
+
+/// More than any real file holds; past it, the rest of the file is left unread.
+const MAX_SUBID_FILE: u64 = 256 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Report {
     /// The user can open `/dev/kvm` read-write (`access(2)`, as `probeHost`'s check).
     pub kvm: bool,
-    /// The broker could connect to the user manager and get an answer.
+    /// The broker authenticated to the user manager and got an answer within
+    /// [`USER_MANAGER_TIMEOUT`].
     pub user_manager: bool,
     pub subuid: Subids,
     pub subgid: Subids,
@@ -61,10 +69,6 @@ pub struct Report {
     pub app_launcher: Run,
     /// `None` while it is missing.
     pub system_launcher: Option<SystemLauncher>,
-}
-
-fn optional_string(text: Option<&str>) -> String {
-    text.map_or("null".into(), json::string)
 }
 
 impl Run {
@@ -87,6 +91,13 @@ impl Run {
 impl Report {
     /// The reply line: `{"type":"host",…}`.
     pub fn json(&self) -> String {
+        let mut all: Vec<Range> = [&self.subuid.ranges[..], &self.subgid.ranges[..]].concat();
+        all.sort_by_key(|range| (range.start, range.count));
+        all.dedup();
+        let ranges: Vec<String> = all
+            .into_iter()
+            .map(|range| range_json(Some(range)))
+            .collect();
         let system = self
             .system_launcher
             .as_ref()
@@ -100,27 +111,64 @@ impl Report {
                 )
             });
         format!(
-            "{{\"type\":\"host\",\"kvm\":{},\"userManager\":{},\"subuid\":{},\"subgid\":{},\"subuidFile\":{},\"subgidFile\":{},\"appLauncher\":{},\"systemLauncher\":{}}}",
+            "{{\"type\":\"host\",\"kvm\":{},\"userManager\":{},\"subuid\":{},\"subgid\":{},\"subidRanges\":[{}],\"appLauncher\":{},\"systemLauncher\":{}}}",
             self.kvm,
             self.user_manager,
             range_json(self.subuid.range),
             range_json(self.subgid.range),
-            optional_string(self.subuid.file.as_deref()),
-            optional_string(self.subgid.file.as_deref()),
+            ranges.join(","),
             self.app_launcher.json(),
             system
         )
     }
 }
 
-/// `path`'s text and the caller's line in it, matched as `caller_ranges` matches.
+/// A line's start and count as `freeSubidRange` reads them: the second and third fields, digits.
+fn any_range(line: &str) -> Option<Range> {
+    let mut fields = line.trim().split(':').skip(1);
+    let mut number = || {
+        let field = fields.next()?;
+        let digits =
+            !field.is_empty() && field.len() <= 15 && field.bytes().all(|b| b.is_ascii_digit());
+        digits.then(|| field.parse().ok()).flatten()
+    };
+    Some(Range {
+        start: number()?,
+        count: number()?,
+    })
+}
+
+/// The first [`MAX_SUBID_FILE`] bytes of `path`, whole lines only.
+fn read_bounded(path: &str) -> Option<String> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MAX_SUBID_FILE + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_SUBID_FILE {
+        bytes.truncate(MAX_SUBID_FILE as usize);
+        bytes.truncate(
+            bytes
+                .iter()
+                .rposition(|byte| *byte == b'\n')
+                .map_or(0, |end| end + 1),
+        );
+    }
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The caller's line in `path`, matched as `caller_ranges` matches, and every line's range.
 pub fn read_subids(path: &str, name: Option<&str>, uid: u32) -> Subids {
-    let file = std::fs::read_to_string(path).ok();
+    let Some(content) = read_bounded(path) else {
+        return Subids {
+            range: None,
+            ranges: Vec::new(),
+        };
+    };
     Subids {
-        range: file
-            .as_deref()
-            .and_then(|content| ids::subordinate_range(content, name, uid)),
-        file,
+        range: ids::subordinate_range(&content, name, uid),
+        ranges: content.lines().filter_map(any_range).collect(),
     }
 }
 
@@ -241,11 +289,23 @@ mod tests {
                     start: 524288,
                     count: 65536,
                 }),
-                file: Some("isabella:524288:65536\n".into()),
+                ranges: vec![
+                    Range {
+                        start: 524288,
+                        count: 65536,
+                    },
+                    Range {
+                        start: 100000,
+                        count: 65536,
+                    },
+                ],
             },
             subgid: Subids {
                 range: None,
-                file: None,
+                ranges: vec![Range {
+                    start: 524288,
+                    count: 65536,
+                }],
             },
             app_launcher: Run::Exited {
                 code: Some(0),
@@ -263,7 +323,7 @@ mod tests {
             concat!(
                 r#"{"type":"host","kvm":true,"userManager":false,"#,
                 r#""subuid":{"start":524288,"count":65536},"subgid":null,"#,
-                r#""subuidFile":"isabella:524288:65536\n","subgidFile":null,"#,
+                r#""subidRanges":[{"start":100000,"count":65536},{"start":524288,"count":65536}],"#,
                 r#""appLauncher":{"type":"exited","code":0,"stdout":"{\"landlockAbi\":9,\"version\":\"0.1.0\"}\n"},"#,
                 r#""systemLauncher":{"file":true,"uid":0,"mode":493,"probe":{"type":"timedOut"}}}"#
             )
@@ -312,35 +372,51 @@ mod tests {
     }
 
     #[test]
-    fn reads_the_callers_subids_and_the_whole_file() {
+    fn reads_the_callers_range_and_every_range_without_owners() {
         let scratch = Scratch::new("subids");
-        let content = "other:100000:65536\nme:165536:65536\n";
+        let other = Range {
+            start: 100000,
+            count: 65536,
+        };
+        let mine = Range {
+            start: 165536,
+            count: 65536,
+        };
+        // As `freeSubidRange`: owners ignored, malformed lines skipped, extra fields allowed.
+        let content = "other:100000:65536\nme:165536:65536\n# x:1:a\n  :7:8:9 \n\n";
         let path = scratch.file("subuid", content);
+        let seven = Range { start: 7, count: 8 };
         assert_eq!(
             read_subids(&path, Some("me"), 1000),
             Subids {
-                range: Some(Range {
-                    start: 165536,
-                    count: 65536
-                }),
-                file: Some(content.into()),
+                range: Some(mine),
+                ranges: vec![other, mine, seven],
             }
         );
-        // A file with no line for the caller still goes to the server, for `freeSubidRange`.
-        assert_eq!(
-            read_subids(&path, Some("nobody-here"), 1000),
-            Subids {
-                range: None,
-                file: Some(content.into()),
-            }
-        );
+        // A file with no line for the caller still gives the server the taken ranges.
+        assert_eq!(read_subids(&path, Some("nobody-here"), 1000).range, None);
     }
 
     #[test]
-    fn missing_or_unreadable_subid_files_are_null() {
+    fn reads_a_huge_subid_file_only_in_part() {
+        let scratch = Scratch::new("huge");
+        let line = "someone:100000:65536\n";
+        let lines = MAX_SUBID_FILE as usize / line.len() + 10;
+        let path = scratch.file(
+            "subuid",
+            &format!("{}me:1000000:65536\n", line.repeat(lines)),
+        );
+        let subids = read_subids(&path, Some("me"), 1000);
+        assert_eq!(subids.range, None);
+        assert_eq!(subids.ranges.len(), MAX_SUBID_FILE as usize / line.len());
+        assert!(subids.ranges.iter().all(|range| range.count == 65536));
+    }
+
+    #[test]
+    fn missing_or_unreadable_subid_files_give_nothing() {
         let none = Subids {
             range: None,
-            file: None,
+            ranges: Vec::new(),
         };
         let scratch = Scratch::new("unreadable");
         let missing = scratch.0.join("missing");
@@ -430,13 +506,20 @@ mod tests {
 
     #[test]
     fn probes_a_root_owned_launcher() {
-        // /bin/sh is root's and not writable by others on any host these tests run on; `sh probe`
-        // fails to open a script named "probe", which still counts as a run.
-        let system = system_launcher("/bin/sh", PROBE_TIMEOUT).unwrap();
+        // `true probe` reads no file. Nix's build sandbox has no /usr/bin/true, nor root.
+        let Some(system) = system_launcher("/usr/bin/true", PROBE_TIMEOUT) else {
+            return;
+        };
         if system.uid != 0 {
             return;
         }
         assert!(system.file);
-        assert!(matches!(system.probe, Some(Run::Exited { code: Some(c), .. }) if c != 0));
+        assert_eq!(
+            system.probe,
+            Some(Run::Exited {
+                code: Some(0),
+                stdout: String::new(),
+            })
+        );
     }
 }

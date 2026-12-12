@@ -674,9 +674,14 @@ fn probe_host(install: &Install) -> String {
     let name = ids::passwd_name(&passwd, uid);
     host_probe::Report {
         kvm: host_probe::read_writable(c"/dev/kvm"),
-        user_manager: manager_socket().is_ok_and(|socket| Connection::open(&socket).is_ok()),
+        user_manager: manager_socket().is_ok_and(|socket| {
+            Connection::open_within(&socket, host_probe::USER_MANAGER_TIMEOUT).is_ok()
+        }),
         subuid: host_probe::read_subids("/etc/subuid", name, uid),
         subgid: host_probe::read_subids("/etc/subgid", name, uid),
+        // `probe` reports what this process may do (user namespaces, /dev/kvm, Landlock): the
+        // broker's own unit must stay unhardened, or the answer describes its sandbox, not the
+        // launcher's VM units.
         app_launcher: host_probe::run(
             &install.launcher(Launcher::App),
             &["probe"],
