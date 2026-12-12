@@ -16,6 +16,14 @@ import * as NodePath from "node:path";
 export interface Needle {
   readonly label: string;
   readonly base64: string;
+  /** A secret's whole length: each match's bytes for that long are hashed for the host. */
+  readonly length?: number;
+}
+
+/** A real secret: the needle goes to the guest, the hash stays on the host to match against. */
+export interface Secret {
+  readonly needle: Needle;
+  readonly sha256: string;
 }
 
 const SECRET_PIECE_BYTES = 16;
@@ -26,22 +34,33 @@ export function needleFor(label: string, value: string): Needle {
 }
 
 /**
- * A real secret: only its first 16 bytes (half, if shorter), which every full copy contains.
+ * Only the secret's first 16 bytes (half, if shorter) go in, which every full copy contains.
  * The start, because tokens begin with public prefixes, so the least of the random part goes in.
  */
-export function secretNeedle(label: string, value: string): Needle {
+export function secretFor(label: string, value: string): Secret {
   const bytes = Buffer.from(value, "utf8");
   const piece = bytes.subarray(0, Math.min(SECRET_PIECE_BYTES, Math.ceil(bytes.length / 2)));
-  return { label, base64: piece.toString("base64") };
+  return {
+    needle: { label, base64: piece.toString("base64"), length: bytes.length },
+    sha256: sha256(bytes),
+  };
 }
 
-export const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
+export const sha256 = (bytes: Uint8Array | string) =>
+  NodeCrypto.createHash("sha256").update(bytes).digest("hex");
 
-export const countText = (data: Buffer, text: Buffer) => {
+/** How often `text` occurs, and for `length`, how often each hash of that many bytes from it. */
+export function findText(data: Buffer, text: Buffer, length?: number) {
   let count = 0;
-  for (let at = data.indexOf(text); at !== -1; at = data.indexOf(text, at + 1)) count++;
-  return count;
-};
+  const hashes: Record<string, number> = {};
+  for (let at = data.indexOf(text); at !== -1; at = data.indexOf(text, at + 1)) {
+    count++;
+    if (length === undefined) continue;
+    const hash = at + length <= data.length ? sha256(data.subarray(at, at + length)) : "cut off";
+    hashes[hash] = (hashes[hash] ?? 0) + 1;
+  }
+  return { count, hashes };
+}
 
 const errorCode = (error: unknown) =>
   error instanceof Error ? ((error as NodeJS.ErrnoException).code ?? error.message) : String(error);
@@ -88,19 +107,28 @@ interface SearchInput {
 
 /** Files under `roots` plus every readable process environment and command line. */
 function search(input: SearchInput) {
-  const hits: Record<string, { count: number; places: Array<string> }> = {};
-  const record = (label: string, count: number, place: string) => {
-    const hit = (hits[label] ??= { count: 0, places: [] });
-    hit.count += count;
-    if (count > 0 && hit.places.length < 8) hit.places.push(place);
+  const hits: Record<
+    string,
+    { count: number; places: Array<string>; hashes: Record<string, number> }
+  > = {};
+  const record = (label: string, found: ReturnType<typeof findText>, place: string) => {
+    const hit = (hits[label] ??= { count: 0, places: [], hashes: {} });
+    hit.count += found.count;
+    if (found.count > 0 && hit.places.length < 8) hit.places.push(place);
+    for (const [hash, count] of Object.entries(found.hashes)) {
+      hit.hashes[hash] = (hit.hashes[hash] ?? 0) + count;
+    }
   };
-  for (const { label } of input.needles) record(label, 0, "");
-  const texts = input.needles.map(({ label, base64 }) => ({
+  for (const { label } of input.needles) record(label, { count: 0, hashes: {} }, "");
+  const texts = input.needles.map(({ label, base64, length }) => ({
     label,
     text: Buffer.from(base64, "base64"),
+    length,
   }));
   const scan = (data: Buffer, place: string) => {
-    for (const { label, text } of texts) record(label, countText(data, text), place);
+    for (const { label, text, length } of texts) {
+      record(label, findText(data, text, length), place);
+    }
   };
   const files = { scanned: 0, bytes: 0, unreadable: 0, tooLarge: [] as Array<string> };
   for (const root of input.roots) {

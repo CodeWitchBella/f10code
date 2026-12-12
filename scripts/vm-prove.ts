@@ -76,7 +76,8 @@ import {
   type GuestProbes,
   needleFor,
   type Needle,
-  secretNeedle,
+  type Secret,
+  secretFor,
   sha256,
 } from "./vm-prove/guest-probe.ts";
 
@@ -494,10 +495,10 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
   const userdata = path.join(input.base, "userdata");
   const secrets = path.join(userdata, "secrets");
   yield* fs.makeDirectory(secrets, { recursive: true, mode: 0o700 });
-  const needles: Array<Needle> = [];
+  const needles: Array<Secret> = [];
   const addNeedle = (label: string, value: string | undefined) => {
     // Shorter values would match by chance; no credential is that short.
-    if (value !== undefined && value.length >= 12) needles.push(secretNeedle(label, value));
+    if (value !== undefined && value.length >= 12) needles.push(secretFor(label, value));
   };
   const secretPrefix = `provider-env-${base64Url(input.instanceId)}-`;
   const liveSecrets = path.join(live, "secrets");
@@ -2024,7 +2025,7 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
 const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   terminal: GuestTerminal,
   input: {
-    readonly needles: ReadonlyArray<Needle>;
+    readonly secrets: ReadonlyArray<Secret>;
     /** Probe 1's: host file contents the guest must not hold. */
     readonly canaries: ReadonlyArray<Needle>;
     readonly control: Needle;
@@ -2045,7 +2046,7 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
     {
       roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, VM_GUEST_USER_CONFIG, "/tmp", "/dev/shm"],
       needles: [
-        ...input.needles,
+        ...input.secrets.map((secret) => secret.needle),
         ...input.canaries,
         input.control,
         needleFor("environment control", envControl),
@@ -2078,7 +2079,15 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
       },
     ],
   });
-  const leaked = input.needles.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
+  // Any match fails; the hashes tell a whole copy of the secret from one of its first bytes only.
+  const leaked = input.secrets.flatMap((secret) => {
+    const hit = found.hits[secret.needle.label];
+    if (hit === undefined || hit.count === 0) return [];
+    const whole = hit.hashes[secret.sha256] ?? 0;
+    return [
+      `${secret.needle.label} whole ${whole}x, first bytes only ${hit.count - whole}x, at ${hit.places.join(", ")}`,
+    ];
+  });
   const prefixes = texts.filter(([label]) => (found.hits[label]?.count ?? 0) > 0);
   const controls = [input.control.label, "environment control"].map(
     (label) => `${label} ${found.hits[label]?.count ?? 0}x`,
@@ -2126,13 +2135,11 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
     ),
     check(
       P,
-      `No secret of the instance or host appears in guest files, env or command lines (${input.needles.length} secrets)`,
-      input.needles.length > 0 && leaked.length === 0 && controlsFound,
+      `No secret of the instance or host appears in guest files, env or command lines (${input.secrets.length} secrets)`,
+      input.secrets.length > 0 && leaked.length === 0 && controlsFound,
       `${found.files.scanned} files (${found.files.bytes} bytes), ${found.processes.environReadable.length}/${found.processes.total} process environments` +
-        `${claudeScanned ? " incl. the Claude CLI" : ""}; secrets: ${input.needles.map((needle) => needle.label).join(", ")}; controls: ${controls.join(", ")}` +
-        (leaked.length === 0
-          ? ""
-          : `; LEAKED: ${leaked.map((needle) => `${needle.label} at ${found.hits[needle.label]?.places.join(", ")}`).join("; ")}`),
+        `${claudeScanned ? " incl. the Claude CLI" : ""}; secrets: ${input.secrets.map((secret) => secret.needle.label).join(", ")}; controls: ${controls.join(", ")}` +
+        (leaked.length === 0 ? "" : `; LEAKED: ${leaked.join("; ")}`),
     ),
     check(
       P,
@@ -2696,8 +2703,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       checks.push(...(yield* proveAllowlist(terminal, blockedNotices(projection))));
       checks.push(
         ...(yield* proveCredentials(terminal, {
-          // Made for this run, so it may go in whole.
-          needles: [...needles, needleFor("network credential", networkCredential)],
+          secrets: [...needles, secretFor("network credential", networkCredential)],
           canaries: [
             needleFor("decoy secret", fixtures.decoyCanary),
             needleFor("other project", fixtures.otherCanary),

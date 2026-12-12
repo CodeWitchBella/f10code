@@ -1,17 +1,22 @@
 import { assert, it } from "@effect/vitest";
 
-import { countText, secretNeedle } from "./guest-probe.ts";
+import { findText, secretFor } from "./guest-probe.ts";
 
-it("sends only a secret's first bytes, which still find every full copy", () => {
-  const secret = "sk-test-0123456789abcdefghijklmnopqrstuvwxyz";
-  const piece = Buffer.from(secretNeedle("secret", secret).base64, "base64");
-  assert.strictEqual(piece.toString(), secret.slice(0, 16));
+it("sends a secret's first bytes, and hashes each match so the host tells whole copies apart", () => {
+  const value = "sk-test-0123456789abcdefghijklmnopqrstuvwxyz";
+  const secret = secretFor("secret", value);
+  const piece = Buffer.from(secret.needle.base64, "base64");
+  assert.strictEqual(piece.toString(), value.slice(0, 16));
   assert.strictEqual(
-    Buffer.from(secretNeedle("short", "0123456789ab").base64, "base64").toString(),
+    Buffer.from(secretFor("short", "0123456789ab").needle.base64, "base64").toString(),
     "012345",
   );
+  const other = `${value.slice(0, 20)}-a-different-token-entirely`;
   const data = Buffer.from(
-    `${secret}\nTOKEN=${secret.slice(1)}\x00CLAUDE_CODE_OAUTH_TOKEN=${secret}x\n${secret.slice(0, 15)}`,
+    `${value}\nTOKEN=${value.slice(1)}\x00OTHER=${other}\x00CLAUDE_CODE_OAUTH_TOKEN=${value}x\n${value.slice(0, 30)}`,
   );
-  assert.strictEqual(countText(data, piece), 2);
+  const found = findText(data, piece, secret.needle.length);
+  assert.strictEqual(found.count, 4);
+  assert.strictEqual(found.hashes[secret.sha256], 2);
+  assert.strictEqual(found.hashes["cut off"], 1);
 });
