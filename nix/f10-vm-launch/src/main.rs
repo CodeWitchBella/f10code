@@ -12,9 +12,10 @@
 //!       Maps a new user namespace's uid and gid 0 to the caller and 1 to the caller's subordinate
 //!       id `start + count - 1 - N` (N below count / 2), through /usr/bin/newuidmap and
 //!       /usr/bin/newgidmap. As its root, binds DIR and this launcher where uid 1 can reach them
-//!       without the caller's home, drops to uid 1 with no groups or capabilities and
-//!       no_new_privs, and execs bwrap, which jails `/f10-vm-launch confine` with only /dev/kvm and
-//!       DIR (as /work). That confines itself with Landlock and execs Firecracker.
+//!       without the caller's home, drops to uid 1 with no groups or capabilities, a session
+//!       keyring of its own and no_new_privs, and execs bwrap, which jails `/f10-vm-launch confine`
+//!       with only /dev/kvm and DIR (as /work). That confines itself with Landlock and a system
+//!       call allowlist (seccomp.rs) and execs Firecracker.
 //!
 //!   f10-vm-launch contained --slot-dir DIR --firecracker FILE [--writable-setup]
 //!       As the caller, with no namespace of its own: confines itself with Landlock on DIR and
@@ -373,6 +374,8 @@ fn isolated(args: Isolated) -> Result<(), Failure> {
     sys::result(unsafe { libc::setgroups(0, std::ptr::null()) }).map_err(system("setgroups"))?;
     sys::result(unsafe { libc::setresgid(1, 1, 1) }).map_err(system("setresgid"))?;
     sys::result(unsafe { libc::setresuid(1, 1, 1) }).map_err(system("setresuid"))?;
+    // The unit's session keyring stays possessed across setresuid; the VM's uid gets an empty one.
+    sys::join_new_session_keyring().map_err(system("session keyring"))?;
     sys::clear_capabilities().map_err(system("capset"))?;
     sys::prctl(libc::PR_SET_NO_NEW_PRIVS, 1).map_err(system("no_new_privs"))?;
     sys::result(unsafe { libc::chdir(c"/".as_ptr()) }).map_err(system("chdir"))?;

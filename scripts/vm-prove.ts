@@ -1479,6 +1479,29 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
     ...reachable(file, pathAcls, vmIds, need),
   }));
 
+  // A process's keyrings can't be read from outside it; what can: the unit's own session keyring
+  // is fresh, not the user's, and the VM's uid owns keys, which only the launcher's join of an
+  // empty session keyring of its own makes (Firecracker makes none).
+  const keyringMode = yield* exec(
+    "systemctl",
+    ["--user", "show", "-P", "KeyringMode", record.unit],
+    {
+      env: {
+        PATH: "/usr/bin:/bin",
+        XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR,
+        DBUS_SESSION_BUS_ADDRESS: env.DBUS_SESSION_BUS_ADDRESS,
+      },
+    },
+  ).pipe(
+    Effect.map((result) => result.stdout.trim() || `(none: ${result.stderr.trim()})`),
+    Effect.catch((error) => Effect.succeed(`(unread: ${error.message})`)),
+  );
+  const keyUser = (yield* read("/proc/key-users"))
+    .split("\n")
+    .map((line) => line.trim().split(/[:\s/]+/u))
+    .find((fields) => fields[0] === String(vmUid));
+  const vmKeys = Number(keyUser?.[2] ?? 0);
+
   const recordFile = path.join(record.directory, RECORD_FILE);
   const acls = yield* readAcls([runDirectory, recordFile]);
   const accessOf = (file: string) => {
@@ -1525,6 +1548,12 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
       "Two running VMs run as two different uids",
       second !== undefined && first.ownUid && second.ownUid && first.vmUid !== second.vmUid,
       second === undefined ? `no second VM: ${noSecond}` : `${first.describe}; ${second.describe}`,
+    ),
+    check(
+      P,
+      "Its session keyring is its own, not the user's",
+      knownUid && keyringMode === "private" && vmKeys > 0,
+      `${record.unit} KeyringMode=${keyringMode}; /proc/key-users: uid ${vmUid} owns ${vmKeys} key(s)`,
     ),
     check(
       P,

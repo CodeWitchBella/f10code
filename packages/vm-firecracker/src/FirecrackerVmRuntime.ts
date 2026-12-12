@@ -1418,7 +1418,8 @@ const make = Effect.gen(function* () {
     const level = paths.home.level;
     const launcher = launch.launcher;
     // The user manager hands units its whole environment (SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS
-    // and more), and UnsetEnvironment= only takes names. MainPID is the launcher's (isolated, then
+    // and more), and UnsetEnvironment= only takes names. KeyringMode: the user manager's default
+    // links the user's keyrings into the unit's; the isolated launcher then joins one of its own. MainPID is the launcher's (isolated, then
     // bwrap's), not Firecracker's: nothing here reads it, and a stop ends the whole unit.
     const transient = (argv: ReadonlyArray<string>, sandbox: UnitSandbox) =>
       manager.startTransient(paths.unit, {
@@ -1450,7 +1451,7 @@ const make = Effect.gen(function* () {
         // namespace systemd makes for it. The launcher's jail stands in for them. UMask:
         // Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they
         // inherit from run/'s default ACL takes effect.
-        { UMask: "0007" },
+        { UMask: "0007", KeyringMode: "private" },
       );
     } else {
       starting = transient(
@@ -1465,6 +1466,7 @@ const make = Effect.gen(function* () {
         ],
         {
           ...VM_UNIT_SANDBOX,
+          KeyringMode: "private",
           ReadWritePaths: [paths.directory],
           // A user manager namespaces only inside a user namespace, here of the user's own uid.
           PrivateUsersEx: "self",

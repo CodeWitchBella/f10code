@@ -101,7 +101,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   ([`systemdUnits.ts`](../../packages/vm-firecracker/src/systemdUnits.ts)), with the thread
   directory as its working directory. It starts through `env -i`: a unit inherits the user
   manager's whole environment (SSH agent, session bus, display), and the process an escape lands
-  in must hold none of it. Contained, it gets the jailed unit's sandboxing inside a user namespace
+  in must hold none of it. The same goes for keyrings: the user manager's units inherit the user's
+  session keyring, which a process keeps across `setresuid`, so the unit has `KeyringMode=private`
+  and the isolated launcher joins an empty session keyring as the VM's uid. Contained, it gets the jailed unit's sandboxing inside a user namespace
   of the user's own uid (a user manager namespaces only there), with only the thread directory
   writable and no `PrivateTmp=`, which would hide a T3 home under `/tmp`. Isolated, its only
   property is `UMask=0007`: every `VM_UNIT_SANDBOX` property breaks `newuidmap` in a user unit

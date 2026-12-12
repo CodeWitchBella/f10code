@@ -2093,7 +2093,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, "bwrap"),
         ]);
         assert.equal(unit?.workingDirectory, slot);
-        assert.deepEqual(unit?.sandbox, { UMask: "0007" });
+        assert.deepEqual(unit?.sandbox, { UMask: "0007", KeyringMode: "private" });
         // Granted to the VM's own uid before the start, and taken back after it failed.
         assert.include(acls[0], `user:${vmUid}:--x`);
         const after = NodeChildProcess.execFileSync("getfacl", ["-pn", slot], { encoding: "utf8" });
@@ -2144,6 +2144,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         ]);
         assert.equal(unit?.sandbox?.["NoNewPrivileges"], true);
         assert.equal(unit?.sandbox?.["PrivateUsersEx"], "self");
+        assert.equal(unit?.sandbox?.["KeyringMode"], "private");
         assert.deepEqual(unit?.sandbox?.["ReadWritePaths"], [thread.directory]);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
