@@ -23,6 +23,8 @@ import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
+import { ClaudeDriver } from "./Drivers/ClaudeDriver.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
@@ -85,6 +87,12 @@ export const deriveProviderInstanceConfigMap = (
 
   return merged as ProviderInstanceConfigMap;
 };
+
+/** A sandboxed server runs agents only in VM threads, and only Claude runs in one. */
+export const sandboxBlockedReason = (driver: ProviderDriverKind): string | undefined =>
+  driver === ClaudeDriver.driverKind
+    ? undefined
+    : "This app runs agents only in VM threads, and only Claude runs there.";
 
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
 
@@ -197,12 +205,14 @@ export const layer: Layer.Layer<
       serverSettings.managedPolicy,
       yield* HostProcess.Environment,
     );
-    // Instances of drivers the policy leaves out stay listed, as unavailable, so their threads
-    // explain why instead of losing their provider.
+    const sandboxMode = yield* SandboxMode;
+    // Instances of drivers the policy or sandbox leaves out stay listed, as unavailable, so their
+    // threads explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
       drivers: BUILT_IN_DRIVERS,
       configMap: initialConfigMap,
       blockedReason: (driver) =>
+        (sandboxMode ? sandboxBlockedReason(driver) : undefined) ??
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
