@@ -23682,7 +23682,6 @@
   "4e6f634ba10b2326": "Disponible en hilos de VM",
   "67fca599f09327d6": "Carpeta del host",
   "d0e73ee4cf66ac72": ["Escribe la ruta de una carpeta para dar acceso a ", ["app"]],
-  "66da578b3938905e": "Pulsa Enter para añadir esta carpeta como proyecto.",
   "b0f62c31258832a2": "Quitar el acceso a la carpeta",
   "ee70733f90949126": [
     "El proyecto se ha eliminado, pero ",
@@ -23754,53 +23753,6 @@
       "v": "v"
     },
     " a esta carpeta"
-  ],
-  "1c55752e8072ff9e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " se ejecuta en un sandbox y aún no puede ver ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ". Ejecuta esto en una terminal de este equipo, reinicia ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " y vuelve a añadir la carpeta."
-  ],
-  "7a3abbded8aaf458": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " se ejecuta en un sandbox y aún no puede ver ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ". Ejecuta esto en una terminal de ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    ", reinicia ",
-    {
-      "i": 5,
-      "v": "v"
-    },
-    " allí y vuelve a añadir la carpeta."
   ],
   "ee7004e921f292cd": "La API del portapapeles no está disponible al copiar la clave SSH.",
   "e0effcfa47cada11": "No se pudo copiar la clave SSH al portapapeles.",
@@ -23890,6 +23842,58 @@
     },
     " allí."
   ],
-  "fe6ac0415d69d4e0": "Déjalo vacío para clonar en la carpeta de proyectos propia de la app.",
-  "b0bb051066e940ab": "ssh clave clave pública agente flatpak sandbox clave de despliegue authorized_keys"
+  "b0bb051066e940ab": "ssh clave clave pública agente flatpak sandbox clave de despliegue authorized_keys",
+  "5385fd1cda4c69be": "Pulsa Enter para añadir esta carpeta. Debe existir ya: créala primero si no existe.",
+  "c0506a43c357e117": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se ejecuta en un sandbox y aún no puede ver ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crea la carpeta en este equipo si no existe, porque Flatpak omite las carpetas que faltan. Luego ejecuta esto en una terminal, reinicia ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " y vuelve a intentarlo."
+  ],
+  "87d1a15b4bc74ec1": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " se ejecuta en un sandbox y aún no puede ver ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crea la carpeta en ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " si no existe, porque Flatpak omite las carpetas que faltan. Luego ejecuta esto en una terminal allí, reinicia ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " allí y vuelve a intentarlo."
+  ],
+  "b9f82046054d47ef": [
+    "Déjalo vacío para clonar en la carpeta de proyectos propia de la app. En otro lugar, ",
+    ["app"],
+    " solo clona en una carpeta a la que le hayas dado acceso; un clon allí muestra el comando que debes ejecutar."
+  ]
 }

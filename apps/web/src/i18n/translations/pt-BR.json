@@ -23701,7 +23701,6 @@
   "4e6f634ba10b2326": "Disponível em threads de VM",
   "67fca599f09327d6": "Pasta do host",
   "d0e73ee4cf66ac72": ["Digite o caminho de uma pasta para dar acesso a ela ao ", ["app"]],
-  "66da578b3938905e": "Pressione Enter para adicionar esta pasta como projeto.",
   "b0f62c31258832a2": "Remover o acesso à pasta",
   "ee70733f90949126": [
     "O projeto foi removido, mas o ",
@@ -23775,55 +23774,6 @@
       "v": "v"
     },
     " acesso a esta pasta"
-  ],
-  "1c55752e8072ff9e": [
-    "O ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " roda em um sandbox e ainda não vê ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ". Execute isto em um terminal neste computador, reinicie o ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " e adicione a pasta novamente."
-  ],
-  "7a3abbded8aaf458": [
-    "O ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " roda em um sandbox e ainda não vê ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ". Execute isto em um terminal em ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    ", reinicie o ",
-    {
-      "i": 5,
-      "v": "v"
-    },
-    " lá e adicione a pasta novamente."
   ],
   "ee7004e921f292cd": "A API da área de transferência não está disponível ao copiar a chave SSH.",
   "e0effcfa47cada11": "Não foi possível copiar a chave SSH para a área de transferência.",
@@ -23914,6 +23864,60 @@
     },
     " lá."
   ],
-  "fe6ac0415d69d4e0": "Deixe vazio para clonar na pasta de projetos do próprio app.",
-  "b0bb051066e940ab": "ssh chave chave pública agente flatpak sandbox chave de implantação authorized_keys"
+  "b0bb051066e940ab": "ssh chave chave pública agente flatpak sandbox chave de implantação authorized_keys",
+  "5385fd1cda4c69be": "Pressione Enter para adicionar esta pasta. Ela já precisa existir: crie-a primeiro se não existir.",
+  "c0506a43c357e117": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e ainda não vê ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crie a pasta neste computador se ela não existir, pois o Flatpak ignora pastas ausentes. Depois execute isto em um terminal, reinicie o ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " e tente novamente."
+  ],
+  "87d1a15b4bc74ec1": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e ainda não vê ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crie a pasta em ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " se ela não existir, pois o Flatpak ignora pastas ausentes. Depois execute isto em um terminal lá, reinicie o ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " lá e tente novamente."
+  ],
+  "b9f82046054d47ef": [
+    "Deixe vazio para clonar na pasta de projetos do próprio app. Em outros lugares, o ",
+    ["app"],
+    " só clona em uma pasta à qual você deu acesso; um clone lá mostra o comando a executar."
+  ]
 }

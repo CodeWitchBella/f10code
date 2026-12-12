@@ -23376,7 +23376,6 @@
   "4e6f634ba10b2326": "Available in VM threads",
   "67fca599f09327d6": "Host folder",
   "d0e73ee4cf66ac72": ["Enter a folder's path to give ", ["app"], " access to it"],
-  "66da578b3938905e": "Press Enter to add this folder as a project.",
   "b0f62c31258832a2": "Remove access to the folder",
   "ee70733f90949126": [
     "The project is removed, but ",
@@ -23451,58 +23450,6 @@
       "v": "v"
     },
     " access to this folder"
-  ],
-  "1c55752e8072ff9e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " runs in a sandbox and can't see",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " ",
-    "yet. Run this in a terminal on this computer, restart ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    ", then add the folder again."
-  ],
-  "7a3abbded8aaf458": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " runs in a sandbox and can't see",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " ",
-    "yet. Run this in a terminal on ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    ", restart ",
-    {
-      "i": 5,
-      "v": "v"
-    },
-    " ",
-    "there, then add the folder again."
   ],
   "ee7004e921f292cd": "Clipboard API is unavailable while copying the SSH key.",
   "e0effcfa47cada11": "Failed to copy the SSH key to the clipboard.",
@@ -23595,6 +23542,63 @@
     " ",
     "there."
   ],
-  "fe6ac0415d69d4e0": "Leave empty to clone into the app's own projects folder.",
-  "b0bb051066e940ab": "ssh key public key agent flatpak sandbox deploy key authorized_keys"
+  "b0bb051066e940ab": "ssh key public key agent flatpak sandbox deploy key authorized_keys",
+  "5385fd1cda4c69be": "Press Enter to add this folder. It must already exist: create it first if it doesn't.",
+  "c0506a43c357e117": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " runs in a sandbox and can't see",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "yet. Create the folder on this computer if it doesn't exist, since Flatpak skips missing folders. Then run this in a terminal, restart ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", and try again."
+  ],
+  "87d1a15b4bc74ec1": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " runs in a sandbox and can't see",
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "yet. Create the folder on ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " if it doesn't exist, since Flatpak skips missing folders. Then run this in a terminal there, restart",
+    " ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " there, and try again."
+  ],
+  "b9f82046054d47ef": [
+    "Leave empty to clone into the app's own projects folder. ",
+    ["app"],
+    " clones elsewhere only into a folder you've given it; a clone there shows the command to run."
+  ]
 }

@@ -23744,7 +23744,6 @@
   "4e6f634ba10b2326": "In VM-Threads verfügbar",
   "67fca599f09327d6": "Host-Ordner",
   "d0e73ee4cf66ac72": ["Gib den Pfad eines Ordners ein, um ", ["app"], " Zugriff darauf zu geben"],
-  "66da578b3938905e": "Drücke Enter, um diesen Ordner als Projekt hinzuzufügen.",
   "b0f62c31258832a2": "Zugriff auf den Ordner entfernen",
   "ee70733f90949126": [
     "Das Projekt ist entfernt, aber ",
@@ -23815,53 +23814,6 @@
       "v": "v"
     },
     " Zugriff auf diesen Ordner geben"
-  ],
-  "1c55752e8072ff9e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " läuft in einer Sandbox und sieht ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " noch nicht. Führe dies in einem Terminal auf diesem Computer aus, starte ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " neu und füge den Ordner dann erneut hinzu."
-  ],
-  "7a3abbded8aaf458": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " läuft in einer Sandbox und sieht ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " noch nicht. Führe dies in einem Terminal auf ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    " aus, starte ",
-    {
-      "i": 5,
-      "v": "v"
-    },
-    " dort neu und füge den Ordner dann erneut hinzu."
   ],
   "ee7004e921f292cd": "Die Zwischenablage-API ist beim Kopieren des SSH-Schlüssels nicht verfügbar.",
   "e0effcfa47cada11": "Der SSH-Schlüssel konnte nicht in die Zwischenablage kopiert werden.",
@@ -23951,6 +23903,58 @@
     },
     " dort dann neu."
   ],
-  "fe6ac0415d69d4e0": "Leer lassen, um in den eigenen Projektordner der App zu klonen.",
-  "b0bb051066e940ab": "ssh schlüssel öffentlicher schlüssel agent flatpak sandbox deploy key authorized_keys"
+  "b0bb051066e940ab": "ssh schlüssel öffentlicher schlüssel agent flatpak sandbox deploy key authorized_keys",
+  "5385fd1cda4c69be": "Drücke Enter, um diesen Ordner hinzuzufügen. Er muss bereits existieren: Lege ihn zuerst an, falls nicht.",
+  "c0506a43c357e117": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " läuft in einer Sandbox und sieht ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " noch nicht. Lege den Ordner auf diesem Computer an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Führe dann dies in einem Terminal aus, starte ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " neu und versuche es erneut."
+  ],
+  "87d1a15b4bc74ec1": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " läuft in einer Sandbox und sieht ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " noch nicht. Lege den Ordner auf ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Führe dann dies dort in einem Terminal aus, starte ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " dort neu und versuche es erneut."
+  ],
+  "b9f82046054d47ef": [
+    "Leer lassen, um in den eigenen Projektordner der App zu klonen. Woanders klont ",
+    ["app"],
+    " nur in einen Ordner, den du freigegeben hast; ein Klon dorthin zeigt den Befehl dafür."
+  ]
 }

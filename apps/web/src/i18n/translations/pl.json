@@ -25318,7 +25318,6 @@
   "4e6f634ba10b2326": "Dostępny w wątkach VM",
   "67fca599f09327d6": "Folder hosta",
   "d0e73ee4cf66ac72": ["Wpisz ścieżkę folderu, aby dać do niego dostęp ", ["app"]],
-  "66da578b3938905e": "Naciśnij Enter, aby dodać ten folder jako projekt.",
   "b0f62c31258832a2": "Usuń dostęp do folderu",
   "ee70733f90949126": [
     "Projekt został usunięty, ale ",
@@ -25390,53 +25389,6 @@
       "v": "v"
     },
     " dostęp do tego folderu"
-  ],
-  "1c55752e8072ff9e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " działa w piaskownicy i jeszcze nie widzi ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ". Uruchom to w terminalu na tym komputerze, uruchom ponownie ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    ", a następnie dodaj folder jeszcze raz."
-  ],
-  "7a3abbded8aaf458": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " działa w piaskownicy i jeszcze nie widzi ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ". Uruchom to w terminalu na ",
-    {
-      "i": 4,
-      "v": "v"
-    },
-    ", uruchom tam ponownie ",
-    {
-      "i": 5,
-      "v": "v"
-    },
-    ", a następnie dodaj folder jeszcze raz."
   ],
   "ee7004e921f292cd": "Interfejs API schowka jest niedostępny podczas kopiowania klucza SSH.",
   "e0effcfa47cada11": "Nie udało się skopiować klucza SSH do schowka.",
@@ -25526,6 +25478,58 @@
     },
     "."
   ],
-  "fe6ac0415d69d4e0": "Pozostaw puste, aby klonować do własnego folderu projektów aplikacji.",
-  "b0bb051066e940ab": "ssh klucz klucz publiczny agent flatpak piaskownica sandbox klucz wdrożeniowy authorized_keys"
+  "b0bb051066e940ab": "ssh klucz klucz publiczny agent flatpak piaskownica sandbox klucz wdrożeniowy authorized_keys",
+  "5385fd1cda4c69be": "Naciśnij Enter, aby dodać ten folder. Musi już istnieć: jeśli nie istnieje, najpierw go utwórz.",
+  "c0506a43c357e117": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " działa w piaskownicy i jeszcze nie widzi ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Jeśli folder nie istnieje, utwórz go na tym komputerze, bo Flatpak pomija brakujące foldery. Następnie uruchom to w terminalu, uruchom ponownie ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " i spróbuj jeszcze raz."
+  ],
+  "87d1a15b4bc74ec1": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " działa w piaskownicy i jeszcze nie widzi ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Jeśli folder nie istnieje, utwórz go na ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", bo Flatpak pomija brakujące foldery. Następnie uruchom to tam w terminalu, uruchom tam ponownie ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " i spróbuj jeszcze raz."
+  ],
+  "b9f82046054d47ef": [
+    "Pozostaw puste, aby klonować do własnego folderu projektów aplikacji. Gdzie indziej ",
+    ["app"],
+    " klonuje tylko do folderu, do którego dasz mu dostęp; klon w takim miejscu pokaże polecenie do uruchomienia."
+  ]
 }
