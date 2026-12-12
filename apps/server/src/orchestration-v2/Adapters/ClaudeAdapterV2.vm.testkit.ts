@@ -14,7 +14,7 @@ describe("ClaudeAdapterV2 VM threads", () => {
   it.effect("opens a VM thread's turns in its VM with a mirror under the T3 home", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { openInputs } = yield* captureSdkExecutablePaths(
+        const { openInputs, runtime } = yield* captureSdkExecutablePaths(
           "/home/host-user/.local/bin/claude",
           [{ name: "ANTHROPIC_API_KEY", value: "sk-ant-api-host-secret", sensitive: true }],
           ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -36,6 +36,10 @@ describe("ClaudeAdapterV2 VM threads", () => {
           "/home/agent/.t3/attachments",
         ]);
         assert.isUndefined(opened?.options.mcpServers);
+        // Compaction forks and reopens the session on the host.
+        assert.isUndefined(runtime.prepareCompaction);
+        assert.isUndefined(runtime.applyPreparedCompaction);
+        assert.isUndefined(runtime.discardPreparedCompaction);
       }),
     ).pipe(
       Effect.provide(

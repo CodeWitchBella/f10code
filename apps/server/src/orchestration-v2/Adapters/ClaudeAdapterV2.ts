@@ -17551,9 +17551,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               message: { ...turnInput.message, text: "/compact" },
             }),
           compactionRequiresUnpinnedHead: true,
-          prepareCompaction,
-          applyPreparedCompaction,
-          discardPreparedCompaction,
+          // Preparing forks and reopens the session on the host, outside a VM thread's VM.
+          ...(vmExecution === undefined
+            ? { prepareCompaction, applyPreparedCompaction, discardPreparedCompaction }
+            : {}),
           compactionThreshold: (nativeThreadId: string) =>
             backgroundCompactionEnabled.pipe(
               Effect.map((enabled) =>

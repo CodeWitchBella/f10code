@@ -1671,7 +1671,7 @@ export const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(
     ...turnInput,
     appThread: { ...turnInput.appThread, branch: "t3/vm-thread" },
   });
-  return { executablePaths, taskToolEnvironment, openInputs };
+  return { executablePaths, taskToolEnvironment, openInputs, runtime };
 });
 
 describe("ClaudeAdapterV2 executable path", () => {
