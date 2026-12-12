@@ -5,6 +5,18 @@
   "be9c862bf6362cf6": "Gib den vollständigen Pfad zu einem Build-Ordner mit index.html ein.",
   "2fcf62b16083c240": "Die Frontend-Einstellung konnte nicht gespeichert werden",
   "e65bbe9fcd576a10": "OK",
+  "7efa63434248ed87": [
+    "Aus der früheren Version wurde nichts übernommen: Ihre Threads, Projekte, Einstellungen und Anmeldungen bleiben in ",
+    ["home"],
+    ", das die Sandbox nicht lesen kann. Threads und Terminals auf deinem Computer gibt es hier nicht mehr; diese App führt Agenten nur in VM-Threads aus."
+  ],
+  "9e9176b5199facb6": "Melde dich erneut bei Claude an. Deine Claude-Einstellungen, MCP-Server und Skills von deinem Computer werden ebenfalls nicht übernommen.",
+  "be31a633899eb721": [
+    "Für Threads auf deinem Computer und deine früheren Daten verwende das AppImage oder das .deb-Paket, die weiterhin ",
+    ["home"],
+    " verwenden."
+  ],
+  "12d1d96f47340b19": "T3 Code läuft jetzt in einer Sandbox",
   "0d4569fb5cff90e0": "Nach einer neueren Version wird gesucht…",
   "be924a534cb8ecc5": [
     "Version ",

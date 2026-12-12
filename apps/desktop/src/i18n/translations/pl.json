@@ -5,6 +5,18 @@
   "be9c862bf6362cf6": "Podaj pełną ścieżkę do folderu kompilacji z plikiem index.html.",
   "2fcf62b16083c240": "Nie udało się zapisać wyboru interfejsu",
   "e65bbe9fcd576a10": "OK",
+  "7efa63434248ed87": [
+    "Nic nie zostało przeniesione z wcześniejszej wersji: jej wątki, projekty, ustawienia i logowania pozostają w ",
+    ["home"],
+    ", którego piaskownica nie może odczytać. Wątków i terminali na Twoim komputerze tu już nie ma; ta aplikacja uruchamia agentów tylko w wątkach VM."
+  ],
+  "9e9176b5199facb6": "Zaloguj się ponownie do Claude. Twoje ustawienia Claude, serwery MCP i umiejętności z komputera również nie zostały przeniesione.",
+  "be31a633899eb721": [
+    "Do wątków na komputerze i wcześniejszych danych używaj AppImage lub pakietu .deb, które nadal korzystają z ",
+    ["home"],
+    "."
+  ],
+  "12d1d96f47340b19": "T3 Code działa teraz w piaskownicy",
   "0d4569fb5cff90e0": "Sprawdzanie, czy jest nowsza wersja…",
   "be924a534cb8ecc5": ["Wersja ", ["version"], " jest dostępna. Może zawierać poprawkę."],
   "72dea87608e4858d": ["Zaktualizuj do wersji ", ["version"]],
