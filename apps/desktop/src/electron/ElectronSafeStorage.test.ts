@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import type * as Electron from "electron";
 import { beforeEach, vi } from "vite-plus/test";
@@ -32,9 +31,6 @@ const withSafeStorage = <A, E>(
           HostProcess.Environment,
           host.flatpak ? { FLATPAK_ID: "app.f10code.F10Code" } : {},
         ),
-        FileSystem.layerNoop({
-          readFileString: () => Effect.succeed("[Instance]\napp-path=/var/lib/flatpak/app/x\n"),
-        }),
       ),
     ),
   );
@@ -45,6 +41,7 @@ const linux = { platform: "linux", flatpak: false } as const;
 describe("ElectronSafeStorage", () => {
   beforeEach(() => {
     for (const mock of Object.values(safeStorage)) mock.mockReset();
+    safeStorage.getSelectedStorageBackend.mockReturnValue("gnome_libsecret");
   });
 
   it.effect("keeps only the Secret portal's v12 ciphertext in a Flatpak", () =>
@@ -65,18 +62,36 @@ describe("ElectronSafeStorage", () => {
     ),
   );
 
-  it.effect("accepts what the async API gives outside a Flatpak, as before", () =>
+  it.effect("reads the keyring's secrets asynchronously outside a Flatpak, never writing v10", () =>
     withSafeStorage(linux, (storage) =>
       Effect.gen(function* () {
-        safeStorage.encryptStringAsync.mockResolvedValue(ciphertext("v10"));
-        assert.deepEqual(yield* storage.encryptString("token"), ciphertext("v10"));
+        safeStorage.encryptStringAsync.mockResolvedValue(ciphertext("v11"));
+        assert.deepEqual(yield* storage.encryptString("token"), ciphertext("v11"));
         safeStorage.decryptStringAsync.mockResolvedValue({
           result: "token",
           shouldReEncrypt: false,
         });
         assert.equal(yield* storage.decryptString(ciphertext("v11")), "token");
         assert.equal(safeStorage.encryptString.mock.calls.length, 0);
-        assert.equal(safeStorage.decryptString.mock.calls.length, 0);
+
+        // The async API's silent fallback when the keyring is unreachable.
+        safeStorage.encryptStringAsync.mockResolvedValue(ciphertext("v10"));
+        const error = yield* Effect.flip(storage.encryptString("token"));
+        assert.equal(error._tag, "ElectronSafeStorageEncryptError");
+      }),
+    ),
+  );
+
+  it.effect("keeps the sync API for KWallet, which has no async key provider", () =>
+    withSafeStorage(linux, (storage) =>
+      Effect.gen(function* () {
+        safeStorage.getSelectedStorageBackend.mockReturnValue("kwallet6");
+        safeStorage.encryptString.mockReturnValue(ciphertext("v11"));
+        safeStorage.decryptString.mockReturnValue("token");
+        assert.deepEqual(yield* storage.encryptString("token"), ciphertext("v11"));
+        assert.equal(yield* storage.decryptString(ciphertext("v11")), "token");
+        assert.equal(safeStorage.encryptStringAsync.mock.calls.length, 0);
+        assert.equal(safeStorage.decryptStringAsync.mock.calls.length, 0);
       }),
     ),
   );
@@ -90,14 +105,20 @@ describe("ElectronSafeStorage", () => {
     }),
   );
 
-  it.effect("reports data a Flatpak can't decrypt apart from a broken v12 secret", () =>
+  it.effect("tells old data, a lost portal key and an unavailable portal apart in a Flatpak", () =>
     withSafeStorage(flatpak, (storage) =>
       Effect.gen(function* () {
         safeStorage.decryptStringAsync.mockRejectedValue(new Error("no key"));
         const legacy = yield* Effect.flip(storage.decryptString(ciphertext("v11")));
         assert.equal(legacy._tag, "ElectronSafeStorageUnreadableError");
-        const broken = yield* Effect.flip(storage.decryptString(ciphertext("v12")));
-        assert.equal(broken._tag, "ElectronSafeStorageDecryptError");
+
+        safeStorage.encryptStringAsync.mockResolvedValue(ciphertext("v10"));
+        const unavailable = yield* Effect.flip(storage.decryptString(ciphertext("v12")));
+        assert.equal(unavailable._tag, "ElectronSafeStorageUnavailableError");
+
+        safeStorage.encryptStringAsync.mockResolvedValue(ciphertext("v12"));
+        const lost = yield* Effect.flip(storage.decryptString(ciphertext("v12")));
+        assert.equal(lost._tag, "ElectronSafeStorageDecryptError");
 
         // Read through the Secret Service while the Flatpak may still reach it.
         safeStorage.decryptStringAsync.mockResolvedValue({

@@ -59,6 +59,11 @@ export const read = Effect.gen(function* () {
   );
 });
 
+/** Whether this process runs in a Flatpak. Fails closed: `FLATPAK_ID` alone counts. */
+export const isSandboxed = Effect.gen(function* () {
+  return Boolean((yield* HostProcess.Environment).FLATPAK_ID);
+});
+
 /** Whether the server runs on the host: in a Flatpak that may run host commands. */
 export const hostServer = read.pipe(Effect.map(Option.filter((sandbox) => sandbox.hostCommands)));
 

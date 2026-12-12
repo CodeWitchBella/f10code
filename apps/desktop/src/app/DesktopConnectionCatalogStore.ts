@@ -73,6 +73,7 @@ const DesktopConnectionCatalogStoreMigrationOperation = Schema.Literals([
 const DesktopConnectionCatalogStoreProtectionOperation = Schema.Literals([
   "check-encryption-availability",
   "encrypt-catalog",
+  "decrypt-catalog",
 ]);
 
 export class DesktopConnectionCatalogStoreWriteError extends Schema.TaggedError<DesktopConnectionCatalogStoreWriteError>()(
@@ -500,6 +501,14 @@ export const make = Effect.gen(function* () {
           ElectronSafeStorageUnreadableError: (error) =>
             preserveUndecryptableCatalog(snapshot.raw, encryptedCatalog, error).pipe(
               Effect.as(Option.none<string>()),
+            ),
+          ElectronSafeStorageUnavailableError: (cause) =>
+            Effect.fail(
+              new DesktopConnectionCatalogStoreProtectionError({
+                operation: "decrypt-catalog",
+                catalogPath,
+                cause,
+              }),
             ),
         }),
       );

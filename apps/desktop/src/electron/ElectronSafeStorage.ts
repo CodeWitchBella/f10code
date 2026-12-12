@@ -59,11 +59,24 @@ export class ElectronSafeStorageUnreadableError extends Schema.TaggedError<Elect
   }
 }
 
+/** The Secret portal can't decrypt now (keyring locked or not started): retry, don't reset. */
+export class ElectronSafeStorageUnavailableError extends Schema.TaggedError<ElectronSafeStorageUnavailableError>()(
+  "ElectronSafeStorageUnavailableError",
+  {
+    ...electronSafeStorageErrorFields,
+  },
+) {
+  override get message(): string {
+    return "The Secret portal is unavailable, so saved secrets can't be read until it is.";
+  }
+}
+
 export const ElectronSafeStorageError = Schema.Union([
   ElectronSafeStorageAvailabilityError,
   ElectronSafeStorageEncryptError,
   ElectronSafeStorageDecryptError,
   ElectronSafeStorageUnreadableError,
+  ElectronSafeStorageUnavailableError,
 ]);
 export type ElectronSafeStorageError = typeof ElectronSafeStorageError.Type;
 
@@ -78,7 +91,9 @@ export class ElectronSafeStorage extends Context.Service<
       value: Uint8Array,
     ) => Effect.Effect<
       string,
-      ElectronSafeStorageDecryptError | ElectronSafeStorageUnreadableError
+      | ElectronSafeStorageDecryptError
+      | ElectronSafeStorageUnreadableError
+      | ElectronSafeStorageUnavailableError
     >;
     readonly selectedStorageBackend: Effect.Effect<Option.Option<string>>;
   }
@@ -107,31 +122,35 @@ export const make = Effect.fn("ElectronSafeStorage.make")(function* (
   const platform = yield* HostProcess.Platform;
   // The sandbox can only reach the Secret portal, and `isAsyncEncryptionAvailable()` is true
   // even when the async API falls back to v10, so only the ciphertext itself is trusted.
-  const flatpak = Option.isSome(yield* DesktopFlatpak.read);
+  const flatpak = yield* DesktopFlatpak.isSandboxed;
   const encryptError = (cause: unknown) => new ElectronSafeStorageEncryptError({ cause });
   const decryptError = (cause: unknown) => new ElectronSafeStorageDecryptError({ cause });
   // Linux reads its key asynchronously, which is how a Flatpak reaches the Secret portal.
-  const encrypt =
-    platform === "linux"
-      ? (value: string) =>
-          Effect.tryPromise({
-            try: () => safeStorage.encryptStringAsync(value),
-            catch: encryptError,
-          })
-      : (value: string) =>
-          Effect.try({ try: () => safeStorage.encryptString(value), catch: encryptError });
-  const decrypt =
-    platform === "linux"
-      ? (value: Uint8Array) =>
-          Effect.tryPromise({
-            try: () => safeStorage.decryptStringAsync(Buffer.from(value)),
-            catch: decryptError,
-          }).pipe(Effect.map(({ result }) => result))
-      : (value: Uint8Array) =>
-          Effect.try({
-            try: () => safeStorage.decryptString(Buffer.from(value)),
-            catch: decryptError,
-          });
+  // Chromium has no async KWallet key provider, so KWallet keeps the sync API. Read after
+  // ready, when Electron knows the backend.
+  const useAsync = () =>
+    platform === "linux" &&
+    (flatpak || !safeStorage.getSelectedStorageBackend().startsWith("kwallet"));
+  const encrypt = (value: string) =>
+    useAsync()
+      ? Effect.tryPromise({
+          try: () => safeStorage.encryptStringAsync(value),
+          catch: encryptError,
+        })
+      : Effect.try({ try: () => safeStorage.encryptString(value), catch: encryptError });
+  const decrypt = (value: Uint8Array) =>
+    useAsync()
+      ? Effect.tryPromise({
+          try: () => safeStorage.decryptStringAsync(Buffer.from(value)),
+          catch: decryptError,
+        }).pipe(Effect.map(({ result }) => result))
+      : Effect.try({
+          try: () => safeStorage.decryptString(Buffer.from(value)),
+          catch: decryptError,
+        });
+  // v10 is Chromium's hard-coded key: never written on Linux, where it would replace a real key.
+  const accepts = (format: string) =>
+    flatpak ? format === "v12" : platform !== "linux" || format !== "v10";
 
   return ElectronSafeStorage.of({
     isEncryptionAvailable: flatpak
@@ -143,9 +162,13 @@ export const make = Effect.fn("ElectronSafeStorage.make")(function* (
     encryptString: Effect.fn("ElectronSafeStorage.encryptString")(function* (value) {
       const encrypted = yield* encrypt(value);
       const format = ciphertextFormat(encrypted);
-      if (flatpak && format !== "v12") {
+      if (!accepts(format)) {
         return yield* encryptError(
-          new Error(`The Secret portal did not encrypt the secret (got ${format}, not v12).`),
+          new Error(
+            flatpak
+              ? `The Secret portal did not encrypt the secret (got ${format}, not v12).`
+              : `The keyring did not encrypt the secret (got ${format}).`,
+          ),
         );
       }
       return encrypted;
@@ -154,8 +177,19 @@ export const make = Effect.fn("ElectronSafeStorage.make")(function* (
       const format = ciphertextFormat(value);
       return yield* decrypt(value).pipe(
         Effect.catchIf(
-          () => flatpak && format !== "v12",
-          (error) => Effect.fail(new ElectronSafeStorageUnreadableError({ format, cause: error })),
+          () => flatpak,
+          Effect.fnUntraced(function* (error) {
+            if (format !== "v12") {
+              return yield* new ElectronSafeStorageUnreadableError({ format, cause: error });
+            }
+            // A portal that encrypts now but can't read this lost its key; one that can't
+            // encrypt is unavailable for now, and resetting would drop data it may still read.
+            const probe = yield* encrypt("").pipe(Effect.option);
+            if (probe._tag === "Some" && ciphertextFormat(probe.value) === "v12") {
+              return yield* error;
+            }
+            return yield* new ElectronSafeStorageUnavailableError({ cause: error });
+          }),
         ),
       );
     }),

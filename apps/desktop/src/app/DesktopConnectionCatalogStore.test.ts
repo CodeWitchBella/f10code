@@ -29,7 +29,8 @@ const encodeLegacySavedEnvironments = Schema.encodeEffect(
   ),
 );
 // `key` models Electron's os_crypt key: replacing it orphans everything encrypted before. A
-// `no-portal` key can't encrypt, and data from a `v11` key is unreadable once it's gone.
+// `no-portal` key can't encrypt, a `portal-down` key can't decrypt for now, and data from a `v11`
+// key is unreadable once it's gone.
 function layerSafeStorageFor(available: boolean, key: Ref.Ref<string> | null = null) {
   const prefix = Effect.gen(function* () {
     return key === null ? "encrypted:" : `encrypted:${yield* Ref.get(key)}:`;
@@ -50,6 +51,11 @@ function layerSafeStorageFor(available: boolean, key: Ref.Ref<string> | null = n
       return Effect.gen(function* () {
         const decoded = textDecoder.decode(value);
         const current = yield* prefix;
+        if (current === "encrypted:portal-down:") {
+          return yield* new ElectronSafeStorage.ElectronSafeStorageUnavailableError({
+            cause: new Error("keyring locked"),
+          });
+        }
         if (!decoded.startsWith(current)) {
           if (decoded.startsWith("encrypted:v11:")) {
             return yield* new ElectronSafeStorage.ElectronSafeStorageUnreadableError({
@@ -336,6 +342,40 @@ describe("DesktopConnectionCatalogStore", () => {
         yield* fileSystem.readFileString(path.join(stateDir, "connection-catalog.json")),
         original,
       );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("fails while the Secret portal is unavailable, keeping the catalog as it is", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-connection-catalog-test-",
+      });
+      const key = yield* Ref.make("v12");
+      const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+        Effect.provide(layerFor(baseDir, true, key)),
+      );
+      const stateDir = path.join(baseDir, "userdata");
+      const saved = '{"schemaVersion":1,"targets":[]}';
+      assert.isTrue(yield* store.set(saved));
+      const original = yield* fileSystem.readFileString(
+        path.join(stateDir, "connection-catalog.json"),
+      );
+      yield* Ref.set(key, "portal-down");
+
+      assert.equal(
+        (yield* Effect.flip(store.get))._tag,
+        "DesktopConnectionCatalogStoreProtectionError",
+      );
+      yield* Effect.flip(store.set(emptyCatalog));
+      assert.deepEqual(yield* fileSystem.readDirectory(stateDir), ["connection-catalog.json"]);
+      assert.equal(
+        yield* fileSystem.readFileString(path.join(stateDir, "connection-catalog.json")),
+        original,
+      );
+      yield* Ref.set(key, "v12");
+      assert.deepStrictEqual(yield* store.get, Option.some(saved));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
