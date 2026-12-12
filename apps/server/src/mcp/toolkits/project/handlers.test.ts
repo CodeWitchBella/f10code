@@ -1075,6 +1075,59 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   }),
 );
 
+it.effect("an agent gets a sandboxed server's host folder commands from create and delete", () =>
+  Effect.gen(function* () {
+    const harness = clientLaunchHarness({ runtimeModeCeiling: "full-access", launched: [] });
+    const grantCommand = "flatpak override --user --filesystem=/home/ada/code app.f10code.F10Code";
+    const revokeCommand =
+      "flatpak override --user --nofilesystem=/home/ada/code app.f10code.F10Code";
+    const dependencies = Layer.merge(
+      harness.dependencies,
+      Layer.mergeAll(
+        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+          namedProjectsRoot: "/projects",
+          isScratchProject: () => Effect.succeed(false),
+        }),
+        Layer.mock(Project.ProjectService)({
+          create: (input) =>
+            Effect.fail(
+              new Project.ProjectHostFolderNotVisibleError({
+                projectId: input.projectId,
+                override: { kind: "command", path: "/home/ada/code", grantCommand, revokeCommand },
+              }),
+            ),
+          delete: (input) =>
+            Effect.succeed({
+              ...deletedProject(input.projectId),
+              hostFolderRevokeCommand: revokeCommand,
+            }),
+        }),
+        Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ discard: () => Effect.void }),
+      ),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const call = (name: "t3_project_create" | "t3_project_delete", params: object) =>
+      toolkit
+        .handle(name, params as never)
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    const created = yield* call("t3_project_create", {
+      title: "Code",
+      workspaceRoot: "/home/ada/code",
+    });
+    expect(created.at(-1)?.result).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining(grantCommand),
+    });
+    const deleted = yield* call("t3_project_delete", { projectId: harness.projectId });
+    expect(deleted.at(-1)?.encodedResult).toMatchObject({ hostFolderRevokeCommand: revokeCommand });
+  }),
+);
+
 it.effect("a project read reports the automatic pull that Settings applies", () =>
   Effect.gen(function* () {
     const harness = clientLaunchHarness({

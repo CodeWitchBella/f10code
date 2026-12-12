@@ -264,14 +264,43 @@ export const ProjectMutation = Schema.Union([
 ]);
 export type ProjectMutation = typeof ProjectMutation.Type;
 
+/**
+ * A sandboxed server sees a host folder only once the user grants it with a Flatpak override on
+ * the host: the commands to grant and later revoke it, or why the app won't compose one.
+ */
+export const HostFolderOverride = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("command"),
+    path: TrimmedNonEmptyString,
+    grantCommand: TrimmedNonEmptyString,
+    revokeCommand: TrimmedNonEmptyString,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("refused"),
+    path: Schema.String,
+    reason: TrimmedNonEmptyString,
+  }),
+]);
+export type HostFolderOverride = typeof HostFolderOverride.Type;
+
 export class ProjectMutationError extends Schema.TaggedError<ProjectMutationError>()(
   "ProjectMutationError",
   {
     commandId: CommandId,
     message: Schema.String,
+    /** A sandboxed server can't see the folder yet: show this instead of a failure. */
+    hostFolderOverride: Schema.optionalKey(HostFolderOverride),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+/** Older servers send the bare project. */
+export const ProjectMutationResult = Schema.Struct({
+  ...Project.fields,
+  /** A removed host folder project of a sandboxed server: the command that revokes its grant. */
+  hostFolderRevokeCommand: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ProjectMutationResult = typeof ProjectMutationResult.Type;
 
 export const ProjectEntryKind = Schema.Literals(["file", "directory"]);
 export type ProjectEntryKind = typeof ProjectEntryKind.Type;

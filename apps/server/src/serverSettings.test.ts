@@ -33,6 +33,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import { sourceControlHostSecretName } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as ServerConfig from "./config.ts";
+import { SandboxMode } from "./sandboxMode.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
@@ -161,6 +162,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepEqual(migrated.providerModelPreferences, {});
       }),
     ).pipe(Effect.provide(layerServerSettings())),
+  );
+  it.effect("a sandboxed server clones into its projects folder unless the user chose one", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const projectsFolder = `${config.baseDir}/projects`;
+        assert.equal((yield* service.getSettings).addProjectBaseDirectory, projectsFolder);
+        const updated = yield* service.updateSettings({ ghqCloneLayout: true });
+        assert.equal(updated.addProjectBaseDirectory, projectsFolder);
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.equal(saved.addProjectBaseDirectory, "");
+        const chosen = yield* service.updateSettings({ addProjectBaseDirectory: "~/code" });
+        assert.equal(chosen.addProjectBaseDirectory, "~/code");
+      }),
+    ).pipe(
+      Effect.provide(layerServerSettings().pipe(Layer.provide(Layer.succeed(SandboxMode, true)))),
+    ),
   );
   it.effect("migrates saved token delivery to paragraph buffering without resetting settings", () =>
     Effect.gen(function* () {
