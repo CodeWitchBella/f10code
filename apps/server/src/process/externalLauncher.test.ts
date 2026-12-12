@@ -1285,9 +1285,14 @@ it.effect.skipIf(windowsHost)(
       const file = path.join(folder, "a#b.ts");
       yield* fs.makeDirectory(folder);
       yield* fs.writeFileString(file, "");
+      const fifo = path.join(root, "pipe");
+      const mkfifo = yield* (yield* ChildProcessSpawner.ChildProcessSpawner).exitCode(
+        ChildProcess.make("mkfifo", [fifo]),
+      );
+      assert.equal(mkfifo, 0);
 
       const spawned: ChildProcess.StandardCommand[] = [];
-      const { editors, revealKind, unsupported } = yield* Effect.gen(function* () {
+      const { editors, revealKind, unsupported, fifoRefused } = yield* Effect.gen(function* () {
         const launcher = yield* ExternalLauncher.ExternalLauncher;
         yield* launcher.launchEditor({
           editor: "vscode",
@@ -1305,6 +1310,9 @@ it.effect.skipIf(windowsHost)(
           unsupported: yield* Effect.forEach(["idea", "trae"] as const, (editor) =>
             launcher.launchEditor({ editor, cwd: file }).pipe(Effect.flip),
           ),
+          fifoRefused: yield* launcher
+            .launchEditor({ editor: "file-manager", cwd: fifo })
+            .pipe(Effect.flip),
         };
       }).pipe(
         Effect.provide(
@@ -1378,9 +1386,10 @@ it.effect.skipIf(windowsHost)(
           ],
         ],
       );
+      assert.equal(fifoRefused._tag, "ExternalLauncherRevealTargetMissingError");
       assert.deepEqual(editors, [
-        "cursor",
         "vscode",
+        "cursor",
         "vscode-insiders",
         "vscodium",
         "zed",

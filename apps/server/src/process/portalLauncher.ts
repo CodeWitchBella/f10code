@@ -30,9 +30,16 @@ const localFileLinkScheme = (id: EditorId): string | undefined => {
     : undefined;
 };
 
-export const PORTAL_EDITOR_IDS: ReadonlyArray<EditorId> = EDITORS.flatMap((editor) =>
-  editor.id === "file-manager" || localFileLinkScheme(editor.id) !== undefined ? [editor.id] : [],
-);
+// Clients fall back to the first entry, and an undetected list shouldn't default to Cursor.
+export const PORTAL_EDITOR_IDS: ReadonlyArray<EditorId> = [
+  "vscode",
+  ...EDITORS.flatMap((editor) =>
+    editor.id !== "vscode" &&
+    (editor.id === "file-manager" || localFileLinkScheme(editor.id) !== undefined)
+      ? [editor.id]
+      : [],
+  ),
+];
 
 const PORTAL_CALL = [
   "call",
@@ -75,9 +82,19 @@ const runPortalCall = Effect.fn("portalLauncher.runPortalCall")(function* (
     new ExternalLauncherEditorSpawnError({ editor, target, command, args, cause });
   const exitCode = yield* spawner
     .exitCode(
-      ChildProcess.make(command, args, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+      ChildProcess.make(command, args, {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+        // Timeout waits for scoped cleanup, even if the helper ignores SIGTERM.
+        forceKillAfter: "1 second",
+      }),
     )
-    .pipe(Effect.mapError(fail));
+    .pipe(
+      // A portal that never answers, or a target swapped for a FIFO after the check, would hang.
+      Effect.timeout("10 seconds"),
+      Effect.mapError(fail),
+    );
   if (exitCode !== 0) {
     return yield* fail(new Error(`${command} exited with status ${exitCode}`));
   }
@@ -104,18 +121,24 @@ export const launchEditorThroughPortal = Effect.fn("portalLauncher.launchEditor"
   const fileSystem = yield* FileSystem.FileSystem;
 
   if (input.editor === "file-manager") {
-    if (input.reveal !== true) {
-      // Same as the host's xdg-open: a folder opens in the file manager, a file in its app.
-      return yield* openWithDescriptor(input.editor, "OpenFile", cwd);
-    }
-    if (!(yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true)))) {
+    // Opening a FIFO or device (an agent can make one in the workspace) blocks or has effects.
+    const type = yield* fileSystem.stat(cwd).pipe(
+      Effect.map((info) => info.type),
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (type !== "File" && type !== "Directory") {
       return yield* new ExternalLauncherRevealTargetMissingError({
         editor: input.editor,
         target: cwd,
       });
     }
-    // OpenDirectory shows the item selected in its parent folder.
-    return yield* openWithDescriptor(input.editor, "OpenDirectory", cwd);
+    // OpenFile matches the host's xdg-open: a folder opens in the file manager, a file in its
+    // app. OpenDirectory shows the item selected in its parent folder.
+    return yield* openWithDescriptor(
+      input.editor,
+      input.reveal === true ? "OpenDirectory" : "OpenFile",
+      cwd,
+    );
   }
 
   const scheme = localFileLinkScheme(input.editor);
