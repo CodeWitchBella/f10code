@@ -130,6 +130,12 @@ const sandboxProperty = ([name, value]: [string, UnitSandbox[string]]): [string,
   return [name, new Variant("as", [...value])];
 };
 
+/**
+ * What every transient unit gets. `exec`: the start job fails when the binary can't be executed,
+ * instead of the unit failing later. The host VM broker sets the same (`broker-golden.json`).
+ */
+export const TRANSIENT_UNIT = { Type: "exec", CollectMode: "inactive-or-failed" } as const;
+
 export interface SystemdUnitsShape {
   /** Starts `name` (a `.service`) and waits for its start job. It unloads once it stops. */
   readonly startTransient: (
@@ -523,14 +529,13 @@ const make = Effect.fn("SystemdUnits.make")(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ unit: name });
     const properties: Array<[string, Variant]> = [
-      // The start job fails when the binary can't be executed, instead of the unit failing later.
-      ["Type", new Variant("s", "exec")],
+      ["Type", new Variant("s", TRANSIENT_UNIT.Type)],
       [
         "ExecStart",
         new Variant("a(sasb)", [[unit.execStart.path, [...unit.execStart.argv], false]]),
       ],
       ["WorkingDirectory", new Variant("s", unit.workingDirectory)],
-      ["CollectMode", new Variant("s", "inactive-or-failed")],
+      ["CollectMode", new Variant("s", TRANSIENT_UNIT.CollectMode)],
       ...Object.entries(unit.sandbox ?? {}).map(sandboxProperty),
     ];
     if (unit.before !== undefined && unit.before.length > 0) {
