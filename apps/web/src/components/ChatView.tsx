@@ -1565,6 +1565,10 @@ export default function ChatView(props: ChatViewProps) {
   const serverConfig = activeThread
     ? (activeEnvironment?.serverConfig ?? null)
     : (primaryEnvironment?.serverConfig ?? null);
+  // The server runs every launch in a VM there, ignoring the VM settings (sandbox mode).
+  const sandboxed = serverConfig?.sandboxMode === true;
+  // It also refuses host shells, so only a started VM thread has a terminal.
+  const hostTerminalRefused = sandboxed && !vmThread;
   const providerEnvironmentId = (activeThread ? activeEnvironment : primaryEnvironment)
     ?.environmentId;
   const gitCwd = activeProject
@@ -2343,6 +2347,7 @@ export default function ChatView(props: ChatViewProps) {
     panelTerminalIds,
     canReuseTerminal,
     gitCwd,
+    hostTerminalRefused,
     setTerminalUiLaunchContext,
     setThreadError,
   });
@@ -2775,7 +2780,8 @@ export default function ChatView(props: ChatViewProps) {
         )
       : null;
   // Servers without VM threads decode the setting's default, so they must not count.
-  const vmThreadsOnly = serverConfig?.vmAvailability !== undefined && settings.vm.vmThreadsOnly;
+  const vmThreadsOnly =
+    !sandboxed && serverConfig?.vmAvailability !== undefined && settings.vm.vmThreadsOnly;
   // With VM threads only, the server turns a new worktree into a VM and refuses everything else.
   const hostRunRefused =
     vmThreadsOnly &&
@@ -3407,7 +3413,9 @@ export default function ChatView(props: ChatViewProps) {
     },
     fallback: (command) => {
       const scriptId = projectScriptIdFromCommand(command);
-      if (!scriptId || !activeProject || !canOperateTerminal) return undefined;
+      if (!scriptId || !activeProject || !canOperateTerminal || hostTerminalRefused) {
+        return undefined;
+      }
       const script = activeProjectScripts.find((entry) => entry.id === scriptId);
       return script ? () => void runProjectScriptStable(script) : undefined;
     },
@@ -4023,7 +4031,7 @@ export default function ChatView(props: ChatViewProps) {
     />
   ) : null;
   const panelToggleControlProps = {
-    terminalAvailable: activeProject !== null,
+    terminalAvailable: activeProject !== null && !hostTerminalRefused,
     terminalOpen: terminalUiState.terminalOpen,
     terminalShortcutLabel: shortcutLabelForCommand(keybindings, "terminal.toggle"),
     threadPanelOpen,
@@ -4627,6 +4635,7 @@ export default function ChatView(props: ChatViewProps) {
                                   vmSelected={vmThread || vmRequested}
                                   vmOption={vmWorkspaceOption}
                                   vmThreadsOnly={vmThreadsOnly}
+                                  sandboxed={sandboxed}
                                   {...(canOverrideServerThreadEnvMode
                                     ? {
                                         activeThreadBranchOverride: activeThreadBranch,
@@ -4766,6 +4775,7 @@ export default function ChatView(props: ChatViewProps) {
                   vmSelected={vmThread || vmRequested}
                   vmOption={vmWorkspaceOption}
                   vmThreadsOnly={vmThreadsOnly}
+                  sandboxed={sandboxed}
                   {...(canOverrideServerThreadEnvMode
                     ? {
                         activeThreadBranchOverride: activeThreadBranch,
@@ -4883,7 +4893,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddSubagents={isServerThread ? addSubagentsSurfaceStable : undefined}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
-          terminalAvailable={activeProject !== null && canOperateTerminal}
+          terminalAvailable={activeProject !== null && canOperateTerminal && !hostTerminalRefused}
           diffAvailable={diffAvailable}
           filesAvailable={activeProject !== null && !vmRequested}
           pullRequestAvailable={pullRequestSurfaceAvailable}
