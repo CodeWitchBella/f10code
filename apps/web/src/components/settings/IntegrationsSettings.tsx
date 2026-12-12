@@ -878,6 +878,7 @@ function DeviceIntegrationSettings() {
           environmentId={environmentId}
           enabled={settings.enableDeviceSupport}
           agentAccessEnabled={settings.enableAgentDeviceAccess}
+          sandboxed={selected?.serverConfig?.sandboxMode === true}
         />
       </SettingsSection>
       <DeviceSourcesSettings
@@ -892,10 +893,13 @@ function DeviceIntegrationControls({
   environmentId,
   enabled,
   agentAccessEnabled,
+  sandboxed,
 }: {
   environmentId: EnvironmentId | null;
   enabled: boolean;
   agentAccessEnabled: boolean;
+  /** A server in the Flatpak sandbox has no hub of its own, only remote device hosts. */
+  sandboxed: boolean;
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1010,14 +1014,18 @@ function DeviceIntegrationControls({
         serverScoped
         settingKeys={["enableDeviceSupport"]}
         description={
-          <T>
-            Open simulators and emulators in the Device panel. Hub:{" "}
-            <DeviceToolVersions
-              action={versionActions("hub")}
-              kind="hub"
-              tools={state.hosts.find((host) => host.kind === "local")?.tools}
-            />
-          </T>
+          sandboxed ? (
+            <T>Open simulators and emulators in the Device panel.</T>
+          ) : (
+            <T>
+              Open simulators and emulators in the Device panel. Hub:{" "}
+              <DeviceToolVersions
+                action={versionActions("hub")}
+                kind="hub"
+                tools={state.hosts.find((host) => host.kind === "local")?.tools}
+              />
+            </T>
+          )
         }
         control={
           <>

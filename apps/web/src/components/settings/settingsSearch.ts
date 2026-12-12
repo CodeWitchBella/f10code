@@ -72,6 +72,8 @@ export interface SettingsSearchItem {
   readonly localBackendManagementOnly?: boolean;
   /** Needs the host's own tools; hidden when the primary server runs in the Flatpak sandbox. */
   readonly hostOnly?: boolean;
+  /** Devices on a server's own machine; hidden when every server runs in the Flatpak sandbox. */
+  readonly localDevicesOnly?: boolean;
   readonly localEnvironmentOnly?: boolean;
   readonly primaryEnvironmentOnly?: boolean;
   readonly wslAvailableOnly?: boolean;
@@ -106,6 +108,8 @@ export interface SettingsSearchAvailability {
   readonly hasMcpGatewayEnvironment?: boolean;
   /** The primary server runs in the Flatpak sandbox (`ServerConfig.sandboxMode`). */
   readonly primarySandboxed?: boolean;
+  /** Every known server runs in the Flatpak sandbox. */
+  readonly allEnvironmentsSandboxed?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -1424,6 +1428,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/devices",
     targetId: "device-sources",
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
+    localDevicesOnly: true,
   },
   {
     id: "browser-profiles",
@@ -1968,6 +1973,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
       (!item.localBackendManagementOnly || availability.canManageLocalBackend) &&
       (!item.hostOnly || availability.primarySandboxed !== true) &&
+      (!item.localDevicesOnly || availability.allEnvironmentsSandboxed !== true) &&
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.primaryEnvironmentOnly || availability.hasPrimaryEnvironment === true) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&

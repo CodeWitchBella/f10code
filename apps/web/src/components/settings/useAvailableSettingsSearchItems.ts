@@ -82,6 +82,9 @@ export function useAvailableSettingsSearchItems() {
   const hasThreadAutoSettlement =
     getThreadAutoSettlementSearchAvailability(environments).eligibleEnvironmentIds.length > 0;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const allEnvironmentsSandboxed =
+    environments.length > 0 &&
+    environments.every((environment) => environment.serverConfig?.sandboxMode === true);
   const primarySandboxed =
     environments.find((environment) => environment.environmentId === primaryEnvironmentId)
       ?.serverConfig?.sandboxMode === true;
@@ -120,5 +123,6 @@ export function useAvailableSettingsSearchItems() {
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,
     primarySandboxed,
+    allEnvironmentsSandboxed,
   });
 }

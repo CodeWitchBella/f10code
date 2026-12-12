@@ -188,6 +188,7 @@ export function DeviceSourcesSettings(props: {
       environmentId: environment.environmentId,
       label: label(environment),
       settings: environment.serverConfig?.settings,
+      sandboxed: environment.serverConfig?.sandboxMode === true,
       state: result ? Option.getOrUndefined(AsyncResult.value(result)) : undefined,
     };
   });
@@ -393,38 +394,41 @@ export function DeviceSourcesSettings(props: {
   );
 
   const rows: SourceRow[] = [];
+  // A server in the Flatpak sandbox has none of its machine's device tools.
+  const withLocalDevices = active.filter((member) => !member.sandboxed);
 
-  rows.push({
-    key: "local",
-    shared: false,
-    title: gt`Local simulators`,
-    description:
-      members.length > 1
-        ? gt`Simulators and emulators installed on each environment's own machine.`
-        : gt`Simulators and emulators installed on this environment's machine.`,
-    environments: active.map((member) => {
-      const local = member.state?.hosts.find((host) => host.kind === "local");
-      const status = local
-        ? hostStatus(member.state, local.id, m)
-        : hostStatus(member.state, "", m);
-      return {
-        environmentId: member.environmentId,
-        label: member.label,
-        added: true,
-        platforms: local?.platforms,
-        status:
-          status?.tone === "error"
-            ? {
-                ...status,
-                action: {
-                  label: gt`Refresh`,
-                  run: () => void list({ environmentId: member.environmentId, input: {} }),
-                },
-              }
-            : status,
-      };
-    }),
-  });
+  if (withLocalDevices.length > 0)
+    rows.push({
+      key: "local",
+      shared: false,
+      title: gt`Local simulators`,
+      description:
+        members.length > 1
+          ? gt`Simulators and emulators installed on each environment's own machine.`
+          : gt`Simulators and emulators installed on this environment's machine.`,
+      environments: withLocalDevices.map((member) => {
+        const local = member.state?.hosts.find((host) => host.kind === "local");
+        const status = local
+          ? hostStatus(member.state, local.id, m)
+          : hostStatus(member.state, "", m);
+        return {
+          environmentId: member.environmentId,
+          label: member.label,
+          added: true,
+          platforms: local?.platforms,
+          status:
+            status?.tone === "error"
+              ? {
+                  ...status,
+                  action: {
+                    label: gt`Refresh`,
+                    run: () => void list({ environmentId: member.environmentId, input: {} }),
+                  },
+                }
+              : status,
+        };
+      }),
+    });
 
   const grouped = groupDeviceHosts(
     members.map((member) => ({

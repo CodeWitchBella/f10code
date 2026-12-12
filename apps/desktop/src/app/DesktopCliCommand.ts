@@ -87,7 +87,7 @@ export const make = Effect.gen(function* () {
   // names are case-insensitive only on process.env, not on Config's copy of it.
   const env = yield* HostProcess.Environment;
   // The sandbox can't write a host command, and its server CLI runs only inside it.
-  const supported = environment.isPackaged && !(yield* DesktopFlatpak.isSandboxed);
+  const supported = environment.isPackaged && !(yield* DesktopFlatpak.serverInSandbox);
   const path = environment.path;
   const windows = environment.platform === "win32";
   const launcher = DesktopCliShim.launcherPath(environment);

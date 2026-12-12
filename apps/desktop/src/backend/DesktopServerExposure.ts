@@ -495,7 +495,7 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
   // The Flatpak sandbox has no tailscale CLI; the saved Serve choice stays for other builds.
-  const sandboxed = yield* DesktopFlatpak.isSandboxed;
+  const sandboxed = yield* DesktopFlatpak.serverInSandbox;
   const withinPolicy = (settings: DesktopAppSettings.DesktopSettings) =>
     !remoteAllowed
       ? { ...settings, serverExposureMode: "local-only" as const, tailscaleServeEnabled: false }
