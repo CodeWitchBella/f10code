@@ -301,3 +301,24 @@ pub fn prctl(option: libc::c_int, value: libc::c_ulong) -> io::Result<()> {
 pub fn result(value: libc::c_int) -> io::Result<()> {
     check(value.into()).map(drop)
 }
+
+extern "C" fn interrupt(_: libc::c_int) {}
+
+/// Waits for an exclusive `flock` on `fd` for at most `seconds`, queued in the kernel rather than
+/// polling, so a caller hammering the lock can't starve it. False on timeout. Leaves a no-op
+/// SIGALRM handler (without SA_RESTART) behind; nothing else here uses SIGALRM.
+pub fn flock_exclusive_within(fd: BorrowedFd, seconds: u32) -> io::Result<bool> {
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    action.sa_sigaction = interrupt as extern "C" fn(libc::c_int) as libc::sighandler_t;
+    result(unsafe { libc::sigemptyset(&mut action.sa_mask) })?;
+    result(unsafe { libc::sigaction(libc::SIGALRM, &action, std::ptr::null_mut()) })?;
+    unsafe { libc::alarm(seconds) };
+    let locked = unsafe { libc::flock(fd.as_raw_fd(), libc::LOCK_EX) };
+    let error = io::Error::last_os_error();
+    unsafe { libc::alarm(0) };
+    match locked {
+        0 => Ok(true),
+        _ if error.raw_os_error() == Some(libc::EINTR) => Ok(false),
+        _ => Err(error),
+    }
+}

@@ -629,13 +629,16 @@ impl Session {
                 let map_dir = slots::user_map_dir()?;
                 let home = slots::SlotsDir::open(&install.slots_dir())?;
                 let capacity = slots::capacity()?;
-                let share = Some(capacity / BROKER_SHARE_DIVISOR);
+                let limits = slots::Limits {
+                    share: Some(capacity / BROKER_SHARE_DIVISOR),
+                    unloaded_units_only: true,
+                };
                 let slot = slots::allocate(
                     &map_dir,
                     &home,
                     vm_of(&unit),
                     capacity,
-                    share,
+                    limits,
                     &mut |unit| !matches!(self.read(unit), Ok(None)),
                 )?;
                 self.send(&format!("{{\"type\":\"slot\",\"slot\":{slot}}}"))
@@ -1392,11 +1395,24 @@ mod tests {
         let here = slots::SlotsDir::open(&install.slots_dir()).unwrap();
         let (x, y) = ("0123456789abcdef", "00000000000000aa");
         let none = &mut |_: &str| false;
-        assert_eq!(slots::allocate(&map, &host, x, 10, None, none).unwrap(), 0);
+        assert_eq!(
+            slots::allocate(&map, &host, x, 10, slots::Limits::default(), none).unwrap(),
+            0
+        );
         // The host's VM id, through the broker's home: refused, the host's entry kept.
-        let taken = slots::allocate(&map, &here, x, 10, Some(5), none).err();
+        let broker = slots::Limits {
+            share: Some(5),
+            unloaded_units_only: true,
+        };
+        let taken = slots::allocate(&map, &here, x, 10, broker, none).err();
         assert_eq!(taken.map(|failure| failure.code), Some(79));
-        let y_slot = slots::allocate(&map, &here, y, 10, Some(5), none).unwrap();
+        // A VM the map doesn't know whose unit runs (a host contained VM, a pre-02b one): the
+        // sandbox can't claim it, and so can't stop, read or watch it.
+        let z = "00000000000000ab";
+        let z_runs = &mut |unit: &str| unit == slots::unit_of(z);
+        let claimed = slots::allocate(&map, &here, z, 10, broker, z_runs).err();
+        assert_eq!(claimed.map(|failure| failure.code), Some(79));
+        let y_slot = slots::allocate(&map, &here, y, 10, broker, none).unwrap();
         assert_eq!(y_slot, 1);
         let entries = slots::read(&map).unwrap();
         let y_unit = slots::unit_of(y);

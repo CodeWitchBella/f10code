@@ -520,7 +520,14 @@ fn slot(args: args::Slot) -> Result<(), Failure> {
     match args.op {
         SlotOp::Allocate => {
             let capacity = slots::capacity()?;
-            let slot = slots::allocate(map, &slots, &args.vm, capacity, None, &mut loaded)?;
+            let slot = slots::allocate(
+                map,
+                &slots,
+                &args.vm,
+                capacity,
+                slots::Limits::default(),
+                &mut loaded,
+            )?;
             println!("{slot}");
         }
         SlotOp::Release => {

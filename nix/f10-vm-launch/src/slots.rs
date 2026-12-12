@@ -14,7 +14,6 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use crate::dbus::{self, BusError, Connection};
 use crate::json::{self, Node, Value};
@@ -22,7 +21,7 @@ use crate::{caller_ranges, failure, open_slot_dir, sys, Failure, EXIT_IDS, EXIT_
 
 pub const MAP_FILE: &str = "slots.json";
 const LOCK_FILE: &str = "slots.lock";
-const LOCK_TIMEOUT: Duration = Duration::from_secs(10);
+const LOCK_TIMEOUT_SECONDS: u32 = 10;
 /// As `SLOT_LIMIT` in `packages/vm-firecracker/src/vmLayout.ts`.
 pub const SLOT_LIMIT: u64 = 100_000;
 
@@ -176,27 +175,16 @@ pub fn lock(map_dir: &Path) -> Result<Lock, Failure> {
     let path = sys::cstring(map_dir.join(LOCK_FILE).as_os_str().as_bytes()).map_err(system)?;
     let fd = sys::openat(None, &path, libc::O_RDWR | libc::O_CREAT | libc::O_NOFOLLOW)
         .map_err(system)?;
-    let deadline = Instant::now() + LOCK_TIMEOUT;
-    loop {
-        if unsafe { libc::flock(fd.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok(Lock(fd));
-        }
-        let error = std::io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::EWOULDBLOCK) {
-            return Err(system(error));
-        }
-        if Instant::now() >= deadline {
-            return Err(failure(
-                EXIT_SYSTEM,
-                format!(
-                    "the slot map in {} stayed locked for {} s",
-                    map_dir.display(),
-                    LOCK_TIMEOUT.as_secs()
-                ),
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(20));
+    if sys::flock_exclusive_within(fd.as_fd(), LOCK_TIMEOUT_SECONDS).map_err(system)? {
+        return Ok(Lock(fd));
     }
+    Err(failure(
+        EXIT_SYSTEM,
+        format!(
+            "the slot map in {} stayed locked for {LOCK_TIMEOUT_SECONDS} s",
+            map_dir.display()
+        ),
+    ))
 }
 
 /// How many slots the caller's subordinate ids allow: half the smaller range, as
@@ -332,18 +320,29 @@ fn drop_stale(
     entries.len() != before
 }
 
+/// What a home may take: the host's homes anything, the broker's a share, and only VMs whose
+/// unit isn't running already.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Limits {
+    /// At most this many entries in the home.
+    pub share: Option<u64>,
+    /// A new entry only for a VM whose unit isn't loaded.
+    pub unloaded_units_only: bool,
+}
+
 /// The VM's slot in `slots`, held under the map's lock: its own if the map gives it one in that
 /// home, else the first free one below `capacity` (in no entry, with no folder there; a folder no
 /// entry names holds something). Makes the slot's folder (mode 0700) if missing, and drops stale
 /// entries on the way. A kept slot at or above `capacity` is still returned: the caller decides.
-/// Refuses a VM still held in another home (one id, one uid), and a new slot past `home_limit`
-/// entries in this home.
+/// Refuses a VM still held in another home (one id, one uid), and a new slot past `limits.share`
+/// entries in this home or, with `limits.unloaded_units_only`, for a VM whose unit already runs
+/// without an entry (another home's contained VM, or one from before the map had units).
 pub fn allocate(
     map_dir: &Path,
     slots: &SlotsDir,
     vm: &str,
     capacity: u64,
-    home_limit: Option<u64>,
+    limits: Limits,
     unit_loaded: &mut dyn FnMut(&str) -> bool,
 ) -> Result<u64, Failure> {
     let _lock = lock(map_dir)?;
@@ -376,7 +375,16 @@ pub fn allocate(
                 .iter()
                 .filter(|entry| entry.slots_dir == slots.path)
                 .count() as u64;
-            if let Some(limit) = home_limit.filter(|limit| in_home >= *limit) {
+            if limits.unloaded_units_only && unit_loaded(&unit_of(vm)) {
+                if changed {
+                    write(map_dir, &entries)?;
+                }
+                return Err(failure(
+                    EXIT_ELSEWHERE,
+                    format!("{} runs without a slot here", unit_of(vm)),
+                ));
+            }
+            if let Some(limit) = limits.share.filter(|limit| in_home >= *limit) {
                 if changed {
                     write(map_dir, &entries)?;
                 }
@@ -451,6 +459,7 @@ pub fn assigned(entries: &[Entry], slots_dir: &str, vm: &str, slot: u64) -> bool
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
 
     const A: &str = "00000000000000aa";
     const B: &str = "00000000000000bb";
@@ -503,7 +512,15 @@ mod tests {
         // A folder no entry names holds something: no VM gets its slot.
         std::fs::create_dir(scratch.slot_dir("app", 0)).unwrap();
 
-        let a = allocate(&scratch.map(), &app, A, 10, None, &mut none_loaded()).unwrap();
+        let a = allocate(
+            &scratch.map(),
+            &app,
+            A,
+            10,
+            Limits::default(),
+            &mut none_loaded(),
+        )
+        .unwrap();
         assert_eq!(a, 1);
         let folder = std::fs::metadata(scratch.slot_dir("app", 1)).unwrap();
         assert!(folder.is_dir());
@@ -522,16 +539,40 @@ mod tests {
 
         // Kept, and its folder made again if it went.
         assert_eq!(
-            allocate(&scratch.map(), &app, A, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                A,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             1
         );
         assert_eq!(
-            allocate(&scratch.map(), &app, B, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                B,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             2
         );
         std::fs::remove_dir(scratch.slot_dir("app", 1)).unwrap();
         assert_eq!(
-            allocate(&scratch.map(), &app, A, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                A,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             1
         );
         assert!(scratch.slot_dir("app", 1).is_dir());
@@ -544,7 +585,15 @@ mod tests {
         assert!(!scratch.map_text().contains(A));
         assert!(!release(&scratch.map(), &app, A, &mut none_loaded()).unwrap());
         assert_eq!(
-            allocate(&scratch.map(), &app, A, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                A,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             1
         );
     }
@@ -554,11 +603,27 @@ mod tests {
         let scratch = Scratch::new("homes");
         let (app, prove) = (scratch.home("app"), scratch.home("prove"));
         assert_eq!(
-            allocate(&scratch.map(), &app, A, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                A,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             0
         );
         assert_eq!(
-            allocate(&scratch.map(), &prove, B, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &prove,
+                B,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             1
         );
         // A home can't release another's VM.
@@ -569,32 +634,72 @@ mod tests {
         let c = "00000000000000cc";
         let mut loaded = |unit: &str| unit == format!("f10-vm-{B}.service");
         assert_eq!(
-            allocate(&scratch.map(), &app, c, 10, None, &mut loaded).unwrap(),
+            allocate(&scratch.map(), &app, c, 10, Limits::default(), &mut loaded).unwrap(),
             2
         );
         // Stopped, a later allocation drops its entry and hands the slot out.
         let d = "00000000000000dd";
         assert_eq!(
-            allocate(&scratch.map(), &app, d, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                d,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             1
         );
         assert!(!scratch.map_text().contains(B));
 
         // One VM id is one uid: another home can't take it while its slot is in use there,
         // nor so free the slot for another VM.
-        let held = allocate(&scratch.map(), &prove, A, 10, None, &mut none_loaded()).err();
+        let held = allocate(
+            &scratch.map(),
+            &prove,
+            A,
+            10,
+            Limits::default(),
+            &mut none_loaded(),
+        )
+        .err();
         assert_eq!(held.map(|failure| failure.code), Some(EXIT_ELSEWHERE));
         std::fs::remove_dir(scratch.slot_dir("app", 0)).unwrap();
         let mut a_runs = |unit: &str| unit == format!("f10-vm-{A}.service");
-        let held = allocate(&scratch.map(), &prove, A, 10, None, &mut a_runs).err();
+        let held = allocate(
+            &scratch.map(),
+            &prove,
+            A,
+            10,
+            Limits::default(),
+            &mut a_runs,
+        )
+        .err();
         assert_eq!(held.map(|failure| failure.code), Some(EXIT_ELSEWHERE));
         let e = "00000000000000ee";
         assert_eq!(
-            allocate(&scratch.map(), &prove, e, 10, None, &mut a_runs).unwrap(),
+            allocate(
+                &scratch.map(),
+                &prove,
+                e,
+                10,
+                Limits::default(),
+                &mut a_runs
+            )
+            .unwrap(),
             3
         );
         // Stale there, it moves.
-        let moved = allocate(&scratch.map(), &prove, A, 10, None, &mut none_loaded()).unwrap();
+        let moved = allocate(
+            &scratch.map(),
+            &prove,
+            A,
+            10,
+            Limits::default(),
+            &mut none_loaded(),
+        )
+        .unwrap();
         assert_eq!(moved, 0);
         let entries = read(&scratch.map()).unwrap();
         let a: Vec<_> = entries.iter().filter(|entry| entry.vm == A).collect();
@@ -607,9 +712,31 @@ mod tests {
         let scratch = Scratch::new("share");
         let (app, prove) = (scratch.home("app"), scratch.home("prove"));
         for vm in ["00000000000000a1", "00000000000000a2"] {
-            allocate(&scratch.map(), &app, vm, 10, Some(2), &mut none_loaded()).unwrap();
+            allocate(
+                &scratch.map(),
+                &app,
+                vm,
+                10,
+                Limits {
+                    share: Some(2),
+                    ..Limits::default()
+                },
+                &mut none_loaded(),
+            )
+            .unwrap();
         }
-        let over = allocate(&scratch.map(), &app, A, 10, Some(2), &mut none_loaded()).err();
+        let over = allocate(
+            &scratch.map(),
+            &app,
+            A,
+            10,
+            Limits {
+                share: Some(2),
+                ..Limits::default()
+            },
+            &mut none_loaded(),
+        )
+        .err();
         assert_eq!(over.map(|failure| failure.code), Some(EXIT_FULL));
         // Its own VMs keep their slots; other homes aren't held to its share.
         let kept = allocate(
@@ -617,18 +744,40 @@ mod tests {
             &app,
             "00000000000000a1",
             10,
-            Some(2),
+            Limits {
+                share: Some(2),
+                ..Limits::default()
+            },
             &mut none_loaded(),
         );
         assert_eq!(kept.unwrap(), 0);
         assert_eq!(
-            allocate(&scratch.map(), &prove, B, 10, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &prove,
+                B,
+                10,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             2
         );
         // A freed slot makes room again.
         std::fs::remove_dir(scratch.slot_dir("app", 1)).unwrap();
         assert_eq!(
-            allocate(&scratch.map(), &app, A, 10, Some(2), &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                A,
+                10,
+                Limits {
+                    share: Some(2),
+                    ..Limits::default()
+                },
+                &mut none_loaded()
+            )
+            .unwrap(),
             1
         );
     }
@@ -637,14 +786,37 @@ mod tests {
     fn refuses_past_its_capacity() {
         let scratch = Scratch::new("full");
         let app = scratch.home("app");
-        allocate(&scratch.map(), &app, A, 1, None, &mut none_loaded()).unwrap();
-        let full = allocate(&scratch.map(), &app, B, 1, None, &mut none_loaded())
-            .err()
-            .unwrap();
+        allocate(
+            &scratch.map(),
+            &app,
+            A,
+            1,
+            Limits::default(),
+            &mut none_loaded(),
+        )
+        .unwrap();
+        let full = allocate(
+            &scratch.map(),
+            &app,
+            B,
+            1,
+            Limits::default(),
+            &mut none_loaded(),
+        )
+        .err()
+        .unwrap();
         assert_eq!(full.code, EXIT_FULL);
         // A slot kept from a larger range is still the VM's: the server decides.
         assert_eq!(
-            allocate(&scratch.map(), &app, A, 0, None, &mut none_loaded()).unwrap(),
+            allocate(
+                &scratch.map(),
+                &app,
+                A,
+                0,
+                Limits::default(),
+                &mut none_loaded()
+            )
+            .unwrap(),
             0
         );
     }
@@ -664,7 +836,7 @@ mod tests {
                 std::thread::spawn(move || {
                     let slots = SlotsDir::open(home.as_os_str()).unwrap();
                     let vm = format!("{index:016x}");
-                    allocate(&map, &slots, &vm, 100, None, &mut |_| false).unwrap()
+                    allocate(&map, &slots, &vm, 100, Limits::default(), &mut |_| false).unwrap()
                 })
             })
             .collect();
@@ -683,7 +855,7 @@ mod tests {
         let path = app.path.clone();
         let waiter = std::thread::spawn(move || {
             let slots = SlotsDir::open(OsStr::new(&path)).unwrap();
-            allocate(&map, &slots, A, 10, None, &mut |_| false).unwrap()
+            allocate(&map, &slots, A, 10, Limits::default(), &mut |_| false).unwrap()
         });
         std::thread::sleep(Duration::from_millis(200));
         assert!(!scratch.map().join(MAP_FILE).exists());
@@ -750,7 +922,15 @@ mod tests {
         let app = scratch.home("app");
         std::fs::create_dir_all(scratch.map()).unwrap();
         std::fs::write(scratch.map().join(MAP_FILE), "{").unwrap();
-        let refused = allocate(&scratch.map(), &app, A, 10, None, &mut none_loaded()).err();
+        let refused = allocate(
+            &scratch.map(),
+            &app,
+            A,
+            10,
+            Limits::default(),
+            &mut none_loaded(),
+        )
+        .err();
         assert_eq!(refused.map(|failure| failure.code), Some(EXIT_MAP));
         assert_eq!(scratch.map_text(), "{");
         assert!(!scratch.slot_dir("app", 0).exists());
@@ -764,5 +944,57 @@ mod tests {
         assert_eq!(through_link.err().map(|failure| failure.code), Some(66));
         let missing = SlotsDir::open(scratch.0.join("gone/vm/slots").as_os_str());
         assert_eq!(missing.err().map(|failure| failure.code), Some(66));
+    }
+
+    #[test]
+    fn a_held_lock_gives_up_at_its_deadline() {
+        let scratch = Scratch::new("deadline");
+        let _held = lock(&scratch.map()).unwrap();
+        let path = sys::cstring(scratch.map().join(LOCK_FILE).as_os_str().as_bytes()).unwrap();
+        // In a child, whose alarm no other test thread can reset.
+        let child = unsafe { libc::fork() };
+        if child == 0 {
+            // Other tests' sockets, whose hangups this copy would hide.
+            let _ = sys::close_from(3, false);
+            let fd = sys::openat(None, &path, libc::O_RDWR).unwrap();
+            let started = Instant::now();
+            let timed_out = matches!(sys::flock_exclusive_within(fd.as_fd(), 1), Ok(false))
+                && started.elapsed() >= Duration::from_millis(900);
+            unsafe { libc::_exit(if timed_out { 0 } else { 1 }) };
+        }
+        let mut status = 0;
+        unsafe { libc::waitpid(child, &mut status, 0) };
+        assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+    }
+
+    #[test]
+    fn may_refuse_a_vm_whose_unit_runs_without_an_entry() {
+        let scratch = Scratch::new("running");
+        let app = scratch.home("app");
+        let broker = Limits {
+            unloaded_units_only: true,
+            ..Limits::default()
+        };
+        let mut a_runs = |unit: &str| unit == unit_of(A);
+        let refused = allocate(&scratch.map(), &app, A, 10, broker, &mut a_runs).err();
+        assert_eq!(refused.map(|failure| failure.code), Some(EXIT_ELSEWHERE));
+        assert!(!scratch.map().join(MAP_FILE).exists());
+        // Its own VM, once placed, keeps its slot while it runs.
+        assert_eq!(
+            allocate(&scratch.map(), &app, A, 10, broker, &mut none_loaded()).unwrap(),
+            0
+        );
+        assert_eq!(
+            allocate(&scratch.map(), &app, A, 10, broker, &mut a_runs).unwrap(),
+            0
+        );
+        // Host servers aren't held to it.
+        assert_eq!(
+            allocate(&scratch.map(), &app, B, 10, Limits::default(), &mut |_| {
+                true
+            })
+            .unwrap(),
+            1
+        );
     }
 }
