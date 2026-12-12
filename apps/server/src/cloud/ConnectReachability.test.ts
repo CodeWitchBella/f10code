@@ -21,6 +21,7 @@ import { ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ConnectReachability from "./ConnectReachability.ts";
 import { classifyReachability, type ReachabilityFacts } from "./ConnectReachability.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
@@ -77,6 +78,7 @@ const reachabilityLayer = (
     readonly spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
     readonly resolveExecutable?: SpawnExecutableResolver;
     readonly httpClient?: Layer.Layer<HttpClient.HttpClient>;
+    readonly sandboxMode?: boolean;
   } = {},
 ) =>
   ConnectReachability.layer.pipe(
@@ -116,6 +118,7 @@ const reachabilityLayer = (
         ),
         Layer.succeed(SpawnExecutableResolution, options.resolveExecutable ?? (() => undefined)),
         Layer.succeed(HostProcess.Platform, "linux"),
+        Layer.succeed(SandboxMode, options.sandboxMode === true),
       ),
     ),
   );
@@ -326,19 +329,29 @@ describe("ConnectReachability tailscale and edge probes", () => {
     );
   const noRestart = () => Effect.succeed(false);
 
-  it.effect("names the exit node when the edge is unreachable", () =>
-    Effect.gen(function* () {
-      using _connect = mockEdgeTimeout();
-      const { counter, spawner } = countingSpawner();
-      const result = yield* runCheck(
-        reachabilityLayer(Effect.succeed({ status: 200, body: "" }), noRestart, {
-          connector: notConnected,
-          spawner,
-          resolveExecutable: tailscaleOnPath,
-        }),
-      );
-      expect(result).toMatchObject({ cause: "edge_unreachable", hint: exitNodeHint });
-      expect(counter.spawns).toBe(1);
-    }),
+  it.effect.each([
+    { mode: "host", sandboxMode: false, spawns: 1, namesExitNode: true },
+    { mode: "sandbox", sandboxMode: true, spawns: 0, namesExitNode: false },
+  ])(
+    "in $mode mode, an unreachable edge runs tailscale $spawns times",
+    ({ sandboxMode, spawns, namesExitNode }) =>
+      Effect.gen(function* () {
+        using _connect = mockEdgeTimeout();
+        const { counter, spawner } = countingSpawner();
+        const result = yield* runCheck(
+          reachabilityLayer(Effect.succeed({ status: 200, body: "" }), noRestart, {
+            connector: notConnected,
+            spawner,
+            resolveExecutable: tailscaleOnPath,
+            sandboxMode,
+          }),
+        );
+        expect(result).toMatchObject({ cause: "edge_unreachable" });
+        const hint = result.status === "unreachable" ? result.hint : null;
+        expect({ spawns: counter.spawns, namesExitNode: hint === exitNodeHint }).toEqual({
+          spawns,
+          namesExitNode,
+        });
+      }),
   );
 });

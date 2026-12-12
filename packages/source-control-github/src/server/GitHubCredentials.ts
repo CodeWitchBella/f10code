@@ -13,6 +13,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SandboxMode } from "@t3tools/shared/SandboxMode";
 
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@t3tools/source-control-core/shared/definition";
@@ -94,9 +95,16 @@ export class GitHubCliMissingError extends Schema.TaggedError<GitHubCliMissingEr
 
 export class GitHubNotSignedInError extends Schema.TaggedError<GitHubNotSignedInError>()(
   "GitHubNotSignedInError",
-  { host: Schema.String, account: Schema.optional(Schema.String) },
+  {
+    host: Schema.String,
+    account: Schema.optional(Schema.String),
+    /** In sandbox mode there is no gh to sign in with. */
+    sandboxed: Schema.optional(Schema.Literal(true)),
+  },
 ) {
   override get message(): string {
+    if (this.sandboxed)
+      return `No GitHub credential for ${this.host}: save a token in ${SETTINGS}.`;
     return this.account === undefined
       ? `No GitHub credential for ${this.host}: run \`gh auth login --hostname ${this.host}\`.`
       : `No GitHub credential for ${this.account} on ${this.host}: run \`gh auth login --hostname ${this.host}\` for that account or pick another in Settings → Source control & issues.`;
@@ -193,6 +201,8 @@ export const make = Effect.gen(function* () {
   const crypto = yield* Digest.Digest;
   const environment = yield* HostProcess.Environment;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
+  // The Flatpak sandbox has no gh, and the host's gh login is out of its reach.
+  const sandboxMode = yield* SandboxMode;
 
   const fingerprintOf = (host: string, token: string) =>
     crypto.digest(Digest.sha256, new TextEncoder().encode(token)).pipe(
@@ -314,6 +324,9 @@ export const make = Effect.gen(function* () {
   const lookup = Effect.fn("GitHubCredentials.lookup")(function* (key: string) {
     const [host = key, choice] = key.split("\u0000");
     const fromEnv = environmentToken(host, environment);
+    if (fromEnv === null && sandboxMode) {
+      return yield* new GitHubNotSignedInError({ host, sandboxed: true });
+    }
     const { token, account } =
       fromEnv !== null
         ? { token: fromEnv, account: undefined }

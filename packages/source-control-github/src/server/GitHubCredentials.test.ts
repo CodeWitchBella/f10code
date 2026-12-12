@@ -15,6 +15,7 @@ import {
   VcsProcessTimeoutError,
 } from "@t3tools/contracts";
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import { SandboxMode } from "@t3tools/shared/SandboxMode";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitHubCredentials from "./GitHubCredentials.ts";
@@ -41,6 +42,7 @@ function harness(
   tokens: Record<string, string> = {},
   activeLogin: string | null = "personal",
   tokenTimesOut = false,
+  sandboxMode = false,
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
   const answer: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
@@ -117,6 +119,7 @@ function harness(
     ),
     Layer.provide(NodeCrypto.layer),
     Layer.provide(FileSystem.layerNoop({})),
+    Layer.provide(Layer.succeed(SandboxMode, sandboxMode)),
     Layer.provide(
       Layer.succeed(
         HttpClient.HttpClient,
@@ -263,6 +266,40 @@ describe("GitHubCredentials", () => {
       const error = yield* Effect.flip(credentials.get("github.com"));
       expect(error._tag).toBe("SettingsSecretUnresolvedError");
       expect(error.message).toContain('"Work vault"');
+      expect(calls).toEqual([]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([
+    { from: "a token saved in Settings", saved: "saved-token", env: "", expected: "settings" },
+    { from: "GH_TOKEN", saved: undefined, env: "env-token", expected: "env" },
+    { from: "nothing", saved: undefined, env: "", expected: "GitHubNotSignedInError" },
+  ])("in sandbox mode never runs gh, with $from", ({ saved, env, expected }) => {
+    vi.stubEnv("GH_TOKEN", env);
+    const { layer, calls } = harness(
+      { "github.com": { account: "work" } },
+      [],
+      saved === undefined ? {} : { "github.com": saved },
+      "personal",
+      false,
+      true,
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const result = yield* Effect.result(credentials.get("github.com"));
+      const outcome =
+        result._tag === "Success"
+          ? result.success.source
+          : { tag: result.failure._tag, message: result.failure.message };
+      expect(outcome).toEqual(
+        expected === "GitHubNotSignedInError"
+          ? {
+              tag: expected,
+              message:
+                "No GitHub credential for github.com: save a token in Settings → Source control & issues.",
+            }
+          : expected,
+      );
       expect(calls).toEqual([]);
     }).pipe(Effect.provide(layer));
   });

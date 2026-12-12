@@ -35,6 +35,10 @@ commit records how.
   built for aarch64, per-architecture pins in `guestImage.ts`, and an install script that accepts
   aarch64. Needs an aarch64 host with KVM to run `vm:prove` on. Untested so far: the image pins and
   the agent are x86_64 only.
+- **Text generation inside the thread's VM.** Titles, branch names and PR text run `claude -p` on
+  the server's side (in the Flatpak, inside the sandbox) rather than in the thread's VM.
+- **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
+  hidden there, since its tools aren't in the sandbox; investigate a way to reach them.
 
 ## To look at later
 

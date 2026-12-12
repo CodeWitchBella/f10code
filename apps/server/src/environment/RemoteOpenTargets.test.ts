@@ -10,6 +10,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { afterEach, describe, expect, vi } from "vite-plus/test";
 
+import { SandboxMode } from "../sandboxMode.ts";
 import * as RemoteOpenTargets from "./RemoteOpenTargets.ts";
 
 afterEach(() => {
@@ -29,10 +30,15 @@ interface CommandResult {
   readonly stdout: string;
 }
 
-const layerSpawner = (input: { readonly status: CommandResult; readonly prefs: CommandResult }) =>
+const layerSpawner = (input: {
+  readonly status: CommandResult;
+  readonly prefs: CommandResult;
+  readonly spawned?: Array<string>;
+}) =>
   Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
     ChildProcessSpawner.make((command) => {
+      if (ChildProcess.isStandardCommand(command)) input.spawned?.push(command.command);
       const args = ChildProcess.isStandardCommand(command) ? command.args : [];
       const result = args[0] === "debug" ? input.prefs : input.status;
       return Effect.succeed(
@@ -80,9 +86,10 @@ const layerNet = (input: {
 
 const resolveTargets = (input: {
   readonly sshd: Parameters<typeof layerNet>[0];
-  readonly tailscale: { readonly status: CommandResult; readonly prefs: CommandResult };
+  readonly tailscale: Parameters<typeof layerSpawner>[0];
   readonly hostname: string;
   readonly username?: string | null;
+  readonly sandboxMode?: boolean;
 }) => {
   const resolve = Effect.flatMap(RemoteOpenTargets.RemoteOpenTargets, (service) =>
     service.resolveTargets(),
@@ -95,7 +102,13 @@ const resolveTargets = (input: {
     ),
     Effect.provide(
       RemoteOpenTargets.layer.pipe(
-        Layer.provide(Layer.mergeAll(layerNet(input.sshd), layerSpawner(input.tailscale))),
+        Layer.provide(
+          Layer.mergeAll(
+            layerNet(input.sshd),
+            layerSpawner(input.tailscale),
+            Layer.succeed(SandboxMode, input.sandboxMode === true),
+          ),
+        ),
       ),
     ),
   );
@@ -184,6 +197,27 @@ describe("RemoteOpenTargets", () => {
         username: "t3-user",
       });
       expect(targets).toEqual([{ kind: "mdns", host: "bb-1.local", username: "t3-user" }]);
+    }),
+  );
+
+  it.effect.each([
+    { case: "Tailscale SSH without sshd", sshd: { ipv4: false, ipv6: false }, expected: [] },
+    {
+      case: "sshd on the LAN and the tailnet",
+      sshd: { ipv4: true, ipv6: false, lan: true, tailnet: true },
+      expected: [{ kind: "mdns", host: "bb-1.local", username: "t3-user" }],
+    },
+  ])("in sandbox mode never runs tailscale and keeps LAN targets: $case", ({ sshd, expected }) =>
+    Effect.gen(function* () {
+      const spawned: Array<string> = [];
+      const targets = yield* resolveTargets({
+        sshd,
+        tailscale: { ...TAILSCALE_SSH, spawned },
+        hostname: "bb-1",
+        username: "t3-user",
+        sandboxMode: true,
+      });
+      expect({ targets, spawned }).toEqual({ targets: expected, spawned: [] });
     }),
   );
 });

@@ -32,6 +32,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ServerConfig from "../config.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceHost from "./DeviceHost.ts";
@@ -1326,6 +1327,58 @@ it.effect("reconciles SSH host settings without publishing no-op changes", () =>
         NodeServices.layer,
         NodeCrypto.layer,
       ),
+    ),
+  ),
+);
+
+it.effect.each([
+  { mode: "host", sandboxMode: false, hosts: [LOCAL_DEVICE_HOST_ID] },
+  { mode: "sandbox", sandboxMode: true, hosts: [] },
+])("in $mode mode, lists this machine as a device host: $hosts", ({ sandboxMode, hosts }) =>
+  Effect.gen(function* () {
+    const host: DeviceHost.DeviceHost["Service"] = {
+      id: LOCAL_DEVICE_HOST_ID,
+      label: "This machine",
+      summary: Effect.succeed({
+        id: LOCAL_DEVICE_HOST_ID,
+        kind: "local",
+        label: "Test server",
+        platforms: [],
+        hubInstalled: false,
+        agentDeviceInstalled: false,
+      }),
+      platformAvailability: (platform) => Effect.succeed({ platform, available: false }),
+      ensureReady: () => Effect.die("Listing hosts does not start the hub"),
+      ensureAgentReady: () => Effect.die("Listing hosts does not start the agent"),
+      current: Effect.succeed(null),
+      stopAgent: Effect.void,
+      stop: Effect.void,
+    };
+    const service = yield* DeviceService.make.pipe(
+      Effect.provideService(DeviceHost.DeviceHost, host),
+      Effect.provideService(SandboxMode, sandboxMode),
+      Effect.provideService(ProcessRunner.ProcessRunner, {
+        run: () => Effect.die("Listing hosts runs no helper"),
+      }),
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make(() => Effect.die("Listing hosts makes no hub requests")),
+      ),
+    );
+    expect((yield* service.state).hosts.map((summary) => summary.id)).toEqual(hosts);
+    if (sandboxMode) {
+      const error = yield* service.readiness().pipe(Effect.flip);
+      expect(error.message).toContain("runs in a sandbox");
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        ServerSettings.layerTest({ enableDeviceSupport: true }),
+        layerSecretResolver,
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-device-sandbox-" }),
+        NodeCrypto.layer,
+        NetService.layer,
+      ).pipe(Layer.provideMerge(NodeServices.layer)),
     ),
   ),
 );
