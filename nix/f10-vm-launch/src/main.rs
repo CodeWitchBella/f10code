@@ -73,6 +73,7 @@ mod args;
 mod broker;
 mod confine;
 mod dbus;
+mod host_probe;
 mod ids;
 mod json;
 mod probe;
