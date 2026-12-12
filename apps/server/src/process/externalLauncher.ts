@@ -37,6 +37,8 @@ import * as WindowsShellOpen from "./windowsShellOpen.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
+import { launchEditorThroughPortal, PORTAL_EDITOR_IDS } from "./portalLauncher.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 export {
   ExternalLauncherError,
   ExternalLauncherBrowserSpawnError,
@@ -1093,6 +1095,7 @@ const launchEditorProcess = Effect.fn("externalLauncher.launchEditorProcess")(fu
 
 /** @public */
 export const make = Effect.gen(function* () {
+  const sandboxMode = yield* SandboxMode;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1144,7 +1147,7 @@ export const make = Effect.gen(function* () {
     )).open;
 
   // Forwarders retain the underlying launcher and discovery spans.
-  return ExternalLauncher.of({
+  const launcher = ExternalLauncher.of({
     resolveAvailableEditors: Effect.fnUntraced(function* () {
       return yield* cachedAvailableEditors.read;
     }),
@@ -1170,6 +1173,29 @@ export const make = Effect.gen(function* () {
         );
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    ),
+  });
+  if (!sandboxMode) return launcher;
+
+  // The sandbox can't see host editors, so it offers every editor the portal can open.
+  const portalEditors = Effect.fn("ExternalLauncher.portalEditors")(() =>
+    Effect.succeed(PORTAL_EDITOR_IDS),
+  );
+  const portalRevealKind = Effect.fn("ExternalLauncher.portalRevealKind")(() =>
+    Effect.succeed<FileManagerRevealKind | undefined>("files"),
+  );
+  return ExternalLauncher.of({
+    ...launcher,
+    resolveAvailableEditors: portalEditors,
+    resolveSettledAvailableEditors: portalEditors,
+    resolveFileManagerRevealKind: portalRevealKind,
+    resolveSettledFileManagerRevealKind: portalRevealKind,
+    launchEditor: Effect.fnUntraced(
+      function* (input) {
+        return yield* launchEditorThroughPortal(input);
+      },
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
     ),
   });
 });
