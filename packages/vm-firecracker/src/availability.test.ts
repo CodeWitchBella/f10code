@@ -145,4 +145,12 @@ describe("VM availability", () => {
       assert.deepEqual(availability, { available: false, reason: "unsupported-platform" });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("is unavailable inside a Flatpak sandbox", () =>
+    Effect.gen(function* () {
+      const { probe } = yield* setup;
+      const availability = yield* probe().pipe(Effect.provideService(HostProcess.InFlatpak, true));
+      assert.deepEqual(availability, { available: false, reason: "flatpak-sandbox" });
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

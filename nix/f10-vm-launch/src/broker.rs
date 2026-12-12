@@ -6,7 +6,7 @@
 //!
 //! Wire format: JSON objects, one per line. The broker sends `hello` first; the client sends one
 //! request with `protocol` (refused unless it is [`PROTOCOL`]) and `op`; the broker answers with
-//! `done`, `units` or `unit`, or for `watch` with `watching` and then events until the client
+//! `done`, `units`, `unit` or `host` (`probe`), or for `watch` with `watching` and then events until the client
 //! hangs up, or with `error` (a launcher-style `code`) and closes.
 //!
 //! Slots come from the user's slot map (slots.rs), which the sandbox can't see: `allocate`,
@@ -22,11 +22,11 @@ use std::time::{Duration, Instant};
 
 use crate::args::Broker;
 use crate::dbus::{self, BusError, Connection, Value};
-use crate::json;
 use crate::slots::{self, SLOT_LIMIT};
 use crate::{
     caller_ranges, failure, ids, open_slot_dir, sys, Failure, EXIT_IDS, EXIT_SYSTEM, EXIT_USAGE,
 };
+use crate::{host_probe, json};
 
 /// The one protocol this broker speaks; servers list the numbers they work with.
 pub const PROTOCOL: u64 = 1;
@@ -102,6 +102,8 @@ pub enum Request {
         unit: String,
     },
     Slots,
+    /// The host facts a sandboxed server can't see (`host_probe`).
+    Probe,
 }
 
 /// `f10-vm-<16 hex digits>.service`, as `vmUnitName` makes them.
@@ -150,7 +152,7 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
     let allowed: &[&str] = match op {
         "start" => &["unit", "slot", "launcher", "writableSetup"],
         "stop" => &["unit", "wait"],
-        "list" => &[],
+        "list" | "probe" => &[],
         "read" | "watch" => &["unit"],
         "allocate" | "release" => &["unit"],
         "slots" => &[],
@@ -182,6 +184,7 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
             wait: boolean("wait")?,
         },
         "list" => Request::List,
+        "probe" => Request::Probe,
         "read" => Request::Read {
             unit: unit_name(string("unit")?)?,
         },
@@ -666,6 +669,7 @@ impl Session {
                     listed.join(",")
                 ))
             }
+            Request::Probe => unreachable!("run answers probe before connecting"),
         }
     }
 
@@ -804,6 +808,31 @@ fn own_dir() -> Result<OsString, Failure> {
     Ok(OsString::from_vec(exe[..end].to_vec()))
 }
 
+/// The `probe` reply. It reports an unreachable user manager rather than failing on it.
+fn probe_host(install: &Install) -> String {
+    let uid = unsafe { libc::getuid() };
+    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let name = ids::passwd_name(&passwd, uid);
+    host_probe::Report {
+        kvm: host_probe::read_writable(c"/dev/kvm"),
+        user_manager: manager_socket().is_ok_and(|socket| {
+            Connection::open_within(&socket, host_probe::USER_MANAGER_TIMEOUT).is_ok()
+        }),
+        subuid: host_probe::read_subids("/etc/subuid", name, uid),
+        subgid: host_probe::read_subids("/etc/subgid", name, uid),
+        // `probe` reports what this process may do (user namespaces, /dev/kvm, Landlock): the
+        // broker's own unit must stay unhardened, or the answer describes its sandbox, not the
+        // launcher's VM units.
+        app_launcher: host_probe::run(
+            &install.launcher(Launcher::App),
+            &["probe"],
+            host_probe::PROBE_TIMEOUT,
+        ),
+        system_launcher: host_probe::system_launcher(SYSTEM_LAUNCHER, host_probe::PROBE_TIMEOUT),
+    }
+    .json()
+}
+
 /// One request line from the client, all of it within [`REQUEST_TIMEOUT`].
 fn read_request(mut client: &UnixStream) -> Result<Vec<u8>, Refusal> {
     let deadline = Instant::now() + REQUEST_TIMEOUT;
@@ -854,6 +883,12 @@ pub fn run(args: Broker) -> Result<(), Failure> {
     let outcome = (|| -> Result<(), Refusal> {
         let line = read_request(&client)?;
         let request = parse_request(&line).map_err(|message| failure(EXIT_USAGE, message))?;
+        if request == Request::Probe {
+            let reply = probe_host(&install);
+            return (&client)
+                .write_all(format!("{reply}\n").as_bytes())
+                .map_err(|_| Refusal::Gone);
+        }
         let socket = manager_socket()?;
         let mut session = Session {
             bus: Connection::open(&socket).map_err(bus_refusal("connect"))?,
@@ -923,6 +958,12 @@ mod tests {
             })
         );
         assert_eq!(parse(r#"{"protocol":1,"op":"list"}"#), Ok(Request::List));
+        assert_eq!(parse(r#"{"protocol":1,"op":"probe"}"#), Ok(Request::Probe));
+        // The broker probes its two fixed launchers; a caller can't name another.
+        assert_eq!(
+            parse(r#"{"protocol":1,"op":"probe","launcher":"/bin/sh"}"#),
+            Err(r#"probe takes no "launcher""#.into())
+        );
         assert_eq!(
             parse(&format!(
                 r#"{{"protocol":1,"op":"read","unit":"{UNIT_NAME}"}}"#

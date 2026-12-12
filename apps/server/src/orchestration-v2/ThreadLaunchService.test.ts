@@ -83,6 +83,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { SandboxMode } from "../sandboxMode.ts";
 import "./ThreadLaunchService.vm.testkit.ts";
 
 export const projectId = ProjectId.make("project:launch-test");
@@ -169,6 +170,7 @@ export interface HarnessOptions {
   readonly vm?: VmAvailability;
   /** The providers' snapshots are startup placeholders until a check returns this one. */
   readonly firstCheck?: ServerProvider;
+  readonly sandboxMode?: boolean;
 }
 
 export function makeHarness(options: HarnessOptions = {}) {
@@ -395,7 +397,10 @@ export function makeHarness(options: HarnessOptions = {}) {
       layerOutbox,
       layerDatabase,
       layerExternalServices,
-    ).pipe(Layer.provideMerge(NodeCrypto.layer)),
+    ).pipe(
+      Layer.provideMerge(NodeCrypto.layer),
+      Layer.provide(Layer.succeed(SandboxMode, options.sandboxMode === true)),
+    ),
     createWorktree,
     removeWorktree,
     deleteLocalBranch,

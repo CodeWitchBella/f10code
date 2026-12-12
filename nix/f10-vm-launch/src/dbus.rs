@@ -516,6 +516,13 @@ fn external_identity(uid: u32) -> String {
 impl Connection {
     /// Connects to `socket` and authenticates as this process's uid.
     pub fn open(socket: &OsStr) -> Result<Connection, BusError> {
+        Self::open_within(socket, CALL_TIMEOUT)
+    }
+
+    /// As [`Connection::open`], giving up once `timeout` has passed; later calls get the usual
+    /// timeout.
+    pub fn open_within(socket: &OsStr, timeout: Duration) -> Result<Connection, BusError> {
+        let deadline = Instant::now() + timeout;
         let stream = UnixStream::connect(socket).map_err(|error| {
             BusError::Connect(format!(
                 "{}: {error}",
@@ -523,7 +530,7 @@ impl Connection {
             ))
         })?;
         stream
-            .set_read_timeout(Some(CALL_TIMEOUT))
+            .set_read_timeout(Some(timeout))
             .map_err(connect_error)?;
         let mut connection = Connection {
             stream,
@@ -548,7 +555,11 @@ impl Connection {
             .stream
             .write_all(b"BEGIN\r\n")
             .map_err(connect_error)?;
-        connection.ready()?;
+        connection.ready(deadline)?;
+        connection
+            .stream
+            .set_read_timeout(Some(CALL_TIMEOUT))
+            .map_err(connect_error)?;
         Ok(connection)
     }
 
@@ -684,8 +695,7 @@ impl Connection {
     /// Pings until one is answered. systemd's server holds a message that reaches it in one read
     /// with `BEGIN` until more bytes arrive, so a lone first call could wait forever; each new
     /// ping is those bytes.
-    fn ready(&mut self) -> Result<(), BusError> {
-        let deadline = Instant::now() + CALL_TIMEOUT;
+    fn ready(&mut self, deadline: Instant) -> Result<(), BusError> {
         while Instant::now() < deadline {
             self.send("/", "org.freedesktop.DBus.Peer", "Ping", "", &[])?;
             let retry = (Instant::now() + PING_INTERVAL).min(deadline);

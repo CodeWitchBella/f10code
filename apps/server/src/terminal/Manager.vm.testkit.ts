@@ -11,6 +11,7 @@ import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as VmThreadWorkspace from "../vm/VmThreadWorkspace.ts";
 import {
   makePrepareTerminalLaunch,
@@ -84,6 +85,42 @@ it.layer(
       });
       yield* manager.close({ threadId, terminalId: DEFAULT_TERMINAL_ID });
       assert.isTrue(guestShellEnded);
+    }).pipe(
+      Effect.provide(
+        VmThreadWorkspace.layer.pipe(
+          Layer.provideMerge(VmRuntimeFake.layer()),
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-vm-terminal-" })),
+          Layer.merge(Layer.mock(ThreadWorktreeRestore)({})),
+        ),
+      ),
+    ),
+  );
+
+  it.effect("in sandbox mode, opens no host shell, only a VM thread's guest shell", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5).pipe(
+        Effect.provideService(SandboxMode, true),
+      );
+      const prepareLaunch = yield* makePrepareTerminalLaunch((threadId) =>
+        Effect.succeed({
+          id: threadId,
+          projectId: ProjectId.make("project-1"),
+          worktreePath: threadId === "thread-vm" ? null : "/repo/worktree",
+          branch: "t3/vm",
+          ...(threadId === "thread-vm" ? { isolation: "vm" as const } : {}),
+        }),
+      );
+
+      const host = yield* manager.open(openInput({ threadId: ThreadId.make("thread-host") }));
+      assert.equal(host.status, "error");
+      assert.deepEqual(ptyAdapter.spawnInputs, []);
+
+      const launch = yield* prepareLaunch(openInput({ threadId: ThreadId.make("thread-vm") }));
+      const vm = yield* manager
+        .open(launch.input)
+        .pipe(Effect.provideService(TerminalManager.TerminalPtyOverride, launch.pty));
+      assert.equal(vm.status, "running");
+      assert.deepEqual(ptyAdapter.spawnInputs, []);
     }).pipe(
       Effect.provide(
         VmThreadWorkspace.layer.pipe(

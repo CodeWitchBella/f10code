@@ -150,6 +150,7 @@ function hydratePosixHome(
 
 export const fixPath = Effect.fn("fixPath")(function* (options?: {
   readonly shellEnvironmentPrepared?: boolean | undefined;
+  readonly sandboxMode?: boolean | undefined;
 }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
   const platform = yield* HostProcess.Platform;
   const env = yield* HostProcess.Environment;
@@ -185,14 +186,21 @@ export const fixPath = Effect.fn("fixPath")(function* (options?: {
       }),
     ),
   );
-  if (options?.shellEnvironmentPrepared === true) return;
-  yield* Effect.sync(() => hydratePosixPath(env, platform)).pipe(
-    Effect.catchDefect((defect) =>
-      Effect.sync(() => {
-        logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);
-      }),
-    ),
-  );
+  if (options?.shellEnvironmentPrepared !== true) {
+    yield* Effect.sync(() => hydratePosixPath(env, platform)).pipe(
+      Effect.catchDefect((defect) =>
+        Effect.sync(() => {
+          logPathHydrationWarning("Failed to hydrate PATH from the user environment.", defect);
+        }),
+      ),
+    );
+  }
+  // A Flatpak's PATH lacks ~/.local/bin, where the in-app installer puts the Claude CLI that VM
+  // threads take their credential and guest binary from.
+  if (options?.sandboxMode === true && env.HOME) {
+    const path = yield* Path.Path;
+    env.PATH = mergePathEntries(path.join(env.HOME, ".local", "bin"), env.PATH, platform);
+  }
 });
 
 const readLoginShellOutput = Effect.fn("readLoginShellOutput")(

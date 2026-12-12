@@ -53,6 +53,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -531,6 +532,7 @@ export const layer = Layer.effect(
     const digest = yield* Digest.Digest;
     const mac = yield* Mac.Mac;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+    const sandboxMode = yield* SandboxMode;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const serviceScope = yield* Effect.scope;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -1138,10 +1140,11 @@ export const layer = Layer.effect(
       if (task.threadId !== null && thread === null) {
         return "Could not find the thread for the gate script.";
       }
-      // A VM run has no host checkout, and the guest can push to the project folder.
+      // A VM run has no host checkout, and the guest can push to the project folder. A sandboxed
+      // server runs nothing on the host, so it treats a bound host thread as one too.
       const vmRun =
         thread !== null
-          ? thread.isolation === "vm"
+          ? thread.isolation === "vm" || sandboxMode
           : yield* resolveWorkspaceStrategy(task.projectId, task.workspaceStrategy).pipe(
               Effect.flatMap((workspaceStrategy) =>
                 threadLaunch.resolveWorkspaceIsolation({

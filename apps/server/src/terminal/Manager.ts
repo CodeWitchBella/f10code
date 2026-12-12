@@ -86,6 +86,7 @@ import {
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
@@ -196,6 +197,15 @@ class TerminalProcessSignalError extends Schema.TaggedError<TerminalProcessSigna
 export class TerminalCwdRecovery extends Context.Reference<
   (error: TerminalCwdNotFoundError) => Effect.Effect<void, TerminalCwdNotFoundError>
 >("t3/terminal/TerminalCwdRecovery", { defaultValue: () => (error) => Effect.fail(error) }) {}
+
+class TerminalHostShellRefusedError extends Schema.TaggedError<TerminalHostShellRefusedError>()(
+  "TerminalHostShellRefusedError",
+  {},
+) {
+  override get message(): string {
+    return "This app runs in a sandbox, so terminals open only in VM threads.";
+  }
+}
 
 /**
  * Opens a session's PTY somewhere other than a host shell (a VM thread's guest). The host cwd,
@@ -2197,6 +2207,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const baseEnv = options.env ?? process.env;
   const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
   const processRunner = yield* ProcessRunner.ProcessRunner;
+  const sandboxMode = yield* SandboxMode;
   const resolveLaunchInputEnvironment = Effect.fn("terminal.resolveLaunchInputEnvironment")(
     function* <Input extends TerminalOpenInput | TerminalAttachInput>(
       input: Input,
@@ -3497,6 +3508,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     let startedShell: string | null = null;
 
     const spawnHostShell = Effect.gen(function* () {
+      if (sandboxMode) return yield* new TerminalHostShellRefusedError();
       const shellCandidates = yield* resolveShellCandidates(
         shellResolver,
         platform,

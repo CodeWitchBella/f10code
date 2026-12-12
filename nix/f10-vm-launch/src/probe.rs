@@ -78,7 +78,7 @@ fn pin_json(pin: Option<&str>) -> String {
     pin.map_or("null".into(), |sha256| format!("\"{sha256}\""))
 }
 
-fn range_json(range: Option<Range>) -> String {
+pub fn range_json(range: Option<Range>) -> String {
     range.map_or("null".into(), |Range { start, count }| {
         format!("{{\"start\":{start},\"count\":{count}}}")
     })

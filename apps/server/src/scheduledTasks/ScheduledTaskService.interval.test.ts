@@ -185,6 +185,7 @@ it.effect("starts a timed run only after its gate script exits 0", () =>
           Layer.mock(ThreadLaunchService.ThreadLaunchService)({
             launch: () =>
               Deferred.succeed(launched, undefined).pipe(Effect.andThen(Effect.die("synthetic"))),
+            resolveWorkspaceIsolation: ({ workspaceStrategy }) => Effect.succeed(workspaceStrategy),
           }),
           Layer.mock(ProcessRunner.ProcessRunner)({
             run: ({ cwd }) =>

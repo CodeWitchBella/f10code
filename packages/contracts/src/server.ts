@@ -1160,6 +1160,11 @@ export const ServerConfig = Schema.Struct({
   hostPressure: Schema.optional(HostPressure),
   /** Whether VM-isolated threads can run here. Re-sent in a snapshot when it changes. */
   vmAvailability: ForwardCompatibleOptional(VmAvailability),
+  /**
+   * The server runs inside the Flatpak sandbox: it runs agents only in VM threads, only Claude,
+   * and no host terminals. A fact about the server for its lifetime; absent when it is not.
+   */
+  sandboxMode: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 

@@ -84,7 +84,11 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
-  Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
+  Layer.provide(
+    Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+      resolveWorkspaceIsolation: ({ workspaceStrategy }) => Effect.succeed(workspaceStrategy),
+    }),
+  ),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
 );
 
@@ -3103,6 +3107,154 @@ describe("OrchestratorMcpService provider resolution", () => {
           const untouched = yield* orchestrator.getThreadProjection(empty.threads[0]!.threadId);
           assert.equal(untouched.messages.length, 0);
           assert.equal(untouched.runs.length, 0);
+        }).pipe(Effect.provide(layerTest));
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  // A sandboxed server's launch seam turns the parent's folder into a VM; a sibling then launches.
+  it.effect(
+    "creates a sibling through the launch path when the parent's workspace becomes a VM",
+    () =>
+      Effect.gen(function* () {
+        const driver = ProviderDriverKind.make("codex");
+        const cwd = yield* checkpointWorkspace("mcp-create-vm");
+        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+          {
+            instanceId: codexInstanceId,
+            driver,
+            getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+            planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+            openSession: () =>
+              Effect.die("These tests exercise committed commands before provider execution."),
+          },
+        ]);
+        const layerDatabase = SqlitePersistence.layerMemory;
+        const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+          { name: "mcp-create-vm", runtimePolicyOverride: { cwd } },
+          layerRegistry,
+          { databaseLayer: layerDatabase, runEffectWorker: false },
+        );
+        const layerSettings = ServerSettings.layerTest({
+          providerInstances: { [codexInstanceId]: { driver: "codex", enabled: true } },
+        });
+        const layerThreads = ThreadManagementService.layer.pipe(
+          Layer.provideMerge(layerOrchestrator),
+          Layer.provide(
+            LegacyV1ThreadImporter.layer.pipe(
+              Layer.provide(layerOrchestrator),
+              Layer.provide(layerDatabase),
+            ),
+          ),
+          Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+          Layer.provideMerge(layerSettings),
+        );
+        const launches: Array<ThreadLaunchService.ThreadLaunchInput> = [];
+        const layerTest = OrchestratorMcpService.layer.pipe(
+          Layer.provide(
+            Layer.effect(
+              ThreadLaunchService.ThreadLaunchService,
+              Effect.gen(function* () {
+                const orchestrator = yield* Orchestrator.OrchestratorV2;
+                const fake: Pick<
+                  ThreadLaunchService.ThreadLaunchService["Service"],
+                  "resolveWorkspaceIsolation" | "launch"
+                > = {
+                  resolveWorkspaceIsolation: ({ workspaceStrategy }) =>
+                    Effect.succeed(
+                      workspaceStrategy.type === "root"
+                        ? { ...workspaceStrategy, isolation: "vm" }
+                        : workspaceStrategy,
+                    ),
+                  // Records the launch and creates the thread the rest of the tool reads back.
+                  launch: (input) =>
+                    Effect.gen(function* () {
+                      launches.push(input);
+                      yield* orchestrator.dispatch({
+                        type: "thread.create",
+                        createdBy: input.createdBy,
+                        creationSource: input.creationSource,
+                        commandId: input.commandId,
+                        threadId: input.threadId!,
+                        projectId: input.projectId,
+                        title: input.title,
+                        modelSelection: input.modelSelection,
+                        runtimeMode: input.runtimeMode,
+                        interactionMode: input.interactionMode,
+                        branch: null,
+                        worktreePath: null,
+                      });
+                      return {
+                        threadId: input.threadId!,
+                        projection: yield* orchestrator.getThreadProjection(input.threadId!),
+                        resumed: false,
+                      };
+                    }).pipe(Effect.orDie),
+                };
+                return fake as ThreadLaunchService.ThreadLaunchService["Service"];
+              }),
+            ),
+          ),
+          Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+          Layer.provideMerge(layerThreads),
+          Layer.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              NodeCrypto.layer,
+              layerRegistry,
+              layerSettings,
+              providerRegistryLayer([
+                providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
+              ]),
+              Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+              Layer.mock(SecretRequests.SecretRequests)({}),
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:create"),
+            threadId: parentThreadId,
+            projectId,
+            title: "MCP parent",
+            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            branch: "t3/parent",
+            worktreePath: null,
+          });
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("parent:start"),
+            threadId: parentThreadId,
+            messageId: MessageId.make("parent:message"),
+            text: "Create a thread.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+
+          const created = yield* service.createThreads(scope, {
+            threads: [{ target: { driverKind: driver, model: "gpt-5.4" }, prompt: "Start work." }],
+            clientRequestId: "create-vm",
+          });
+
+          assert.equal(launches.length, 1);
+          assert.deepEqual(launches[0]?.workspaceStrategy, {
+            type: "root",
+            branch: "t3/parent",
+            isolation: "vm",
+          });
+          assert.equal(launches[0]?.initialMessage?.text, "Start work.");
+          assert.include(launches[0], { createdBy: "agent", creationSource: "mcp" });
+          assert.equal(created.threads[0]?.threadId, launches[0]?.threadId);
         }).pipe(Effect.provide(layerTest));
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
