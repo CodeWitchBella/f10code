@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 import * as NetService from "@t3tools/shared/Net";
+import { appSshArgs, appSshFiles, prepareAppSsh, SshClientArgs } from "@t3tools/ssh/appIdentity";
 import * as SshAuth from "@t3tools/ssh/auth";
 import { resolveSshTarget } from "@t3tools/ssh/command";
 import { discoverSshHosts } from "@t3tools/ssh/config";
@@ -33,6 +34,7 @@ import * as Option from "effect/Option";
 import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
 import type * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 
 import * as DesktopSshPasswordPrompts from "./DesktopSshPasswordPrompts.ts";
@@ -81,7 +83,20 @@ export class DesktopSshEnvironment extends Context.Service<
 export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
   readonly resolveLauncherId?: Effect.Effect<string | null>;
+  readonly clientArgs?: ReadonlyArray<string>;
 }
+
+/** A sandboxed Flatpak has no `~/.ssh`: its ssh uses the app's own files, as its server's git does. */
+export const resolveClientArgs = Effect.fn("desktop.ssh.resolveClientArgs")(function* (
+  baseDir: string,
+) {
+  if (!(yield* DesktopFlatpak.serverInSandbox)) return [];
+  const files = appSshFiles(yield* Path.Path, baseDir);
+  yield* prepareAppSsh(files).pipe(
+    Effect.catch((cause) => Effect.logWarning("Could not prepare the app's ssh config.", cause)),
+  );
+  return appSshArgs(files);
+});
 
 export const resolveDesktopSshCliRunner = (
   environment: DesktopEnvironment.DesktopEnvironment["Service"],
@@ -219,6 +234,7 @@ export const make = Effect.gen(function* () {
 
 export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
   Layer.effect(DesktopSshEnvironment, make).pipe(
+    Layer.provide(Layer.succeed(SshClientArgs, options.clientArgs ?? [])),
     Layer.provide(
       SshTunnel.SshEnvironmentManager.layer({
         ...(options.resolveCliRunner === undefined
