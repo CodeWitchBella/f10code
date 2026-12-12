@@ -144,8 +144,9 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   an escaped jailed or isolated VM reaches past its jail, network namespace
   or uid (the user's files, the user's session bus, another VM's) through
   something T3 Code set up, when the jailer setup lets the user's processes
-  change what runs as root, when `f10-vm-launch` runs anything but its pinned
-  binaries, or when a VM starts below the strongest level while
+  change what runs as root, when a root-installed `f10-vm-launch` gives its
+  caller more than ptrace of a launcher they started already does, or when a
+  VM starts below the strongest level while
   `vmRequireJailer` is on, or below a level its disk already ran at. `vm install-jailer` runs
   as the user and prints a shell script that the user runs as root with
   `sudo sh`: whatever prints it decides what root runs, so a script printed
@@ -156,8 +157,13 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   profile allowing user namespaces. A user's processes can then get a user
   namespace with capabilities through it (ptrace a launcher they started, or
   join a namespace it made), as every process can where AppArmor doesn't
-  restrict them; the script and user guide say so, so that alone is not a
-  finding either. What a guest sends where
+  restrict them. The launcher's pin check is no boundary against its caller,
+  who can rewrite their own Firecracker between the check and the exec: it
+  only keeps the launcher from running other programs under its profile
+  beyond what that ptrace allows. The same script makes `/dev/kvm` 0666, as
+  Fedora has it by default, since a VM's uid has no groups for a `kvm` grant
+  to reach: every account on the host can then use KVM. The script and user
+  guide say so, so neither alone is a finding. What a guest sends where
   its grant allows (allowlisted hosts, Messages API requests on the user's
   account, its own branch, which reaches `origin` and whatever CI runs there)
   is within that grant, and so is a project's VM setup: it runs as root in a VM

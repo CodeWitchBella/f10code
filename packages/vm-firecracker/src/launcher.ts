@@ -80,8 +80,9 @@ export const CONTAINED_LANDLOCK_ABI = 9;
 
 /**
  * Isolated VMs take host ids from the top of the user's subordinate range, at most one per id in
- * its top half, so they rarely meet rootless Podman's, which start at the bottom. useradd gives
- * 65536; less is refused rather than leaving too few slots.
+ * its top half. Rootless Podman maps the whole range by default, so a container uid can be a VM's
+ * (65534, `nobody`, is slot 2's with 65536 ids); it shares no path or PID namespace with the VM.
+ * useradd gives 65536; less is refused rather than leaving too few slots.
  */
 export const MIN_SUBID_COUNT = 65_536;
 

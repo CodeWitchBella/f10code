@@ -114,7 +114,7 @@ f10 vm install-launcher | sudo sh
 
 As with the jailer, `f10 vm install-launcher` only prints a script for `sudo sh` to run; save it and read it first if you like. It installs the pinned launcher as `/usr/libexec/f10-vm/f10-vm-launch`, an AppArmor profile that lets that launcher make user namespaces, a udev rule that opens `/dev/kvm` to every user (as Fedora does, so each VM's own user ID can use it), and the `uidmap` and `acl` packages if they're missing. Run it again after an F10 Code update that changes the launcher. `f10 vm uninstall-launcher | sudo sh` removes it all but the packages.
 
-The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. If you rely on Ubuntu's restriction, use the [jailer](#the-jailer) instead.
+The AppArmor profile lifts Ubuntu's user namespace restriction for more than VMs: any process of a user who starts the launcher can attach to it or join a user namespace it made, and so hold capabilities inside a user namespace. That's what every process can already do on Fedora and most other distributions. Its `/dev/kvm` rule likewise lets every account on the host use KVM, as Fedora does by default: each VM's own user ID has no groups, so the `kvm` group can't grant it. If you rely on Ubuntu's restriction or on the `kvm` group, use the [jailer](#the-jailer) instead.
 
 ## Start a VM thread
 

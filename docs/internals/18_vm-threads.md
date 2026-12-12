@@ -28,7 +28,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 - **Rootless levels start through `f10-vm-launch`.** The launcher is pinned, fixed-purpose and
   never general: it runs only the pinned bwrap and Firecracker, checked against sha256s built into
   it, and builds their arguments itself (on Ubuntu its AppArmor profile grants it user namespaces,
-  so a pass-through would be a bypass). It ships in each image folder beside the Firecracker and
+  so a pass-through would be a bypass). The pin is no boundary against the caller, who can rewrite
+  their own Firecracker between the check and the exec; it only keeps a root-installed launcher
+  from running other programs under its profile beyond what ptrace of it allows anyway. It ships in each image folder beside the Firecracker and
   bwrap it pins. A root install (`vm install-launcher`, Ubuntu's AppArmor profile) at
   `/usr/libexec/f10-vm` wins, but only while it is root's and has the pinned sha256: an older
   install falls back to the image folder's copy, which the restricted host then refuses. Landlock is
@@ -214,8 +216,11 @@ another VM's. It needs no root setup on Fedora: `newuidmap`/`newgidmap` grant th
 `/etc/subuid` and `/etc/subgid` lines.
 
 - **Ids from the top of the range.** Slot `n` runs as `start + count - 1 - n` of each range, which
-  the launcher computes the same way from `--slot`, so rootless Podman, which takes ids from the
-  bottom, rarely meets them. Slots stop at half the smaller range; a VM holding a slot the range no
+  the launcher computes the same way from `--slot`. That doesn't keep them apart from rootless
+  Podman, which by default maps the whole range (container uid `k` is `start + k - 1`), so with
+  65,536 ids container uid 65534, `nobody`, is slot 2's VM uid. Such a container process shares
+  the uid and nothing else: it reaches a slot's files only where the container binds in a host path
+  leading to them, and the VM's process only from the host's PID namespace (`--pid=host`). Slots stop at half the smaller range; a VM holding a slot the range no
   longer allows refuses to start. Fewer than 65,536 ids means `contained`, with a `usermod` command
   for a free range as the fix.
 - **The launcher stages the slot as the namespace's root, the user.** bwrap's `--bind-fd`

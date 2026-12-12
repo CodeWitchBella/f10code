@@ -35,7 +35,10 @@
 //!
 //! The launcher may be root's with an AppArmor profile granting it user namespaces (Ubuntu), so
 //! argv is anyone's: it runs no program, mount or argument a caller chooses, only the bwrap and
-//! Firecracker whose sha256s it was built with, and only the caller's own subordinate ids. DIR
+//! Firecracker whose sha256s it was built with, and only the caller's own subordinate ids. The
+//! sha256 check is no boundary against the caller, who can rewrite their own files between it and
+//! the exec: it keeps the launcher from running other programs under its AppArmor profile beyond
+//! what ptrace of it (the caller's own process) allows anyway. DIR
 //! must be an existing folder the caller owns, reached through no symlink. Before Firecracker
 //! starts, every non-folder in DIR/run is removed (Landlock leaves it no way to remove a stale
 //! socket) and DIR/hibernation is made if missing, so snapshots have a folder to be granted.
