@@ -10,6 +10,7 @@ import {
   type LinuxPasswordStoreSwitch,
   type LinuxPasswordStorePreference,
 } from "../linuxSecretStorage.ts";
+import { FLATPAK_INFO_PATH, serverRunsInSandbox } from "./DesktopFlatpak.ts";
 import {
   resolveDesktopBaseDir,
   resolveDesktopStateDir,
@@ -51,16 +52,23 @@ const decodeEarlyDesktopSettingsJson = Schema.decodeSync(EarlyDesktopSettingsJso
 const isDevelopmentEnvironment = (env: NodeJS.ProcessEnv): boolean =>
   trimNonEmpty(env.VITE_DEV_SERVER_URL) !== null;
 
-function resolveEarlyDesktopSettingsPath(input: {
-  readonly env: NodeJS.ProcessEnv;
-  readonly homeDirectory: string;
-  readonly joinPath: JoinPath;
-}): string {
+function resolveEarlyDesktopSettingsPath(input: EarlyDesktopSettingsInput): string {
   const t3Home = Option.fromUndefinedOr(input.env.T3CODE_HOME);
+  const readFlatpakInfo = () => {
+    try {
+      return input.readFileString(FLATPAK_INFO_PATH);
+    } catch {
+      return undefined;
+    }
+  };
   const baseDir = resolveDesktopBaseDir({
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
+    flatpakDataHome:
+      input.env.FLATPAK_ID && serverRunsInSandbox(input.env.FLATPAK_ID, readFlatpakInfo())
+        ? Option.fromNullishOr(trimNonEmpty(input.env.XDG_DATA_HOME))
+        : Option.none(),
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,

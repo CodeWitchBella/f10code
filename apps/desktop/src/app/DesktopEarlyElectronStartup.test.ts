@@ -26,6 +26,45 @@ describe("DesktopEarlyElectronStartup", () => {
     assert.equal(preference, "kwallet6");
   });
 
+  it("keeps a sandboxed Flatpak's state in the app's data folder, never ~/.f10", () => {
+    const dataHome = "/home/user/.var/app/app.f10code.F10Code/data";
+    const flatpak = { FLATPAK_ID: "app.f10code.F10Code", XDG_DATA_HOME: dataHome };
+    const sandboxInfo = "[Instance]\napp-path=/x/files\n";
+    const hostServerInfo = `${sandboxInfo}[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n`;
+    const settingsPathFor = (env: NodeJS.ProcessEnv, flatpakInfo: string | undefined) => {
+      const read: Array<string> = [];
+      resolveEarlyLinuxPasswordStorePreference({
+        env,
+        homeDirectory: "/home/user",
+        joinPath,
+        readFileString: (path) => {
+          if (path === "/.flatpak-info" && flatpakInfo !== undefined) return flatpakInfo;
+          read.push(path);
+          throw new Error("missing");
+        },
+      });
+      return read.at(-1);
+    };
+
+    assert.equal(
+      settingsPathFor(flatpak, sandboxInfo),
+      `${dataHome}/f10/userdata/desktop-settings.json`,
+    );
+    // An unreadable /.flatpak-info can't grant host commands.
+    assert.equal(
+      settingsPathFor(flatpak, undefined),
+      `${dataHome}/f10/userdata/desktop-settings.json`,
+    );
+    assert.equal(
+      settingsPathFor(flatpak, hostServerInfo),
+      "/home/user/.f10/userdata/desktop-settings.json",
+    );
+    assert.equal(
+      settingsPathFor({ ...flatpak, T3CODE_HOME: "/var/data/home" }, undefined),
+      "/var/data/home/userdata/desktop-settings.json",
+    );
+  });
+
   it("falls back to auto when the early settings document is missing or invalid", () => {
     const preference = resolveEarlyLinuxPasswordStorePreference({
       env: {},

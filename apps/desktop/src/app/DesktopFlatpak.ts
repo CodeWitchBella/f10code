@@ -21,7 +21,7 @@ export interface FlatpakSandbox {
 /** Where the manifest unpacks the server archive, a server that runs without the runtime's libraries. */
 export const FLATPAK_SERVER_EXECUTABLE = "/app/server/t3";
 
-const FLATPAK_INFO_PATH = "/.flatpak-info";
+export const FLATPAK_INFO_PATH = "/.flatpak-info";
 
 /** Reads `/.flatpak-info`, the keyfile Flatpak writes into every sandbox. */
 export const parseFlatpakInfo = (text: string): FlatpakSandbox | undefined => {
@@ -66,6 +66,23 @@ export const isSandboxed = Effect.gen(function* () {
 
 /** Whether the server runs on the host: in a Flatpak that may run host commands. */
 export const hostServer = read.pipe(Effect.map(Option.filter((sandbox) => sandbox.hostCommands)));
+
+/**
+ * Whether this run's server runs in the sandbox: a Flatpak that may not run host commands, or
+ * whose `/.flatpak-info` can't be read. Every Flatpak once its manifest drops org.freedesktop.Flatpak.
+ */
+export const serverRunsInSandbox = (
+  flatpakId: string | undefined,
+  flatpakInfo: string | undefined,
+): boolean => Boolean(flatpakId) && parseFlatpakInfo(flatpakInfo ?? "")?.hostCommands !== true;
+
+export const serverInSandbox = Effect.gen(function* () {
+  const flatpakId = (yield* HostProcess.Environment).FLATPAK_ID;
+  if (!flatpakId) return false;
+  const fs = yield* FileSystem.FileSystem;
+  const info = yield* fs.readFileString(FLATPAK_INFO_PATH).pipe(Effect.option);
+  return serverRunsInSandbox(flatpakId, Option.getOrUndefined(info));
+});
 
 const underApp = (path: string) => path === "/app" || path.startsWith("/app/");
 

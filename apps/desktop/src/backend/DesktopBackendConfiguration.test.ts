@@ -279,6 +279,33 @@ describe("DesktopBackendConfiguration", () => {
     ),
   );
 
+  it.effect("starts a sandboxed Flatpak's server directly from the server archive", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+
+        // No /.flatpak-info here, so nothing grants org.freedesktop.Flatpak.
+        const config = yield* configuration.resolvePrimary.pipe(
+          Effect.provideService(HostProcess.Environment, {
+            FLATPAK_ID: "app.f10code.F10Code",
+            CLAUDE_CONFIG_DIR: "/var/config/claude",
+          }),
+        );
+
+        assert.equal(config.executablePath, "/app/server/t3");
+        assert.deepEqual(config.args, ["--bootstrap-fd", "3"]);
+        assert.equal(config.entryPath, "/app/server/t3");
+        assert.equal(config.bootstrap.t3Home, environment.baseDir);
+        assert.equal(config.bootstrapDelivery, "fd3");
+        // The manifest's CLAUDE_CONFIG_DIR reaches the server as it is.
+        assert.isTrue(config.extendEnv);
+        assert.notProperty(config.env, "CLAUDE_CONFIG_DIR");
+        assert.isUndefined(config.env.ELECTRON_RUN_AS_NODE);
+      }),
+    ),
+  );
+
   it.effect("resolveWsl pins a default-tracking run to the concrete default distro", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

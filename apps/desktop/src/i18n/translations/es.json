@@ -5,6 +5,18 @@
   "be9c862bf6362cf6": "Introduce la ruta completa de una carpeta de compilación que contenga index.html.",
   "2fcf62b16083c240": "No se pudo guardar la preferencia de interfaz",
   "e65bbe9fcd576a10": "Aceptar",
+  "7efa63434248ed87": [
+    "No se ha transferido nada de la versión anterior: sus hilos, proyectos, ajustes e inicios de sesión siguen en ",
+    ["home"],
+    ", que el sandbox no puede leer. Los hilos y terminales en tu equipo ya no están disponibles aquí; esta app solo ejecuta agentes en hilos de VM."
+  ],
+  "9e9176b5199facb6": "Vuelve a iniciar sesión en Claude. Tus ajustes de Claude, servidores MCP y skills de tu equipo tampoco se transfieren.",
+  "be31a633899eb721": [
+    "Para los hilos en tu equipo y tus datos anteriores, usa el AppImage o el .deb, que siguen usando ",
+    ["home"],
+    "."
+  ],
+  "12d1d96f47340b19": "T3 Code ahora se ejecuta en un sandbox",
   "0d4569fb5cff90e0": "Buscando una versión más reciente…",
   "be924a534cb8ecc5": [
     "La versión ",
