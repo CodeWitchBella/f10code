@@ -20,8 +20,14 @@ pub struct Contained {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct Broker {
+    pub vm_dir: OsString,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Probe,
+    Broker(Broker),
     Isolated(Isolated),
     Contained(Contained),
     Confine { writable_setup: bool },
@@ -68,6 +74,7 @@ const CONTAINED: &[(&str, bool)] = &[
     ("--writable-setup", false),
 ];
 const CONFINE: &[(&str, bool)] = &[("--writable-setup", false)];
+const BROKER: &[(&str, bool)] = &[("--vm-dir", true)];
 
 /// Each flag at most once, each value as the next argument; nothing else.
 fn flags<'a>(
@@ -130,6 +137,12 @@ pub fn parse(args: &[OsString]) -> Result<Command, String> {
                 slot_dir: absolute_path("--slot-dir", required(&seen, "--slot-dir")?)?,
                 firecracker: absolute_path("--firecracker", required(&seen, "--firecracker")?)?,
                 writable_setup: present(&seen, "--writable-setup"),
+            }))
+        }
+        b"broker" => {
+            let seen = flags(BROKER, rest)?;
+            Ok(Command::Broker(Broker {
+                vm_dir: absolute_path("--vm-dir", required(&seen, "--vm-dir")?)?,
             }))
         }
         b"confine" => {
@@ -195,6 +208,12 @@ mod tests {
             }))
         );
         assert_eq!(
+            parse(&args(&["broker", "--vm-dir", "/home/u/vm"])),
+            Ok(Command::Broker(Broker {
+                vm_dir: "/home/u/vm".into()
+            }))
+        );
+        assert_eq!(
             parse(&args(&["confine"])),
             Ok(Command::Confine {
                 writable_setup: false
@@ -251,6 +270,9 @@ mod tests {
         ]))
         .is_err());
         assert!(parse(&args(&["confine", "--slot-dir", "/"])).is_err());
+        assert!(parse(&args(&["broker"])).is_err());
+        assert!(parse(&args(&["broker", "--vm-dir", "vm"])).is_err());
+        assert!(parse(&args(&["broker", "--vm-dir", "/vm", "--slot", "1"])).is_err());
     }
 
     #[test]

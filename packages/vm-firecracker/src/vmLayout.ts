@@ -17,6 +17,25 @@ export const formatSlot = (slot: number) => String(slot).padStart(5, "0");
 export type UnitSandbox = Readonly<Record<string, boolean | string | ReadonlyArray<string>>>;
 
 /**
+ * A VM unit's ExecStart. The user manager hands units its whole environment (SSH_AUTH_SOCK,
+ * DBUS_SESSION_BUS_ADDRESS and more), and UnsetEnvironment= only takes names.
+ */
+export const vmExecStart = (argv: ReadonlyArray<string>) => ({
+  path: "/usr/bin/env",
+  argv: ["env", "-i", ...argv],
+});
+
+/**
+ * An isolated VM's unit: `VM_UNIT_SANDBOX` would break its newuidmap. UMask keeps its sockets'
+ * group bits, the ACL mask, so run/'s inherited user entry applies. The host VM broker
+ * (`nix/f10-vm-launch/src/broker.rs`) sets the same, held to it by `broker-golden.json`.
+ */
+export const ISOLATED_UNIT_SANDBOX = {
+  UMask: "0007",
+  KeyringMode: "private",
+} as const satisfies UnitSandbox;
+
+/**
  * The systemd sandboxing a contained VM's unit gets, as D-Bus properties, so only booleans,
  * strings and string lists. Never `PrivateDevices=` or `ProtectClock=` here: each sets a device
  * policy, which blocks `/dev/kvm` in a user unit.

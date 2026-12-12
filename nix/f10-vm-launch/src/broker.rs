@@ -1,0 +1,1084 @@
+//! `broker`: VM unit control for a sandboxed F10 Code server, one connection per socket
+//! activation (`Accept=yes`). It does over its socket what `SystemdUnits`
+//! (`packages/vm-firecracker/src/systemdUnits.ts`) does over the user manager's, for `f10-vm-*`
+//! units only, and treats every request as hostile: the caller names a unit and a slot number,
+//! never a path, program, argument or unit property.
+//!
+//! Wire format: JSON objects, one per line. The broker sends `hello` first; the client sends one
+//! request with `protocol` (refused unless it is [`PROTOCOL`]) and `op`; the broker answers with
+//! `done`, `units` or `unit`, or for `watch` with `watching` and then events until the client
+//! hangs up, or with `error` (a launcher-style `code`) and closes.
+
+use std::ffi::{OsStr, OsString};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::fd::{AsFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::net::UnixStream;
+use std::time::Duration;
+
+use crate::args::Broker;
+use crate::dbus::{self, BusError, Connection, Value};
+use crate::json;
+use crate::{
+    caller_ranges, failure, ids, open_slot_dir, sys, Failure, EXIT_IDS, EXIT_SYSTEM, EXIT_USAGE,
+};
+
+/// The one protocol this broker speaks; servers list the numbers they work with.
+pub const PROTOCOL: u64 = 1;
+
+/// The user manager couldn't be reached, or the connection broke (`SystemdConnectError`).
+const EXIT_CONNECT: i32 = 73;
+/// A method call failed (`SystemdCallError`).
+const EXIT_CALL: i32 = 74;
+/// A job ended other than `done` (`SystemdJobError`).
+const EXIT_JOB: i32 = 75;
+
+/// Root's launcher (Ubuntu's apt package), whose AppArmor profile grants user namespaces.
+const SYSTEM_LAUNCHER: &str = "/usr/libexec/f10-vm/f10-vm-launch";
+/// As `SLOT_LIMIT` in `packages/vm-firecracker/src/vmLayout.ts`.
+const SLOT_LIMIT: u64 = 100_000;
+/// Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they inherit
+/// from run/'s default ACL takes effect.
+const UMASK: u32 = 0o007;
+const KEYRING_MODE: &str = "private";
+const DESCRIPTION: &str = "F10 Code VM";
+const UNIT_PATTERN: &str = "f10-vm-*";
+
+const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
+const MANAGER: &str = "org.freedesktop.systemd1.Manager";
+const UNIT: &str = "org.freedesktop.systemd1.Unit";
+const SERVICE: &str = "org.freedesktop.systemd1.Service";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const NO_SUCH_UNIT: &str = "org.freedesktop.systemd1.NoSuchUnit";
+const UNKNOWN_OBJECT: &str = "org.freedesktop.DBus.Error.UnknownObject";
+
+/// Longest request line; a start is under 200 bytes.
+const MAX_REQUEST: usize = 4096;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Launcher {
+    /// The launcher beside the broker: the Flatpak's own copy.
+    App,
+    /// [`SYSTEM_LAUNCHER`].
+    System,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    Start {
+        unit: String,
+        slot: u64,
+        launcher: Launcher,
+        writable_setup: bool,
+    },
+    Stop {
+        unit: String,
+        wait: bool,
+    },
+    List,
+    Read {
+        unit: String,
+    },
+    Watch {
+        unit: String,
+    },
+}
+
+/// `f10-vm-<16 hex digits>.service`, as `vmUnitName` makes them.
+fn unit_name(value: &str) -> Result<String, String> {
+    let id = value
+        .strip_prefix("f10-vm-")
+        .and_then(|rest| rest.strip_suffix(".service"));
+    match id {
+        Some(id)
+            if id.len() == 16
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) =>
+        {
+            Ok(value.to_owned())
+        }
+        _ => Err(format!(
+            "{} is not an F10 Code VM unit name",
+            json::string(value)
+        )),
+    }
+}
+
+/// One request line, checked strictly: every key known for its op, each once, nothing else.
+pub fn parse_request(line: &[u8]) -> Result<Request, String> {
+    let fields = json::parse_flat_object(line)?;
+    let get = |key: &str| fields.iter().find(|(name, _)| name == key).map(|(_, v)| v);
+    let string = |key: &str| match get(key) {
+        Some(json::Value::String(value)) => Ok(value.as_str()),
+        Some(_) => Err(format!("{key} must be a string")),
+        None => Err(format!("{key} is required")),
+    };
+    let boolean = |key: &str| match get(key) {
+        Some(json::Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(format!("{key} must be true or false")),
+        None => Err(format!("{key} is required")),
+    };
+    match get("protocol") {
+        Some(json::Value::Number(PROTOCOL)) => {}
+        Some(json::Value::Number(other)) => {
+            return Err(format!("protocol {other} is not this broker's, {PROTOCOL}"))
+        }
+        _ => return Err("protocol must be a number".into()),
+    }
+    let op = string("op")?;
+    let allowed: &[&str] = match op {
+        "start" => &["unit", "slot", "launcher", "writableSetup"],
+        "stop" => &["unit", "wait"],
+        "list" => &[],
+        "read" | "watch" => &["unit"],
+        _ => return Err(format!("unknown op {}", json::string(op))),
+    };
+    if let Some((key, _)) = fields
+        .iter()
+        .find(|(key, _)| key != "protocol" && key != "op" && !allowed.contains(&key.as_str()))
+    {
+        return Err(format!("{op} takes no {}", json::string(key)));
+    }
+    Ok(match op {
+        "start" => Request::Start {
+            unit: unit_name(string("unit")?)?,
+            slot: match get("slot") {
+                Some(json::Value::Number(slot)) if *slot < SLOT_LIMIT => *slot,
+                Some(_) => return Err(format!("slot must be a number below {SLOT_LIMIT}")),
+                None => return Err("slot is required".into()),
+            },
+            launcher: match string("launcher")? {
+                "app" => Launcher::App,
+                "system" => Launcher::System,
+                other => return Err(format!("unknown launcher {}", json::string(other))),
+            },
+            writable_setup: boolean("writableSetup")?,
+        },
+        "stop" => Request::Stop {
+            unit: unit_name(string("unit")?)?,
+            wait: boolean("wait")?,
+        },
+        "list" => Request::List,
+        "read" => Request::Read {
+            unit: unit_name(string("unit")?)?,
+        },
+        _ => Request::Watch {
+            unit: unit_name(string("unit")?)?,
+        },
+    })
+}
+
+/// What the broker runs from: fixed by its install, never by a request.
+pub struct Install {
+    /// The F10 home's `vm/` folder, from the broker's own command line.
+    pub vm_dir: OsString,
+    /// The folder of the broker's own binary, which holds the pinned Firecracker and bwrap and,
+    /// as the broker itself, the `/app` launcher.
+    pub own_dir: OsString,
+}
+
+fn join(dir: &OsStr, name: &str) -> OsString {
+    let mut path = dir.to_owned();
+    path.push("/");
+    path.push(name);
+    path
+}
+
+impl Install {
+    /// `<vm>/slots/<slot, 5 digits>`, as `formatSlot` names it.
+    pub fn slot_dir(&self, slot: u64) -> OsString {
+        join(&join(&self.vm_dir, "slots"), &format!("{slot:05}"))
+    }
+
+    fn launcher(&self, launcher: Launcher) -> OsString {
+        match launcher {
+            Launcher::App => join(&self.own_dir, "f10-vm-launch"),
+            Launcher::System => SYSTEM_LAUNCHER.into(),
+        }
+    }
+
+    /// The unit's ExecStart argv (after `/usr/bin/env`), as `FirecrackerVmRuntime.ts` builds it
+    /// with `vmExecStart` and `launcherArguments`.
+    pub fn exec_start(&self, launcher: Launcher, slot: u64, writable_setup: bool) -> Vec<OsString> {
+        let mut argv: Vec<OsString> = vec![
+            "env".into(),
+            "-i".into(),
+            self.launcher(launcher),
+            "isolated".into(),
+            "--slot".into(),
+            slot.to_string().into(),
+            "--slot-dir".into(),
+            self.slot_dir(slot),
+            "--firecracker".into(),
+            join(&self.own_dir, "firecracker"),
+            "--bwrap".into(),
+            join(&self.own_dir, "bwrap"),
+        ];
+        if writable_setup {
+            argv.push("--writable-setup".into());
+        }
+        argv
+    }
+}
+
+/// StartTransientUnit's body: the unit, mode `fail`, its properties, no auxiliary units.
+fn start_body(unit: &str, argv: &[OsString], working_directory: &OsStr) -> Vec<u8> {
+    let mut w = dbus::Writer::default();
+    w.str(unit);
+    w.str("fail");
+    w.array(8, |w| {
+        let mut property = |name: &str, signature: &str, value: &dyn Fn(&mut dbus::Writer)| {
+            w.open_struct();
+            w.str(name);
+            w.signature(signature);
+            value(w);
+        };
+        // The start job fails when the binary can't be executed.
+        property("Type", "s", &|w| w.str("exec"));
+        property("ExecStart", "a(sasb)", &|w| {
+            w.array(8, |w| {
+                w.open_struct();
+                w.str("/usr/bin/env");
+                let args: Vec<&[u8]> = argv.iter().map(|arg| arg.as_bytes()).collect();
+                w.strings(&args);
+                w.bool(false);
+            })
+        });
+        property("WorkingDirectory", "s", &|w| {
+            w.bytes_string(working_directory.as_bytes())
+        });
+        property("CollectMode", "s", &|w| w.str("inactive-or-failed"));
+        property("UMask", "u", &|w| w.u32(UMASK));
+        property("KeyringMode", "s", &|w| w.str(KEYRING_MODE));
+        property("Description", "s", &|w| w.str(DESCRIPTION));
+    });
+    w.array(8, |_| {});
+    w.bytes
+}
+
+/// What a unit state reply carries: `UnitState` in `systemdUnits.ts`.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct UnitState {
+    main_pid: Option<i64>,
+    active_state: Option<String>,
+    result: Option<String>,
+    exec_main_status: Option<i64>,
+}
+
+impl UnitState {
+    fn from_properties(properties: &[(&str, &Value)]) -> UnitState {
+        let mut state = UnitState::default();
+        for (name, value) in properties {
+            match *name {
+                "MainPID" => state.main_pid = value.number(),
+                "ActiveState" => state.active_state = value.str().map(str::to_owned),
+                "Result" => state.result = value.str().map(str::to_owned),
+                "ExecMainStatus" => state.exec_main_status = value.number(),
+                _ => {}
+            }
+        }
+        state
+    }
+
+    fn merge(&mut self, changes: UnitState) {
+        self.main_pid = changes.main_pid.or(self.main_pid);
+        self.active_state = changes.active_state.or(self.active_state.take());
+        self.result = changes.result.or(self.result.take());
+        self.exec_main_status = changes.exec_main_status.or(self.exec_main_status);
+    }
+
+    /// Unset fields as `fullState` fills them.
+    fn json(&self) -> String {
+        format!(
+            "{{\"mainPid\":{},\"activeState\":{},\"result\":{},\"execMainStatus\":{}}}",
+            self.main_pid.unwrap_or(0),
+            json::string(self.active_state.as_deref().unwrap_or("inactive")),
+            json::string(self.result.as_deref().unwrap_or("success")),
+            self.exec_main_status.unwrap_or(0),
+        )
+    }
+}
+
+enum Refusal {
+    Failure(Failure),
+    Connect(String),
+    Call {
+        method: &'static str,
+        dbus_error: Option<String>,
+        message: String,
+    },
+    Job {
+        method: &'static str,
+        result: String,
+    },
+    /// The client hung up: nothing to reply to.
+    Gone,
+}
+
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Self {
+        Refusal::Failure(failure)
+    }
+}
+
+impl Refusal {
+    fn code(&self) -> i32 {
+        match self {
+            Refusal::Failure(failure) => failure.code,
+            Refusal::Connect(_) => EXIT_CONNECT,
+            Refusal::Call { .. } => EXIT_CALL,
+            Refusal::Job { .. } => EXIT_JOB,
+            Refusal::Gone => 0,
+        }
+    }
+
+    fn message(&self) -> String {
+        match self {
+            Refusal::Failure(failure) => failure.message.clone(),
+            Refusal::Connect(message) => format!("the systemd user manager: {message}"),
+            Refusal::Call {
+                method,
+                dbus_error,
+                message,
+            } => format!(
+                "systemd's {method} failed: {}{message}",
+                dbus_error
+                    .as_ref()
+                    .map_or(String::new(), |name| format!("{name}: "))
+            ),
+            Refusal::Job { method, result } => {
+                format!("systemd's {method} job ended with {result}")
+            }
+            Refusal::Gone => "the client hung up".into(),
+        }
+    }
+
+    fn reply(&self) -> String {
+        let mut reply = format!(
+            "{{\"type\":\"error\",\"code\":{},\"message\":{}",
+            self.code(),
+            json::string(&self.message())
+        );
+        match self {
+            Refusal::Call {
+                method, dbus_error, ..
+            } => {
+                reply.push_str(&format!(",\"method\":{}", json::string(method)));
+                if let Some(name) = dbus_error {
+                    reply.push_str(&format!(",\"dbusError\":{}", json::string(name)));
+                }
+            }
+            Refusal::Job { method, result } => reply.push_str(&format!(
+                ",\"method\":{},\"result\":{}",
+                json::string(method),
+                json::string(result)
+            )),
+            _ => {}
+        }
+        reply.push('}');
+        reply
+    }
+}
+
+fn bus_refusal(method: &'static str) -> impl Fn(BusError) -> Refusal {
+    move |error| match error {
+        BusError::Connect(message) => Refusal::Connect(message),
+        BusError::Call {
+            dbus_error,
+            message,
+        } => Refusal::Call {
+            method,
+            dbus_error,
+            message,
+        },
+        BusError::Interrupted => Refusal::Gone,
+    }
+}
+
+fn is_missing(refusal: &Refusal) -> bool {
+    matches!(refusal, Refusal::Call { dbus_error: Some(name), .. }
+        if name == NO_SUCH_UNIT || name == UNKNOWN_OBJECT)
+}
+
+struct Session {
+    bus: Connection,
+    client: UnixStream,
+}
+
+impl Session {
+    fn send(&mut self, line: &str) -> Result<(), Refusal> {
+        let mut bytes = line.as_bytes().to_vec();
+        bytes.push(b'\n');
+        self.client.write_all(&bytes).map_err(|_| Refusal::Gone)
+    }
+
+    fn call(
+        &mut self,
+        method: &'static str,
+        path: &str,
+        interface: &str,
+        signature: &str,
+        body: &[u8],
+    ) -> Result<Vec<Value>, Refusal> {
+        self.bus
+            .call(path, interface, method, signature, body)
+            .map_err(bus_refusal(method))
+    }
+
+    /// Runs a method that queues a job and waits for systemd to finish it, as `runJob` does.
+    fn run_job(
+        &mut self,
+        method: &'static str,
+        signature: &str,
+        body: &[u8],
+    ) -> Result<(), Refusal> {
+        let reply = self.call(method, MANAGER_PATH, MANAGER, signature, body)?;
+        let job = reply
+            .first()
+            .and_then(Value::str)
+            .unwrap_or_default()
+            .to_owned();
+        loop {
+            let signal = self
+                .bus
+                .next_signal(Some(self.client.as_fd()))
+                .map_err(bus_refusal(method))?;
+            if !signal.is_signal(MANAGER, "JobRemoved") {
+                continue;
+            }
+            if let [_, path, _, result] = signal.body.as_slice() {
+                if path.str() == Some(&job) {
+                    return match result.str() {
+                        Some("done") => Ok(()),
+                        other => Err(Refusal::Job {
+                            method,
+                            result: other.unwrap_or_default().to_owned(),
+                        }),
+                    };
+                }
+            }
+        }
+    }
+
+    fn read(&mut self, unit: &str) -> Result<Option<UnitState>, Refusal> {
+        let mut name = dbus::Writer::default();
+        name.str(unit);
+        let read = |session: &mut Session| -> Result<UnitState, Refusal> {
+            let reply = session.call("GetUnit", MANAGER_PATH, MANAGER, "s", &name.bytes)?;
+            let path = reply
+                .first()
+                .and_then(Value::str)
+                .unwrap_or_default()
+                .to_owned();
+            let mut state = UnitState::default();
+            for interface in [SERVICE, UNIT] {
+                let mut body = dbus::Writer::default();
+                body.str(interface);
+                let all = session.call("GetAll", &path, PROPERTIES, "s", &body.bytes)?;
+                state.merge(UnitState::from_properties(
+                    &all.first().map(Value::dict).unwrap_or_default(),
+                ));
+            }
+            Ok(state)
+        };
+        match read(self) {
+            Ok(state) => Ok(Some(state)),
+            Err(refusal) if is_missing(&refusal) => Ok(None),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    fn handle(&mut self, request: Request, install: &Install) -> Result<(), Refusal> {
+        match request {
+            Request::Start {
+                unit,
+                slot,
+                launcher,
+                writable_setup,
+            } => {
+                vm_ids(slot)?;
+                let slot_dir = install.slot_dir(slot);
+                open_slot_dir(&slot_dir, unsafe { libc::getuid() })?;
+                let argv = install.exec_start(launcher, slot, writable_setup);
+                let body = start_body(&unit, &argv, &slot_dir);
+                self.run_job("StartTransientUnit", "ssa(sv)a(sa(sv))", &body)?;
+                self.send("{\"type\":\"done\"}")
+            }
+            Request::Stop { unit, wait } => {
+                let mut body = dbus::Writer::default();
+                body.str(&unit);
+                body.str(if wait {
+                    "replace"
+                } else {
+                    "ignore-dependencies"
+                });
+                let stopped = if wait {
+                    self.run_job("StopUnit", "ss", &body.bytes)
+                } else {
+                    self.call("StopUnit", MANAGER_PATH, MANAGER, "ss", &body.bytes)
+                        .map(drop)
+                };
+                match stopped {
+                    Err(refusal) if !is_missing(&refusal) => return Err(refusal),
+                    _ => {}
+                }
+                self.send("{\"type\":\"done\"}")
+            }
+            Request::List => {
+                let mut body = dbus::Writer::default();
+                body.strings(&[]);
+                body.strings(&[UNIT_PATTERN.as_bytes()]);
+                let reply = self.call(
+                    "ListUnitsByPatterns",
+                    MANAGER_PATH,
+                    MANAGER,
+                    "asas",
+                    &body.bytes,
+                )?;
+                let units: Vec<String> = match reply.first() {
+                    Some(Value::Array(rows)) => rows
+                        .iter()
+                        .filter_map(|row| match row {
+                            Value::Struct(fields) => Some(format!(
+                                "{{\"name\":{},\"activeState\":{}}}",
+                                json::string(fields.first()?.str()?),
+                                json::string(fields.get(3)?.str()?)
+                            )),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                self.send(&format!(
+                    "{{\"type\":\"units\",\"units\":[{}]}}",
+                    units.join(",")
+                ))
+            }
+            Request::Read { unit } => {
+                let state = self.read(&unit)?;
+                self.send(&format!(
+                    "{{\"type\":\"unit\",\"state\":{}}}",
+                    state.map_or("null".into(), |state| state.json())
+                ))
+            }
+            Request::Watch { unit } => self.watch(&unit),
+        }
+    }
+
+    /// Follows the unit until the client hangs up, as `SystemdUnits.watch` reports it. A lost
+    /// connection to systemd ends the watch with an error: the client reconnects and reads again.
+    fn watch(&mut self, unit: &str) -> Result<(), Refusal> {
+        let path = dbus::unit_object_path(unit);
+        self.send("{\"type\":\"watching\"}")?;
+        let mut seen = UnitState::default();
+        loop {
+            let signal = self
+                .bus
+                .next_signal(Some(self.client.as_fd()))
+                .map_err(bus_refusal("watch"))?;
+            if signal.is_signal(PROPERTIES, "PropertiesChanged")
+                && signal.path.as_deref() == Some(&path)
+            {
+                let [interface, changed, ..] = signal.body.as_slice() else {
+                    continue;
+                };
+                if !matches!(interface.str(), Some(UNIT | SERVICE)) {
+                    continue;
+                }
+                let changes = UnitState::from_properties(&changed.dict());
+                // systemd sends the Service properties first, then the Unit's with ActiveState.
+                let report = changes.active_state.is_some();
+                seen.merge(changes);
+                if report {
+                    let line = format!("{{\"type\":\"changed\",\"state\":{}}}", seen.json());
+                    self.send(&line)?;
+                }
+            } else if signal.is_signal(MANAGER, "UnitRemoved")
+                && signal.body.get(1).and_then(Value::str) == Some(&path)
+            {
+                let state = if seen.active_state.is_some() {
+                    seen.json()
+                } else {
+                    "null".into()
+                };
+                seen = UnitState::default();
+                self.send(&format!("{{\"type\":\"removed\",\"state\":{state}}}"))?;
+            }
+        }
+    }
+}
+
+/// The VM's host uid and gid for `slot`, as `isolatedVmIds` gives them and the launcher maps.
+pub fn vm_ids(slot: u64) -> Result<(u32, u32), Failure> {
+    let (subuid, subgid) = caller_ranges();
+    let id = |range: Option<ids::Range>, file: &str| {
+        let range =
+            range.ok_or_else(|| failure(EXIT_IDS, format!("{file} has no line for you")))?;
+        ids::host_id(range, slot).ok_or_else(|| {
+            failure(
+                EXIT_IDS,
+                format!("slot {slot} is outside the lower half of your {file} range"),
+            )
+        })
+    };
+    Ok((id(subuid, "/etc/subuid")?, id(subgid, "/etc/subgid")?))
+}
+
+/// The connection systemd's socket activation passed: descriptor 3, the only one.
+fn activated_connection() -> Result<UnixStream, Failure> {
+    let pid = std::env::var("LISTEN_PID").ok();
+    let fds = std::env::var("LISTEN_FDS").ok();
+    if pid.as_deref() != Some(&std::process::id().to_string()) || fds.as_deref() != Some("1") {
+        return Err(failure(
+            EXIT_USAGE,
+            "broker runs from a socket unit with Accept=yes (LISTEN_FDS=1)",
+        ));
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(3) };
+    let stat = sys::fstat(fd.as_fd())
+        .map_err(|error| failure(EXIT_USAGE, format!("descriptor 3: {error}")))?;
+    if !sys::is_type(&stat, libc::S_IFSOCK) {
+        return Err(failure(EXIT_USAGE, "descriptor 3 is not a socket"));
+    }
+    sys::set_cloexec(3, true)
+        .map_err(|error| failure(EXIT_SYSTEM, format!("descriptor 3: {error}")))?;
+    Ok(UnixStream::from(fd))
+}
+
+fn manager_socket() -> Result<OsString, Failure> {
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) if dir.as_bytes().starts_with(b"/") => Ok(join(&dir, "systemd/private")),
+        _ => Err(failure(EXIT_CONNECT, "XDG_RUNTIME_DIR is not set")),
+    }
+}
+
+fn own_dir() -> Result<OsString, Failure> {
+    let exe = sys::readlink(c"/proc/self/exe")
+        .map_err(|error| failure(EXIT_SYSTEM, format!("/proc/self/exe: {error}")))?;
+    let end = exe.iter().rposition(|byte| *byte == b'/').unwrap_or(0);
+    Ok(OsString::from_vec(exe[..end].to_vec()))
+}
+
+/// One request line from the client, which must come promptly.
+fn read_request(client: &UnixStream) -> Result<Vec<u8>, Refusal> {
+    client
+        .set_read_timeout(Some(REQUEST_TIMEOUT))
+        .map_err(|error| failure(EXIT_SYSTEM, error.to_string()))?;
+    let mut line = Vec::new();
+    BufReader::new(client.take(MAX_REQUEST as u64 + 1))
+        .read_until(b'\n', &mut line)
+        .map_err(|error| failure(EXIT_USAGE, format!("reading the request: {error}")))?;
+    if line.last() != Some(&b'\n') {
+        let reason = if line.len() > MAX_REQUEST {
+            "the request is too long"
+        } else {
+            "the request ended without a newline"
+        };
+        return Err(failure(EXIT_USAGE, reason).into());
+    }
+    line.pop();
+    Ok(line)
+}
+
+pub fn run(args: Broker) -> Result<(), Failure> {
+    let install = Install {
+        vm_dir: args.vm_dir,
+        own_dir: own_dir()?,
+    };
+    let mut client = activated_connection()?;
+    let hello = format!("{{\"type\":\"hello\",\"protocol\":{PROTOCOL}}}\n");
+    if client.write_all(hello.as_bytes()).is_err() {
+        return Ok(());
+    }
+    let outcome = (|| -> Result<(), Refusal> {
+        let line = read_request(&client)?;
+        let request = parse_request(&line).map_err(|message| failure(EXIT_USAGE, message))?;
+        let socket = manager_socket()?;
+        let mut session = Session {
+            bus: Connection::open(&socket).map_err(bus_refusal("connect"))?,
+            client: client
+                .try_clone()
+                .map_err(|error| failure(EXIT_SYSTEM, error.to_string()))?,
+        };
+        // As SystemdUnits does on connecting: without it the manager sends no signals.
+        session.call("Subscribe", MANAGER_PATH, MANAGER, "", &[])?;
+        session.handle(request, &install)
+    })();
+    match outcome {
+        Ok(()) | Err(Refusal::Gone) => Ok(()),
+        Err(refusal) => {
+            let _ = client.write_all(format!("{}\n", refusal.reply()).as_bytes());
+            Err(failure(refusal.code(), refusal.message()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    const UNIT_NAME: &str = "f10-vm-0123456789abcdef.service";
+
+    fn start(extra: &str) -> Result<Request, String> {
+        parse_request(
+            format!(
+                r#"{{"protocol":1,"op":"start","unit":"{UNIT_NAME}","slot":7,"launcher":"app","writableSetup":false{extra}}}"#
+            )
+            .as_bytes(),
+        )
+    }
+
+    #[test]
+    fn parses_every_op() {
+        assert_eq!(
+            start(""),
+            Ok(Request::Start {
+                unit: UNIT_NAME.into(),
+                slot: 7,
+                launcher: Launcher::App,
+                writable_setup: false,
+            })
+        );
+        let parse = |text: &str| parse_request(text.as_bytes());
+        assert_eq!(
+            parse(
+                r#"{"op":"start","protocol":1,"unit":"f10-vm-ffffffffffffffff.service","slot":99999,"launcher":"system","writableSetup":true}"#
+            ),
+            Ok(Request::Start {
+                unit: "f10-vm-ffffffffffffffff.service".into(),
+                slot: 99999,
+                launcher: Launcher::System,
+                writable_setup: true,
+            })
+        );
+        assert_eq!(
+            parse(&format!(
+                r#"{{"protocol":1,"op":"stop","unit":"{UNIT_NAME}","wait":false}}"#
+            )),
+            Ok(Request::Stop {
+                unit: UNIT_NAME.into(),
+                wait: false
+            })
+        );
+        assert_eq!(parse(r#"{"protocol":1,"op":"list"}"#), Ok(Request::List));
+        assert_eq!(
+            parse(&format!(
+                r#"{{"protocol":1,"op":"read","unit":"{UNIT_NAME}"}}"#
+            )),
+            Ok(Request::Read {
+                unit: UNIT_NAME.into()
+            })
+        );
+        assert_eq!(
+            parse(&format!(
+                r#"{{"protocol":1,"op":"watch","unit":"{UNIT_NAME}"}}"#
+            )),
+            Ok(Request::Watch {
+                unit: UNIT_NAME.into()
+            })
+        );
+    }
+
+    #[test]
+    fn refuses_other_protocols_and_unknown_ops() {
+        let parse = |text: &str| parse_request(text.as_bytes());
+        for bad in [
+            r#"{"op":"list"}"#,
+            r#"{"protocol":2,"op":"list"}"#,
+            r#"{"protocol":0,"op":"list"}"#,
+            r#"{"protocol":"1","op":"list"}"#,
+            r#"{"protocol":1}"#,
+            r#"{"protocol":1,"op":"exec"}"#,
+            r#"{"protocol":1,"op":"List"}"#,
+            r#"{"protocol":1,"op":"list","pattern":"*"}"#,
+            "not json",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn refuses_what_the_caller_may_not_choose() {
+        for extra in [
+            r#","execStart":"/bin/sh""#,
+            r#","ExecStart":"/bin/sh""#,
+            r#","argv":"--bind""#,
+            r#","properties":"x""#,
+            r#","slotDir":"/etc""#,
+            r#","uid":0"#,
+            r#","firecracker":"/tmp/fc""#,
+            r#","unit":"x""#,
+        ] {
+            assert!(start(extra).is_err(), "{extra}");
+        }
+        let with = |field: &str, value: &str| {
+            let base = [
+                ("unit", format!("\"{UNIT_NAME}\"")),
+                ("slot", "7".to_string()),
+                ("launcher", "\"app\"".to_string()),
+                ("writableSetup", "false".to_string()),
+            ];
+            let fields: Vec<String> = base
+                .iter()
+                .map(|(key, default)| {
+                    format!("\"{key}\":{}", if *key == field { value } else { default })
+                })
+                .collect();
+            parse_request(
+                format!(r#"{{"protocol":1,"op":"start",{}}}"#, fields.join(",")).as_bytes(),
+            )
+        };
+        for bad_unit in [
+            r#""f10-vm-0123456789abcdef.scope""#,
+            r#""f10-vm-0123456789ABCDEF.service""#,
+            r#""f10-vm-0123456789abcde.service""#,
+            r#""f10-vm-0123456789abcdef0.service""#,
+            r#""f10-vm-../../etc.service""#,
+            r#""dbus.service""#,
+            r#""f10code.service""#,
+            r#""f10-vm-0123456789abcdef.service\u0000""#,
+            r#""""#,
+            "7",
+        ] {
+            assert!(with("unit", bad_unit).is_err(), "{bad_unit}");
+        }
+        for bad_slot in [
+            r#""00007""#,
+            r#""7/..""#,
+            r#""../00007""#,
+            r#""/etc""#,
+            r#""/home/u/.f10/vm/slots/00007""#,
+            "100000",
+            "-1",
+            "7.0",
+            "true",
+        ] {
+            assert!(with("slot", bad_slot).is_err(), "{bad_slot}");
+        }
+        for bad_launcher in [r#""/usr/bin/f10-vm-launch""#, r#""App""#, "1", r#""""#] {
+            assert!(with("launcher", bad_launcher).is_err(), "{bad_launcher}");
+        }
+        assert!(with("writableSetup", "1").is_err());
+        assert!(with("writableSetup", r#""true""#).is_err());
+        let missing = format!(r#"{{"protocol":1,"op":"start","unit":"{UNIT_NAME}","slot":7}}"#);
+        assert!(parse_request(missing.as_bytes()).is_err());
+    }
+
+    fn install() -> Install {
+        Install {
+            vm_dir: "/home/u/.var/app/app.f10code.F10Code/data/f10/vm".into(),
+            own_dir: "/app/libexec/f10-vm".into(),
+        }
+    }
+
+    /// The ExecStart and properties as `golden.json` records them, so the TS side
+    /// (`launcher.test.ts`) checks `launcherArguments`, `vmExecStart` and `ISOLATED_UNIT_SANDBOX`
+    /// against the same text.
+    fn golden_case(writable_setup: bool) -> String {
+        let install = install();
+        let slot = 7;
+        let strings = |values: Vec<OsString>| {
+            values
+                .iter()
+                .map(|value| json::string(&value.to_string_lossy()))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let path = |value: OsString| json::string(&value.to_string_lossy());
+        format!(
+            "{{\"input\":{{\"launcher\":{},\"slot\":{slot},\"slotDirectory\":{},\"firecracker\":{},\"bwrap\":{},\"writableSetup\":{writable_setup}}},\"execStart\":{{\"path\":\"/usr/bin/env\",\"argv\":[{}]}},\"sandbox\":{{\"UMask\":\"{UMASK:04o}\",\"KeyringMode\":{}}}}}",
+            path(install.launcher(Launcher::App)),
+            path(install.slot_dir(slot)),
+            path(join(&install.own_dir, "firecracker")),
+            path(join(&install.own_dir, "bwrap")),
+            strings(install.exec_start(Launcher::App, slot, writable_setup)),
+            json::string(KEYRING_MODE),
+        )
+    }
+
+    #[test]
+    fn builds_the_unit_as_the_server_does() {
+        // Its strings hold no whitespace, so the formatter's layout is all the stripping drops.
+        let stored: String = include_str!("broker-golden.json")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
+        assert_eq!(
+            format!("[{},{}]", golden_case(false), golden_case(true)),
+            stored
+        );
+        assert_eq!(
+            install().exec_start(Launcher::System, 12, false)[2],
+            OsString::from(SYSTEM_LAUNCHER)
+        );
+        assert_eq!(
+            install().slot_dir(12),
+            OsString::from("/home/u/.var/app/app.f10code.F10Code/data/f10/vm/slots/00012")
+        );
+    }
+
+    #[test]
+    fn sends_systemd_the_units_properties() {
+        let argv = install().exec_start(Launcher::App, 7, false);
+        let body = start_body(UNIT_NAME, &argv, OsStr::new("/s/00007"));
+        let bytes = dbus::method_call(
+            1,
+            MANAGER_PATH,
+            MANAGER,
+            "StartTransientUnit",
+            "ssa(sv)a(sa(sv))",
+            &body,
+        );
+        let message = dbus::parse_message(&bytes).unwrap();
+        let Value::Array(properties) = &message.body[2] else {
+            panic!()
+        };
+        let names: Vec<_> = properties
+            .iter()
+            .map(|property| match property {
+                Value::Struct(pair) => pair[0].str().unwrap().to_owned(),
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Type",
+                "ExecStart",
+                "WorkingDirectory",
+                "CollectMode",
+                "UMask",
+                "KeyringMode",
+                "Description"
+            ]
+        );
+        assert_eq!(message.body[1].str(), Some("fail"));
+    }
+
+    #[test]
+    fn reports_unit_state_as_systemd_units_does() {
+        let mut seen = UnitState::default();
+        assert_eq!(
+            seen.json(),
+            r#"{"mainPid":0,"activeState":"inactive","result":"success","execMainStatus":0}"#
+        );
+        seen.merge(UnitState {
+            main_pid: Some(42),
+            result: Some("exit-code".into()),
+            ..UnitState::default()
+        });
+        seen.merge(UnitState {
+            active_state: Some("failed".into()),
+            exec_main_status: Some(66),
+            ..UnitState::default()
+        });
+        assert_eq!(
+            seen.json(),
+            r#"{"mainPid":42,"activeState":"failed","result":"exit-code","execMainStatus":66}"#
+        );
+    }
+
+    #[test]
+    fn error_replies_carry_what_the_server_maps() {
+        let job = Refusal::Job {
+            method: "StartTransientUnit",
+            result: "failed".into(),
+        };
+        assert_eq!(
+            job.reply(),
+            r#"{"type":"error","code":75,"message":"systemd's StartTransientUnit job ended with failed","method":"StartTransientUnit","result":"failed"}"#
+        );
+        let call = Refusal::Call {
+            method: "StopUnit",
+            dbus_error: Some("org.freedesktop.DBus.Error.AccessDenied".into()),
+            message: "no".into(),
+        };
+        assert!(call.reply().contains(r#""code":74"#));
+        assert!(call
+            .reply()
+            .contains(r#""dbusError":"org.freedesktop.DBus.Error.AccessDenied""#));
+        assert!(is_missing(&Refusal::Call {
+            method: "GetUnit",
+            dbus_error: Some(NO_SUCH_UNIT.into()),
+            message: String::new(),
+        }));
+        let refused = Refusal::from(failure(EXIT_USAGE, "unknown op \"exec\""));
+        assert_eq!(
+            refused.reply(),
+            r#"{"type":"error","code":64,"message":"unknown op \"exec\""}"#
+        );
+    }
+
+    /// A scratch `vm/` folder with `slots/`, removed when dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Scratch {
+        fn new(name: &str) -> Scratch {
+            let dir =
+                std::env::temp_dir().join(format!("f10-broker-test-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("vm/slots")).unwrap();
+            Scratch(dir)
+        }
+
+        fn install(&self) -> Install {
+            Install {
+                vm_dir: self.0.join("vm").into_os_string(),
+                own_dir: "/unused".into(),
+            }
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn opens_only_the_callers_own_real_slot_folder() {
+        let uid = unsafe { libc::getuid() };
+        let scratch = Scratch::new("slots");
+        let install = scratch.install();
+        let slots = scratch.0.join("vm/slots");
+        std::fs::create_dir(slots.join("00001")).unwrap();
+        assert!(open_slot_dir(&install.slot_dir(1), uid).is_ok());
+
+        // Missing.
+        assert_eq!(
+            open_slot_dir(&install.slot_dir(2), uid).err().unwrap().code,
+            66
+        );
+        // Someone else's.
+        assert_eq!(
+            open_slot_dir(&install.slot_dir(1), uid + 1)
+                .err()
+                .unwrap()
+                .code,
+            66
+        );
+        // A symlink to a folder the caller owns.
+        std::fs::create_dir(scratch.0.join("elsewhere")).unwrap();
+        symlink(scratch.0.join("elsewhere"), slots.join("00003")).unwrap();
+        assert_eq!(
+            open_slot_dir(&install.slot_dir(3), uid).err().unwrap().code,
+            66
+        );
+        // A file.
+        std::fs::write(slots.join("00004"), "").unwrap();
+        assert_eq!(
+            open_slot_dir(&install.slot_dir(4), uid).err().unwrap().code,
+            66
+        );
+        // `slots` itself swapped for a symlink.
+        std::fs::rename(&slots, scratch.0.join("vm/real-slots")).unwrap();
+        symlink(scratch.0.join("vm/real-slots"), &slots).unwrap();
+        assert_eq!(
+            open_slot_dir(&install.slot_dir(1), uid).err().unwrap().code,
+            66
+        );
+    }
+}

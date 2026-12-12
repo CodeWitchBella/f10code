@@ -115,7 +115,14 @@ import * as GuestAgent from "./guestAgent.ts";
 import { makeGuestAgentDrives, missingGuestAgent } from "./guestAgentDrive.ts";
 import { makeGuestPty } from "./guestPty.ts";
 import { makeVmAccess, type VmAccess, type VmFiles, type VmIds } from "./vmAccess.ts";
-import { formatSlot, VM_UNIT_SANDBOX, VM_WORK, type UnitSandbox } from "./vmLayout.ts";
+import {
+  formatSlot,
+  ISOLATED_UNIT_SANDBOX,
+  VM_UNIT_SANDBOX,
+  VM_WORK,
+  vmExecStart,
+  type UnitSandbox,
+} from "./vmLayout.ts";
 import { makeVmSlots, type VmSlots } from "./vmSlots.ts";
 import {
   shortHash,
@@ -1322,13 +1329,12 @@ const make = Effect.gen(function* () {
   ) {
     const level = paths.home.level;
     const launcher = launch.launcher;
-    // The user manager hands units its whole environment (SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS
-    // and more), and UnsetEnvironment= only takes names. KeyringMode: the user manager's default
-    // links the user's keyrings into the unit's; the isolated launcher then joins one of its own. MainPID is the launcher's (isolated, then
-    // bwrap's), not Firecracker's: nothing here reads it, and a stop ends the whole unit.
+    // KeyringMode: the user manager's default links the user's keyrings into the unit's. MainPID
+    // is the launcher's (isolated, then bwrap's), not Firecracker's: nothing here reads it, and a
+    // stop ends the whole unit.
     const transient = (argv: ReadonlyArray<string>, sandbox: UnitSandbox) =>
       units.startTransient(paths.unit, {
-        execStart: { path: "/usr/bin/env", argv: ["env", "-i", ...argv] },
+        execStart: vmExecStart(argv),
         workingDirectory: paths.directory,
         before: stopsAfter === undefined ? undefined : [stopsAfter],
         description: "F10 Code VM",
@@ -1350,11 +1356,7 @@ const make = Effect.gen(function* () {
             writableSetup,
           }),
         ],
-        // Any of `VM_UNIT_SANDBOX` breaks newuidmap in a user unit: no_new_privs, or the user
-        // namespace systemd makes for it. The launcher's jail stands in for them. UMask:
-        // Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they
-        // inherit from run/'s default ACL takes effect.
-        { UMask: "0007", KeyringMode: "private" },
+        ISOLATED_UNIT_SANDBOX,
       );
     } else {
       starting = transient(

@@ -1,0 +1,59 @@
+[
+  {
+    "input": {
+      "launcher": "/app/libexec/f10-vm/f10-vm-launch",
+      "slot": 7,
+      "slotDirectory": "/home/u/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007",
+      "firecracker": "/app/libexec/f10-vm/firecracker",
+      "bwrap": "/app/libexec/f10-vm/bwrap",
+      "writableSetup": false
+    },
+    "execStart": {
+      "path": "/usr/bin/env",
+      "argv": [
+        "env",
+        "-i",
+        "/app/libexec/f10-vm/f10-vm-launch",
+        "isolated",
+        "--slot",
+        "7",
+        "--slot-dir",
+        "/home/u/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007",
+        "--firecracker",
+        "/app/libexec/f10-vm/firecracker",
+        "--bwrap",
+        "/app/libexec/f10-vm/bwrap"
+      ]
+    },
+    "sandbox": { "UMask": "0007", "KeyringMode": "private" }
+  },
+  {
+    "input": {
+      "launcher": "/app/libexec/f10-vm/f10-vm-launch",
+      "slot": 7,
+      "slotDirectory": "/home/u/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007",
+      "firecracker": "/app/libexec/f10-vm/firecracker",
+      "bwrap": "/app/libexec/f10-vm/bwrap",
+      "writableSetup": true
+    },
+    "execStart": {
+      "path": "/usr/bin/env",
+      "argv": [
+        "env",
+        "-i",
+        "/app/libexec/f10-vm/f10-vm-launch",
+        "isolated",
+        "--slot",
+        "7",
+        "--slot-dir",
+        "/home/u/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007",
+        "--firecracker",
+        "/app/libexec/f10-vm/firecracker",
+        "--bwrap",
+        "/app/libexec/f10-vm/bwrap",
+        "--writable-setup"
+      ]
+    },
+    "sandbox": { "UMask": "0007", "KeyringMode": "private" }
+  }
+]

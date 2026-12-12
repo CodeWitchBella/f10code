@@ -28,6 +28,13 @@
 //!       from connecting to the user's sockets (the user bus, docker.sock), nor, below 6, from
 //!       signalling the user's processes.
 //!
+//!   f10-vm-launch broker --vm-dir DIR
+//!       VM unit control for a sandboxed server, from a socket unit with `Accept=yes`: on the
+//!       connection it is handed (descriptor 3), says `{"type":"hello","protocol":1}`, reads one
+//!       request line (`start`, `stop`, `list`, `read` or `watch` of an `f10-vm-<16 hex>.service`)
+//!       and answers in JSON lines, starting VMs `isolated` in DIR/slots/<slot> with the launcher,
+//!       Firecracker and bwrap beside itself, or root's launcher (broker.rs).
+//!
 //!   f10-vm-launch confine [--writable-setup]
 //!       Internal, the last step of `isolated` inside the jail: Firecracker is descriptor 3.
 //!
@@ -57,10 +64,17 @@
 //!       below Landlock ABI 9
 //!   71  any other system call failed
 //!   72  the launcher is setuid or setgid, which it never is meant to be
+//!   73  `broker`: the systemd user manager can't be reached
+//!   74  `broker`: a call to it failed
+//!   75  `broker`: a job it ran ended other than `done`
+//! `broker` replies with the same codes and exits with them.
 
 mod args;
+mod broker;
 mod confine;
+mod dbus;
 mod ids;
+mod json;
 mod probe;
 mod seccomp;
 mod sha256;
@@ -79,14 +93,14 @@ pub const NEWGIDMAP: &CStr = c"/usr/bin/newgidmap";
 const FIRECRACKER_SHA256: Option<&str> = option_env!("F10_FIRECRACKER_SHA256");
 const BWRAP_SHA256: Option<&str> = option_env!("F10_BWRAP_SHA256");
 
-const EXIT_USAGE: i32 = 64;
-const EXIT_IDS: i32 = 65;
-const EXIT_SLOT_DIR: i32 = 66;
+pub const EXIT_USAGE: i32 = 64;
+pub const EXIT_IDS: i32 = 65;
+pub const EXIT_SLOT_DIR: i32 = 66;
 const EXIT_PIN: i32 = 67;
 const EXIT_LANDLOCK: i32 = 68;
 const EXIT_USERNS: i32 = 69;
 const EXIT_UNSANDBOXED: i32 = 70;
-const EXIT_SYSTEM: i32 = 71;
+pub const EXIT_SYSTEM: i32 = 71;
 const EXIT_SETID: i32 = 72;
 
 /// `contained` runs as the user: only Landlock's `RESOLVE_UNIX` (ABI 9) and signal scope (ABI 6)
@@ -137,12 +151,12 @@ const BWRAP_ARGV: [&CStr; 27] = [
     c"/f10-vm-launch",
 ];
 
-struct Failure {
-    code: i32,
-    message: String,
+pub struct Failure {
+    pub code: i32,
+    pub message: String,
 }
 
-fn failure(code: i32, message: impl Into<String>) -> Failure {
+pub fn failure(code: i32, message: impl Into<String>) -> Failure {
     Failure {
         code,
         message: message.into(),
@@ -166,8 +180,8 @@ pub fn caller_ranges() -> (Option<Range>, Option<Range>) {
     (range("/etc/subuid"), range("/etc/subgid"))
 }
 
-/// A folder the caller owns, reached through no symlink.
-fn open_slot_dir(path: &OsStr) -> Result<(OwnedFd, libc::stat), Failure> {
+/// A folder `uid` owns, reached through no symlink.
+pub fn open_slot_dir(path: &OsStr, uid: u32) -> Result<(OwnedFd, libc::stat), Failure> {
     let shown = path.to_string_lossy();
     let fd = sys::open_directory_no_symlinks(path).map_err(|error| {
         let reason = match error.raw_os_error() {
@@ -177,7 +191,7 @@ fn open_slot_dir(path: &OsStr) -> Result<(OwnedFd, libc::stat), Failure> {
         failure(EXIT_SLOT_DIR, format!("--slot-dir {shown}: {reason}"))
     })?;
     let stat = sys::fstat(fd.as_fd()).map_err(or_fail(EXIT_SLOT_DIR, &shown))?;
-    if stat.st_uid != unsafe { libc::getuid() } {
+    if stat.st_uid != uid {
         return Err(failure(
             EXIT_SLOT_DIR,
             format!("--slot-dir {shown} is not yours"),
@@ -303,7 +317,7 @@ fn isolated(args: Isolated) -> Result<(), Failure> {
             "your subordinate range holds your own id",
         ));
     }
-    let (slot_dir, slot_stat) = open_slot_dir(&args.slot_dir)?;
+    let (slot_dir, slot_stat) = open_slot_dir(&args.slot_dir, caller.0)?;
     let firecracker = open_pinned(&args.firecracker, FIRECRACKER_SHA256, "Firecracker")?;
     let bwrap = open_pinned(&args.bwrap, BWRAP_SHA256, "bwrap")?;
     if sys::landlock_abi() < 1 {
@@ -338,7 +352,8 @@ fn isolated(args: Isolated) -> Result<(), Failure> {
         EXIT_USERNS,
         "the user namespace holds no capabilities (is this launcher's AppArmor profile loaded?)",
     ))?;
-    let (slot_dir, again) = open_slot_dir(&args.slot_dir)?;
+    // Root of the namespace now: the caller's files are uid 0's here.
+    let (slot_dir, again) = open_slot_dir(&args.slot_dir, unsafe { libc::getuid() })?;
     let exe_name = sys::cstring(&exe_path).map_err(system("/proc/self/exe"))?;
     let exe = sys::openat(None, &exe_name, libc::O_PATH).map_err(system("/proc/self/exe"))?;
     let exe_again = sys::fstat(exe.as_fd()).map_err(system("/proc/self/exe"))?;
@@ -434,7 +449,7 @@ fn contained(args: Contained) -> Result<(), Failure> {
             "not in a user unit whose sandbox applied (/ is writable)",
         ));
     }
-    let (slot_dir, _) = open_slot_dir(&args.slot_dir)?;
+    let (slot_dir, _) = open_slot_dir(&args.slot_dir, unsafe { libc::getuid() })?;
     let firecracker = open_pinned(&args.firecracker, FIRECRACKER_SHA256, "Firecracker")?;
     prepare_slot(slot_dir.as_fd())?;
     // Firecracker's paths start with `work`, which here is the slot directory itself.
@@ -490,11 +505,18 @@ fn main() {
             return Err(failure(EXIT_SETID, "refusing to run setuid or setgid"));
         }
         let command = args::parse(&args).map_err(|message| failure(EXIT_USAGE, message))?;
-        if !matches!(command, Command::Confine { .. }) {
-            sys::close_from(3, false).map_err(or_fail(EXIT_SYSTEM, "close_range"))?;
+        // Firecracker is descriptor 3 in `confine`, and the activated connection in `broker`.
+        let first_closed = match command {
+            Command::Confine { .. } => None,
+            Command::Broker(_) => Some(4),
+            _ => Some(3),
+        };
+        if let Some(first) = first_closed {
+            sys::close_from(first, false).map_err(or_fail(EXIT_SYSTEM, "close_range"))?;
         }
         match command {
             Command::Probe => std::process::exit(probe::run()),
+            Command::Broker(args) => broker::run(args),
             Command::Isolated(args) => isolated(args),
             Command::Contained(args) => contained(args),
             Command::Confine { writable_setup } => confine(writable_setup),
