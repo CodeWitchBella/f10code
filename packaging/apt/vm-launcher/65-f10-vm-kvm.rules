@@ -1,0 +1,2 @@
+# F10 Code: /dev/kvm for every user, as Fedora has it, so each VM's own uid can open it.
+KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"

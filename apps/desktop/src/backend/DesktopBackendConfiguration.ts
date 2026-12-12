@@ -21,13 +21,17 @@ import * as PlatformError from "effect/PlatformError";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { msg } from "gt-i18n";
 
 import serverPackageJson from "../../../server/package.json" with { type: "json" };
 
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { m } from "../i18n/messages.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -531,6 +535,8 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       readonly cliPath: Option.Option<string>;
       readonly shellEnvironmentPrepared: boolean;
       readonly desktopAppUpdate: boolean;
+      /** Set when the server runs on the host, outside this app's Flatpak sandbox. */
+      readonly flatpakHost: Option.Option<DesktopFlatpak.FlatpakSandbox>;
     },
   ): Effect.fn.Return<
     DesktopBackendManager.DesktopBackendStartConfig,
@@ -563,6 +569,47 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       }),
       ...buildObservabilityFragment(input.observabilitySettings),
     };
+
+    if (Option.isSome(input.flatpakHost)) {
+      const sandbox = input.flatpakHost.value;
+      // The server archive, not Electron as Node: Electron needs the runtime's libraries, which
+      // the host may lack. The sandbox-side resource monitor path means nothing on the host.
+      const { resourceMonitorPath: _sandboxPath, ...hostBootstrap } = bootstrap;
+      const fds = [
+        3,
+        bootstrap.desktopTelemetryFd,
+        bootstrap.desktopTelemetryControlFd,
+        bootstrap.desktopBrowserFd,
+        bootstrap.desktopBrowserControlFd,
+      ];
+      return {
+        executablePath: "flatpak-spawn",
+        args: DesktopFlatpak.hostCommandArgs({
+          sandbox,
+          command: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
+          args: ["--bootstrap-fd", "3"],
+          cwd: environment.backendCwd,
+          // argv, which other local users can read: nothing secret. The host server gets the
+          // session's environment and reads the login shell's itself.
+          env: {
+            T3CODE_CLI_PATH: Option.getOrUndefined(input.cliPath),
+            [DESKTOP_HOST_SCOPE_ENV]: input.hostScope,
+          },
+          forwardFds: fds,
+        }),
+        // Checked for in the sandbox, which can't see a system installation's host path.
+        entryPath: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
+        cwd: environment.backendCwd,
+        env: backendChildEnvPatch(),
+        extendEnv: true,
+        // The host server reads its own login shell's environment.
+        bootstrap: { ...hostBootstrap, shellEnvironmentPrepared: false },
+        bootstrapDelivery: "fd3",
+        httpBaseUrl: backendExposure.httpBaseUrl,
+        captureOutput: true,
+        preflightFailure: Option.none(),
+      } satisfies DesktopBackendManager.DesktopBackendStartConfig;
+    }
 
     return {
       executablePath: process.execPath,
@@ -789,6 +836,7 @@ export const make = Effect.gen(function* () {
   const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
   const wslEnvironment = yield* DesktopWslEnvironment.DesktopWslEnvironment;
   const wslServerTree = yield* DesktopWslServerTree.DesktopWslServerTree;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
   const desktopState = yield* DesktopState.DesktopState;
   const mac = yield* Mac.Mac;
@@ -882,16 +930,41 @@ export const make = Effect.gen(function* () {
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
     const shellEnvironmentPrepared = yield* shellEnvironment.installIntoProcess;
-    return yield* resolvePrimaryStartConfig({
+    const flatpakHost = yield* DesktopFlatpak.hostServer.pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+    );
+    const flatpakUpdated =
+      Option.isSome(flatpakHost) &&
+      (yield* DesktopFlatpak.hostFileMissing(
+        flatpakHost.value,
+        DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
+      ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)));
+    const config = yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
       cliPath,
       shellEnvironmentPrepared,
+      flatpakHost,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),
     }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
       Effect.provideService(DesktopServerExposure.DesktopServerExposure, serverExposure),
     );
+    return flatpakUpdated
+      ? {
+          ...config,
+          preflightFailure: Option.some({
+            reason: m(
+              msg(
+                "T3 Code was updated while it was running, and its server can't start from the old version's files. Quit T3 Code and open it again.",
+              ),
+            ),
+            fatal: true,
+            retryLimit: 1,
+            restartApp: true,
+          }),
+        }
+      : config;
   });
 
   // Resolve on each restart so toggling wsl-only takes effect without recreating the pool.

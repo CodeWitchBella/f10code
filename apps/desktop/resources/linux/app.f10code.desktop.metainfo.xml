@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.f10code.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>F10 Code</name>
+  <summary>Desktop GUI for coding agents</summary>
+  <description>
+    <p>
+      F10 Code is an open-source desktop app for coding agents. Work with your
+      existing agent subscriptions, review code changes, and run commands in
+      your projects. Threads can run their agent in an isolated virtual machine.
+    </p>
+    <p>
+      F10 Code is an unofficial fork of T3 Code and is not affiliated with,
+      endorsed by, or maintained by T3 Tools, Inc.
+    </p>
+  </description>
+  <launchable type="desktop-id">f10code.desktop</launchable>
+  <icon type="stock">f10code</icon>
+  <provides>
+    <binary>f10code</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <url type="homepage">https://f10code.app</url>
+  <url type="vcs-browser">https://github.com/CodeWitchBella/t3code</url>
+</component>

@@ -1,0 +1,14 @@
+Package: f10code-vm-launcher
+Version: @VERSION@
+Architecture: amd64
+Maintainer: F10 Code <apt@f10code.app>
+Installed-Size: @INSTALLED_SIZE@
+Depends: uidmap, acl
+Section: admin
+Priority: optional
+Homepage: https://f10code.app
+Description: rootless VM launcher for F10 Code
+ Runs F10 Code's isolated VM threads without root: it starts each VM's
+ Firecracker as the VM's own uid, in user namespaces. The package also lets
+ the launcher make user namespaces where AppArmor restricts them, and opens
+ /dev/kvm to every user, so each VM's uid can use it.

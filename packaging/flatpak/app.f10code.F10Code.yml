@@ -1,0 +1,66 @@
+# F10 Code's Flatpak, built from a release's .deb and server archive by scripts/f10-flatpak.sh,
+# which copies both next to this file. The app id is the desktop entry id Electron already reports
+# as its window class (LINUX_DESKTOP_ENTRY_ID in packages/shared/src/distribution.ts).
+# Why these permissions: docs/operations/06_f10-release.md#flatpak.
+id: app.f10code.F10Code
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: "25.08"
+command: f10code
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # The server, and with it git, agents, terminals and VMs, runs on the host through
+  # flatpak-spawn --host. This is a full escape from the sandbox.
+  - --talk-name=org.freedesktop.Flatpak
+  # Projects live anywhere, and the host server must get the paths the window shows.
+  - --filesystem=host
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.StatusNotifierWatcher
+modules:
+  - name: f10code
+    buildsystem: simple
+    # Prebuilt binaries: stripping could drop the server executable's embedded application.
+    build-options:
+      no-debuginfo: true
+      strip: false
+    sources:
+      - type: file
+        path: f10code.deb
+      - type: file
+        path: server.tar.gz
+      - type: file
+        path: f10code.sh
+    build-commands:
+      - bsdtar -xf f10code.deb data.tar.xz
+      - mkdir deb && bsdtar -xf data.tar.xz -C deb
+      # One folder named after the product, which differs per track.
+      - mv deb/opt/* /app/f10code
+      # zypak sandboxes Chromium's processes; a setuid helper can't work in Flatpak.
+      - rm -f /app/f10code/chrome-sandbox
+      - mkdir -p /app/server && tar -xzf server.tar.gz -C /app/server --strip-components=1 --no-same-owner
+      - install -Dm755 f10code.sh /app/bin/f10code
+      - >-
+        for icon in deb/usr/share/icons/hicolor/*/apps/f10code.png; do
+        size="${icon#deb/usr/share/icons/hicolor/}"; size="${size%%/*}";
+        install -Dm644 "$icon" "/app/share/icons/hicolor/$size/apps/${FLATPAK_ID}.png";
+        done
+      - >-
+        desktop-file-edit --set-key=Exec --set-value='f10code %U' --set-icon="${FLATPAK_ID}"
+        deb/usr/share/applications/f10code.desktop
+      - install -Dm644 deb/usr/share/applications/f10code.desktop "/app/share/applications/${FLATPAK_ID}.desktop"
+      - >-
+        sed -e "s|<id>app.f10code.desktop</id>|<id>${FLATPAK_ID}</id>|"
+        -e "s|>f10code.desktop</launchable>|>${FLATPAK_ID}.desktop</launchable>|"
+        -e "s|<icon type=\"stock\">f10code</icon>|<icon type=\"stock\">${FLATPAK_ID}</icon>|"
+        deb/usr/share/metainfo/app.f10code.desktop.metainfo.xml
+        > metainfo.xml
+      - install -Dm644 metainfo.xml "/app/share/metainfo/${FLATPAK_ID}.metainfo.xml"

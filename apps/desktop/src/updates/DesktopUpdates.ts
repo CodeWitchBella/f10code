@@ -32,6 +32,7 @@ import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
@@ -362,6 +363,7 @@ function getAutoUpdateDisabledReason(args: {
   platform: NodeJS.Platform;
   appImage?: string | undefined;
   isDebPackage: boolean;
+  isFlatpak: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
 }): string | null {
@@ -377,8 +379,15 @@ function getAutoUpdateDisabledReason(args: {
   if (args.disabledByEnv) {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
-  if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
-    return "Automatic updates on Linux require the AppImage or the .deb package.";
+  // The Flatpak unpacks the .deb, so it carries the .deb's package-type marker too.
+  if (args.isFlatpak) {
+    return "This Flatpak updates through Flatpak: run flatpak update.";
+  }
+  if (args.isDebPackage) {
+    return "This .deb updates through apt: run sudo apt upgrade.";
+  }
+  if (args.platform === "linux" && !args.appImage) {
+    return "Automatic updates on Linux require the AppImage.";
   }
   return null;
 }
@@ -478,7 +487,7 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  // electron-updater uses this marker to install .deb updates with dpkg.
+  // electron-builder writes this marker into a .deb install, which apt updates instead.
   const isDebPackage =
     environment.platform === "linux" && environment.isPackaged
       ? yield* fileSystem
@@ -506,6 +515,13 @@ export const make = Effect.gen(function* () {
         platform: environment.platform,
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
+        isFlatpak:
+          environment.platform === "linux" &&
+          Option.isSome(
+            yield* DesktopFlatpak.read.pipe(
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+            ),
+          ),
         disabledByEnv: config.disableAutoUpdate,
         hasUpdateFeedConfig: hasFeedConfig,
       }),
