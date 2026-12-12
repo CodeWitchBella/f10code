@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- gating checks the host's setfacl once, before any Effect runs.
+// oxlint-disable effecttsgo/node-builtin-import -- gating checks the host's setfacl, and the broker's fixture is read, before any Effect runs.
 import * as NodeFS from "node:fs";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { vmFilesIn } from "./FirecrackerVmRuntime.ts";
 import { grantSpec, makeVmAccess, restrictRunSpec, revokeSpec, type VmFiles } from "./vmAccess.ts";
 
 const hasAclTools = ["/usr/bin/setfacl", "/usr/bin/getfacl"].every((tool) =>
@@ -105,6 +106,35 @@ describe("vmAccess", () => {
         [`${slot}/data.ext4`, ["user::rw-", "group::---", "other::---"]],
       ]),
     );
+  });
+
+  // The broker sets these ACLs for a sandboxed server (nix/f10-vm-launch/src/slot_acl.rs).
+  it("grants what the host VM broker grants", () => {
+    const golden: ReadonlyArray<{
+      readonly op: "grantVm" | "grantSnapshot" | "restrictRun";
+      readonly directory: string;
+      readonly owner: number;
+      readonly vmUid: number;
+      readonly existing: ReadonlyArray<string>;
+      readonly spec: string;
+    }> = JSON.parse(
+      NodeFS.readFileSync(
+        new URL("../../../nix/f10-vm-launch/src/slot-acl-golden.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    assert.isNotEmpty(golden);
+    for (const { op, directory, owner, vmUid, existing, spec: expected } of golden) {
+      const slotFiles = vmFilesIn(directory);
+      const present = existing.map((name) => `${directory}/${name}`);
+      const vm = { owner, vmUid };
+      assert.equal(
+        op === "restrictRun"
+          ? restrictRunSpec(slotFiles.run, vm)
+          : grantSpec(slotFiles, present, vm, op === "grantVm" ? "grant" : "keep"),
+        expected,
+      );
+    }
   });
 
   it("quotes a path as getfacl does", () => {
