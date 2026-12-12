@@ -3243,6 +3243,7 @@ const command = Command.make(
       Flag.withDescription(
         "Have the server run VMs as if the jailer weren't installed, to prove the isolated level on a host that has it.",
       ),
+      Flag.withDefault(false),
     ),
     images: Flag.String("images").pipe(
       Flag.withDescription(
