@@ -452,15 +452,17 @@ const make = Effect.gen(function* () {
   const isolatedSlotMap =
     launcherHost.slotMap ??
     isolatedSlotMapDirectory(environment, yield* HostProcess.HomeDirectory, path);
+  // A dev server's guest files can change while it runs, so each probe names the folder anew.
+  const imageDirectory = currentImageDirectory(config.baseDir).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+    provideHost,
+    Effect.orDie,
+  );
   const isolatedSlots = yield* makeVmSlots({
     mapDirectory: isolatedSlotMap,
     slotsDirectory: path.join(userRoot, "slots"),
-    // Another T3 home's VM keeps its slot's uid while it runs, even with its folder gone.
-    unitLoaded: (unit) =>
-      units.read(unit).pipe(
-        Effect.map((state) => state !== undefined),
-        Effect.orElseSucceed(() => true),
-      ),
+    launcher: imageDirectory.pipe(Effect.map((directory) => path.join(directory, LAUNCHER))),
+    runtimeDirectory: environment.XDG_RUNTIME_DIR,
   });
   const isolatedHome: VmHome = {
     ...userHome,
@@ -470,13 +472,6 @@ const make = Effect.gen(function* () {
   };
   const homes = [userHome, isolatedHome];
   const homeAt = (level: VmIsolationLevel) => (level === "isolated" ? isolatedHome : userHome);
-
-  // A dev server's guest files can change while it runs, so each probe names the folder anew.
-  const imageDirectory = currentImageDirectory(config.baseDir).pipe(
-    Effect.provide(Digest.layerWebCrypto),
-    provideHost,
-    Effect.orDie,
-  );
 
   /** The level a start uses now, from the launcher's probe. */
   const isolationStatus = Effect.fnUntraced(
@@ -1828,17 +1823,8 @@ const make = Effect.gen(function* () {
       const capacity = isolatedSlotCapacity(subuid, subgid);
       yield* fs
         .makeDirectory(home.threads, { recursive: true, mode: 0o700 })
-        .pipe(
-          Effect.andThen(fs.makeDirectory(isolatedSlotMap, { recursive: true, mode: 0o700 })),
-          Effect.mapError(slotError),
-        );
-      const slot = yield* slots
-        .slotFor(
-          vmId(threadId),
-          (free) => fs.makeDirectory(path.join(home.threads, formatSlot(free)), { mode: 0o700 }),
-          { capacity, unit: vmUnitName(vmId(threadId)) },
-        )
         .pipe(Effect.mapError(slotError));
+      const slot = yield* slots.slotFor(vmId(threadId)).pipe(Effect.mapError(slotError));
       // Kept from a larger range: its uid would leave the range's top half.
       if (slot >= capacity) {
         return yield* fail(

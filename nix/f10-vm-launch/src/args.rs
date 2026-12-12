@@ -24,10 +24,25 @@ pub struct Broker {
     pub vm_dir: OsString,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotOp {
+    Allocate,
+    Release,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub op: SlotOp,
+    pub map: OsString,
+    pub slots_dir: OsString,
+    pub vm: String,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Probe,
     Broker(Broker),
+    Slot(Slot),
     Isolated(Isolated),
     Contained(Contained),
     Confine { writable_setup: bool },
@@ -75,6 +90,7 @@ const CONTAINED: &[(&str, bool)] = &[
 ];
 const CONFINE: &[(&str, bool)] = &[("--writable-setup", false)];
 const BROKER: &[(&str, bool)] = &[("--vm-dir", true)];
+const SLOT: &[(&str, bool)] = &[("--map", true), ("--slots-dir", true), ("--vm", true)];
 
 /// Each flag at most once, each value as the next argument; nothing else.
 fn flags<'a>(
@@ -143,6 +159,25 @@ pub fn parse(args: &[OsString]) -> Result<Command, String> {
             let seen = flags(BROKER, rest)?;
             Ok(Command::Broker(Broker {
                 vm_dir: absolute_path("--vm-dir", required(&seen, "--vm-dir")?)?,
+            }))
+        }
+        b"slot" => {
+            let (op, rest) = rest.split_first().ok_or("slot takes allocate or release")?;
+            let op = match op.as_bytes() {
+                b"allocate" => SlotOp::Allocate,
+                b"release" => SlotOp::Release,
+                _ => return Err("slot takes allocate or release".into()),
+            };
+            let seen = flags(SLOT, rest)?;
+            let vm = required(&seen, "--vm")?
+                .to_str()
+                .filter(|vm| crate::slots::is_vm_id(vm))
+                .ok_or("--vm takes a VM id, 16 lowercase hex digits")?;
+            Ok(Command::Slot(Slot {
+                op,
+                map: absolute_path("--map", required(&seen, "--map")?)?,
+                slots_dir: absolute_path("--slots-dir", required(&seen, "--slots-dir")?)?,
+                vm: vm.to_owned(),
             }))
         }
         b"confine" => {
@@ -214,6 +249,40 @@ mod tests {
             }))
         );
         assert_eq!(
+            parse(&args(&[
+                "slot",
+                "allocate",
+                "--map",
+                "/home/u/.local/state/f10-vm/isolated-slots",
+                "--slots-dir",
+                "/home/u/.f10/vm/slots",
+                "--vm",
+                "0123456789abcdef"
+            ])),
+            Ok(Command::Slot(Slot {
+                op: SlotOp::Allocate,
+                map: "/home/u/.local/state/f10-vm/isolated-slots".into(),
+                slots_dir: "/home/u/.f10/vm/slots".into(),
+                vm: "0123456789abcdef".into(),
+            }))
+        );
+        assert!(matches!(
+            parse(&args(&[
+                "slot",
+                "release",
+                "--vm",
+                "0123456789abcdef",
+                "--slots-dir",
+                "/s",
+                "--map",
+                "/m"
+            ])),
+            Ok(Command::Slot(Slot {
+                op: SlotOp::Release,
+                ..
+            }))
+        ));
+        assert_eq!(
             parse(&args(&["confine"])),
             Ok(Command::Confine {
                 writable_setup: false
@@ -273,6 +342,30 @@ mod tests {
         assert!(parse(&args(&["broker"])).is_err());
         assert!(parse(&args(&["broker", "--vm-dir", "vm"])).is_err());
         assert!(parse(&args(&["broker", "--vm-dir", "/vm", "--slot", "1"])).is_err());
+        let slot = |op: &str, vm: &str, extra: &[&str]| {
+            let mut list = vec![op, "--map", "/m", "--slots-dir", "/s", "--vm", vm];
+            list.extend_from_slice(extra);
+            list.insert(0, "slot");
+            parse(&args(&list))
+        };
+        assert!(slot("allocate", "0123456789abcdef", &[]).is_ok());
+        assert!(slot("list", "0123456789abcdef", &[]).is_err());
+        for bad in ["0123456789ABCDEF", "0123456789abcde", "../../../etc", ""] {
+            assert!(slot("allocate", bad, &[]).is_err(), "{bad:?}");
+        }
+        assert!(slot("allocate", "0123456789abcdef", &["--capacity", "9"]).is_err());
+        assert!(parse(&args(&["slot"])).is_err());
+        assert!(parse(&args(&[
+            "slot",
+            "allocate",
+            "--map",
+            "m",
+            "--slots-dir",
+            "/s",
+            "--vm",
+            "0123456789abcdef"
+        ]))
+        .is_err());
     }
 
     #[test]

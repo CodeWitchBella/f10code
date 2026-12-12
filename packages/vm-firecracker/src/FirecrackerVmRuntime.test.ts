@@ -1423,12 +1423,22 @@ const ISOLATED_HOST: LauncherProbe = {
 /** Fedora with an SSSD user: no subordinate ids, so `contained`. */
 const NO_SUBIDS = { subuid: null, subgid: null } as const;
 
-/** The image folder's launcher, which only answers `probe`; rewritten, the next check reads it anew. */
+/**
+ * The image folder's launcher, which answers `probe`, and `slot` for one VM, always slot 0;
+ * rewritten, the next check reads it anew.
+ */
 const fakeLauncher = (baseDir: string, probe: Partial<LauncherProbe> = {}) => {
   const file = NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, LAUNCHER);
   NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
   const answer = JSON.stringify({ ...ISOLATED_HOST, ...probe });
-  NodeFS.writeFileSync(file, `#!/bin/sh\ncat <<'EOF'\n${answer}\nEOF\n`, { mode: 0o755 });
+  // `slot allocate --map M --slots-dir S --vm V`
+  const slot = `if [ "$1 $2" = "slot allocate" ]; then
+  mkdir -p "$4" && mkdir -p -m 700 "$6/00000" &&
+  printf '{"version":1,"slots":{"%s":{"slot":0,"slotsDirectory":"%s"}}}' "$8" "$6" > "$4/${SLOT_MAP_FILE}" &&
+  echo 0; exit
+fi
+[ "$1" = slot ] && exit 0`;
+  NodeFS.writeFileSync(file, `#!/bin/sh\n${slot}\ncat <<'EOF'\n${answer}\nEOF\n`, { mode: 0o755 });
   return file;
 };
 

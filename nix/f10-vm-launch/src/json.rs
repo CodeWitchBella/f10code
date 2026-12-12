@@ -1,11 +1,19 @@
 //! The little JSON the broker speaks: requests are one flat object of strings, small whole numbers
-//! and booleans, and anything else is refused, never guessed at.
+//! and booleans, and anything else is refused, never guessed at. The slot map nests objects of
+//! the same values (`parse_object`).
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Value {
     String(String),
     Number(u64),
     Bool(bool),
+}
+
+/// A value or an object of them, as the slot map nests them.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Node {
+    Value(Value),
+    Object(Vec<(String, Node)>),
 }
 
 /// Whole numbers up to this many digits; nothing the protocol carries needs more.
@@ -122,38 +130,59 @@ impl Parser<'_> {
             )),
         }
     }
-}
 
-/// One object of plain values, each key at most once.
-pub fn parse_flat_object(bytes: &[u8]) -> Result<Vec<(String, Value)>, String> {
-    let mut parser = Parser { bytes, at: 0 };
-    parser.expect(b'{')?;
-    let mut fields: Vec<(String, Value)> = Vec::new();
-    if parser.peek() == Some(b'}') {
-        parser.at += 1;
-    } else {
+    /// An object, with objects in it down to `depth` more levels.
+    fn object(&mut self, depth: usize) -> Result<Vec<(String, Node)>, String> {
+        self.expect(b'{')?;
+        let mut fields: Vec<(String, Node)> = Vec::new();
+        if self.peek() == Some(b'}') {
+            self.at += 1;
+            return Ok(fields);
+        }
         loop {
-            let key = parser.string()?;
+            let key = self.string()?;
             if fields.iter().any(|(seen, _)| *seen == key) {
                 return Err(format!("{key} given twice"));
             }
-            parser.expect(b':')?;
-            fields.push((key, parser.value()?));
-            match parser.peek() {
-                Some(b',') => parser.at += 1,
+            self.expect(b':')?;
+            let node = if depth > 0 && self.peek() == Some(b'{') {
+                Node::Object(self.object(depth - 1)?)
+            } else {
+                Node::Value(self.value()?)
+            };
+            fields.push((key, node));
+            match self.peek() {
+                Some(b',') => self.at += 1,
                 Some(b'}') => {
-                    parser.at += 1;
-                    break;
+                    self.at += 1;
+                    return Ok(fields);
                 }
-                _ => return Err(format!("expected , or }} at byte {}", parser.at)),
+                _ => return Err(format!("expected , or }} at byte {}", self.at)),
             }
         }
     }
+}
+
+/// One object nesting objects down to `depth` levels, each key at most once in each.
+pub fn parse_object(bytes: &[u8], depth: usize) -> Result<Vec<(String, Node)>, String> {
+    let mut parser = Parser { bytes, at: 0 };
+    let fields = parser.object(depth)?;
     parser.skip_space();
     if parser.at != bytes.len() {
         return Err("text after the object".into());
     }
     Ok(fields)
+}
+
+/// One object of plain values, each key at most once.
+pub fn parse_flat_object(bytes: &[u8]) -> Result<Vec<(String, Value)>, String> {
+    Ok(parse_object(bytes, 0)?
+        .into_iter()
+        .filter_map(|(key, node)| match node {
+            Node::Value(value) => Some((key, value)),
+            Node::Object(_) => None,
+        })
+        .collect())
 }
 
 /// `text` as a JSON string, quotes included.
@@ -224,6 +253,32 @@ mod tests {
             assert!(parse_flat_object(bad.as_bytes()).is_err(), "{bad:?}");
         }
         assert!(parse_flat_object(b"{\"a\":\"\xff\"}").is_err());
+    }
+
+    #[test]
+    fn nests_objects_only_as_deep_as_asked() {
+        assert_eq!(
+            parse_object(br#"{"v":1,"s":{"a":{"x":"y"},"b":{}}}"#, 2),
+            Ok(vec![
+                ("v".into(), Node::Value(Value::Number(1))),
+                (
+                    "s".into(),
+                    Node::Object(vec![
+                        (
+                            "a".into(),
+                            Node::Object(vec![(
+                                "x".into(),
+                                Node::Value(Value::String("y".into()))
+                            )])
+                        ),
+                        ("b".into(), Node::Object(vec![])),
+                    ])
+                ),
+            ])
+        );
+        assert!(parse_object(br#"{"s":{"a":{"x":{}}}}"#, 2).is_err());
+        assert!(parse_object(br#"{"s":{"a":1,"a":2}}"#, 2).is_err());
+        assert!(parse_object(br#"{"s":{"a":[1]}}"#, 2).is_err());
     }
 
     #[test]

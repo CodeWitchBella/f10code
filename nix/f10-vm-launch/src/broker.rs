@@ -8,6 +8,10 @@
 //! request with `protocol` (refused unless it is [`PROTOCOL`]) and `op`; the broker answers with
 //! `done`, `units` or `unit`, or for `watch` with `watching` and then events until the client
 //! hangs up, or with `error` (a launcher-style `code`) and closes.
+//!
+//! Slots come from the user's slot map (slots.rs), which the sandbox can't see: `allocate`,
+//! `release` and `slots` work it for the broker's own `vm/slots`, and `start` runs only the slot
+//! the map gives that VM there, holding the map's lock until systemd has loaded the unit.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
@@ -19,6 +23,7 @@ use std::time::{Duration, Instant};
 use crate::args::Broker;
 use crate::dbus::{self, BusError, Connection, Value};
 use crate::json;
+use crate::slots::{self, SLOT_LIMIT};
 use crate::{
     caller_ranges, failure, ids, open_slot_dir, sys, Failure, EXIT_IDS, EXIT_SYSTEM, EXIT_USAGE,
 };
@@ -32,11 +37,11 @@ const EXIT_CONNECT: i32 = 73;
 const EXIT_CALL: i32 = 74;
 /// A job ended other than `done` (`SystemdJobError`).
 const EXIT_JOB: i32 = 75;
+/// `start` of a slot the slot map doesn't give that VM in this home.
+const EXIT_NOT_ASSIGNED: i32 = 78;
 
 /// Root's launcher (Ubuntu's apt package), whose AppArmor profile grants user namespaces.
 const SYSTEM_LAUNCHER: &str = "/usr/libexec/f10-vm/f10-vm-launch";
-/// As `SLOT_LIMIT` in `packages/vm-firecracker/src/vmLayout.ts`.
-const SLOT_LIMIT: u64 = 100_000;
 /// Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they inherit
 /// from run/'s default ACL takes effect.
 const UMASK: u32 = 0o007;
@@ -86,6 +91,13 @@ pub enum Request {
     Watch {
         unit: String,
     },
+    Allocate {
+        unit: String,
+    },
+    Release {
+        unit: String,
+    },
+    Slots,
 }
 
 /// `f10-vm-<16 hex digits>.service`, as `vmUnitName` makes them.
@@ -136,6 +148,8 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "stop" => &["unit", "wait"],
         "list" => &[],
         "read" | "watch" => &["unit"],
+        "allocate" | "release" => &["unit"],
+        "slots" => &[],
         _ => return Err(format!("unknown op {}", json::string(op))),
     };
     if let Some((key, _)) = fields
@@ -167,6 +181,13 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "read" => Request::Read {
             unit: unit_name(string("unit")?)?,
         },
+        "allocate" => Request::Allocate {
+            unit: unit_name(string("unit")?)?,
+        },
+        "release" => Request::Release {
+            unit: unit_name(string("unit")?)?,
+        },
+        "slots" => Request::Slots,
         _ => Request::Watch {
             unit: unit_name(string("unit")?)?,
         },
@@ -192,7 +213,12 @@ fn join(dir: &OsStr, name: &str) -> OsString {
 impl Install {
     /// `<vm>/slots/<slot, 5 digits>`, as `formatSlot` names it.
     pub fn slot_dir(&self, slot: u64) -> OsString {
-        join(&join(&self.vm_dir, "slots"), &format!("{slot:05}"))
+        join(&self.slots_dir(), &format!("{slot:05}"))
+    }
+
+    /// `<vm>/slots`, the home's `slotsDirectory` in the slot map.
+    pub fn slots_dir(&self) -> OsString {
+        join(&self.vm_dir, "slots")
     }
 
     fn launcher(&self, launcher: Launcher) -> OsString {
@@ -501,6 +527,10 @@ impl Session {
                 writable_setup,
             } => {
                 vm_ids(slot)?;
+                // Held until the unit is loaded, so a `release` can't free the slot meanwhile.
+                let map_dir = slots::user_map_dir()?;
+                let _lock = slots::lock(&map_dir)?;
+                check_assigned(&slots::read(&map_dir)?, install, &unit, slot)?;
                 let slot_dir = install.slot_dir(slot);
                 open_slot_dir(&slot_dir, unsafe { libc::getuid() })?;
                 let argv = install.exec_start(launcher, slot, writable_setup);
@@ -566,6 +596,44 @@ impl Session {
                 ))
             }
             Request::Watch { unit } => self.watch(&unit),
+            Request::Allocate { unit } => {
+                let map_dir = slots::user_map_dir()?;
+                let home = slots::SlotsDir::open(&install.slots_dir())?;
+                let capacity = slots::capacity()?;
+                let slot = slots::allocate(&map_dir, &home, vm_of(&unit), capacity, &mut |unit| {
+                    !matches!(self.read(unit), Ok(None))
+                })?;
+                self.send(&format!("{{\"type\":\"slot\",\"slot\":{slot}}}"))
+            }
+            Request::Release { unit } => {
+                let map_dir = slots::user_map_dir()?;
+                let home = slots::SlotsDir::open(&install.slots_dir())?;
+                slots::release(&map_dir, &home, vm_of(&unit), &mut |unit| {
+                    !matches!(self.read(unit), Ok(None))
+                })?;
+                self.send("{\"type\":\"done\"}")
+            }
+            Request::Slots => {
+                let entries = slots::read(&slots::user_map_dir()?)?;
+                let home = install.slots_dir();
+                let listed: Vec<String> = entries
+                    .iter()
+                    .filter(|entry| {
+                        OsStr::new(&entry.slots_dir) == home && slots::is_vm_id(&entry.vm)
+                    })
+                    .map(|entry| {
+                        format!(
+                            "{{\"unit\":{},\"slot\":{}}}",
+                            json::string(&slots::unit_of(&entry.vm)),
+                            entry.slot
+                        )
+                    })
+                    .collect();
+                self.send(&format!(
+                    "{{\"type\":\"slots\",\"slots\":[{}]}}",
+                    listed.join(",")
+                ))
+            }
         }
     }
 
@@ -612,6 +680,32 @@ impl Session {
     }
 }
 
+/// The VM id in a unit name `unit_name` accepted.
+fn vm_of(unit: &str) -> &str {
+    &unit["f10-vm-".len()..unit.len() - ".service".len()]
+}
+
+/// Refuses a start of a slot the map doesn't give that unit's VM in the broker's `vm/slots`.
+fn check_assigned(
+    entries: &[slots::Entry],
+    install: &Install,
+    unit: &str,
+    slot: u64,
+) -> Result<(), Failure> {
+    let home = install.slots_dir();
+    let assigned = home
+        .to_str()
+        .is_some_and(|home| slots::assigned(entries, home, vm_of(unit), slot));
+    if assigned {
+        Ok(())
+    } else {
+        Err(failure(
+            EXIT_NOT_ASSIGNED,
+            format!("the slot map doesn't give slot {slot} to {unit} here"),
+        ))
+    }
+}
+
 /// The VM's host uid and gid for `slot`, as `isolatedVmIds` gives them and the launcher maps.
 pub fn vm_ids(slot: u64) -> Result<(u32, u32), Failure> {
     let (subuid, subgid) = caller_ranges();
@@ -649,7 +743,7 @@ fn activated_connection() -> Result<UnixStream, Failure> {
     Ok(UnixStream::from(fd))
 }
 
-fn manager_socket() -> Result<OsString, Failure> {
+pub fn manager_socket() -> Result<OsString, Failure> {
     match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(dir) if dir.as_bytes().starts_with(b"/") => Ok(join(&dir, "systemd/private")),
         _ => Err(failure(EXIT_CONNECT, "XDG_RUNTIME_DIR is not set")),
@@ -1115,5 +1209,68 @@ mod tests {
             open_slot_dir(&install.slot_dir(1), uid).err().unwrap().code,
             66
         );
+    }
+
+    #[test]
+    fn parses_the_slot_ops() {
+        let op = |text: &str| parse_request(format!(r#"{{"protocol":1,{text}}}"#).as_bytes());
+        let unit = format!(r#""unit":"{UNIT_NAME}""#);
+        assert_eq!(
+            op(&format!(r#""op":"allocate",{unit}"#)),
+            Ok(Request::Allocate {
+                unit: UNIT_NAME.into()
+            })
+        );
+        assert_eq!(
+            op(&format!(r#""op":"release",{unit}"#)),
+            Ok(Request::Release {
+                unit: UNIT_NAME.into()
+            })
+        );
+        assert_eq!(op(r#""op":"slots""#), Ok(Request::Slots));
+        // The caller names a VM, never a slot, folder or map.
+        assert!(op(&format!(r#""op":"allocate",{unit},"slot":3"#)).is_err());
+        assert!(op(&format!(r#""op":"allocate",{unit},"slotsDirectory":"/""#)).is_err());
+        assert!(op(r#""op":"allocate","unit":"dbus.service""#).is_err());
+        assert!(op(r#""op":"slots","map":"/""#).is_err());
+        assert_eq!(vm_of(UNIT_NAME), "0123456789abcdef");
+    }
+
+    #[test]
+    fn starts_only_the_slot_the_map_gives_that_vm_here() {
+        let scratch = Scratch::new("assigned");
+        let install = scratch.install();
+        let home = install.slots_dir().into_string().unwrap();
+        let entry = |vm: &str, slot: u64, slots_dir: &str| slots::Entry {
+            vm: vm.into(),
+            slot,
+            slots_dir: slots_dir.into(),
+            unit: Some(slots::unit_of(vm)),
+        };
+        let entries = [
+            entry("0123456789abcdef", 3, &home),
+            entry("00000000000000aa", 4, &home),
+            // A host server's VM.
+            entry("00000000000000bb", 5, "/home/u/.f10/vm/slots"),
+        ];
+        assert!(check_assigned(&entries, &install, UNIT_NAME, 3).is_ok());
+        for (unit, slot) in [
+            // Another VM's slot in this home.
+            (UNIT_NAME, 4),
+            // A slot no entry holds.
+            (UNIT_NAME, 6),
+            // The host server's VM's slot.
+            (UNIT_NAME, 5),
+            ("f10-vm-00000000000000bb.service", 5),
+            // A VM the map doesn't know.
+            ("f10-vm-00000000000000cc.service", 3),
+        ] {
+            let refused = check_assigned(&entries, &install, unit, slot).err();
+            assert_eq!(
+                refused.map(|failure| failure.code),
+                Some(78),
+                "{unit} {slot}"
+            );
+        }
     }
 }
