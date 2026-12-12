@@ -121,6 +121,7 @@ import {
   VM_UNIT_SANDBOX,
   VM_WORK,
   vmExecStart,
+  VM_UNIT_DESCRIPTION,
   type UnitSandbox,
 } from "./vmLayout.ts";
 import { makeVmSlots, type VmSlots } from "./vmSlots.ts";
@@ -1337,7 +1338,7 @@ const make = Effect.gen(function* () {
         execStart: vmExecStart(argv),
         workingDirectory: paths.directory,
         before: stopsAfter === undefined ? undefined : [stopsAfter],
-        description: "F10 Code VM",
+        description: VM_UNIT_DESCRIPTION,
         sandbox,
       });
     let starting: Effect.Effect<void, SystemdUnitError>;

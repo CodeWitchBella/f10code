@@ -25,7 +25,13 @@
         "/app/libexec/f10-vm/bwrap"
       ]
     },
-    "sandbox": { "UMask": "0007", "KeyringMode": "private" }
+    "sandbox": { "UMask": "0007", "KeyringMode": "private" },
+    "properties": {
+      "Type": "exec",
+      "CollectMode": "inactive-or-failed",
+      "WorkingDirectory": "/home/u/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007",
+      "Description": "F10 Code VM"
+    }
   },
   {
     "input": {
@@ -54,6 +60,12 @@
         "--writable-setup"
       ]
     },
-    "sandbox": { "UMask": "0007", "KeyringMode": "private" }
+    "sandbox": { "UMask": "0007", "KeyringMode": "private" },
+    "properties": {
+      "Type": "exec",
+      "CollectMode": "inactive-or-failed",
+      "WorkingDirectory": "/home/u/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007",
+      "Description": "F10 Code VM"
+    }
   }
 ]

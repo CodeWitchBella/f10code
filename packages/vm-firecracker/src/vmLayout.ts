@@ -16,6 +16,8 @@ export const formatSlot = (slot: number) => String(slot).padStart(5, "0");
 
 export type UnitSandbox = Readonly<Record<string, boolean | string | ReadonlyArray<string>>>;
 
+export const VM_UNIT_DESCRIPTION = "F10 Code VM";
+
 /**
  * A VM unit's ExecStart. The user manager hands units its whole environment (SSH_AUTH_SOCK,
  * DBUS_SESSION_BUS_ADDRESS and more), and UnsetEnvironment= only takes names.

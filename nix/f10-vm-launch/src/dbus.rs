@@ -603,7 +603,8 @@ impl Connection {
     }
 
     /// Waits until the bus has data (true) or the deadline passes (false), or fails with
-    /// `Interrupted` once `watched` has data (a client hanging up or writing).
+    /// `Interrupted` once `watched` is hung up or broken. Its data and a half-close don't count,
+    /// so neither abandons a job.
     fn wait(
         &self,
         watched: Option<BorrowedFd>,
@@ -618,7 +619,8 @@ impl Connection {
             if let Some(fd) = watched {
                 fds.push(libc::pollfd {
                     fd: fd.as_raw_fd(),
-                    events: libc::POLLIN | libc::POLLRDHUP,
+                    // POLLHUP and POLLERR are always reported.
+                    events: 0,
                     revents: 0,
                 });
             }
@@ -735,7 +737,7 @@ impl Connection {
         }
     }
 
-    /// The next signal, waiting as long as it takes, or `Interrupted` once `watched` stirs.
+    /// The next signal, waiting as long as it takes, or `Interrupted` once `watched` hangs up.
     pub fn next_signal(&mut self, watched: Option<BorrowedFd>) -> Result<Message, BusError> {
         if let Some(message) = self.pending.pop_front() {
             return Ok(message);
@@ -768,6 +770,27 @@ pub fn unit_object_path(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::AsFd;
+
+    #[test]
+    fn only_a_real_hangup_interrupts_a_wait() {
+        let (bus, _manager) = UnixStream::pair().unwrap();
+        let connection = Connection {
+            stream: bus,
+            buffer: Vec::new(),
+            serial: 0,
+            pending: VecDeque::new(),
+        };
+        let (client, mut peer) = UnixStream::pair().unwrap();
+        let soon = || Some(Instant::now() + Duration::from_millis(30));
+        let waited = |c: &Connection| c.wait(Some(client.as_fd()), soon());
+        peer.write_all(b"x").unwrap();
+        assert!(matches!(waited(&connection), Ok(false)), "a stray byte");
+        peer.shutdown(std::net::Shutdown::Write).unwrap();
+        assert!(matches!(waited(&connection), Ok(false)), "a half-close");
+        drop(peer);
+        assert!(matches!(waited(&connection), Err(BusError::Interrupted)));
+    }
 
     #[test]
     fn escapes_unit_paths_as_systemd_does() {

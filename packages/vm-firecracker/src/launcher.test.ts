@@ -4,7 +4,8 @@ import * as NodeFS from "node:fs";
 import { assert, describe, it } from "@effect/vitest";
 
 import { launcherArguments } from "./launcher.ts";
-import { ISOLATED_UNIT_SANDBOX, vmExecStart } from "./vmLayout.ts";
+import { TRANSIENT_UNIT } from "./systemdUnits.ts";
+import { ISOLATED_UNIT_SANDBOX, VM_UNIT_DESCRIPTION, vmExecStart } from "./vmLayout.ts";
 
 interface GoldenCase {
   readonly input: {
@@ -17,6 +18,7 @@ interface GoldenCase {
   };
   readonly execStart: { readonly path: string; readonly argv: ReadonlyArray<string> };
   readonly sandbox: Readonly<Record<string, string>>;
+  readonly properties: Readonly<Record<string, string>>;
 }
 
 describe("the host VM broker's units", () => {
@@ -28,12 +30,21 @@ describe("the host VM broker's units", () => {
       ),
     );
     assert.isNotEmpty(golden);
-    for (const { input, execStart, sandbox } of golden) {
+    for (const { input, execStart, sandbox, properties } of golden) {
       assert.deepStrictEqual(
         vmExecStart([input.launcher, ...launcherArguments({ level: "isolated", ...input })]),
         execStart,
       );
       assert.deepStrictEqual({ ...ISOLATED_UNIT_SANDBOX }, sandbox);
+      // The runtime's unit runs in the slot directory it passes as --slot-dir.
+      assert.deepStrictEqual(
+        {
+          ...TRANSIENT_UNIT,
+          WorkingDirectory: input.slotDirectory,
+          Description: VM_UNIT_DESCRIPTION,
+        },
+        properties,
+      );
     }
   });
 });

@@ -10,11 +10,11 @@
 //! hangs up, or with `error` (a launcher-style `code`) and closes.
 
 use std::ffi::{OsStr, OsString};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::net::UnixStream;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::args::Broker;
 use crate::dbus::{self, BusError, Connection, Value};
@@ -42,6 +42,9 @@ const SLOT_LIMIT: u64 = 100_000;
 const UMASK: u32 = 0o007;
 const KEYRING_MODE: &str = "private";
 const DESCRIPTION: &str = "F10 Code VM";
+/// The start job fails when the binary can't be executed.
+const UNIT_TYPE: &str = "exec";
+const COLLECT_MODE: &str = "inactive-or-failed";
 const UNIT_PATTERN: &str = "f10-vm-*";
 
 const MANAGER_PATH: &str = "/org/freedesktop/systemd1";
@@ -235,8 +238,7 @@ fn start_body(unit: &str, argv: &[OsString], working_directory: &OsStr) -> Vec<u
             w.signature(signature);
             value(w);
         };
-        // The start job fails when the binary can't be executed.
-        property("Type", "s", &|w| w.str("exec"));
+        property("Type", "s", &|w| w.str(UNIT_TYPE));
         property("ExecStart", "a(sasb)", &|w| {
             w.array(8, |w| {
                 w.open_struct();
@@ -249,7 +251,7 @@ fn start_body(unit: &str, argv: &[OsString], working_directory: &OsStr) -> Vec<u
         property("WorkingDirectory", "s", &|w| {
             w.bytes_string(working_directory.as_bytes())
         });
-        property("CollectMode", "s", &|w| w.str("inactive-or-failed"));
+        property("CollectMode", "s", &|w| w.str(COLLECT_MODE));
         property("UMask", "u", &|w| w.u32(UMASK));
         property("KeyringMode", "s", &|w| w.str(KEYRING_MODE));
         property("Description", "s", &|w| w.str(DESCRIPTION));
@@ -661,22 +663,38 @@ fn own_dir() -> Result<OsString, Failure> {
     Ok(OsString::from_vec(exe[..end].to_vec()))
 }
 
-/// One request line from the client, which must come promptly.
-fn read_request(client: &UnixStream) -> Result<Vec<u8>, Refusal> {
-    client
-        .set_read_timeout(Some(REQUEST_TIMEOUT))
-        .map_err(|error| failure(EXIT_SYSTEM, error.to_string()))?;
+/// One request line from the client, all of it within [`REQUEST_TIMEOUT`].
+fn read_request(mut client: &UnixStream) -> Result<Vec<u8>, Refusal> {
+    let deadline = Instant::now() + REQUEST_TIMEOUT;
     let mut line = Vec::new();
-    BufReader::new(client.take(MAX_REQUEST as u64 + 1))
-        .read_until(b'\n', &mut line)
-        .map_err(|error| failure(EXIT_USAGE, format!("reading the request: {error}")))?;
-    if line.last() != Some(&b'\n') {
-        let reason = if line.len() > MAX_REQUEST {
-            "the request is too long"
-        } else {
-            "the request ended without a newline"
-        };
-        return Err(failure(EXIT_USAGE, reason).into());
+    let mut byte = [0u8; 1];
+    while line.last() != Some(&b'\n') {
+        if line.len() > MAX_REQUEST {
+            return Err(failure(EXIT_USAGE, "the request is too long").into());
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(failure(EXIT_USAGE, "the request took too long").into());
+        }
+        client
+            .set_read_timeout(Some(left))
+            .map_err(|error| failure(EXIT_SYSTEM, error.to_string()))?;
+        match client.read(&mut byte) {
+            Ok(0) => return Err(failure(EXIT_USAGE, "the request ended without a newline").into()),
+            Ok(_) => line.push(byte[0]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Err(failure(EXIT_USAGE, "the request took too long").into())
+            }
+            Err(error) => {
+                return Err(failure(EXIT_USAGE, format!("reading the request: {error}")).into())
+            }
+        }
     }
     line.pop();
     Ok(line)
@@ -889,23 +907,40 @@ mod tests {
         };
         let path = |value: OsString| json::string(&value.to_string_lossy());
         format!(
-            "{{\"input\":{{\"launcher\":{},\"slot\":{slot},\"slotDirectory\":{},\"firecracker\":{},\"bwrap\":{},\"writableSetup\":{writable_setup}}},\"execStart\":{{\"path\":\"/usr/bin/env\",\"argv\":[{}]}},\"sandbox\":{{\"UMask\":\"{UMASK:04o}\",\"KeyringMode\":{}}}}}",
+            "{{\"input\":{{\"launcher\":{},\"slot\":{slot},\"slotDirectory\":{},\"firecracker\":{},\"bwrap\":{},\"writableSetup\":{writable_setup}}},\"execStart\":{{\"path\":\"/usr/bin/env\",\"argv\":[{}]}},\"sandbox\":{{\"UMask\":\"{UMASK:04o}\",\"KeyringMode\":{}}},\"properties\":{{\"Type\":{},\"CollectMode\":{},\"WorkingDirectory\":{},\"Description\":{}}}}}",
             path(install.launcher(Launcher::App)),
             path(install.slot_dir(slot)),
             path(join(&install.own_dir, "firecracker")),
             path(join(&install.own_dir, "bwrap")),
             strings(install.exec_start(Launcher::App, slot, writable_setup)),
             json::string(KEYRING_MODE),
+            json::string(UNIT_TYPE),
+            json::string(COLLECT_MODE),
+            path(install.slot_dir(slot)),
+            json::string(DESCRIPTION),
         )
+    }
+
+    /// JSON text without the whitespace between tokens, so the formatter's layout doesn't count.
+    fn compact(text: &str) -> String {
+        let (mut out, mut in_string, mut escaped) = (String::new(), false, false);
+        for c in text.chars() {
+            if in_string {
+                escaped = !escaped && c == '\\';
+                in_string = escaped || c != '"';
+            } else if c == '"' {
+                in_string = true;
+            } else if c.is_whitespace() {
+                continue;
+            }
+            out.push(c);
+        }
+        out
     }
 
     #[test]
     fn builds_the_unit_as_the_server_does() {
-        // Its strings hold no whitespace, so the formatter's layout is all the stripping drops.
-        let stored: String = include_str!("broker-golden.json")
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .collect();
+        let stored = compact(include_str!("broker-golden.json"));
         assert_eq!(
             format!("[{},{}]", golden_case(false), golden_case(true)),
             stored
