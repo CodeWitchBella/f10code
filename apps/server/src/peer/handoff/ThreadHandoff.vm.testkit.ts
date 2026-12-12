@@ -1,0 +1,58 @@
+import { CommandId, ProjectId } from "@t3tools/contracts";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+
+import { type CapturedTurn } from "../../orchestration-v2/testkit/CapturingCodexAdapter.ts";
+import { linkTo } from "../PeerLinks.testkit.ts";
+import {
+  box,
+  layerTestHost,
+  makeLaptop,
+  makeRepos,
+  modelSelection,
+  serveBox,
+  threadId,
+} from "./ThreadHandoff.test.ts";
+
+it.live("a VM thread stays on its machine: no destination is offered and a move is refused", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* a.orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:create:vm"),
+        threadId,
+        projectId: ProjectId.make("project:laptop"),
+        title: "Runs in a VM",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: "t3code/vm-thread",
+        worktreePath: null,
+        isolation: "vm",
+      });
+
+      expect(yield* a.handoff.options(threadId)).toMatchObject([
+        {
+          environmentId: box.environmentId,
+          projectId: null,
+          reason: expect.stringContaining("VM"),
+        },
+      ]);
+      const refused = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect(refused.message).toContain("VM thread");
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);

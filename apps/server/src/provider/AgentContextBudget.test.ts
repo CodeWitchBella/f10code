@@ -63,6 +63,7 @@ import { DocumentText } from "./DocumentText.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ProviderRegistry } from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import "./AgentContextBudget.vm.testkit.ts";
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
@@ -142,7 +143,7 @@ const codexAdditionalContext = () =>
     .map((entry) => entry.value)
     .join("");
 
-const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
+export const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(toolHandlerServices),
 );

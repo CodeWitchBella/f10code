@@ -52,7 +52,7 @@ const layerFailingDispatchHandler =
 
 const noPendingRuntimeRequests: ThreadManagementService.ThreadManagementServiceShape["getThreadRecords"] =
   () =>
-    Effect.succeed({ runtimeRequests: [] } as unknown as Effect.Success<
+    Effect.succeed({ thread: {}, runtimeRequests: [] } as unknown as Effect.Success<
       ReturnType<ThreadManagementService.ThreadManagementServiceShape["getThreadRecords"]>
     >);
 

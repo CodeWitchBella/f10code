@@ -15,6 +15,10 @@ const TRANSCRIPT_READ_BYTE_CAP = 512 * 1024;
 
 const AGENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
+/** The transcript file of a subagent, or undefined for an id that could name another path. */
+export const workflowAgentTranscriptName = (agentId: string): string | undefined =>
+  AGENT_ID_PATTERN.test(agentId) ? `agent-${agentId}.jsonl` : undefined;
+
 const decodeJsonLine = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 export interface WorkflowAgentTranscriptCursor {
@@ -58,14 +62,15 @@ export const readWorkflowAgentTranscript = Effect.fn("orchestration.readWorkflow
     readonly cursor: WorkflowAgentTranscriptCursor;
     readonly configDir?: string;
   }) {
-    if (!AGENT_ID_PATTERN.test(input.agentId)) {
+    const name = workflowAgentTranscriptName(input.agentId);
+    if (name === undefined) {
       return yield* new OrchestrationWorkflowFileError({
         reason: "invalid-path",
         path: input.agentId,
       });
     }
     const file = yield* readContainedWorkflowFile({
-      path: NodePath.join(input.transcriptDir, `agent-${input.agentId}.jsonl`),
+      path: NodePath.join(input.transcriptDir, name),
       extension: ".jsonl",
       byteCap: TRANSCRIPT_READ_BYTE_CAP,
       fromOffset: input.cursor,

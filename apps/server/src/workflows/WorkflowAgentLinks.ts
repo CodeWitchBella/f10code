@@ -1,6 +1,7 @@
 // Agent steps in a linked environment: the same three operations, as that environment's T3 tools.
 import {
   type EnvironmentId,
+  isVmWorkspaceStrategy,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadResult,
@@ -195,6 +196,13 @@ export const make = Effect.gen(function* () {
   ) {
     if (links.disabled !== undefined) {
       return yield* new WorkflowAgentError({ reason: links.disabled });
+    }
+    // A linked environment that predates VM threads would drop the isolation and use its host.
+    if (isVmWorkspaceStrategy(input.launch?.workspace)) {
+      return yield* new WorkflowAgentError({
+        reason:
+          "VM threads start in this environment only. Leave out `environment` to run this step here.",
+      });
     }
     const outputSchema =
       input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };

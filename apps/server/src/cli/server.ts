@@ -46,9 +46,25 @@ const runServerCommand = Effect.fnUntraced(function* (
       ),
     ),
   );
-  if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-  return yield* stopOnLauncherLoss(run);
+  const stopping =
+    config.mode !== "desktop" || config.desktopBootstrapToken === undefined
+      ? run
+      : stopOnLauncherLoss(run);
+  return yield* stopOnHangup(stopping);
 });
+
+// Session scopes and closing terminals send SIGHUP, whose default exit would skip the shutdown
+// that hibernates VMs. Stop as a SIGTERM would: runMain's listener interrupts the server.
+const stopOnHangup = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const onHangup = () => void process.emit("SIGTERM");
+      process.on("SIGHUP", onHangup);
+      return onHangup;
+    }),
+    () => effect,
+    (onHangup) => Effect.sync(() => void process.off("SIGHUP", onHangup)),
+  );
 
 export const runDefaultServerCommand = Effect.fnUntraced(function* (flags: CliServerFlags) {
   if (Option.isSome(flags.cwd)) {

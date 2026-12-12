@@ -1,9 +1,13 @@
 import "vite-plus/test/config";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the VM guest image files are read with this config.
+import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
+import { productNameTransform } from "../../scripts/lib/product-name-plugin.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
@@ -20,6 +24,27 @@ import {
 export { shouldBundleCliDependency };
 
 const repoEnv = loadRepoEnv();
+// The server builds VM images from these (`guestImageSources`); a packaged one has no checkout.
+const vmGuestImageDir = NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/image");
+const vmGuestImage = NodeFS.readdirSync(vmGuestImageDir)
+  .toSorted()
+  .map((name) => ({
+    name,
+    content: NodeFS.readFileSync(NodePath.join(vmGuestImageDir, name), "utf8"),
+  }));
+// The guest agent's static binary (`node scripts/cli.ts build` compiles it), which VMs get on a
+// drive of its own (`guestAgentDrive.ts`); a bundle without it runs no VM.
+const prebuiltVmGuestAgentPath = process.env.T3CODE_VM_GUEST_AGENT;
+const vmGuestAgentPath =
+  prebuiltVmGuestAgentPath ||
+  NodePath.join(
+    import.meta.dirname,
+    "../../native/vm-agent/target/x86_64-unknown-linux-musl/release/t3-vm-agent",
+  );
+const vmGuestAgent =
+  prebuiltVmGuestAgentPath || NodeFS.existsSync(vmGuestAgentPath)
+    ? NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString("base64")
+    : null;
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -90,6 +115,7 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        productNameTransform,
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",
@@ -167,6 +193,8 @@ export default mergeConfig(
         __T3CODE_BUILD_RELAY_CLIENT_OTLP_TRACES_TOKEN__: JSON.stringify(
           repoEnv.T3CODE_RELAY_CLIENT_OTLP_TRACES_TOKEN?.trim() ?? "",
         ),
+        __T3CODE_VM_GUEST_IMAGE__: JSON.stringify(vmGuestImage),
+        __T3CODE_VM_GUEST_AGENT__: JSON.stringify(vmGuestAgent),
       },
     },
     test: {

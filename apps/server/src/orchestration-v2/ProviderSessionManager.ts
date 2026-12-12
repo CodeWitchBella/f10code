@@ -29,6 +29,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -65,7 +66,7 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
-import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { agentTools, resolveAgentTools, vmThreadMcpServerNames } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -540,6 +541,29 @@ export const layerWithOptions = (
         }
         return agentTools(expanded.servers, tools.disabledSkills, tools.disabledAgentMcpServers);
       });
+      // A VM thread's guest gets only the stdio servers opted into VM threads, which run on the
+      // host behind its proxy. Unreadable settings or thread give it none.
+      const vmThreadTools = Effect.fn("ProviderSessionManagerV2.vmThreadTools")(function* (
+        thread: Option.Option<OrchestrationV2AppThread>,
+        tools: McpProviderSessionTools,
+      ) {
+        const settings = Option.isNone(serverSettings)
+          ? Option.none()
+          : yield* serverSettings.value.getSettings.pipe(Effect.option);
+        if (Option.isNone(settings) || Option.isNone(thread)) {
+          return agentTools([], tools.disabledSkills, tools.disabledAgentMcpServers);
+        }
+        const names = vmThreadMcpServerNames(
+          settings.value,
+          thread.value.projectId,
+          thread.value.toolOverrides,
+        );
+        return agentTools(
+          tools.servers.filter((server) => names.has(server.name)),
+          tools.disabledSkills,
+          tools.disabledAgentMcpServers,
+        );
+      });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
@@ -773,11 +797,16 @@ export const layerWithOptions = (
           threadId,
           Effect.gen(function* () {
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
-            const {
-              browser: browserToolsAvailable,
-              device: deviceToolsAvailable,
-              tools,
-            } = yield* agentAccessSettings(threadId);
+            const { browser, device, tools } = yield* agentAccessSettings(threadId);
+            const thread = yield* projectionStore.getThread(threadId).pipe(Effect.option);
+            // A thread that can't be read gets a VM thread's credential, which can do least.
+            const vm = Option.isNone(thread) || thread.value.isolation === "vm";
+            const vmTools = vm ? yield* vmThreadTools(thread, tools) : tools;
+            const subagent =
+              Option.isSome(thread) && thread.value.lineage.relationshipToParent === "subagent";
+            // The browser and devices are on the host, out of a VM thread's reach.
+            const browserToolsAvailable = browser && !vm;
+            const deviceToolsAvailable = device && !vm;
             const capabilities = new Set<import("../mcp/McpInvocationContext.ts").McpCapability>([
               "orchestration",
               "worktree",
@@ -794,10 +823,6 @@ export const layerWithOptions = (
             if (Option.getOrElse(backgroundWait, () => false)) {
               capabilities.add("background-wait");
             }
-            const subagent = yield* projectionStore.getThread(threadId).pipe(
-              Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
-              Effect.orElseSucceed(() => false),
-            );
             const existing = yield* mcpSessions.read(threadId);
             if (existing !== undefined) {
               // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -823,7 +848,8 @@ export const layerWithOptions = (
                 (Option.isNone(backgroundWait) ||
                   resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                 // A credential issued while the lineage read failed is replaced once it works.
-                (resolved.thread.subagent === true) === subagent
+                (resolved.thread.subagent === true) === subagent &&
+                (resolved.thread.vm === true) === vm
               ) {
                 // The credential stays; the user's tools are re-read on
                 // every prepare so a reopened process picks up an edit. Routing reads the
@@ -832,13 +858,10 @@ export const layerWithOptions = (
                 yield* Effect.gen(function* () {
                   yield* mcpSessions.set({
                     ...existing,
-                    ...gatewaySignInRequiredFor(threadId),
-                    tools: yield* routeThroughGateway(
-                      threadId,
-                      providerInstanceId,
-                      existing,
-                      tools,
-                    ),
+                    ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
+                    tools: vm
+                      ? vmTools
+                      : yield* routeThroughGateway(threadId, providerInstanceId, existing, tools),
                   });
                 }).pipe(
                   Effect.onInterrupt(() =>
@@ -867,16 +890,21 @@ export const layerWithOptions = (
               browserToolsAvailable,
               capabilities,
               subagent,
+              vm,
             });
             yield* mcpSessions.set({
               ...credential.config,
-              ...gatewaySignInRequiredFor(threadId),
-              tools: yield* routeThroughGateway(
-                threadId,
-                providerInstanceId,
-                credential.config,
-                tools,
-              ),
+              // The user's own MCP servers stay on the host; a guest reaches only those opted
+              // into VM threads, through its proxy.
+              ...(vm ? {} : gatewaySignInRequiredFor(threadId)),
+              tools: vm
+                ? vmTools
+                : yield* routeThroughGateway(
+                    threadId,
+                    providerInstanceId,
+                    credential.config,
+                    tools,
+                  ),
               hasPendingWake: projectionStore
                 .getThreadRecords(threadId, ["runs", "subagents"])
                 .pipe(
@@ -1956,6 +1984,27 @@ export const layerWithOptions = (
               providerSessionId: input.providerSessionId,
               pinnedForMs: now - pinnedSinceMs,
             });
+          }
+          if (probedRuntime.sleep !== undefined) {
+            // A turn that started during the probes above keeps the process awake.
+            const latest = (yield* Ref.get(sessions)).get(key);
+            if (
+              latest === undefined ||
+              latest.busyTurns.size > 0 ||
+              latest.idleGeneration !== input.generation ||
+              latest.runtime !== probedRuntime
+            ) {
+              return;
+            }
+            yield* probedRuntime.sleep.pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("orchestration-v2.driver-session.idle-sleep-failed", {
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+              ),
+            );
+            return;
           }
           // Closing skips the threads' own idle unloads, so archive delivered children first.
           yield* Effect.forEach(
@@ -3509,7 +3558,8 @@ export const layerWithOptions = (
             input.providerSessionId,
             Effect.gen(function* () {
               const cwd = input.runtimePolicy.cwd;
-              if (cwd !== null) {
+              // A VM thread's cwd is a guest path; the host may or may not have one like it.
+              if (cwd !== null && input.runtimePolicy.isolation !== "vm") {
                 const workspaceIsDirectory = yield* fileSystem.stat(cwd).pipe(
                   Effect.map((stat) => stat.type === "Directory"),
                   Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
@@ -4074,4 +4124,17 @@ export const layerWithOptions = (
     }),
   );
 
-export const layer = layerWithOptions();
+// For vm:prove's throwaway server, which waits on Claude's session idling out.
+export const layer = Config.Number("T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS").pipe(
+  Config.option,
+  Effect.map((seconds) =>
+    layerWithOptions(
+      Option.match(seconds, {
+        onNone: () => ({}),
+        onSome: (value) => ({ idleTimeoutMs: value * 1000 }),
+      }),
+    ),
+  ),
+  Effect.orDie,
+  Layer.unwrap,
+);

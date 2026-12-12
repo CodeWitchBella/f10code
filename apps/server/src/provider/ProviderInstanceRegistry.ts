@@ -47,6 +47,20 @@ export class ProviderInstanceRegistry extends Context.Service<
   }
 >()("t3/provider/ProviderInstanceRegistry") {}
 
+/**
+ * An instance's snapshot once it has been checked. Right after the server starts it is a
+ * placeholder, so this may wait for a provider probe: never call it in a command decision.
+ */
+export const checkedSnapshot = Effect.fn("ProviderInstanceRegistry.checkedSnapshot")(function* (
+  instanceId: ProviderInstanceId,
+) {
+  const instance = yield* (yield* ProviderInstanceRegistry).getInstance(instanceId);
+  if (instance === undefined) return undefined;
+  return (yield* instance.snapshot.isAwaitingFirstCheck ?? Effect.succeed(false))
+    ? yield* instance.snapshot.refresh
+    : yield* instance.snapshot.getSnapshot;
+});
+
 interface InstanceSecrets {
   readonly environment: ResolvedProviderInstanceEnvironment;
   readonly config: ReadonlyArray<SettingsSecretSlot & { readonly value: string }>;

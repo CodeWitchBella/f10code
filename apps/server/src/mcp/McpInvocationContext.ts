@@ -10,13 +10,14 @@ import {
   type OrchestrationV2LinkedSender,
   type RuntimeMode,
   type ThreadId,
+  VM_THREAD_TOOLS,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
-import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+import { formatThreadLink } from "@t3tools/shared/threadLinks";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",
@@ -35,6 +36,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** A VM thread: it lists and calls only `VM_THREAD_TOOLS`. */
+  readonly vm?: boolean;
 }
 
 export interface McpClientCaller {
@@ -55,8 +58,6 @@ export interface McpClientCaller {
   readonly narrowedTo?: ClientModes | undefined;
   /** A linked environment's thread this request is made for (`T3-Sender-Thread`). */
   readonly senderThread?: OrchestrationV2LinkedSender | undefined;
-  /** An outside client's thread links go through this hosted app, as Copy thread's do. */
-  readonly hostedAppUrl?: string | undefined;
 }
 
 /**
@@ -183,21 +184,15 @@ export interface McpInvocationScope {
 }
 
 /**
- * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
- * they get the hosted link Copy thread copies, which opens the thread in either app or a browser.
+ * T3 Code renders `t3-thread://` links as thread chips. Outside MCP clients get the same link:
+ * F10 Code has no hosted app to open threads from, and upstream's would leak environment ids.
  * A known `title` labels the chip for clients that cannot load this environment's threads.
  */
 export const threadLinkFor = (
   scope: Pick<McpInvocationScope, "environmentId" | "client">,
   threadId: ThreadId,
   title?: string,
-): string => {
-  const hostedAppUrl = scope.client?.hostedAppUrl;
-  const ref = { environmentId: scope.environmentId, threadId };
-  return hostedAppUrl === undefined
-    ? formatThreadLink(ref, title)
-    : hostedThreadLink(ref, hostedAppUrl);
-};
+): string => formatThreadLink({ environmentId: scope.environmentId, threadId }, title);
 
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
@@ -206,6 +201,10 @@ export class McpInvocationContext extends Context.Service<
 
 export const pendingUploadOwner = (scope: McpInvocationScope): string =>
   scope.thread?.threadId ?? scope.requestNamespace;
+
+/** Whether the caller may list or call a tool: any, unless it is a VM thread. */
+export const allowsTool = (scope: McpInvocationScope | undefined, name: string): boolean =>
+  scope?.thread?.vm !== true || VM_THREAD_TOOLS.has(name);
 
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.

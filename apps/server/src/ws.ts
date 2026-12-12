@@ -2,6 +2,7 @@ import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
+  vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
@@ -121,14 +122,12 @@ import {
   diffServerSettingsWire,
   encodeSparseServerSettings,
   serverProviderCheckStamps,
+  type VmAvailability,
   serverProviderDeltas,
   type UsageLimitSourceSnapshot,
   usageLimitSourceCheckStamps,
   type FilesystemBrowseFailure,
   FilesystemBrowseError,
-  AssetWorkspaceContextNotFoundError,
-  AssetWorkspaceContextResolutionError,
-  SOURCE_CONTROL_MEDIA_ASSET,
   ChatAttachmentId,
   PersistChatAttachmentsError,
   RpcClientId,
@@ -160,6 +159,7 @@ import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadLaunchVmErrors from "./orchestration-v2/ThreadLaunchVmErrors.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
@@ -252,7 +252,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
-import { issueAssetUrl } from "./assets/AssetAccess.ts";
+import { createAssetUrl } from "./assets/AssetAccess.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -329,7 +329,6 @@ import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import { isNetworkPath } from "@t3tools/shared/path";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
   parseSocketAckWindow,
@@ -346,6 +345,9 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
+import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -393,7 +395,7 @@ const resolveEditorConfig = Effect.fn("ws.resolveEditorConfig")(function* <E, R>
   };
 });
 
-const withLateConfigDiscovery = <E, R>(
+export const withLateConfigDiscovery = <E, R>(
   config: ClientServerConfig,
   liveUpdates: Stream.Stream<ServerConfigStreamEvent, E, R>,
   launcher: EditorDiscovery,
@@ -401,7 +403,10 @@ const withLateConfigDiscovery = <E, R>(
   directEndpoints: Pick<DirectEndpoints.DirectEndpoints["Service"], "resolve">,
   environmentLabel: Effect.Effect<string>,
   scratchRoot: Effect.Effect<Option.Option<string>>,
-  options?: { readonly discoveryDeltas?: boolean },
+  options?: {
+    readonly discoveryDeltas?: boolean;
+    readonly vmAvailability?: Stream.Stream<VmAvailability, E, R>;
+  },
 ) => {
   const discoveryDeltas = options?.discoveryDeltas === true;
   // A settings change can rename the environment; its label rides along to the accumulator.
@@ -466,9 +471,12 @@ const withLateConfigDiscovery = <E, R>(
           Stream.map((root) => ({ type: "scratchRootResolved" as const, root: root.value })),
         )
       : Stream.empty;
+  const lateVmAvailability = (options?.vmAvailability ?? Stream.empty).pipe(
+    Stream.map((availability) => ({ type: "vmAvailabilityResolved" as const, availability })),
+  );
 
   return Stream.merge(
-    labelledUpdates,
+    Stream.merge(labelledUpdates, lateVmAvailability),
     Stream.merge(
       lateEditorConfig,
       Stream.merge(lateRemoteOpenTargets, Stream.merge(lateDirectEndpoints, lateScratchRoot)),
@@ -530,6 +538,13 @@ const withLateConfigDiscovery = <E, R>(
           }
           case "scratchRootResolved": {
             const next = { ...current, scratchWorkspaceRoot: event.root };
+            return [next, [{ version: 1, type: "snapshot", config: next }]];
+          }
+          case "vmAvailabilityResolved": {
+            if (JSON.stringify(current.vmAvailability) === JSON.stringify(event.availability)) {
+              return [current, []];
+            }
+            const next = { ...current, vmAvailability: event.availability };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
           case "keybindingsUpdated":
@@ -1159,6 +1174,12 @@ function filesystemBrowseFailureContext(error: WorkspaceEntries.WorkspaceEntries
       return unexpectedCompatibilityError(error);
   }
 }
+
+/** A guest's failure, with its message in place of one naming the `cwd` key. */
+const vmFailure = <F extends string>(error: { readonly failure: F; readonly message: string }) => ({
+  failure: error.failure,
+  message: error.message,
+});
 
 function projectFileFailureContext(
   error:
@@ -2147,6 +2168,8 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const vmRuntime = yield* VmRuntime;
+      const vmAvailabilityTracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
       const hostEnvironment = yield* HostProcess.Environment;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -2161,6 +2184,8 @@ export const layerWsRpc = (
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      // A VM thread's files are in its guest; its `cwd` names the thread, never a host folder.
+      const vmWorkspaceFiles = yield* VmWorkspaceFiles.VmWorkspaceFiles;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -2449,6 +2474,7 @@ export const layerWsRpc = (
           auth,
           scratchWorkspaceRoot,
           lastEventLoopStall,
+          vmAvailability,
         } = yield* Effect.all(
           {
             keybindingsConfig: options.omitKeybindings
@@ -2460,6 +2486,7 @@ export const layerWsRpc = (
             auth: serverAuth.getDescriptor(),
             scratchWorkspaceRoot: managedFolders.scratchRoot,
             lastEventLoopStall: eventLoopMonitor.latestNoticeableStall,
+            vmAvailability: vmAvailabilityTracker.refresh,
           },
           { concurrency: "unbounded" },
         );
@@ -2574,6 +2601,7 @@ export const layerWsRpc = (
           }),
           newProjectsRoot: managedFolders.namedProjectsRoot,
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
+          vmAvailability,
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
       });
@@ -2673,7 +2701,6 @@ export const layerWsRpc = (
           return { ...input, skills };
         },
       );
-
       const handlers = ServerWsRpcGroup.of({
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
@@ -3020,6 +3047,7 @@ export const layerWsRpc = (
                         interactionMode: input.interactionMode,
                         workspaceStrategy,
                         ...(input.group === undefined ? {} : { group: input.group }),
+                        isolationChosen: input.isolationChosen,
                         ...(input.initialMessage === undefined
                           ? {}
                           : {
@@ -3049,7 +3077,11 @@ export const layerWsRpc = (
                       : analytics
                           .record("client.thread.started", {
                             ...originProps,
-                            workspaceStrategy: input.workspaceStrategy.type,
+                            // "vm" also counts worktrees that "worktree means VM" made VM threads.
+                            workspaceStrategy:
+                              result.projection.thread.isolation === "vm"
+                                ? "vm"
+                                : input.workspaceStrategy.type,
                           })
                           .pipe(
                             Effect.andThen(
@@ -3064,6 +3096,16 @@ export const layerWsRpc = (
                     ...result,
                     projection: projectThreadProjectionForWire(result.projection),
                   })),
+                  Effect.catchIf(
+                    ThreadLaunchVmErrors.isThreadLaunchVmError,
+                    (cause) =>
+                      new OrchestrationV2ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId: input.projectId,
+                        message: cause.message,
+                        cause,
+                      }),
+                  ),
                   Effect.catchTags({
                     AttachmentClaimError: (cause) =>
                       new OrchestrationV2ThreadLaunchError({
@@ -3355,6 +3397,8 @@ export const layerWsRpc = (
         [WS_METHODS.serverRefreshProviders]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
+            // A VM image built since the last check shows up with the providers it can run.
+            yield* vmAvailabilityTracker.refresh;
             if (input.modelCatalogOnly === true) {
               yield* providerRegistry.refreshModelCatalog;
               return { providers: [] };
@@ -3956,77 +4000,134 @@ export const layerWsRpc = (
                 .pipe(Effect.andThen(refreshGitStatus(input.cwd))),
             ),
           ),
-        [WS_METHODS.projectsSearchEntries]: (input) =>
-          workspaceEntries.search(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectSearchEntriesError({
-                  cwd: input.cwd,
-                  queryLength: input.query.length,
-                  limit: input.limit,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
-        [WS_METHODS.projectsSearchContents]: (input) =>
-          workspaceEntries.searchContents(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectSearchContentsError({
-                  cwd: input.cwd,
-                  queryLength: input.query.length,
-                  limit: input.limit,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
-        [WS_METHODS.projectsListEntries]: (input) =>
-          workspaceEntries.list(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectListEntriesError({
-                  ...input,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
+        [WS_METHODS.projectsSearchEntries]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          const context = { cwd: input.cwd, queryLength: input.query.length, limit: input.limit };
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles
+                .search(vmThreadId, input)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProjectSearchEntriesError({ ...context, ...vmFailure(cause), cause }),
+                  ),
+                )
+            : workspaceEntries.search(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectSearchEntriesError({
+                      ...context,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
+        [WS_METHODS.projectsSearchContents]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          const context = { cwd: input.cwd, queryLength: input.query.length, limit: input.limit };
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles
+                .searchContents(vmThreadId, input)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProjectSearchContentsError({ ...context, ...vmFailure(cause), cause }),
+                  ),
+                )
+            : workspaceEntries.searchContents(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectSearchContentsError({
+                      ...context,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
+        [WS_METHODS.projectsListEntries]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles
+                .list(vmThreadId, input)
+                .pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProjectListEntriesError({ cwd: input.cwd, ...vmFailure(cause), cause }),
+                  ),
+                )
+            : workspaceEntries.list(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectListEntriesError({
+                      ...input,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
         [WS_METHODS.projectsListIgnoredFiles]: (input) =>
-          workspaceEntries.listIgnoredFiles(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectListEntriesError({
-                  ...input,
-                  ...projectEntriesFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
-        [WS_METHODS.projectsReadFile]: (input) =>
-          workspaceFileSystem.readFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProjectReadFileError({
-                  ...input,
-                  ...projectFileFailureContext(cause),
-                  cause,
-                }),
-            ),
-          ),
+          // Ignored files are offered for copying into a new host worktree; a guest has none to give.
+          vmWorkspaceThreadId(input.cwd) !== undefined
+            ? Effect.succeed({ files: [], truncated: false })
+            : workspaceEntries.listIgnoredFiles(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectListEntriesError({
+                      ...input,
+                      ...projectEntriesFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              ),
+        [WS_METHODS.projectsReadFile]: (input) => {
+          const vmThreadId = vmWorkspaceThreadId(input.cwd);
+          return vmThreadId !== undefined
+            ? vmWorkspaceFiles.readFile(vmThreadId, input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectReadFileError({
+                      cwd: input.cwd,
+                      relativePath: input.relativePath,
+                      ...vmFailure(cause),
+                      cause,
+                    }),
+                ),
+              )
+            : workspaceFileSystem.readFile(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectReadFileError({
+                      ...input,
+                      ...projectFileFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              );
+        },
         [WS_METHODS.projectsWriteFile]: (input) =>
-          workspaceFileSystem.writeFile(input).pipe(
-            Effect.mapError(
-              (cause) =>
+          vmWorkspaceThreadId(input.cwd) !== undefined
+            ? Effect.fail(
                 new ProjectWriteFileError({
                   cwd: input.cwd,
                   relativePath: input.relativePath,
-                  ...projectFileFailureContext(cause),
-                  cause,
+                  failure: "workspace_path_outside_root",
+                  message: "A VM thread's files can't be edited from here. Ask its agent instead.",
                 }),
-            ),
-          ),
+              )
+            : workspaceFileSystem.writeFile(input).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProjectWriteFileError({
+                      cwd: input.cwd,
+                      relativePath: input.relativePath,
+                      ...projectFileFailureContext(cause),
+                      cause,
+                    }),
+                ),
+              ),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(
@@ -4044,16 +4145,22 @@ export const layerWsRpc = (
         [WS_METHODS.shellOpenInEditor]: (input) => externalLauncher.launchEditor(input),
         [WS_METHODS.filesystemGetMetadata]: (input) => workspaceFileSystem.getMetadata(input),
         [WS_METHODS.filesystemBrowse]: (input) =>
-          workspaceEntries.browse(input).pipe(
-            Effect.mapError(
-              (cause) =>
-                new FilesystemBrowseError({
-                  ...input,
-                  ...filesystemBrowseFailureContext(cause),
-                  cause,
-                }),
+          workspaceEntries
+            .browse(
+              input.cwd !== undefined && vmWorkspaceThreadId(input.cwd) !== undefined
+                ? { partialPath: input.partialPath }
+                : input,
+            )
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new FilesystemBrowseError({
+                    ...input,
+                    ...filesystemBrowseFailureContext(cause),
+                    cause,
+                  }),
+              ),
             ),
-          ),
         [WS_METHODS.workspaceListFolders]: (input) => workspaceFolders.list(input),
         [WS_METHODS.workspaceScanFolders]: (input) => workspaceFolders.scan(input),
         [WS_METHODS.workspaceTaskFolder]: (input) =>
@@ -4074,88 +4181,7 @@ export const layerWsRpc = (
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
-        [WS_METHODS.assetsCreateUrl]:
-          /* Request instrumentation already owns the span; keep this helper in that context. */
-          Effect.fnUntraced(function* (input) {
-            const path = yield* Path.Path;
-            if (
-              input.resource._tag === "attachment" ||
-              input.resource._tag === "native-app-icon" ||
-              input.resource._tag === "environment-theme-background" ||
-              input.resource._tag === "tool-output-image" ||
-              input.resource._tag === SOURCE_CONTROL_MEDIA_ASSET ||
-              // A network path is served only from the thread's project, looked up below.
-              (input.resource._tag === "media-file" &&
-                path.isAbsolute(input.resource.path) &&
-                !isNetworkPath(input.resource.path))
-            ) {
-              return yield* issueAssetUrl({ resource: input.resource });
-            }
-            if (input.resource._tag === "draft-workspace-file") {
-              return yield* issueAssetUrl({
-                resource: input.resource,
-                workspaceRoot: input.resource.cwd,
-              });
-            }
-            if (input.resource._tag === "project-favicon") {
-              const project = yield* projectStore
-                .findActiveByWorkspaceRoot(input.resource.cwd)
-                .pipe(
-                  Effect.mapError(
-                    (cause) =>
-                      new AssetWorkspaceContextResolutionError({
-                        resource: input.resource,
-                        cause,
-                      }),
-                  ),
-                );
-              if (Option.isNone(project)) {
-                return yield* new AssetWorkspaceContextNotFoundError({
-                  resource: input.resource,
-                });
-              }
-              // Clone projects precede their files; clients retry asset URLs after clone completion.
-              const clone = yield* projectCloneTracker.get(project.value.projectId);
-              return yield* issueAssetUrl({
-                resource: input.resource,
-                ...(project.value.faviconPath
-                  ? { projectFaviconPath: project.value.faviconPath }
-                  : {}),
-                ...(clone !== null && clone.destinationPath === project.value.workspaceRoot
-                  ? { projectCheckout: clone.phase === "done" ? "cloned" : "pending" }
-                  : {}),
-              });
-            }
-            const thread = yield* threadManagement
-              .getThreadRecords(input.resource.threadId, [])
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new AssetWorkspaceContextResolutionError({
-                      resource: input.resource,
-                      cause,
-                    }),
-                ),
-              );
-            const project = yield* projectService.getById(thread.thread.projectId).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new AssetWorkspaceContextResolutionError({
-                    resource: input.resource,
-                    cause,
-                  }),
-              ),
-            );
-            if (Option.isNone(project)) {
-              return yield* new AssetWorkspaceContextNotFoundError({
-                resource: input.resource,
-              });
-            }
-            return yield* issueAssetUrl({
-              resource: input.resource,
-              workspaceRoot: thread.thread.worktreePath ?? project.value.workspaceRoot,
-            });
-          }),
+        [WS_METHODS.assetsCreateUrl]: (input) => createAssetUrl(input),
         [WS_METHODS.assetsPersistChatAttachments]: (input) =>
           persistChatAttachments(input).pipe(Effect.map((attachments) => ({ attachments }))),
         [WS_METHODS.subscribeVcsBranch]: (input) => vcsStatusBroadcaster.streamBranchStatus(input),
@@ -4163,6 +4189,9 @@ export const layerWsRpc = (
           vcsStatusBroadcaster.refreshBranchStatus(input).pipe(Effect.asVoid),
         [WS_METHODS.subscribeVcsStatus]: (input) => vcsStatusBroadcaster.streamStatus(input),
         [WS_METHODS.subscribeWorktreeSetup]: (input) => worktreeSetupTracker.stream(input.threadId),
+        [WS_METHODS.subscribeVmState]: (input) => vmRuntime.state(input.threadId),
+        [WS_METHODS.threadsDeleteVm]: (input) => threadManagement.deleteVm(input.threadId),
+        [WS_METHODS.threadsStopVm]: (input) => threadManagement.stopVm(input.threadId),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
           worktreeSetupTracker
             .cancel(input.threadId)
@@ -4325,7 +4354,10 @@ export const layerWsRpc = (
             Effect.flatMap((launch) =>
               terminalManager
                 .open(launch.input)
-                .pipe(Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                .pipe(
+                  Effect.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
+                  Effect.provideService(TerminalManager.TerminalPtyOverride, launch.pty),
+                ),
             ),
           ),
         [WS_METHODS.terminalAttach]: (input, metadata) =>
@@ -4334,7 +4366,10 @@ export const layerWsRpc = (
               Effect.map((launch) =>
                 terminalManager
                   .attachOutputStream(launch.input, terminalViewerId(metadata))
-                  .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
+                  .pipe(
+                    Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover),
+                    Stream.provideService(TerminalManager.TerminalPtyOverride, launch.pty),
+                  ),
               ),
             ),
           ),
@@ -4455,6 +4490,7 @@ export const layerWsRpc = (
                 ? Stream.empty
                 : yield* keybindings.subscribeChanges;
               const settingsChanges = yield* serverSettings.subscribeChanges;
+              const vmAvailabilityChanges = yield* vmAvailabilityTracker.subscribe;
               const remoteTargets = yield* Effect.forkScoped(remoteOpenTargets.resolveTargets(), {
                 startImmediately: true,
               });
@@ -4601,7 +4637,10 @@ export const layerWsRpc = (
                 { resolve: () => directDiscovery.settled },
                 serverEnvironment.getDescriptor.pipe(Effect.map((descriptor) => descriptor.label)),
                 managedFolders.settledScratchRoot,
-                { discoveryDeltas: input.discoveryDeltas === true },
+                {
+                  discoveryDeltas: input.discoveryDeltas === true,
+                  vmAvailability: vmAvailabilityChanges,
+                },
               );
               const events = Stream.concat(
                 rpcInitialItems([

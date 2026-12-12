@@ -32,6 +32,8 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
@@ -85,6 +87,8 @@ it("stamps authoritative provenance on commands that create threads or messages"
       workflow: "fix",
       step: "write",
     },
+    // Nor a VM thread whose branch no launch created.
+    isolation: "vm",
   };
 
   const stamped = ThreadManagementService.withCreationProvenance(command, {
@@ -99,6 +103,19 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("delegatedFrom");
   expect(stamped).not.toHaveProperty("initialMessage");
   expect(stamped).not.toHaveProperty("workflowRun");
+  expect(stamped).not.toHaveProperty("isolation");
+  expect(
+    ThreadManagementService.withCreationProvenance(
+      {
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:thread-management:claim"),
+        threadId: ThreadId.make("thread:thread-management:create"),
+        expectedEmpty: true,
+        isolation: "vm",
+      },
+      { createdBy: "user", creationSource: "web" },
+    ),
+  ).not.toHaveProperty("isolation");
 });
 
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(
@@ -1304,6 +1321,15 @@ it.effect.each([
     expected: { outcome: "releasing", sharedWithThreadIds: [] },
     teardown: ["release"],
   },
+  {
+    // The VM is the kill boundary: its agent and everything the agent started run in it.
+    name: "stops a VM thread's VM instead of a host agent scope",
+    others: [] as ReadonlyArray<string>,
+    killed: false,
+    vm: true,
+    expected: { outcome: "killed", sharedWithThreadIds: [] },
+    teardown: ["stop-vm", "release"],
+  },
 ])("Force stop $name", ({ others, killed, expected, teardown, ...row }) =>
   Effect.gen(function* () {
     const threadId = ThreadId.make("thread:thread-management:force-stop");
@@ -1335,7 +1361,11 @@ it.effect.each([
         Layer.mock(Orchestrator.OrchestratorV2)({
           getThreadRecords: () =>
             Effect.succeed({
-              thread: { id: threadId, deletedAt: null },
+              thread: {
+                id: threadId,
+                deletedAt: null,
+                ...("vm" in row ? { isolation: "vm" } : {}),
+              },
               runs: [
                 {
                   id: runId,
@@ -1367,6 +1397,15 @@ it.effect.each([
         Layer.succeed(AgentScope, {
           ...AgentScope.defaultValue(),
           kill: () => Effect.succeed(killed),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(VmRuntime, {
+          ...VmRuntime.defaultValue(),
+          stop: (stopped) =>
+            Effect.sync(() => {
+              if (stopped === threadId) teardowns.push("stop-vm");
+            }),
         }),
       ),
       Layer.provide(ServerSettings.layerTest()),

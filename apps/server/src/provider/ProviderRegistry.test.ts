@@ -88,6 +88,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { providerHostEnvironment } from "../policy/managedProviders.ts";
+import "./ProviderRegistry.vm.testkit.ts";
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
 const decodeServerProvider = Schema.decodeSync(ServerProvider);
@@ -106,7 +107,7 @@ const disabledDefaultSlots = (
     ]),
   );
 
-const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
+export const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 const defaultCodexSettings: CodexSettings = Schema.decodeSync(CodexSettings)({});
 
@@ -125,7 +126,7 @@ const layerUnusedMutator = Layer.mock(
   ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator,
 )({});
 
-const layerTestHttpClient = Layer.succeed(
+export const layerTestHttpClient = Layer.succeed(
   HttpClient.HttpClient,
   HttpClient.make((request) =>
     Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }))),
@@ -325,7 +326,7 @@ type TestClaudeCapabilities = {
   readonly models?: ReadonlyArray<ModelInfo>;
 };
 
-function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
+export function claudeCapabilities(overrides: Partial<TestClaudeCapabilities> = {}) {
   return () =>
     Effect.succeed({
       email: undefined,
@@ -355,7 +356,7 @@ function mockHandle(result: { stdout: string; stderr: string; code: number }) {
   });
 }
 
-function layerMockSpawner(
+export function layerMockSpawner(
   handler: (args: ReadonlyArray<string>) => {
     stdout: string;
     stderr: string;
@@ -558,7 +559,7 @@ const buildRegistryOverSnapshot = Effect.fn("buildRegistryOverSnapshot")(functio
   ).pipe(Scope.provide(scope));
 });
 
-const layerTestNodeServices = Layer.mergeAll(
+export const layerTestNodeServices = Layer.mergeAll(
   ProviderLatestVersions.layer,
   NodeServices.layer,
   NodeCrypto.layer,

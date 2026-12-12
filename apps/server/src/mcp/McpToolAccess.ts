@@ -443,6 +443,25 @@ const linksUnavailable = new OrchestratorMcpFailure({
   message: "This environment cannot reach linked environments.",
 });
 
+const notInVmThreads = new OrchestratorMcpFailure({
+  code: "capability_denied",
+  message: "This tool is not available in VM threads.",
+});
+
+/** A linked environment that predates VM threads would ignore the request and use its host. */
+const vmStaysHere = new OrchestratorMcpFailure({
+  code: "invalid_request",
+  message:
+    'isolation "vm" starts VM threads in this environment only. Omit environmentId to run it here.',
+});
+
+/** Whether a call asks for a VM thread, at its top level or in its workspace strategy. */
+const asksForVm = (params: object) =>
+  (Predicate.hasProperty(params, "isolation") && params.isolation === "vm") ||
+  (Predicate.hasProperty(params, "workspaceStrategy") &&
+    Predicate.hasProperty(params.workspaceStrategy, "isolation") &&
+    params.workspaceStrategy.isolation === "vm");
+
 const THREAD_ONLY = new Set<unknown>([
   McpInvocationContext.hiddenFromOutsideClients,
   McpInvocationContext.hiddenWithoutBackgroundWait,
@@ -490,6 +509,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
+        if (asksForVm(params)) return yield* vmStaysHere;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;
         const result = yield* forwarding.value.call(scope, tool, target, {
@@ -500,11 +520,18 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       });
   }
   // The MCP result of a declared failure is its message, so its code is noted here for analytics.
+  // A VM thread is refused here too, whether or not the server's visibility gate hid the tool.
   for (const [name, handle] of Object.entries(handlers)) {
+    const run = handle as (
+      params: unknown,
+    ) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]> | OrchestratorMcpFailure>;
     handlers[name] = (params: unknown) =>
-      (handle as (params: unknown) => Effect.Effect<unknown, Tool.Failure<Tools[keyof Tools]>>)(
-        params,
-      ).pipe(
+      Effect.serviceOption(McpInvocationContext.McpInvocationContext).pipe(
+        Effect.flatMap((scope) =>
+          McpInvocationContext.allowsTool(Option.getOrUndefined(scope), name)
+            ? run(params)
+            : Effect.fail(notInVmThreads),
+        ),
         Effect.tapError(
           Effect.fnUntraced(function* (error) {
             const failure = yield* ToolFailures.ToolCallFailure;

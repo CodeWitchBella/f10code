@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { ManagedUpdatesPolicy } from "@t3tools/contracts";
+import { CLI_COMMAND, PRODUCT_NAME, RELEASE_FEED_URL } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -26,12 +27,7 @@ import {
 } from "../cloud/pinnedRuntime.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
-import {
-  repointLauncher,
-  resolveMirrorVersion,
-  resolveNewestVersion,
-  runUpdate,
-} from "./update.ts";
+import { repointLauncher, resolveMirrorVersion, runUpdate } from "./update.ts";
 
 // lsof listing one process, so prune sees a process list in which no runtime is running.
 const unrelatedLsof = ProcessRunner.ProcessRunner.of({
@@ -49,29 +45,6 @@ const unrelatedLsof = ProcessRunner.ProcessRunner.of({
 });
 
 afterEach(() => vi.restoreAllMocks());
-
-it.effect("authenticates each release page until the requested channel is found", () =>
-  Effect.gen(function* () {
-    const pages: string[] = [];
-    const httpClient = HttpClient.make((request) => {
-      const url = new URL(request.url);
-      assert.equal(url.origin, "https://api.github.com");
-      assert.equal(url.pathname, "/repos/pingdotgg/t3code/releases");
-      assert.equal(request.headers.accept, "application/vnd.github+json");
-      assert.equal(request.headers.authorization, "Bearer gh-token");
-      const page = url.searchParams.get("page") ?? "";
-      pages.push(page);
-      const tag_name = page === "1" ? "v1.2.4-preview.20260101.1" : "v1.2.3";
-      return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([{ tag_name }])));
-    });
-    const version = yield* resolveNewestVersion("stable").pipe(
-      Effect.provideService(HostProcess.Environment, { GH_TOKEN: "gh-token" }),
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-    );
-    assert.equal(version, "1.2.3");
-    assert.deepStrictEqual(pages, ["1", "2"]);
-  }),
-);
 
 it.effect("reads the newest version from the update feed file a mirror publishes", () =>
   Effect.gen(function* () {
@@ -119,6 +92,59 @@ it.effect("reads the newest version from the update feed file a mirror publishes
     );
     assert.include(yield* resolve("preview", "win32", "x64", ""), "has no preview builds");
   }),
+);
+
+it.effect(
+  "looks for the newest release on F10 Code's feed, or the one T3CODE_RELEASE_BASE_URL names",
+  () =>
+    Effect.gen(function* () {
+      const newest = (environment: Record<string, string>) => {
+        const requested: string[] = [];
+        return runUpdate({
+          baseDir: "/unused",
+          logsDir: "/unused",
+          databasePath: "/unused",
+          serverRuntimeStatePath: "/unused",
+          channel: "stable",
+          requestedVersion: undefined,
+          allowDowngrade: false,
+          assumeYes: true,
+        }).pipe(
+          Effect.flip,
+          Effect.map((error) => ({ message: error.message, requested })),
+          Effect.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              ManagedPolicy.layerTest(),
+              Layer.mock(BootService.BootService, {}),
+              Layer.mock(ProcessRunner.ProcessRunner, {}),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((request) => {
+                  requested.push(request.url);
+                  return Effect.succeed(
+                    HttpClientResponse.fromWeb(request, new Response("", { status: 404 })),
+                  );
+                }),
+              ),
+              Layer.fresh(TestConsole.layer),
+            ),
+          ),
+          Effect.provideService(HostProcess.Platform, "linux"),
+          Effect.provideService(HostProcess.Architecture, "x64"),
+          Effect.provideService(HostProcess.Environment, environment),
+        );
+      };
+
+      const feed = yield* newest({ PATH: "" });
+      assert.deepStrictEqual(feed.requested, [`${RELEASE_FEED_URL}/latest-linux.yml`]);
+      assert.include(feed.message, `from ${PRODUCT_NAME}'s update mirror`);
+      const local = yield* newest({
+        PATH: "",
+        T3CODE_RELEASE_BASE_URL: "http://127.0.0.1:48231/releases",
+      });
+      assert.deepStrictEqual(local.requested, ["http://127.0.0.1:48231/releases/latest-linux.yml"]);
+    }),
 );
 
 it.layer(NodeServices.layer)("t3 update under a managed policy", (it) => {
@@ -247,7 +273,7 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       const root = yield* fs.makeTempDirectoryScoped();
       const baseDir = path.join(root, "home");
       const runtimeDir = path.join(baseDir, "runtime");
-      const launcher = path.join(root, "custom bin", "t3.cmd");
+      const launcher = path.join(root, "custom bin", `${CLI_COMMAND}.cmd`);
       const launchedAs = path.join(runtimeDir, "versions", "1.0.0", "t3.exe");
       const targetEntryPath = path.join(runtimeDir, "versions", "2.0.0", "t3.exe");
       yield* fs.makeDirectory(runtimeDir, { recursive: true });
@@ -255,11 +281,11 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
       yield* fs.writeFileString(launcher, `@echo off\r\n"${launchedAs}" %*`);
       yield* fs.writeFileString(path.join(runtimeDir, "launchers"), `${launcher}\r\n`);
       // The shim on PATH runs the same runtime and moves with it.
-      const onPath = path.join(root, "path bin", "t3.cmd");
+      const onPath = path.join(root, "path bin", `${CLI_COMMAND}.cmd`);
       yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
       yield* fs.writeFileString(onPath, `@echo off\r\n"${launchedAs}" %*`);
       // An edited shim is the user's own wrapper.
-      const wrapper = path.join(root, "wrapper bin", "t3.cmd");
+      const wrapper = path.join(root, "wrapper bin", `${CLI_COMMAND}.cmd`);
       const wrapped = `@echo off\r\nset T3_FLAG=1\r\n"${launchedAs}" %*`;
       yield* fs.makeDirectory(path.dirname(wrapper), { recursive: true });
       yield* fs.writeFileString(wrapper, wrapped);
@@ -292,7 +318,7 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
         yield* fs.symlink(physicalHome, linkedHome);
         const launchedAs = path.join(physicalVersions, "1.0.0", "t3.exe");
         const targetEntryPath = path.join(linkedHome, "runtime", "versions", "2.0.0", "t3.exe");
-        const shim = path.join(root, "bin", "t3.cmd");
+        const shim = path.join(root, "bin", `${CLI_COMMAND}.cmd`);
         yield* fs.makeDirectory(path.dirname(shim), { recursive: true });
         yield* fs.writeFileString(shim, `@echo off\r\n"${launchedAs}" %*`);
 
@@ -326,8 +352,8 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
             mode: 0o755,
           });
         }
-        const launcher = path.join(root, "bin/t3");
-        const alias = path.join(root, "alias/t3");
+        const launcher = path.join(root, "bin", CLI_COMMAND);
+        const alias = path.join(root, "alias", CLI_COMMAND);
         yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
         yield* fs.makeDirectory(path.dirname(alias), { recursive: true });
         yield* fs.writeFileString(launcher, posixLauncherScript(entry("1.0.0")), { mode: 0o755 });
@@ -353,7 +379,7 @@ it.layer(NodeServices.layer)("t3 update launcher", (it) => {
 
         // Like the shell, a relative PATH entry resolves from the working directory, and a
         // script nobody can execute is passed over.
-        const unrunnable = path.join(root, "unrunnable/t3");
+        const unrunnable = path.join(root, "unrunnable", CLI_COMMAND);
         yield* fs.makeDirectory(path.dirname(unrunnable), { recursive: true });
         yield* fs.writeFileString(unrunnable, posixLauncherScript(entry("2.0.0")), { mode: 0o644 });
         yield* fs.writeFileString(launcher, posixLauncherScript(entry("2.0.0")), { mode: 0o755 });
@@ -594,6 +620,7 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
         }),
       });
       const preflightArgs: Array<ReadonlyArray<string>> = [];
+      const requested: string[] = [];
       const runner = ProcessRunner.ProcessRunner.of({
         run: (input) => {
           if (input.args?.includes("__service-preflight") === true) {
@@ -623,15 +650,25 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
             service,
             Layer.succeed(ProcessRunner.ProcessRunner, runner),
             ManagedPolicy.layerTest(),
+            // A runtime already on disk is used only while the feed still lists its release.
             Layer.succeed(
               HttpClient.HttpClient,
-              HttpClient.make(() => Effect.die("unexpected release lookup")),
+              HttpClient.make((request) => {
+                requested.push(request.url);
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    request,
+                    new Response(`${"0".repeat(64)}  t3-${targetVersion}-linux-x64.tar.gz\n`),
+                  ),
+                );
+              }),
             ),
             Layer.fresh(TestConsole.layer),
           ),
         ),
       );
 
+      assert.deepStrictEqual(requested, [`${RELEASE_FEED_URL}/v${targetVersion}/SHA256SUMS`]);
       const error = Option.getOrUndefined(Exit.findErrorOption(exit));
       assert.equal(error?.message, failure);
       assert.equal(Exit.isSuccess(exit), failure === undefined);
@@ -646,67 +683,8 @@ it.layer(NodeServices.layer)("t3 update checks the database before switching", (
       ]);
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(HostProcess.Environment, { PATH: "" }),
-    ),
-  );
-
-  it.effect("does not blame GH_TOKEN when a custom release base URL answers 401", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-mirror-401-" });
-      const service = Layer.mock(BootService.BootService, {
-        status: Effect.succeed<BootService.BootServiceStatus>({
-          supported: true,
-          installed: false,
-          current: false,
-          unitPath: path.join(baseDir, "t3code.service"),
-          logPath: path.join(baseDir, "boot-service.log"),
-        }),
-      });
-
-      const error = yield* runUpdate({
-        baseDir,
-        logsDir: baseDir,
-        databasePath: path.join(baseDir, "userdata", "statev2.sqlite"),
-        serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
-        channel: undefined,
-        requestedVersion: "99.0.0",
-        allowDowngrade: false,
-        assumeYes: true,
-      }).pipe(
-        Effect.flip,
-        Effect.provide(
-          Layer.mergeAll(
-            service,
-            Layer.succeed(ProcessRunner.ProcessRunner, unrelatedLsof),
-            ManagedPolicy.layerTest(),
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make((request) => {
-                assert.isUndefined(request.headers.authorization);
-                return Effect.succeed(
-                  HttpClientResponse.fromWeb(
-                    request,
-                    new Response("Unauthorized", { status: 401 }),
-                  ),
-                );
-              }),
-            ),
-            Layer.fresh(TestConsole.layer),
-          ),
-        ),
-      );
-
-      assert.notInclude(error.message, "GitHub rejected");
-    }).pipe(
-      Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Architecture, "x64"),
-      Effect.provideService(HostProcess.Environment, {
-        PATH: "",
-        GH_TOKEN: "gh-secret",
-        T3CODE_RELEASE_BASE_URL: "https://mirror.example.com/t3code",
-      }),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
   );
 });

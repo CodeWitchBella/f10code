@@ -22,6 +22,7 @@ import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
+import "./McpToolAccess.vm.testkit.ts";
 
 const supervisedThreadId = ThreadId.make("thread:supervised");
 const planThreadId = ThreadId.make("thread:plan");
@@ -39,7 +40,7 @@ const backgroundShell = (threadId: ThreadId, providerInstanceId: ProviderInstanc
   ],
 });
 
-const shells = new Map([
+export const shells = new Map([
   [supervisedThreadId, liveThreadShell(supervisedThreadId, { runtimeMode: "approval-required" })],
   [
     planThreadId,
@@ -211,7 +212,7 @@ const decodeOutcome = Schema.decodeUnknownEffect(
   ),
 );
 
-const call = (
+export const call = (
   tool: string,
   scope: McpInvocationContext.McpInvocationScope,
   args: Record<string, unknown> = {},
@@ -227,7 +228,7 @@ const call = (
   );
 
 const supervised = threadCaller(supervisedThreadId);
-const plan = threadCaller(planThreadId);
+export const plan = threadCaller(planThreadId);
 const fullAccess = threadCaller(fullAccessThreadId);
 const ended = threadCaller(endedThreadId);
 const background = threadCaller(backgroundThreadId);
@@ -260,6 +261,8 @@ const atCeilingClient: McpInvocationContext.McpInvocationScope = {
   },
 };
 const previewOnly = { ...fullAccess, capabilities: new Set(["preview"] as const) };
+// None of the probes is on the VM allowlist, so all are refused, as any tool added later would be.
+const vmThread = { ...fullAccess, thread: { ...fullAccess.thread!, vm: true } };
 
 it.effect.each([
   ["reads", ended, {}, "ran"],
@@ -329,6 +332,16 @@ it.effect.each([
   ["writes_owner_work", linkedClient, {}, "capability_denied"],
   ["writes_owner_work", atCeilingClient, {}, "ran"],
   ["writes_environment", atCeilingClient, {}, "capability_denied"],
+
+  ["reads", vmThread, {}, "capability_denied"],
+  ["reads_as_caller", vmThread, {}, "capability_denied"],
+  ["acts_as_caller", vmThread, {}, "capability_denied"],
+  ["writes", vmThread, {}, "capability_denied"],
+  ["writes_with_capability", vmThread, {}, "capability_denied"],
+  ["writes_threads", vmThread, {}, "capability_denied"],
+  ["starts_threads", vmThread, {}, "capability_denied"],
+  ["writes_environment", vmThread, {}, "capability_denied"],
+  ["writes_owner_work", vmThread, {}, "capability_denied"],
 ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),
@@ -351,6 +364,13 @@ const linkedProbe = {
     threadId: Schema.optional(ThreadId),
     runtimeMode: Schema.optional(RuntimeMode),
     interactionMode: Schema.optional(ProviderInteractionMode),
+    isolation: Schema.optional(Schema.Literal("vm")),
+    workspaceStrategy: Schema.optional(
+      Schema.Struct({
+        type: Schema.Literal("worktree"),
+        isolation: Schema.optional(Schema.Literal("vm")),
+      }),
+    ),
   }),
 };
 const LinkedProbeToolkit = Toolkit.make(
@@ -407,6 +427,22 @@ it.effect.each([
     "interaction_mode_escalation_denied",
   ],
   ["starts_threads", plan, { environmentId: box }, "starts_threads in environment-box"],
+  // A linked environment that predates VM threads would start a host worktree instead.
+  ["starts_threads", plan, { environmentId: box, isolation: "vm" }, "invalid_request"],
+  ["writes", supervised, { environmentId: box, isolation: "vm" }, "invalid_request"],
+  [
+    "starts_threads",
+    plan,
+    { environmentId: box, workspaceStrategy: { type: "worktree", isolation: "vm" } },
+    "invalid_request",
+  ],
+  [
+    "starts_threads",
+    plan,
+    { environmentId: box, workspaceStrategy: { type: "worktree" } },
+    "starts_threads in environment-box",
+  ],
+  ["starts_threads", plan, { environmentId: here, isolation: "vm" }, "here"],
   ["writes_environment", supervised, { environmentId: box }, "capability_denied"],
   [
     "writes_environment",

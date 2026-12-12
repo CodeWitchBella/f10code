@@ -67,6 +67,7 @@ import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
+import "./Manager.vm.testkit.ts";
 
 vi.mock("effect/SynchronizedRef", async (importOriginal) => {
   const original = await importOriginal<typeof SynchronizedRef>();
@@ -234,7 +235,7 @@ class GatedPtyAdapter extends FakePtyAdapter {
   }
 }
 
-function openInput(overrides: Partial<TerminalOpenInput> = {}): TerminalOpenInput {
+export function openInput(overrides: Partial<TerminalOpenInput> = {}): TerminalOpenInput {
   return {
     threadId: "thread-1",
     terminalId: DEFAULT_TERMINAL_ID,
@@ -288,7 +289,7 @@ interface ManagerFixture {
   readonly getEvents: Effect.Effect<ReadonlyArray<TerminalEvent>>;
 }
 
-const createManager = (
+export const createManager = (
   historyLineLimit = 5,
   options: CreateManagerOptions = {},
 ): Effect.Effect<

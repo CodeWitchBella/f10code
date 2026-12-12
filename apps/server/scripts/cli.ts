@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Logger from "effect/Logger";
@@ -13,6 +14,7 @@ import { DEVELOPMENT_ICON_OVERRIDES } from "../../../scripts/lib/brand-assets.ts
 import { cliAssets } from "../../../scripts/lib/cli-assets.ts";
 import { findEsmImportsOfExternalPackages } from "../../../scripts/lib/cli-executable-imports.ts";
 import rootPackageJson from "../../../package.json" with { type: "json" };
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   ServerCliBootstrapTooLargeError,
@@ -66,6 +68,33 @@ const applyDevelopmentIconOverrides = Effect.fn("applyDevelopmentIconOverrides")
   yield* Effect.log("[cli] Applied development icon overrides to dist/client");
 });
 
+// The server bundle inlines the guest agent VMs boot with, so a bundle for x86_64 Linux (the only
+// VM host) must not ship without it. T3CODE_VM_GUEST_AGENT names a prebuilt agent instead.
+const buildVmGuestAgent = Effect.fn("buildVmGuestAgent")(function* (
+  repoRoot: string,
+  verbose: boolean,
+) {
+  if (Option.isSome(yield* Config.NonEmptyString("T3CODE_VM_GUEST_AGENT").pipe(Config.option)))
+    return;
+  const path = yield* Path.Path;
+  yield* Effect.log("[cli] Building the VM guest agent...");
+  yield* runCommand(
+    ChildProcess.make(
+      "cargo",
+      [
+        "build",
+        "--release",
+        "--locked",
+        "--target",
+        "x86_64-unknown-linux-musl",
+        "--manifest-path",
+        path.join(repoRoot, "native/vm-agent/Cargo.toml"),
+      ],
+      { stdout: verbose ? "inherit" : "ignore", stderr: "inherit", shell: false },
+    ),
+  );
+});
+
 const buildCmd = Command.make(
   "build",
   {
@@ -77,6 +106,9 @@ const buildCmd = Command.make(
       const fs = yield* FileSystem.FileSystem;
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
+
+      if ((yield* HostProcess.Platform) === "linux" && (yield* HostProcess.Architecture) === "x64")
+        yield* buildVmGuestAgent(repoRoot, config.verbose);
 
       yield* Effect.log("[cli] Running tsdown...");
       yield* runCommand(
@@ -121,6 +153,11 @@ const buildExeCmd = Command.make(
 
       yield* Effect.log("[cli] Building single-executable...");
       const target = Option.getOrUndefined(config.target);
+      if (
+        (target ?? `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`) ===
+        "linux-x64"
+      )
+        yield* buildVmGuestAgent(repoRoot, config.verbose);
       const spawnCommand = yield* resolveSpawnCommand("vp", ["pack"]);
       const cliAssetDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-asset-" });
       const pack = (packMode: "bundle" | "1") =>

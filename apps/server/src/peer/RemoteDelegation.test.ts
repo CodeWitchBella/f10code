@@ -72,6 +72,7 @@ import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./Peer
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import "./RemoteDelegation.vm.testkit.ts";
 
 // The laptop's agent delegates a task to the box through a link. The box is
 // its real /mcp behind real OAuth, with one thread the test finishes; the
@@ -79,7 +80,7 @@ import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts
 // would for a local child.
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
-const box = descriptorOf("environment-box", "Box", { runScopedThreadWait: true });
+export const box = descriptorOf("environment-box", "Box", { runScopedThreadWait: true });
 /** The box on a version whose thread waits name the thread's latest answer, whoever sent it. */
 const olderBox = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
@@ -165,7 +166,7 @@ interface BoxThread {
   readonly real: Ref.Ref<ThreadManagement.ThreadManagementService["Service"] | null>;
 }
 
-const makeBoxThread = Effect.gen(function* () {
+export const makeBoxThread = Effect.gen(function* () {
   return {
     timeline: yield* Ref.make<ReadonlyArray<TimelineEntry> | null>(null),
     pageSize: yield* Ref.make(1),
@@ -244,7 +245,7 @@ const boxProjects: ReadonlyArray<Project> = [
   },
 ];
 
-const serveBox = (thread: BoxThread) => {
+export const serveBox = (thread: BoxThread) => {
   return servePeer(box, boxToolkitLayer(thread));
 };
 
@@ -775,7 +776,7 @@ const adapter = {
  * its own scope so a test can tear it down and build it again on the same
  * database, as a restart does.
  */
-const makeLaptop = (
+export const makeLaptop = (
   database: Context.Context<SqlClient.SqlClient>,
   offers: SubscriptionRef.SubscriptionRef<
     ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
@@ -910,7 +911,7 @@ const parentScope: McpInvocationContext.McpInvocationScope = {
 };
 
 /** The laptop's parent thread, mid-turn when its agent delegates. */
-const seedParent = (
+export const seedParent = (
   laptopEnv: Effect.Success<ReturnType<typeof makeLaptop>>,
   parentModelSelection: ModelSelection = modelSelection,
 ) =>

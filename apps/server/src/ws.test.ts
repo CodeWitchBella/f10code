@@ -5,6 +5,7 @@ import { WebSocket } from "@effect/platform-node/NodeWS";
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
@@ -242,6 +243,7 @@ import {
   subscribeOrchestrationV2Thread,
   WS_RPC_SERVER_OPTIONS,
 } from "./ws.ts";
+import "./ws.vm.testkit.ts";
 
 it("sameProvidersIgnoringCheckedAt ignores volatile check stamps but catches real and legacy snapshot changes", () => {
   const base: ServerProvider = {
@@ -1605,7 +1607,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 );
 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
-const layerUnusedConfigRpcServices = Layer.mergeAll(
+export const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1707,7 +1709,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   FeatureFlags.layerTest(),
 );
 
-const layerConfigSources = Layer.mergeAll(
+export const layerConfigSources = Layer.mergeAll(
   Keybindings.layer,
   AssetSigner.layer.pipe(Layer.provide(ServerSecretStore.layer)),
   WorkspacePreviewRevisions.layer,
@@ -1866,6 +1868,9 @@ it.effect.each([
       const responses = yield* Queue.unbounded<ServerConfigStreamEvent>();
       const configRpcServices = Layer.mergeAll(
         layerUnusedConfigRpcServices,
+        VmRuntimeFake.layer({ availability: { available: false, reason: "kvm-unavailable" } }).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
         Layer.mock(ExternalLauncher.ExternalLauncher)({
           // An expired cache answers stale at once; only the settled read sees its refresh.
           resolveAvailableEditors: () =>
@@ -2033,6 +2038,10 @@ it.effect.each([
         assert.equal(resolveAvailableCalls, 0);
       }
       assert.isFalse(snapshot.config.settings.defaultAutoPull);
+      assert.deepEqual(snapshot.config.vmAvailability, {
+        available: false,
+        reason: "kvm-unavailable",
+      });
       assert.deepEqual(snapshot.config.keybindings, omitKeybindings ? [] : initialKeybindings);
       const duringDiscovery = yield* settings.updateSettings({ defaultAutoPull: true });
       const duringAck = yield* keybindings.upsertKeybindingRule({

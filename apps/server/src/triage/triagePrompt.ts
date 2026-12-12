@@ -171,10 +171,6 @@ export type TriageEntry =
   | { readonly kind: "cli"; readonly cliVersion: string; readonly launchedAs: string }
   | { readonly kind: "app"; readonly client: string };
 
-/** Windows .cmd shims cannot carry a multiline playbook in argv; point to the file instead. */
-export const buildTriageLaunchPrompt = (promptFilePath: string) =>
-  `Read the file "${promptFilePath}" and follow its instructions exactly: it is your T3 Code triage playbook, and it starts with asking the user what went wrong.`;
-
 /**
  * The composer text an in-app session opens with. The file link renders as a
  * chip, and the user writes what went wrong after it, so the first turn

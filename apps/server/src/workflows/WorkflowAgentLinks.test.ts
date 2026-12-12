@@ -9,6 +9,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
+import "./WorkflowAgentLinks.vm.testkit.ts";
 
 const isFailure = Schema.is(OrchestratorMcpFailure);
 
@@ -20,7 +21,7 @@ interface Call {
 }
 
 /** The other environment, played by the test: each tool answers from a list, in order. */
-const peer = (answers: Record<string, ReadonlyArray<unknown>>, disabled?: string) => {
+export const peer = (answers: Record<string, ReadonlyArray<unknown>>, disabled?: string) => {
   const calls: Array<Call> = [];
   const left = new Map(Object.entries(answers).map(([tool, list]) => [tool, [...list]]));
   const layer = Layer.merge(
@@ -45,7 +46,7 @@ const peer = (answers: Record<string, ReadonlyArray<unknown>>, disabled?: string
   return { calls, layer };
 };
 
-const input = {
+export const input = {
   key: "run-1/write/0",
   origin: { runId: "run-1", workflow: "fix", step: "write" },
   title: "fix: write",

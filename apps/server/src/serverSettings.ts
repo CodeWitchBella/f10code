@@ -407,7 +407,13 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 ) {
   const { automaticGitFetchInterval, providerHealthRefreshInterval, ...overridesForMerge } =
     overrides;
-  const merged = deepMerge(DEFAULT_SERVER_SETTINGS, overridesForMerge);
+  // F10 turns Worktree means VM and VM threads only on by default; tests of host threads opt into
+  // VMs explicitly.
+  const testDefaults = {
+    ...DEFAULT_SERVER_SETTINGS,
+    vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: false, vmThreadsOnly: false },
+  };
+  const merged = deepMerge(testDefaults, overridesForMerge);
   const initialSettings = yield* normalizeServerSettings({
     ...merged,
     ...(automaticGitFetchInterval !== undefined
@@ -557,7 +563,8 @@ function readMcpServerSnippet(entry: unknown): unknown {
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
-    return { ...enabled, transport: withoutUndefined(transport) };
+    const vmThreads = "vmThreads" in entry ? { vmThreads: entry.vmThreads } : {};
+    return { ...enabled, ...vmThreads, transport: withoutUndefined(transport) };
   }
   // Google's docs and some editors write `serverUrl`.
   const url = typeof entry.url === "string" ? entry.url : entry.serverUrl;
@@ -1067,9 +1074,12 @@ const make = Effect.gen(function* () {
       }
       const checked = forgetMissingMcpServerSecrets(withMoved, stored);
       if (checked.missing.length > 0) {
-        yield* Effect.logWarning("MCP server secrets missing from the secret store", {
-          variables: checked.missing,
-        });
+        yield* Effect.logWarning(
+          "MCP server and VM network secrets missing from the secret store",
+          {
+            variables: checked.missing,
+          },
+        );
       }
       return checked.settings;
     },

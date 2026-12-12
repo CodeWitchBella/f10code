@@ -30,6 +30,7 @@ import {
   ThreadId,
   TextGenerationError,
   VcsProcessExitError,
+  type VmAvailability,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -79,8 +80,12 @@ import * as ThreadTitleRegeneration from "./ThreadTitleRegenerationService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import "./ThreadLaunchService.vm.testkit.ts";
 
-const projectId = ProjectId.make("project:launch-test");
+export const projectId = ProjectId.make("project:launch-test");
 const otherProjectId = ProjectId.make("project:launch-other");
 const encodeThreadProjection = Schema.encodeEffect(OrchestrationV2ThreadProjectionJson);
 const dispatchIntakeCommand = (
@@ -90,7 +95,7 @@ const modelSelection = {
   instanceId: ProviderInstanceId.make("codex"),
   model: "gpt-5.1-codex",
 } as const;
-const project = {
+export const project = {
   id: projectId,
   title: "Project",
   workspaceRoot: "/repo",
@@ -134,7 +139,7 @@ const claudeAdapter = {
   openSession: () => Effect.die("provider execution is disabled in launch tests"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
 
-interface HarnessOptions {
+export interface HarnessOptions {
   readonly databaseLayer?: NonNullable<
     Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]
   >["databaseLayer"];
@@ -160,15 +165,45 @@ interface HarnessOptions {
     dispatch: ThreadManagement.ThreadManagementService["Service"]["dispatch"],
   ) => ReturnType<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>;
   readonly isGitRepository?: CheckpointStore.CheckpointStore["Service"]["isGitRepository"];
+  /** This server's VM availability; the providers' snapshots say which can run in a VM. */
+  readonly vm?: VmAvailability;
+  /** The providers' snapshots are startup placeholders until a check returns this one. */
+  readonly firstCheck?: ServerProvider;
 }
 
-function makeHarness(options: HarnessOptions = {}) {
+export function makeHarness(options: HarnessOptions = {}) {
   const layerDatabase = options.databaseLayer ?? SqlitePersistence.layerMemory;
   const layerRegistry = ProviderAdapterRegistry.layerFromAdapters(options.adapters ?? [adapter]);
+  const vm = options.vm;
+  const firstCheck = options.firstCheck;
+  const providerInstances: Partial<ProviderInstanceRegistry.ProviderInstanceRegistry["Service"]> = {
+    getInstance: (instanceId) => {
+      const provider = options.providers?.find((candidate) => candidate.instanceId === instanceId);
+      return Effect.succeed(
+        provider === undefined
+          ? undefined
+          : ({
+              snapshot: {
+                getSnapshot: Effect.succeed(provider),
+                ...(firstCheck === undefined
+                  ? {}
+                  : {
+                      isAwaitingFirstCheck: Effect.succeed(true),
+                      refresh: Effect.succeed(firstCheck),
+                    }),
+              },
+            } as ProviderInstance),
+      );
+    },
+  };
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-launch" },
     layerRegistry,
-    { databaseLayer: layerDatabase, runEffectWorker: false },
+    {
+      databaseLayer: layerDatabase,
+      runEffectWorker: false,
+      ...(vm === undefined ? {} : { providerInstances }),
+    },
   );
   const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
   const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
@@ -194,6 +229,10 @@ function makeHarness(options: HarnessOptions = {}) {
   );
   const deleteLocalBranch = vi.fn(
     (_input: Parameters<GitWorkflow.GitWorkflowService["Service"]["deleteLocalBranch"]>[0]) =>
+      Effect.void,
+  );
+  const createBranch = vi.fn(
+    (_input: Parameters<GitWorkflow.GitWorkflowService["Service"]["createBranch"]>[0]) =>
       Effect.void,
   );
   const runSetup = vi.fn(
@@ -252,6 +291,7 @@ function makeHarness(options: HarnessOptions = {}) {
       listLocalBranchNames: () => Effect.succeed([]),
       removeWorktree,
       deleteLocalBranch,
+      createBranch,
       ...options.git,
     }),
     Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
@@ -263,6 +303,7 @@ function makeHarness(options: HarnessOptions = {}) {
     }),
     layerServerSettings,
     ProviderRegistryMock.layer(options.providers),
+    Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)(providerInstances),
     options.taskFolders ??
       Layer.mock(TaskFolders.TaskFolders)({ plan: () => Effect.succeed(null) }),
     options.managedFolders ??
@@ -296,6 +337,12 @@ function makeHarness(options: HarnessOptions = {}) {
         ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
         NodeServices.layer,
         IdAllocator.layer,
+        vm === undefined
+          ? Layer.empty
+          : Layer.succeed(VmRuntime, {
+              ...VmRuntime.defaultValue(),
+              availability: Effect.succeed(vm),
+            }),
         options.getLaunchSettings === undefined
           ? Layer.empty
           : Layer.mock(ServerSettings.ServerSettingsService)({
@@ -352,6 +399,7 @@ function makeHarness(options: HarnessOptions = {}) {
     createWorktree,
     removeWorktree,
     deleteLocalBranch,
+    createBranch,
     renameBranch,
     generateBranchName,
     generateThreadTitle,
@@ -360,7 +408,7 @@ function makeHarness(options: HarnessOptions = {}) {
   };
 }
 
-function launchInput(input: {
+export function launchInput(input: {
   readonly command: string;
   readonly thread: string;
   readonly message?: string;
@@ -1084,7 +1132,7 @@ function scratchHarness({ scratch = true }: { readonly scratch?: boolean } = {})
 const worktreeStrategy = { type: "worktree", baseRef: "main", startFromOrigin: true } as const;
 
 /** Settles once preparation releases the run, or fails it. */
-const preparationSettled = (threadId: ThreadId) =>
+export const preparationSettled = (threadId: ThreadId) =>
   Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
     yield* threads.streamStoredEventsFrom({ threadId }).pipe(
@@ -1172,7 +1220,7 @@ it.effect("renames a temporary branch with a configured prefix when generation s
   }).pipe(Effect.provide(harness.layer));
 });
 
-function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
+export function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
   return {
     id: ScheduledTaskId.make(id),
     title: "Daily summary",
@@ -2309,6 +2357,7 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
               }),
             ),
           ),
+        resolveWorkspaceIsolation: launches.resolveWorkspaceIsolation,
         checkWorktreeBase: launches.checkWorktreeBase,
         isNonGitProject: launches.isNonGitProject,
         childWorktreeRepositories: launches.childWorktreeRepositories,
@@ -3243,7 +3292,28 @@ it.effect("runs a person's worktree request in a plain folder with nothing to ch
         yield* launches.resolveClientWorkspaceStrategy({ projectId, workspaceStrategy: chosen }),
         chosen,
       );
+      // A VM request is refused by the launch, never run in the folder.
+      const vm = { ...worktree, isolation: "vm" } as const;
+      assert.deepEqual(
+        yield* launches.resolveClientWorkspaceStrategy({ projectId, workspaceStrategy: vm }),
+        vm,
+      );
     }).pipe(Effect.provide(harness.layer));
+    // So is a worktree while "worktree means VM" is on.
+    const remapped = yield* ThreadLaunch.ThreadLaunchService.use((launches) =>
+      launches.resolveClientWorkspaceStrategy({
+        projectId,
+        workspaceStrategy: { type: "worktree", baseRef: "HEAD" },
+      }),
+    ).pipe(
+      Effect.provide(
+        makeHarness({
+          isGitRepository: () => Effect.succeed(false),
+          serverSettings: { vm: { ...DEFAULT_SERVER_SETTINGS.vm, worktreeMeansVm: true } },
+        }).layer,
+      ),
+    );
+    assert.deepEqual(remapped, { type: "worktree", baseRef: "HEAD" });
   }),
 );
 

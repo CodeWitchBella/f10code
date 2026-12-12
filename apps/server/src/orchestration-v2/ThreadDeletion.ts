@@ -227,6 +227,15 @@ export const planThreadDeletion = Effect.fn("ThreadDeletion.planThreadDeletion")
     threadId: command.threadId,
     request: { type: "preview.cleanup" },
   });
+  // After the agent is detached and the VM's terminals are closed, so nothing still uses the disk.
+  if (projection.thread.isolation === "vm") {
+    effects.push({
+      id: `effect:${command.commandId}:vm.delete`,
+      commandId: command.commandId,
+      threadId: command.threadId,
+      request: { type: "vm.delete" },
+    });
+  }
   const attachmentIds = Array.from(new Set(input.attachmentIds));
   if (attachmentIds.length > 0) {
     effects.push({

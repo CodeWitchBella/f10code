@@ -24,18 +24,20 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import "./RuntimePolicy.vm.testkit.ts";
 
 const projectId = ProjectId.make("project:runtime-policy");
 const providerInstanceId = ProviderInstanceId.make("codex");
-const modelSelection = {
+export const modelSelection = {
   instanceId: providerInstanceId,
   model: "gpt-5.5",
 } satisfies ModelSelection;
 
-function makeThread(input: {
+export function makeThread(input: {
   readonly now: DateTime.Utc;
   readonly worktreePath: string | null;
   readonly runtimeMode?: RuntimeMode;
+  readonly isolation?: "vm";
 }): OrchestrationV2AppThread {
   const threadId = ThreadId.make("thread:runtime-policy");
   return {
@@ -50,6 +52,7 @@ function makeThread(input: {
     interactionMode: "default",
     branch: null,
     worktreePath: input.worktreePath,
+    ...(input.isolation === undefined ? {} : { isolation: input.isolation }),
     activeProviderThreadId: null,
     lineage: {
       parentThreadId: null,
@@ -69,6 +72,13 @@ function makeThread(input: {
 
 const grokInstanceId = ProviderInstanceId.make("grok");
 const antigravityInstanceId = ProviderInstanceId.make("antigravity");
+export const vmInstanceId = ProviderInstanceId.make("claude_vm");
+// Not probed yet, as every instance is right after the server starts.
+export const uncheckedVmInstanceId = ProviderInstanceId.make("claude_vm_unchecked");
+// Its first check says it can't run in a VM.
+export const uncheckedHostOnlyInstanceId = ProviderInstanceId.make("claude_host_unchecked");
+// Instances whose first check ran: a probe of the provider.
+export const firstChecks: Array<ProviderInstanceId> = [];
 const supportedRuntimeModesByInstance = new Map<ProviderInstanceId, ReadonlyArray<RuntimeMode>>([
   [grokInstanceId, ["approval-required", "auto", "full-access"]],
   [antigravityInstanceId, ["approval-required", "auto-accept-edits", "full-access"]],
@@ -78,7 +88,19 @@ const providerInstanceFor = (instanceId: ProviderInstanceId) =>
     snapshot: {
       getSnapshot: Effect.succeed({
         supportedRuntimeModes: supportedRuntimeModesByInstance.get(instanceId),
+        ...(instanceId === vmInstanceId ? { supportsVmIsolation: true } : {}),
       } as ServerProvider),
+      ...(instanceId === uncheckedVmInstanceId || instanceId === uncheckedHostOnlyInstanceId
+        ? {
+            isAwaitingFirstCheck: Effect.succeed(true),
+            refresh: Effect.sync(() => {
+              firstChecks.push(instanceId);
+              return (
+                instanceId === uncheckedVmInstanceId ? { supportsVmIsolation: true } : {}
+              ) as ServerProvider;
+            }),
+          }
+        : {}),
     },
   }) as ProviderInstance;
 
@@ -101,7 +123,7 @@ const layerWithPolicy = (
   layerWorkspaceFolders: Layer.Layer<WorkspaceFolders.WorkspaceFolders> = layerWorkspaceFoldersTest,
 ) =>
   RuntimePolicy.layerFromProjectStore.pipe(
-    Layer.provide(ServerSettings.layerTest({}, policy)),
+    Layer.provideMerge(ServerSettings.layerTest({}, policy)),
     Layer.provide(layerWorkspaceFolders),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
@@ -137,7 +159,7 @@ const layerWithPolicy = (
     ),
   );
 
-const layerTest = layerWithPolicy();
+export const layerTest = layerWithPolicy();
 
 // The real folder resolution over a recorded task folder, for a project that tracks `/tracked/api`.
 const layerTaskFolderStore = TaskFolderStore.layer.pipe(

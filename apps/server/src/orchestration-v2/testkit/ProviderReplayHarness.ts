@@ -349,13 +349,17 @@ export function layerWithRegistry<Error>(
       Layer.provide(Layer.merge(layerContinuationRequests, layerMcpProviderSessions)),
     ),
     layerContinuationRequests,
-    RuntimePolicy.layerEnforcingCeiling.pipe(
+    RuntimePolicy.layerEnforcingVmIsolation.pipe(
       Layer.provide(
-        scenario.runtimePolicyOverride === undefined
-          ? layerScenarioWorkspacePolicy
-          : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
-              Layer.provide(layerScenarioWorkspacePolicy),
-            ),
+        RuntimePolicy.layerEnforcingCeiling.pipe(
+          Layer.provide(
+            scenario.runtimePolicyOverride === undefined
+              ? layerScenarioWorkspacePolicy
+              : RuntimePolicy.layerWithOverride(scenario.runtimePolicyOverride).pipe(
+                  Layer.provide(layerScenarioWorkspacePolicy),
+                ),
+          ),
+        ),
       ),
     ),
     layerProjectionStore,

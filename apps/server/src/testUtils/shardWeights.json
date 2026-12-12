@@ -18,7 +18,6 @@
   "src/cli/pair.test.ts": 6.7,
   "src/cli/project.test.ts": 10.2,
   "src/cli/thread.test.ts": 0.6,
-  "src/cli/triage.test.ts": 3.3,
   "src/cli/up.connect.test.ts": 0.6,
   "src/cli/up.test.ts": 3.5,
   "src/cloud/RelayClientLedger.test.ts": 0.6,

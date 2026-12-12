@@ -64,6 +64,7 @@ import * as RunFinalizationService from "./RunFinalizationService.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import { userFacingDatabaseErrorMessage } from "./UserFacingErrors.ts";
+import { vmCheckpointScope } from "../vm/VmCheckpointStore.ts";
 
 export interface ProviderEventRoutingState {
   readonly ownedThreadIds: ReadonlySet<ThreadId>;
@@ -1108,12 +1109,16 @@ export const layer: Layer.Layer<
     ) {
       // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
       if (input.appThread.lineage.sideChat === true) return;
+      const vmThread = input.appThread.isolation === "vm";
       yield* checkpointService
         .captureBaseline({
-          scope: input.checkpointScope,
+          // A VM thread's workspace is its guest's, with no tracked repositories on the host.
+          scope: vmThread
+            ? vmCheckpointScope(input.checkpointScope, input.appThread.id)
+            : input.checkpointScope,
           ordinalWithinScope: Math.max(0, input.run.ordinal - 1),
           sourceOrdinalWithinScope: input.sourceOrdinalWithinScope,
-          thread: input.appThread,
+          ...(vmThread ? {} : { thread: input.appThread }),
         })
         .pipe(
           Effect.catchCause((cause) =>

@@ -691,6 +691,29 @@ export const layerExecutor: Layer.Layer<
                   }),
               ),
             );
+          case "vm.delete":
+            return resourceCleanup.cleanupVm(effect.threadId).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
+          // Effects run in order per thread, so a turn sent after an unarchive starts after this.
+          case "vm.stop":
+            return threads.stopArchivedVm(effect.threadId).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationEffectExecutionError({
+                    effectId: effect.id,
+                    effectType: effect.request.type,
+                    cause,
+                  }),
+              ),
+            );
           case "attachment.cleanup": {
             const request = effect.request;
             return Effect.gen(function* () {
