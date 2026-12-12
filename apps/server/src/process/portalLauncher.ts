@@ -1,0 +1,144 @@
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import {
+  EDITORS,
+  ExternalLauncherEditorSpawnError,
+  ExternalLauncherRevealTargetMissingError,
+  ExternalLauncherUnsupportedEditorError,
+  LOCAL_FILE_LINK_SCHEMES,
+  type EditorId,
+  type LaunchEditorInput,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+// In the Flatpak sandbox the server can neither see nor start host editors, so it asks the
+// desktop portal (xdg-desktop-portal's OpenURI interface) to open links, files and folders.
+// The runtime ships gdbus; its `h` arguments pass the caller's own descriptors.
+
+// Zed reads `zed://file/<path>:line:col` like VS Code. JetBrains has no confirmed local file
+// link, so it is hidden with the editors that have no scheme.
+const localFileLinkScheme = (id: EditorId): string | undefined => {
+  if (id === "zed") return "zed";
+  const editor = EDITORS.find((candidate) => candidate.id === id);
+  return editor !== undefined &&
+    "remoteScheme" in editor &&
+    LOCAL_FILE_LINK_SCHEMES.includes(editor.remoteScheme)
+    ? editor.remoteScheme
+    : undefined;
+};
+
+export const PORTAL_EDITOR_IDS: ReadonlyArray<EditorId> = EDITORS.flatMap((editor) =>
+  editor.id === "file-manager" || localFileLinkScheme(editor.id) !== undefined ? [editor.id] : [],
+);
+
+const PORTAL_CALL = [
+  "call",
+  "--session",
+  "--dest",
+  "org.freedesktop.portal.Desktop",
+  "--object-path",
+  "/org/freedesktop/portal/desktop",
+  "--method",
+] as const;
+
+const TARGET_WITH_POSITION_PATTERN = /^(.*?):(\d+)(?::(\d+))?$/;
+
+const positionSuffix = (input: LaunchEditorInput): { path: string; suffix: string } => {
+  if (input.position !== undefined) {
+    const { line, column } = input.position;
+    if (line === undefined) return { path: input.cwd, suffix: "" };
+    return { path: input.cwd, suffix: column === undefined ? `:${line}` : `:${line}:${column}` };
+  }
+  const match = TARGET_WITH_POSITION_PATTERN.exec(input.cwd);
+  if (!match?.[1] || !match[2]) return { path: input.cwd, suffix: "" };
+  return {
+    path: match[1],
+    suffix: match[3] === undefined ? `:${match[2]}` : `:${match[2]}:${match[3]}`,
+  };
+};
+
+// A GVariant string literal: gdbus would otherwise parse an argument that happens to be valid
+// GVariant text as something else.
+const gvariantString = (value: string) => `"${value.replace(/["\\]/g, "\\$&")}"`;
+
+const runPortalCall = Effect.fn("portalLauncher.runPortalCall")(function* (
+  editor: EditorId,
+  target: string,
+  command: string,
+  args: ReadonlyArray<string>,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const fail = (cause: unknown) =>
+    new ExternalLauncherEditorSpawnError({ editor, target, command, args, cause });
+  const exitCode = yield* spawner
+    .exitCode(
+      ChildProcess.make(command, args, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+    )
+    .pipe(Effect.mapError(fail));
+  if (exitCode !== 0) {
+    return yield* fail(new Error(`${command} exited with status ${exitCode}`));
+  }
+});
+
+// The portal takes a descriptor, not a path; the shell opens it as fd 3 for gdbus to pass on.
+const openWithDescriptor = (
+  editor: EditorId,
+  method: "OpenDirectory" | "OpenFile",
+  target: string,
+) =>
+  runPortalCall(editor, target, "sh", [
+    "-c",
+    `exec gdbus ${PORTAL_CALL.join(" ")} org.freedesktop.portal.OpenURI.${method} "" 3 "{}" 3<"$1"`,
+    "sh",
+    target,
+  ]);
+
+export const launchEditorThroughPortal = Effect.fn("portalLauncher.launchEditor")(function* (
+  input: LaunchEditorInput,
+) {
+  // Private clones and override-mounted folders have the same path inside the sandbox and out.
+  const cwd = expandHomePath(input.cwd, yield* HostProcess.HomeDirectory);
+  const fileSystem = yield* FileSystem.FileSystem;
+
+  if (input.editor === "file-manager") {
+    if (input.reveal !== true) {
+      // Same as the host's xdg-open: a folder opens in the file manager, a file in its app.
+      return yield* openWithDescriptor(input.editor, "OpenFile", cwd);
+    }
+    if (!(yield* fileSystem.exists(cwd).pipe(Effect.orElseSucceed(() => true)))) {
+      return yield* new ExternalLauncherRevealTargetMissingError({
+        editor: input.editor,
+        target: cwd,
+      });
+    }
+    // OpenDirectory shows the item selected in its parent folder.
+    return yield* openWithDescriptor(input.editor, "OpenDirectory", cwd);
+  }
+
+  const scheme = localFileLinkScheme(input.editor);
+  if (scheme === undefined) {
+    return yield* new ExternalLauncherUnsupportedEditorError({ editor: input.editor });
+  }
+  // An existing folder wins over a position: `build:2026` is a legal folder name.
+  const isDirectory = yield* fileSystem.stat(cwd).pipe(
+    Effect.map((info) => info.type === "Directory"),
+    Effect.orElseSucceed(() => false),
+  );
+  const { path, suffix } = isDirectory
+    ? // Without windowId=_blank, a VS Code folder link replaces the user's last active window.
+      { path: cwd, suffix: scheme === "zed" ? "" : "?windowId=_blank" }
+    : positionSuffix({ ...input, cwd });
+  const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+  const url = `${scheme}://file${encodedPath}${suffix}`;
+  const args = [
+    ...PORTAL_CALL,
+    "org.freedesktop.portal.OpenURI.OpenURI",
+    "",
+    gvariantString(url),
+    "{}",
+  ];
+  yield* runPortalCall(input.editor, cwd, "gdbus", args);
+});

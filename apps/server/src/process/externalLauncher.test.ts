@@ -23,6 +23,7 @@ import * as ExternalLauncher from "./externalLauncher.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import { WindowsVerbatimSpawn } from "./windowsVerbatimSpawn.ts";
 import * as WindowsShellOpen from "./windowsShellOpen.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 
 // Windows drive letters break mocked POSIX PATH splitting; these tests also require /bin/sh stubs.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
@@ -72,6 +73,7 @@ const layerTest = (input: {
   readonly existingPaths?: ReadonlyArray<string>;
   readonly revealInDesktopApp?: (path: string) => boolean;
   readonly openFolder?: (path: string) => WindowsShellOpen.WindowsFolderOpenResult;
+  readonly sandboxMode?: boolean;
 }) => {
   const layerSpawner = Layer.succeed(
     ChildProcessSpawner.ChildProcessSpawner,
@@ -107,6 +109,7 @@ const layerTest = (input: {
           input.openFolder
             ? Layer.succeed(WindowsShellOpen.Opener, async (path) => input.openFolder!(path))
             : Layer.empty,
+          input.sandboxMode ? Layer.succeed(SandboxMode, true) : Layer.empty,
           // Reveal fixtures name paths that do not exist on the test host.
           Layer.effect(
             FileSystem.FileSystem,
@@ -1264,4 +1267,129 @@ it.effect("opens JetBrains IDEs on Windows through idea64.exe when bin is on PAT
       Option.some(path.join(bin, "idea64.exe")),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(windowsHost)(
+  "opens editors and the file manager through the desktop portal in sandbox mode",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-portal-" });
+      // Installed editors on PATH must not be started: the sandbox's PATH is not the host's.
+      for (const name of ["code", "cursor", "zed", "idea", "trae", "xdg-open", "xdg-mime"]) {
+        yield* fs.writeFileString(path.join(root, name), "#!/bin/sh\n");
+        yield* fs.chmod(path.join(root, name), 0o755);
+      }
+      const folder = path.join(root, "my project");
+      const file = path.join(folder, "a#b.ts");
+      yield* fs.makeDirectory(folder);
+      yield* fs.writeFileString(file, "");
+
+      const spawned: ChildProcess.StandardCommand[] = [];
+      const { editors, revealKind, unsupported } = yield* Effect.gen(function* () {
+        const launcher = yield* ExternalLauncher.ExternalLauncher;
+        yield* launcher.launchEditor({
+          editor: "vscode",
+          cwd: file,
+          position: { line: 3, column: 4 },
+        });
+        yield* launcher.launchEditor({ editor: "zed", cwd: `${file}:7` });
+        yield* launcher.launchEditor({ editor: "cursor", cwd: folder });
+        yield* launcher.launchEditor({ editor: "zed", cwd: folder });
+        yield* launcher.launchEditor({ editor: "file-manager", cwd: file, reveal: true });
+        yield* launcher.launchEditor({ editor: "file-manager", cwd: folder });
+        return {
+          editors: yield* launcher.resolveSettledAvailableEditors(),
+          revealKind: yield* launcher.resolveSettledFileManagerRevealKind(),
+          unsupported: yield* Effect.forEach(["idea", "trae"] as const, (editor) =>
+            launcher.launchEditor({ editor, cwd: file }).pipe(Effect.flip),
+          ),
+        };
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            platform: "linux",
+            env: { PATH: root, WAYLAND_DISPLAY: "wayland-0" },
+            sandboxMode: true,
+            onSpawn: (command) => spawned.push(command),
+          }),
+        ),
+      );
+
+      const portal = [
+        "call",
+        "--session",
+        "--dest",
+        "org.freedesktop.portal.Desktop",
+        "--object-path",
+        "/org/freedesktop/portal/desktop",
+        "--method",
+      ];
+      const encodedFile = `${root}/my%20project/a%23b.ts`;
+      assert.deepEqual(
+        spawned.map((command) => [command.command, ...command.args]),
+        [
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"vscode://file${encodedFile}:3:4"`,
+            "{}",
+          ],
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"zed://file${encodedFile}:7"`,
+            "{}",
+          ],
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"cursor://file${root}/my%20project?windowId=_blank"`,
+            "{}",
+          ],
+          [
+            "gdbus",
+            ...portal,
+            "org.freedesktop.portal.OpenURI.OpenURI",
+            "",
+            `"zed://file${root}/my%20project"`,
+            "{}",
+          ],
+          [
+            "sh",
+            "-c",
+            `exec gdbus ${portal.join(" ")} org.freedesktop.portal.OpenURI.OpenDirectory "" 3 "{}" 3<"$1"`,
+            "sh",
+            file,
+          ],
+          [
+            "sh",
+            "-c",
+            `exec gdbus ${portal.join(" ")} org.freedesktop.portal.OpenURI.OpenFile "" 3 "{}" 3<"$1"`,
+            "sh",
+            folder,
+          ],
+        ],
+      );
+      assert.deepEqual(editors, [
+        "cursor",
+        "vscode",
+        "vscode-insiders",
+        "vscodium",
+        "zed",
+        "file-manager",
+      ]);
+      assert.equal(revealKind, "files");
+      assert.deepEqual(
+        unsupported.map((error) => error._tag),
+        ["ExternalLauncherUnsupportedEditorError", "ExternalLauncherUnsupportedEditorError"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
