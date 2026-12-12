@@ -551,7 +551,18 @@ function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
       write: (raw, sshTunnelClaim) =>
         Effect.tryPromise({
           try: () => bridge.setConnectionCatalog(raw, sshTunnelClaim),
-          catch: (cause) => catalogError("save", cause),
+          catch: (cause) =>
+            catalogError(
+              "save",
+              // Electron's safeStorage refused to encrypt: in a Flatpak, no unlocked Secret portal.
+              String(cause).includes("DesktopConnectionCatalogStoreProtectionError")
+                ? m(
+                    msg(
+                      "The system keyring could not be accessed. Make sure your desktop keyring is running and unlocked, then retry.",
+                    ),
+                  )
+                : cause,
+            ),
         }).pipe(
           Effect.flatMap((stored) =>
             stored
