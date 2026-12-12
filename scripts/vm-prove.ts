@@ -25,7 +25,7 @@ import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { vmFilesIn } from "@t3tools/vm-firecracker/firecracker";
-import { currentImageDirectory } from "@t3tools/vm-firecracker/image";
+import { currentImageDirectory, GUEST_IMAGE_FILES } from "@t3tools/vm-firecracker/image";
 import {
   JAILED_SLOT_MAP,
   JAILED_STATE_ROOT,
@@ -419,7 +419,7 @@ const checkPrerequisites = Effect.fn("vmProve.checkPrerequisites")(function* (im
   yield* fs
     .access("/dev/kvm", { readable: true, writable: true })
     .pipe(Effect.mapError(() => new VmProveKvmError({})));
-  for (const file of ["rootfs.ext4", "vmlinux", "firecracker"]) {
+  for (const file of GUEST_IMAGE_FILES) {
     if (!(yield* fs.exists(path.join(images, file)))) {
       return yield* new VmProveImageMissingError({ file: path.join(images, file) });
     }

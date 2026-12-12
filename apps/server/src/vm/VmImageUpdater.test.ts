@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   type buildGuestImage,
   currentImageDirectory,
+  GUEST_IMAGE_FILES,
   VmImageDownloadError,
 } from "@t3tools/vm-firecracker/image";
 import * as Digest from "effect/crypto/Digest";
@@ -26,7 +27,7 @@ const staleHome = Effect.fn(function* () {
   const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "vm-image-updater-test-" });
   const earlier = path.join(baseDir, "vm", "images", "0".repeat(64));
   yield* fs.makeDirectory(earlier, { recursive: true });
-  for (const name of ["firecracker", "vmlinux", "rootfs.ext4"] as const) {
+  for (const name of GUEST_IMAGE_FILES) {
     yield* fs.writeFileString(path.join(earlier, name), "file\n");
     yield* fs.writeFileString(path.join(earlier, `${name}.inputs`), "older inputs\n");
   }
@@ -85,7 +86,7 @@ describe("VmImageUpdater", () => {
         const builds = yield* Ref.get(fake.builds);
         assert.equal(builds.length, 1);
         assert.equal(builds[0]?.directory, home.images);
-        assert.deepEqual(builds[0]?.files, ["firecracker", "vmlinux", "rootfs.ext4"]);
+        assert.deepEqual(builds[0]?.files, [...GUEST_IMAGE_FILES]);
         assert.deepEqual(builds[0]?.rootfs, { download: ROOTFS_BASE_URL });
         assert.equal(yield* fs.readFileString(path.join(home.images, "build.log")), "building\n");
         // The earlier version's image stays for its servers.
@@ -151,7 +152,7 @@ describe("VmImageUpdater", () => {
 
         const builds = yield* Ref.get(fake.builds);
         assert.equal(builds.length, 1);
-        assert.deepEqual(builds[0]?.files, ["firecracker", "vmlinux", "rootfs.ext4"]);
+        assert.deepEqual(builds[0]?.files, [...GUEST_IMAGE_FILES]);
         assert.equal(yield* fs.readFileString(path.join(home.images, "build.log")), "building\n");
       }).pipe(Effect.scoped),
     );

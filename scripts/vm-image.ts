@@ -95,7 +95,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   });
   yield* Console.log(`VM image ready in ${directory}`);
   for (const name of GUEST_IMAGE_FILES) {
-    yield* Console.log(`  ${name.padEnd(12)} ${results[name] ?? "up to date"}`);
+    yield* Console.log(`  ${name.padEnd(14)} ${results[name] ?? "up to date"}`);
   }
 });
 

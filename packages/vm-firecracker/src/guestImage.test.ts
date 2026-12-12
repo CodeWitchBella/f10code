@@ -212,6 +212,8 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         yield* fs.writeFileString(path.join(dir, "rootfs.ext4.inputs"), "older inputs\n");
 
         assert.deepStrictEqual(yield* staleGuestImageFiles(dir, inputs), [
+          "f10-vm-launch",
+          "bwrap",
           "vmlinux",
           "rootfs.ext4",
         ]);

@@ -51,8 +51,9 @@ import {
   VmJailerHost,
 } from "./jailer.ts";
 import { GUEST_AGENT_BUILD_PATH } from "./guestAgentDrive.ts";
-import { LAUNCHER, type LauncherProbe, VmLauncherHost } from "./launcher.ts";
+import { LAUNCHER, type LauncherProbe, SYSTEM_LAUNCHER, VmLauncherHost } from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
+import { SLOT_MAP_FILE } from "./vmSlots.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
 import * as VmProxy from "./VmProxy.ts";
 import { fakeUpstream, runGit, TEST_CERT } from "./VmProxy.testkit.ts";
@@ -211,6 +212,48 @@ const jailerHostIn = (baseDir: string) => {
   };
 };
 
+/** A root-installed launcher in `baseDir`, owned by the test's own user, unless the host's. */
+const launcherHostIn = (baseDir: string, host?: true) => ({
+  systemLauncher: host ? SYSTEM_LAUNCHER : NodePath.join(baseDir, "system-launcher"),
+  systemOwner: host ? 0 : uid,
+  slotMap: NodePath.join(baseDir, "slot-map"),
+});
+
+const vmDirectories = new Map<string, string>();
+/**
+ * A rootless VM's directory once it exists, at the level the host gave it: `threads/<thread>`
+ * contained, its slot isolated. Kept once found, so it still names the directory after a delete.
+ */
+const vmDirectory = (baseDir: string, threadId: string) => {
+  const key = `${baseDir}\0${threadId}`;
+  const known = vmDirectories.get(key);
+  if (known !== undefined) return known;
+  const contained = NodePath.join(baseDir, "vm", "threads", threadId);
+  const map = NodePath.join(launcherHostIn(baseDir).slotMap, SLOT_MAP_FILE);
+  const id = shortHash(`${NodePath.join(baseDir, "userdata")}\0${threadId}`);
+  const slot = NodeFS.existsSync(map)
+    ? JSON.parse(NodeFS.readFileSync(map, "utf8")).slots[id]?.slot
+    : undefined;
+  const directory =
+    typeof slot === "number" ? NodePath.join(baseDir, "vm", "slots", formatSlot(slot)) : contained;
+  vmDirectories.set(key, directory);
+  return directory;
+};
+
+/** Firecracker's pid at or below `pid`: rootless units' MainPID is the launcher's, isolated. */
+const firecrackerAt = (pid: number): number | undefined => {
+  if (NodeFS.readFileSync(`/proc/${pid}/comm`, "utf8").trim() === "firecracker") return pid;
+  const children = NodeFS.readFileSync(`/proc/${pid}/task/${pid}/children`, "utf8")
+    .trim()
+    .split(/\s+/u)
+    .filter((child) => child !== "");
+  for (const child of children) {
+    const found = firecrackerAt(Number(child));
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -247,6 +290,8 @@ const buildRuntime = (input: {
     Effect.Effect<void, { readonly message: string }> | undefined,
     { readonly message: string }
   >;
+  /** A packaged server's: the first start downloads the image. */
+  readonly buildsMissingImage?: boolean;
   /** Drives the VM boots with for Claude and the user's Claude config. */
   readonly claude?: string;
   readonly userConfig?: string;
@@ -273,12 +318,11 @@ const buildRuntime = (input: {
           Layer.provide(
             input.hostJailer
               ? Layer.empty
-              : Layer.mergeAll(
-                  Layer.succeed(VmJailerHost, jailerHostIn(input.baseDir)),
-                  Layer.succeed(VmLauncherHost, {
-                    systemLauncher: NodePath.join(input.baseDir, "no-system-launcher"),
-                  }),
-                ),
+              : Layer.succeed(VmJailerHost, jailerHostIn(input.baseDir)),
+          ),
+          // Never the user's isolated slot map.
+          Layer.provide(
+            Layer.succeed(VmLauncherHost, launcherHostIn(input.baseDir, input.hostJailer)),
           ),
           Layer.provide(
             Layer.succeed(VmRuntimeConfig, {
@@ -307,7 +351,7 @@ const buildRuntime = (input: {
           ),
           Layer.provide(
             Layer.succeed(VmImageGate, {
-              buildsMissing: false,
+              buildsMissing: input.buildsMissingImage ?? false,
               wait: input.imageGate ?? Effect.undefined,
             }),
           ),
@@ -607,7 +651,7 @@ describe("FirecrackerVmRuntime", () => {
           if (typeof text === "string") Queue.offerUnsafe(logs, text);
         });
         const threadId = ThreadId.make("vm-shutdown-test");
-        const hibernation = path.join(baseDir, "vm", "threads", threadId, "hibernation");
+        const hibernation = () => path.join(vmDirectory(baseDir, threadId), "hibernation");
         const start = (shutdownLimit?: Duration.Duration) =>
           Effect.gen(function* () {
             const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
@@ -645,7 +689,7 @@ describe("FirecrackerVmRuntime", () => {
           assert.match(sessionPid, /^\d+$/u);
           yield* Scope.close(first.scope, Exit.void);
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
-          assert.isTrue(yield* fs.exists(path.join(hibernation, "vmstate")));
+          assert.isTrue(yield* fs.exists(path.join(hibernation(), "vmstate")));
           const late = yield* first.runtime.ensure(threadId).pipe(Effect.flip);
           assert.equal(late.message, "The server is stopping.");
 
@@ -657,7 +701,7 @@ describe("FirecrackerVmRuntime", () => {
           // Out of time, the VM stops and its unfinished snapshot is dropped.
           yield* Scope.close(second.scope, Exit.void);
           assert.equal(yield* awaitLog(stopped), "Stopped VMs with the server");
-          assert.isFalse(yield* fs.exists(hibernation));
+          assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
 
           const third = yield* start(Duration.zero);
           assert.equal(yield* sleeper(third.handle), "");
@@ -731,9 +775,10 @@ describe("FirecrackerVmRuntime", () => {
               Effect.succeed({ gitDirectory: path.join(project, ".git"), branch: "main" }),
           });
           const threadId = ThreadId.make("vm-hibernate-test");
-          const hibernation = path.join(baseDir, "vm", "threads", threadId, "hibernation");
-          const vmstate = path.join(hibernation, "vmstate");
-          const memory = path.join(hibernation, "memory");
+          // Isolated, the launcher makes the folder on each start: its snapshot files tell.
+          const hibernation = () => path.join(vmDirectory(baseDir, threadId), "hibernation");
+          const vmstate = () => path.join(hibernation(), "vmstate");
+          const memory = () => path.join(hibernation(), "memory");
           const states = yield* Queue.unbounded<string>();
           yield* runtime.state(threadId).pipe(
             Stream.runForEach((state) =>
@@ -769,15 +814,15 @@ describe("FirecrackerVmRuntime", () => {
             yield* awaitLog(["Kept an idle VM running", "Hibernated"]),
             "Kept an idle VM running: it has open sessions or connections",
           );
-          assert.isFalse(yield* fs.exists(hibernation));
+          assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
 
           // Once the connection closes, the VM hibernates and its next start restores it.
           yield* Deferred.succeed(release, undefined);
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
-          assert.isTrue(yield* fs.exists(vmstate));
+          assert.isTrue(yield* fs.exists(vmstate()));
           // A diff after a cold boot holds only the pages the guest touched.
-          const info = yield* fs.stat(memory);
+          const info = yield* fs.stat(memory());
           assert.isBelow(Number(Option.getOrThrow(info.blocks)) * 512, Number(info.size) / 2);
           // The guest's clock stands still while hibernated, so the restore steps it to the host's
           // before the first command can read it.
@@ -793,8 +838,8 @@ describe("FirecrackerVmRuntime", () => {
           assert.isAtLeast(guestMs, before - 100, "the guest's clock stayed behind the host's");
           assert.isAtMost(guestMs, after + 100);
           assert.isFalse(restored.createdDisk);
-          assert.isFalse(yield* fs.exists(vmstate));
-          assert.isTrue(yield* fs.exists(memory));
+          assert.isFalse(yield* fs.exists(vmstate()));
+          assert.isTrue(yield* fs.exists(memory()));
           assert.equal(yield* sleeper(restored), pid);
           const stale = yield* booted.exec({ command: ["true"] }).pipe(Effect.flip);
           assert.equal(stale._tag, "VmNotRunningError");
@@ -815,9 +860,9 @@ describe("FirecrackerVmRuntime", () => {
             yield* awaitLog(["Kept an idle VM running", "Hibernated"]),
             "Kept an idle VM running: it has open sessions or connections",
           );
-          assert.isFalse(yield* fs.exists(vmstate));
-          assert.isFalse(yield* fs.exists(`${vmstate}.pending`));
-          assert.isTrue(yield* fs.exists(memory));
+          assert.isFalse(yield* fs.exists(vmstate()));
+          assert.isFalse(yield* fs.exists(`${vmstate()}.pending`));
+          assert.isTrue(yield* fs.exists(memory()));
           assert.equal(yield* sleeper(restored), pid);
           // Dirtied only after the kept snapshot, so only the final diff carries it.
           const late = yield* restored.exec({ command: ["sh", "-c", "echo late > /dev/shm/late"] });
@@ -837,7 +882,7 @@ describe("FirecrackerVmRuntime", () => {
           yield* awaitState("hibernated");
           yield* runtime.stop(threadId);
           yield* awaitState("stopped");
-          assert.isFalse(yield* fs.exists(hibernation));
+          assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
           const fresh = yield* runtime.ensure(threadId);
           assert.equal(yield* sleeper(fresh), "");
 
@@ -845,27 +890,27 @@ describe("FirecrackerVmRuntime", () => {
           yield* startDetached(fresh, "sleep 9999");
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
-          yield* fs.writeFileString(path.join(hibernation, "vmstate"), "not a snapshot");
+          yield* fs.writeFileString(path.join(hibernation(), "vmstate"), "not a snapshot");
           const rebooted = yield* runtime.ensure(threadId);
           assert.equal(
             yield* awaitLog(["Restored", "Could not"]),
             "Could not restore a hibernated VM; booting it instead",
           );
-          assert.isFalse(yield* fs.exists(hibernation));
+          assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
           assert.equal(yield* sleeper(rebooted), "");
 
           // A snapshot of a VM sized otherwise than a cold boot would be is dropped unused.
           yield* startDetached(rebooted, "sleep 9999");
           assert.equal(yield* awaitLog(["Hibernated", "Could not"]), "Hibernated an idle VM");
           yield* awaitState("hibernated");
-          assert.isTrue(yield* fs.exists(path.join(hibernation, "inputs")));
+          assert.isTrue(yield* fs.exists(path.join(hibernation(), "inputs")));
           memoryMib = 640;
           const resized = yield* runtime.ensure(threadId);
           assert.equal(
             yield* awaitLog(["Restored", "Could not", "Booting a hibernated VM"]),
             "Booting a hibernated VM instead of restoring it: its inputs changed",
           );
-          assert.isFalse(yield* fs.exists(hibernation));
+          assert.isFalse(yield* fs.exists(path.join(hibernation(), "memory")));
           assert.equal(yield* sleeper(resized), "");
         }).pipe(
           Effect.provide(Logger.layer([logger])),
@@ -1029,10 +1074,14 @@ describe("FirecrackerVmRuntime", () => {
           proxy: proxy.handle,
           repository: proxy.repository,
         });
-        assert.deepEqual(yield* runtime.availability, {
-          available: true,
-          jailer: { status: "not-installed", installCommand: "f10 vm install-jailer | sudo sh" },
+        const availability = yield* runtime.availability;
+        assert.isTrue(availability.available);
+        assert.deepEqual(availability.jailer, {
+          status: "not-installed",
+          installCommand: "f10 vm install-jailer | sudo sh",
         });
+        // Through the image folder's launcher, at the strongest level this host allows.
+        assert.isDefined(availability.isolation?.level);
 
         const states = yield* Queue.unbounded<string>();
         yield* runtime.state(threadId).pipe(
@@ -1052,10 +1101,10 @@ describe("FirecrackerVmRuntime", () => {
         assert.isTrue(vm.createdDisk);
         yield* awaitState("running");
         // Firecracker writes the guest's console to the file itself.
-        const serialLog = path.join(baseDir, "vm", "threads", threadId, "serial.log");
+        const serialLog = path.join(vmDirectory(baseDir, threadId), "serial.log");
         assert.match(yield* fs.readFileString(serialLog), /\S/u);
         // The disk is an overlay over the project's layer, which its thread directory links.
-        const layerLink = path.join(baseDir, "vm", "threads", threadId, "layer.sqfs");
+        const layerLink = path.join(vmDirectory(baseDir, threadId), "layer.sqfs");
         assert.equal(Option.getOrUndefined((yield* fs.stat(layerLink)).nlink), 2n);
         const workspace = yield* vm.exec({
           command: ["sh", "-c", "stat -f -c %T /workspace; git rev-parse HEAD"],
@@ -1249,7 +1298,7 @@ describe("FirecrackerVmRuntime", () => {
 
         // Firecracker runs as a unit of the user manager, in the thread directory, over links to
         // its boot files.
-        const directory = path.join(baseDir, "vm", "threads", threadId);
+        const directory = vmDirectory(baseDir, threadId);
         const record = path.join(directory, RECORD_FILE);
         yield* runtime.ensure(threadId);
         const running = yield* readRecord(record);
@@ -1258,18 +1307,30 @@ describe("FirecrackerVmRuntime", () => {
         const unit = Option.isSome(running) ? running.value.unit : "";
         const state = yield* units.read(unit);
         assert.equal(state?.activeState, "active");
-        const firecracker = `/proc/${state?.mainPid}`;
-        assert.equal((yield* fs.readFileString(`${firecracker}/comm`)).trim(), "firecracker");
-        assert.equal(yield* fs.readLink(`${firecracker}/cwd`), directory);
-        assert.equal(yield* fs.readFileString(`${firecracker}/environ`), "");
+        const mainPid = state?.mainPid ?? 0;
+        const firecrackerPid = firecrackerAt(mainPid);
+        assert.isDefined(firecrackerPid);
+        const firecracker = `/proc/${firecrackerPid}`;
+        if (firecrackerPid === mainPid) {
+          assert.equal(yield* fs.readLink(`${firecracker}/cwd`), directory);
+          assert.equal(yield* fs.readFileString(`${firecracker}/environ`), "");
+        } else {
+          // Isolated: in its jail, as its slot's own uid.
+          const status = yield* fs.readFileString(`${firecracker}/status`);
+          assert.notMatch(status, new RegExp(`^Uid:\\s+${uid}\\s`, "mu"));
+        }
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(directory, "vmlinux"))).ino),
           Option.getOrUndefined((yield* fs.stat(path.join(IMAGE, "vmlinux"))).ino),
         );
         yield* runtime.delete(threadId);
-        // Only the marker that tells a deleted VM from one never made stays.
+        // Only the marker that tells a deleted VM from one never made stays; a slot goes back.
         yield* awaitState("deleted");
-        assert.deepEqual(yield* fs.readDirectory(directory), ["deleted"]);
+        if (firecrackerPid === mainPid) {
+          assert.deepEqual(yield* fs.readDirectory(directory), ["deleted"]);
+        } else {
+          assert.isFalse(yield* fs.exists(directory));
+        }
         yield* runtime.delete(threadId, { forget: true });
         yield* awaitState("absent");
         assert.isFalse(yield* fs.exists(directory));
@@ -1385,13 +1446,15 @@ describe("FirecrackerVmRuntime project setup", () => {
           "overlayfs",
           "/run/t3/ca-certificates.crt",
         ]);
-        const threadDirectory = path.join(baseDir, "vm", "threads", first);
+        const threadDirectory = vmDirectory(baseDir, first);
         assert.equal(
           Option.getOrUndefined((yield* fs.stat(path.join(threadDirectory, "setup.img"))).nlink),
           2n,
         );
         // Nothing of the setup VM is left: its directory, unit or runtime link.
-        assert.deepEqual(yield* fs.readDirectory(path.join(baseDir, "vm", "threads")), [first]);
+        assert.deepEqual(yield* fs.readDirectory(path.dirname(threadDirectory)), [
+          path.basename(threadDirectory),
+        ]);
 
         // The same setup shares the image; a failing one fails the start with its output.
         const second = ThreadId.make("vm-setup-second");
@@ -1508,6 +1571,7 @@ const bootFailure = (error: { readonly _tag: string }) =>
 const ISOLATED_HOST: LauncherProbe = {
   landlockAbi: 8,
   userns: true,
+  newuidmap: true,
   subuid: { start: 524_288, count: 65_536 },
   subgid: { start: 589_824, count: 65_536 },
   kvm: true,
@@ -1517,9 +1581,9 @@ const ISOLATED_HOST: LauncherProbe = {
 /** Fedora with an SSSD user: no subordinate ids, so `contained`. */
 const NO_SUBIDS = { subuid: null, subgid: null } as const;
 
-/** The T3 home's launcher, which only answers `probe`; rewritten, the next check reads it anew. */
+/** The image folder's launcher, which only answers `probe`; rewritten, the next check reads it anew. */
 const fakeLauncher = (baseDir: string, probe: Partial<LauncherProbe> = {}) => {
-  const file = NodePath.join(baseDir, "vm", "bin", LAUNCHER);
+  const file = NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, LAUNCHER);
   NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
   const answer = JSON.stringify({ ...ISOLATED_HOST, ...probe });
   NodeFS.writeFileSync(file, `#!/bin/sh\ncat <<'EOF'\n${answer}\nEOF\n`, { mode: 0o755 });
@@ -1916,7 +1980,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           (availability) => availability.isolation,
         );
 
-        const launcher = NodePath.join(baseDir, "vm", "bin", LAUNCHER);
+        const launcher = NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, LAUNCHER);
         assert.deepEqual(yield* isolation, {
           reason: "launcher-missing",
           detail: `${launcher} is missing.`,
@@ -1925,9 +1989,23 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           yield* Effect.flip(runtime.ensure(ThreadId.make("levels-refused"))),
         );
         assert.include(refused?.message, `${launcher} is missing.`);
+        // A packaged server's first start downloads the image, launcher and all: nothing blocks it.
+        const packaged = yield* buildRuntime({
+          baseDir,
+          scope,
+          units: fakeUnits([]).layer,
+          buildsMissingImage: true,
+        });
+        const beforeDownload = yield* packaged.availability;
+        assert.isTrue(beforeDownload.available);
+        assert.isUndefined(beforeDownload.isolation);
 
         fakeLauncher(baseDir);
         assert.deepEqual(yield* isolation, { level: "isolated" });
+        // A root-installed launcher counts only as the pinned build.
+        NodeFS.copyFileSync(launcher, launcherHostIn(baseDir).systemLauncher);
+        NodeFS.writeFileSync(launcher, "#!/bin/sh\nexit 1\n");
+        assert.equal((yield* isolation)?.reason, "launcher-missing");
 
         fakeLauncher(baseDir, NO_SUBIDS);
         const contained = yield* isolation;
@@ -1942,12 +2020,23 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         fakeLauncher(baseDir, { subgid: { start: 100_000, count: 1000 } });
         assert.equal((yield* isolation)?.level, "contained");
 
-        // Stock Ubuntu: AppArmor blocks user namespaces, and systemd drops a user unit's sandbox.
-        fakeLauncher(baseDir, { userns: false, containedSandbox: false });
+        // Stock Ubuntu: AppArmor blocks user namespaces, and systemd drops a user unit's sandbox;
+        // uidmap isn't installed, and /dev/kvm is the kvm group's.
+        fakeLauncher(baseDir, {
+          userns: false,
+          newuidmap: false,
+          kvm: false,
+          containedSandbox: false,
+        });
         const ubuntu = yield* isolation;
         assert.equal(ubuntu?.level, undefined);
         assert.equal(ubuntu?.reason, "userns-unavailable");
-        assert.include(ubuntu?.detail, "can't run contained either");
+        for (const missing of ["user namespace", "newuidmap", "/dev/kvm", "contained either"]) {
+          assert.include(ubuntu?.detail, missing);
+        }
+        // Without the helpers, a user namespace alone doesn't make isolated VMs.
+        fakeLauncher(baseDir, { newuidmap: false });
+        assert.equal((yield* isolation)?.reason, "userns-unavailable");
 
         fakeLauncher(baseDir, { landlockAbi: 0 });
         assert.deepEqual(yield* isolation, { reason: "landlock-unavailable" });
@@ -2001,7 +2090,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
           "--firecracker",
           NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, "firecracker"),
           "--bwrap",
-          NodePath.join(baseDir, "vm", "bin", "bwrap"),
+          NodePath.join(baseDir, "vm", "images", IMAGE_FOLDER, "bwrap"),
         ]);
         assert.equal(unit?.workingDirectory, slot);
         assert.deepEqual(unit?.sandbox, { UMask: "0007" });
@@ -2056,7 +2145,6 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.equal(unit?.sandbox?.["NoNewPrivileges"], true);
         assert.equal(unit?.sandbox?.["PrivateUsersEx"], "self");
         assert.deepEqual(unit?.sandbox?.["ReadWritePaths"], [thread.directory]);
-        assert.equal(NodeFS.readlinkSync(NodePath.join(thread.directory, "work")), ".");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

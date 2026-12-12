@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Effect's Digest has no streaming hash, and the root filesystem is too big to hash in memory.
 /**
- * The VM image: the pinned Firecracker binary and guest kernel, and `rootfs.ext4` from `../image`,
+ * The VM image: the pinned Firecracker, rootless launcher, bwrap and guest kernel, and `rootfs.ext4` from `../image`,
  * built with rootless Podman (by `vp run vm:image`, or by CI for packaged servers to download).
  * Each image has its own folder, `<T3 home>/vm/images/<imageInputsHash>`; beside each file,
  * `<name>.inputs` records what it was made from.
@@ -88,7 +88,14 @@ export const PINNED_FILES = {
   ),
 } satisfies Record<string, PinnedFile>;
 
-export const GUEST_IMAGE_FILES = ["firecracker", "vmlinux", "rootfs.ext4"] as const;
+// The launcher pins this Firecracker and bwrap by sha256, so the three ship in one folder.
+export const GUEST_IMAGE_FILES = [
+  "firecracker",
+  "f10-vm-launch",
+  "bwrap",
+  "vmlinux",
+  "rootfs.ext4",
+] as const;
 export type GuestImageFile = (typeof GUEST_IMAGE_FILES)[number];
 export type GuestImageInputs = Readonly<Record<GuestImageFile, string>>;
 
@@ -175,6 +182,8 @@ export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
   );
   return {
     firecracker: pinInputs(PINNED_FILES.firecracker),
+    "f10-vm-launch": pinInputs(PINNED_FILES["f10-vm-launch"]),
+    bwrap: pinInputs(PINNED_FILES.bwrap),
     vmlinux: pinInputs(PINNED_FILES.vmlinux),
     "rootfs.ext4": sourceLines.join(""),
   } satisfies GuestImageInputs;

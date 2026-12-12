@@ -91,11 +91,13 @@ import {
 import {
   chooseIsolation,
   findLauncher,
+  isolatedSlotMapDirectory,
   freeSubidRange,
   isolatedSlotCapacity,
   isolatedVmIds,
   LAUNCHER,
   launcherArguments,
+  launcherExitReason,
   probeLauncher,
   VmLauncherHost,
   type LauncherProbe,
@@ -336,8 +338,6 @@ interface ThreadPaths {
   /** Slotted, the thread's slot; jailed, none for a directory from before slots. */
   readonly slot: number | undefined;
   readonly directory: string;
-  /** Rootless, a link to `directory` itself; see `VM_WORK`. */
-  readonly work: string;
   readonly dataDisk: string;
   readonly layer: string;
   /** The project's setup image, made over the image the VM boots; absent without a setup. */
@@ -469,11 +469,15 @@ const make = Effect.gen(function* () {
     layers: userLayers,
     slots: undefined,
   };
-  // On the T3 home's file system, so its VMs link the home's own images, drives and layers.
-  const isolatedSlotMap = path.join(userRoot, "slot-map");
+  // Slots on the T3 home's file system, so its VMs link the home's own images, drives and layers;
+  // their map the user's, as the subordinate ids are.
+  const isolatedSlotMap =
+    launcherHost.slotMap ??
+    isolatedSlotMapDirectory(environment, yield* HostProcess.HomeDirectory, path);
   const isolatedSlots = yield* makeVmSlots({
     mapDirectory: isolatedSlotMap,
     slotsDirectory: path.join(userRoot, "slots"),
+    shared: true,
   });
   const isolatedHome: VmHome = {
     ...userHome,
@@ -514,6 +518,13 @@ const make = Effect.gen(function* () {
   const installJailerCommand =
     config.installJailerCommand ?? `${CLI_COMMAND} vm install-jailer | sudo sh`;
 
+  // A dev server's guest files can change while it runs, so each probe names the folder anew.
+  const imageDirectory = currentImageDirectory(config.baseDir).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+    provideHost,
+    Effect.orDie,
+  );
+
   /**
    * The level a start uses now, from the jailer setup and the launcher's probe. `vm:prove` can
    * have the jailer ignored, to prove the rootless levels on a host that has it.
@@ -523,7 +534,7 @@ const make = Effect.gen(function* () {
       const jailer = yield* jailerStatus;
       const jailed =
         config.ignoreJailer !== true && jailer.status === "jailed" && jailedHome !== undefined;
-      const found = yield* findLauncher(config.baseDir).pipe(
+      const found = yield* findLauncher(yield* imageDirectory).pipe(
         Effect.provideService(VmLauncherHost, launcherHost),
       );
       const probe =
@@ -546,7 +557,9 @@ const make = Effect.gen(function* () {
         bwrap: found.bwrap,
         probe: probe === undefined || "error" in probe ? undefined : probe,
       };
-      return { jailer, isolation, launch };
+      // The image's download, which the next start makes, brings the launcher.
+      const launcherPending = found.launcher === undefined && imageGate.buildsMissing;
+      return { jailer, isolation, launch, launcherPending };
     },
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
   );
@@ -572,7 +585,7 @@ const make = Effect.gen(function* () {
       case "landlock-unavailable":
         return "VMs need Landlock, which this host's kernel doesn't enable.";
       case "userns-unavailable":
-        return `Isolated VMs need user namespaces, which this host doesn't allow the server's user.${detail}${fix}`;
+        return `This host isn't set up for isolated VMs.${detail}${fix}`;
       case "subids-missing":
         return `Isolated VMs need subordinate ids of the server's user.${detail}${fix}`;
       case undefined:
@@ -622,12 +635,6 @@ const make = Effect.gen(function* () {
     });
   }
   for (const layers of layerStores) yield* layers.sweep;
-  // A dev server's guest files can change while it runs, so each probe names the folder anew.
-  const imageDirectory = currentImageDirectory(config.baseDir).pipe(
-    Effect.provide(Digest.layerWebCrypto),
-    provideHost,
-    Effect.orDie,
-  );
 
   const threads = new Map<ThreadId, ThreadEntry>();
   const changes = yield* PubSub.unbounded<ThreadId>();
@@ -682,7 +689,6 @@ const make = Effect.gen(function* () {
       home,
       slot: placed,
       directory,
-      work: inDirectory(VM_WORK),
       dataDisk: inDirectory(IN_DIRECTORY.dataDisk),
       layer: inDirectory(IN_DIRECTORY.layer),
       setup: inDirectory(IN_DIRECTORY.setup),
@@ -848,10 +854,6 @@ const make = Effect.gen(function* () {
         ),
       );
     yield* fs.makeDirectory(paths.run, { mode: 0o700 });
-    if (paths.home.level !== "jailed") {
-      yield* fs.remove(paths.work, { recursive: true, force: true });
-      yield* fs.symlink(".", paths.work);
-    }
     for (const log of [paths.serialLog, paths.firecrackerLog]) {
       yield* fs.writeFile(log, new Uint8Array(), { mode: 0o600 });
     }
@@ -1410,6 +1412,7 @@ const make = Effect.gen(function* () {
     owner: string,
     jail: VmJail | undefined,
     launch: VmLaunch,
+    writableSetup = false,
   ) {
     const manager = paths.home.units;
     const level = paths.home.level;
@@ -1440,6 +1443,7 @@ const make = Effect.gen(function* () {
             slotDirectory: paths.directory,
             firecracker,
             bwrap: launch.bwrap,
+            writableSetup,
           }),
         ],
         // Any of `VM_UNIT_SANDBOX` breaks newuidmap in a user unit: no_new_privs, or the user
@@ -1452,7 +1456,12 @@ const make = Effect.gen(function* () {
       starting = transient(
         [
           launcher,
-          ...launcherArguments({ level: "contained", slotDirectory: paths.directory, firecracker }),
+          ...launcherArguments({
+            level: "contained",
+            slotDirectory: paths.directory,
+            firecracker,
+            writableSetup,
+          }),
         ],
         {
           ...VM_UNIT_SANDBOX,
@@ -1860,7 +1869,7 @@ const make = Effect.gen(function* () {
       yield* fs.writeFile(output, new Uint8Array(), { mode: 0o600 });
       yield* fs.truncate(output, settings.diskGib * 1024 ** 3);
       yield* prepareRunDirectory(paths);
-      const unitExited = yield* startUnit(paths, firecracker, owner, jail, input.launch);
+      const unitExited = yield* startUnit(paths, firecracker, owner, jail, input.launch, true);
       exited = unitExited;
       const untilExit = <A>(effect: Effect.Effect<A>, gone: A) =>
         effect.pipe(
@@ -2262,6 +2271,17 @@ const make = Effect.gen(function* () {
           threadId,
           stage,
           detail: `systemd skipped the VM for thread ${threadId}: its unit found no ${RECORD_FILE} in ${paths.directory}. \`${journal}\` has details.`,
+        });
+      }
+      const launcherFailed =
+        home.level !== "jailed" && state?.result === "exit-code"
+          ? launcherExitReason(state.execMainStatus)
+          : undefined;
+      if (launcherFailed !== undefined) {
+        return new VmBootError({
+          threadId,
+          stage,
+          detail: `${LAUNCHER} didn't start the VM for thread ${threadId} (exit code ${state?.execMainStatus}): ${launcherFailed} \`${journal}\` has details.`,
         });
       }
       const how = state === undefined ? "" : ` (${state.result}, status ${state.execMainStatus})`;
@@ -2937,22 +2957,26 @@ const make = Effect.gen(function* () {
         }
         const settings = yield* config.settings;
         const images = yield* imageDirectory;
-        const status = yield* isolationStatus(settings);
-        const probe = yield* probeHost({
-          imageDirectory: images,
-          kvmDevice: KVM_DEVICE,
-          searchPath: environment.PATH,
-          missingGuestAgent: guestAgentProbe,
-          buildsMissingImage: imageGate.buildsMissing,
-          userManagerSocket,
-          slotted: status.isolation.level === "jailed" || status.isolation.level === "isolated",
-        });
-        if (!probe.availability.available || !("files" in probe)) {
-          return yield* new VmUnavailableError({
-            reason: probe.availability.reason ?? "unsupported-platform",
-            detail: probe.availability.detail,
+        const hostNow = Effect.gen(function* () {
+          const status = yield* isolationStatus(settings);
+          const probe = yield* probeHost({
+            imageDirectory: images,
+            kvmDevice: KVM_DEVICE,
+            searchPath: environment.PATH,
+            missingGuestAgent: guestAgentProbe,
+            buildsMissingImage: imageGate.buildsMissing,
+            userManagerSocket,
+            slotted: status.isolation.level === "jailed" || status.isolation.level === "isolated",
           });
-        }
+          if (!probe.availability.available || !("files" in probe)) {
+            return yield* new VmUnavailableError({
+              reason: probe.availability.reason ?? "unsupported-platform",
+              detail: probe.availability.detail,
+            });
+          }
+          return { status, probe };
+        });
+        const { status, probe } = yield* hostNow;
         entry.transition = "starting";
         entry.failure = undefined;
         yield* publish(threadId);
@@ -2996,9 +3020,18 @@ const make = Effect.gen(function* () {
           Effect.tap(() => sweepImages),
         );
         const booted = yield* prepareImage.pipe(
-          Effect.andThen(chooseHome(threadId, status)),
-          Effect.flatMap((home) =>
-            boot(entry, home, probe.files, probe.tools, settings, status.launch),
+          // The image's first download brings the launcher.
+          Effect.andThen(
+            status.isolation.reason === "launcher-missing"
+              ? hostNow
+              : Effect.succeed({ status, probe }),
+          ),
+          Effect.flatMap((host) =>
+            chooseHome(threadId, host.status).pipe(
+              Effect.flatMap((home) =>
+                boot(entry, home, host.probe.files, host.probe.tools, settings, host.status.launch),
+              ),
+            ),
           ),
           Effect.tap(({ vm }) =>
             Effect.sync(() => {
@@ -3184,7 +3217,7 @@ const make = Effect.gen(function* () {
     );
 
   const availability = Effect.gen(function* () {
-    const { jailer, isolation } = yield* isolationStatus(yield* config.settings);
+    const { jailer, isolation, launcherPending } = yield* isolationStatus(yield* config.settings);
     const { availability } = yield* probeHost({
       imageDirectory: yield* imageDirectory,
       kvmDevice: KVM_DEVICE,
@@ -3204,7 +3237,7 @@ const make = Effect.gen(function* () {
       ...availability,
       jailer:
         jailer.status === "jailed" ? jailer : { ...jailer, installCommand: installJailerCommand },
-      isolation,
+      ...(launcherPending ? {} : { isolation }),
     } satisfies VmAvailability;
   });
 

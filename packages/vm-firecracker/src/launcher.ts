@@ -5,13 +5,16 @@
  */
 import type { VmIsolation, VmIsolationLevel } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { PINNED_FILES } from "./guestImage.ts";
 import { JAILER_DIRECTORY } from "./jailer.ts";
 
 export const LAUNCHER = "f10-vm-launch";
@@ -19,22 +22,44 @@ export const LAUNCHER = "f10-vm-launch";
 /** Where a root install (Ubuntu's) puts it, under an AppArmor profile granting user namespaces. */
 export const SYSTEM_LAUNCHER = `${JAILER_DIRECTORY}/${LAUNCHER}`;
 
-/** Where the root-installed launcher would be; tests point it elsewhere. */
-export const VmLauncherHost = Context.Reference<{ readonly systemLauncher: string }>(
-  "@t3tools/vm-firecracker/launcher/VmLauncherHost",
-  { defaultValue: () => ({ systemLauncher: SYSTEM_LAUNCHER }) },
-);
+/** Where the root-installed launcher would be and who owns it; tests point it elsewhere. */
+export const VmLauncherHost = Context.Reference<{
+  readonly systemLauncher: string;
+  readonly systemOwner: number;
+  /** The user's isolated slot map; unset, {@link isolatedSlotMapDirectory}. */
+  readonly slotMap?: string | undefined;
+}>("@t3tools/vm-firecracker/launcher/VmLauncherHost", {
+  defaultValue: () => ({ systemLauncher: SYSTEM_LAUNCHER, systemOwner: 0 }),
+});
 
-/** A T3 home's user-owned copies of the launcher and bwrap. */
-export const vmBinDirectory = (baseDir: string, path: Path.Path) => path.join(baseDir, "vm", "bin");
+/**
+ * The isolated slot map: the user's, not a T3 home's, as the subordinate ids its slots name are.
+ * Every T3 home of the user (a `vm:prove` home beside the app's) takes its slots from it.
+ */
+export const isolatedSlotMapDirectory = (
+  environment: Readonly<Record<string, string | undefined>>,
+  home: string,
+  path: Path.Path,
+) => {
+  const state = environment.XDG_STATE_HOME;
+  const base =
+    state !== undefined && path.isAbsolute(state) ? state : path.join(home, ".local", "state");
+  return path.join(base, "f10-vm", "isolated-slots");
+};
 
 const SubidRange = Schema.Struct({ start: Schema.Int, count: Schema.Int });
 export type SubidRange = typeof SubidRange.Type;
 
-/** What `f10-vm-launch probe` prints. `landlockAbi` is 0 or null without Landlock. */
+/**
+ * What `f10-vm-launch probe` prints. `landlockAbi` is 0 without Landlock. `userns`: the launcher
+ * gets a user namespace with capabilities. `newuidmap`: newuidmap and newgidmap are root's and
+ * privileged. `kvm`: a uid with no groups can open /dev/kvm. `containedSandbox`: systemd can
+ * sandbox a user unit.
+ */
 export const LauncherProbe = Schema.Struct({
-  landlockAbi: Schema.NullOr(Schema.Number),
+  landlockAbi: Schema.Int,
   userns: Schema.Boolean,
+  newuidmap: Schema.Boolean,
   subuid: Schema.NullOr(SubidRange),
   subgid: Schema.NullOr(SubidRange),
   kvm: Schema.Boolean,
@@ -72,48 +97,81 @@ export const launcherArguments = (
         readonly slotDirectory: string;
         readonly firecracker: string;
         readonly bwrap: string;
+        readonly writableSetup: boolean;
       }
     | {
         readonly level: "contained";
         readonly slotDirectory: string;
         readonly firecracker: string;
+        readonly writableSetup: boolean;
       },
-): ReadonlyArray<string> =>
-  input.level === "isolated"
-    ? [
-        "isolated",
-        "--slot",
-        String(input.slot),
-        "--slot-dir",
-        input.slotDirectory,
-        "--firecracker",
-        input.firecracker,
-        "--bwrap",
-        input.bwrap,
-      ]
-    : ["contained", "--slot-dir", input.slotDirectory, "--firecracker", input.firecracker];
+): ReadonlyArray<string> => [
+  ...(input.level === "isolated"
+    ? ["isolated", "--slot", String(input.slot), "--slot-dir", input.slotDirectory]
+    : ["contained", "--slot-dir", input.slotDirectory]),
+  "--firecracker",
+  input.firecracker,
+  ...(input.level === "isolated" ? ["--bwrap", input.bwrap] : []),
+  // A setup build writes its image, `setup.img`.
+  ...(input.writableSetup ? ["--writable-setup"] : []),
+];
+
+/** Why the launcher exited before Firecracker ran (its exit codes 64 to 72), as `main.rs` lists them. */
+export const launcherExitReason = (code: number): string | undefined => {
+  switch (code) {
+    case 64:
+      return `${LAUNCHER} refused its arguments.`;
+    case 65:
+      return "The server's user has no /etc/subuid or /etc/subgid line, or too few ids in it for the VM's slot.";
+    case 66:
+      return "The VM's folder is missing, not the server's user's, or reached through a symlink.";
+    case 67:
+      return `Firecracker or bwrap isn't the build ${LAUNCHER} pins.`;
+    case 68:
+      return "Landlock is unavailable, or didn't apply.";
+    case 69:
+      return "The launcher couldn't get its user namespace or map the VM's ids: newuidmap or newgidmap is missing or refused, or AppArmor restricts user namespaces.";
+    case 70:
+      return "Contained VMs need a systemd user service whose sandbox applies, which this host doesn't allow.";
+    case 71:
+      return `A system call ${LAUNCHER} needs failed.`;
+    case 72:
+      return `${LAUNCHER} is setuid or setgid, and refuses to run so.`;
+    default:
+      return undefined;
+  }
+};
 
 /**
- * The launcher and bwrap this server uses: the root-installed launcher when there is one, else the
- * T3 home's. Undefined `launcher` when neither exists.
+ * The launcher and bwrap a start uses: the root-installed launcher when it is root's and the
+ * pinned build, else the image folder's (`launcher` undefined while it has none). The launcher
+ * checks bwrap and Firecracker against its own pins.
  */
-export const findLauncher = Effect.fn("VmLauncher.find")(function* (baseDir: string) {
+export const findLauncher = Effect.fn("VmLauncher.find")(function* (imageDirectory: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const host = yield* VmLauncherHost;
-  const bin = vmBinDirectory(baseDir, path);
-  const own = path.join(bin, LAUNCHER);
-  const executable = (file: string) =>
-    fs.stat(file).pipe(
-      Effect.map((info) => info.type === "File" && (info.mode & 0o111) !== 0),
-      Effect.orElseSucceed(() => false),
-    );
-  const launcher = (yield* executable(host.systemLauncher))
-    ? host.systemLauncher
-    : (yield* executable(own))
-      ? own
-      : undefined;
-  return { launcher, searched: own, bwrap: path.join(bin, "bwrap") };
+  const own = path.join(imageDirectory, LAUNCHER);
+  const system = yield* Effect.gen(function* () {
+    const info = yield* fs.stat(host.systemLauncher);
+    const rootOnly =
+      info.type === "File" &&
+      Option.getOrUndefined(info.uid) === host.systemOwner &&
+      (info.mode & 0o022) === 0;
+    if (!rootOnly) return false;
+    const digest = yield* Digest.Digest;
+    const sha256 = yield* digest.digestHex(Digest.sha256, yield* fs.readFile(host.systemLauncher));
+    return sha256 === PINNED_FILES[LAUNCHER].sha256;
+  }).pipe(
+    Effect.provide(Digest.layerWebCrypto),
+    Effect.orElseSucceed(() => false),
+  );
+  const ownExists = yield* fs.exists(own).pipe(Effect.orElseSucceed(() => false));
+  return {
+    launcher: system ? host.systemLauncher : ownExists ? own : undefined,
+    searched: own,
+    bwrap: path.join(imageDirectory, "bwrap"),
+  };
 });
 
 /** `launcher probe`'s answer, or why there is none. */
@@ -171,7 +229,7 @@ export interface IsolationChoiceInput {
   readonly probe: LauncherProbe | { readonly error: string } | undefined;
   /** Where the launcher was looked for, when it wasn't found. */
   readonly launcherSearched: string;
-  /** The command that sets up `isolated` where user namespaces need a root step (Ubuntu). */
+  /** The command that sets up `isolated` where the host needs a root step (Ubuntu's AppArmor). */
   readonly installIsolatedCommand: string | undefined;
   /** What `usermod --add-subuids` would add; see `freeSubidRange`. */
   readonly freeSubids: string;
@@ -202,20 +260,32 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
     return refuse("launcher-missing", `${input.launcherSearched} is missing.`);
   }
   if ("error" in probe) return refuse("launcher-missing", probe.error);
-  if (probe.landlockAbi === null || probe.landlockAbi < 1) return refuse("landlock-unavailable");
+  if (probe.landlockAbi < 1) return refuse("landlock-unavailable");
   const { subuid, subgid } = probe;
-  const whyNotIsolated: VmIsolation = !probe.userns
-    ? refuse("userns-unavailable", undefined, input.installIsolatedCommand)
-    : subuid === null ||
-        subgid === null ||
-        subuid.count < MIN_SUBID_COUNT ||
-        subgid.count < MIN_SUBID_COUNT
-      ? refuse(
-          "subids-missing",
-          `/etc/subuid has ${subuid?.count ?? 0} ids and /etc/subgid ${subgid?.count ?? 0} for this user; isolated VMs need ${MIN_SUBID_COUNT} of each.`,
-          `sudo usermod --add-subuids ${input.freeSubids} --add-subgids ${input.freeSubids} "$USER"`,
-        )
-      : { level: "isolated" };
+  const hostMissing = [
+    probe.userns
+      ? undefined
+      : "The launcher can't have a user namespace with capabilities: AppArmor restricts them, or they're turned off.",
+    probe.newuidmap
+      ? undefined
+      : "/usr/bin/newuidmap and /usr/bin/newgidmap are missing, or not root's setuid helpers (the uidmap package).",
+    probe.kvm
+      ? undefined
+      : "/dev/kvm isn't open to every user, as each isolated VM's own uid needs.",
+  ].filter((line) => line !== undefined);
+  const whyNotIsolated: VmIsolation =
+    hostMissing.length > 0
+      ? refuse("userns-unavailable", hostMissing.join(" "), input.installIsolatedCommand)
+      : subuid === null ||
+          subgid === null ||
+          subuid.count < MIN_SUBID_COUNT ||
+          subgid.count < MIN_SUBID_COUNT
+        ? refuse(
+            "subids-missing",
+            `/etc/subuid has ${subuid?.count ?? 0} ids and /etc/subgid ${subgid?.count ?? 0} for this user; isolated VMs need ${MIN_SUBID_COUNT} of each.`,
+            `sudo usermod --add-subuids ${input.freeSubids} --add-subgids ${input.freeSubids} "$USER"`,
+          )
+        : { level: "isolated" };
   if (whyNotIsolated.level !== undefined || input.required) return whyNotIsolated;
   if (!probe.containedSandbox) {
     const notContained =
