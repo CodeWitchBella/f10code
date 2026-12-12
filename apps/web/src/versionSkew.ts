@@ -59,9 +59,11 @@ export function resolveVersionMismatch(
 
   const clientCore = versionCore(normalizedClientVersion);
   const serverCore = versionCore(normalizedServerVersion);
+  // F10 Code releases share upstream's version core and differ only in their `-f10.N` build.
+  const clientTrack = parseSemver(normalizedClientVersion)?.prerelease[0];
   const compareNightlyBuilds =
-    parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
-    parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly";
+    (clientTrack === "nightly" || clientTrack === "f10") &&
+    parseSemver(normalizedServerVersion)?.prerelease[0] === clientTrack;
   const serverIsBehind =
     parseSemver(clientCore) && parseSemver(serverCore)
       ? compareSemverVersions(

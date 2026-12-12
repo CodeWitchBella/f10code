@@ -35,6 +35,7 @@ export type SettingsPath =
   | "/settings/scheduled-tasks"
   | "/settings/source-control"
   | "/settings/worktrees"
+  | "/settings/vm-threads"
   | "/settings/connections"
   | "/settings/access"
   | "/settings/secrets"
@@ -75,6 +76,7 @@ export interface SettingsSearchItem {
   readonly managedTunnelOnly?: boolean;
   readonly peerLinksOnly?: boolean;
   readonly fastWorktreeCheckoutOnly?: boolean;
+  readonly vmIsolationOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
@@ -92,6 +94,8 @@ export interface SettingsSearchAvailability {
   readonly managedTunnelActive?: boolean;
   readonly hasPeerLinkHost?: boolean;
   readonly hasFastWorktreeCheckoutEnvironment?: boolean;
+  /** A connected server that could run VM threads (`offersVmIsolation`). */
+  readonly hasVmIsolationEnvironment?: boolean;
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
@@ -117,6 +121,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
+  "/settings/vm-threads": msg("VM threads"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Sharing & access"),
   "/settings/secrets": msg("Secrets"),
@@ -168,7 +173,12 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    paths: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+      "/settings/vm-threads",
+    ],
   },
   {
     heading: msg("Connections"),
@@ -182,31 +192,33 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 ];
 
 /**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools only when some environment has the Labs MCP gateway on.
+ * Sidebar groups. Secrets shows only when some environment's server enables secret providers, Tools
+ * only when some environment has the Labs MCP gateway on, and VM threads only when some connected
+ * server could run them.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
   hasMcpGatewayEnvironment: boolean,
+  hasVmIsolationEnvironment: boolean,
 ) {
-  return NAV_GROUPS_BY_AVAILABILITY[
-    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
-  ]!;
+  const key = `${+hasSecretProvidersEnvironment}${+hasMcpGatewayEnvironment}${+hasVmIsolationEnvironment}`;
+  let groups = NAV_GROUPS_BY_AVAILABILITY.get(key);
+  if (!groups) {
+    const hidden = new Set<SettingsPath>();
+    if (!hasSecretProvidersEnvironment) hidden.add("/settings/secrets");
+    if (!hasMcpGatewayEnvironment) hidden.add("/settings/tools");
+    if (!hasVmIsolationEnvironment) hidden.add("/settings/vm-threads");
+    groups = ALL_SETTINGS_NAV_GROUPS.map((group) => ({
+      ...group,
+      paths: group.paths.filter((path) => !hidden.has(path)),
+    }));
+    NAV_GROUPS_BY_AVAILABILITY.set(key, groups);
+  }
+  return groups;
 }
 
-const navGroupsWithout = (hidden: ReadonlySet<string>) =>
-  ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-    ...group,
-    paths: group.paths.filter((path) => !hidden.has(path)),
-  }));
-
 /** Built once per combination, so the sidebar gets a stable list. */
-const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "11": navGroupsWithout(new Set()),
-  "10": navGroupsWithout(new Set(["/settings/tools"])),
-  "01": navGroupsWithout(new Set(["/settings/secrets"])),
-  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
-};
+const NAV_GROUPS_BY_AVAILABILITY = new Map<string, ReadonlyArray<SettingsNavGroup>>();
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
   return `keybinding-${command}` as const;
@@ -317,6 +329,108 @@ const SETTINGS_SEARCH_ITEMS = [
       msg({ context: "settings section about creating worktrees" })`Creation`,
       msg("worktree location folder directory path drive external disk"),
     ],
+  },
+  {
+    id: "vm-isolation",
+    title: msg("VM isolation"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine firecracker kvm sandbox available unavailable status why not"),
+    ],
+  },
+  {
+    id: "vm-require-isolation",
+    title: msg("Require isolation"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("isolated contained subuid user namespace landlock hardening security escape refuse"),
+    ],
+  },
+  {
+    id: "vm-threads-only",
+    title: msg("VM threads only"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("refuse host threads agents isolation project folder sandbox")],
+  },
+  {
+    id: "vm-worktree-means-vm",
+    title: msg("Worktree means VM"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("every new worktree starts a vm thread mobile agents scheduled tasks")],
+  },
+  {
+    id: "vm-sync-user-config",
+    title: msg("Your Claude config in VMs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("claude.md skills plugins sync user config read-only virtual machine")],
+  },
+  {
+    id: "vm-mcp-servers",
+    title: msg("MCP servers in VMs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("mcp tools stdio opt in host secrets virtual machine")],
+  },
+  {
+    id: "vm-vcpus",
+    title: msg("VM vCPUs"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine cpu cores processors size")],
+  },
+  {
+    id: "vm-memory",
+    title: msg("VM memory"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine ram mib gib size")],
+  },
+  {
+    id: "vm-disk",
+    title: msg("VM disk size"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine storage gib space")],
+  },
+  {
+    id: "vm-idle-timeout",
+    title: msg("VM idle timeout"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine stop sleep idle minutes")],
+  },
+  {
+    id: "vm-network-allowlist",
+    title: msg("VM network allowlist"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine host hostname domain allow block network internet https wildcard"),
+    ],
+  },
+  {
+    id: "vm-network-credentials",
+    title: msg("VM network credentials"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [
+      msg("virtual machine token password secret header authorization pypi registry index proxy"),
+    ],
+  },
+  {
+    id: "vm-setup-script",
+    title: msg("VM setup"),
+    to: "/settings/projects",
+    scope: "project",
+    vmIsolationOnly: true,
+    searchTerms: [msg("virtual machine install toolchain packages apt script root image")],
   },
   {
     id: "storage-artifacts",
@@ -1108,17 +1222,17 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
   },
   {
+    id: "website",
+    title: msg("Website"),
+    to: "/settings/about",
+    searchTerms: [msg("homepage download f10code.app")],
+  },
+  {
     id: "welcome-page",
     title: msg("Welcome page"),
     to: "/settings/about",
     primaryEnvironmentOnly: true,
     searchTerms: [msg("onboarding setup first run getting started agents import projects")],
-  },
-  {
-    id: "privacy-policy",
-    title: msg("Privacy policy"),
-    to: "/settings/about",
-    searchTerms: [msg("Legal"), msg("telemetry analytics usage data tracking legal opt out")],
   },
   {
     id: "telemetry-export",
@@ -1708,6 +1822,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/devices": null,
   "/settings/source-control": "environment-defaults",
   "/settings/worktrees": "project-defaults",
+  "/settings/vm-threads": "environment-defaults",
   "/settings/connections": "connections",
   "/settings/access": "connections",
   "/settings/secrets": null,
@@ -1729,6 +1844,7 @@ const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/appearance",
   "/settings/source-control",
   "/settings/connections",
+  "/settings/worktrees",
   ...RENAMED_SETTINGS_PATHS.keys(),
 ]);
 // Section anchors that moved but are not search results themselves.
@@ -1853,6 +1969,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.peerLinksOnly || availability.hasPeerLinkHost === true) &&
       (!item.fastWorktreeCheckoutOnly ||
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
+      (!item.vmIsolationOnly || availability.hasVmIsolationEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&

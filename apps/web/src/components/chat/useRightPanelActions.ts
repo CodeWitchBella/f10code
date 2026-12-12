@@ -13,6 +13,7 @@ import {
   type ScopedThreadRef,
   type PreviewSessionSnapshot,
   type ServerSettings,
+  VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -68,6 +69,7 @@ interface RightPanelActionsInput {
   readonly embedded: boolean;
   /** The thread has a diff to show: a Git folder, or turns that changed tracked repositories. */
   readonly diffAvailable: boolean;
+  readonly vmThread: boolean;
   readonly browserAvailable: boolean;
   readonly canOperatePreview: boolean;
   readonly diffOpen: boolean;
@@ -108,6 +110,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     isServerThread,
     embedded,
     diffAvailable,
+    vmThread,
     browserAvailable,
     canOperatePreview,
     diffOpen,
@@ -136,6 +139,8 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
       useDiffPanelStore.getState().byThreadKey[scopedThreadKey(activeThreadRef)]?.kind ===
         "tool-call";
     if (!diffAvailable && !diffOpen && !retainsToolCallDiff) return false;
+    // A VM thread's Git diff would show the host checkout, and the keybinding has no menu to say why.
+    if (!diffOpen && vmThread && !retainsToolCallDiff) return false;
     if (diffOpen) return close(activeThreadRef);
     onDiffPanelOpen?.();
     open(activeThreadRef, "diff");
@@ -331,7 +336,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
   const copyRightPanelFilePath = (relativePath: string) => {
     const clipboardPath = formatFilePathForClipboard(
       relativePath,
-      resolvePathLinkTarget(relativePath, gitCwd ?? activeProjectCwd ?? ""),
+      resolvePathLinkTarget(
+        relativePath,
+        // A VM thread's files are in its guest; the host folder is not where they live.
+        vmThread ? VM_WORKSPACE_PATH : (gitCwd ?? activeProjectCwd ?? ""),
+      ),
     );
     void writeTextToClipboard(clipboardPath).then(undefined, (error) => {
       toastManager.add(

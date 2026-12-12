@@ -31,6 +31,7 @@ import {
   type OrchestrationV2TurnItem,
   type TerminalMetadataStreamEvent,
   type ResolvedKeybindingsConfig,
+  type VmAvailability,
 } from "@t3tools/contracts";
 import type {
   ConnectionAttemptError,
@@ -243,6 +244,7 @@ export interface FakeThread {
   readonly deleted?: true;
   readonly id: ThreadId;
   readonly title: string;
+  readonly isolation?: "vm";
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
   /** The first is the thread's active provider thread. */
@@ -299,6 +301,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     interactionMode: "default",
     branch: "main",
     worktreePath: null,
+    ...(thread.isolation === undefined ? {} : { isolation: thread.isolation }),
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
@@ -356,6 +359,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       interactionMode: shell.interactionMode,
       branch: shell.branch,
       worktreePath: shell.worktreePath,
+      ...(shell.isolation === undefined ? {} : { isolation: shell.isolation }),
       activeProviderThreadId: shell.activeProviderThreadId,
       lineage: shell.lineage,
       forkedFrom: null,
@@ -611,6 +615,8 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly holdConfig?: boolean;
+    readonly vmAvailability?: VmAvailability;
   },
 ): Disposable {
   threads = fixtures;
@@ -622,6 +628,7 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.vmAvailability ? { vmAvailability: options.vmAvailability } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

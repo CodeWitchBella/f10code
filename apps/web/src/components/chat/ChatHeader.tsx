@@ -52,6 +52,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { ThreadVmBadge } from "./ThreadVmBadge";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -60,6 +61,8 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
+  /** The agent works in the thread's VM. */
+  isVmThread?: boolean | undefined;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
@@ -86,6 +89,7 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
+  isVmThread = false,
   activeProject,
   parentThreadLink,
   onOpenThread,
@@ -445,6 +449,9 @@ export const ChatHeader = memo(function ChatHeader({
                 From <Var>{activeThreadLinkOrigin}</Var>
               </T>
             </SharedTooltipTrigger>
+          ) : null}
+          {renamingTitle === null && isServerThread && isVmThread ? (
+            <ThreadVmBadge threadRef={activeThreadRef} />
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>

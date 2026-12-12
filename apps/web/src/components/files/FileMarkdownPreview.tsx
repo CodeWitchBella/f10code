@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { type ScopedThreadRef, vmWorkspaceThreadId } from "@t3tools/contracts";
 
 import ChatMarkdown from "~/components/ChatMarkdown";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
@@ -27,12 +27,16 @@ export function FileMarkdownPreview(props: {
 }) {
   const imageBaseDir = fileMarkdownBaseDir(props.cwd, props.relativePath);
 
+  // Without its thread, markdown can't ask the host for a VM file's images by path; they would
+  // load the host's file at that path, not the guest's.
+  const vmFiles = vmWorkspaceThreadId(props.cwd) !== undefined;
+
   return (
     <ChatMarkdown
       text={maskMarkdownFrontmatter(props.text)}
       cwd={props.cwd}
       imageBaseDir={imageBaseDir}
-      threadRef={props.threadRef}
+      threadRef={vmFiles ? undefined : props.threadRef}
       workspaceMutationId={props.workspaceMutationId}
       className={props.className ?? "mx-auto max-w-4xl px-6 py-5"}
       {...(props.extensions ? { extensions: props.extensions } : {})}

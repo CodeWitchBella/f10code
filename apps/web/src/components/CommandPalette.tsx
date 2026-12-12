@@ -629,7 +629,8 @@ function OpenCommandPaletteDialog(props: {
   const activeDescendantSubagentShells = useDescendantSubagentShells(activeThreadRefForSubagents);
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
   const portForwardItem = useCommandPalettePortForwardItem({
-    activeThread: activeThread ?? null,
+    // A VM thread's servers run in its guest, out of the host's reach.
+    activeThread: activeThread?.isolation === "vm" ? null : (activeThread ?? null),
     query: deferredQuery,
   });
   const currentView = viewStack.at(-1)?.view ?? null;

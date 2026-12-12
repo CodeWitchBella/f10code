@@ -167,7 +167,12 @@ import {
 } from "./chat/rightPanelSurfacePreload";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
 import { useEnvironmentQuery } from "../state/query";
-import { readThreadCheckpointSummaries, readThreadShell, useProjects } from "../state/entities";
+import {
+  readThreadCheckpointSummaries,
+  readThreadShell,
+  useIsVmThread,
+  useProjects,
+} from "../state/entities";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { shellEnvironment } from "../state/shell";
 import { assetEnvironment } from "../state/assets";
@@ -685,7 +690,10 @@ function useChatMarkdownState(
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
   const remoteOpen = useRemoteOpenResolution(environmentId);
   const downloadFile = useFileDownload(environmentId);
+  // A VM thread's paths are in its guest; the same path on the host is another file.
+  const hostFiles = !useIsVmThread(threadRef);
   const canUseShellActions =
+    hostFiles &&
     canOperateHost &&
     canUseMarkdownFileShellActions(environmentId, remoteOpen.state.mode, remoteOpen.isResolved);
   const openMarkdownMedia = (
@@ -763,6 +771,7 @@ function useChatMarkdownState(
   } = useAtomValue(markdownServerConfigFieldsAtom(environmentId));
   const canPreviewFiles =
     threadRef !== undefined &&
+    hostFiles &&
     canOperatePreview &&
     (isPreviewSupportedInRuntime() || serverBrowser);
   const revealInFileManagerLabel =
@@ -1096,6 +1105,7 @@ function useChatMarkdownState(
       });
     const isAppBundle = isMacOS && fileLinkMeta.filePath.endsWith(".app");
     const canOpenApp =
+      hostFiles &&
       environmentId !== null &&
       isAppBundle &&
       isClientHost &&
@@ -1122,7 +1132,7 @@ function useChatMarkdownState(
         }
         isAppBundle={isAppBundle}
         workspaceRelativePath={fileLinkMeta.workspaceRelativePath}
-        panelPath={isAppBundle ? null : panelPath}
+        panelPath={isAppBundle || !hostFiles ? null : panelPath}
         line={fileLinkMeta.line}
         label={fileLinkLabel(
           {
@@ -1160,7 +1170,7 @@ function useChatMarkdownState(
         onOpenInPanel={(path) => openFileInPanel(fileLinkMeta, path)}
         resolveOpenInDiff={() => resolveOpenInDiff(fileLinkMeta)}
         onOpenMedia={
-          threadRef && canPreviewMedia
+          threadRef && hostFiles && canPreviewMedia
             ? () => openMarkdownMedia(mediaPath, fileLinkMeta.filePath)
             : undefined
         }
@@ -1172,7 +1182,7 @@ function useChatMarkdownState(
         }
         revealLabel={revealInFileManagerLabel}
         onDownload={
-          downloadFile && cwd && !isAppBundle
+          downloadFile && hostFiles && cwd && !isAppBundle
             ? () =>
                 downloadFile(
                   cwd,

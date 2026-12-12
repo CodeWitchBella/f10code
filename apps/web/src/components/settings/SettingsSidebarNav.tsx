@@ -12,6 +12,7 @@ import {
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
+  BoxIcon,
   PlugIcon,
   createLucideIcon,
   CalendarClockIcon,
@@ -68,6 +69,7 @@ import {
   useAvailableSettingsSearchItems,
   useHasMcpGatewayEnvironment,
   useHasSecretProvidersEnvironment,
+  useHasVmIsolationEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
@@ -115,6 +117,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/scheduled-tasks": CalendarClockIcon,
   "/settings/source-control": GitBranchIcon,
   "/settings/worktrees": FolderTreeIcon,
+  "/settings/vm-threads": BoxIcon,
   "/settings/connections": ServerIcon,
   "/settings/access": ShieldCheckIcon,
   "/settings/secrets": KeyRoundIcon,
@@ -159,6 +162,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
     useHasMcpGatewayEnvironment(),
+    useHasVmIsolationEnvironment(),
   );
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;

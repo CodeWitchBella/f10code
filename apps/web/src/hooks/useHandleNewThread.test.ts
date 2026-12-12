@@ -284,6 +284,7 @@ vi.mock("./useSettings", () => ({ getClientSettings: () => ({}) }));
 
 import { readPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
 import { resolveDefaultProjectRef, useNewThreadHandler } from "./useHandleNewThread";
+import "./useHandleNewThread.vm.testkit.ts";
 
 describe.each([
   ["new", null],
@@ -412,3 +413,5 @@ describe("default project selection", () => {
     ).toEqual({ environmentId: "first", projectId: "project" });
   });
 });
+
+export { testState };

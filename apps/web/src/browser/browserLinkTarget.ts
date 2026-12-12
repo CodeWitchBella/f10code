@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts";
 
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
+import { readThreadShell } from "~/state/entities";
 import { readEnvironmentScope } from "~/state/session";
 import { isPreviewAvailableFor } from "./previewRuntime";
 import { isWebUrl } from "./webUrl";
@@ -49,6 +50,8 @@ export function canOpenLinksInApp(threadRef: ScopedThreadRef | null | undefined)
   return (
     threadRef != null &&
     readEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope) &&
-    isPreviewAvailableFor(threadRef.environmentId)
+    isPreviewAvailableFor(threadRef.environmentId) &&
+    // The server refuses previews for VM threads: their localhost is the guest's, not the host's.
+    readThreadShell(threadRef)?.isolation !== "vm"
   );
 }

@@ -110,7 +110,6 @@ import {
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
-import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
@@ -175,6 +174,12 @@ import {
   useEnvironmentsWithScope,
 } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import {
+  confirmAndDeleteThreadVm,
+  confirmAndStopThreadVm,
+  readCanDeleteThreadVm,
+  readCanStopThreadVm,
+} from "./chat/threadVm";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -3182,6 +3187,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 threadCanStartHandoff(thread.handoff) &&
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+              vmThread: thread.isolation === "vm",
+              canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
+              canStopVm: readCanStopThreadVm(threadRef.environmentId),
               canRename: !fromSearch,
               // With Labs off, an open window still offers its way back.
               canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -3279,6 +3287,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
             return;
+          case "stop-vm":
+            await confirmAndStopThreadVm(threadRef, thread.title);
+            return;
+          case "delete-vm":
+            await confirmAndDeleteThreadVm(threadRef, thread.title);
+            return;
           case "regenerate-title": {
             if (isRegeneratingTitle) return;
             const toast = titleRegenerationToast([
@@ -3312,9 +3326,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }
             return;
           case "copy-thread":
-            void copyThreadReference(
-              threadChipCopyTarget(threadRef, thread.title, configuredHostedAppUrl(), m),
-            );
+            void copyThreadReference(threadChipCopyTarget(threadRef, thread.title, undefined, m));
             return;
           case "copy-thread-id":
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });

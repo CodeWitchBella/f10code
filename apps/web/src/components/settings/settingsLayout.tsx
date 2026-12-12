@@ -1,5 +1,5 @@
 import { SettingsGroup } from "./SettingsGroup";
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { type AuthEnvironmentScope, AuthSettingsWriteScope } from "@t3tools/contracts";
 import { usePrimaryEnvironmentId, usePrimaryEnvironment } from "../../state/environments";
 import { useEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useServerConfigs } from "../../state/entities";
@@ -331,6 +331,7 @@ export function SettingsRow({
   settingField,
   mixed: mixedOverride,
   managed,
+  writeScope = AuthSettingsWriteScope,
   children,
   className,
   ...rowProps
@@ -352,6 +353,8 @@ export function SettingsRow({
   mixed?: boolean;
   /** Why an administrator's policy turns this row's control off, from the contract's denial helpers. */
   managed?: string | undefined;
+  /** The scope the server requires to save this row's keys, when it is not `settings:write`. */
+  writeScope?: AuthEnvironmentScope;
   children?: ReactNode;
 }) {
   const gt = useGT();
@@ -370,6 +373,7 @@ export function SettingsRow({
     settingKeys,
     managedPaths,
     managed,
+    writeScope,
   });
   const clearOverrides = useClearScopedSettings();
   const clearProjectOverrides = useClearProjectOverrides();
@@ -557,23 +561,23 @@ export function useSettingsControlLock({
   settingKeys = EMPTY_SETTING_KEYS,
   managedPaths = EMPTY_MANAGED_PATHS,
   managed,
+  writeScope = AuthSettingsWriteScope,
 }: {
   serverScoped?: boolean | undefined;
   devicePreference?: boolean | undefined;
   settingKeys?: readonly (keyof ServerSettings)[] | undefined;
   managedPaths?: readonly string[] | undefined;
   managed?: string | undefined;
+  /** The scope the server requires to save these keys, when it is not `settings:write`. */
+  writeScope?: AuthEnvironmentScope | undefined;
 }) {
   const gt = useGT();
   const primarySettingsAvailable = usePrimarySettingsAvailable();
   const context = useOptionalSettingsScope();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const primaryEnvironment = usePrimaryEnvironment();
-  const primaryCanWrite = useEnvironmentScope(primaryEnvironmentId, AuthSettingsWriteScope);
-  const writableIds = useEnvironmentsWithScope(
-    context?.connectedEnvironments ?? [],
-    AuthSettingsWriteScope,
-  );
+  const primaryCanWrite = useEnvironmentScope(primaryEnvironmentId, writeScope);
+  const writableIds = useEnvironmentsWithScope(context?.connectedEnvironments ?? [], writeScope);
   const canWriteSettings = context
     ? context.connectedEnvironments.length > 0 &&
       context.connectedEnvironments.every((target) => writableIds.has(target.environmentId))
@@ -736,6 +740,8 @@ export function SettingsPageContainer({
   const targetId = hash.replace(/^#/, "") || null;
   const clearTargetHash = () => {
     void navigate({
+      // Without it the router drops the page's own params (e.g. `vmAllowHost`), keeping only scope.
+      search: true,
       hash: "",
       replace: true,
       resetScroll: false,

@@ -16,6 +16,7 @@ import type {
   ScheduledTaskUpsertInput,
 } from "@t3tools/contracts";
 import {
+  isVmWorkspaceStrategy,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
   MAX_WEBHOOK_FILTERS,
   resolveEnvironmentMachineKind,
@@ -40,11 +41,14 @@ import {
   WEBHOOK_FILTER_OPS,
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
-import { scheduledTaskWorktreeBaseRef } from "@t3tools/client-runtime/scheduled-task-worktree";
 import {
   nextLocalHour,
   scheduleTimeZoneLabel,
 } from "@t3tools/client-runtime/scheduled-task-time-zone";
+import {
+  scheduledTaskWorkspaceStrategy,
+  scheduledTaskWorktreeBaseRef,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
 import type { MessageResolver } from "../../i18n/messages";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigation/native";
@@ -756,7 +760,8 @@ function TaskForm({
           project.id === draft.task?.projectId),
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
-  const automaticBaseRef = draft.workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
+  const startsWorktree = draft.workspace === "worktree" || draft.workspace === "vm";
+  const automaticBaseRef = startsWorktree && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefCwd = automaticBaseRef
     ? (projects.find((project) => project.id === draft.projectId)?.workspaceRoot ?? null)
     : null;
@@ -889,16 +894,12 @@ function TaskForm({
       threadId: draft.threadId,
       ...(draft.threadId === null && draft.task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
-      workspaceStrategy:
-        draft.workspace === "root"
-          ? { type: "root" }
-          : draft.workspace === "existing_worktree"
-            ? { type: "existing_worktree", worktreePath: draft.checkoutPath.trim() }
-            : {
-                type: "worktree",
-                baseRef: worktreeBaseRef,
-                startFromOrigin: draft.startFromOrigin,
-              },
+      workspaceStrategy: scheduledTaskWorkspaceStrategy({
+        mode: draft.workspace,
+        baseRef: worktreeBaseRef,
+        startFromOrigin: draft.startFromOrigin,
+        worktreePath: draft.checkoutPath,
+      }),
       // Tasks have no mode picker; a mode above the administrator's ceiling is refused.
       runtimeMode:
         clampManagedRuntimeMode(config?.managedPolicy, draft.runtimeMode) ?? draft.runtimeMode,
@@ -1092,9 +1093,11 @@ function TaskForm({
             value={
               draft.workspace === "worktree"
                 ? gt`New worktree`
-                : draft.workspace === "root"
-                  ? gt`Project checkout`
-                  : gt`Specific checkout`
+                : draft.workspace === "vm"
+                  ? gt`New VM`
+                  : draft.workspace === "root"
+                    ? gt`Project checkout`
+                    : gt`Specific checkout`
             }
             actions={[
               {
@@ -1102,6 +1105,16 @@ function TaskForm({
                 title: gt`New worktree`,
                 state: draft.workspace === "worktree" ? "on" : undefined,
               },
+              // This app can't start VM threads yet; it keeps a VM task one.
+              ...(draft.task !== null && isVmWorkspaceStrategy(draft.task.workspaceStrategy)
+                ? [
+                    {
+                      id: "vm",
+                      title: gt`New VM`,
+                      state: draft.workspace === "vm" ? ("on" as const) : undefined,
+                    },
+                  ]
+                : []),
               {
                 id: "root",
                 title: gt`Project checkout`,
@@ -1114,11 +1127,11 @@ function TaskForm({
               },
             ]}
             onSelect={(id) => {
-              if (id === "worktree" || id === "root" || id === "existing_worktree")
+              if (id === "worktree" || id === "vm" || id === "root" || id === "existing_worktree")
                 setDraft((current) => ({ ...current, workspace: id }));
             }}
           />
-          {draft.workspace === "worktree" ? (
+          {startsWorktree ? (
             <PickerRow
               label={gt`Base branch`}
               value={resolveNewTaskBranchLabel(

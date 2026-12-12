@@ -1330,11 +1330,7 @@ function RevertUserMessageButton({
           aria-label={gt`Edit from here`}
         />
       }
-      label={
-        <>
-          <T>Edit from here</T>
-        </>
-      }
+      label={<T>Edit from here</T>}
     >
       <PencilIcon className="size-3" />
     </SharedTooltipTrigger>

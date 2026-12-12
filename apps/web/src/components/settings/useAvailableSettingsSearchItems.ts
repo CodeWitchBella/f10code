@@ -13,6 +13,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
+import { offersVmIsolation } from "./VmIsolationSettings.logic";
 import {
   filterAvailableSettingsSearchItems,
   getThreadAutoSettlementSearchAvailability,
@@ -31,6 +32,16 @@ export function useHasMcpGatewayEnvironment() {
   const { environments } = useEnvironments();
   return environments.some(
     (environment) => environment.serverConfig?.settings.mcpGatewayEnabled === true,
+  );
+}
+
+/** Any connected server that could run VM threads; gates the VM threads page, nav and search. */
+export function useHasVmIsolationEnvironment() {
+  const { environments } = useEnvironments();
+  return environments.some(
+    (environment) =>
+      environment.connection.phase === "connected" &&
+      offersVmIsolation(environment.serverConfig?.vmAvailability),
   );
 }
 
@@ -53,6 +64,7 @@ export function useAvailableSettingsSearchItems() {
         environment.connection.phase === "connected" &&
         environment.serverConfig?.environment.capabilities.fastWorktreeCheckout === true,
     ) === true;
+  const hasVmIsolationEnvironment = useHasVmIsolationEnvironment();
   const hasAgentFeedbackEnvironment =
     environments.some(
       (environment) =>
@@ -98,6 +110,7 @@ export function useAvailableSettingsSearchItems() {
     managedTunnelActive,
     hasPeerLinkHost,
     hasFastWorktreeCheckoutEnvironment,
+    hasVmIsolationEnvironment,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,

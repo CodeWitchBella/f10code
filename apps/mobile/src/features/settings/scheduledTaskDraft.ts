@@ -20,6 +20,10 @@ import {
   type WebhookFilterDraft,
 } from "@t3tools/client-runtime/scheduled-task-webhook";
 import {
+  scheduledTaskWorkspaceMode,
+  type ScheduledTaskWorkspaceMode,
+} from "@t3tools/client-runtime/scheduled-task-worktree";
+import {
   resolveProjectSettings,
   type LegacyProjectSettingsFields,
 } from "@t3tools/shared/projectSettings";
@@ -197,7 +201,7 @@ export function scheduleFromDraft(draft: ScheduleDraft): ScheduledTaskUpsertSche
   };
 }
 
-type Workspace = "worktree" | "root" | "existing_worktree";
+type Workspace = ScheduledTaskWorkspaceMode;
 export type ScheduledTaskDraft = {
   readonly task: ScheduledTask | null;
   readonly title: string;
@@ -270,7 +274,7 @@ export function unbindDraftFromThread(draft: ScheduledTaskDraft): ScheduledTaskD
 
 function workspaceDraft(strategy: ScheduledTask["workspaceStrategy"]) {
   return {
-    workspace: strategy.type,
+    workspace: scheduledTaskWorkspaceMode(strategy),
     baseRef: strategy.type === "worktree" ? strategy.baseRef : "",
     checkoutPath: strategy.type === "existing_worktree" ? strategy.worktreePath : "",
     startFromOrigin: strategy.type === "worktree" ? (strategy.startFromOrigin ?? false) : true,

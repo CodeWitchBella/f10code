@@ -1,6 +1,6 @@
 import { ComposerSelectControl } from "./chat/ComposerControl";
 import { ComposerContextLabel } from "./ComposerContextLabel";
-import { FolderGit2Icon, FolderGitIcon, FolderIcon } from "lucide-react";
+import { BoxIcon, FolderGit2Icon, FolderGitIcon, FolderIcon } from "lucide-react";
 import { memo, type MouseEvent as ReactMouseEvent } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -8,8 +8,15 @@ import {
   resolveCurrentWorkspaceLabel,
   resolveEnvModeLabel,
   resolveLockedWorkspaceLabel,
+  resolveVmCheckoutWorkspaceLabel,
+  resolveVmWorkspaceLabel,
+  resolveWorktreeStartsVmNote,
+  workspaceChoiceOf,
   type EnvMode,
+  type WorkspaceChoice,
 } from "./BranchToolbar.logic";
+import { WorkspaceItemContent } from "./WorkspaceItemContent";
+import type { VmWorkspaceOption } from "./vmIsolation.logic";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { PreviousWorktreeItemContent } from "./PreviousWorktreeItemContent";
 import {
@@ -32,7 +39,11 @@ interface BranchToolbarEnvModeSelectorProps {
   envLocked: boolean;
   effectiveEnvMode: EnvMode;
   activeWorktreePath: string | null;
-  onEnvModeChange: (mode: EnvMode) => void;
+  onEnvModeChange: (mode: WorkspaceChoice) => void;
+  vmSelected: boolean;
+  vmOption: VmWorkspaceOption | null;
+  /** "VM threads only": the current checkout can't be chosen and a new worktree starts a VM thread. */
+  hostWorkspacesRefused: boolean;
   previousWorktreeLabel?: string | null;
   previousWorktreeBranch?: string | null;
   onUsePreviousWorktree?: () => void;
@@ -44,6 +55,9 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   effectiveEnvMode,
   activeWorktreePath,
   onEnvModeChange,
+  vmSelected,
+  vmOption,
+  hostWorkspacesRefused,
   previousWorktreeLabel,
   previousWorktreeBranch = null,
   onUsePreviousWorktree,
@@ -56,12 +70,22 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
     "composer.workspace",
   );
   const showPreviousWorktree = Boolean(previousWorktreeLabel && onUsePreviousWorktree);
+  // A VM on the checkout runs in the project folder; an existing worktree has its own checkout.
+  const offersVmCheckout = vmOption !== null && activeWorktreePath === null;
+  const vmLabel = (locked: boolean) =>
+    !locked && effectiveEnvMode === "local"
+      ? resolveVmCheckoutWorkspaceLabel(m)
+      : resolveVmWorkspaceLabel(locked, m);
   const envModeItems = [
     {
       value: "local",
       label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),
     },
     { value: "worktree", label: resolveEnvModeLabel("worktree", m) },
+    ...(vmOption ? [{ value: "vm", label: resolveVmWorkspaceLabel(false, m) }] : []),
+    ...(offersVmCheckout
+      ? [{ value: "vm-checkout", label: resolveVmCheckoutWorkspaceLabel(m) }]
+      : []),
     ...(showPreviousWorktree && previousWorktreeLabel
       ? [{ value: PREVIOUS_WORKTREE_SELECT_VALUE, label: previousWorktreeLabel }]
       : []),
@@ -79,7 +103,9 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         className="inline-flex h-7 min-w-0 items-center gap-1.5 border border-transparent px-1.75 font-normal text-muted-foreground/70 text-sm sm:h-6 sm:text-xs"
         data-composer-context-control
       >
-        {activeWorktreePath ? (
+        {vmSelected ? (
+          <BoxIcon className="size-3" />
+        ) : activeWorktreePath ? (
           <FolderGitIcon className="size-3" />
         ) : effectiveEnvMode === "worktree" ? (
           <FolderGit2Icon className="size-3" />
@@ -87,9 +113,11 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           <FolderIcon className="size-3" />
         )}
         <ComposerContextLabel>
-          {forceNewWorktree
-            ? resolveEnvModeLabel("worktree", m)
-            : resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)}
+          {vmSelected
+            ? vmLabel(envLocked)
+            : forceNewWorktree
+              ? resolveEnvModeLabel("worktree", m)
+              : resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m)}
         </ComposerContextLabel>
       </span>
     );
@@ -98,10 +126,12 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       <SharedTooltipTrigger
         render={lockedRow}
         label={
-          forceNewWorktree
-            ? gt`Each model starts in its own worktree.`
-            : (activeWorktreePath ??
-              resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m))
+          vmSelected
+            ? (vmOption?.note ?? vmLabel(envLocked))
+            : forceNewWorktree
+              ? gt`Each model starts in its own worktree.`
+              : (activeWorktreePath ??
+                resolveLockedWorkspaceLabel(activeWorktreePath, effectiveEnvMode, m))
         }
       />
     );
@@ -110,13 +140,13 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   return (
     <Select
       modal={false}
-      value={effectiveEnvMode}
+      value={workspaceChoiceOf(vmSelected, effectiveEnvMode)}
       onValueChange={(value: string | null) => {
         if (value === PREVIOUS_WORKTREE_SELECT_VALUE) {
           onUsePreviousWorktree?.();
           return;
         }
-        onEnvModeChange(value as EnvMode);
+        onEnvModeChange(value as WorkspaceChoice);
       }}
       items={envModeItems}
     >
@@ -133,14 +163,18 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         }
         label={
           <>
-            {effectiveEnvMode === "worktree"
-              ? resolveEnvModeLabel("worktree", m)
-              : resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
+            {vmSelected
+              ? vmLabel(false)
+              : effectiveEnvMode === "worktree"
+                ? resolveEnvModeLabel("worktree", m)
+                : resolveCurrentWorkspaceLabel(activeWorktreePath, m)}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
         }
       >
-        {effectiveEnvMode === "worktree" ? (
+        {vmSelected ? (
+          <BoxIcon className="size-3" />
+        ) : effectiveEnvMode === "worktree" ? (
           <FolderGit2Icon className="size-3" />
         ) : activeWorktreePath ? (
           <FolderGitIcon className="size-3" />
@@ -154,13 +188,17 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
       <SelectPopup
         alignItemWithTrigger={false}
         {...composerFloatingLayerProps}
-        className={showPreviousWorktree ? "w-[min(21rem,calc(100vw-2rem))]" : undefined}
+        className={
+          showPreviousWorktree || vmOption?.note || hostWorkspacesRefused
+            ? "w-[min(21rem,calc(100vw-2rem))]"
+            : undefined
+        }
       >
         <SelectGroup>
           <SelectGroupLabel>
             <T>Workspace</T>
           </SelectGroupLabel>
-          <SelectItem value="local">
+          <SelectItem value="local" disabled={hostWorkspacesRefused}>
             <span className="inline-flex items-center gap-1.5">
               {activeWorktreePath ? (
                 <FolderGitIcon className="size-3" />
@@ -171,11 +209,30 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
             </span>
           </SelectItem>
           <SelectItem value="worktree">
-            <span className="inline-flex items-center gap-1.5">
-              <FolderGit2Icon className="size-3" />
-              {resolveEnvModeLabel("worktree", m)}
-            </span>
+            <WorkspaceItemContent
+              icon={FolderGit2Icon}
+              label={resolveEnvModeLabel("worktree", m)}
+              note={hostWorkspacesRefused ? resolveWorktreeStartsVmNote(m) : null}
+            />
           </SelectItem>
+          {vmOption ? (
+            <SelectItem value="vm" disabled={vmOption.disabledReason !== null}>
+              <WorkspaceItemContent
+                icon={BoxIcon}
+                label={resolveVmWorkspaceLabel(false, m)}
+                note={vmOption.note}
+              />
+            </SelectItem>
+          ) : null}
+          {offersVmCheckout ? (
+            <SelectItem value="vm-checkout" disabled={vmOption.disabledReason !== null}>
+              <WorkspaceItemContent
+                icon={BoxIcon}
+                label={resolveVmCheckoutWorkspaceLabel(m)}
+                note={vmOption.note}
+              />
+            </SelectItem>
+          ) : null}
           {showPreviousWorktree && previousWorktreeLabel ? (
             <SelectItem value={PREVIOUS_WORKTREE_SELECT_VALUE}>
               <PreviousWorktreeItemContent branch={previousWorktreeBranch} />
