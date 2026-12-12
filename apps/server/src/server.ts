@@ -23,6 +23,7 @@ import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts"
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -346,11 +347,21 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
         const settings = yield* ServerSettings.ServerSettingsService;
+        // For vm:prove's throwaway server: below the setting's one-minute floor.
+        const idleSeconds = yield* Config.Number("T3CODE_VM_IDLE_TIMEOUT_SECONDS").pipe(
+          Config.option,
+          Effect.orDie,
+        );
         return {
           baseDir: config.baseDir,
           stateDir: config.stateDir,
           settings: settings.getSettings.pipe(
-            Effect.map((current) => current.vm),
+            Effect.map((current) =>
+              Option.match(idleSeconds, {
+                onNone: () => current.vm,
+                onSome: (seconds) => ({ ...current.vm, idleTimeoutMinutes: seconds / 60 }),
+              }),
+            ),
             Effect.orDie,
           ),
           installIsolatedCommand: yield* installLauncherCommand,

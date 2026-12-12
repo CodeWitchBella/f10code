@@ -28,6 +28,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Config from "effect/Config";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -4279,4 +4280,17 @@ export const layerWithOptions = (
     }),
   );
 
-export const layer = layerWithOptions();
+// For vm:prove's throwaway server, which waits on Claude's session idling out.
+export const layer = Config.Number("T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS").pipe(
+  Config.option,
+  Effect.map((seconds) =>
+    layerWithOptions(
+      Option.match(seconds, {
+        onNone: () => ({}),
+        onSome: (value) => ({ idleTimeoutMs: value * 1000 }),
+      }),
+    ),
+  ),
+  Effect.orDie,
+  Layer.unwrap,
+);

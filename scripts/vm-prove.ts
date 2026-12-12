@@ -83,6 +83,10 @@ const GUEST_PROBE_PATH = "/tmp/t3-vm-prove.ts";
 const KEPT_RUNNING = "Kept an idle VM running";
 const HIBERNATED = "Hibernated an idle VM";
 const IDLE_DECISIONS = [KEPT_RUNNING, HIBERNATED, "Could not hibernate a VM"];
+// The server's idle timeouts, shortened so the hibernation probe waits seconds, not minutes.
+// Claude's session outlasts probe 6, which needs it awake.
+const VM_IDLE_SECONDS = 10;
+const CLAUDE_SESSION_IDLE_SECONDS = 20;
 // Holds a TLS connection through the host proxy open until killed, as a polling guest HTTP client
 // would. It asks every 5 s: the server closes one that sends nothing after 15 s.
 const HOLDER_SCRIPT = `const net = require("node:net");
@@ -1312,6 +1316,8 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     LANG: env.LANG,
     XDG_RUNTIME_DIR: env.XDG_RUNTIME_DIR,
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+    T3CODE_VM_IDLE_TIMEOUT_SECONDS: String(VM_IDLE_SECONDS),
+    T3CODE_PROVIDER_SESSION_IDLE_TIMEOUT_SECONDS: String(CLAUDE_SESSION_IDLE_SECONDS),
   };
   const cli = (args: ReadonlyArray<string>) =>
     exec(node, ["apps/server/src/bin.ts", ...args, "--base-dir", base], {
@@ -2205,7 +2211,7 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
 });
 
 /**
- * With a 1-minute idle timeout: a guest connection through the proxy keeps the idle VM running,
+ * With the server's short idle timeouts: a guest connection through the proxy keeps the idle VM running,
  * and once it closes the VM hibernates and the next terminal restores what it left running.
  */
 const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input: {
@@ -2219,8 +2225,7 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
 }) {
   const P = "8 hibernation";
   const claudeBefore = yield* input.terminal.shell(CLAUDE_PIDS, "the Claude process");
-  yield* Console.log(`  probe ${P} (a few minutes of idle timeouts)`);
-  yield* input.client["server.updateSettings"]({ patch: { vm: { idleTimeoutMinutes: 1 } } });
+  yield* Console.log(`  probe ${P} (idle timeouts of ${VM_IDLE_SECONDS} s)`);
   const states: Array<string> = [];
   const hibernated = yield* Deferred.make<void>();
   yield* input.client.subscribeVmState({ threadId: input.threadId }).pipe(
@@ -2241,8 +2246,8 @@ const proveHibernation = Effect.fn("vmProve.proveHibernation")(function* (input:
       Effect.map((all) =>
         Option.flatMap(all, (decisions) => Option.fromNullishOr(decisions[seen])),
       ),
-      // Claude keeps its session, and with it the VM, for a few minutes after the turn.
-      Effect.timeoutOrElse({ duration: "6 minutes", orElse: () => Effect.succeedNone }),
+      // Claude's session, and with it the VM, is held until it idles out after the turn.
+      Effect.timeoutOrElse({ duration: "2 minutes", orElse: () => Effect.succeedNone }),
       Effect.map(Option.getOrElse(() => "(no idle timeout fired)")),
     );
   });
