@@ -2771,11 +2771,24 @@ function OpenCommandPaletteDialog(props: {
     setIsRemoteProjectCloning(false);
     if (startResult._tag === "Failure") {
       if (!isAtomCommandInterrupted(startResult)) {
+        const error = squashAtomCommandFailure(startResult);
+        const override = hostFolderOverrideOf(error);
+        const environment = environments.find(
+          (candidate) => candidate.environmentId === addProjectCloneFlow.environmentId,
+        );
+        if (override !== null && environment !== undefined) {
+          openHostFolderAccess({
+            kind: "grant",
+            override,
+            machine: hostCommandMachine(environment, primaryEnvironmentId),
+          });
+          return;
+        }
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: gt`Clone failed`,
-            description: errorMessage(squashAtomCommandFailure(startResult), m),
+            description: errorMessage(error, m),
           }),
         );
       }
@@ -3715,7 +3728,7 @@ function OpenCommandPaletteDialog(props: {
                 : willCreateProjectPath
                   ? {
                       emptyStateMessage: browseSandboxed
-                        ? gt`Press Enter to add this folder as a project.`
+                        ? gt`Press Enter to add this folder. It must already exist: create it first if it doesn't.`
                         : gt`Press Enter to create this folder and add it as a project.`,
                     }
                   : isThreadSearchPending

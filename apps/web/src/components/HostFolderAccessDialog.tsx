@@ -41,7 +41,8 @@ export interface HostFolderRevoke {
 
 /** The grant command a sandboxed server answered a project add with, if that is the failure. */
 export function hostFolderOverrideOf(error: unknown): HostFolderOverride | null {
-  return Predicate.isTagged(error, "ProjectMutationError") &&
+  return (Predicate.isTagged(error, "ProjectMutationError") ||
+    Predicate.isTagged(error, "SourceControlRepositoryError")) &&
     Predicate.hasProperty(error, "hostFolderOverride")
     ? (error.hostFolderOverride as HostFolderOverride)
     : null;
@@ -71,6 +72,8 @@ const useRequest = create<{ request: HostFolderAccessRequest | null; session: nu
 export function openHostFolderAccess(request: HostFolderAccessRequest) {
   useRequest.setState((state) => ({ request, session: state.session + 1 }));
 }
+
+export const isHostFolderAccessOpen = () => useRequest.getState().request !== null;
 
 function close() {
   useRequest.setState({ request: null });
@@ -180,8 +183,8 @@ function HostFolderAccessContent({ request }: { readonly request: HostFolderAcce
               <code>
                 <Var>{override.path}</Var>
               </code>{" "}
-              yet. Run this in a terminal on this computer, restart <Var>{app}</Var>, then add the
-              folder again.
+              yet. Create the folder on this computer if it doesn't exist, since Flatpak skips
+              missing folders. Then run this in a terminal, restart <Var>{app}</Var>, and try again.
             </T>
           ) : (
             <T>
@@ -189,8 +192,9 @@ function HostFolderAccessContent({ request }: { readonly request: HostFolderAcce
               <code>
                 <Var>{override.path}</Var>
               </code>{" "}
-              yet. Run this in a terminal on <Var>{request.machine}</Var>, restart <Var>{app}</Var>{" "}
-              there, then add the folder again.
+              yet. Create the folder on <Var>{request.machine}</Var> if it doesn't exist, since
+              Flatpak skips missing folders. Then run this in a terminal there, restart{" "}
+              <Var>{app}</Var> there, and try again.
             </T>
           )}
         </DialogDescription>

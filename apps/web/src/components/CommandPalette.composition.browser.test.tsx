@@ -2,7 +2,14 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { CommandId, EnvironmentId, ProjectId, ProjectMutationError } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  ProjectMutationError,
+  SourceControlProviderKind,
+  SourceControlRepositoryError,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -43,6 +50,13 @@ const scopes = vi.hoisted(() => ({
       >
     >(),
   waitForProject: vi.fn<() => Promise<EnvironmentProject | undefined>>(),
+  startClone:
+    vi.fn<
+      () => Promise<
+        | { _tag: "Success"; value: { projectId: string } }
+        | { _tag: "Failure"; cause: Cause.Cause<unknown> }
+      >
+    >(),
 }));
 const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = false) => {
   scopes.denied = deniedScope;
@@ -59,6 +73,9 @@ const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = 
   });
   scopes.isBrowsePending = isBrowsePending;
   scopes.waitForProject.mockReset().mockResolvedValue(undefined);
+  scopes.startClone
+    .mockReset()
+    .mockResolvedValue({ _tag: "Success", value: { projectId: "project-cloned" } });
 };
 
 vi.mock("@effect/atom-react", async (original) => ({
@@ -100,7 +117,9 @@ vi.mock("../state/use-atom-command", () => ({
         ? scopes.addProject
         : command === projectEnvironment.moveThreadWorkspace
           ? scopes.moveWorkspace
-          : async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
+          : command === sourceControlEnvironment.startProjectClone
+            ? scopes.startClone
+            : async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
 }));
 vi.mock("../state/use-atom-query-runner", () => ({
   // Doubles as the add-project folder scan, which finds nothing to track.
@@ -298,4 +317,41 @@ it("shows the grant command when a sandboxed server can't see the folder yet", a
     .toBeVisible();
   await expect.element(page.getByText(grantCommand, { exact: false })).toBeVisible();
   expect(scopes.openDraft).not.toHaveBeenCalled();
+});
+
+it("shows the grant command when a sandboxed server can't keep the clone's folder", async () => {
+  setup();
+  scopes.sandboxed = true;
+  const grantCommand = "flatpak override --user --filesystem=/home/ada/code app.f10code.F10Code";
+  scopes.startClone.mockResolvedValue({
+    _tag: "Failure",
+    cause: Cause.fail(
+      new SourceControlRepositoryError({
+        provider: SourceControlProviderKind.make("unknown"),
+        operation: "cloneRepository",
+        detail: "This app runs in a sandbox and can't see /home/ada/code yet.",
+        hostFolderOverride: {
+          kind: "command",
+          path: "/home/ada/code",
+          grantCommand,
+          revokeCommand: grantCommand.replace("--filesystem", "--nofilesystem"),
+        },
+      }),
+    ),
+  });
+  await using _screen = await render(
+    <>
+      <CommandPalette>{null}</CommandPalette>
+      <HostFolderAccessDialogHost />
+    </>,
+  );
+  await submitProjectAdd("Git URL", "https://example.com/ada/app.git");
+  await page.getByRole("combobox").fill("/home/ada/code/app");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("heading", { name: "Give F10 Code access to this folder" }))
+    .toBeVisible();
+  await expect.element(page.getByText(grantCommand, { exact: false })).toBeVisible();
+  expect(scopes.startClone).toHaveBeenCalledOnce();
+  await userEvent.keyboard("{Escape}");
 });

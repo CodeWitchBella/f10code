@@ -37,7 +37,12 @@ import { createModelSelection, pickModelSelection } from "@t3tools/shared/model"
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
-import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
+import {
+  APP_BASE_NAME,
+  APP_VERSION,
+  HOSTED_APP_CHANNEL,
+  HOSTED_APP_CHANNEL_LABEL,
+} from "../../branding";
 import { WEBSITE_URL } from "@t3tools/shared/distribution";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
@@ -2085,7 +2090,7 @@ export function ThreadsSettingsPanel() {
           description={
             sandboxedProjectsFolder === null
               ? gt`Leave empty to use "~/" when the Add Project browser opens.`
-              : gt`Leave empty to clone into the app's own projects folder.`
+              : gt`Leave empty to clone into the app's own projects folder. ${{ app: APP_BASE_NAME }} clones elsewhere only into a folder you've given it; a clone there shows the command to run.`
           }
           resetAction={
             settings.addProjectBaseDirectory !== addProjectBaseDirectoryDefault ? (
