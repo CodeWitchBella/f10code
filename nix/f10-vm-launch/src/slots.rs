@@ -448,6 +448,31 @@ pub fn release(
     Ok(true)
 }
 
+/// Drops the entries of the home whose `vm/slots` is `slots_dir` once their folder is gone and
+/// their unit isn't loaded, as after that home is removed; how many. Others stay.
+pub fn forget_home(
+    map_dir: &Path,
+    slots_dir: &str,
+    unit_loaded: &mut dyn FnMut(&str) -> bool,
+) -> Result<usize, Failure> {
+    if !map_dir.join(MAP_FILE).exists() {
+        return Ok(0);
+    }
+    let _lock = lock(map_dir)?;
+    let mut entries = read(map_dir)?;
+    let before = entries.len();
+    entries.retain(|entry| {
+        entry.slots_dir != slots_dir
+            || present_elsewhere(&entry.slots_dir, entry.slot)
+            || entry.unit.as_deref().is_some_and(&mut *unit_loaded)
+    });
+    let dropped = before - entries.len();
+    if dropped > 0 {
+        write(map_dir, &entries)?;
+    }
+    Ok(dropped)
+}
+
 /// Whether the map gives `slot` in `slots_dir` to `vm`.
 pub fn assigned(entries: &[Entry], slots_dir: &str, vm: &str, slot: u64) -> bool {
     entries
@@ -996,5 +1021,48 @@ mod tests {
             .unwrap(),
             1
         );
+    }
+
+    #[test]
+    fn forgets_a_removed_homes_entries_but_running_ones() {
+        let scratch = Scratch::new("forget");
+        let (app, prove) = (scratch.home("app"), scratch.home("prove"));
+        let c = "00000000000000cc";
+        for vm in [A, c] {
+            allocate(
+                &scratch.map(),
+                &app,
+                vm,
+                10,
+                Limits::default(),
+                &mut none_loaded(),
+            )
+            .unwrap();
+        }
+        allocate(
+            &scratch.map(),
+            &prove,
+            B,
+            10,
+            Limits::default(),
+            &mut none_loaded(),
+        )
+        .unwrap();
+        let home = app.path.clone();
+        drop(app);
+        std::fs::remove_dir_all(scratch.0.join("app/vm")).unwrap();
+
+        let mut c_runs = |unit: &str| unit == unit_of(c);
+        assert_eq!(forget_home(&scratch.map(), &home, &mut c_runs).unwrap(), 1);
+        let left: Vec<String> = read(&scratch.map())
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.vm)
+            .collect();
+        assert_eq!(left, [c, B]);
+        // With no map there is nothing to forget, and no map folder is made for it.
+        let empty = scratch.0.join("no-map");
+        assert_eq!(forget_home(&empty, &home, &mut none_loaded()).unwrap(), 0);
+        assert!(!empty.exists());
     }
 }

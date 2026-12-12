@@ -35,6 +35,14 @@
 //!       and answers in JSON lines, starting VMs `isolated` in DIR/slots/<slot> with the launcher,
 //!       Firecracker and bwrap beside itself, or root's launcher (broker.rs).
 //!
+//!   f10-vm-launch broker install
+//!       On the host, from a Flatpak's deploy folder
+//!       (`<flatpak info --show-location>/files/libexec/f10-vm/f10-vm-launch`): writes the
+//!       broker's socket and service user units, running `broker` through the branch's `active`
+//!       link on `~/.var/app/<app id>/data/f10/vm`, enables the socket, and writes the uninstall
+//!       script `~/.local/share/f10code-vm/uninstall`. Again from either branch switches to it.
+//!       The broker's `remove-setup` op undoes it all and deletes that VM folder (setup.rs).
+//!
 //!   f10-vm-launch slot allocate --map DIR --slots-dir DIR --vm ID
 //!   f10-vm-launch slot release --map DIR --slots-dir DIR --vm ID
 //!       The user's isolated slot map, `DIR/slots.json` under `flock` on `DIR/slots.lock`
@@ -92,6 +100,7 @@ mod ids;
 mod json;
 mod probe;
 mod seccomp;
+mod setup;
 mod sha256;
 mod slots;
 mod sys;
@@ -558,6 +567,7 @@ fn main() {
         match command {
             Command::Probe => std::process::exit(probe::run()),
             Command::Broker(args) => broker::run(args),
+            Command::BrokerInstall => setup::install(),
             Command::Slot(args) => slot(args),
             Command::Isolated(args) => isolated(args),
             Command::Contained(args) => contained(args),

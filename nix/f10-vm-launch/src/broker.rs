@@ -26,7 +26,7 @@ use crate::slots::{self, SLOT_LIMIT};
 use crate::{
     caller_ranges, failure, ids, open_slot_dir, sys, Failure, EXIT_IDS, EXIT_SYSTEM, EXIT_USAGE,
 };
-use crate::{host_probe, json};
+use crate::{host_probe, json, setup};
 
 /// The one protocol this broker speaks; servers list the numbers they work with.
 pub const PROTOCOL: u64 = 1;
@@ -104,6 +104,9 @@ pub enum Request {
     Slots,
     /// The host facts a sandboxed server can't see (`host_probe`).
     Probe,
+    /// Stops this home's VMs, deletes the broker's own `vm/` and removes its units and the
+    /// uninstall script (setup.rs). Takes nothing from the caller.
+    RemoveSetup,
 }
 
 /// `f10-vm-<16 hex digits>.service`, as `vmUnitName` makes them.
@@ -155,7 +158,7 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "list" | "probe" => &[],
         "read" | "watch" => &["unit"],
         "allocate" | "release" => &["unit"],
-        "slots" => &[],
+        "slots" | "remove-setup" => &[],
         _ => return Err(format!("unknown op {}", json::string(op))),
     };
     if let Some((key, _)) = fields
@@ -195,6 +198,7 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
             unit: unit_name(string("unit")?)?,
         },
         "slots" => Request::Slots,
+        "remove-setup" => Request::RemoveSetup,
         _ => Request::Watch {
             unit: unit_name(string("unit")?)?,
         },
@@ -671,6 +675,30 @@ impl Session {
                     "{{\"type\":\"slots\",\"slots\":[{}]}}",
                     listed.join(",")
                 ))
+            }
+            Request::RemoveSetup => {
+                for unit in units_here(install)? {
+                    let mut body = dbus::Writer::default();
+                    body.str(&unit);
+                    body.str("replace");
+                    match self.run_job("StopUnit", "ss", &body.bytes) {
+                        Err(refusal) if !is_missing(&refusal) => return Err(refusal),
+                        _ => {}
+                    }
+                }
+                setup::remove_vm_dir(std::path::Path::new(&install.vm_dir))?;
+                slots::forget_home(
+                    &slots::user_map_dir()?,
+                    &install.slots_dir().to_string_lossy(),
+                    &mut |unit| !matches!(self.read(unit), Ok(None)),
+                )?;
+                setup::remove_setup_files(&setup::Paths::from_env()?)?;
+                // Answered before the socket goes. Stopped before the reload, which would drop
+                // its RemoveOnStop= with its file; this process outlives it (only After= on it).
+                let replied = self.send("{\"type\":\"done\"}");
+                setup::run_job(&mut self.bus, "StopUnit", setup::SOCKET_UNIT)?;
+                setup::reload(&mut self.bus)?;
+                replied
             }
             Request::Probe => unreachable!("run answers probe before connecting"),
         }
@@ -1325,6 +1353,24 @@ mod tests {
         assert!(op(r#""op":"allocate","unit":"dbus.service""#).is_err());
         assert!(op(r#""op":"slots","map":"/""#).is_err());
         assert_eq!(vm_of(UNIT_NAME), "0123456789abcdef");
+    }
+
+    #[test]
+    fn remove_setup_takes_nothing_from_the_caller() {
+        let op = |text: &str| parse_request(format!(r#"{{"protocol":1,{text}}}"#).as_bytes());
+        assert_eq!(op(r#""op":"remove-setup""#), Ok(Request::RemoveSetup));
+        // It deletes the broker's own VM folder: never one the request names.
+        for payload in [
+            r#""vmDir":"/home/u""#,
+            r#""path":"/""#,
+            r#""unit":"f10-vm-0123456789abcdef.service""#,
+        ] {
+            assert_eq!(
+                op(&format!(r#""op":"remove-setup",{payload}"#))
+                    .map_err(|m| m.starts_with("remove-setup takes no")),
+                Err(true)
+            );
+        }
     }
 
     #[test]
