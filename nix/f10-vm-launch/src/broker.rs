@@ -677,6 +677,10 @@ impl Session {
                 ))
             }
             Request::RemoveSetup => {
+                // Held until the folder, the map entries and the units are gone: an allocate or
+                // start racing this waits, then finds no `vm/slots` (66) or no entry (78).
+                let map_dir = slots::user_map_dir()?;
+                let lock = slots::lock(&map_dir)?;
                 for unit in units_here(install)? {
                     let mut body = dbus::Writer::default();
                     body.str(&unit);
@@ -688,11 +692,13 @@ impl Session {
                 }
                 setup::remove_vm_dir(std::path::Path::new(&install.vm_dir))?;
                 slots::forget_home(
-                    &slots::user_map_dir()?,
+                    &map_dir,
+                    &lock,
                     &install.slots_dir().to_string_lossy(),
                     &mut |unit| !matches!(self.read(unit), Ok(None)),
                 )?;
                 setup::remove_setup_files(&setup::Paths::from_env()?)?;
+                drop(lock);
                 // Answered before the socket goes. Stopped before the reload, which would drop
                 // its RemoveOnStop= with its file; this process outlives it (only After= on it).
                 let replied = self.send("{\"type\":\"done\"}");

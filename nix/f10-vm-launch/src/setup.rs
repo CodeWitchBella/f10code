@@ -234,10 +234,11 @@ rm -f -- "$units_dir/sockets.target.wants/{socket_unit}" "$units_dir/{socket_uni
 systemctl --user daemon-reload
 systemctl --user reset-failed 'f10code-vm-broker*' 2>/dev/null
 
-# Only where no symlink leads elsewhere since install.
-if [ -d "$vm_parent" ] && [ "$(cd -P -- "$vm_parent" && pwd)" = "$vm_parent" ]; then
-  rm -rf --one-file-system -- "$vm_dir"
-fi
+# Only where no symlink leads elsewhere since install, removed from inside that folder so a link
+# swapped in afterwards can't redirect it. rm never follows links when recursing (GNU, and uutils
+# since 0.3); uutils enforces --one-file-system from 0.10 only, but a sandbox can't mount on the host.
+( cd -P -- "$vm_parent" 2>/dev/null && [ "$(pwd)" = "$vm_parent" ] &&
+  rm -rf --one-file-system -- "${{vm_dir##*/}}" )
 
 rm -f -- "$script"
 rmdir -- "${{script%/*}}" 2>/dev/null
@@ -284,9 +285,12 @@ pub fn write_setup(paths: &Paths, deploy: &Deploy, vm_dir: &Path) -> Result<bool
         let shown = path.display().to_string();
         move |error: io::Error| failure(EXIT_SYSTEM, format!("{shown}: {error}"))
     };
-    let socket_changed = write_if_changed(&paths.socket(), &socket_unit(&deploy.app_id), 0o644)
-        .map_err(system(&paths.socket()))?;
+    // Every text first: a path a unit can't hold refuses before anything is written.
+    let socket = socket_unit(&deploy.app_id);
     let service = service_unit(&deploy.active_launcher, vm_dir)?;
+    let script = uninstall_script(paths, vm_dir);
+    let socket_changed =
+        write_if_changed(&paths.socket(), &socket, 0o644).map_err(system(&paths.socket()))?;
     write_if_changed(&paths.service(), &service, 0o644).map_err(system(&paths.service()))?;
     let link = paths.enabled_link();
     if std::fs::read_link(&link).ok().as_deref() != Some(paths.socket().as_path()) {
@@ -300,8 +304,7 @@ pub fn write_setup(paths: &Paths, deploy: &Deploy, vm_dir: &Path) -> Result<bool
         })();
         made.map_err(system(&link))?;
     }
-    write_if_changed(&paths.script, &uninstall_script(paths, vm_dir), 0o700)
-        .map_err(system(&paths.script))?;
+    write_if_changed(&paths.script, &script, 0o700).map_err(system(&paths.script))?;
     Ok(socket_changed)
 }
 
@@ -756,7 +759,8 @@ mod tests {
         assert!(script.contains("\nunits_dir='/cfg/systemd/user'\n"));
         assert!(script.contains("\nscript='/home/o'\\''neil/.local/share/f10code-vm/uninstall'\n"));
         assert!(script.contains("systemctl --user disable --now f10code-vm-broker.socket"));
-        assert!(script.contains("rm -rf --one-file-system -- \"$vm_dir\""));
+        assert!(script.contains("cd -P -- \"$vm_parent\""));
+        assert!(script.contains("rm -rf --one-file-system -- \"${vm_dir##*/}\""));
         assert!(script.contains("rm -f -- \"$script\""));
     }
 
@@ -855,6 +859,70 @@ mod tests {
             .unwrap();
         assert!(output.status.success(), "{output:?}");
         assert!(victim.exists());
+        assert!(!paths.script.exists());
+    }
+
+    /// The real `rm` on `PATH`.
+    fn real_rm() -> PathBuf {
+        std::env::var("PATH")
+            .unwrap_or_default()
+            .split(':')
+            .map(|dir| Path::new(dir).join("rm"))
+            .find(|path| path.is_file())
+            .unwrap()
+    }
+
+    #[test]
+    fn the_script_removes_from_inside_the_checked_folder() {
+        let scratch = Scratch::new("script-race");
+        let paths = scratch.paths();
+        let app = scratch.home().join(".var/app/app.f10code.F10Code");
+        let vm_dir = app.join("data/f10/vm");
+        std::fs::create_dir_all(vm_dir.join("slots/00000")).unwrap();
+        write_setup(&paths, &deploy(), &vm_dir).unwrap();
+        let victim = scratch.0.join("victim");
+        std::fs::create_dir_all(victim.join("f10/vm/keep")).unwrap();
+
+        // A still-running sandbox swaps `data` for a link between the script's check and its rm.
+        let bin = scratch.0.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("systemctl"), "#!/bin/sh\n").unwrap();
+        let rm = format!(
+            "#!/bin/sh\ncase \"$*\" in *-rf*) mv '{app}/data' '{app}/data.moved'; ln -s '{victim}' '{app}/data' ;; esac\nexec '{real}' \"$@\"\n",
+            app = app.display(),
+            victim = victim.display(),
+            real = real_rm().display()
+        );
+        std::fs::write(bin.join("rm"), rm).unwrap();
+        for name in ["systemctl", "rm"] {
+            std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        let output = std::process::Command::new("sh")
+            .arg(&paths.script)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    bin.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(victim.join("f10/vm/keep").exists());
+        assert!(!app.join("data.moved/f10/vm").exists());
+        assert!(app.join("data.moved/f10").exists());
+    }
+
+    #[test]
+    fn a_refused_path_writes_nothing() {
+        let scratch = Scratch::new("refused");
+        let paths = scratch.paths();
+        let refused = write_setup(&paths, &deploy(), Path::new("/home/u\"/vm"));
+        assert_eq!(refused.map_err(|f| f.code), Err(EXIT_USAGE));
+        assert!(!paths.units_dir.exists());
         assert!(!paths.script.exists());
     }
 

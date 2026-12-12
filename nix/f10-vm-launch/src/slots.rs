@@ -449,16 +449,14 @@ pub fn release(
 }
 
 /// Drops the entries of the home whose `vm/slots` is `slots_dir` once their folder is gone and
-/// their unit isn't loaded, as after that home is removed; how many. Others stay.
+/// their unit isn't loaded, as after that home is removed; how many. Others stay. The caller holds
+/// the map's lock across the removal, so no allocation or start slips in between.
 pub fn forget_home(
     map_dir: &Path,
+    _held: &Lock,
     slots_dir: &str,
     unit_loaded: &mut dyn FnMut(&str) -> bool,
 ) -> Result<usize, Failure> {
-    if !map_dir.join(MAP_FILE).exists() {
-        return Ok(0);
-    }
-    let _lock = lock(map_dir)?;
     let mut entries = read(map_dir)?;
     let before = entries.len();
     entries.retain(|entry| {
@@ -1053,16 +1051,25 @@ mod tests {
         std::fs::remove_dir_all(scratch.0.join("app/vm")).unwrap();
 
         let mut c_runs = |unit: &str| unit == unit_of(c);
-        assert_eq!(forget_home(&scratch.map(), &home, &mut c_runs).unwrap(), 1);
+        let held = lock(&scratch.map()).unwrap();
+        assert_eq!(
+            forget_home(&scratch.map(), &held, &home, &mut c_runs).unwrap(),
+            1
+        );
+        drop(held);
         let left: Vec<String> = read(&scratch.map())
             .unwrap()
             .into_iter()
             .map(|entry| entry.vm)
             .collect();
         assert_eq!(left, [c, B]);
-        // With no map there is nothing to forget, and no map folder is made for it.
+        // With no map there is nothing to forget, and no map is written for it.
         let empty = scratch.0.join("no-map");
-        assert_eq!(forget_home(&empty, &home, &mut none_loaded()).unwrap(), 0);
-        assert!(!empty.exists());
+        let held = lock(&empty).unwrap();
+        assert_eq!(
+            forget_home(&empty, &held, &home, &mut none_loaded()).unwrap(),
+            0
+        );
+        assert!(!empty.join(MAP_FILE).exists());
     }
 }
