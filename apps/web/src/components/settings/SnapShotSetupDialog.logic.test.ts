@@ -1,6 +1,8 @@
 import { DEFAULT_CLIENT_SETTINGS, type DesktopSnapShotState } from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 import {
+  captureSetupAccessReady,
+  captureSetupBackend,
   captureSetupInitialStep,
   captureSetupMacPermissionsReady,
   captureSetupShortcutReady,
@@ -63,4 +65,16 @@ it("gates Continue on macOS permissions, requiring accessibility only when app t
     ),
   ).toBe(false);
   expect(captureSetupMacPermissionsReady({ ...mac, macPermissions: undefined }, true)).toBe(true);
+});
+
+// The desktop reports no extension in a Flatpak, which can't install one (linuxCaptureSession.ts).
+it.each([
+  { where: "outside a Flatpak", state: gnome, backend: "gnome" },
+  {
+    where: "in a Flatpak",
+    state: { ...gnome, linuxDesktop: "gnome", linuxBackend: "picker", gnomeExtension: undefined },
+    backend: "picker",
+  },
+] as const)("on GNOME $where, setup uses the $backend backend", ({ state, backend }) => {
+  expect([captureSetupBackend(state), captureSetupAccessReady(state)]).toEqual([backend, true]);
 });

@@ -178,6 +178,36 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
     }),
   );
 
+  it.effect.each([
+    { where: "outside a Flatpak", env: {}, supported: true, written: true },
+    {
+      where: "in a Flatpak",
+      env: { FLATPAK_ID: "app.f10code.F10Code" },
+      supported: false,
+      written: false,
+    },
+  ])("offers and installs the command only $where", ({ env, supported, written }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const command = yield* commandIn({ home, env: { PATH: "", SHELL: "/bin/zsh", ...env } });
+
+      expect((yield* command.state).supported).toBe(supported);
+      yield* command.installOnFirstLaunch;
+      const installed = yield* Effect.exit(command.install);
+      expect({
+        installed: installed._tag,
+        link: yield* fs.exists(path.join(home, ".local", "bin", CLI_COMMAND)),
+        launcher: yield* fs.exists(path.join(home, ".t3", "bin", CLI_COMMAND)),
+      }).toEqual({
+        installed: written ? "Success" : "Failure",
+        link: written,
+        launcher: written,
+      });
+    }),
+  );
+
   it.effect("never replaces or removes a t3 it did not create", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { PATH: "", SHELL: "/bin/zsh" };

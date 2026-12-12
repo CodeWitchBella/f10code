@@ -20,6 +20,7 @@ import { pathSetup, readUserLoginShell } from "@t3tools/shared/shell";
 
 import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import * as DesktopFlatpak from "./DesktopFlatpak.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 
 const { logInfo, logWarning } = makeComponentLogger("desktop-cli-command");
@@ -85,6 +86,8 @@ export const make = Effect.gen(function* () {
   // Read the live env: shell discovery patches PATH after startup, and Windows variable
   // names are case-insensitive only on process.env, not on Config's copy of it.
   const env = yield* HostProcess.Environment;
+  // The sandbox can't write a host command, and its server CLI runs only inside it.
+  const supported = environment.isPackaged && !(yield* DesktopFlatpak.isSandboxed);
   const path = environment.path;
   const windows = environment.platform === "win32";
   const launcher = DesktopCliShim.launcherPath(environment);
@@ -238,7 +241,7 @@ export const make = Effect.gen(function* () {
     );
 
   const state: DesktopCliCommand["Service"]["state"] = Effect.gen(function* () {
-    if (!environment.isPackaged) {
+    if (!supported) {
       return { supported: false, installedPath: null, onPath: false, launcherPath: null } as const;
     }
     const launcherPath = (yield* exists(launcher)) ? launcher : null;
@@ -286,6 +289,7 @@ export const make = Effect.gen(function* () {
 
   const ensureLauncher = DesktopCliShim.install.pipe(
     Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+    Effect.provideService(HostProcess.Environment, env),
     Effect.provideService(FileSystem.FileSystem, fs),
     Effect.flatMap(
       Option.match({
@@ -297,6 +301,7 @@ export const make = Effect.gen(function* () {
 
   const install: DesktopCliCommand["Service"]["install"] = Effect.gen(function* () {
     if (!environment.isPackaged) return yield* fail("The t3 command needs an installed app.");
+    if (!supported) return yield* fail("The t3 command is not available in the Flatpak.");
     yield* ensureLauncher;
     if (windows) {
       // PATH would split the folder at the `;`, leaving two wrong entries behind.
@@ -448,7 +453,7 @@ export const make = Effect.gen(function* () {
 
   const installOnFirstLaunch: DesktopCliCommand["Service"]["installOnFirstLaunch"] = Effect.gen(
     function* () {
-      if (!environment.isPackaged || (yield* exists(firstLaunchMarker))) return;
+      if (!supported || (yield* exists(firstLaunchMarker))) return;
       // Mark first so a failed or removed install is never retried behind the user's back.
       yield* fs.writeFileString(firstLaunchMarker, "");
       if (!freshInstall) {

@@ -52,10 +52,10 @@ const layerRejectedBeforeSession = Layer.succeed(
   }),
 );
 
-const withImporter = Effect.fnUntraced(function* () {
+const withImporter = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv = {}) {
   const fileSystem = yield* FileSystem.FileSystem;
   const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-import-" });
-  const layerEnvironment = Layer.succeed(HostProcess.Environment, { HOME: home });
+  const layerEnvironment = Layer.succeed(HostProcess.Environment, { ...env, HOME: home });
   const context = yield* sourcePathContext.pipe(
     Effect.provideService(HostProcess.Environment, { HOME: home }),
     Effect.provideService(HostProcess.Platform, "darwin"),
@@ -203,6 +203,41 @@ describe("BrowserImport.importCookies", () => {
         Effect.provide([NodeServices.layer, NodeCrypto.layerKdf, NodeCrypto.layerCipher]),
         Effect.scoped,
       ),
+  );
+
+  it.effect.each([
+    { where: "outside a Flatpak", env: {}, unavailable: undefined, profiles: 1, refused: false },
+    {
+      where: "in a Flatpak",
+      env: { FLATPAK_ID: "app.f10code.F10Code" },
+      unavailable: "unsupportedPlatform",
+      profiles: 0,
+      refused: true,
+    },
+  ] as const)(
+    "offers and imports an installed browser only $where",
+    ({ where: _, env, ...expected }) =>
+      Effect.gen(function* () {
+        const { importer } = yield* withImporter(env);
+        const helium = (yield* importer.listSources).find((source) => source.id === "helium");
+        const failure = yield* importer
+          .importCookies({
+            input: { sourceId: "helium", sourceProfileDirectory: "Default", targetProfileId: "x" },
+            scope: "persist:t3code-preview-test",
+            persistent: true,
+          })
+          .pipe(Effect.flip);
+        assert.deepEqual(
+          {
+            unavailable: helium?.unavailable,
+            profiles: helium?.profiles.length ?? 0,
+            refused:
+              failure._tag === "BrowserImportFailedError" &&
+              failure.reason === "unsupportedPlatform",
+          },
+          expected,
+        );
+      }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
   );
 
   it.effect("rejects a source profile the browser never reported", () =>
