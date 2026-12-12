@@ -1,0 +1,16 @@
+[package]
+name = "f10-vm-launch"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Starts F10 Code's Firecracker VMs rootless, as a per-VM subordinate uid in a bwrap jail under Landlock"
+publish = false
+
+[dependencies]
+landlock = "0.4.8"
+libc = "0.2.186"
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"

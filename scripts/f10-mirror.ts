@@ -70,7 +70,7 @@ const isServed = Effect.fn("mirror.isServed")(function* (url: string) {
 });
 
 /** Flake outputs built with cargo-auditable, whose embedded dependency list the audit checks. */
-const AUDITED_OUTPUTS = new Set(["firecracker", "jailer"]);
+const AUDITED_OUTPUTS = new Set(["firecracker", "jailer", "f10-vm-launch"]);
 
 const flakeDirectory = Effect.flatMap(Effect.service(Path.Path), (path) =>
   path.fromFileUrl(new URL("../nix", import.meta.url)),
@@ -153,7 +153,7 @@ const audit = Effect.fn("mirror.audit")(function* (files: ReadonlyArray<string>)
   if (Number(exitCode) !== 0) {
     return yield* new MirrorError({
       detail:
-        "cargo audit failed on Firecracker's binaries: bump the dependency, or ignore the advisory in nix/flake.nix with the reason",
+        "cargo audit failed on the Rust binaries: bump the dependency, or ignore the advisory in nix/flake.nix with the reason",
     });
   }
 });

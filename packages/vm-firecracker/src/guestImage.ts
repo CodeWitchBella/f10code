@@ -66,6 +66,20 @@ export const PINNED_FILES = {
     { nix: "jailer" },
     { sha256: "b073a7fcd58cfd967418e4f7873e39892bf20d591940a396df0959f94de98263", mode: 0o755 },
   ),
+  /**
+   * Starts a rootless VM: maps it a uid of the user's own, jails it with the bwrap below and
+   * confines it with Landlock; built from nix/f10-vm-launch. It runs only this bwrap and the
+   * Firecracker above, whose sha256s it is built with.
+   */
+  "f10-vm-launch": mirrored(
+    { nix: "f10-vm-launch" },
+    { sha256: "a1ba31ab953eaa6c1948df11e83a8e4492dc111c1a9e15e03af098bfc9075a1b", mode: 0o755 },
+  ),
+  /** Static bubblewrap, which jails a rootless VM's Firecracker. */
+  bwrap: mirrored(
+    { nix: "bwrap" },
+    { sha256: "e54f0f35cb2675267455dce495703baa2ab0f280f11d50727b050080581aabf9", mode: 0o755 },
+  ),
   // kernel.org's 6.18 (supported until 2028) with Firecracker's CI guest config, built
   // reproducibly by nix/flake.nix: virtio-vsock, ext4, devtmpfs and the KVM PTP clock built in.
   vmlinux: mirrored(

@@ -1,0 +1,284 @@
+//! The command line, checked strictly: argv may come from anyone who can run the launcher.
+
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Isolated {
+    pub slot: u64,
+    pub slot_dir: OsString,
+    pub firecracker: OsString,
+    pub bwrap: OsString,
+    pub writable_setup: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Contained {
+    pub slot_dir: OsString,
+    pub firecracker: OsString,
+    pub writable_setup: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Probe,
+    Isolated(Isolated),
+    Contained(Contained),
+    Confine { writable_setup: bool },
+}
+
+/// An absolute path with no empty, `.` or `..` component, so it names one place on its face.
+fn absolute_path(flag: &str, value: &OsStr) -> Result<OsString, String> {
+    let bytes = value.as_bytes();
+    let normal = bytes.first() == Some(&b'/')
+        && bytes.len() < libc::PATH_MAX as usize
+        && bytes[1..]
+            .split(|byte| *byte == b'/')
+            .all(|part| !part.is_empty() && part != b"." && part != b"..");
+    if normal {
+        Ok(value.to_owned())
+    } else {
+        Err(format!(
+            "{flag} takes an absolute path without empty, . or .. components"
+        ))
+    }
+}
+
+fn slot(value: &OsStr) -> Result<u64, String> {
+    let bytes = value.as_bytes();
+    if bytes.is_empty() || bytes.len() > 9 || !bytes.iter().all(u8::is_ascii_digit) {
+        return Err("--slot takes a decimal slot number".into());
+    }
+    Ok(bytes
+        .iter()
+        .fold(0, |n, digit| n * 10 + u64::from(digit - b'0')))
+}
+
+/// Flags each subcommand takes: `true` for those that take a value.
+const ISOLATED: &[(&str, bool)] = &[
+    ("--slot", true),
+    ("--slot-dir", true),
+    ("--firecracker", true),
+    ("--bwrap", true),
+    ("--writable-setup", false),
+];
+const CONTAINED: &[(&str, bool)] = &[
+    ("--slot-dir", true),
+    ("--firecracker", true),
+    ("--writable-setup", false),
+];
+const CONFINE: &[(&str, bool)] = &[("--writable-setup", false)];
+
+/// Each flag at most once, each value as the next argument; nothing else.
+fn flags<'a>(
+    allowed: &[(&'static str, bool)],
+    args: &'a [OsString],
+) -> Result<Vec<(&'static str, Option<&'a OsStr>)>, String> {
+    let mut seen: Vec<(&'static str, Option<&'a OsStr>)> = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let Some(&(flag, takes_value)) = allowed.iter().find(|(name, _)| OsStr::new(name) == arg)
+        else {
+            return Err(format!("unexpected argument {}", arg.to_string_lossy()));
+        };
+        if seen.iter().any(|(name, _)| *name == flag) {
+            return Err(format!("{flag} given twice"));
+        }
+        let value = if takes_value {
+            Some(
+                rest.next()
+                    .ok_or_else(|| format!("{flag} needs a value"))?
+                    .as_os_str(),
+            )
+        } else {
+            None
+        };
+        seen.push((flag, value));
+    }
+    Ok(seen)
+}
+
+fn required<'a>(seen: &[(&str, Option<&'a OsStr>)], flag: &str) -> Result<&'a OsStr, String> {
+    seen.iter()
+        .find_map(|(name, value)| (*name == flag).then_some(*value).flatten())
+        .ok_or_else(|| format!("{flag} is required"))
+}
+
+fn present(seen: &[(&str, Option<&OsStr>)], flag: &str) -> bool {
+    seen.iter().any(|(name, _)| *name == flag)
+}
+
+/// `args` excludes argv[0].
+pub fn parse(args: &[OsString]) -> Result<Command, String> {
+    let (command, rest) = args.split_first().ok_or("a subcommand is required")?;
+    match command.as_bytes() {
+        b"probe" if rest.is_empty() => Ok(Command::Probe),
+        b"probe" => Err("probe takes no arguments".into()),
+        b"isolated" => {
+            let seen = flags(ISOLATED, rest)?;
+            Ok(Command::Isolated(Isolated {
+                slot: slot(required(&seen, "--slot")?)?,
+                slot_dir: absolute_path("--slot-dir", required(&seen, "--slot-dir")?)?,
+                firecracker: absolute_path("--firecracker", required(&seen, "--firecracker")?)?,
+                bwrap: absolute_path("--bwrap", required(&seen, "--bwrap")?)?,
+                writable_setup: present(&seen, "--writable-setup"),
+            }))
+        }
+        b"contained" => {
+            let seen = flags(CONTAINED, rest)?;
+            Ok(Command::Contained(Contained {
+                slot_dir: absolute_path("--slot-dir", required(&seen, "--slot-dir")?)?,
+                firecracker: absolute_path("--firecracker", required(&seen, "--firecracker")?)?,
+                writable_setup: present(&seen, "--writable-setup"),
+            }))
+        }
+        b"confine" => {
+            let seen = flags(CONFINE, rest)?;
+            Ok(Command::Confine {
+                writable_setup: present(&seen, "--writable-setup"),
+            })
+        }
+        _ => Err(format!("unknown subcommand {}", command.to_string_lossy())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::ffi::OsStringExt;
+
+    fn args(list: &[&str]) -> Vec<OsString> {
+        list.iter().map(OsString::from).collect()
+    }
+
+    fn isolated(extra: &[&str]) -> Result<Command, String> {
+        let mut list = vec![
+            "isolated",
+            "--slot",
+            "7",
+            "--slot-dir",
+            "/home/u/.f10/vm/slots/00007",
+            "--firecracker",
+            "/home/u/.f10/vm/images/x/firecracker",
+            "--bwrap",
+            "/home/u/.f10/vm/bwrap",
+        ];
+        list.extend_from_slice(extra);
+        parse(&args(&list))
+    }
+
+    #[test]
+    fn parses_every_subcommand() {
+        assert_eq!(parse(&args(&["probe"])), Ok(Command::Probe));
+        assert_eq!(
+            isolated(&["--writable-setup"]),
+            Ok(Command::Isolated(Isolated {
+                slot: 7,
+                slot_dir: "/home/u/.f10/vm/slots/00007".into(),
+                firecracker: "/home/u/.f10/vm/images/x/firecracker".into(),
+                bwrap: "/home/u/.f10/vm/bwrap".into(),
+                writable_setup: true,
+            }))
+        );
+        assert_eq!(
+            parse(&args(&[
+                "contained",
+                "--firecracker",
+                "/f",
+                "--slot-dir",
+                "/s"
+            ])),
+            Ok(Command::Contained(Contained {
+                slot_dir: "/s".into(),
+                firecracker: "/f".into(),
+                writable_setup: false,
+            }))
+        );
+        assert_eq!(
+            parse(&args(&["confine"])),
+            Ok(Command::Confine {
+                writable_setup: false
+            })
+        );
+    }
+
+    #[test]
+    fn slots_are_plain_decimal() {
+        let with_slot = |value: &str| {
+            parse(&args(&[
+                "isolated",
+                "--slot",
+                value,
+                "--slot-dir",
+                "/s",
+                "--firecracker",
+                "/f",
+                "--bwrap",
+                "/b",
+            ]))
+        };
+        assert!(matches!(
+            with_slot("00012"),
+            Ok(Command::Isolated(Isolated { slot: 12, .. }))
+        ));
+        for bad in ["", "-1", "+1", "1e3", "0x10", " 1", "1 ", "1234567890", "١"] {
+            assert!(with_slot(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_anything_unexpected() {
+        assert!(parse(&[]).is_err());
+        assert!(parse(&args(&["probe", "--json"])).is_err());
+        assert!(parse(&args(&["sh", "-c", "id"])).is_err());
+        assert!(isolated(&["--slot", "8"]).is_err(), "a repeated flag");
+        assert!(isolated(&["--", "/bin/sh"]).is_err(), "a program to run");
+        assert!(isolated(&["--bind", "/", "/"]).is_err(), "a mount");
+        assert!(isolated(&["--slot-dir=/tmp"]).is_err(), "a joined value");
+        assert!(
+            parse(&args(&["isolated", "--slot", "1"])).is_err(),
+            "missing flags"
+        );
+        assert!(parse(&args(&["contained", "--slot-dir", "/s", "--firecracker"])).is_err());
+        assert!(parse(&args(&[
+            "contained",
+            "--slot-dir",
+            "/s",
+            "--firecracker",
+            "/f",
+            "--slot",
+            "1"
+        ]))
+        .is_err());
+        assert!(parse(&args(&["confine", "--slot-dir", "/"])).is_err());
+    }
+
+    #[test]
+    fn paths_must_be_absolute_and_normal() {
+        let with_dir = |value: OsString| {
+            parse(&[
+                "contained".into(),
+                "--slot-dir".into(),
+                value,
+                "--firecracker".into(),
+                "/f".into(),
+            ])
+        };
+        assert!(with_dir("/home/u/slot".into()).is_ok());
+        assert!(with_dir(OsString::from_vec(b"/home/\xff/slot".to_vec())).is_ok());
+        for bad in [
+            "",
+            "/",
+            "relative/slot",
+            "./slot",
+            "/home//slot",
+            "/home/u/",
+            "/home/./slot",
+            "/home/../etc",
+            "/home/u/..",
+        ] {
+            assert!(with_dir(bad.into()).is_err(), "{bad:?}");
+        }
+        assert!(with_dir(format!("/{}", "a".repeat(5000)).into()).is_err());
+    }
+}

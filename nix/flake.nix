@@ -121,6 +121,41 @@
           install -m 0755 ${firecrackerBuild}/bin/firecracker $out
         '';
 
+      # Static, so a host without bubblewrap (Fedora Server has no Flatpak) can still run it.
+      bwrap = pkgs.runCommand "bwrap" { } ''
+        install -m 0755 ${pkgs.pkgsStatic.bubblewrap}/bin/bwrap $out
+      '';
+
+      # Starts a VM rootless (see the header of f10-vm-launch/src/main.rs). Built like Firecracker,
+      # static musl with one codegen unit and a build ID; it execs only the bwrap and Firecracker
+      # above, whose sha256s it takes from those outputs as it builds.
+      f10-vm-launch-build = pkgs.pkgsStatic.rustPlatform.buildRustPackage {
+        pname = "f10-vm-launch";
+        version = (lib.importTOML ./f10-vm-launch/Cargo.toml).package.version;
+        src = lib.fileset.toSource {
+          root = ./f10-vm-launch;
+          fileset = lib.fileset.unions [
+            ./f10-vm-launch/Cargo.toml
+            ./f10-vm-launch/Cargo.lock
+            ./f10-vm-launch/src
+          ];
+        };
+        cargoLock.lockFile = ./f10-vm-launch/Cargo.lock;
+        env.CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS = lib.concatStringsSep " " [
+          "-Ctarget-feature=+crt-static"
+          "-Ccodegen-units=1"
+          "-Clink-arg=-Wl,--build-id=sha1"
+        ];
+        # Exported in the shell every phase runs in, so the tests see them too.
+        preBuild = ''
+          export F10_FIRECRACKER_SHA256=$(sha256sum ${firecracker} | cut -d' ' -f1)
+          export F10_BWRAP_SHA256=$(sha256sum ${bwrap} | cut -d' ' -f1)
+        '';
+      };
+      f10-vm-launch = pkgs.runCommand "f10-vm-launch" { } ''
+        install -m 0755 ${f10-vm-launch-build}/bin/f10-vm-launch $out
+      '';
+
       # RustSec advisories that don't apply to the binaries, each with the reason.
       auditIgnores = { };
 
@@ -134,7 +169,8 @@
         ];
         text = ''
           for file in "$@"; do
-            readelf -S "$file" | grep -q '\.dep-v0' || {
+            # Not grep -q: quitting early kills readelf with SIGPIPE, which pipefail reports.
+            readelf -S "$file" | grep '\.dep-v0' >/dev/null || {
               echo "$file has no cargo-auditable dependency list" >&2
               exit 1
             }
@@ -149,6 +185,8 @@
       packages.x86_64-linux = {
         inherit vmlinux;
         inherit firecracker;
+        inherit f10-vm-launch;
+        inherit bwrap;
         jailer = binary "jailer";
       };
 
