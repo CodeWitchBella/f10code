@@ -138,11 +138,15 @@ another VM's. It needs no root setup on Fedora: `newuidmap`/`newgidmap` grant th
 - **Slots are the T3 home's, their map the user's** ([`vmSlots.ts`](../../packages/vm-firecracker/src/vmSlots.ts)).
   Slots live in `vm/slots`, so isolated VMs link the home's own images, drives and layers. The map
   is in `$XDG_STATE_HOME/f10-vm/isolated-slots` because the subordinate ids are the user's: every T3
-  home (a `vm:prove` home beside the app's) takes slots from it, so no two VMs share a uid. Each
-  entry names its home's slots folder, and an entry whose slot directory is gone (its thread
-  deleted, or its whole T3 home) is free to take. A slot is a thread's for life, so its uid stays
-  the same across restarts and hibernation and its snapshot stays readable by it. The map changes
-  by rename under a `flock` held by a child process, so a server that dies never leaves it locked.
+  home (a `vm:prove` home beside the app's, a sandboxed Flatpak's) takes slots from it, so no two
+  VMs share a uid. Each entry names its home's slots folder, and an entry whose slot directory is
+  gone (its thread deleted, or its whole T3 home) and whose unit isn't loaded is free to take. A
+  slot is a thread's for life, so its uid stays the same across restarts and hibernation and its
+  snapshot stays readable by it. Only the launcher writes the map (`f10-vm-launch slot`,
+  [`slots.rs`](../../nix/f10-vm-launch/src/slots.rs)): host servers run the image folder's copy,
+  never root's, which may predate `slot`; the Flatpak's broker runs the same code, because the
+  sandbox can't see the map, and starts only the slot the map gives that VM. Changes go by rename
+  under `flock` on `slots.lock`, which servers from before the launcher's map also take.
 
 ## Layout
 

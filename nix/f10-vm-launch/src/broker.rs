@@ -8,6 +8,10 @@
 //! request with `protocol` (refused unless it is [`PROTOCOL`]) and `op`; the broker answers with
 //! `done`, `units`, `unit` or `host` (`probe`), or for `watch` with `watching` and then events until the client
 //! hangs up, or with `error` (a launcher-style `code`) and closes.
+//!
+//! Slots come from the user's slot map (slots.rs), which the sandbox can't see: `allocate`,
+//! `release` and `slots` work it for the broker's own `vm/slots`, and `start` runs only the slot
+//! the map gives that VM there, holding the map's lock until systemd has loaded the unit.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
@@ -18,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use crate::args::Broker;
 use crate::dbus::{self, BusError, Connection, Value};
+use crate::slots::{self, SLOT_LIMIT};
 use crate::{
     caller_ranges, failure, ids, open_slot_dir, sys, Failure, EXIT_IDS, EXIT_SYSTEM, EXIT_USAGE,
 };
@@ -32,11 +37,15 @@ const EXIT_CONNECT: i32 = 73;
 const EXIT_CALL: i32 = 74;
 /// A job ended other than `done` (`SystemdJobError`).
 const EXIT_JOB: i32 = 75;
+/// `start` of a slot the slot map doesn't give that VM in this home, or `watch` of a VM the map
+/// doesn't place here.
+const EXIT_NOT_ASSIGNED: i32 = 78;
+/// The broker's home gets at most this fraction of the user's slots, so a compromised sandbox
+/// filling its own can't leave host servers `full`; half of useradd's 65536 ids is 16384 VMs.
+const BROKER_SHARE_DIVISOR: u64 = 2;
 
 /// Root's launcher (Ubuntu's apt package), whose AppArmor profile grants user namespaces.
 const SYSTEM_LAUNCHER: &str = "/usr/libexec/f10-vm/f10-vm-launch";
-/// As `SLOT_LIMIT` in `packages/vm-firecracker/src/vmLayout.ts`.
-const SLOT_LIMIT: u64 = 100_000;
 /// Firecracker's sockets keep their group bits, the ACL mask, so the user's entry they inherit
 /// from run/'s default ACL takes effect.
 const UMASK: u32 = 0o007;
@@ -86,6 +95,13 @@ pub enum Request {
     Watch {
         unit: String,
     },
+    Allocate {
+        unit: String,
+    },
+    Release {
+        unit: String,
+    },
+    Slots,
     /// The host facts a sandboxed server can't see (`host_probe`).
     Probe,
 }
@@ -138,6 +154,8 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "stop" => &["unit", "wait"],
         "list" | "probe" => &[],
         "read" | "watch" => &["unit"],
+        "allocate" | "release" => &["unit"],
+        "slots" => &[],
         _ => return Err(format!("unknown op {}", json::string(op))),
     };
     if let Some((key, _)) = fields
@@ -170,6 +188,13 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "read" => Request::Read {
             unit: unit_name(string("unit")?)?,
         },
+        "allocate" => Request::Allocate {
+            unit: unit_name(string("unit")?)?,
+        },
+        "release" => Request::Release {
+            unit: unit_name(string("unit")?)?,
+        },
+        "slots" => Request::Slots,
         _ => Request::Watch {
             unit: unit_name(string("unit")?)?,
         },
@@ -195,7 +220,12 @@ fn join(dir: &OsStr, name: &str) -> OsString {
 impl Install {
     /// `<vm>/slots/<slot, 5 digits>`, as `formatSlot` names it.
     pub fn slot_dir(&self, slot: u64) -> OsString {
-        join(&join(&self.vm_dir, "slots"), &format!("{slot:05}"))
+        join(&self.slots_dir(), &format!("{slot:05}"))
+    }
+
+    /// `<vm>/slots`, the home's `slotsDirectory` in the slot map.
+    pub fn slots_dir(&self) -> OsString {
+        join(&self.vm_dir, "slots")
     }
 
     fn launcher(&self, launcher: Launcher) -> OsString {
@@ -496,6 +526,23 @@ impl Session {
     }
 
     fn handle(&mut self, request: Request, install: &Install) -> Result<(), Refusal> {
+        // Another home's VM (a host server's, on the same user manager) is out of sight: stopped
+        // and unknown as far as this caller can tell.
+        if let Request::Stop { unit, .. } | Request::Read { unit } | Request::Watch { unit } =
+            &request
+        {
+            if !units_here(install)?.contains(unit) {
+                return match request {
+                    Request::Read { .. } => self.send("{\"type\":\"unit\",\"state\":null}"),
+                    Request::Stop { .. } => self.send("{\"type\":\"done\"}"),
+                    _ => Err(failure(
+                        EXIT_NOT_ASSIGNED,
+                        format!("the slot map gives {unit} no slot here"),
+                    )
+                    .into()),
+                };
+            }
+        }
         match request {
             Request::Start {
                 unit,
@@ -504,6 +551,10 @@ impl Session {
                 writable_setup,
             } => {
                 vm_ids(slot)?;
+                // Held until the unit is loaded, so a `release` can't free the slot meanwhile.
+                let map_dir = slots::user_map_dir()?;
+                let _lock = slots::lock(&map_dir)?;
+                check_assigned(&slots::read(&map_dir)?, install, &unit, slot)?;
                 let slot_dir = install.slot_dir(slot);
                 open_slot_dir(&slot_dir, unsafe { libc::getuid() })?;
                 let argv = install.exec_start(launcher, slot, writable_setup);
@@ -542,15 +593,20 @@ impl Session {
                     "asas",
                     &body.bytes,
                 )?;
+                let home = units_here(install)?;
                 let units: Vec<String> = match reply.first() {
                     Some(Value::Array(rows)) => rows
                         .iter()
                         .filter_map(|row| match row {
-                            Value::Struct(fields) => Some(format!(
-                                "{{\"name\":{},\"activeState\":{}}}",
-                                json::string(fields.first()?.str()?),
-                                json::string(fields.get(3)?.str()?)
-                            )),
+                            Value::Struct(fields) => Some(fields.first()?.str()?)
+                                .filter(|name| home.iter().any(|unit| unit == name))
+                                .map(|name| {
+                                    Some(format!(
+                                        "{{\"name\":{},\"activeState\":{}}}",
+                                        json::string(name),
+                                        json::string(fields.get(3)?.str()?)
+                                    ))
+                                })?,
                             _ => None,
                         })
                         .collect(),
@@ -569,6 +625,53 @@ impl Session {
                 ))
             }
             Request::Watch { unit } => self.watch(&unit),
+            Request::Allocate { unit } => {
+                let map_dir = slots::user_map_dir()?;
+                let home = slots::SlotsDir::open(&install.slots_dir())?;
+                let capacity = slots::capacity()?;
+                let limits = slots::Limits {
+                    share: Some(capacity / BROKER_SHARE_DIVISOR),
+                    unloaded_units_only: true,
+                };
+                let slot = slots::allocate(
+                    &map_dir,
+                    &home,
+                    vm_of(&unit),
+                    capacity,
+                    limits,
+                    &mut |unit| !matches!(self.read(unit), Ok(None)),
+                )?;
+                self.send(&format!("{{\"type\":\"slot\",\"slot\":{slot}}}"))
+            }
+            Request::Release { unit } => {
+                let map_dir = slots::user_map_dir()?;
+                let home = slots::SlotsDir::open(&install.slots_dir())?;
+                slots::release(&map_dir, &home, vm_of(&unit), &mut |unit| {
+                    !matches!(self.read(unit), Ok(None))
+                })?;
+                self.send("{\"type\":\"done\"}")
+            }
+            Request::Slots => {
+                let entries = slots::read(&slots::user_map_dir()?)?;
+                let home = install.slots_dir();
+                let listed: Vec<String> = entries
+                    .iter()
+                    .filter(|entry| {
+                        OsStr::new(&entry.slots_dir) == home && slots::is_vm_id(&entry.vm)
+                    })
+                    .map(|entry| {
+                        format!(
+                            "{{\"unit\":{},\"slot\":{}}}",
+                            json::string(&slots::unit_of(&entry.vm)),
+                            entry.slot
+                        )
+                    })
+                    .collect();
+                self.send(&format!(
+                    "{{\"type\":\"slots\",\"slots\":[{}]}}",
+                    listed.join(",")
+                ))
+            }
             Request::Probe => unreachable!("run answers probe before connecting"),
         }
     }
@@ -616,6 +719,47 @@ impl Session {
     }
 }
 
+/// The units of the VMs `entries` place in the broker's `vm/slots`.
+fn home_units(entries: &[slots::Entry], install: &Install) -> Vec<String> {
+    let home = install.slots_dir();
+    entries
+        .iter()
+        .filter(|entry| OsStr::new(&entry.slots_dir) == home && slots::is_vm_id(&entry.vm))
+        .map(|entry| slots::unit_of(&entry.vm))
+        .collect()
+}
+
+/// [`home_units`] of the user's map.
+fn units_here(install: &Install) -> Result<Vec<String>, Failure> {
+    Ok(home_units(&slots::read(&slots::user_map_dir()?)?, install))
+}
+
+/// The VM id in a unit name `unit_name` accepted.
+fn vm_of(unit: &str) -> &str {
+    &unit["f10-vm-".len()..unit.len() - ".service".len()]
+}
+
+/// Refuses a start of a slot the map doesn't give that unit's VM in the broker's `vm/slots`.
+fn check_assigned(
+    entries: &[slots::Entry],
+    install: &Install,
+    unit: &str,
+    slot: u64,
+) -> Result<(), Failure> {
+    let home = install.slots_dir();
+    let assigned = home
+        .to_str()
+        .is_some_and(|home| slots::assigned(entries, home, vm_of(unit), slot));
+    if assigned {
+        Ok(())
+    } else {
+        Err(failure(
+            EXIT_NOT_ASSIGNED,
+            format!("the slot map doesn't give slot {slot} to {unit} here"),
+        ))
+    }
+}
+
 /// The VM's host uid and gid for `slot`, as `isolatedVmIds` gives them and the launcher maps.
 pub fn vm_ids(slot: u64) -> Result<(u32, u32), Failure> {
     let (subuid, subgid) = caller_ranges();
@@ -653,7 +797,7 @@ fn activated_connection() -> Result<UnixStream, Failure> {
     Ok(UnixStream::from(fd))
 }
 
-fn manager_socket() -> Result<OsString, Failure> {
+pub fn manager_socket() -> Result<OsString, Failure> {
     match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(dir) if dir.as_bytes().starts_with(b"/") => Ok(join(&dir, "systemd/private")),
         _ => Err(failure(EXIT_CONNECT, "XDG_RUNTIME_DIR is not set")),
@@ -1156,5 +1300,125 @@ mod tests {
             open_slot_dir(&install.slot_dir(1), uid).err().unwrap().code,
             66
         );
+    }
+
+    #[test]
+    fn parses_the_slot_ops() {
+        let op = |text: &str| parse_request(format!(r#"{{"protocol":1,{text}}}"#).as_bytes());
+        let unit = format!(r#""unit":"{UNIT_NAME}""#);
+        assert_eq!(
+            op(&format!(r#""op":"allocate",{unit}"#)),
+            Ok(Request::Allocate {
+                unit: UNIT_NAME.into()
+            })
+        );
+        assert_eq!(
+            op(&format!(r#""op":"release",{unit}"#)),
+            Ok(Request::Release {
+                unit: UNIT_NAME.into()
+            })
+        );
+        assert_eq!(op(r#""op":"slots""#), Ok(Request::Slots));
+        // The caller names a VM, never a slot, folder or map.
+        assert!(op(&format!(r#""op":"allocate",{unit},"slot":3"#)).is_err());
+        assert!(op(&format!(r#""op":"allocate",{unit},"slotsDirectory":"/""#)).is_err());
+        assert!(op(r#""op":"allocate","unit":"dbus.service""#).is_err());
+        assert!(op(r#""op":"slots","map":"/""#).is_err());
+        assert_eq!(vm_of(UNIT_NAME), "0123456789abcdef");
+    }
+
+    #[test]
+    fn starts_only_the_slot_the_map_gives_that_vm_here() {
+        let scratch = Scratch::new("assigned");
+        let install = scratch.install();
+        let home = install.slots_dir().into_string().unwrap();
+        let entry = |vm: &str, slot: u64, slots_dir: &str| slots::Entry {
+            vm: vm.into(),
+            slot,
+            slots_dir: slots_dir.into(),
+            unit: Some(slots::unit_of(vm)),
+        };
+        let entries = [
+            entry("0123456789abcdef", 3, &home),
+            entry("00000000000000aa", 4, &home),
+            // A host server's VM.
+            entry("00000000000000bb", 5, "/home/u/.f10/vm/slots"),
+        ];
+        assert!(check_assigned(&entries, &install, UNIT_NAME, 3).is_ok());
+        for (unit, slot) in [
+            // Another VM's slot in this home.
+            (UNIT_NAME, 4),
+            // A slot no entry holds.
+            (UNIT_NAME, 6),
+            // The host server's VM's slot.
+            (UNIT_NAME, 5),
+            ("f10-vm-00000000000000bb.service", 5),
+            // A VM the map doesn't know.
+            ("f10-vm-00000000000000cc.service", 3),
+        ] {
+            let refused = check_assigned(&entries, &install, unit, slot).err();
+            assert_eq!(
+                refused.map(|failure| failure.code),
+                Some(78),
+                "{unit} {slot}"
+            );
+        }
+    }
+
+    #[test]
+    fn sees_only_the_vms_the_map_places_here() {
+        let scratch = Scratch::new("home-units");
+        let install = scratch.install();
+        let home = install.slots_dir().into_string().unwrap();
+        let entry = |vm: &str, slots_dir: &str| slots::Entry {
+            vm: vm.into(),
+            slot: 0,
+            slots_dir: slots_dir.into(),
+            unit: None,
+        };
+        let entries = [
+            entry("0123456789abcdef", &home),
+            // A host server's VM, and one no unit name can carry.
+            entry("00000000000000bb", "/home/u/.f10/vm/slots"),
+            entry("not-a-vm-id", &home),
+        ];
+        assert_eq!(home_units(&entries, &install), vec![UNIT_NAME.to_owned()]);
+    }
+
+    #[test]
+    fn a_sandbox_cant_take_a_host_vms_id_or_its_slot() {
+        let scratch = Scratch::new("host-vm");
+        let install = scratch.install();
+        let map = scratch.0.join("map");
+        std::fs::create_dir_all(scratch.0.join("host/slots")).unwrap();
+        let host = slots::SlotsDir::open(scratch.0.join("host/slots").as_os_str()).unwrap();
+        let here = slots::SlotsDir::open(&install.slots_dir()).unwrap();
+        let (x, y) = ("0123456789abcdef", "00000000000000aa");
+        let none = &mut |_: &str| false;
+        assert_eq!(
+            slots::allocate(&map, &host, x, 10, slots::Limits::default(), none).unwrap(),
+            0
+        );
+        // The host's VM id, through the broker's home: refused, the host's entry kept.
+        let broker = slots::Limits {
+            share: Some(5),
+            unloaded_units_only: true,
+        };
+        let taken = slots::allocate(&map, &here, x, 10, broker, none).err();
+        assert_eq!(taken.map(|failure| failure.code), Some(79));
+        // A VM the map doesn't know whose unit runs (a host contained VM, a pre-02b one): the
+        // sandbox can't claim it, and so can't stop, read or watch it.
+        let z = "00000000000000ab";
+        let z_runs = &mut |unit: &str| unit == slots::unit_of(z);
+        let claimed = slots::allocate(&map, &here, z, 10, broker, z_runs).err();
+        assert_eq!(claimed.map(|failure| failure.code), Some(79));
+        let y_slot = slots::allocate(&map, &here, y, 10, broker, none).unwrap();
+        assert_eq!(y_slot, 1);
+        let entries = slots::read(&map).unwrap();
+        let y_unit = slots::unit_of(y);
+        assert!(check_assigned(&entries, &install, &y_unit, 0).is_err());
+        assert!(check_assigned(&entries, &install, &y_unit, 1).is_ok());
+        assert!(check_assigned(&entries, &install, UNIT_NAME, 0).is_err());
+        assert_eq!(home_units(&entries, &install), vec![y_unit]);
     }
 }

@@ -1,8 +1,8 @@
 /**
- * Which slot, and so which uid, each isolated VM holds. The map is the user's, shared by all its T3
- * homes; entries name their home's `vm/slots` and their unit, free once that slot directory is
- * gone and the unit isn't loaded.
- * Changes run under `flock` held by a child process, which the kernel releases if the server dies.
+ * Which slot, and so which uid, each isolated VM holds. The map is the user's, shared by all its
+ * F10 homes and a sandboxed Flatpak's broker; `f10-vm-launch slot` is its only writer (under
+ * `flock`, `nix/f10-vm-launch/src/slots.rs`), so every home takes its uids from one allocator.
+ * The server reads it directly: it is written by rename.
  */
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,12 +15,14 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { formatSlot, SLOT_LIMIT } from "./vmLayout.ts";
 
 export class VmSlotError extends Schema.TaggedError<VmSlotError>()("VmSlotError", {
-  // `full`: every slot the user's ids allow is taken.
-  reason: Schema.Literals(["lock", "unreadable", "write", "full"]),
+  // `full`: every slot the user's ids allow is taken. `launcher`: `slot` failed otherwise.
+  reason: Schema.Literals(["unreadable", "full", "launcher"]),
+  detail: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return `The VMs' slot map failed (${this.reason}).`;
+    const detail = this.detail === undefined ? "" : ` ${this.detail}`;
+    return `The VMs' slot map failed (${this.reason}).${detail}`;
   }
 }
 
@@ -37,180 +39,126 @@ const SlotMap = Schema.Struct({
     }),
   ),
 });
-const SlotMapJson = Schema.fromJsonString(SlotMap);
-const decodeMap = Schema.decodeUnknownEffect(SlotMapJson);
-const encodeMap = Schema.encodeEffect(SlotMapJson);
+const decodeMap = Schema.decodeUnknownEffect(Schema.fromJsonString(SlotMap));
 
 export const SLOT_MAP_FILE = "slots.json";
-const LOCK_FILE = "slots.lock";
-const LOCK_TIMEOUT_SECONDS = "10";
+
+/** `slot`'s exit codes, as `main.rs` lists them. */
+const EXIT_MAP = 76;
+const EXIT_FULL = 77;
 
 export const makeVmSlots = Effect.fnUntraced(function* (input: {
   /** The user's folder holding the map. */
   readonly mapDirectory: string;
-  /** Where each slot's directory is made: this T3 home's `vm/slots`. */
+  /** This F10 home's `vm/slots`, where each slot's directory is. */
   readonly slotsDirectory: string;
   /**
-   * Whether a unit is loaded in the manager running the map's VMs: a shared entry whose slot
-   * directory is gone still holds its uid while its unit runs. True when that can't be told.
+   * The launcher that runs `slot`: the image folder's, this server's own pin, never root's, whose
+   * version may predate `slot`.
    */
-  readonly unitLoaded?: (unit: string) => Effect.Effect<boolean>;
+  readonly launcher: Effect.Effect<string>;
+  /** The user manager's, which the launcher asks whether a stale entry's unit still runs. */
+  readonly runtimeDirectory: string | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const mapFile = path.join(input.mapDirectory, SLOT_MAP_FILE);
 
-  interface Entry {
-    readonly slot: number;
-    readonly slotsDirectory: string;
-    readonly unit?: string;
-  }
-
-  // Written by rename, so a read never needs the lock. An unreadable map never reads as empty:
-  // every slot would look free.
-  const readAll: Effect.Effect<ReadonlyMap<string, Entry>, VmSlotError> = Effect.gen(function* () {
+  // An unreadable map never reads as empty: every slot would look free.
+  const read: Effect.Effect<ReadonlyMap<string, number>, VmSlotError> = Effect.gen(function* () {
     const text = yield* fs.readFileString(mapFile).pipe(
       Effect.catchIf(
         (error) => error.reason._tag === "NotFound",
         () => Effect.undefined,
       ),
     );
-    if (text === undefined) return new Map<string, Entry>();
-    return new Map(Object.entries((yield* decodeMap(text)).slots));
-  }).pipe(Effect.mapError((cause) => new VmSlotError({ reason: "unreadable", cause })));
-
-  /** This T3 home's VMs and their slots. */
-  const read: Effect.Effect<ReadonlyMap<string, number>, VmSlotError> = readAll.pipe(
-    Effect.map(
-      (entries) =>
-        new Map(
-          Array.from(entries)
-            .filter(([, entry]) => entry.slotsDirectory === input.slotsDirectory)
-            .map(([vm, entry]) => [vm, entry.slot]),
-        ),
-    ),
-  );
-
-  const write = Effect.fnUntraced(
-    function* (entries: ReadonlyMap<string, Entry>) {
-      const pending = `${mapFile}.${process.pid}.pending`;
-      const text = yield* encodeMap({ version: 1, slots: Object.fromEntries(entries) });
-      yield* fs.writeFileString(pending, text, { mode: 0o600 });
-      yield* fs.rename(pending, mapFile);
-    },
-    Effect.mapError((cause) => new VmSlotError({ reason: "write", cause })),
-  );
-
-  // `-o`: only flock holds the lock, not the shell; the shell ends when its stdin, this server's
-  // pipe, closes, so flock never outlives the server.
-  const locked = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const lockError = (cause?: unknown) => new VmSlotError({ reason: "lock", cause });
-        const holder = yield* spawner
-          .spawn(
-            ChildProcess.make(
-              "flock",
-              [
-                "-o",
-                "-w",
-                LOCK_TIMEOUT_SECONDS,
-                path.join(input.mapDirectory, LOCK_FILE),
-                "/bin/sh",
-                "-c",
-                "echo locked && exec cat",
-              ],
-              { env: { PATH: "/usr/bin:/bin" }, extendEnv: false },
-            ),
-          )
-          .pipe(Effect.mapError(lockError));
-        const first = yield* holder.stdout.pipe(
-          Stream.decodeText(),
-          Stream.runHead,
-          Effect.mapError(lockError),
-        );
-        if (!Option.getOrElse(first, () => "").startsWith("locked")) return yield* lockError();
-        return yield* effect;
-      }),
+    if (text === undefined) return new Map<string, number>();
+    return new Map(
+      Object.entries((yield* decodeMap(text)).slots)
+        .filter(([, entry]) => entry.slotsDirectory === input.slotsDirectory)
+        .map(([vm, entry]) => [vm, entry.slot]),
     );
+  }).pipe(Effect.mapError((cause) => new VmSlotError({ reason: "unreadable", cause })));
 
   const lookup = (vmId: string) =>
     read.pipe(Effect.map((slots) => Option.fromNullishOr(slots.get(vmId))));
 
+  /** `f10-vm-launch slot <op>` for the VM, and what it printed. */
+  const runSlot = Effect.fnUntraced(
+    function* (op: "allocate" | "release", vmId: string) {
+      const launcher = yield* input.launcher;
+      const child = yield* spawner.spawn(
+        ChildProcess.make(
+          launcher,
+          [
+            "slot",
+            op,
+            "--map",
+            input.mapDirectory,
+            "--slots-dir",
+            input.slotsDirectory,
+            "--vm",
+            vmId,
+          ],
+          {
+            env: {
+              PATH: "/usr/bin:/bin",
+              ...(input.runtimeDirectory === undefined
+                ? {}
+                : { XDG_RUNTIME_DIR: input.runtimeDirectory }),
+            },
+            extendEnv: false,
+            stdin: "ignore",
+          },
+        ),
+      );
+      const text = <E>(stream: Stream.Stream<Uint8Array, E>) =>
+        stream.pipe(Stream.decodeText(), Stream.mkString);
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [text(child.stdout), text(child.stderr), child.exitCode],
+        { concurrency: "unbounded" },
+      );
+      if (exitCode === 0) return stdout.trim();
+      return yield* new VmSlotError({
+        reason: exitCode === EXIT_MAP ? "unreadable" : exitCode === EXIT_FULL ? "full" : "launcher",
+        detail: stderr.trim() || `${launcher} exited with code ${exitCode}.`,
+      });
+    },
+    Effect.scoped,
+    Effect.catchTags({
+      PlatformError: (cause) => Effect.fail(new VmSlotError({ reason: "launcher", cause })),
+    }),
+  );
+
   /**
-   * The VM's slot, assigning it the first free one: in no map entry and with no directory. Its
-   * directory is made by `create` under the lock, so there an entry without one is left by a
-   * delete whose slot never went back, and it is dropped; a slot with a directory never is.
+   * The VM's slot: the one the map gives it while its directory exists, else the launcher's
+   * answer, which (re)makes the directory.
    */
-  const slotFor = Effect.fn("VmSlots.slotFor")(function* <E, R>(
-    vmId: string,
-    create: (slot: number) => Effect.Effect<void, E, R>,
-    options: {
-      /** Slots from 0 up to this are free to take. */
-      readonly capacity?: number;
-      /** The VM's unit, recorded in its entry. */
-      readonly unit?: string;
-    } = {},
-  ) {
-    const capacity = options.capacity ?? SLOT_LIMIT;
-    const hasDirectory = (slot: number, slotsDirectory = input.slotsDirectory) =>
-      fs.exists(path.join(slotsDirectory, formatSlot(slot))).pipe(Effect.orElseSucceed(() => true));
-    const unitLoaded = (unit: string | undefined) =>
-      unit === undefined || input.unitLoaded === undefined
-        ? Effect.succeed(false)
-        : input.unitLoaded(unit);
+  const slotFor = Effect.fn("VmSlots.slotFor")(function* (vmId: string) {
     const known = yield* lookup(vmId);
-    if (Option.isSome(known) && (yield* hasDirectory(known.value))) return known.value;
-    return yield* locked(
-      Effect.gen(function* () {
-        const entries = new Map(yield* readAll);
-        let changed = false;
-        for (const [vm, entry] of entries) {
-          if (
-            vm !== vmId &&
-            !(yield* hasDirectory(entry.slot, entry.slotsDirectory)) &&
-            !(yield* unitLoaded(entry.unit))
-          ) {
-            entries.delete(vm);
-            changed = true;
-          }
-        }
-        const entryAt = (slot: number): Entry => ({
-          slot,
-          slotsDirectory: input.slotsDirectory,
-          ...(options.unit === undefined ? {} : { unit: options.unit }),
-        });
-        const own = entries.get(vmId);
-        let slot = own?.slotsDirectory === input.slotsDirectory ? own.slot : undefined;
-        if (slot !== undefined && own?.unit !== options.unit) {
-          entries.set(vmId, entryAt(slot));
-          changed = true;
-        }
-        if (slot === undefined) {
-          const taken = new Set(Array.from(entries.values(), (entry) => entry.slot));
-          const limit = Math.min(capacity, SLOT_LIMIT);
-          for (let free = 0; free < limit && slot === undefined; free++) {
-            // A directory no entry names holds something; it never goes to another thread.
-            if (!taken.has(free) && !(yield* hasDirectory(free))) slot = free;
-          }
-          if (slot === undefined) return yield* new VmSlotError({ reason: "full" });
-          entries.set(vmId, entryAt(slot));
-          changed = true;
-        }
-        if (changed) yield* write(entries);
-        if (!(yield* hasDirectory(slot))) yield* create(slot);
-        return slot;
-      }),
-    );
+    const kept =
+      Option.isSome(known) &&
+      (yield* fs
+        .exists(path.join(input.slotsDirectory, formatSlot(known.value)))
+        .pipe(Effect.orElseSucceed(() => false)));
+    if (kept) return known.value;
+    const printed = yield* runSlot("allocate", vmId);
+    const slot = Number(printed);
+    if (!/^[0-9]+$/u.test(printed) || slot >= SLOT_LIMIT) {
+      return yield* new VmSlotError({ reason: "launcher", detail: `It printed "${printed}".` });
+    }
+    return slot;
   });
 
+  /**
+   * Frees the VM's slot once its directory is gone and its unit isn't loaded. Never fails: the
+   * image folder's launcher is missing after an update until the next start, and the next
+   * allocation drops the stale entry anyway.
+   */
   const freeSlot = Effect.fn("VmSlots.freeSlot")(function* (vmId: string) {
-    yield* locked(
-      Effect.gen(function* () {
-        const entries = new Map(yield* readAll);
-        if (entries.delete(vmId)) yield* write(entries);
-      }),
+    yield* runSlot("release", vmId).pipe(
+      Effect.catch((cause) => Effect.logWarning("Could not free a VM's slot", { vmId, cause })),
     );
   });
 

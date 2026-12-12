@@ -7,120 +7,107 @@ import * as Path from "effect/Path";
 
 import { makeVmSlots, SLOT_MAP_FILE } from "./vmSlots.ts";
 
+const VM = "0123456789abcdef";
+
+/**
+ * A home whose launcher runs `script` for `slot`, logging each call's arguments; the real
+ * allocator is `nix/f10-vm-launch/src/slots.rs`, tested there.
+ */
+const setup = Effect.fnUntraced(function* (script: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slots-" });
+  const mapDirectory = path.join(root, "state");
+  const slotsDirectory = path.join(root, "vm", "slots");
+  const log = path.join(root, "calls");
+  const runtimeDirectory = path.join(root, "run");
+  const launcher = path.join(root, "f10-vm-launch");
+  yield* fs.writeFileString(
+    launcher,
+    `#!/bin/sh\necho "$XDG_RUNTIME_DIR $@" >> ${log}\n${script}\n`,
+    {
+      mode: 0o755,
+    },
+  );
+  const slots = yield* makeVmSlots({
+    mapDirectory,
+    slotsDirectory,
+    launcher: Effect.succeed(launcher),
+    runtimeDirectory,
+  });
+  const calls = fs.readFileString(log).pipe(
+    Effect.map((text) => text.trim().split("\n")),
+    Effect.orElseSucceed((): Array<string> => []),
+  );
+  return { fs, path, slots, mapDirectory, slotsDirectory, runtimeDirectory, calls };
+});
+
 describe("vmSlots", () => {
-  it.live("gives each VM the first free slot, keeps it, and frees it again", () =>
+  it.live("asks the launcher for a slot, and reads the map for one whose folder exists", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slots-" });
-      const input = {
-        mapDirectory: path.join(root, "slot-map"),
-        slotsDirectory: path.join(root, "slots"),
-      };
-      yield* fs.makeDirectory(input.mapDirectory);
-      // Slot 1's directory outlived its map entry: it holds something, so no thread gets it.
-      yield* fs.makeDirectory(path.join(input.slotsDirectory, "00001"), { recursive: true });
-      // Two T3 homes of one user, sharing the map.
-      const first = yield* makeVmSlots(input);
-      const second = yield* makeVmSlots(input);
-      const slotDirectory = (slot: number) =>
-        path.join(input.slotsDirectory, String(slot).padStart(5, "0"));
-      // As the runtime does, under the lock.
-      const create = (slot: number) => fs.makeDirectory(slotDirectory(slot), { recursive: true });
+      // As `slot allocate` does: the folder, the map entry, the slot on stdout.
+      const { fs, path, slots, mapDirectory, slotsDirectory, runtimeDirectory, calls } =
+        yield* setup(
+          `mkdir -p "$4" "$6/00003"
+printf '{"version":1,"slots":{"%s":{"slot":3,"slotsDirectory":"%s","unit":"f10-vm-%s.service"},"00000000000000bb":{"slot":4,"slotsDirectory":"/elsewhere"}}}' "$8" "$6" "$8" > "$4/${SLOT_MAP_FILE}"
+echo 3`,
+        );
+      assert.equal(yield* slots.slotFor(VM), 3);
+      assert.deepEqual(yield* calls, [
+        `${runtimeDirectory} slot allocate --map ${mapDirectory} --slots-dir ${slotsDirectory} --vm ${VM}`,
+      ]);
+      // Held, with its folder: no launcher run.
+      assert.equal(yield* slots.slotFor(VM), 3);
+      assert.equal((yield* calls).length, 1);
+      // Only this home's VMs.
+      assert.deepEqual([...(yield* slots.read)], [[VM, 3]]);
+      assert.isTrue(Option.isNone(yield* slots.lookup("00000000000000bb")));
+      // Its folder gone, the launcher makes it again.
+      yield* fs.remove(path.join(slotsDirectory, "00003"));
+      assert.equal(yield* slots.slotFor(VM), 3);
+      assert.equal((yield* calls).length, 2);
 
-      const ids = Array.from({ length: 12 }, (_, index) => `vm-${index}`);
-      const assigned = yield* Effect.forEach(
-        ids,
-        (id, index) => (index % 2 === 0 ? first : second).slotFor(id, create),
-        { concurrency: "unbounded" },
+      yield* slots.freeSlot(VM);
+      assert.equal(
+        (yield* calls)[2],
+        `${runtimeDirectory} slot release --map ${mapDirectory} --slots-dir ${slotsDirectory} --vm ${VM}`,
       );
-      assert.deepEqual(
-        [...assigned].sort((left, right) => left - right),
-        [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      );
-      assert.equal(yield* second.slotFor("vm-0", create), assigned[0]);
-
-      // As Delete VM does: the directory goes, then the slot goes back.
-      yield* fs.remove(slotDirectory(assigned[0] ?? -1), { recursive: true });
-      yield* first.freeSlot("vm-0");
-      assert.isTrue(Option.isNone(yield* second.lookup("vm-0")));
-      assert.equal(yield* second.slotFor("vm-new", create), assigned[0]);
-      // A delete that removed vm-1's directory but never freed its slot: the next assignment
-      // drops the entry and hands the slot out again.
-      yield* fs.remove(slotDirectory(assigned[1] ?? -1), { recursive: true });
-      assert.equal(yield* first.slotFor("vm-later", create), assigned[1]);
-      // A VM whose directory went keeps its slot, which it makes again.
-      yield* fs.remove(slotDirectory(assigned[2] ?? -1), { recursive: true });
-      assert.equal(yield* first.slotFor("vm-2", create), assigned[2]);
-      assert.isTrue(yield* fs.exists(slotDirectory(assigned[2] ?? -1)));
-      const written = JSON.parse(
-        yield* fs.readFileString(path.join(input.mapDirectory, SLOT_MAP_FILE)),
-      );
-      assert.equal(written.slots["vm-new"].slot, assigned[0]);
-      assert.equal(written.slots["vm-later"].slot, assigned[1]);
-      assert.isUndefined(written.slots["vm-0"]);
-      assert.isUndefined(written.slots["vm-1"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("shares one map between T3 homes with slots folders of their own", () =>
+  it.live("says why the launcher gave no slot", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slots-" });
-      const mapDirectory = path.join(root, "state");
-      yield* fs.makeDirectory(mapDirectory);
-      const loaded = new Set<string>();
-      const home = (name: string) => {
-        const slotsDirectory = path.join(root, name, "vm", "slots");
-        const create = (slot: number) =>
-          fs.makeDirectory(path.join(slotsDirectory, String(slot).padStart(5, "0")), {
-            recursive: true,
-          });
-        return makeVmSlots({
-          mapDirectory,
-          slotsDirectory,
-          unitLoaded: (unit) => Effect.sync(() => loaded.has(unit)),
-        }).pipe(Effect.map((slots) => ({ slots, create })));
-      };
-      const app = yield* home("app");
-      const prove = yield* home("prove");
-
-      // Each slot is one uid: a second home never gets one the first holds.
-      assert.equal(yield* app.slots.slotFor("app-vm", app.create), 0);
-      assert.equal(
-        yield* prove.slots.slotFor("prove-vm", prove.create, { unit: "f10-vm-prove.service" }),
-        1,
-      );
-      assert.deepEqual([...(yield* app.slots.read)], [["app-vm", 0]]);
-      assert.deepEqual([...(yield* prove.slots.read)], [["prove-vm", 1]]);
-      const written = JSON.parse(yield* fs.readFileString(path.join(mapDirectory, SLOT_MAP_FILE)));
-      assert.deepEqual(written.slots["prove-vm"], {
-        slot: 1,
-        slotsDirectory: path.join(root, "prove", "vm", "slots"),
-        unit: "f10-vm-prove.service",
+      const failure = Effect.fnUntraced(function* (script: string) {
+        const { slots } = yield* setup(script);
+        return yield* Effect.flip(slots.slotFor(VM));
       });
-
-      // Its folder gone while its unit still runs, the slot's uid is still that VM's.
-      loaded.add("f10-vm-prove.service");
-      yield* fs.remove(path.join(root, "prove"), { recursive: true });
-      assert.equal(yield* app.slots.slotFor("app-vm-2", app.create), 2);
-      // A T3 home deleted with its VMs (a finished vm:prove) leaves its slots to take.
-      loaded.clear();
-      assert.equal(yield* app.slots.slotFor("app-vm-3", app.create), 1);
-      assert.equal(yield* app.slots.slotFor("app-vm", app.create), 0);
+      assert.equal((yield* failure("exit 77")).reason, "full");
+      assert.equal((yield* failure("exit 76")).reason, "unreadable");
+      const refused = yield* failure("echo 'f10-vm-launch: unknown subcommand slot' >&2; exit 64");
+      assert.equal(refused.reason, "launcher");
+      assert.include(refused.message, "unknown subcommand slot");
+      assert.equal((yield* failure("echo nonsense")).reason, "launcher");
+      // A release never fails a delete: the next allocation drops what it left.
+      const { slots: failing } = yield* setup("exit 71");
+      yield* failing.freeSlot(VM);
+      const missing = yield* makeVmSlots({
+        mapDirectory: "/nonexistent",
+        slotsDirectory: "/nonexistent",
+        launcher: Effect.succeed("/nonexistent/f10-vm-launch"),
+        runtimeDirectory: undefined,
+      });
+      assert.equal((yield* Effect.flip(missing.slotFor(VM))).reason, "launcher");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live("never reads an unreadable map as empty", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slots-" });
-      yield* fs.writeFileString(path.join(root, SLOT_MAP_FILE), "{");
-      const slots = yield* makeVmSlots({ mapDirectory: root, slotsDirectory: root });
-      const error = yield* Effect.flip(slots.slotFor("vm", () => Effect.void));
-      assert.equal(error.reason, "unreadable");
+      const { fs, path, slots, mapDirectory, calls } = yield* setup("echo 0");
+      yield* fs.makeDirectory(mapDirectory);
+      yield* fs.writeFileString(path.join(mapDirectory, SLOT_MAP_FILE), "{");
+      assert.equal((yield* Effect.flip(slots.read)).reason, "unreadable");
+      assert.equal((yield* Effect.flip(slots.slotFor(VM))).reason, "unreadable");
+      assert.deepEqual(yield* calls, []);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

@@ -35,6 +35,15 @@
 //!       and answers in JSON lines, starting VMs `isolated` in DIR/slots/<slot> with the launcher,
 //!       Firecracker and bwrap beside itself, or root's launcher (broker.rs).
 //!
+//!   f10-vm-launch slot allocate --map DIR --slots-dir DIR --vm ID
+//!   f10-vm-launch slot release --map DIR --slots-dir DIR --vm ID
+//!       The user's isolated slot map, `DIR/slots.json` under `flock` on `DIR/slots.lock`
+//!       (slots.rs). `allocate` prints the slot VM ID (16 hex digits, unit `f10-vm-ID.service`)
+//!       holds in the home whose `vm/slots` folder is --slots-dir, giving it the first free one if
+//!       it has none, and makes its folder there; `release` frees it once that folder is gone and
+//!       the unit isn't loaded. Host servers run it from the image folder; `broker` runs the same
+//!       code, so every home of the account takes its uids from one map.
+//!
 //!   f10-vm-launch confine [--writable-setup]
 //!       Internal, the last step of `isolated` inside the jail: Firecracker is descriptor 3.
 //!
@@ -67,6 +76,11 @@
 //!   73  `broker`: the systemd user manager can't be reached
 //!   74  `broker`: a call to it failed
 //!   75  `broker`: a job it ran ended other than `done`
+//!   76  `slot`, `broker`: the slot map can't be read or is malformed
+//!   77  `slot allocate`, `broker`: every slot the caller's subordinate ids allow is taken, or
+//!       (`broker`) its home's share of them
+//!   78  `broker`: the slot map doesn't give the started slot to that VM in this home
+//!   79  `slot allocate`, `broker`: the VM holds a slot in another home that is still in use
 //! `broker` replies with the same codes and exits with them.
 
 mod args;
@@ -79,13 +93,14 @@ mod json;
 mod probe;
 mod seccomp;
 mod sha256;
+mod slots;
 mod sys;
 
 use std::ffi::{CStr, OsStr};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 
-use args::{Command, Contained, Isolated};
+use args::{Command, Contained, Isolated, SlotOp};
 use ids::Range;
 
 pub const NEWUIDMAP: &CStr = c"/usr/bin/newuidmap";
@@ -152,6 +167,7 @@ const BWRAP_ARGV: [&CStr; 27] = [
     c"/f10-vm-launch",
 ];
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Failure {
     pub code: i32,
     pub message: String,
@@ -497,6 +513,30 @@ fn confine(writable_setup: bool) -> Result<(), Failure> {
     Err(or_fail(EXIT_SYSTEM, "firecracker")(error))
 }
 
+fn slot(args: args::Slot) -> Result<(), Failure> {
+    let map = std::path::Path::new(&args.map);
+    let slots = slots::SlotsDir::open(&args.slots_dir)?;
+    let mut loaded = slots::manager_unit_loaded();
+    match args.op {
+        SlotOp::Allocate => {
+            let capacity = slots::capacity()?;
+            let slot = slots::allocate(
+                map,
+                &slots,
+                &args.vm,
+                capacity,
+                slots::Limits::default(),
+                &mut loaded,
+            )?;
+            println!("{slot}");
+        }
+        SlotOp::Release => {
+            slots::release(map, &slots, &args.vm, &mut loaded)?;
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let outcome = (|| {
@@ -518,6 +558,7 @@ fn main() {
         match command {
             Command::Probe => std::process::exit(probe::run()),
             Command::Broker(args) => broker::run(args),
+            Command::Slot(args) => slot(args),
             Command::Isolated(args) => isolated(args),
             Command::Contained(args) => contained(args),
             Command::Confine { writable_setup } => confine(writable_setup),
