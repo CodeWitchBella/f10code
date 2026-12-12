@@ -1,6 +1,14 @@
 import { assert, it } from "@effect/vitest";
 
-import { type Acl, aclAccess, parseGetfacl, reachable, subidRange } from "./acl.ts";
+import {
+  type Acl,
+  aclAccess,
+  lookupPath,
+  parseGetfacl,
+  type PathLookup,
+  reachable,
+  subidRange,
+} from "./acl.ts";
 
 const VM = { uid: 1879100003, gids: [1879100003] };
 
@@ -127,22 +135,70 @@ it("finds where a path lookup stops for the VM's uid, and reads a user's subordi
   });
   const acls = new Map([
     ["/", acl(0, "r-x")],
+    ["/var", acl(0, "r-x")],
     ["/run", acl(0, "r-x")],
     ["/run/user", acl(0, "r-x")],
     ["/run/user/1000", acl(1000, "---")],
     ["/run/user/1000/bus", acl(1000, "rw-")],
     ["/run/docker.sock", acl(0, "---")],
   ]);
-  assert.deepEqual(reachable("/run/user/1000/bus", acls, VM, "w"), {
+  // `/var/run` is `../run`, as on Fedora and Ubuntu; anything else is no link.
+  const links = new Map<string, string | null>([["/var/run", "../run"]]);
+  const lookup = (file: string): PathLookup => {
+    const known = new Map(links);
+    for (;;) {
+      const found = lookupPath(file, known);
+      if ("unknown" in found) known.set(found.unknown, null);
+      else if ("loop" in found) throw new Error(`a symlink loop in ${found.loop}`);
+      else return found;
+    }
+  };
+  assert.deepEqual(reachable(lookup("/run/user/1000/bus"), acls, VM, "w"), {
     reached: false,
     stop: "/run/user/1000: ---",
   });
-  assert.deepEqual(reachable("/run/docker.sock", acls, VM, "w"), {
+  assert.deepEqual(reachable(lookup("/run/docker.sock"), acls, VM, "w"), {
     reached: false,
     stop: "/run/docker.sock: ---",
   });
-  assert.isTrue(reachable("/run/user", acls, VM, "x").reached);
-  assert.isTrue(reachable("/home", acls, VM, "x").reached);
+  // Through the link: /var is searched, then /, then /run, and the socket is the real one.
+  assert.deepEqual(lookup("/var/run/docker.sock"), {
+    directories: ["/", "/var", "/run"],
+    file: "/run/docker.sock",
+  });
+  assert.deepEqual(reachable(lookup("/var/run/docker.sock"), acls, VM, "w"), {
+    reached: false,
+    stop: "/run/docker.sock: ---",
+  });
+  assert.deepEqual(lookupPath("/var/run/docker.sock", new Map()), { unknown: "/var" });
+  assert.deepEqual(
+    lookupPath(
+      "/a/b",
+      new Map([
+        ["/a", "/a/b"],
+        ["/a/b", null],
+      ]),
+    ),
+    {
+      loop: "/a/b",
+    },
+  );
+  assert.deepEqual(
+    lookupPath(
+      "/l/x",
+      new Map([
+        ["/l", "/run"],
+        ["/run", null],
+        ["/run/x", null],
+      ]),
+    ),
+    {
+      directories: ["/", "/run"],
+      file: "/run/x",
+    },
+  );
+  assert.isTrue(reachable(lookup("/run/user"), acls, VM, "x").reached);
+  assert.isTrue(reachable(lookup("/home"), acls, VM, "x").reached);
 
   const subuid = "root:100000:65536\nisabella:524288:65536\n1000:1:1\n";
   assert.deepEqual(subidRange(subuid, { name: "isabella", uid: 1000 }), {

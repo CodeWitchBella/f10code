@@ -77,8 +77,8 @@ import {
   type Acl,
   type AclEntry,
   aclAccess,
+  lookupPath,
   parseGetfacl,
-  pathChain,
   reachable,
   subidRange,
 } from "./vm-prove/acl.ts";
@@ -820,6 +820,23 @@ const readAcls = (files: ReadonlyArray<string>) =>
     Effect.orElseSucceed(() => new Map<string, Acl>()),
   );
 
+/** `lookupPath`, reading each path it meets as it goes; undefined for a symlink loop. */
+const lookUp = Effect.fn("vmProve.lookUp")(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const links = new Map<string, string | null>();
+  for (;;) {
+    const found = lookupPath(file, links);
+    if ("loop" in found) return undefined;
+    if (!("unknown" in found)) return found;
+    const info = yield* fs.lstat(found.unknown).pipe(Effect.option);
+    const target =
+      Option.isSome(info) && info.value.type === "SymbolicLink"
+        ? yield* fs.readLink(found.unknown).pipe(Effect.orElseSucceed(() => null))
+        : null;
+    links.set(found.unknown, target);
+  }
+});
+
 const formatEntry = (entry: AclEntry) =>
   `${entry.isDefault ? "default:" : ""}${entry.tag}:${entry.id ?? ""}:${entry.perms}`;
 
@@ -1471,12 +1488,23 @@ const proveIsolated = Effect.fn("vmProve.proveIsolated")(function* (input: {
     { file: home, need: "x" as const },
     ...Array.from(new Set(sockets), (file) => ({ file, need: "w" as const })),
   ];
-  const pathAcls = yield* readAcls(
-    Array.from(new Set(targets.flatMap(({ file }) => pathChain(file)))),
+  const lookups = yield* Effect.forEach(targets, (target) =>
+    lookUp(target.file).pipe(Effect.map((lookup) => ({ ...target, lookup }))),
   );
-  const reach = targets.map(({ file, need }) => ({
+  const pathAcls = yield* readAcls(
+    Array.from(
+      new Set(
+        lookups.flatMap(({ lookup }) =>
+          lookup === undefined ? [] : [...lookup.directories, lookup.file],
+        ),
+      ),
+    ),
+  );
+  const reach = lookups.map(({ file, need, lookup }) => ({
     file,
-    ...reachable(file, pathAcls, vmIds, need),
+    ...(lookup === undefined
+      ? { reached: true, stop: "a symlink loop" }
+      : reachable(lookup, pathAcls, vmIds, need)),
   }));
 
   // A process's keyrings can't be read from outside it; what can: the unit's own session keyring

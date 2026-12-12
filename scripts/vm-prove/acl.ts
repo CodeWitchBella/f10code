@@ -94,32 +94,75 @@ export function aclAccess(
   return find("other") ?? "---";
 }
 
-/** `file` and every directory above it, root first: what a path lookup of it passes through. */
-export function pathChain(file: string): ReadonlyArray<string> {
-  const parts = file.split("/").filter((part) => part !== "");
-  return ["/", ...parts.map((_, index) => `/${parts.slice(0, index + 1).join("/")}`)];
+/** Where a lookup of a path goes: each directory it searches, in order, and the file it ends at. */
+export interface PathLookup {
+  readonly directories: ReadonlyArray<string>;
+  readonly file: string;
+}
+
+const MAX_SYMLINKS = 40;
+
+/**
+ * Looks `file` up as the kernel does, following every symlink on the way, the last one too (as a
+ * connect does): a link's target replaces it, from `/` or from the link's folder, and `..` steps up
+ * from where the walk is. `links` holds what is known of each real path met, its target, or
+ * `null` when it is no link; the first path it lacks comes back as `unknown`, to look at and retry.
+ */
+export function lookupPath(
+  file: string,
+  links: ReadonlyMap<string, string | null>,
+): PathLookup | { readonly unknown: string } | { readonly loop: string } {
+  const split = (text: string) => text.split("/").filter((part) => part !== "" && part !== ".");
+  const at = (parts: ReadonlyArray<string>) => `/${parts.join("/")}`;
+  const directories: Array<string> = [];
+  let current: Array<string> = [];
+  const pending = split(file);
+  let followed = 0;
+  while (pending.length > 0) {
+    const part = pending.shift() ?? "";
+    // Every step, `..` included, searches the directory it starts from.
+    const directory = at(current);
+    if (!directories.includes(directory)) directories.push(directory);
+    if (part === "..") {
+      current = current.slice(0, -1);
+      continue;
+    }
+    const next = [...current, part];
+    const target = links.get(at(next));
+    if (target === undefined) return { unknown: at(next) };
+    if (target === null) {
+      current = next;
+      continue;
+    }
+    if (++followed > MAX_SYMLINKS) return { loop: file };
+    pending.unshift(...split(target));
+    if (target.startsWith("/")) current = [];
+  }
+  return { directories, file: at(current) };
 }
 
 /**
- * Whether a process with `who`'s ids can use `file` by its ACLs: search on every directory above
- * it, and `need` on it (`w` connects to a socket, `x` enters a directory). The first refusal
- * names where it stops; an unreadable ACL counts as reachable.
+ * Whether a process with `who`'s ids can use the file a lookup ends at by their ACLs: search on
+ * every directory it passes, and `need` on the file (`w` connects to a socket, `x` enters a
+ * directory). The first refusal names where it stops; an unreadable ACL counts as reachable.
  */
 export function reachable(
-  file: string,
+  lookup: PathLookup,
   acls: ReadonlyMap<string, Acl>,
   who: { readonly uid: number; readonly gids: ReadonlyArray<number> },
   need: "w" | "x",
 ): { readonly reached: boolean; readonly stop: string } {
-  const chain = pathChain(file);
-  for (const [index, step] of chain.entries()) {
+  const steps = [
+    ...lookup.directories.map((step) => ({ step, wanted: "x" })),
+    { step: lookup.file, wanted: need },
+  ];
+  for (const { step, wanted } of steps) {
     const acl = acls.get(step);
     if (acl === undefined) return { reached: true, stop: `${step}: unreadable` };
     const access = aclAccess(acl, who);
-    const wanted = index === chain.length - 1 ? need : "x";
     if (!access.includes(wanted)) return { reached: false, stop: `${step}: ${access}` };
   }
-  return { reached: true, stop: file };
+  return { reached: true, stop: lookup.file };
 }
 
 /** The subordinate range `/etc/subuid` or `/etc/subgid` gives a user, by name or uid, first line. */
