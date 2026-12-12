@@ -1,0 +1,16 @@
+# The system CA bundle links into /run, so this must finish before anything uses TLS.
+[Unit]
+Description=Trust T3 Code's proxy CA
+DefaultDependencies=no
+Wants=t3-proxy@80.service
+After=t3-proxy@80.service
+Before=t3-vm-agent.service shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/t3-ca-setup
+
+[Install]
+WantedBy=multi-user.target

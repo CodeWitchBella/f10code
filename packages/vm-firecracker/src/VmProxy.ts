@@ -1,0 +1,918 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Node parses the guest's HTTP/1.1 (Effect's HTTP server has no CONNECT) and carries its tunnels.
+/**
+ * The only way out of a guest. A request is answered by a route (`*.t3.internal`), a tunnel to an
+ * allowlisted host for `CONNECT host:443`, or, for a host with a credential, by ending the guest's
+ * TLS with the proxy's CA and re-sending it with the credential. The rest get a 403 and an event.
+ */
+import * as NodeDnsPromises from "node:dns/promises";
+import * as NodeHttp from "node:http";
+import * as NodeHttps from "node:https";
+import * as NodeNet from "node:net";
+import type * as NodeStream from "node:stream";
+import * as NodeTls from "node:tls";
+
+import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import {
+  isVmInternalHostName,
+  normalizeVmHostName,
+  type ThreadId,
+  VM_HOST_NAME_MAX_LENGTH,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isLocalAddress } from "@t3tools/shared/localAddress";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
+import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import type * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+
+import { answerText, pipeUpstream } from "./http.ts";
+import { checkedOutCommit, GIT_ROUTE_HOST, makeGitRoute, servedGitDirectory } from "./gitRoute.ts";
+import { generateLeafKey, issueLeaf, makeCa, type VmProxyCa } from "./proxyCa.ts";
+import type { VmProxyConnection, VmThreadRepository } from "./VmRuntime.ts";
+
+export { VM_GIT_REMOTE_URL } from "./gitRoute.ts";
+export { loadOrCreateCa, type VmProxyCa } from "./proxyCa.ts";
+
+/** A host credential the provider route adds to the guest's API requests. It never reaches the guest. */
+export type VmProviderCredential =
+  | { readonly type: "oauth"; readonly accessToken: string }
+  | { readonly type: "apiKey"; readonly apiKey: string };
+
+/** What a thread's guest may reach, read again for every request. */
+export interface VmNetworkPolicy {
+  /** Hosts a `CONNECT host:443` may reach: exact names, or `*.example.com` for its subdomains. */
+  readonly allowlist: ReadonlyArray<string>;
+  /**
+   * Headers added to requests for allowlisted hosts, which are intercepted to add them. An exact
+   * name wins over a wildcard, and a longer wildcard over a shorter one.
+   */
+  readonly credentials: ReadonlyArray<VmHostCredential>;
+  /**
+   * The credential for the provider route; undefined when the host has none (the route answers
+   * 401). `refresh` asks for a renewed one after the provider rejected the last.
+   */
+  readonly providerCredential: (input: {
+    readonly refresh: boolean;
+  }) => Effect.Effect<VmProviderCredential | undefined>;
+  /** What `git.t3.internal` serves; undefined when the thread's project has no repository. */
+  readonly git: VmGitRepository | undefined;
+  /** Where `mcp.t3.internal` goes; read for every request, since the token rotates. */
+  readonly mcp: () => Effect.Effect<VmMcpTarget | undefined>;
+  /**
+   * The user's MCP server `name` as the thread may reach it now, bridged on the host; undefined
+   * (or no function) refuses it. Read for every request, so turning a server off applies at once.
+   */
+  readonly userMcp?: (name: string) => Effect.Effect<VmUserMcpHandler | undefined>;
+  /**
+   * The thread's project and its settings' VM setup. Not a network rule: it is read with the
+   * thread's other project settings, from the server's settings only.
+   */
+  readonly setup?: { readonly projectId: string; readonly script: string };
+}
+
+/** A header the proxy adds to a host's requests; its value never reaches the guest. */
+export interface VmHostCredential {
+  /** An exact host name, or `*.example.com` for the names below it. */
+  readonly host: string;
+  readonly header: { readonly name: string; readonly value: string };
+}
+
+/** The thread's T3 MCP endpoint on the host and the `Authorization` it takes. Neither reaches the guest. */
+export interface VmMcpTarget {
+  readonly endpoint: string;
+  readonly authorization: string;
+}
+
+/**
+ * Answers one guest request to a user MCP server the thread may use. `body` is the parsed JSON of
+ * a POST, else undefined. The guest sent no credential, and the handler adds none to its answer.
+ */
+export type VmUserMcpHandler = (input: {
+  readonly request: NodeHttp.IncomingMessage;
+  readonly response: NodeHttp.ServerResponse;
+  readonly body: unknown;
+}) => Effect.Effect<void>;
+
+export interface VmGitRepository {
+  /** The project's directory; the repository it is in is served. */
+  readonly workspaceRoot: string;
+  /** The one branch the guest may push, `refs/heads/<branch>`; null refuses every push. */
+  readonly branch: string | null;
+}
+
+export interface VmBlockedRequest {
+  readonly threadId: ThreadId;
+  readonly hostname: string;
+  readonly method: string;
+}
+
+export interface VmResolvedAddress {
+  readonly address: string;
+  readonly family: number;
+}
+
+export interface VmProviderOrigin {
+  readonly host: string;
+  readonly port: number;
+  /** The CA certificate (PEM) to trust instead of the system's. */
+  readonly ca?: string;
+}
+
+export interface VmProxyOptions {
+  readonly policy: (threadId: ThreadId) => Effect.Effect<VmNetworkPolicy>;
+  /** Resolves a CONNECT target. Defaults to the system resolver. */
+  readonly lookup?: (hostname: string) => Effect.Effect<ReadonlyArray<VmResolvedAddress>>;
+  /** Where the provider route sends requests. Defaults to the Anthropic API; tests use a local server. */
+  readonly providerOrigin?: VmProviderOrigin;
+  /** Opens a CONNECT tunnel's upstream to the addresses already checked. */
+  readonly dial?: (input: {
+    readonly hostname: string;
+    readonly port: number;
+    readonly addresses: ReadonlyArray<VmResolvedAddress>;
+  }) => NodeNet.Socket;
+  /**
+   * The host environment the push to origin runs with (credential helpers, ssh agent); nothing
+   * else the guest drives sees it. Defaults to the server's own.
+   */
+  readonly hostEnv?: Readonly<Record<string, string | undefined>>;
+  /** Connections one VM may hold open at once. Defaults to `MAX_CONNECTIONS_PER_VM`. */
+  readonly maxConnectionsPerVm?: number;
+  /** Signs intercepted hosts' certificates. Defaults to a new CA, which only this proxy's guests can learn. */
+  readonly ca?: VmProxyCa;
+  /** CA certificates (PEM) to check intercepted hosts against instead of the system's; for tests. */
+  readonly upstreamCa?: string;
+}
+
+export interface VmProxy {
+  readonly handle: (connection: VmProxyConnection) => Effect.Effect<void>;
+  /** Every denial, as it happens. Events published while nobody subscribes are dropped. */
+  readonly blocked: Stream.Stream<VmBlockedRequest>;
+  /** What the git route serves the thread now; `undefined` without a repository or a branch. */
+  readonly repository: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
+}
+
+/** Forwarding a guest's request to where the proxy sends it failed; the guest gets a 502. */
+class VmProxyUpstreamError extends Schema.TaggedError<VmProxyUpstreamError>()(
+  "VmProxyUpstreamError",
+  {
+    upstream: Schema.Literals(["provider", "mcp", "tunnel"]),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `The VM proxy could not reach its ${this.upstream} upstream.`;
+  }
+}
+
+// Bounded so a guest that floods denials cannot grow host memory; the oldest events go first.
+const BLOCKED_EVENT_BUFFER = 1024;
+
+/**
+ * Each guest connection holds a host socket, and a tunnel or route a second one upstream, for as
+ * long as the guest keeps it open. Far above what a package manager opens at once.
+ */
+const MAX_CONNECTIONS_PER_VM = 512;
+const tooManyConnections = (max: number) =>
+  `This VM thread already has ${max} connections open through T3 Code's proxy. Close some and try again.\n`;
+
+/** Lower case, no trailing dot or IPv6 brackets; anything that is not a plain host name is reported as such. */
+const normalizeHostname = (hostname: string): string => {
+  const trimmed = normalizeVmHostName(hostname);
+  const bare = trimmed.startsWith("[") && trimmed.endsWith("]") ? trimmed.slice(1, -1) : trimmed;
+  return /^[a-z0-9._:-]+$/u.test(bare) && bare.length <= VM_HOST_NAME_MAX_LENGTH
+    ? bare
+    : "(invalid host)";
+};
+
+/** The host a request is for: the absolute-form target's, else the Host header's. */
+const requestTarget = (request: NodeHttp.IncomingMessage): URL | undefined => {
+  const target = request.url ?? "";
+  try {
+    if (target.startsWith("/")) {
+      const host = request.headers.host;
+      return host === undefined ? undefined : new URL(target, `http://${host}`);
+    }
+    const url = new URL(target);
+    return url.protocol === "http:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const TUNNEL_PORT = 443;
+
+/** Exact names, or `*.example.com` for any name below example.com (not example.com itself). */
+const matchesHost = (entry: string, hostname: string) => {
+  const pattern = normalizeVmHostName(entry);
+  return pattern.startsWith("*.")
+    ? hostname.endsWith(pattern.slice(1)) && hostname.length > pattern.length - 1
+    : hostname === pattern;
+};
+
+const isAllowlisted = (allowlist: ReadonlyArray<string>, hostname: string) =>
+  allowlist.some((entry) => matchesHost(entry, hostname));
+
+// An exact name scores above every wildcard; among wildcards, the longest suffix wins.
+const specificity = (entry: string) =>
+  entry.startsWith("*.") ? entry.length : Number.MAX_SAFE_INTEGER;
+
+const credentialFor = (credentials: ReadonlyArray<VmHostCredential>, hostname: string) =>
+  credentials
+    .filter((credential) => matchesHost(credential.host, hostname))
+    .reduce<VmHostCredential | undefined>(
+      (best, credential) =>
+        best === undefined || specificity(credential.host) > specificity(best.host)
+          ? credential
+          : best,
+      undefined,
+    );
+
+/** `host:port` from a CONNECT request line, IPv6 hosts in brackets. */
+const connectTarget = (authority: string) => {
+  const match = /^(\[[^\]]*\]|[^:]*):(\d{1,5})$/u.exec(authority);
+  return match === null ? undefined : { hostname: match[1]!, port: Number(match[2]) };
+};
+
+const systemLookup = (hostname: string) =>
+  Effect.promise((): Promise<ReadonlyArray<VmResolvedAddress>> =>
+    NodeDnsPromises.lookup(hostname, { all: true, verbatim: true }).catch(() => []),
+  );
+
+// Only the checked addresses, all of them, so a broken IPv6 route does not block IPv4.
+const systemDial = (input: {
+  readonly hostname: string;
+  readonly port: number;
+  readonly addresses: ReadonlyArray<VmResolvedAddress>;
+}) =>
+  NodeNet.connect({
+    host: input.hostname,
+    port: input.port,
+    autoSelectFamily: true,
+    lookup: (_host, options, callback) => {
+      const first = input.addresses[0]!;
+      if (options.all) callback(null, [...input.addresses]);
+      else callback(null, first.address, first.family);
+    },
+  });
+
+const forbiddenBody = (refused: string) => `Blocked by T3 Code's VM network policy: ${refused}.\n`;
+const unreachable = (hostname: string) => `${hostname} is not reachable from this VM thread`;
+
+const rawResponse = (status: string, text: string) =>
+  `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(text)}\r\nConnection: close\r\n\r\n${text}`;
+
+export interface RouteRequest {
+  readonly threadId: ThreadId;
+  readonly request: NodeHttp.IncomingMessage;
+  readonly response: NodeHttp.ServerResponse;
+  /** The request's target with its path normalized (`..` and `%2e` segments resolved). */
+  readonly target: URL;
+  /** Answers 403, saying what was refused (default: the whole host), and reports the request. */
+  readonly deny: (refused?: string) => Effect.Effect<void>;
+}
+
+export type Route = (input: RouteRequest) => Effect.Effect<void>;
+
+const PROVIDER_ROUTE_HOST = "api.t3.internal";
+const ANTHROPIC_API_ORIGIN: VmProviderOrigin = { host: "api.anthropic.com", port: 443 };
+const PROVIDER_PATHS = new Set(["/v1/messages", "/v1/messages/count_tokens"]);
+const OAUTH_BETA = "oauth-2025-04-20";
+// The Messages API's own request size limit.
+const MAX_PROVIDER_REQUEST_BYTES = 32 * 1024 * 1024;
+const SIGNED_OUT_MESSAGE =
+  "T3 Code has no Claude sign-in on its host for this thread's provider. Sign in to Claude on the T3 Code host, or check the provider's credentials, then try again.";
+
+const HOP_BY_HOP_HEADERS = [
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "proxy-connection",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+];
+// Besides hop-by-hop headers: the guest's own (placeholder) auth, its cookies, and what Node sets.
+const GUEST_REQUEST_HEADERS = ["authorization", "x-api-key", "cookie", "host", "content-length"];
+
+const withoutHopByHop = (
+  headers: NodeHttp.IncomingHttpHeaders,
+  also: ReadonlyArray<string> = [],
+): NodeHttp.OutgoingHttpHeaders => {
+  const connection = headers.connection ?? "";
+  const dropped = new Set([
+    ...HOP_BY_HOP_HEADERS,
+    ...also,
+    ...connection.split(",").map((name) => name.trim().toLowerCase()),
+  ]);
+  const kept: NodeHttp.OutgoingHttpHeaders = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (value !== undefined && !dropped.has(name)) kept[name] = value;
+  }
+  return kept;
+};
+
+const providerRequestHeaders = (
+  request: NodeHttp.IncomingMessage,
+  body: Buffer,
+  credential: VmProviderCredential,
+): NodeHttp.OutgoingHttpHeaders => {
+  const headers = withoutHopByHop(request.headers, GUEST_REQUEST_HEADERS);
+  headers["content-length"] = body.length;
+  if (credential.type === "apiKey") {
+    headers["x-api-key"] = credential.apiKey;
+    return headers;
+  }
+  headers.authorization = `Bearer ${credential.accessToken}`;
+  const betas = [request.headers["anthropic-beta"] ?? []].flat().join(",");
+  if (!betas.split(",").some((beta) => beta.trim() === OAUTH_BETA)) {
+    headers["anthropic-beta"] = betas ? `${betas},${OAUTH_BETA}` : OAUTH_BETA;
+  }
+  return headers;
+};
+
+const sameCredential = (left: VmProviderCredential, right: VmProviderCredential) =>
+  left.type === "oauth"
+    ? right.type === "oauth" && left.accessToken === right.accessToken
+    : right.type === "apiKey" && left.apiKey === right.apiKey;
+
+/** The whole request body, or undefined once it passes `limit`. */
+const readBody = (request: NodeHttp.IncomingMessage, limit: number) =>
+  Effect.callback<Buffer | undefined>((resume) => {
+    const chunks: Array<Buffer> = [];
+    let size = 0;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) {
+        request.removeAllListeners("data");
+        resume(Effect.undefined);
+      } else chunks.push(chunk);
+    });
+    request.on("end", () => resume(Effect.succeed(Buffer.concat(chunks))));
+    request.on("error", () => resume(Effect.undefined));
+  });
+
+const CA_ROUTE_HOST = "ca.t3.internal";
+const CA_PATH = "/ca.pem";
+/** Where a guest gets the CA it must trust for intercepted hosts; the guest image installs it at boot. */
+export const VM_PROXY_CA_URL = `http://${CA_ROUTE_HOST}${CA_PATH}`;
+
+// Leaves are renewed this long before they expire.
+const LEAF_RENEW_MS = 7 * 24 * 60 * 60 * 1000;
+// Bounds the leaf cache a guest spraying names could grow.
+const MAX_LEAVES = 1024;
+
+/** An https agent whose connections go to the addresses a CONNECT checked, and nowhere else. */
+class CheckedAgent extends NodeHttps.Agent {
+  readonly open: () => NodeStream.Duplex;
+  constructor(open: () => NodeStream.Duplex) {
+    super({ keepAlive: true });
+    this.open = open;
+  }
+  override createConnection(): NodeStream.Duplex {
+    return this.open();
+  }
+}
+
+interface InterceptedTunnel {
+  readonly threadId: ThreadId;
+  readonly hostname: string;
+  readonly agent: CheckedAgent;
+}
+
+const MCP_ROUTE_HOST = "mcp.t3.internal";
+// The MCP endpoint only: the server's `/oauth*`, `/.well-known/*` and upload routes stay unreachable.
+const MCP_PATH = "/mcp";
+/** Where a guest reaches its thread's T3 MCP session. */
+export const VM_MCP_URL = `http://${MCP_ROUTE_HOST}${MCP_PATH}`;
+// T3's MCP server names (`McpServerName`): nothing a path could smuggle a segment or host through.
+const USER_MCP_PATH = /^\/servers\/([a-z][a-z0-9_-]{0,47})$/u;
+const decodeJsonBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+/** Where a guest reaches the user's MCP server `name`, which runs on the host. */
+export const vmUserMcpUrl = (name: string) => `http://${MCP_ROUTE_HOST}/servers/${name}`;
+const MCP_METHODS = new Set(["GET", "POST", "DELETE"]);
+// Requests to the tools a VM thread has are small; responses stream.
+const MAX_MCP_REQUEST_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Besides hop-by-hop headers and the guest's own auth and cookies: `Origin` (which `/mcp`
+ * refuses) and the headers that change how T3 reads a request (`t3-*`, forwarding).
+ */
+const mcpRequestHeaders = (headers: NodeHttp.IncomingHttpHeaders) => {
+  const kept = withoutHopByHop(headers, [...GUEST_REQUEST_HEADERS, "origin", "forwarded"]);
+  for (const name of Object.keys(kept)) {
+    if (name.startsWith("t3-") || name.startsWith("x-forwarded-")) delete kept[name];
+  }
+  return kept;
+};
+
+const errorJson = (type: string, message: string) =>
+  JSON.stringify({ type: "error", error: { type, message } });
+
+/** An Anthropic-shaped error the CLI shows as is; the connection closes after it. */
+const answerJson = (
+  response: NodeHttp.ServerResponse,
+  status: number,
+  type: string,
+  message: string,
+) =>
+  Effect.sync(() => {
+    if (response.headersSent) return void response.destroy();
+    const text = errorJson(type, message);
+    response.shouldKeepAlive = false;
+    response.writeHead(status, {
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(text),
+    });
+    response.end(text);
+  });
+
+export const make = Effect.fnUntraced(function* (
+  options: VmProxyOptions,
+): Effect.fn.Return<VmProxy, never, Scope.Scope | FileSystem.FileSystem | Path.Path> {
+  const lookup = options.lookup ?? systemLookup;
+  const dial = options.dial ?? systemDial;
+  const blockedEvents = yield* PubSub.sliding<VmBlockedRequest>(BLOCKED_EVENT_BUFFER);
+  const run = yield* FiberSet.makeRuntime<never>();
+  const threads = new WeakMap<object, Pick<VmProxyConnection, "threadId" | "holdsVm" | "setup">>();
+
+  const report = (threadId: ThreadId, hostname: string, method: string) =>
+    PubSub.publish(blockedEvents, { threadId, hostname, method });
+
+  const deny = Effect.fn("VmProxy.deny")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly hostname: string;
+    readonly method: string;
+    readonly response: NodeHttp.ServerResponse;
+    readonly refused?: string | undefined;
+  }) {
+    yield* report(input.threadId, input.hostname, input.method);
+    const text = forbiddenBody(input.refused ?? unreachable(input.hostname));
+    input.response.writeHead(403, {
+      "content-type": "text/plain; charset=utf-8",
+      "content-length": Buffer.byteLength(text),
+    });
+    input.response.end(text);
+  });
+
+  const providerOrigin = options.providerOrigin ?? ANTHROPIC_API_ORIGIN;
+  const providerAgent = new NodeHttps.Agent({
+    keepAlive: true,
+    ...(providerOrigin.ca === undefined ? {} : { ca: providerOrigin.ca }),
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(() => providerAgent.destroy()));
+
+  const sendToProvider = Effect.fn("VmProxy.sendToProvider")(function* (input: {
+    readonly request: NodeHttp.IncomingMessage;
+    readonly target: URL;
+    readonly body: Buffer;
+    readonly credential: VmProviderCredential;
+  }) {
+    return yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>((resume) => {
+      const upstream = NodeHttps.request(
+        {
+          host: providerOrigin.host,
+          port: providerOrigin.port,
+          method: "POST",
+          path: `${input.target.pathname}${input.target.search}`,
+          headers: providerRequestHeaders(input.request, input.body, input.credential),
+          agent: providerAgent,
+        },
+        (answer) => resume(Effect.succeed(answer)),
+      );
+      upstream.on("error", (cause) =>
+        resume(Effect.fail(new VmProxyUpstreamError({ upstream: "provider", cause }))),
+      );
+      upstream.end(input.body);
+      return Effect.sync(() => upstream.destroy());
+    });
+  });
+
+  // Plain HTTP from the guest, re-sent over TLS with the host's credential. Only the Messages API:
+  // the token the host holds can also mint API keys and read the account.
+  const providerRoute: Route = Effect.fn("VmProxy.providerRoute")(
+    function* ({ threadId, request, response, target, deny }: RouteRequest) {
+      if (request.method !== "POST" || !PROVIDER_PATHS.has(target.pathname)) {
+        return yield* deny(`${target.hostname} only answers the Messages API`);
+      }
+      const body = yield* readBody(request, MAX_PROVIDER_REQUEST_BYTES);
+      if (body === undefined) {
+        return yield* answerJson(response, 413, "request_too_large", "The request is too large.");
+      }
+      const policy = yield* options.policy(threadId);
+      const credential = yield* policy.providerCredential({ refresh: false });
+      if (credential === undefined) {
+        return yield* answerJson(response, 401, "authentication_error", SIGNED_OUT_MESSAGE);
+      }
+      let answer = yield* sendToProvider({ request, target, body, credential });
+      // A 401 means the request was not processed, so it is safe to send again once.
+      if (answer.statusCode === 401) {
+        const renewed = yield* policy.providerCredential({ refresh: true });
+        if (renewed !== undefined && !sameCredential(renewed, credential)) {
+          answer.resume();
+          answer = yield* sendToProvider({ request, target, body, credential: renewed });
+        }
+      }
+      response.writeHead(
+        answer.statusCode ?? 502,
+        answer.statusMessage,
+        withoutHopByHop(answer.headers),
+      );
+      pipeUpstream(answer, response);
+    },
+    (effect, { response }) =>
+      effect.pipe(
+        Effect.catch(() =>
+          answerJson(response, 502, "api_error", "T3 Code could not reach the provider API."),
+        ),
+      ),
+  );
+
+  const mcpAgent = new NodeHttp.Agent({ keepAlive: true });
+  yield* Effect.addFinalizer(() => Effect.sync(() => mcpAgent.destroy()));
+
+  // A user MCP server the thread may use now, by the name in the path; the host runs it.
+  const userMcpRoute = Effect.fn("VmProxy.userMcpRoute")(
+    function* ({ threadId, request, response, deny }: RouteRequest, name: string, body: Buffer) {
+      const handler = yield* (yield* options.policy(threadId)).userMcp?.(name) ?? Effect.undefined;
+      if (handler === undefined) {
+        return yield* deny(`the MCP server ${name} is not available in this VM thread`);
+      }
+      const parsed =
+        request.method === "POST"
+          ? decodeJsonBody(body.toString("utf8"))
+          : Option.some<unknown>(undefined);
+      if (Option.isNone(parsed)) {
+        return yield* answerText(response, 400, "The request is not JSON.\n");
+      }
+      yield* handler({ request, response, body: parsed.value });
+    },
+    (effect, { response }) =>
+      effect.pipe(
+        Effect.catchCause(() =>
+          answerText(response, 502, "T3 Code could not run the MCP server.\n"),
+        ),
+      ),
+  );
+
+  // The thread's own T3 MCP session, with the token T3 holds for it; the guest sends none.
+  const mcpRoute: Route = Effect.fn("VmProxy.mcpRoute")(
+    function* (input: RouteRequest) {
+      const { threadId, request, response, target, deny } = input;
+      const user = USER_MCP_PATH.exec(target.pathname);
+      if (
+        (target.pathname !== MCP_PATH && user === null) ||
+        !MCP_METHODS.has(request.method ?? "")
+      ) {
+        return yield* deny(
+          `${target.hostname} only answers T3 Code's MCP endpoint and MCP servers opted into VM threads`,
+        );
+      }
+      const body = yield* readBody(request, MAX_MCP_REQUEST_BYTES);
+      if (body === undefined) {
+        return yield* answerText(response, 413, "The request is too large.\n");
+      }
+      if (user !== null) return yield* userMcpRoute(input, user[1]!, body);
+      const mcp = yield* (yield* options.policy(threadId)).mcp();
+      if (mcp === undefined || !URL.canParse(mcp.endpoint)) {
+        return yield* answerText(response, 503, "This thread has no T3 Code MCP session.\n");
+      }
+      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>(
+        (resume) => {
+          const upstream = NodeHttp.request(
+            new URL(mcp.endpoint),
+            {
+              method: request.method,
+              headers: {
+                ...mcpRequestHeaders(request.headers),
+                authorization: mcp.authorization,
+                "content-length": body.length,
+              },
+              agent: mcpAgent,
+            },
+            (answer) => resume(Effect.succeed(answer)),
+          );
+          upstream.on("error", (cause) =>
+            resume(Effect.fail(new VmProxyUpstreamError({ upstream: "mcp", cause }))),
+          );
+          upstream.end(body);
+          return Effect.sync(() => upstream.destroy());
+        },
+      );
+      response.writeHead(
+        answer.statusCode ?? 502,
+        answer.statusMessage,
+        withoutHopByHop(answer.headers, ["set-cookie"]),
+      );
+      pipeUpstream(answer, response);
+    },
+    (effect, { response }) =>
+      effect.pipe(
+        Effect.catch(() => answerText(response, 502, "T3 Code could not reach its MCP server.\n")),
+      ),
+  );
+
+  const ca = options.ca ?? makeCa(yield* Clock.currentTimeMillis);
+  // Public, so every guest may fetch it.
+  const caRoute: Route = Effect.fn("VmProxy.caRoute")(function* ({
+    request,
+    response,
+    target,
+    deny,
+  }: RouteRequest) {
+    if (request.method !== "GET" || target.pathname !== CA_PATH) {
+      return yield* deny(`${target.hostname} only serves ${CA_PATH}`);
+    }
+    response.writeHead(200, {
+      "content-type": "application/x-pem-file",
+      "content-length": Buffer.byteLength(ca.certificate),
+    });
+    response.end(ca.certificate);
+  });
+
+  const hostEnv = options.hostEnv ?? (yield* HostProcess.Environment);
+  const routes = new Map<string, Route>([
+    [PROVIDER_ROUTE_HOST, providerRoute],
+    [GIT_ROUTE_HOST, yield* makeGitRoute({ policy: options.policy, hostEnv })],
+    [MCP_ROUTE_HOST, mcpRoute],
+    [CA_ROUTE_HOST, caRoute],
+  ]);
+
+  const leafKey = generateLeafKey();
+  const leafKeyPem = leafKey.privateKey.export({ type: "pkcs8", format: "pem" });
+  const leaves = new Map<string, { readonly context: NodeTls.SecureContext; renewAt: number }>();
+  const leafContext = (hostname: string, now: number) => {
+    const cached = leaves.get(hostname);
+    if (cached !== undefined && cached.renewAt > now) return cached.context;
+    const leaf = issueLeaf(ca, hostname, leafKey.publicKey, now);
+    const context = NodeTls.createSecureContext({ key: leafKeyPem, cert: leaf.certificate });
+    leaves.delete(hostname);
+    if (leaves.size >= MAX_LEAVES) leaves.delete(leaves.keys().next().value!);
+    leaves.set(hostname, { context, renewAt: leaf.notAfter - LEAF_RENEW_MS });
+    return context;
+  };
+
+  const tunnels = new WeakMap<object, InterceptedTunnel>();
+
+  // A request inside an intercepted tunnel, re-sent to the host the CONNECT checked with its
+  // credential. The policy is read again, so a removed host or credential applies at once.
+  const onIntercepted = Effect.fn("VmProxy.onIntercepted")(
+    function* (
+      tunnel: InterceptedTunnel,
+      request: NodeHttp.IncomingMessage,
+      response: NodeHttp.ServerResponse,
+    ) {
+      const { threadId, hostname } = tunnel;
+      const method = request.method ?? "";
+      const path = request.url ?? "";
+      // The credential is for the CONNECT's host; a request naming another (a shared CDN or
+      // virtual host) must not carry it there.
+      const host = request.headers.host ?? "";
+      const named = URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : undefined;
+      const policy = yield* options.policy(threadId);
+      if (
+        !path.startsWith("/") ||
+        named === undefined ||
+        normalizeHostname(named.hostname) !== hostname ||
+        (named.port !== "" && named.port !== String(TUNNEL_PORT)) ||
+        !isAllowlisted(policy.allowlist, hostname)
+      ) {
+        return yield* deny({ threadId, hostname, method, response });
+      }
+      const credential = credentialFor(policy.credentials, hostname);
+      const headers = withoutHopByHop(request.headers, [
+        "host",
+        ...(credential === undefined ? [] : [credential.header.name.toLowerCase()]),
+      ]);
+      if (credential !== undefined) headers[credential.header.name] = credential.header.value;
+      const answer = yield* Effect.callback<NodeHttp.IncomingMessage, VmProxyUpstreamError>(
+        (resume) => {
+          const upstream = NodeHttps.request(
+            { host: hostname, port: TUNNEL_PORT, method, path, headers, agent: tunnel.agent },
+            (answer) => resume(Effect.succeed(answer)),
+          );
+          upstream.on("error", (cause) =>
+            resume(Effect.fail(new VmProxyUpstreamError({ upstream: "tunnel", cause }))),
+          );
+          request.on("error", () => upstream.destroy());
+          request.pipe(upstream);
+          return Effect.sync(() => upstream.destroy());
+        },
+      );
+      response.writeHead(
+        answer.statusCode ?? 502,
+        answer.statusMessage,
+        withoutHopByHop(answer.headers),
+      );
+      pipeUpstream(answer, response);
+    },
+    (effect, tunnel, _request, response) =>
+      effect.pipe(
+        Effect.catch(() =>
+          answerText(response, 502, `T3 Code could not reach ${tunnel.hostname}.\n`),
+        ),
+      ),
+  );
+
+  const interceptServer = NodeHttp.createServer();
+  interceptServer.on("request", (request, response) => {
+    const tunnel = tunnels.get(request.socket);
+    if (tunnel === undefined) return void response.destroy();
+    run(onIntercepted(tunnel, request, response));
+  });
+
+  const intercept = Effect.fn("VmProxy.intercept")(function* (input: {
+    readonly threadId: ThreadId;
+    readonly hostname: string;
+    readonly addresses: ReadonlyArray<VmResolvedAddress>;
+    readonly socket: NodeStream.Duplex;
+    readonly head: Buffer;
+  }) {
+    const now = yield* Clock.currentTimeMillis;
+    const { hostname, socket } = input;
+    const agent = new CheckedAgent(() =>
+      NodeTls.connect({
+        socket: dial({ hostname, port: TUNNEL_PORT, addresses: input.addresses }),
+        host: hostname,
+        servername: hostname,
+        ALPNProtocols: ["http/1.1"],
+        ...(options.upstreamCa === undefined ? {} : { ca: options.upstreamCa }),
+      }),
+    );
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (input.head.length > 0) socket.unshift(input.head);
+    // HTTP/1.1 only: the proxy re-sends requests one by one.
+    const tls = new NodeTls.TLSSocket(socket, {
+      isServer: true,
+      secureContext: leafContext(hostname, now),
+      ALPNProtocols: ["http/1.1"],
+    });
+    tunnels.set(tls, { threadId: input.threadId, hostname, agent });
+    tls.on("error", () => tls.destroy());
+    tls.once("close", () => {
+      agent.destroy();
+      socket.destroy();
+    });
+    interceptServer.emit("connection", tls);
+  });
+
+  const onRequest = Effect.fn("VmProxy.onRequest")(function* (
+    threadId: ThreadId,
+    setup: boolean,
+    request: NodeHttp.IncomingMessage,
+    response: NodeHttp.ServerResponse,
+  ) {
+    const target = requestTarget(request);
+    const hostname = target === undefined ? "(invalid host)" : normalizeHostname(target.hostname);
+    const method = request.method ?? "";
+    const denyRequest = (refused?: string) =>
+      deny({ threadId, hostname, method, response, refused });
+    // A setup runs for a layer every thread of the project shares, so nothing of this thread's:
+    // not its provider, branch or T3 session.
+    const route = setup && hostname !== CA_ROUTE_HOST ? undefined : routes.get(hostname);
+    if (target === undefined || route === undefined) return yield* denyRequest();
+    yield* route({ threadId, request, response, target, deny: denyRequest });
+  });
+
+  const onConnect = Effect.fn("VmProxy.onConnect")(function* (
+    threadId: ThreadId,
+    request: NodeHttp.IncomingMessage,
+    socket: NodeStream.Duplex,
+    head: Buffer,
+  ) {
+    const target = connectTarget(request.url ?? "");
+    const hostname = target === undefined ? "(invalid host)" : normalizeHostname(target.hostname);
+    const refuse = (status: string, text: string) =>
+      Effect.sync(() => void socket.end(rawResponse(status, text)));
+    const forbid = report(threadId, hostname, "CONNECT").pipe(
+      Effect.andThen(refuse("403 Forbidden", forbiddenBody(unreachable(hostname)))),
+    );
+    if (
+      target === undefined ||
+      target.port !== TUNNEL_PORT ||
+      NodeNet.isIP(hostname) !== 0 ||
+      isVmInternalHostName(hostname)
+    ) {
+      return yield* forbid;
+    }
+    const policy = yield* options.policy(threadId);
+    if (!isAllowlisted(policy.allowlist, hostname)) return yield* forbid;
+    // Resolve once and dial only what passed the check, so a rebinding answer can't slip in.
+    const addresses = yield* lookup(hostname);
+    if (addresses.length === 0) {
+      return yield* refuse("502 Bad Gateway", `T3 Code could not resolve ${hostname}.\n`);
+    }
+    if (addresses.some(({ address, family }) => isLocalAddress(address, family))) {
+      return yield* forbid;
+    }
+    if (credentialFor(policy.credentials, hostname) !== undefined) {
+      return yield* intercept({ threadId, hostname, addresses, socket, head });
+    }
+    const upstream = dial({ hostname, port: TUNNEL_PORT, addresses });
+    let established = false;
+    upstream.once("connect", () => {
+      established = true;
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      if (head.length > 0) upstream.write(head);
+      upstream.pipe(socket);
+      socket.pipe(upstream);
+    });
+    upstream.on("error", () => {
+      if (established) return void socket.destroy();
+      socket.end(rawResponse("502 Bad Gateway", `T3 Code could not connect to ${hostname}.\n`));
+    });
+    upstream.once("close", () => {
+      if (established) socket.destroy();
+    });
+    socket.once("close", () => upstream.destroy());
+    socket.on("error", () => upstream.destroy());
+  });
+
+  const server = NodeHttp.createServer();
+  server.on("request", (request, response) => {
+    const connection = threads.get(request.socket);
+    if (connection === undefined) return void response.destroy();
+    // Only the VM's Claude talks MCP, and its lease covers that; its open subscription stream
+    // must not keep a VM it sleeps in running.
+    const target = requestTarget(request);
+    connection.holdsVm(
+      target === undefined || normalizeHostname(target.hostname) !== MCP_ROUTE_HOST,
+    );
+    run(onRequest(connection.threadId, connection.setup === true, request, response));
+  });
+  server.on("connect", (request: NodeHttp.IncomingMessage, socket: NodeStream.Duplex, head) => {
+    const connection = threads.get(socket);
+    if (connection === undefined) return void socket.destroy();
+    connection.holdsVm(true);
+    run(onConnect(connection.threadId, request, socket, head));
+  });
+
+  const maxConnections = options.maxConnectionsPerVm ?? MAX_CONNECTIONS_PER_VM;
+  const openConnections = new Map<ThreadId, number>();
+
+  const handle = Effect.fn("VmProxy.handle")(function* ({
+    threadId,
+    holdsVm,
+    setup,
+  }: VmProxyConnection) {
+    const netSocket = yield* Effect.serviceOption(NodeSocket.NetSocket);
+    if (Option.isNone(netSocket)) return;
+    const socket = netSocket.value;
+    if (socket.closed) return;
+    const open = openConnections.get(threadId) ?? 0;
+    if (open >= maxConnections) {
+      // Drops what the guest already sent, so closing doesn't reset the answer away.
+      socket.resume();
+      socket.end(rawResponse("503 Service Unavailable", tooManyConnections(maxConnections)));
+      return;
+    }
+    openConnections.set(threadId, open + 1);
+    // On the socket's own close, so a slot frees before the guest sees the connection end.
+    socket.once("close", () => {
+      const left = (openConnections.get(threadId) ?? 1) - 1;
+      if (left === 0) openConnections.delete(threadId);
+      else openConnections.set(threadId, left);
+    });
+    threads.set(socket, { threadId, holdsVm, ...(setup ? { setup } : {}) });
+    yield* Effect.callback<void>((resume) => {
+      const closed = () => resume(Effect.void);
+      socket.once("close", closed);
+      server.emit("connection", socket);
+      socket.resume();
+      return Effect.sync(() => {
+        socket.off("close", closed);
+        socket.destroy();
+      });
+    });
+  });
+
+  const repository = Effect.fn("VmProxy.repository")(function* (threadId: ThreadId) {
+    const { git, setup } = yield* options.policy(threadId);
+    if (git === undefined || git.branch === null) return undefined;
+    const gitDirectory = yield* servedGitDirectory(git.workspaceRoot, hostEnv);
+    if (gitDirectory === undefined) return undefined;
+    if (setup === undefined) return { gitDirectory, branch: git.branch };
+    return {
+      gitDirectory,
+      branch: git.branch,
+      setup: {
+        projectId: setup.projectId,
+        commit: checkedOutCommit(git.workspaceRoot, hostEnv),
+        ...(setup.script ? { script: setup.script } : {}),
+      },
+    };
+  });
+
+  return {
+    handle,
+    blocked: Stream.fromPubSub(blockedEvents),
+    repository,
+  };
+});

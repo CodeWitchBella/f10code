@@ -1,0 +1,19 @@
+# The clock stops while hibernated. ptp_kvm reads the host's clock through KVM, not a network,
+# and phc2sys steps the guest's to it after a restore. `60-t3-ptp.rules` starts this unit when
+# the device appears; without it the clock does not follow the host's.
+[Unit]
+Description=Follow the host's clock
+BindsTo=dev-ptp_kvm.device
+After=dev-ptp_kvm.device
+
+[Service]
+ExecStart=/usr/sbin/phc2sys -s /dev/ptp_kvm -c CLOCK_REALTIME -O 0 -S 0.1 -R 4 -m -q -l 4
+User=clock
+Group=clock
+AmbientCapabilities=CAP_SYS_TIME
+CapabilityBoundingSet=CAP_SYS_TIME
+NoNewPrivileges=yes
+# Its warnings reach the serial console (journald.conf).
+SyslogLevel=warning
+Restart=always
+RestartSec=1

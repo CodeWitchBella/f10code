@@ -1,0 +1,8 @@
+[Unit]
+Requires=t3-data-setup.service
+After=t3-data-setup.service
+
+[Mount]
+What=/mnt/data/home
+Where=/home/agent
+Options=bind

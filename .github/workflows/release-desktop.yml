@@ -389,6 +389,12 @@ jobs:
       # Setup Vite+ selects the exact engines.node version from package.json.
       # Native builds embed that executable; cross-target builds download the
       # same version for their target.
+      # The x86_64 Linux executable requires the VM guest agent, a static musl binary.
+      - name: Add the VM guest agent's Rust target
+        if: inputs.cli_archive && inputs.platform == 'linux' && inputs.arch == 'x64'
+        shell: bash
+        run: rustup target add x86_64-unknown-linux-musl
+
       - name: Build CLI single-executable
         if: inputs.cli_archive
         shell: bash

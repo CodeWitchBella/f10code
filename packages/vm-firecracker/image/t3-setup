@@ -1,0 +1,67 @@
+#!/bin/sh
+# A project's setup, in the VM the host boots to make its setup image (`t3.setup=build`, where the
+# guest agent runs commands as root). `run` runs the checkout's .f10/vm-setup.sh, then the project
+# settings' setup from stdin, as root in a root that is an overlay over the image, keeping what
+# they change on the scratch disk. `capture` writes that as squashfs onto the output drive (vde)
+# and prints its length: the host only cuts the drive's file to it and never reads it.
+set -eu
+CHANGES=/mnt/data/t3-setup
+ROOT=/mnt/t3-root
+
+case "${1:-}" in
+run)
+  install -d -m 0700 "$CHANGES" "$CHANGES/work"
+  install -d -m 0755 "$CHANGES/upper"
+  cat >"$CHANGES/settings.sh"
+  exec 2>&1
+  # Its own mount and PID namespaces: its mounts go when it ends, and so does every process the
+  # setup left running. Of /run only the CA bundle: systemd's and D-Bus's sockets would let it start
+  # processes outside. Writes to /workspace stay on the scratch disk, and /tmp is its own.
+  unshare --mount --propagation private --pid --fork /bin/sh -eu -c '
+    mount -t overlay -o lowerdir=/,upperdir="$1/upper",workdir="$1/work" overlay "$2"
+    mount -t proc proc "$2/proc"
+    mount --rbind /sys "$2/sys"
+    mount --rbind /dev "$2/dev"
+    mount -t tmpfs -o mode=0755 tmpfs "$2/run"
+    mkdir "$2/run/t3"
+    mount --bind -o ro /run/t3 "$2/run/t3"
+    mount -t tmpfs -o mode=1777 tmpfs "$2/tmp"
+    mount --bind /workspace "$2/workspace"
+    cp "$1/settings.sh" "$2/tmp/t3-settings-setup.sh"
+    exec chroot "$2" /bin/bash -c "
+      set -e
+      cd /workspace
+      if [ -e .f10/vm-setup.sh ]; then
+        echo \"==> .f10/vm-setup.sh\"
+        bash .f10/vm-setup.sh
+      fi
+      if [ -s /tmp/t3-settings-setup.sh ]; then
+        echo \"==> Project settings setup\"
+        bash /tmp/t3-settings-setup.sh
+      fi
+    "
+  ' sh "$CHANGES" "$ROOT"
+  # The system bundle must stay the link to the one with T3 Code's proxy CA, which
+  # update-ca-certificates replaces with a file: that file becomes the roots the link's bundle
+  # holds. Written into the changes, after every process of the setup is gone.
+  certs="$CHANGES/upper/etc/ssl/certs"
+  mkdir -p "$certs" "$CHANGES/upper/usr/local/share/t3"
+  if [ -f "$certs/ca-certificates.crt" ] && [ ! -L "$certs/ca-certificates.crt" ]; then
+    mv -f "$certs/ca-certificates.crt" "$CHANGES/upper/usr/local/share/t3/ca-certificates.crt"
+  fi
+  rm -f "$certs/ca-certificates.crt"
+  ln -s /run/t3/ca-certificates.crt "$certs/ca-certificates.crt"
+  ;;
+capture)
+  # Whiteouts are character devices and opaque folders `trusted.overlay.*` xattrs, which
+  # mksquashfs keeps, so the image works as a lower layer of the root's overlay.
+  mksquashfs "$CHANGES/upper" /dev/vde -noappend -no-progress -quiet >&2
+  sync
+  # The superblock's bytes_used, a little-endian u64 at offset 40.
+  od -An -t u8 -j 40 -N 8 /dev/vde | tr -d ' '
+  ;;
+*)
+  echo "usage: t3-setup run|capture" >&2
+  exit 2
+  ;;
+esac

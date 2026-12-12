@@ -1,0 +1,90 @@
+name: F10 promote
+
+# Makes the newest staged stable build whose nightly has been out for a week F10 Code's Stable
+# release. A manual run promotes a named build at once, holds a staged build back or lets it go.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  schedule:
+    - cron: "13 1 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "promote: the week-old build, or the version below at once"
+        type: choice
+        options: [promote, hold, unhold, status]
+        default: promote
+      version:
+        description: Staged stable version (required for hold and unhold)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  feed:
+    name: ${{ inputs.action || 'promote' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: f10-release
+    concurrency:
+      group: f10-feed
+      cancel-in-progress: false
+    env:
+      ACTION: ${{ inputs.action || 'promote' }}
+      VERSION: ${{ inputs.version }}
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            scripts
+            packaging/apt
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.75.2-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.75.2/$zip"
+          echo "349ac8fba6ff65d6247043f1750cdcb518ec5d500ef91463a10d37c0ccdf3702  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      - name: Run
+        run: |
+          set -euo pipefail
+          scripts/f10-release.sh status
+          case "$ACTION" in
+            status) ;;
+            promote) scripts/f10-release.sh promote ${VERSION:+"$VERSION"} ;;
+            *) scripts/f10-release.sh "$ACTION" "${VERSION:?a version is required}" ;;
+          esac
+
+      # Promoted builds' Flatpaks wait in flatpak/pending/ until this succeeds. A failure here
+      # leaves the promotion done: only the Flatpak is missing, and the next run tries again.
+      - name: Publish Flatpak
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_FLATPAK_GPG_PRIVATE_KEY: ${{ secrets.F10_FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          status=0
+          scripts/f10-flatpak.sh pending || status=$?
+          if ((status == 3)); then exit 0; elif ((status != 0)); then exit "$status"; fi
+          sudo apt-get update
+          sudo apt-get install -y flatpak ostree
+          scripts/f10-flatpak.sh publish-pending
+
+      # Promoted builds' launcher .debs wait in apt/pending/ until this succeeds; it lists them with
+      # the promoted release's app .debs in suite stable. A failure leaves the promotion done.
+      - name: Publish apt
+        if: ${{ !cancelled() && env.ACTION == 'promote' }}
+        env:
+          F10_APT_GPG_PRIVATE_KEY: ${{ secrets.F10_APT_GPG_PRIVATE_KEY }}
+        run: scripts/f10-apt.sh publish-pending
