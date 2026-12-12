@@ -2845,7 +2845,7 @@ const make = Effect.gen(function* () {
             .remove(paths.directory, { recursive: true, force: true })
             .pipe(Effect.mapError(deleteError));
           if (paths.slot !== undefined) {
-            yield* isolatedSlots.freeSlot(vmId(threadId)).pipe(Effect.mapError(deleteError));
+            yield* isolatedSlots.freeSlot(vmId(threadId));
           }
         }
         // The VM is gone either way; without the marker it reads as never created. It stays in

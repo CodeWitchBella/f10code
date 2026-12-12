@@ -151,9 +151,15 @@ export const makeVmSlots = Effect.fnUntraced(function* (input: {
     return slot;
   });
 
-  /** Frees the VM's slot once its directory is gone and its unit isn't loaded. */
+  /**
+   * Frees the VM's slot once its directory is gone and its unit isn't loaded. Never fails: the
+   * image folder's launcher is missing after an update until the next start, and the next
+   * allocation drops the stale entry anyway.
+   */
   const freeSlot = Effect.fn("VmSlots.freeSlot")(function* (vmId: string) {
-    yield* runSlot("release", vmId);
+    yield* runSlot("release", vmId).pipe(
+      Effect.catch((cause) => Effect.logWarning("Could not free a VM's slot", { vmId, cause })),
+    );
   });
 
   return { read, lookup, slotFor, freeSlot };

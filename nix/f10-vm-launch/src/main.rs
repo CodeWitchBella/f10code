@@ -77,8 +77,10 @@
 //!   74  `broker`: a call to it failed
 //!   75  `broker`: a job it ran ended other than `done`
 //!   76  `slot`, `broker`: the slot map can't be read or is malformed
-//!   77  `slot allocate`, `broker`: every slot the caller's subordinate ids allow is taken
+//!   77  `slot allocate`, `broker`: every slot the caller's subordinate ids allow is taken, or
+//!       (`broker`) its home's share of them
 //!   78  `broker`: the slot map doesn't give the started slot to that VM in this home
+//!   79  `slot allocate`, `broker`: the VM holds a slot in another home that is still in use
 //! `broker` replies with the same codes and exits with them.
 
 mod args;
@@ -517,7 +519,7 @@ fn slot(args: args::Slot) -> Result<(), Failure> {
     match args.op {
         SlotOp::Allocate => {
             let capacity = slots::capacity()?;
-            let slot = slots::allocate(map, &slots, &args.vm, capacity, &mut loaded)?;
+            let slot = slots::allocate(map, &slots, &args.vm, capacity, None, &mut loaded)?;
             println!("{slot}");
         }
         SlotOp::Release => {

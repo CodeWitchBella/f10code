@@ -87,6 +87,9 @@ echo 3`,
       assert.equal(refused.reason, "launcher");
       assert.include(refused.message, "unknown subcommand slot");
       assert.equal((yield* failure("echo nonsense")).reason, "launcher");
+      // A release never fails a delete: the next allocation drops what it left.
+      const { slots: failing } = yield* setup("exit 71");
+      yield* failing.freeSlot(VM);
       const missing = yield* makeVmSlots({
         mapDirectory: "/nonexistent",
         slotsDirectory: "/nonexistent",
