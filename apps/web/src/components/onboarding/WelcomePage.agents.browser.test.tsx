@@ -235,6 +235,7 @@ const ANTIGRAVITY_ON = {
 function setup(
   providers: ReadonlyArray<ServerProvider>,
   providerInstances: object = ANTIGRAVITY_ON,
+  sandboxMode = false,
 ) {
   const session: AuthSessionState = {
     authenticated: true,
@@ -258,6 +259,7 @@ function setup(
     environment: { platform: { os: "darwin" } },
     keybindings: [],
     settings: { providerInstances, projectSettingsOverrides: {} },
+    ...(sandboxMode ? { sandboxMode: true } : {}),
   }).pipe(Atom.keepAlive);
   state.installs.clear();
   state.auths.clear();
@@ -359,6 +361,26 @@ it("starts with three closed rows, then installs every agent at once and opens t
   await click("Show command");
   expect(pageText()).toContain("curl -fsSL https://claude.ai/install.sh | bash");
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
+});
+
+// A sandboxed server runs agents only in VM threads, and only Claude runs in one.
+it.each([
+  { sandboxMode: false, offered: ["Claude Code", "Codex", "Antigravity"] },
+  { sandboxMode: true, offered: ["Claude Code"] },
+])("offers only the agents a server can run (sandboxMode: $sandboxMode)", async (row) => {
+  const agents = [
+    agent("antigravity", "Antigravity", notInstalled),
+    agent("codex", "Codex", notInstalled),
+    agent("claudeAgent", "Claude Code", notInstalled),
+  ];
+  setup(agents, ANTIGRAVITY_ON, row.sandboxMode);
+  await using _screen = await mountWelcome();
+  await vi.waitFor(() => expect(pageText()).toContain("Claude Code"));
+  const listed = ["Claude Code", "Codex", "Antigravity"].filter((name) =>
+    pageText().includes(name),
+  );
+  expect(listed).toEqual(row.offered);
+  expect(pageText().includes("Set up all")).toBe(!row.sandboxMode);
 });
 
 it("signs in to Claude Code with a pasted code, opening claude.ai only when asked", async () => {

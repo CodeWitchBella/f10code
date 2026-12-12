@@ -8,6 +8,7 @@ const actions = vi.hoisted(() => ({
   toast: vi.fn(),
   onOpenChange: vi.fn(),
   canManageProviders: true,
+  sandboxMode: false,
 }));
 const settingsHooks = vi.hoisted(() => ({
   read: vi.fn(() => ({ providerInstances: {} })),
@@ -46,6 +47,11 @@ vi.mock(import("../../state/session"), async (original) => {
     readEnvironmentScope: hasScope as never,
   };
 });
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() =>
+    new Map(actions.sandboxMode ? [["remote-device", { sandboxMode: true }]] : [])) as never,
+}));
 vi.mock(import("../ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: actions.toast } };
@@ -127,6 +133,7 @@ const signInStep = () => document.querySelector('[aria-label="Sign-in step"]');
 
 function setup() {
   actions.canManageProviders = true;
+  actions.sandboxMode = false;
   actions.toast.mockReset();
   actions.onOpenChange.mockReset();
   settingsHooks.read.mockReset().mockReturnValue({ providerInstances: {} });
@@ -135,6 +142,20 @@ function setup() {
 }
 
 describe("AddProviderInstanceDialog environment routing", () => {
+  // A sandboxed server runs agents only in VM threads, and only Claude runs in one.
+  it.each([
+    { sandboxMode: false, others: true },
+    { sandboxMode: true, others: false },
+  ])("offers the drivers a server can run (sandboxMode: $sandboxMode)", async (row) => {
+    setup();
+    actions.sandboxMode = row.sandboxMode;
+    await using _screen = await render(dialog());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Claude"));
+    for (const other of ["Codex", "OpenCode", "Pi"]) {
+      expect(document.body.textContent?.includes(other)).toBe(row.others);
+    }
+  });
+
   it("chooses an unused identity for another account without replacing configured instances", async () => {
     setup();
     settingsHooks.read.mockReturnValue({

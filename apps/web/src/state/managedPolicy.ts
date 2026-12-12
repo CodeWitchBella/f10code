@@ -1,10 +1,32 @@
-import type { EnvironmentId, ManagedPolicySummary, ProviderDriverKind } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  isManagedDriverAllowed,
+  type ManagedPolicySummary,
+  ProviderDriverKind,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
 
 import { useServerConfigs } from "./entities";
 import { usePrimaryEnvironmentId } from "./environments";
+
+const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
+
+/**
+ * Whether an environment offers `driver`: its policy allows it, and a sandboxed server, which runs
+ * agents only in VM threads, offers only Claude, the one agent those run.
+ */
+export function isDriverOffered(
+  config: Pick<ServerConfig, "managedPolicy" | "sandboxMode"> | null | undefined,
+  driver: ProviderDriverKind,
+): boolean {
+  return (
+    isManagedDriverAllowed(config?.managedPolicy, driver) &&
+    (config?.sandboxMode !== true || driver === CLAUDE_DRIVER_KIND)
+  );
+}
 
 /** The policy an environment's administrator applies, or undefined when it is unmanaged. */
 export function useManagedPolicy(
