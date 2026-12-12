@@ -37,8 +37,9 @@ site_url="${F10_SITE_URL:-https://f10code.app}"
 repo_url="$site_url/flatpak/repo/"
 flathub=https://dl.flathub.org/repo/flathub.flatpakrepo
 immutable="Cache-Control: public, max-age=31536000, immutable"
-# The Flatpak is x86-64 only from the sandboxed release on, as it runs VM threads only.
-arm64_end_of_life="F10 Code's Flatpak is x86-64 only now, as its VM threads are. On ARM64, install the AppImage or the .deb instead: https://github.com/CodeWitchBella/f10code/blob/main/docs/user/install.md"
+# The Flatpak is x86-64 only from the sandboxed release on, as it runs VM threads only. Installs keep
+# this message for good, so it names the landing page, which offers both for ARM64.
+arm64_end_of_life="F10 Code's Flatpak is x86-64 only now, as its VM threads are. On ARM64, install the AppImage or the .deb from https://f10code.app instead."
 fresh="Cache-Control: no-cache"
 
 # Global, for the EXIT traps that remove them.
