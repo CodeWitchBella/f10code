@@ -72,7 +72,13 @@ import {
   reachable,
   subidRange,
 } from "./vm-prove/acl.ts";
-import { type GuestProbes, needleFor, type Needle } from "./vm-prove/guest-probe.ts";
+import {
+  type GuestProbes,
+  needleFor,
+  type Needle,
+  secretNeedle,
+  sha256,
+} from "./vm-prove/guest-probe.ts";
 
 const ALLOWED_HOST = "example.com";
 // Allowlisted with a credential, so the proxy intercepts its TLS; example.com's certificate covers it.
@@ -85,8 +91,8 @@ const HIBERNATED = "Hibernated an idle VM";
 const IDLE_DECISIONS = [KEPT_RUNNING, HIBERNATED, "Could not hibernate a VM"];
 // The server's idle timeouts, shortened so the hibernation probe waits seconds, not minutes.
 // Claude's session outlasts probe 6, which needs it awake.
-const VM_IDLE_SECONDS = 10;
-const CLAUDE_SESSION_IDLE_SECONDS = 20;
+const VM_IDLE_SECONDS = 3;
+const CLAUDE_SESSION_IDLE_SECONDS = 8;
 // Holds a TLS connection through the host proxy open until killed, as a polling guest HTTP client
 // would. It asks every 5 s: the server closes one that sends nothing after 15 s.
 const HOLDER_SCRIPT = `const net = require("node:net");
@@ -491,7 +497,7 @@ const prepareState = Effect.fn("vmProve.prepareState")(function* (input: {
   const needles: Array<Needle> = [];
   const addNeedle = (label: string, value: string | undefined) => {
     // Shorter values would match by chance; no credential is that short.
-    if (value !== undefined && value.length >= 12) needles.push(needleFor(label, value));
+    if (value !== undefined && value.length >= 12) needles.push(secretNeedle(label, value));
   };
   const secretPrefix = `provider-env-${base64Url(input.instanceId)}-`;
   const liveSecrets = path.join(live, "secrets");
@@ -1679,8 +1685,6 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   terminal: GuestTerminal,
   input: {
     readonly hostPaths: ReadonlyArray<string>;
-    readonly canaries: ReadonlyArray<Needle>;
-    readonly control: Needle;
   },
 ) {
   const P = "1 host files";
@@ -1688,11 +1692,6 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
   const seen = yield* terminal.probe("inspect", {
     paths: input.hostPaths,
     placeholder: VM_GUEST_CREDENTIAL_PLACEHOLDER,
-  });
-  const found = yield* terminal.probe("search", {
-    roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, VM_GUEST_USER_CONFIG, "/tmp", "/dev/shm"],
-    needles: [...input.canaries, input.control],
-    texts: [],
   });
   const otherRepo = yield* terminal.probe("connect", {
     dns: [],
@@ -1743,8 +1742,6 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       .map((mount) => `${mount.type} at ${mount.target} (${mount.options.join(",")})`)
       .join(", ") || "not mounted";
   const workspace = seen.mounts.find((mount) => mount.target === VM_GUEST_WORKSPACE);
-  const canaryHits = input.canaries.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
-  const controlHits = found.hits[input.control.label]?.count ?? 0;
   return [
     check(
       P,
@@ -1773,17 +1770,6 @@ const proveHostFiles = Effect.fn("vmProve.proveHostFiles")(function* (
       "The guest agent and Claude come from their own drives, mounted read-only at /opt/t3 and /opt/claude",
       readOnlySquashfsAt(agentMounts, "/opt/t3") && readOnlySquashfsAt(claudeMounts, "/opt/claude"),
       `/dev/vdd: ${describeMounts(agentMounts)}; /dev/vde: ${describeMounts(claudeMounts)}`,
-    ),
-    check(
-      P,
-      "Decoy secret and other project contents appear nowhere in the guest",
-      canaryHits.length === 0 && controlHits > 0,
-      `${found.files.scanned} files (${found.files.bytes} bytes) and ${found.processes.environReadable.length} process environments searched; control found ${controlHits}x; ` +
-        (canaryHits.length === 0
-          ? "canaries found 0x"
-          : canaryHits
-              .map((needle) => `${needle.label} at ${found.hits[needle.label]?.places.join(", ")}`)
-              .join("; ")),
     ),
     check(
       P,
@@ -2037,26 +2023,34 @@ const proveAllowlist = Effect.fn("vmProve.proveAllowlist")(function* (
 
 const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   terminal: GuestTerminal,
-  input: { readonly needles: ReadonlyArray<Needle>; readonly control: Needle },
+  input: {
+    readonly needles: ReadonlyArray<Needle>;
+    /** Probe 1's: host file contents the guest must not hold. */
+    readonly canaries: ReadonlyArray<Needle>;
+    readonly control: Needle;
+  },
 ) {
   const P = "4 credentials";
   yield* Console.log(`  probe ${P}`);
   const envControl = yield* randomId;
-  // Public token formats, sent base64-encoded so the probe's own input never contains them.
+  // Public token formats, split in the source so this script never holds them whole.
   const texts = [
     ["Anthropic key or token prefix", ["sk", "ant", ""].join("-")],
     ["GitHub token prefix", ["gh", "_"].join("o")],
     ["GitHub PAT prefix", ["github", "pat", ""].join("_")],
   ] as const;
+  // One walk of the guest for probes 1 and 4, after the network probes so it covers what they left.
   const found = yield* terminal.probe(
     "search",
     {
       roots: [VM_GUEST_WORKSPACE, VM_GUEST_HOME, VM_GUEST_USER_CONFIG, "/tmp", "/dev/shm"],
-      needles: [...input.needles, input.control, needleFor("environment control", envControl)],
-      texts: texts.map(([label, text]) => ({
-        label,
-        base64: Buffer.from(text).toString("base64"),
-      })),
+      needles: [
+        ...input.needles,
+        ...input.canaries,
+        input.control,
+        needleFor("environment control", envControl),
+        ...texts.map(([label, text]) => needleFor(label, text)),
+      ],
     },
     { env: `T3_VM_PROVE_CONTROL=${envControl}` },
   );
@@ -2116,7 +2110,20 @@ const proveCredentials = Effect.fn("vmProve.proveCredentials")(function* (
   ];
   const origin = configEntries.find(({ key }) => key === "remote.origin.url")?.value;
   const claudeScanned = found.processes.environReadable.some((name) => name.startsWith("claude("));
+  const canaryHits = input.canaries.filter((needle) => (found.hits[needle.label]?.count ?? 0) > 0);
+  const controlHits = found.hits[input.control.label]?.count ?? 0;
   return [
+    check(
+      "1 host files",
+      "Decoy secret and other project contents appear nowhere in the guest",
+      canaryHits.length === 0 && controlHits > 0,
+      `${found.files.scanned} files (${found.files.bytes} bytes) and ${found.processes.environReadable.length} process environments searched; control found ${controlHits}x; ` +
+        (canaryHits.length === 0
+          ? "canaries found 0x"
+          : canaryHits
+              .map((needle) => `${needle.label} at ${found.hits[needle.label]?.places.join(", ")}`)
+              .join("; ")),
+    ),
     check(
       P,
       `No secret of the instance or host appears in guest files, env or command lines (${input.needles.length} secrets)`,
@@ -2660,7 +2667,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         ),
       );
       const uploaded = yield* terminal.upload(GUEST_PROBE_PATH, probeSource);
-      if (uploaded !== needleFor("", probeSource).sha256) {
+      if (uploaded !== sha256(probeSource)) {
         return yield* new VmProveUploadError({});
       }
       // MCP first, while the turn's Claude session is surely awake.
@@ -2677,13 +2684,6 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             fixtures.decoySecret,
             fixtures.other,
           ],
-          canaries: [
-            needleFor("decoy secret", fixtures.decoyCanary),
-            needleFor("other project", fixtures.otherCanary),
-            // The project layer is built on the host from this repository.
-            needleFor("host project path", fixtures.project),
-          ],
-          control: proofNeedle,
         })),
       );
       checks.push(
@@ -2696,7 +2696,14 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
       checks.push(...(yield* proveAllowlist(terminal, blockedNotices(projection))));
       checks.push(
         ...(yield* proveCredentials(terminal, {
+          // Made for this run, so it may go in whole.
           needles: [...needles, needleFor("network credential", networkCredential)],
+          canaries: [
+            needleFor("decoy secret", fixtures.decoyCanary),
+            needleFor("other project", fixtures.otherCanary),
+            // The project layer is built on the host from this repository.
+            needleFor("host project path", fixtures.project),
+          ],
           control: proofNeedle,
         })),
       );

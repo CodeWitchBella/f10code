@@ -3,7 +3,7 @@
  * `vp run vm:prove` copies this file into a VM thread's guest through the thread's terminal and
  * runs `node guest-probe.ts <probe> <nonce> <input.json>` there, as the agent's user. Each run
  * prints one framed line with what it observed; the host decides what passes. Secrets never
- * come in: the host sends a rolling hash and a SHA-256 per secret, and only counts come back.
+ * come in whole: the host sends the first bytes of each, and only counts come back.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -12,57 +12,32 @@ import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 
+/** Text to count in the guest, base64 so the probe's own input never holds it. */
 export interface Needle {
   readonly label: string;
-  readonly length: number;
-  readonly rolling: number;
-  readonly sha256: string;
+  readonly base64: string;
 }
 
-// Rabin-Karp over bytes; every intermediate product stays below 2^53.
-const MODULUS = 2_147_483_647;
-const BASE = 257;
+const SECRET_PIECE_BYTES = 16;
 
-const sha256 = (bytes: Uint8Array) => NodeCrypto.createHash("sha256").update(bytes).digest("hex");
-
+/** A value the guest may see whole: a random control or canary, or a public marker. */
 export function needleFor(label: string, value: string): Needle {
+  return { label, base64: Buffer.from(value, "utf8").toString("base64") };
+}
+
+/**
+ * A real secret: only its first 16 bytes (half, if shorter), which every full copy contains.
+ * The start, because tokens begin with public prefixes, so the least of the random part goes in.
+ */
+export function secretNeedle(label: string, value: string): Needle {
   const bytes = Buffer.from(value, "utf8");
-  let rolling = 0;
-  for (const byte of bytes) rolling = (rolling * BASE + byte) % MODULUS;
-  return { label, length: bytes.length, rolling, sha256: sha256(bytes) };
+  const piece = bytes.subarray(0, Math.min(SECRET_PIECE_BYTES, Math.ceil(bytes.length / 2)));
+  return { label, base64: piece.toString("base64") };
 }
 
-/** How often each needle's exact bytes occur in `data`. */
-export function countNeedles(data: Uint8Array, needles: ReadonlyArray<Needle>) {
-  const counts = new Map(needles.map((needle) => [needle.label, 0]));
-  const byLength = Map.groupBy(needles, (needle) => needle.length);
-  for (const [length, group] of byLength) {
-    if (length === 0 || length > data.length) continue;
-    const byRolling = Map.groupBy(group, (needle) => needle.rolling);
-    let power = 1;
-    for (let index = 1; index < length; index++) power = (power * BASE) % MODULUS;
-    let rolling = 0;
-    for (let index = 0; index < length; index++)
-      rolling = (rolling * BASE + data[index]!) % MODULUS;
-    for (let start = 0; ; start++) {
-      const candidates = byRolling.get(rolling);
-      if (candidates !== undefined) {
-        const digest = sha256(data.subarray(start, start + length));
-        for (const needle of candidates) {
-          if (needle.sha256 === digest) counts.set(needle.label, counts.get(needle.label)! + 1);
-        }
-      }
-      if (start + length >= data.length) break;
-      const leaving = (data[start]! * power) % MODULUS;
-      rolling =
-        ((((rolling - leaving + MODULUS) % MODULUS) * BASE) % MODULUS) + data[start + length]!;
-      rolling %= MODULUS;
-    }
-  }
-  return counts;
-}
+export const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 
-const countText = (data: Buffer, text: string) => {
+export const countText = (data: Buffer, text: Buffer) => {
   let count = 0;
   for (let at = data.indexOf(text); at !== -1; at = data.indexOf(text, at + 1)) count++;
   return count;
@@ -109,8 +84,6 @@ const MAX_FILE_BYTES = 64 * 1024 * 1024;
 interface SearchInput {
   readonly roots: ReadonlyArray<string>;
   readonly needles: ReadonlyArray<Needle>;
-  /** Public markers such as token prefixes, base64 so the probe's input file never holds them. */
-  readonly texts: ReadonlyArray<{ readonly label: string; readonly base64: string }>;
 }
 
 /** Files under `roots` plus every readable process environment and command line. */
@@ -121,15 +94,12 @@ function search(input: SearchInput) {
     hit.count += count;
     if (count > 0 && hit.places.length < 8) hit.places.push(place);
   };
-  for (const label of [...input.needles, ...input.texts].map((entry) => entry.label)) {
-    record(label, 0, "");
-  }
-  const texts = input.texts.map(({ label, base64 }) => ({
+  for (const { label } of input.needles) record(label, 0, "");
+  const texts = input.needles.map(({ label, base64 }) => ({
     label,
-    text: Buffer.from(base64, "base64").toString("utf8"),
+    text: Buffer.from(base64, "base64"),
   }));
   const scan = (data: Buffer, place: string) => {
-    for (const [label, count] of countNeedles(data, input.needles)) record(label, count, place);
     for (const { label, text } of texts) record(label, countText(data, text), place);
   };
   const files = { scanned: 0, bytes: 0, unreadable: 0, tooLarge: [] as Array<string> };
