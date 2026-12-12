@@ -23276,7 +23276,8 @@
     ["detail"]
   ],
   "630e3369a490fff3": "O kernel deste host não tem Landlock, que toda VM precisa.",
-  "fa0fda5e079efa68": "Este host não permite os namespaces de usuário de que as VMs isoladas precisam.",
+  "3db89817935f6260": "Este host não está configurado para VMs isoladas.",
+  "e954d34fd71a8d25": ["Este host não está configurado para VMs isoladas: ", ["detail"]],
   "cb28639c513f1eca": "Seu usuário tem poucos IDs subordinados (/etc/subuid e /etc/subgid) para VMs isoladas.",
   "c82cd8417b629dab": "As VMs precisam rodar sob o jailer, que não está funcionando.",
   "4548967b6b1513ea": "Para corrigir, execute isto em um terminal no host do servidor:",

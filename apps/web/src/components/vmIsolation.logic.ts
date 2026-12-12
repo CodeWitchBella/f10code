@@ -220,7 +220,9 @@ export function resolveVmIsolation(
       case "landlock-unavailable":
         return resolve(msg("This host's kernel has no Landlock, which every VM needs."));
       case "userns-unavailable":
-        return resolve(msg("This host doesn't allow the user namespaces isolated VMs need."));
+        return isolation.detail === undefined
+          ? resolve(msg("This host isn't set up for isolated VMs."))
+          : resolve(msg`This host isn't set up for isolated VMs: ${{ detail: isolation.detail }}`);
       case "subids-missing":
         return resolve(
           msg(

@@ -24881,7 +24881,11 @@
     ["detail"]
   ],
   "630e3369a490fff3": "Jądro tego hosta nie ma Landlock, którego potrzebuje każda maszyna wirtualna.",
-  "fa0fda5e079efa68": "Ten host nie pozwala na przestrzenie nazw użytkowników, których potrzebują izolowane maszyny wirtualne.",
+  "3db89817935f6260": "Ten host nie jest przygotowany do izolowanych maszyn wirtualnych.",
+  "e954d34fd71a8d25": [
+    "Ten host nie jest przygotowany do izolowanych maszyn wirtualnych: ",
+    ["detail"]
+  ],
   "cb28639c513f1eca": "Twój użytkownik ma za mało podrzędnych identyfikatorów (/etc/subuid i /etc/subgid) dla izolowanych maszyn wirtualnych.",
   "c82cd8417b629dab": "Maszyny wirtualne muszą działać pod jailerem, który nie działa.",
   "4548967b6b1513ea": "Aby to naprawić, uruchom to w terminalu na hoście serwera:",

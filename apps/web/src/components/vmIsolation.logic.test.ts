@@ -249,10 +249,14 @@ describe("resolveVmIsolation", () => {
       fixCommand: null,
     });
     expect(
-      resolveVmIsolation({ reason: "userns-unavailable", fixCommand: "install" }),
+      resolveVmIsolation({
+        reason: "userns-unavailable",
+        detail: "/dev/kvm isn't open to every user.",
+        fixCommand: "install",
+      }),
     ).toMatchObject({
       message: "VMs can't start on this server.",
-      reason: "This host doesn't allow the user namespaces isolated VMs need.",
+      reason: "This host isn't set up for isolated VMs: /dev/kvm isn't open to every user.",
       fixPrompt: "To fix it, run this in a terminal on the server's host:",
       blocking: true,
     });
