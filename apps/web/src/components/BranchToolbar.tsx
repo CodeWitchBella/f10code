@@ -265,6 +265,9 @@ const RunContextSelector = memo(function RunContextSelector({
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
   const showsVm = vmSelected || sandboxed;
+  // A sandboxed server starts both choices as VMs, so the VM's reason disables both.
+  const sandboxNote = sandboxed ? (vmOption?.note ?? null) : null;
+  const sandboxVmDisabled = sandboxed && (vmOption?.disabledReason ?? null) !== null;
   const WorkspaceIcon = showsVm
     ? BoxIcon
     : effectiveEnvMode === "worktree"
@@ -530,28 +533,34 @@ const RunContextSelector = memo(function RunContextSelector({
               }}
             >
               <MenuRadioItem
-                disabled={envModeLocked || forceNewWorktree || hostWorkspacesRefused}
+                disabled={
+                  envModeLocked || forceNewWorktree || hostWorkspacesRefused || sandboxVmDisabled
+                }
                 value="local"
                 closeOnClick
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {sandboxed ? (
-                    <BoxIcon className="size-3" />
-                  ) : activeWorktreePath ? (
-                    <FolderGitIcon className="size-3" />
-                  ) : (
-                    <FolderIcon className="size-3" />
-                  )}
-                  <MiddleTruncate
-                    value={
-                      sandboxed
-                        ? resolveVmCheckoutWorkspaceLabel(m)
-                        : resolveCurrentWorkspaceLabel(activeWorktreePath, m)
-                    }
+                {sandboxed ? (
+                  <WorkspaceItemContent
+                    icon={BoxIcon}
+                    label={resolveVmCheckoutWorkspaceLabel(m)}
+                    note={sandboxNote}
                   />
-                </span>
+                ) : (
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {activeWorktreePath ? (
+                      <FolderGitIcon className="size-3" />
+                    ) : (
+                      <FolderIcon className="size-3" />
+                    )}
+                    <MiddleTruncate value={resolveCurrentWorkspaceLabel(activeWorktreePath, m)} />
+                  </span>
+                )}
               </MenuRadioItem>
-              <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
+              <MenuRadioItem
+                disabled={envModeLocked || sandboxVmDisabled}
+                value="worktree"
+                closeOnClick
+              >
                 <WorkspaceItemContent
                   icon={sandboxed ? BoxIcon : FolderGit2Icon}
                   label={
@@ -559,7 +568,13 @@ const RunContextSelector = memo(function RunContextSelector({
                       ? resolveVmWorkspaceLabel(false, m)
                       : resolveEnvModeLabel("worktree", m)
                   }
-                  note={hostWorkspacesRefused ? resolveWorktreeStartsVmNote(m) : null}
+                  note={
+                    sandboxed
+                      ? sandboxNote
+                      : hostWorkspacesRefused
+                        ? resolveWorktreeStartsVmNote(m)
+                        : null
+                  }
                 />
               </MenuRadioItem>
               {vmOption && !sandboxed ? (

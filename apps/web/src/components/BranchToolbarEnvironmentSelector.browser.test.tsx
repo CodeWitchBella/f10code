@@ -204,3 +204,32 @@ it.each([
   // The choice stays a worktree: the server makes it a VM, so the request is unchanged.
   expect(onEnvModeChange).toHaveBeenCalledWith(row.sandboxed ? "worktree" : "vm");
 });
+
+it("disables a sandboxed server's choices with the VM's reason", async () => {
+  const reason = "VM threads need the project folder to be a Git repository.";
+  await using screen = await render(
+    <BranchToolbarEnvModeSelector
+      envLocked={false}
+      effectiveEnvMode="local"
+      activeWorktreePath={null}
+      onEnvModeChange={vi.fn()}
+      vmSelected={false}
+      vmOption={{ disabledReason: reason, note: reason }}
+      hostWorkspacesRefused={false}
+      sandboxed
+    />,
+    { router: false },
+  );
+  await screen.getByRole("combobox", { name: "Workspace" }).click();
+  await expect
+    .poll(() =>
+      page
+        .getByRole("option")
+        .elements()
+        .map((element) => [element.textContent?.trim(), element.getAttribute("aria-disabled")]),
+    )
+    .toEqual([
+      [`VM on current checkout${reason}`, "true"],
+      [`New VM${reason}`, "true"],
+    ]);
+});

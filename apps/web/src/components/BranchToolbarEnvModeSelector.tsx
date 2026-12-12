@@ -76,6 +76,9 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
   // A VM on the checkout runs in the project folder; an existing worktree has its own checkout.
   const offersVmCheckout = vmOption !== null && !sandboxed && activeWorktreePath === null;
   const showsVm = vmSelected || sandboxed;
+  // A sandboxed server starts both choices as VMs, so the VM's reason disables both.
+  const sandboxNote = sandboxed ? (vmOption?.note ?? null) : null;
+  const sandboxVmDisabled = sandboxed && (vmOption?.disabledReason ?? null) !== null;
   const localLabel = sandboxed
     ? resolveVmCheckoutWorkspaceLabel(m)
     : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
@@ -205,23 +208,31 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
           <SelectGroupLabel>
             <T>Workspace</T>
           </SelectGroupLabel>
-          <SelectItem value="local" disabled={hostWorkspacesRefused}>
-            <span className="inline-flex items-center gap-1.5">
-              {sandboxed ? (
-                <BoxIcon className="size-3" />
-              ) : activeWorktreePath ? (
-                <FolderGitIcon className="size-3" />
-              ) : (
-                <FolderIcon className="size-3" />
-              )}
-              {localLabel}
-            </span>
+          <SelectItem value="local" disabled={hostWorkspacesRefused || sandboxVmDisabled}>
+            {sandboxed ? (
+              <WorkspaceItemContent icon={BoxIcon} label={localLabel} note={sandboxNote} />
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                {activeWorktreePath ? (
+                  <FolderGitIcon className="size-3" />
+                ) : (
+                  <FolderIcon className="size-3" />
+                )}
+                {localLabel}
+              </span>
+            )}
           </SelectItem>
-          <SelectItem value="worktree">
+          <SelectItem value="worktree" disabled={sandboxVmDisabled}>
             <WorkspaceItemContent
               icon={sandboxed ? BoxIcon : FolderGit2Icon}
               label={worktreeLabel}
-              note={hostWorkspacesRefused ? resolveWorktreeStartsVmNote(m) : null}
+              note={
+                sandboxed
+                  ? sandboxNote
+                  : hostWorkspacesRefused
+                    ? resolveWorktreeStartsVmNote(m)
+                    : null
+              }
             />
           </SelectItem>
           {vmOption && !sandboxed ? (

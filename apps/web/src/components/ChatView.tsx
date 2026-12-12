@@ -2774,7 +2774,8 @@ export default function ChatView(props: ChatViewProps) {
                 }
               : null,
             multipleModels: multipleModelSelections !== null,
-            selected: vmRequested,
+            // A sandboxed server starts every new thread as a VM.
+            selected: vmRequested || sandboxed,
           },
           messages,
         )
@@ -2783,12 +2784,18 @@ export default function ChatView(props: ChatViewProps) {
   const vmThreadsOnly =
     !sandboxed && serverConfig?.vmAvailability !== undefined && settings.vm.vmThreadsOnly;
   // With VM threads only, the server turns a new worktree into a VM and refuses everything else.
-  const hostRunRefused =
-    vmThreadsOnly &&
-    !vmThread &&
-    (isLocalDraftThread || canOverrideServerThreadEnvMode
-      ? !vmRequested && (sendEnvMode !== "worktree" || activeWorktreePath !== null)
-      : isServerThread);
+  // A sandboxed server refuses every host turn, and starts a new thread only as a VM.
+  const hostRunRefused = sandboxed
+    ? !vmThread && !isLocalDraftThread && !canOverrideServerThreadEnvMode && isServerThread
+    : vmThreadsOnly &&
+      !vmThread &&
+      (isLocalDraftThread || canOverrideServerThreadEnvMode
+        ? !vmRequested && (sendEnvMode !== "worktree" || activeWorktreePath !== null)
+        : isServerThread);
+  const sandboxVmRefusedReason =
+    sandboxed && !vmThread && (isLocalDraftThread || canOverrideServerThreadEnvMode)
+      ? (vmWorkspaceOption?.disabledReason ?? null)
+      : null;
   const hostThreadLocked = hostRunRefused && !isLocalDraftThread && !canOverrideServerThreadEnvMode;
   // Only a new thread's draft holds a choice; anything else leaves it to the server's default.
   const worktreeRepositories = resolveWorktreeRepositorySelection({
@@ -4488,7 +4495,8 @@ export default function ChatView(props: ChatViewProps) {
                                                 ? gt`Preparing worktree`
                                                 : hostRunRefused
                                                   ? gt`This server runs agents only in VMs. Choose New worktree or New VM.`
-                                                  : projectCloneSendBlockReason))
+                                                  : (sandboxVmRefusedReason ??
+                                                    projectCloneSendBlockReason)))
                                 }
                                 inputLockedReason={
                                   hostThreadLocked
@@ -4737,7 +4745,10 @@ export default function ChatView(props: ChatViewProps) {
                   {...(draftId ? { draftId } : {})}
                   composerDraftTarget={composerDraftTarget}
                   activeProjectName={activeProject?.title}
-                  activeProjectScripts={activeProject ? activeProjectScripts : undefined}
+                  // Scripts run in a terminal, which a sandboxed server opens only in VM threads.
+                  activeProjectScripts={
+                    activeProject && !hostTerminalRefused ? activeProjectScripts : undefined
+                  }
                   preferredScriptId={
                     activeProject ? (lastInvokedScriptByProjectId[activeProject.id] ?? null) : null
                   }
