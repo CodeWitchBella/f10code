@@ -36,6 +36,36 @@ commit records how.
   aarch64. Needs an aarch64 host with KVM to run `vm:prove` on. Untested so far: the image pins and
   the agent are x86_64 only.
 
+## To look at later
+
+Candidates not yet decided on: each needs a yes before it moves to a section above, or a no to drop
+it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12).
+
+- **Gate scripts on VM tasks.** A VM task's gate script is refused at run time, so the task never
+  runs on schedule and each run records the refusal. The task editor should hide or warn on the
+  field for VM tasks.
+- **Copy reference on a VM draft.** The command palette checks the server thread, so a VM draft
+  that isn't a server thread yet still copies the host project root.
+- **Title regeneration** runs a host text-generation CLI in the project folder for VM threads, with
+  agent-written text in its prompt. A VM on the project checkout can push that folder's `AGENTS.md`
+  or config. It should run in an empty folder for VM threads.
+- **Guest share media** (`GuestShareService.media`) serves host image paths named in a shared
+  reply's markdown, so a VM agent could name a host file for a guest-link viewer. Refuse media for
+  VM threads, as `AssetAccess` does.
+- **Terminal links in a VM terminal** resolve and open against the host project root, with paths
+  the guest's output picks.
+- **Markdown file links** in a VM thread's chat: native drag and **Copy path** resolve host files;
+  on macOS and Windows a drag hands the real host file to the OS.
+- **Rollback opens a session without `awaitProviderCheck: true`** (`CheckpointRollbackService`).
+- **Smaller host reads.** The skill scan's cwd and the turn-start reservation lock key use the host
+  project root for VM threads; they read and lock only.
+- **`f10 uninstall` misses launchers.** `cli/uninstall.ts` looks for launchers named `t3`, so it
+  doesn't find `f10` ones.
+- **Check failures that also fail on upstream v0.1.16:** `vp run check:changed`'s unused-patches step
+  (an `apps/docs` peer dependency, `@astrojs/markdown-satteri`), the `HandoffGit.test.ts` and
+  `GitManager.test.ts` submodule tests on this host's git 2.56, and
+  `VoiceSettingsPanel.browser.test.tsx`, which times out under load but passes alone.
+
 ## Speed, last
 
 - **Snapshot-based thread creation.** Boot a template VM once, snapshot it, restore it per thread.
