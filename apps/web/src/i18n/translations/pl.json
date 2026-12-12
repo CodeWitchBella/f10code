@@ -25315,5 +25315,217 @@
   "1622a8ffed684ad2": ["Dostępny w wątkach VM: ", ["server"]],
   "131c788f096346b0": "Serwery MCP w VM",
   "6910c757a3e39015": "mcp narzędzia stdio włącz host sekrety maszyna wirtualna",
-  "4e6f634ba10b2326": "Dostępny w wątkach VM"
+  "4e6f634ba10b2326": "Dostępny w wątkach VM",
+  "67fca599f09327d6": "Folder hosta",
+  "d0e73ee4cf66ac72": ["Wpisz ścieżkę folderu, aby dać do niego dostęp ", ["app"]],
+  "66da578b3938905e": "Naciśnij Enter, aby dodać ten folder jako projekt.",
+  "b0f62c31258832a2": "Usuń dostęp do folderu",
+  "ee70733f90949126": [
+    "Projekt został usunięty, ale ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nadal widzi ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Aby odebrać ten dostęp, uruchom to w terminalu na tym komputerze, a następnie uruchom ponownie ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "34fcb795aa3e816f": [
+    "Projekt został usunięty, ale ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nadal widzi ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Aby odebrać ten dostęp, uruchom to w terminalu na ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", a następnie uruchom tam ponownie ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    "."
+  ],
+  "5c0df6214cec322a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie może użyć tego folderu"
+  ],
+  "5e652f98eb2cfe5d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " działa w piaskownicy i widzi tylko foldery, do których dasz mu dostęp. Wybierz nieukryty folder w katalogu domowym albo sklonuj projekt z jego adresu URL Git."
+  ],
+  "8d6aa6bcbd7f6ad2": [
+    "Daj ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dostęp do tego folderu"
+  ],
+  "1c55752e8072ff9e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " działa w piaskownicy i jeszcze nie widzi ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Uruchom to w terminalu na tym komputerze, uruchom ponownie ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", a następnie dodaj folder jeszcze raz."
+  ],
+  "7a3abbded8aaf458": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " działa w piaskownicy i jeszcze nie widzi ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Uruchom to w terminalu na ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", uruchom tam ponownie ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    ", a następnie dodaj folder jeszcze raz."
+  ],
+  "ee7004e921f292cd": "Interfejs API schowka jest niedostępny podczas kopiowania klucza SSH.",
+  "e0effcfa47cada11": "Nie udało się skopiować klucza SSH do schowka.",
+  "54b4538e3ee77fb7": "SSH",
+  "d21b1f43c94bc9e1": "Klucz SSH aplikacji",
+  "7a988ed9e1a1daca": "Nie udało się odczytać klucza SSH.",
+  "c298a0f2c819dd4c": ["Dodaj do ", ["forge"]],
+  "f4e62956e2fcd2a3": "Agent SSH hosta",
+  "f21953d4eec28c68": "Skopiuj klucz SSH",
+  "51e4ee3a2cf646ff": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " działa w piaskownicy bez twojego ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh"
+    },
+    ", więc połączenia Git i SSH podpisują tym kluczem. Dodaj go u swojego hosta Git lub do pliku ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "authorized_keys"
+    },
+    " serwera."
+  ],
+  "e20d62c371c3aa4d": "To połączenie nie może odczytać klucza SSH aplikacji.",
+  "99e983632e9c9dd5": "Wczytywanie klucza SSH…",
+  "b04b4f0cc606c3a4": "Ten serwer używa własnej konfiguracji SSH.",
+  "2a7d31ddf0c0860c": [
+    "Połączono: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " może podpisywać kluczami wczytanymi do twojego agenta SSH, ale nie może ich odczytać."
+  ],
+  "b33b5c014a0c2255": [
+    "Opcjonalnie: pozwól ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " podpisywać kluczami wczytanymi do twojego agenta SSH. Może ich używać, gdy działa, ale nigdy ich nie odczyta."
+  ],
+  "a1dfe276b8b3e0f9": [
+    "Aby to wyłączyć, uruchom to w terminalu na tym komputerze, a następnie uruchom ponownie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "9cc24e71ae74b564": [
+    "Aby to wyłączyć, uruchom to w terminalu na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", a następnie uruchom tam ponownie ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "9232489a44949f89": [
+    "Uruchom to w terminalu na tym komputerze, a następnie uruchom ponownie ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c150ca2bda432cb": [
+    "Uruchom to w terminalu na ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", a następnie uruchom tam ponownie ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "fe6ac0415d69d4e0": "Pozostaw puste, aby klonować do własnego folderu projektów aplikacji.",
+  "b0bb051066e940ab": "ssh klucz klucz publiczny agent flatpak piaskownica sandbox klucz wdrożeniowy authorized_keys"
 }

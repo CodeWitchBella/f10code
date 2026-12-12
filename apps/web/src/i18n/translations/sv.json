@@ -23516,5 +23516,217 @@
   "1622a8ffed684ad2": ["Tillgänglig i VM-trådar: ", ["server"]],
   "131c788f096346b0": "MCP-servrar i VM:ar",
   "6910c757a3e39015": "mcp verktyg stdio aktivera värd hemligheter virtuell maskin",
-  "4e6f634ba10b2326": "Tillgänglig i VM-trådar"
+  "4e6f634ba10b2326": "Tillgänglig i VM-trådar",
+  "67fca599f09327d6": "Värdmapp",
+  "d0e73ee4cf66ac72": ["Ange sökvägen till en mapp för att ge ", ["app"], " åtkomst till den"],
+  "66da578b3938905e": "Tryck på Enter för att lägga till den här mappen som projekt.",
+  "b0f62c31258832a2": "Ta bort åtkomsten till mappen",
+  "ee70733f90949126": [
+    "Projektet är borttaget, men ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kan fortfarande se ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Ta bort den åtkomsten genom att köra det här i en terminal på den här datorn och sedan starta om ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "34fcb795aa3e816f": [
+    "Projektet är borttaget, men ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kan fortfarande se ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Ta bort den åtkomsten genom att köra det här i en terminal på ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " och sedan starta om ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " där."
+  ],
+  "5c0df6214cec322a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kan inte använda den här mappen"
+  ],
+  "5e652f98eb2cfe5d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " körs i en sandlåda och ser bara mappar som du ger den åtkomst till. Välj en mapp i din hemkatalog som inte är dold, eller klona projektet från dess Git-URL."
+  ],
+  "8d6aa6bcbd7f6ad2": [
+    "Ge ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " åtkomst till den här mappen"
+  ],
+  "1c55752e8072ff9e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " körs i en sandlåda och kan inte se ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " än. Kör det här i en terminal på den här datorn, starta om ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " och lägg sedan till mappen igen."
+  ],
+  "7a3abbded8aaf458": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " körs i en sandlåda och kan inte se ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " än. Kör det här i en terminal på ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", starta om ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " där och lägg sedan till mappen igen."
+  ],
+  "ee7004e921f292cd": "Urklipps-API:t är inte tillgängligt när SSH-nyckeln kopieras.",
+  "e0effcfa47cada11": "Det gick inte att kopiera SSH-nyckeln till urklipp.",
+  "54b4538e3ee77fb7": "SSH",
+  "d21b1f43c94bc9e1": "Appens SSH-nyckel",
+  "7a988ed9e1a1daca": "Det gick inte att läsa SSH-nyckeln.",
+  "c298a0f2c819dd4c": ["Lägg till i ", ["forge"]],
+  "f4e62956e2fcd2a3": "Värdens SSH-agent",
+  "f21953d4eec28c68": "Kopiera SSH-nyckel",
+  "51e4ee3a2cf646ff": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " körs i en sandlåda utan din ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh"
+    },
+    ", så Git- och SSH-anslutningar signerar med den här nyckeln. Lägg till den hos din Git-värd eller i en servers ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "authorized_keys"
+    },
+    "."
+  ],
+  "e20d62c371c3aa4d": "Den här anslutningen kan inte läsa appens SSH-nyckel.",
+  "99e983632e9c9dd5": "Läser in SSH-nyckeln…",
+  "b04b4f0cc606c3a4": "Den här servern använder sin egen SSH-konfiguration.",
+  "2a7d31ddf0c0860c": [
+    "Ansluten: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kan signera med nycklarna som är inlästa i din SSH-agent, men kan inte läsa dem."
+  ],
+  "b33b5c014a0c2255": [
+    "Valfritt: låt ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " signera med nycklarna som är inlästa i din SSH-agent. Den kan använda dem medan den körs, men aldrig läsa dem."
+  ],
+  "a1dfe276b8b3e0f9": [
+    "Stoppa genom att köra det här i en terminal på den här datorn och sedan starta om ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "9cc24e71ae74b564": [
+    "Stoppa genom att köra det här i en terminal på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " och sedan starta om ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " där."
+  ],
+  "9232489a44949f89": [
+    "Kör det här i en terminal på den här datorn och starta sedan om ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c150ca2bda432cb": [
+    "Kör det här i en terminal på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " och starta sedan om ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " där."
+  ],
+  "fe6ac0415d69d4e0": "Lämna tomt för att klona till appens egen projektmapp.",
+  "b0bb051066e940ab": "ssh nyckel publik nyckel agent flatpak sandlåda sandbox deploy-nyckel authorized_keys"
 }

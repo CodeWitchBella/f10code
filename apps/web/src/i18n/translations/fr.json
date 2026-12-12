@@ -23794,5 +23794,217 @@
   "1622a8ffed684ad2": ["Disponible dans les fils VM : ", ["server"]],
   "131c788f096346b0": "Serveurs MCP dans les VM",
   "6910c757a3e39015": "mcp outils stdio activer hôte secrets machine virtuelle",
-  "4e6f634ba10b2326": "Disponible dans les fils VM"
+  "4e6f634ba10b2326": "Disponible dans les fils VM",
+  "67fca599f09327d6": "Dossier de l’hôte",
+  "d0e73ee4cf66ac72": ["Saisissez le chemin d’un dossier pour y donner accès à ", ["app"]],
+  "66da578b3938905e": "Appuyez sur Entrée pour ajouter ce dossier comme projet.",
+  "b0f62c31258832a2": "Retirer l’accès au dossier",
+  "ee70733f90949126": [
+    "Le projet est supprimé, mais ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " voit encore ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Pour retirer cet accès, exécutez ceci dans un terminal sur cet ordinateur, puis redémarrez ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "34fcb795aa3e816f": [
+    "Le projet est supprimé, mais ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " voit encore ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Pour retirer cet accès, exécutez ceci dans un terminal sur ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", puis redémarrez ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " sur cette machine."
+  ],
+  "5c0df6214cec322a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne peut pas utiliser ce dossier"
+  ],
+  "5e652f98eb2cfe5d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tourne dans un bac à sable et ne voit que les dossiers auxquels vous lui donnez accès. Choisissez un dossier non masqué de votre dossier personnel, ou clonez le projet depuis son URL Git."
+  ],
+  "8d6aa6bcbd7f6ad2": [
+    "Donner à ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " l’accès à ce dossier"
+  ],
+  "1c55752e8072ff9e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tourne dans un bac à sable et ne voit pas encore ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Exécutez ceci dans un terminal sur cet ordinateur, redémarrez ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", puis ajoutez à nouveau le dossier."
+  ],
+  "7a3abbded8aaf458": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tourne dans un bac à sable et ne voit pas encore ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Exécutez ceci dans un terminal sur ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    ", redémarrez ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " sur cette machine, puis ajoutez à nouveau le dossier."
+  ],
+  "ee7004e921f292cd": "L’API du presse-papiers est indisponible lors de la copie de la clé SSH.",
+  "e0effcfa47cada11": "Impossible de copier la clé SSH dans le presse-papiers.",
+  "54b4538e3ee77fb7": "SSH",
+  "d21b1f43c94bc9e1": "Clé SSH de l’app",
+  "7a988ed9e1a1daca": "Impossible de lire la clé SSH.",
+  "c298a0f2c819dd4c": ["Ajouter à ", ["forge"]],
+  "f4e62956e2fcd2a3": "Agent SSH de l’hôte",
+  "f21953d4eec28c68": "Copier la clé SSH",
+  "51e4ee3a2cf646ff": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tourne dans un bac à sable sans votre ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh"
+    },
+    " : les connexions Git et SSH signent donc avec cette clé. Ajoutez-la à votre hébergeur Git, ou au fichier ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "authorized_keys"
+    },
+    " d’un serveur."
+  ],
+  "e20d62c371c3aa4d": "Cette connexion ne peut pas lire la clé SSH de l’app.",
+  "99e983632e9c9dd5": "Chargement de la clé SSH…",
+  "b04b4f0cc606c3a4": "Ce serveur utilise sa propre configuration SSH.",
+  "2a7d31ddf0c0860c": [
+    "Connecté : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " peut signer avec les clés chargées dans votre agent SSH, mais ne peut pas les lire."
+  ],
+  "b33b5c014a0c2255": [
+    "Facultatif : laissez ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " signer avec les clés chargées dans votre agent SSH. Il peut les utiliser pendant qu’il tourne, mais jamais les lire."
+  ],
+  "a1dfe276b8b3e0f9": [
+    "Pour arrêter, exécutez ceci dans un terminal sur cet ordinateur, puis redémarrez ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "9cc24e71ae74b564": [
+    "Pour arrêter, exécutez ceci dans un terminal sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", puis redémarrez ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " sur cette machine."
+  ],
+  "9232489a44949f89": [
+    "Exécutez ceci dans un terminal sur cet ordinateur, puis redémarrez ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c150ca2bda432cb": [
+    "Exécutez ceci dans un terminal sur ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", puis redémarrez ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " sur cette machine."
+  ],
+  "fe6ac0415d69d4e0": "Laissez vide pour cloner dans le dossier de projets propre à l’app.",
+  "b0bb051066e940ab": "ssh clé clé publique agent flatpak bac à sable sandbox clé de déploiement authorized_keys"
 }
