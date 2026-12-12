@@ -1,6 +1,7 @@
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { RELEASE_FEED_URL } from "./distribution.ts";
 import { compareSemverVersions } from "./semver.ts";
 
 const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
@@ -42,7 +43,8 @@ export function cliArchiveFileName(version: string, platformKey: CliArchivePlatf
   return `t3-${version}-${platformKey}.${platformKey.startsWith("win32") ? "zip" : "tar.gz"}`;
 }
 
-const CLI_RELEASE_DEFAULT_BASE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases/download`;
+// F10 Code installs, updates and SSH launches take release archives from its own feed.
+const CLI_RELEASE_DEFAULT_BASE_URL = RELEASE_FEED_URL;
 
 export function cliReleaseDownloadBaseUrl(
   version: string,

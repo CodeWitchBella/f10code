@@ -55,6 +55,7 @@ import {
   startThreadTurn,
   stopThreadSession,
 } from "./commands.ts";
+import "./commands.vm.testkit.ts";
 
 const layerTestRandom = Layer.succeed(
   SecureRandom.SecureRandom,
@@ -1280,3 +1281,5 @@ describe("V2 environment commands", () => {
       }).pipe(Effect.provide(layerTestRandom)),
   );
 });
+
+export { makeSupervisor };

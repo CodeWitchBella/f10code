@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vite-plus/test";
+import * as Schema from "effect/Schema";
+
+import { AuthProvidersManageScope, AuthSettingsWriteScope } from "./auth.ts";
+import { ProjectId } from "./baseSchemas.ts";
+import {
+  requiredScopesForServerSettingsPatch,
+  ServerSettings,
+  ServerSettingsPatch,
+} from "./settings.ts";
+import type { VmNetworkCredentials } from "./vm.ts";
+
+const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
+const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
+
+describe("ServerSettings VM isolation", () => {
+  it("defaults to 4 vCPU, 4 GiB, 20 GiB VMs", () => {
+    expect(decodeServerSettings({}).vm).toEqual({
+      vcpuCount: 4,
+      memoryMib: 4096,
+      diskGib: 20,
+      idleTimeoutMinutes: 2,
+      worktreeMeansVm: true,
+      vmThreadsOnly: true,
+      syncUserConfig: true,
+    });
+    expect(decodeServerSettings({ vm: { vcpuCount: 8 } }).vm).toMatchObject({
+      vcpuCount: 8,
+      memoryMib: 4096,
+    });
+    expect(() => decodeServerSettingsPatch({ vm: { idleTimeoutMinutes: 0 } })).toThrow();
+  });
+
+  it("drops the image paths older servers saved", () => {
+    expect(
+      decodeServerSettings({ vm: { imagesDirectory: "/opt/images", vcpuCount: 8 } }).vm,
+    ).not.toHaveProperty("imagesDirectory");
+  });
+
+  it("needs provider management to change, since it decides what isolates agents", () => {
+    expect(requiredScopesForServerSettingsPatch({ vm: { idleTimeoutMinutes: 5 } })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(requiredScopesForServerSettingsPatch({ vm: { worktreeMeansVm: false } })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+  });
+
+  it("keeps a per-project network allowlist of host names, which only provider managers widen", () => {
+    const project = ProjectId.make("vm-project");
+    const allowlist = ["registry.npmjs.org", "*.githubusercontent.com", "Docs.Example.COM"];
+    expect(decodeServerSettings({}).vmNetworkAllowlist).toEqual([]);
+    expect(
+      decodeServerSettings({
+        projectSettingsOverrides: { [project]: { vmNetworkAllowlist: allowlist } },
+      }).projectSettingsOverrides[project]?.vmNetworkAllowlist,
+    ).toEqual(allowlist);
+    for (const entry of [
+      "1.2.3.4",
+      "*.com",
+      "localhost",
+      "*",
+      "a..b.com",
+      "-x.example.com",
+      "x.example.com:443",
+      "*.*.example.com",
+    ]) {
+      expect(() => decodeServerSettingsPatch({ vmNetworkAllowlist: [entry] }), entry).toThrow();
+    }
+    expect(requiredScopesForServerSettingsPatch({ vmNetworkAllowlist: allowlist })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({
+        projectSettingsOverrides: { [project]: { vmNetworkAllowlist: allowlist } },
+      }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+  });
+
+  it("keeps VM network credentials by host, which only provider managers change", () => {
+    const project = ProjectId.make("vm-project");
+    const credentials: VmNetworkCredentials = {
+      "pypi.example.com": { scheme: "basic", name: "__token__", value: "pypi-AgEI" },
+      "*.example.org": { scheme: "bearer", value: "token" },
+      "gitlab.example.com": { scheme: "header", name: "PRIVATE-TOKEN", value: "glpat" },
+    };
+    expect(decodeServerSettings({}).vmNetworkCredentials).toEqual({});
+    expect(
+      decodeServerSettings({
+        projectSettingsOverrides: { [project]: { vmNetworkCredentials: credentials } },
+      }).projectSettingsOverrides[project]?.vmNetworkCredentials,
+    ).toEqual(credentials);
+    for (const [host, credential] of [
+      ["1.2.3.4", { scheme: "bearer", value: "x" }],
+      ["pypi.example.com", { scheme: "basic", name: "a:b", value: "x" }],
+      ["pypi.example.com", { scheme: "bearer", name: "user", value: "x" }],
+      ["pypi.example.com", { scheme: "header", value: "x" }],
+      ["pypi.example.com", { scheme: "header", name: "Host", value: "x" }],
+      ["pypi.example.com", { scheme: "header", name: "bad name", value: "x" }],
+      ["pypi.example.com", { scheme: "bearer", value: "x\r\nEvil: 1" }],
+    ] as const) {
+      expect(
+        () => decodeServerSettingsPatch({ vmNetworkCredentials: { [host]: credential } }),
+        JSON.stringify(credential),
+      ).toThrow();
+    }
+    expect(requiredScopesForServerSettingsPatch({ vmNetworkCredentials: credentials })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({
+        projectSettingsOverrides: { [project]: { vmNetworkCredentials: credentials } },
+      }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+  });
+
+  it("keeps per-project VM setup, which only provider managers change since it runs as root", () => {
+    const project = ProjectId.make("vm-project");
+    expect(decodeServerSettings({}).vmSetupScript).toBe("");
+    expect(
+      decodeServerSettings({
+        projectSettingsOverrides: { [project]: { vmSetupScript: "  apt-get install -y jq\n" } },
+      }).projectSettingsOverrides[project]?.vmSetupScript,
+    ).toBe("apt-get install -y jq");
+    expect(requiredScopesForServerSettingsPatch({ vmSetupScript: "true" })).toEqual([
+      AuthProvidersManageScope,
+    ]);
+    expect(
+      requiredScopesForServerSettingsPatch({
+        projectSettingsOverrides: { [project]: { vmSetupScript: "true" } },
+      }),
+    ).toEqual([AuthSettingsWriteScope, AuthProvidersManageScope]);
+  });
+});

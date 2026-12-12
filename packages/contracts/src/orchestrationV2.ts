@@ -639,6 +639,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Set by the server when the thread is created and never changed. Absent: a host thread. */
+  isolation: Schema.optional(Schema.Literal("vm")),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -877,15 +879,26 @@ export const OrchestrationV2RunBackgroundWorkCancelled = Schema.Struct({
 export type OrchestrationV2RunBackgroundWorkCancelled =
   typeof OrchestrationV2RunBackgroundWorkCancelled.Type;
 
+/** Refuses `isolation` where no VM is made: stripped as an excess key, it would start a host thread. */
+const NoVmIsolation = Schema.optionalKey(
+  Schema.Never.annotate({ message: 'isolation "vm" needs type "worktree" or "root".' }),
+);
+
 export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("root"),
     branch: Schema.optional(GitRefName),
+    /**
+     * Run the thread in its own VM on the branch the project folder has checked out; its pushes
+     * update that folder.
+     */
+    isolation: Schema.optional(Schema.Literal("vm")),
   }),
   Schema.Struct({
     type: Schema.Literal("existing_worktree"),
     worktreePath: TrimmedNonEmptyString,
     branch: Schema.optional(GitRefName),
+    isolation: NoVmIsolation,
   }),
   Schema.Struct({
     type: Schema.Literal("worktree"),
@@ -899,10 +912,31 @@ export const OrchestrationV2ThreadLaunchWorkspaceStrategy = Schema.Union([
           description: "Tracked Git folders to give a worktree. Default: all, or none above 8.",
         }),
     ),
-  }),
+    /**
+     * Run the thread in its own VM instead of a host checkout. A field, not a variant: clients
+     * that predate VM threads must still decode runs that carry it.
+     */
+    isolation: Schema.optional(Schema.Literal("vm")),
+  }).check(
+    Schema.makeFilter(
+      (strategy) =>
+        strategy.isolation !== "vm" ||
+        (strategy.repositories ?? []).length === 0 ||
+        "A VM thread checks out the project's repository only; it takes no repositories.",
+    ),
+  ),
 ]);
 export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
   typeof OrchestrationV2ThreadLaunchWorkspaceStrategy.Type;
+
+/** Whether a launch asks for a VM thread: a worktree or project-folder request with `isolation: "vm"`. */
+export function isVmWorkspaceStrategy(
+  strategy: { readonly type: string; readonly isolation?: "vm" | undefined } | undefined,
+): boolean {
+  return (
+    (strategy?.type === "worktree" || strategy?.type === "root") && strategy.isolation === "vm"
+  );
+}
 
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
 
@@ -1942,6 +1976,8 @@ const OrchestrationV2McpSignIn = Schema.Struct({
   /** An agent just added the server at the user's request, so this finishes that setup. */
   requested: Schema.optionalKey(Schema.Literal(true)),
 });
+/** A VM thread's guest was refused this host; clients offer to allowlist it. */
+const OrchestrationV2NetworkBlocked = Schema.Struct({ hostname: Schema.String });
 
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
@@ -2260,6 +2296,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    networkBlocked: Schema.optional(OrchestrationV2NetworkBlocked),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2710,6 +2747,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  /** Set by the server when the thread is created and never changed. Absent: a host thread. */
+  isolation: Schema.optional(Schema.Literal("vm")),
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -2736,6 +2775,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   interactionMode: Schema.optionalKey(OrchestrationV2ThreadShell.fields.interactionMode),
   branch: Schema.optionalKey(OrchestrationV2ThreadShell.fields.branch),
   worktreePath: Schema.optionalKey(OrchestrationV2ThreadShell.fields.worktreePath),
+  isolation: OrchestrationV2ThreadShell.fields.isolation,
   linkedPullRequest: OrchestrationV2ThreadShell.fields.linkedPullRequest,
   pullRequests: OrchestrationV2ThreadShell.fields.pullRequests,
   branchPullRequest: OrchestrationV2ThreadShell.fields.branchPullRequest,
@@ -3316,6 +3356,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    networkBlocked: Schema.optional(OrchestrationV2NetworkBlocked),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -3712,6 +3753,8 @@ export const OrchestrationV2Command = Schema.Union([
     toolOverrides: Schema.optional(ThreadToolOverrides),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
+    /** Only the server sets this, for a launch that created the thread's branch for a VM. */
+    isolation: Schema.optional(Schema.Literal("vm")),
     /** Only the server sets this; a client's thread.create never carries one. */
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
@@ -3889,6 +3932,11 @@ export const OrchestrationV2Command = Schema.Union([
     continuation: Schema.optional(Schema.Struct({ messageId: MessageId, text: Schema.String })),
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
+    /**
+     * Only the server sets this: with `expectedEmpty` when a VM launch claims an empty thread, and
+     * on the launch's own branch updates, the only ones a VM thread accepts.
+     */
+    isolation: Schema.optional(Schema.Literal("vm")),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -4440,6 +4488,12 @@ const OrchestrationV2InternalCommand = Schema.Union([
     requestId: CommandId,
     message: TrimmedNonEmptyString,
   }),
+  /** Delete VM removed the guest that kept the thread's checkpoints: they go with it. */
+  Schema.Struct({
+    type: Schema.Literal("checkpoint.discard"),
+    commandId: CommandId,
+    threadId: ThreadId,
+  }),
   /** Delivering the answer to request `requestId` failed on its last attempt. */
   Schema.Struct({
     type: Schema.Literal("runtime-request.delivery.fail"),
@@ -4664,6 +4718,11 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   /** The group a new thread starts in. Ignored for an existing thread or while Thread groups is off. */
   group: Schema.optional(ThreadGroup),
+  /**
+   * The client offers VM threads itself, so a worktree without `isolation` is a host checkout and
+   * "Worktree means VM" leaves it alone. Clients without VM threads (upstream T3 Code) omit it.
+   */
+  isolationChosen: Schema.optional(Schema.Boolean),
   initialMessage: Schema.optional(
     Schema.Struct({
       messageId: Schema.optional(MessageId),

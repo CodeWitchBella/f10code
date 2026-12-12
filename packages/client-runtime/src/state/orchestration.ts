@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  WS_METHODS,
   type EnvironmentId,
   type ThreadId,
   type OrchestrationV2ThreadLinkMetadata,
@@ -207,6 +208,20 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     forceStopThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:orchestration:force-stop-thread",
       tag: ORCHESTRATION_V2_WS_METHODS.forceStopThread,
+    }),
+    /** A VM thread's VM: absent, stopped, starting, running or stopping, and why it last failed. */
+    vmState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:orchestration:vm-state",
+      tag: WS_METHODS.subscribeVmState,
+      idleTtlMs: 0,
+    }),
+    deleteVm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:delete-vm",
+      tag: WS_METHODS.threadsDeleteVm,
+    }),
+    stopVm: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:stop-vm",
+      tag: WS_METHODS.threadsStopVm,
     }),
     turnItem: (target: {
       readonly environmentId: EnvironmentId;
