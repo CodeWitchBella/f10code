@@ -12,12 +12,15 @@
 //! Slots come from the user's slot map (slots.rs), which the sandbox can't see: `allocate`,
 //! `release` and `slots` work it for the broker's own `vm/slots`, and `start` runs only the slot
 //! the map gives that VM there, holding the map's lock until systemd has loaded the unit.
+//! `grantVm`, `grantSnapshot` and `restrictRun` set that slot's ACLs for the VM's uid, which the
+//! sandbox can't name, on descriptors opened beneath the slot folder (slot_acl.rs).
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::args::Broker;
@@ -26,7 +29,7 @@ use crate::slots::{self, SLOT_LIMIT};
 use crate::{
     caller_ranges, failure, ids, open_slot_dir, sys, Failure, EXIT_IDS, EXIT_SYSTEM, EXIT_USAGE,
 };
-use crate::{host_probe, json, setup};
+use crate::{host_probe, json, setup, slot_acl};
 
 /// The one protocol this broker speaks; servers list the numbers they work with.
 pub const PROTOCOL: u64 = 1;
@@ -107,6 +110,12 @@ pub enum Request {
     /// Stops this home's VMs, deletes the broker's own `vm/` and removes its units and the
     /// uninstall script (setup.rs). Takes nothing from the caller.
     RemoveSetup,
+    /// `grantVm`, `grantSnapshot` or `restrictRun` (slot_acl.rs) in the slot the map gives the VM.
+    SlotAcl {
+        op: slot_acl::Op,
+        unit: String,
+        slot: u64,
+    },
 }
 
 /// `f10-vm-<16 hex digits>.service`, as `vmUnitName` makes them.
@@ -151,6 +160,11 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         }
         _ => return Err("protocol must be a number".into()),
     }
+    let slot = || match get("slot") {
+        Some(json::Value::Number(slot)) if *slot < SLOT_LIMIT => Ok(*slot),
+        Some(_) => Err(format!("slot must be a number below {SLOT_LIMIT}")),
+        None => Err("slot is required".to_owned()),
+    };
     let op = string("op")?;
     let allowed: &[&str] = match op {
         "start" => &["unit", "slot", "launcher", "writableSetup"],
@@ -159,6 +173,7 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "read" | "watch" => &["unit"],
         "allocate" | "release" => &["unit"],
         "slots" | "remove-setup" => &[],
+        "grantVm" | "grantSnapshot" | "restrictRun" => &["unit", "slot"],
         _ => return Err(format!("unknown op {}", json::string(op))),
     };
     if let Some((key, _)) = fields
@@ -170,11 +185,7 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
     Ok(match op {
         "start" => Request::Start {
             unit: unit_name(string("unit")?)?,
-            slot: match get("slot") {
-                Some(json::Value::Number(slot)) if *slot < SLOT_LIMIT => *slot,
-                Some(_) => return Err(format!("slot must be a number below {SLOT_LIMIT}")),
-                None => return Err("slot is required".into()),
-            },
+            slot: slot()?,
             launcher: match string("launcher")? {
                 "app" => Launcher::App,
                 "system" => Launcher::System,
@@ -199,8 +210,14 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         },
         "slots" => Request::Slots,
         "remove-setup" => Request::RemoveSetup,
-        _ => Request::Watch {
+        "watch" => Request::Watch {
             unit: unit_name(string("unit")?)?,
+        },
+        name => Request::SlotAcl {
+            op: slot_acl::Op::parse(name)
+                .ok_or_else(|| format!("unknown op {}", json::string(name)))?,
+            unit: unit_name(string("unit")?)?,
+            slot: slot()?,
         },
     })
 }
@@ -706,6 +723,10 @@ impl Session {
                 setup::reload(&mut self.bus)?;
                 replied
             }
+            Request::SlotAcl { op, unit, slot } => {
+                set_slot_acl(&slots::user_map_dir()?, install, op, &unit, slot)?;
+                self.send("{\"type\":\"done\"}")
+            }
             Request::Probe => unreachable!("run answers probe before connecting"),
         }
     }
@@ -792,6 +813,24 @@ fn check_assigned(
             format!("the slot map doesn't give slot {slot} to {unit} here"),
         ))
     }
+}
+
+/// Sets `op`'s ACLs in `slot` if the map in `map_dir` gives it to `unit`'s VM in the broker's home
+/// (as `start` requires), for the VM uid the broker derives itself.
+fn set_slot_acl(
+    map_dir: &Path,
+    install: &Install,
+    op: slot_acl::Op,
+    unit: &str,
+    slot: u64,
+) -> Result<(), Failure> {
+    let (vm_uid, _) = vm_ids(slot)?;
+    // Held throughout, so a `release` can't free the slot meanwhile.
+    let _lock = slots::lock(map_dir)?;
+    check_assigned(&slots::read(map_dir)?, install, unit, slot)?;
+    let owner = unsafe { libc::getuid() };
+    let (slot_dir, _) = open_slot_dir(&install.slot_dir(slot), owner)?;
+    slot_acl::apply(op, slot_dir.as_fd(), slot_acl::Ids { owner, vm_uid })
 }
 
 /// The VM's host uid and gid for `slot`, as `isolatedVmIds` gives them and the launcher maps.
@@ -1359,6 +1398,85 @@ mod tests {
         assert!(op(r#""op":"allocate","unit":"dbus.service""#).is_err());
         assert!(op(r#""op":"slots","map":"/""#).is_err());
         assert_eq!(vm_of(UNIT_NAME), "0123456789abcdef");
+
+        for (name, acl) in [
+            ("grantVm", slot_acl::Op::GrantVm),
+            ("grantSnapshot", slot_acl::Op::GrantSnapshot),
+            ("restrictRun", slot_acl::Op::RestrictRun),
+        ] {
+            assert_eq!(
+                op(&format!(r#""op":"{name}",{unit},"slot":3"#)),
+                Ok(Request::SlotAcl {
+                    op: acl,
+                    unit: UNIT_NAME.into(),
+                    slot: 3
+                })
+            );
+            // The broker derives the uid and the files; the caller names neither.
+            for extra in [
+                r#","uid":0"#,
+                r#","path":"/home""#,
+                r#","files":"data.ext4""#,
+                r#","sockets":"x""#,
+            ] {
+                assert!(op(&format!(r#""op":"{name}",{unit},"slot":3{extra}"#)).is_err());
+            }
+            assert!(op(&format!(r#""op":"{name}",{unit}"#)).is_err());
+            assert!(op(&format!(r#""op":"{name}",{unit},"slot":100000"#)).is_err());
+            assert!(op(&format!(r#""op":"{name}",{unit},"slot":"../.ssh""#)).is_err());
+            assert!(op(&format!(r#""op":"{name}","unit":"dbus.service","slot":3"#)).is_err());
+        }
+    }
+
+    #[test]
+    fn sets_acls_only_in_the_slot_the_map_gives_that_vm_here() {
+        let scratch = Scratch::new("slot-acl");
+        let install = scratch.install();
+        let map = scratch.0.join("map");
+        let home = slots::SlotsDir::open(&install.slots_dir()).unwrap();
+        let limits = slots::Limits {
+            share: None,
+            unloaded_units_only: false,
+        };
+        let allocate =
+            |vm: &str| slots::allocate(&map, &home, vm, 10, limits, &mut |_| false).unwrap();
+        let slot = allocate("0123456789abcdef");
+        let other = allocate("00000000000000aa");
+        let Ok((vm_uid, _)) = vm_ids(slot) else {
+            return eprintln!("skipped: no subordinate ids for this user");
+        };
+        let slot_dir = std::path::PathBuf::from(install.slot_dir(slot));
+        for name in ["run", "hibernation"] {
+            std::fs::create_dir(slot_dir.join(name)).unwrap();
+        }
+        std::fs::write(slot_dir.join("data.ext4"), "").unwrap();
+        let acl = |path: &Path| {
+            std::process::Command::new("getfacl")
+                .args(["-cpn"])
+                .arg(path)
+                .output()
+                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+                .unwrap_or_default()
+        };
+
+        for (unit, slot) in [
+            // Another VM's slot here, a slot no entry holds, a VM the map doesn't know.
+            (UNIT_NAME, other),
+            (UNIT_NAME, 7),
+            ("f10-vm-00000000000000cc.service", slot),
+        ] {
+            let refused = set_slot_acl(&map, &install, slot_acl::Op::GrantVm, unit, slot);
+            assert_eq!(refused.err().map(|failure| failure.code), Some(78));
+        }
+        assert!(!acl(&slot_dir.join("data.ext4")).contains(&vm_uid.to_string()));
+
+        match set_slot_acl(&map, &install, slot_acl::Op::GrantVm, UNIT_NAME, slot) {
+            Ok(()) => {
+                assert!(acl(&slot_dir.join("data.ext4")).contains(&format!("user:{vm_uid}:rw-")))
+            }
+            // A Nix build sandbox maps no subordinate uid.
+            Err(failure) => assert_eq!(failure.code, EXIT_SYSTEM, "{}", failure.message),
+        }
     }
 
     #[test]

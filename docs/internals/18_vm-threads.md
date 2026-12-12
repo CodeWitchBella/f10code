@@ -122,7 +122,10 @@ another VM's. It needs no root setup on Fedora: `newuidmap`/`newgidmap` grant th
   `0444`, readable only through the slot directory, which is the gate; never grant on a hard-linked
   store file, whose ACL every slot linking it shares. A setup build VM takes a slot of its own and
   gets its writable output too, revoked before the image moves to the store. Anything new the VM
-  must use needs an entry here, or it fails only isolated. Revoking leaves `group::---` and
+  must use needs an entry here and in the broker's copy
+  ([`slot_acl.rs`](../../nix/f10-vm-launch/src/slot_acl.rs), held to `vmAccess.ts` by a shared
+  fixture), which sets them for a sandboxed server because the sandbox can't name the VM's uid,
+  or it fails only isolated. Revoking leaves `group::---` and
   `mask::---`, so the group bits never open the folder to the user's group.
 - **`run/` closes before the guest runs.** Firecracker binds its sockets there as the VM's uid, and
   the server connects to them as the user. A VM that could still write `run/` could swap

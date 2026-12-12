@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { SshClientArgs } from "./appIdentity.ts";
 import { parseSshResolveOutput, remoteStateKey, runSshCommand } from "./command.ts";
 import { SshCommandError } from "./errors.ts";
 
@@ -66,6 +67,31 @@ describe("ssh command", () => {
       Effect.map(() => {
         assert.deepEqual(spawned[0]?.slice(-4), ["--", "-oProxyCommand=false", "sh", "-s"]);
       }),
+      Effect.provide(
+        Layer.merge(
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        ),
+      ),
+    );
+  });
+
+  it.effect("starts ssh with the app's client args only when they are set", () => {
+    const spawned: Array<ReadonlyArray<string>> = [];
+    const spawner = ChildProcessSpawner.make((command) => {
+      if (ChildProcess.isStandardCommand(command)) spawned.push(command.args.map(String));
+      return Effect.succeed(makeFailedProcess({ stdout: "" }));
+    });
+    const run = runSshCommand(
+      { alias: "devbox", hostname: "devbox", username: null, port: null },
+      { preHostArgs: ["-G"] },
+    ).pipe(Effect.flip);
+    return Effect.gen(function* () {
+      yield* run;
+      yield* run.pipe(Effect.provideService(SshClientArgs, ["-F", "/app/ssh/config"]));
+      assert.deepEqual(spawned[0]?.slice(0, 2), ["-o", "BatchMode=yes"]);
+      assert.deepEqual(spawned[1]?.slice(0, 4), ["-F", "/app/ssh/config", "-o", "BatchMode=yes"]);
+    }).pipe(
       Effect.provide(
         Layer.merge(
           Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),

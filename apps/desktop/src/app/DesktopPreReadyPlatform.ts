@@ -42,12 +42,14 @@ function readCommandLineSwitchValue(
 
 export const resolveEarlyLinuxElectronOptionsFromProcess = (
   homeDirectory: string,
+  serverInFlatpakSandbox: boolean,
 ): DesktopEarlyElectronStartup.EarlyLinuxElectronOptions =>
   DesktopEarlyElectronStartup.resolveEarlyLinuxElectronOptions({
     env: process.env,
     homeDirectory,
     joinPath: NodePath.posix.join,
     readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
+    serverInFlatpakSandbox,
   });
 
 export class DesktopPreReadyElectronOptions extends Context.Service<
@@ -72,13 +74,16 @@ export const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
   const flatpak = yield* DesktopFlatpak.isSandboxed;
+  const serverInFlatpakSandbox = yield* DesktopFlatpak.serverInSandbox;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
     const linuxPasswordStoreCommandLine =
       platform === "linux"
         ? readCommandLineSwitchValue(Electron.app.commandLine, "password-store")
         : null;
     const linux =
-      platform === "linux" ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory) : null;
+      platform === "linux"
+        ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory, serverInFlatpakSandbox)
+        : null;
 
     if (linux !== null) {
       DesktopEarlyElectronStartup.restoreEarlyLinuxDeviceScaleFactor({
@@ -87,6 +92,7 @@ export const make = Effect.gen(function* () {
         joinPath: NodePath.posix.join,
         commandLine: Electron.app.commandLine,
         readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
+        serverInFlatpakSandbox,
         writeFileString: (path, value) => {
           NodeFS.mkdirSync(NodePath.posix.dirname(path), { recursive: true });
           NodeFS.writeFileSync(path, value, "utf8");

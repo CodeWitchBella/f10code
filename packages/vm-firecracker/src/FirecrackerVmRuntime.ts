@@ -225,6 +225,9 @@ class VmHostStepError extends Schema.TaggedError<VmHostStepError>()("VmHostStepE
  * The thread directory's files, as the host sees them in it and Firecracker under `VM_WORK`. The
  * boot files are hard links, so a hibernated VM restores over the exact files it booted with.
  */
+/** What Firecracker binds in `run/`; the host VM broker checks the same names (slot_acl.rs). */
+export const RUN_SOCKETS = { api: "api.sock", vsock: "v.sock" } as const;
+
 const IN_DIRECTORY = {
   kernel: "vmlinux",
   rootfs: "rootfs.ext4",
@@ -235,7 +238,7 @@ const IN_DIRECTORY = {
   setup: THREAD_SETUP_FILE,
   dataDisk: "data.ext4",
   run: "run",
-  vsock: "run/v.sock",
+  vsock: `run/${RUN_SOCKETS.vsock}`,
   firecrackerLog: "firecracker.log",
   serialLog: "serial.log",
   hibernation: "hibernation",
@@ -634,7 +637,7 @@ const make = Effect.gen(function* () {
       run: inDirectory(IN_DIRECTORY.run),
       unit: vmUnitName(id),
       runtime,
-      apiSocket: path.join(runtime, "api.sock"),
+      apiSocket: path.join(runtime, RUN_SOCKETS.api),
       vsock,
       proxySocket: `${vsock}_${PROXY_VSOCK_PORT}`,
     };
@@ -790,11 +793,7 @@ const make = Effect.gen(function* () {
   const restrictRun = (paths: ThreadPaths, slotUid: SlotUid | undefined) =>
     slotUid === undefined
       ? Effect.void
-      : slotUid.access.restrictRun(
-          paths.run,
-          [path.basename(paths.apiSocket), path.basename(IN_DIRECTORY.vsock)],
-          slotUid.ids,
-        );
+      : slotUid.access.restrictRun(paths.run, [RUN_SOCKETS.api, RUN_SOCKETS.vsock], slotUid.ids);
 
   /** The proxy socket's default ACL names the VM's uid, which only a group mode of rwx lets in. */
   const openProxySocket = (paths: ThreadPaths, slotUid: SlotUid | undefined) =>

@@ -39,6 +39,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopStartupRecovery from "./DesktopStartupRecovery.ts";
 import * as DesktopState from "./DesktopState.ts";
+import * as DesktopFlatpakMigrationNotice from "./DesktopFlatpakMigrationNotice.ts";
 import * as DesktopUpstreamHomeImport from "./DesktopUpstreamHomeImport.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
@@ -390,6 +391,7 @@ const startup = Effect.gen(function* () {
     environment.platform === "linux" && !hasCommandLinePasswordStore
       ? DesktopPreReadyPlatform.resolveEarlyLinuxElectronOptionsFromProcess(
           yield* HostProcess.HomeDirectory,
+          environment.serverInFlatpakSandbox,
         )
       : preReadyElectronOptions.linux;
   if (linuxElectronOptions !== null && !hasCommandLinePasswordStore) {
@@ -407,6 +409,7 @@ const startup = Effect.gen(function* () {
     }
   }
   const userDataPath = yield* appIdentity.resolveUserDataPath;
+  const flatpakMigrationNoticeDue = yield* DesktopFlatpakMigrationNotice.isDue(userDataPath);
   yield* electronApp.setPath("userData", userDataPath);
   yield* logStartupInfo("runtime logging configured", { logDir: environment.logDir });
   yield* desktopSettings.load;
@@ -434,6 +437,7 @@ const startup = Effect.gen(function* () {
   const homeImport = yield* DesktopUpstreamHomeImport.offer();
   if (homeImport === "relaunch") return yield* lifecycle.relaunch("imported T3 Code's home");
   if (homeImport === "quit") return yield* electronApp.quit;
+  if (flatpakMigrationNoticeDue) yield* DesktopFlatpakMigrationNotice.show();
   if (environment.platform === "linux") {
     const selectedBackend = yield* safeStorage.selectedStorageBackend;
     yield* logStartupInfo("safe storage ready", {

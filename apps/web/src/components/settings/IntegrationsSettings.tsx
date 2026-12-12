@@ -119,7 +119,7 @@ import { AdvancedSettings } from "./AdvancedSettings";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
-import type { ImportOutcome } from "./browserImportWizard.logic";
+import { offersBrowserImport, type ImportOutcome } from "./browserImportWizard.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const FILL_VALUE = "fill";
@@ -878,6 +878,7 @@ function DeviceIntegrationSettings() {
           environmentId={environmentId}
           enabled={settings.enableDeviceSupport}
           agentAccessEnabled={settings.enableAgentDeviceAccess}
+          sandboxed={selected?.serverConfig?.sandboxMode === true}
         />
       </SettingsSection>
       <DeviceSourcesSettings
@@ -892,10 +893,13 @@ function DeviceIntegrationControls({
   environmentId,
   enabled,
   agentAccessEnabled,
+  sandboxed,
 }: {
   environmentId: EnvironmentId | null;
   enabled: boolean;
   agentAccessEnabled: boolean;
+  /** A server in the Flatpak sandbox has no hub of its own, only remote device hosts. */
+  sandboxed: boolean;
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1010,14 +1014,18 @@ function DeviceIntegrationControls({
         serverScoped
         settingKeys={["enableDeviceSupport"]}
         description={
-          <T>
-            Open simulators and emulators in the Device panel. Hub:{" "}
-            <DeviceToolVersions
-              action={versionActions("hub")}
-              kind="hub"
-              tools={state.hosts.find((host) => host.kind === "local")?.tools}
-            />
-          </T>
+          sandboxed ? (
+            <T>Open simulators and emulators in the Device panel.</T>
+          ) : (
+            <T>
+              Open simulators and emulators in the Device panel. Hub:{" "}
+              <DeviceToolVersions
+                action={versionActions("hub")}
+                kind="hub"
+                tools={state.hosts.find((host) => host.kind === "local")?.tools}
+              />
+            </T>
+          )
         }
         control={
           <>
@@ -1399,51 +1407,55 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                 <T>You&rsquo;ve reached the profile limit</T>
               </MenuItem>
             ) : null}
-            <MenuSeparator />
-            <MenuGroup>
-              <MenuGroupLabel>
-                <T>Import from</T>
-              </MenuGroupLabel>
-              {cookieImportDenial !== undefined ? (
-                <MenuItem disabled>{cookieImportDenial}</MenuItem>
-              ) : sources === null ? (
-                <MenuItem disabled>
-                  <T>Looking for browsers…</T>
-                </MenuItem>
-              ) : importableSources.length === 0 ? (
-                <MenuItem disabled>
-                  <T>No supported browsers found</T>
-                </MenuItem>
-              ) : (
-                <>
-                  {importableSources.map((source) => (
-                    <MenuItem
-                      key={source.id}
-                      disabled={!settingsHydrated || primaryEnvironment == null}
-                      onClick={() => {
-                        if (!settingsHydrated || primaryEnvironment == null) return;
-                        setImportSession({
-                          source,
-                          environmentId: primaryEnvironment.environmentId,
-                          environmentName: resolveEnvironmentOptionLabel({
-                            isPrimary: true,
-                            environmentId: primaryEnvironment.environmentId,
-                            runtimeLabel: primaryEnvironment.label,
-                          }),
-                        });
-                      }}
-                    >
-                      {source.name}
-                    </MenuItem>
-                  ))}
-                  {primaryEnvironment == null ? (
+            {offersBrowserImport(sources) ? (
+              <>
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuGroupLabel>
+                    <T>Import from</T>
+                  </MenuGroupLabel>
+                  {cookieImportDenial !== undefined ? (
+                    <MenuItem disabled>{cookieImportDenial}</MenuItem>
+                  ) : sources === null ? (
                     <MenuItem disabled>
-                      <T>Connect to an environment to import cookies</T>
+                      <T>Looking for browsers…</T>
                     </MenuItem>
-                  ) : null}
-                </>
-              )}
-            </MenuGroup>
+                  ) : importableSources.length === 0 ? (
+                    <MenuItem disabled>
+                      <T>No supported browsers found</T>
+                    </MenuItem>
+                  ) : (
+                    <>
+                      {importableSources.map((source) => (
+                        <MenuItem
+                          key={source.id}
+                          disabled={!settingsHydrated || primaryEnvironment == null}
+                          onClick={() => {
+                            if (!settingsHydrated || primaryEnvironment == null) return;
+                            setImportSession({
+                              source,
+                              environmentId: primaryEnvironment.environmentId,
+                              environmentName: resolveEnvironmentOptionLabel({
+                                isPrimary: true,
+                                environmentId: primaryEnvironment.environmentId,
+                                runtimeLabel: primaryEnvironment.label,
+                              }),
+                            });
+                          }}
+                        >
+                          {source.name}
+                        </MenuItem>
+                      ))}
+                      {primaryEnvironment == null ? (
+                        <MenuItem disabled>
+                          <T>Connect to an environment to import cookies</T>
+                        </MenuItem>
+                      ) : null}
+                    </>
+                  )}
+                </MenuGroup>
+              </>
+            ) : null}
           </MenuPopup>
         </Menu>
       }

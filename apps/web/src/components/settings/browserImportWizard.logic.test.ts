@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { BrowserImportSource } from "@t3tools/contracts";
 
-import { refreshedSourceProfileDirectory } from "./browserImportWizard.logic";
+import { offersBrowserImport, refreshedSourceProfileDirectory } from "./browserImportWizard.logic";
 
 const source = (over: Partial<BrowserImportSource> = {}): BrowserImportSource => ({
   id: "helium",
@@ -20,5 +20,24 @@ describe("refreshedSourceProfileDirectory", () => {
 
   it("preserves a selected non-first profile after the browser quits", () => {
     expect(refreshedSourceProfileDirectory("Profile 2", refreshed)).toBe("Profile 2");
+  });
+});
+
+describe("offersBrowserImport", () => {
+  it.each([
+    { case: "still loading", sources: null, offered: true },
+    {
+      case: "a supported browser",
+      sources: [source({ unavailable: "notInstalled" })],
+      offered: true,
+    },
+    {
+      case: "no browser on this platform, as in the Flatpak",
+      sources: [source({ unavailable: "unsupportedPlatform", profiles: [] })],
+      offered: false,
+    },
+    { case: "a failed listing", sources: [], offered: true },
+  ])("with $case: $offered", ({ sources, offered }) => {
+    expect(offersBrowserImport(sources)).toBe(offered);
   });
 });

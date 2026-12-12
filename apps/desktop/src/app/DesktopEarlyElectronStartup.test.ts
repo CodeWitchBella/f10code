@@ -17,6 +17,7 @@ describe("DesktopEarlyElectronStartup", () => {
       env: { T3CODE_HOME: "/home/user/.t3-test" },
       homeDirectory: "/home/user",
       joinPath,
+      serverInFlatpakSandbox: false,
       readFileString: (path) => {
         assert.equal(path, "/home/user/.t3-test/userdata/desktop-settings.json");
         return JSON.stringify({ linuxPasswordStore: "kwallet6" });
@@ -26,11 +27,41 @@ describe("DesktopEarlyElectronStartup", () => {
     assert.equal(preference, "kwallet6");
   });
 
+  it("keeps a sandboxed Flatpak's state in the app's data folder, never ~/.f10", () => {
+    const dataHome = "/home/user/.var/app/app.f10code.F10Code/data";
+    const flatpak = { FLATPAK_ID: "app.f10code.F10Code", XDG_DATA_HOME: dataHome };
+    const settingsPathFor = (env: NodeJS.ProcessEnv, serverInFlatpakSandbox: boolean) => {
+      const read: Array<string> = [];
+      resolveEarlyLinuxPasswordStorePreference({
+        env,
+        homeDirectory: "/home/user",
+        joinPath,
+        serverInFlatpakSandbox,
+        readFileString: (path) => {
+          read.push(path);
+          throw new Error("missing");
+        },
+      });
+      return read;
+    };
+
+    assert.deepEqual(settingsPathFor(flatpak, true), [
+      `${dataHome}/f10/userdata/desktop-settings.json`,
+    ]);
+    assert.deepEqual(settingsPathFor(flatpak, false), [
+      "/home/user/.f10/userdata/desktop-settings.json",
+    ]);
+    assert.deepEqual(settingsPathFor({ ...flatpak, T3CODE_HOME: "/var/data/home" }, true), [
+      "/var/data/home/userdata/desktop-settings.json",
+    ]);
+  });
+
   it("falls back to auto when the early settings document is missing or invalid", () => {
     const preference = resolveEarlyLinuxPasswordStorePreference({
       env: {},
       homeDirectory: "/home/user",
       joinPath,
+      serverInFlatpakSandbox: false,
       readFileString: () => {
         throw new Error("missing");
       },
@@ -115,6 +146,7 @@ describe("Linux device scale persistence failures", () => {
     env: { T3CODE_HOME: "/isolated" },
     homeDirectory: "/home/user",
     joinPath: NodePath.posix.join,
+    serverInFlatpakSandbox: false,
   };
 
   it("keeps startup available with default scaling when saved state cannot be read", () => {

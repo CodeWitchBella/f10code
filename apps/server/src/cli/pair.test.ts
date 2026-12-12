@@ -370,6 +370,60 @@ describe("t3 pair", () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.each([
+    { args: ["--tailscale"], output: "sandbox without the tailscale command" },
+    { args: [], output: "Pairing URL:" },
+  ])("in sandbox mode never runs tailscale nor suggests it: pair $args", ({ args, output }) =>
+    withDescriptorServer((origin) =>
+      Effect.gen(function* () {
+        const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-sandbox-"));
+        yield* persistServerRuntimeState({
+          path: NodePath.join(baseDir, "userdata", "server-runtime.json"),
+          state: yield* makePersistedServerRuntimeState({
+            config: { host: "127.0.0.1", devUrl: undefined },
+            port: Number(new URL(origin).port),
+          }),
+        });
+
+        const printed = yield* provideCliTestLayers(
+          Effect.gen(function* () {
+            const exit = yield* Effect.exit(runCli(["pair", "--base-dir", baseDir, ...args]));
+            const lines = (yield* TestConsole.logLines).filter((line) => typeof line === "string");
+            return [...lines, Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : ""].join(
+              "\n",
+            );
+          }).pipe(
+            Effect.provideService(
+              ChildProcessSpawner.ChildProcessSpawner,
+              ChildProcessSpawner.make(() => Effect.die("tailscale must not run")),
+            ),
+            Effect.provide(
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_SANDBOX_MODE: "1" } })),
+            ),
+          ),
+        );
+
+        assert.include(printed, output);
+        assert.notInclude(printed, "re-run with --tailscale");
+      }),
+    ).pipe(
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Effect.provideService(HostProcess.Environment, {
+        ...process.env,
+        [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          childVersion: packageJson.version,
+        }),
+      }),
+      Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, {
+        connected: false,
+        send: () => false,
+        on: () => undefined,
+        off: () => undefined,
+      }),
+    ),
+  );
+
   it.effect("ignores runtime state whose recorded pid is no longer alive", () =>
     withDescriptorServer((origin) =>
       Effect.gen(function* () {

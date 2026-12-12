@@ -166,6 +166,47 @@ describe("searchSettings", () => {
     expect(available.map((item) => item.id).filter((id) => gatedIds.has(id))).toEqual([]);
   });
 
+  it.each([
+    { where: "on the host", primarySandboxed: false, found: ["cli-command", "tailscale-https"] },
+    { where: "in the Flatpak sandbox", primarySandboxed: true, found: [] },
+  ])("offers host-only settings only $where", ({ primarySandboxed, found }) => {
+    const available = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+      primarySandboxed,
+    });
+    expect(
+      available
+        .map((item) => item.id)
+        .filter((id) => id === "cli-command" || id === "tailscale-https")
+        .toSorted(),
+    ).toEqual(found);
+  });
+
+  it.each([
+    { where: "with a server on its host", allEnvironmentsSandboxed: false, found: true },
+    { where: "with every server in the sandbox", allEnvironmentsSandboxed: true, found: false },
+  ])("offers local simulators only $where", ({ allEnvironmentsSandboxed, found }) => {
+    const available = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+      allEnvironmentsSandboxed,
+    });
+    const ids = available.map((item) => item.id);
+    expect([ids.includes("device-platform-support"), ids.includes("device-hub")]).toEqual([
+      found,
+      true,
+    ]);
+  });
+
   it("finds keybinding commands by label, command id, and default key", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");

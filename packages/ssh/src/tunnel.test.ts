@@ -30,6 +30,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { captureLauncher, captureLauncherFor, runLauncher } from "./launcherTestHarness.ts";
+import { SshClientArgs } from "./appIdentity.ts";
 import * as SshAuth from "./auth.ts";
 import { remoteStateKey } from "./command.ts";
 import { SshCommandError, SshPasswordPromptError, SshReadinessError } from "./errors.ts";
@@ -775,6 +776,44 @@ describe("ssh tunnel scripts", () => {
           }
         }
       }).pipe(Effect.provide(layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("stops the remote server with the app's ssh args when the manager closes", () =>
+    Effect.gen(function* () {
+      const clientArgs = ["-F", "/app/ssh/config"];
+      const spawned: Array<ReadonlyArray<string>> = [];
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.sync(() => {
+          const args = commandArgs(command);
+          spawned.push(args);
+          if (args.includes("-G")) return makeSuccessfulProcess("");
+          if (args.includes("-N")) return makeRunningProcess(() => undefined);
+          if (args.includes("-c")) return makeSuccessfulProcess('{"remotePort":3773}\n');
+          return makeSuccessfulProcess('{"stopped":true}\n');
+        }),
+      );
+      const services = Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(HttpClient.HttpClient, testHttpClient),
+        Layer.succeed(NetService.NetService, testNetService),
+        SshAuth.SshPasswordPrompt.disabledLayer,
+      );
+      const manager = SshTunnel.SshEnvironmentManager.layer({
+        resolveCliRunner: Effect.succeed(ARCHIVE),
+      }).pipe(Layer.provide(Layer.succeed(SshClientArgs, clientArgs)));
+      // Only the connect carries the args; closing the manager (app quit) does not.
+      yield* Effect.flatMap(SshTunnel.SshEnvironmentManager, (environments) =>
+        environments
+          .ensureEnvironment({ alias: "devbox", hostname: "devbox", username: null, port: null })
+          .pipe(Effect.provideService(SshClientArgs, clientArgs)),
+      ).pipe(Effect.provide(Layer.merge(services, manager)), Effect.scoped);
+
+      const stop = spawned.at(-1)!;
+      assert.include(stop.join(" "), "sh -s");
+      for (const args of spawned) assert.deepEqual(args.slice(0, 2), clientArgs);
     }),
   );
 

@@ -31,9 +31,10 @@
 //!   f10-vm-launch broker --vm-dir DIR
 //!       VM unit control for a sandboxed server, from a socket unit with `Accept=yes`: on the
 //!       connection it is handed (descriptor 3), says `{"type":"hello","protocol":1}`, reads one
-//!       request line (`start`, `stop`, `list`, `read` or `watch` of an `f10-vm-<16 hex>.service`)
-//!       and answers in JSON lines, starting VMs `isolated` in DIR/slots/<slot> with the launcher,
-//!       Firecracker and bwrap beside itself, or root's launcher (broker.rs).
+//!       request line (`start`, `stop`, `list`, `read` or `watch` of an `f10-vm-<16 hex>.service`,
+//!       a slot map op, `probe`, or a slot ACL op) and answers in JSON lines, starting VMs
+//!       `isolated` in DIR/slots/<slot> with the launcher, Firecracker and bwrap beside itself, or
+//!       root's launcher (broker.rs).
 //!
 //!   f10-vm-launch broker install
 //!       On the host, from a Flatpak's deploy folder
@@ -72,7 +73,9 @@
 //! Exit codes before Firecracker runs; after, they are Firecracker's (or bwrap's, 1):
 //!   64  bad arguments
 //!   65  no /etc/subuid or /etc/subgid line for the caller, or the slot is outside its lower half
-//!   66  DIR is not an existing folder the caller owns, reached through no symlink
+//!   66  DIR is not an existing folder the caller owns, reached through no symlink; (`broker`) or a
+//!       file its ACL ops set is not a regular file or folder of the caller's beneath it, reached
+//!       through no symlink, or `run/` lacks a socket the VM's uid bound
 //!   67  bwrap or Firecracker is not the pinned build (or this launcher was built without pins)
 //!   68  Landlock is unavailable or did not apply
 //!   69  the user namespace, its id maps or its capabilities could not be had (newuidmap or
@@ -102,6 +105,7 @@ mod probe;
 mod seccomp;
 mod setup;
 mod sha256;
+mod slot_acl;
 mod slots;
 mod sys;
 
