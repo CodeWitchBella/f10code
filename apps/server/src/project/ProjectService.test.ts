@@ -836,7 +836,9 @@ it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const service = yield* ProjectService.ProjectService;
-        const hostFolders = yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-folders-" });
+        const hostFolders = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-folders-" }),
+        );
         const workspaceRoot = `${hostFolders}/project`;
         const projectId = ProjectId.make("project:host-folder");
         const create = (attempt: string) =>
@@ -874,6 +876,41 @@ it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
           removed.hostFolderRevokeCommand,
           `flatpak override --user --nofilesystem=${workspaceRoot} app.f10code.F10Code`,
         );
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+        Effect.scoped,
+        Effect.provide(NodeServices.layer),
+      ),
+    );
+
+    it.effect("refuses a host folder reached through a symlink, even a dangling one", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        const granted = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-folders-" }),
+        );
+        // An agent in a granted folder points a link at a hidden folder the sandbox can't see.
+        yield* fileSystem.symlink("/home/ada/.config", `${granted}/x`);
+        for (const workspaceRoot of [`${granted}/x`, `${granted}/x/project`]) {
+          const refused = yield* Effect.flip(
+            service.create({
+              commandId: CommandId.make(`command:symlink:${workspaceRoot}`),
+              projectId: ProjectId.make("project:symlink"),
+              title: "Linked",
+              workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            }),
+          );
+          assert.deepInclude(refused, {
+            _tag: "ProjectHostFolderNotVisibleError",
+            override: {
+              kind: "refused",
+              path: workspaceRoot,
+              reason: `${granted}/x is a symbolic link, and Flatpak would grant the folder it points to. Enter the real folder's path.`,
+            },
+          });
+        }
       }).pipe(
         Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
         Effect.scoped,

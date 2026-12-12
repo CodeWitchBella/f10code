@@ -39,6 +39,56 @@ describe("composeHostFolderOverride", () => {
     });
   });
 
+  it.each([
+    ["an escaped dot folder", `${HOME}/\\.ssh`, "\\"],
+    ["an escaped home", "/home/ad\\a", "\\"],
+    ["a newline", `${HOME}/code/a\nb`, "line break"],
+    ["a tab", `${HOME}/code/a\tb`, "control character"],
+    ["a delete character", `${HOME}/code/a\u007fb`, "control character"],
+  ])("refuses %s, which Flatpak would read differently", (_name, input, reason) => {
+    expect(composeHostFolderOverride(input, HOME)).toMatchObject({
+      kind: "refused",
+      reason: expect.stringContaining(reason),
+    });
+  });
+
+  it.each([
+    ["/run/user/1000", "/run holds"],
+    ["/var/run/docker.sock", "/var/run holds"],
+    ["/etc", "/etc holds"],
+    ["/usr/local/src", "/usr holds"],
+    ["/proc/1", "/proc holds"],
+    ["/sys", "/sys holds"],
+    ["/dev/shm", "/dev holds"],
+    ["/boot", "/boot holds"],
+    ["/var/lib/docker", "/var/lib holds"],
+    ["/var", "contains /var/run"],
+  ])("refuses the system path %s", (input, reason) => {
+    expect(composeHostFolderOverride(input, HOME)).toMatchObject({
+      kind: "refused",
+      reason: expect.stringContaining(reason),
+    });
+  });
+
+  it.each([
+    ["/home with home in /var/home", "/home", "home folder"],
+    ["/var/home with home in /var/home", "/var/home", "home folder"],
+    ["home through /home", "/home/ada", "home folder"],
+    ["a dot folder through /home", "/home/ada/.ssh", "hidden"],
+    ["a dot folder through /var/home", "/var/home/ada/.config", "hidden"],
+  ])("treats /home and /var/home alike: refuses %s", (_name, input, reason) => {
+    expect(composeHostFolderOverride(input, "/var/home/ada")).toMatchObject({
+      kind: "refused",
+      reason: expect.stringContaining(reason),
+    });
+  });
+
+  it("refuses a dot folder through /var/home when home is in /home", () => {
+    expect(composeHostFolderOverride("/var/home/ada/.ssh", HOME)).toMatchObject({
+      kind: "refused",
+    });
+  });
+
   it.each([["code/project"], ["./project"], [""]])("refuses the relative path %j", (input) => {
     expect(composeHostFolderOverride(input, HOME)).toMatchObject({ kind: "refused" });
   });

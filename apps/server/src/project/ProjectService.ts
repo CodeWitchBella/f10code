@@ -661,6 +661,38 @@ export const make = Effect.gen(function* () {
           ),
         );
 
+  // Flatpak grants a symlink's target, so no folder on the way may be one. A link that dangles in
+  // the sandbox (say ~/code/x -> ~/.config) still counts; Silverblue's /home -> var/home is fine.
+  const firstSymlink = Effect.fn("ProjectService.firstSymlink")(function* (target: string) {
+    let current = "/";
+    for (const segment of target.split("/").filter(Boolean)) {
+      current = path.join(current, segment);
+      const info = yield* fileSystem.lstat(current).pipe(Effect.option);
+      if (Option.isNone(info)) return undefined;
+      if (info.value.type !== "SymbolicLink") continue;
+      const link = yield* fileSystem.readLink(current).pipe(Effect.option);
+      if (current === "/home" && Option.exists(link, (to) => path.resolve("/", to) === "/var/home"))
+        continue;
+      return current;
+    }
+    return undefined;
+  });
+
+  const grantableHostFolder = Effect.fn("ProjectService.grantableHostFolder")(function* (
+    workspaceRoot: string,
+    home: string,
+  ) {
+    const override = composeHostFolderOverride(workspaceRoot, home);
+    if (override.kind !== "command") return override;
+    const link = yield* firstSymlink(override.path);
+    if (link === undefined) return override;
+    return {
+      kind: "refused" as const,
+      path: override.path,
+      reason: `${link} is a symbolic link, and Flatpak would grant the folder it points to. Enter the real folder's path.`,
+    };
+  });
+
   // The sandbox sees a host folder only once the user grants it; one made here is not the host's.
   const requireVisibleHostFolder = Effect.fn("ProjectService.requireVisibleHostFolder")(function* (
     projectId: ProjectId,
@@ -673,7 +705,7 @@ export const make = Effect.gen(function* () {
     if (yield* fileSystem.exists(resolved).pipe(Effect.orElseSucceed(() => true))) return;
     return yield* new ProjectHostFolderNotVisibleError({
       projectId,
-      override: composeHostFolderOverride(workspaceRoot, home),
+      override: yield* grantableHostFolder(workspaceRoot, home),
     });
   });
 
@@ -681,7 +713,7 @@ export const make = Effect.gen(function* () {
     workspaceRoot: string,
   ) {
     if (!sandboxMode || isWithinRoot(path, workspaceRoot, baseDir)) return undefined;
-    const override = composeHostFolderOverride(workspaceRoot, yield* HostProcess.HomeDirectory);
+    const override = yield* grantableHostFolder(workspaceRoot, yield* HostProcess.HomeDirectory);
     return override.kind === "command" ? override.revokeCommand : undefined;
   });
 
