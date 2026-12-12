@@ -58,6 +58,7 @@ import {
   type Project,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
+  VM_WORKSPACE_PATH,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
@@ -601,7 +602,9 @@ function OpenCommandPaletteDialog(props: {
     panelRef: referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
     workspaceRoot:
-      activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
+      activeThread?.isolation === "vm"
+        ? VM_WORKSPACE_PATH
+        : (activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null),
     thread:
       pathname === "/pull-requests" || pathname === "/issues" || !activeThread
         ? null

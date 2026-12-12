@@ -112,6 +112,7 @@ import {
   ProviderInteractionMode,
   resolveIdleCompaction,
   RuntimeMode,
+  VM_WORKSPACE_PATH,
   vmWorkspaceCwd,
 } from "@t3tools/contracts";
 import {
@@ -2885,7 +2886,7 @@ export default function ChatView(props: ChatViewProps) {
   ]);
   const readActiveThreadReferenceCopyTarget = useActiveCopyReferenceReader({
     panelRef: embedded ? null : activeThreadRef,
-    workspaceRoot: gitCwd ?? activeProjectCwd ?? null,
+    workspaceRoot: vmThread ? VM_WORKSPACE_PATH : (gitCwd ?? activeProjectCwd ?? null),
     thread:
       activeThreadRef === null || !isServerThread
         ? null

@@ -1,9 +1,10 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { ThreadId } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily; importing it here keeps its first transform out of the timeout.
@@ -71,4 +72,17 @@ it("a file opened in a VM thread reads its guest, not a host folder", async () =
   await using _app = await openReadme("vm");
   await expect.element(page.getByText("Reads files under vm-thread:vm-files")).toBeVisible();
   expect(document.body.textContent).not.toContain("Reads files under /");
+});
+
+it("copies a VM thread's folder reference as its guest workspace, not the host checkout", async () => {
+  const copied: Array<string> = [];
+  vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => {
+    copied.push(text);
+  });
+  await using _app = await openReadme("vm");
+  useRightPanelStore
+    .getState()
+    .open(scopeThreadRef(ENVIRONMENT_ID, ThreadId.make("vm-files")), "files");
+  await userEvent.keyboard("{Control>}{Shift>}c{/Shift}{/Control}");
+  await expect.poll(() => copied).toEqual(["/workspace"]);
 });
