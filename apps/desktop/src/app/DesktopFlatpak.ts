@@ -1,6 +1,8 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- startup decides before Effect's async FileSystem may yield (Clerk's privileged scheme).
+import * as NodeFS from "node:fs";
+
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -50,13 +52,25 @@ export const parseFlatpakInfo = (text: string): FlatpakSandbox | undefined => {
   return appPath ? { appPath, hostCommands } : undefined;
 };
 
+let flatpakInfoRead: { readonly text: string | undefined } | undefined;
+
+/** `/.flatpak-info`, read once per process so every caller decides alike, and synchronously so startup never yields. */
+const flatpakInfoOnce = () => {
+  if (flatpakInfoRead === undefined) {
+    let text: string | undefined;
+    try {
+      text = NodeFS.readFileSync(FLATPAK_INFO_PATH, "utf8");
+    } catch {
+      text = undefined;
+    }
+    flatpakInfoRead = { text };
+  }
+  return flatpakInfoRead.text;
+};
+
 export const read = Effect.gen(function* () {
   if (!(yield* HostProcess.Environment).FLATPAK_ID) return Option.none<FlatpakSandbox>();
-  const fs = yield* FileSystem.FileSystem;
-  return yield* fs.readFileString(FLATPAK_INFO_PATH).pipe(
-    Effect.map((text) => Option.fromNullishOr(parseFlatpakInfo(text))),
-    Effect.orElseSucceed(() => Option.none<FlatpakSandbox>()),
-  );
+  return Option.fromNullishOr(parseFlatpakInfo(flatpakInfoOnce() ?? ""));
 });
 
 /** Whether this process runs in a Flatpak. Fails closed: `FLATPAK_ID` alone counts. */
@@ -66,6 +80,21 @@ export const isSandboxed = Effect.gen(function* () {
 
 /** Whether the server runs on the host: in a Flatpak that may run host commands. */
 export const hostServer = read.pipe(Effect.map(Option.filter((sandbox) => sandbox.hostCommands)));
+
+/**
+ * Whether this run's server runs in the sandbox: a Flatpak that may not run host commands, or
+ * whose `/.flatpak-info` can't be read. Every Flatpak once its manifest drops org.freedesktop.Flatpak.
+ */
+export const serverRunsInSandbox = (
+  flatpakId: string | undefined,
+  flatpakInfo: string | undefined,
+): boolean => Boolean(flatpakId) && parseFlatpakInfo(flatpakInfo ?? "")?.hostCommands !== true;
+
+/** `serverRunsInSandbox` for this process. Startup reads it once into `DesktopEnvironment`. */
+export const serverInSandbox = Effect.gen(function* () {
+  const flatpakId = (yield* HostProcess.Environment).FLATPAK_ID;
+  return flatpakId ? serverRunsInSandbox(flatpakId, flatpakInfoOnce()) : false;
+});
 
 const underApp = (path: string) => path === "/app" || path.startsWith("/app/");
 

@@ -35,6 +35,7 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
+import { detectSandboxMode } from "../sandboxMode.ts";
 import {
   type PersistedServerRuntimeState,
   isProcessAlive,
@@ -113,6 +114,15 @@ export class MagicDnsNameMissingError extends Schema.TaggedError<MagicDnsNameMis
 ) {
   override get message(): string {
     return "This machine has no MagicDNS name. Run `tailscale up` and enable MagicDNS.";
+  }
+}
+
+export class TailscaleSandboxedError extends Schema.TaggedError<TailscaleSandboxedError>()(
+  "TailscaleSandboxedError",
+  {},
+) {
+  override get message(): string {
+    return "This app runs in a sandbox without the tailscale command, so it cannot turn on Tailscale Serve. Pair over your local network or T3 Connect instead.";
   }
 }
 
@@ -563,9 +573,11 @@ export const pairCommand = Command.make("pair", {
         });
       }
 
+      const sandboxMode = yield* detectSandboxMode;
       const notes: Array<string> = [];
       let pairingBaseUrl: string;
       if (flags.tailscale) {
+        if (sandboxMode) return yield* new TailscaleSandboxedError();
         // Serve stays on after this command exits, so refuse before turning it on.
         const policy = yield* ManagedPolicy.ManagedPolicy.pipe(Effect.provide(ManagedPolicy.layer));
         if (!ManagedLimits.allowsRemoteClients(policy)) {
@@ -584,11 +596,15 @@ export const pairCommand = Command.make("pair", {
         pairingBaseUrl = resolveDirectPairingBaseUrl(target.state, yield* HostProcess.Platform);
         if (isLoopbackHost(new URL(pairingBaseUrl).hostname)) {
           notes.push(
-            "This URL is only reachable from this machine. To reach it from your other devices, run `t3 up`, or re-run with --tailscale.",
+            sandboxMode
+              ? "This URL is only reachable from this machine. To reach it from your other devices, run `t3 up`."
+              : "This URL is only reachable from this machine. To reach it from your other devices, run `t3 up`, or re-run with --tailscale.",
           );
         } else if (target.state.privateNetworkOnly) {
           notes.push(
-            "This URL works only from this machine's local network. From elsewhere, re-run with --tailscale or use T3 Connect.",
+            sandboxMode
+              ? "This URL works only from this machine's local network. From elsewhere, use T3 Connect."
+              : "This URL works only from this machine's local network. From elsewhere, re-run with --tailscale or use T3 Connect.",
           );
         }
         if (target.variant === "dev" && target.state.devUrl === undefined) {

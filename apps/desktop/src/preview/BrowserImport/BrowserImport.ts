@@ -22,6 +22,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
 
+import * as DesktopFlatpak from "../../app/DesktopFlatpak.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as BrowserSession from "../BrowserSession.ts";
 import { ChromiumCookieReadError, readChromiumCookies } from "./ChromiumCookies.ts";
@@ -215,17 +216,22 @@ export const make = Effect.gen(function* BrowserImportMake() {
     FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
   >();
   const pathContext = yield* sourcePathContext;
+  // The Flatpak sandbox doesn't reach other apps' profiles or their keys.
+  const sandboxed = yield* DesktopFlatpak.serverInSandbox;
+  const unavailable = (definition: BrowserImportSourceDefinition) =>
+    sandboxed
+      ? Effect.succeed<BrowserImportUnavailableReason>("unsupportedPlatform")
+      : unavailableReason(definition, pathContext);
 
   const listSources: Effect.Effect<ReadonlyArray<BrowserImportSource>> = Effect.forEach(
     BROWSER_IMPORT_SOURCES,
     Effect.fnUntraced(function* (definition) {
-      const unavailable = yield* unavailableReason(definition, pathContext);
+      const reason = yield* unavailable(definition);
       return {
         id: definition.id,
         name: definition.name,
-        profiles:
-          unavailable === undefined ? yield* listSourceProfiles(definition, pathContext) : [],
-        ...(unavailable === undefined ? {} : { unavailable }),
+        profiles: reason === undefined ? yield* listSourceProfiles(definition, pathContext) : [],
+        ...(reason === undefined ? {} : { unavailable: reason }),
       } satisfies BrowserImportSource;
     }),
   ).pipe(Effect.provide(platformServices));
@@ -247,9 +253,7 @@ export const make = Effect.gen(function* BrowserImportMake() {
       });
     }
 
-    const blocked = yield* unavailableReason(definition, pathContext).pipe(
-      Effect.provide(platformServices),
-    );
+    const blocked = yield* unavailable(definition).pipe(Effect.provide(platformServices));
     if (blocked !== undefined) {
       return yield* new BrowserImportFailedError({ sourceId: definition.id, reason: blocked });
     }

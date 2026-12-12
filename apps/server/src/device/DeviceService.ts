@@ -69,6 +69,7 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as HttpClient from "effect/http/HttpClient";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import { isLocalSshDeviceHost, remoteSshDeviceHosts } from "./localSshDeviceHost.ts";
 
 import { readDeviceDetail, runDeviceAction } from "./DeviceActions.ts";
@@ -327,6 +328,9 @@ export interface AgentDeviceLaunchers {
   readonly release?: (launcher: string) => Effect.Effect<void>;
 }
 
+const SANDBOX_LOCAL_DEVICES =
+  "This app runs in a sandbox, so devices on this machine are not available. Add an SSH, EAS or Simlock device host in Settings → Devices.";
+
 export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* (
   hosts: ReadonlyMap<DeviceHostId, DeviceHost.DeviceHost["Service"]>,
   testHost: DeviceService["Service"]["testHost"] = (host) =>
@@ -459,7 +463,11 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
     const id = hostId ?? LOCAL_DEVICE_HOST_ID;
     const host = hosts.get(id);
     if (!host) {
-      return yield* new DeviceHostUnavailableError({ hostId: id, reason: "Unknown host." });
+      return yield* new DeviceHostUnavailableError({
+        hostId: id,
+        // Only sandbox mode leaves this machine out of the hosts.
+        reason: id === LOCAL_DEVICE_HOST_ID ? SANDBOX_LOCAL_DEVICES : "Unknown host.",
+      });
     }
     return host;
   });
@@ -1568,9 +1576,11 @@ export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const scope = yield* Scope.Scope;
-  const hosts = new Map<DeviceHostId, DeviceHost.DeviceHost["Service"]>([
-    [localHost.id, localHost],
-  ]);
+  // The Flatpak sandbox has none of this machine's device tools (adb, emulators, Xcode).
+  const sandboxMode = yield* SandboxMode;
+  const hosts = new Map<DeviceHostId, DeviceHost.DeviceHost["Service"]>(
+    sandboxMode ? [] : [[localHost.id, localHost]],
+  );
   const digest = yield* Digest.Digest;
   const configPath = (hostId: DeviceHostId, deviceId?: DeviceId) =>
     agentDeviceConfigPath(config.stateDir, hostId, path, deviceId).pipe(
@@ -1694,6 +1704,13 @@ export const make = Effect.gen(function* () {
     (host) =>
       Effect.gen(function* () {
         if (yield* isLocalSshDeviceHost(host).pipe(Effect.provide(localTargetContext))) {
+          if (sandboxMode) {
+            return yield* new DeviceHostUnavailableError({
+              hostId: host.id,
+              hostLabel: host.label,
+              reason: SANDBOX_LOCAL_DEVICES,
+            });
+          }
           return yield* localHost.summary;
         }
         return yield* SshDeviceHost.probe(host).pipe(Effect.provide(probeContext));

@@ -5,6 +5,18 @@
   "be9c862bf6362cf6": "Ange hela sökvägen till en byggmapp med index.html.",
   "2fcf62b16083c240": "Det gick inte att spara valet av gränssnitt",
   "e65bbe9fcd576a10": "OK",
+  "7efa63434248ed87": [
+    "Inget från den tidigare versionen fördes över: dess trådar, projekt, inställningar och inloggningar finns kvar i ",
+    ["home"],
+    ", som sandlådan inte kan läsa. Trådar och terminaler på din dator finns inte här längre; den här appen kör agenter bara i VM-trådar."
+  ],
+  "9e9176b5199facb6": "Logga in i Claude igen. Dina Claude-inställningar, MCP-servrar och skills från datorn förs inte heller över.",
+  "be31a633899eb721": [
+    "För trådar på din dator och dina tidigare data använder du AppImage eller .deb, som fortfarande använder ",
+    ["home"],
+    "."
+  ],
+  "12d1d96f47340b19": "T3 Code körs nu i en sandlåda",
   "0d4569fb5cff90e0": "Söker efter en nyare version…",
   "be924a534cb8ecc5": [
     "Version ",

@@ -70,6 +70,10 @@ export interface SettingsSearchItem {
   readonly environmentOnly?: boolean;
   readonly providerSettingsOnly?: boolean;
   readonly localBackendManagementOnly?: boolean;
+  /** Needs the host's own tools; hidden when the primary server runs in the Flatpak sandbox. */
+  readonly hostOnly?: boolean;
+  /** Devices on a server's own machine; hidden when every server runs in the Flatpak sandbox. */
+  readonly localDevicesOnly?: boolean;
   readonly localEnvironmentOnly?: boolean;
   readonly primaryEnvironmentOnly?: boolean;
   readonly wslAvailableOnly?: boolean;
@@ -102,6 +106,10 @@ export interface SettingsSearchAvailability {
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
+  /** The primary server runs in the Flatpak sandbox (`ServerConfig.sandboxMode`). */
+  readonly primarySandboxed?: boolean;
+  /** Every known server runs in the Flatpak sandbox. */
+  readonly allEnvironmentsSandboxed?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -1214,6 +1222,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/about",
     searchTerms: [msg("cli terminal shell path install command line")],
     desktopOnly: true,
+    hostOnly: true,
   },
   {
     id: "mobile-app",
@@ -1419,6 +1428,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/devices",
     targetId: "device-sources",
     searchTerms: [msg("simulator support xcode android studio sdk avd runtime")],
+    localDevicesOnly: true,
   },
   {
     id: "browser-profiles",
@@ -1665,6 +1675,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("serve magicdns endpoint remote secure network")],
     desktopOnly: true,
     localBackendManagementOnly: true,
+    hostOnly: true,
   },
   {
     id: "wsl-backend",
@@ -1961,6 +1972,8 @@ export function filterAvailableSettingsSearchItems(
       (!item.environmentOnly || availability.hasEnvironment) &&
       (!item.providerSettingsOnly || availability.hasProviderSettingsEnvironment) &&
       (!item.localBackendManagementOnly || availability.canManageLocalBackend) &&
+      (!item.hostOnly || availability.primarySandboxed !== true) &&
+      (!item.localDevicesOnly || availability.allEnvironmentsSandboxed !== true) &&
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.primaryEnvironmentOnly || availability.hasPrimaryEnvironment === true) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&

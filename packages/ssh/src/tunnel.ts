@@ -32,6 +32,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { SshClientArgs } from "./appIdentity.ts";
 import * as SshAuth from "./auth.ts";
 import {
   baseSshArgs,
@@ -1722,7 +1723,8 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
           stdin: "pipe" as const,
         };
   const sshCommand = yield* resolveSshCommand;
-  const tunnelCommand = [sshCommand, ...args];
+  const clientArgs = yield* SshClientArgs;
+  const tunnelCommand = [sshCommand, ...clientArgs, ...args];
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   if (controlPath !== null) {
     const fileSystemService = yield* FileSystem.FileSystem;
@@ -1742,6 +1744,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystemService),
         Effect.provideService(Path.Path, pathService),
+        Effect.provideService(SshClientArgs, clientArgs),
         Effect.ignore,
       ),
     );
@@ -1756,7 +1759,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   });
   const child = yield* spawner
     .spawn(
-      ChildProcess.make(sshCommand, args, {
+      ChildProcess.make(sshCommand, [...clientArgs, ...args], {
         env: childEnvironment,
         extendEnv: true,
         stdin,
@@ -1934,6 +1937,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
   const targetLocks = yield* KeyedLock.make<string>();
   const authSecrets = new Map<string, string>();
   const resolveLauncherId = options.resolveLauncherId ?? Effect.succeed(null);
+  // Finalizers run on whatever fiber closes the scope (app quit), which may not carry these.
+  const clientArgs = yield* SshClientArgs;
 
   // Keep one lock per target so reconnect cannot reuse a server while stop is pending.
   const withTargetLock = Effect.fn("ssh/tunnel.withTargetLock")(function* <A, E, R>(
@@ -2239,6 +2244,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           Effect.provideService(Digest.Digest, digestService),
           Effect.provideService(FileSystem.FileSystem, fileSystemService),
           Effect.provideService(Path.Path, pathService),
+          Effect.provideService(SshClientArgs, clientArgs),
         );
         yield* Effect.logDebug("ssh.environment.tunnel.finalizer.succeeded", {
           ...sshTargetLogFields(tunnelEntry.target),

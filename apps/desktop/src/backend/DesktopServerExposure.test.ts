@@ -3,6 +3,7 @@ import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -349,6 +350,55 @@ describe("DesktopServerExposure", () => {
         assert.equal(persisted.tailscaleServePort, 8443);
       }),
     ),
+  );
+
+  it.effect.each([
+    { where: "outside a Flatpak", env: {}, serve: true, spawned: true, magicDns: true },
+    {
+      where: "in a Flatpak",
+      env: { FLATPAK_ID: "app.f10code.F10Code" },
+      serve: false,
+      spawned: false,
+      magicDns: false,
+    },
+  ])(
+    "runs Tailscale Serve and tailscale status only $where",
+    ({ env, serve, spawned, magicDns }) => {
+      let spawns = 0;
+      return withHarness(
+        tailnetNetworkInterfaces,
+        Effect.gen(function* () {
+          const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+          const settings = yield* DesktopAppSettings.DesktopAppSettings;
+          yield* settings.setServerExposureMode("network-accessible");
+          yield* settings.setTailscaleServe({ enabled: true, port: Option.none() });
+          yield* serverExposure.configureFromSettings({ port: 4173 });
+          yield* serverExposure.setTailscaleServeEnabled({ enabled: true });
+
+          const endpoints = yield* serverExposure.getAdvertisedEndpoints;
+          assert.deepEqual(
+            {
+              serve: (yield* serverExposure.backendConfig).tailscaleServeEnabled,
+              spawned: spawns > 0,
+              magicDns: endpoints.some((endpoint) => endpoint.id.startsWith("tailscale-magicdns:")),
+              tailnetIp: endpoints.some(
+                (endpoint) => endpoint.httpBaseUrl === "http://100.90.1.2:4173/",
+              ),
+            },
+            { serve, spawned, magicDns, tailnetIp: true },
+          );
+        }),
+        {},
+        layerMockSpawner(
+          JSON.stringify({
+            Self: { DNSName: "bb-1.tail1234.ts.net.", TailscaleIPs: ["100.90.1.2"] },
+          }),
+          () => {
+            spawns += 1;
+          },
+        ),
+      ).pipe(Effect.provideService(HostProcess.Environment, env));
+    },
   );
 
   it.effect("keeps Tailscale-only hosts network-accessible", () =>

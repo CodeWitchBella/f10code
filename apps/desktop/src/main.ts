@@ -34,6 +34,7 @@ import * as ElectronTheme from "./electron/ElectronTheme.ts";
 import * as ElectronUpdater from "./electron/ElectronUpdater.ts";
 import * as ElectronWindow from "./electron/ElectronWindow.ts";
 import * as DesktopApp from "./app/DesktopApp.ts";
+import * as DesktopFlatpak from "./app/DesktopFlatpak.ts";
 import * as DesktopAppActivation from "./app/DesktopAppActivation.ts";
 import * as DesktopWebLinks from "./app/DesktopWebLinks.ts";
 import * as DesktopAppIdentity from "./app/DesktopAppIdentity.ts";
@@ -106,6 +107,7 @@ const layerDesktopEnvironment = Layer.unwrap(
       platform,
       processArch,
       ...metadata,
+      serverInFlatpakSandbox: yield* DesktopFlatpak.serverInSandbox,
     });
   }),
 );
@@ -115,6 +117,10 @@ const layerDesktopSshEnvironment = Layer.unwrap(
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const env = yield* HostProcess.Environment;
     return DesktopSshEnvironment.layer({
+      clientArgs: yield* DesktopSshEnvironment.resolveClientArgs(
+        environment.baseDir,
+        environment.serverInFlatpakSandbox,
+      ),
       // Per connect: the login shell's environment is installed after this layer is built.
       resolveCliRunner: Effect.sync(() =>
         DesktopSshEnvironment.resolveDesktopSshCliRunner(environment, env),

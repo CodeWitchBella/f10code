@@ -24,6 +24,7 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import { saveUptime } from "./alwaysOn.ts";
 import { CLOUD_ENDPOINT_RUNTIME_CONFIG } from "./config.ts";
 import * as ManagedEndpointRuntime from "./ManagedEndpointRuntime.ts";
@@ -298,9 +299,11 @@ const make = Effect.gen(function* () {
   const hostEnv = yield* HostProcess.Environment;
   const resolveExecutable = yield* SpawnExecutableResolution;
   const scope = yield* Scope.Scope;
+  const sandboxMode = yield* SandboxMode;
   // Looks up the command readTailscaleExitNode runs, so a machine without Tailscale does not
-  // log a failed spawn on every unreachable check.
+  // log a failed spawn on every unreachable check. The Flatpak sandbox has no tailscale CLI.
   const hasTailscaleCli = Effect.promise(async () => {
+    if (sandboxMode) return false;
     const command = hostPlatform === "win32" ? "tailscale.exe" : "tailscale";
     try {
       return (await resolveExecutable(command, hostPlatform, hostEnv)) !== undefined;

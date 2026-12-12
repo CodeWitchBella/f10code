@@ -73,6 +73,7 @@ function layerEnvironment(
     readonly otlpTracesUrl?: string;
     readonly otlpMetricsUrl?: string;
     readonly otlpLogsUrl?: string;
+    readonly serverInFlatpakSandbox?: boolean;
   },
 ) {
   return DesktopEnvironment.layer({
@@ -85,6 +86,7 @@ function layerEnvironment(
     isPackaged: options?.isPackaged ?? true,
     resourcesPath: options?.resourcesPath ?? "/missing/resources",
     runningUnderArm64Translation: false,
+    serverInFlatpakSandbox: options?.serverInFlatpakSandbox ?? false,
   }).pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -115,6 +117,7 @@ const withHarness = <A, E, R>(
     | DesktopBackendConfiguration.DesktopBackendConfiguration
   >,
   prepared = true,
+  environmentOptions?: Parameters<typeof layerEnvironment>[1],
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -129,7 +132,7 @@ const withHarness = <A, E, R>(
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
-          Layer.provideMerge(layerEnvironment(baseDir)),
+          Layer.provideMerge(layerEnvironment(baseDir, environmentOptions)),
         ),
       ),
     );
@@ -276,6 +279,35 @@ describe("DesktopBackendConfiguration", () => {
           first.bootstrap.desktopBootstrapToken,
         );
       }),
+    ),
+  );
+
+  it.effect("starts a sandboxed Flatpak's server directly from the server archive", () =>
+    withHarness(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+
+        // No /.flatpak-info here, so nothing grants org.freedesktop.Flatpak.
+        const config = yield* configuration.resolvePrimary.pipe(
+          Effect.provideService(HostProcess.Environment, {
+            FLATPAK_ID: "app.f10code.F10Code",
+            CLAUDE_CONFIG_DIR: "/var/config/claude",
+          }),
+        );
+
+        assert.equal(config.executablePath, "/app/server/t3");
+        assert.deepEqual(config.args, ["--bootstrap-fd", "3"]);
+        assert.equal(config.entryPath, "/app/server/t3");
+        assert.equal(config.bootstrap.t3Home, environment.baseDir);
+        assert.equal(config.bootstrapDelivery, "fd3");
+        // The manifest's CLAUDE_CONFIG_DIR reaches the server as it is.
+        assert.isTrue(config.extendEnv);
+        assert.notProperty(config.env, "CLAUDE_CONFIG_DIR");
+        assert.isUndefined(config.env.ELECTRON_RUN_AS_NODE);
+      }),
+      true,
+      { serverInFlatpakSandbox: true },
     ),
   );
 

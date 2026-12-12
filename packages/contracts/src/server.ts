@@ -1547,6 +1547,27 @@ export class ServerNpmReleaseError extends Schema.TaggedError<ServerNpmReleaseEr
   }
 }
 
+/** The app's own SSH key and the host agent opt-in, for a server in sandbox mode. */
+export const ServerSshKey = Schema.Struct({
+  /** One `authorized_keys` line, to add on a forge or a host. */
+  publicKey: Schema.String,
+  /** Whether the host's ssh agent reaches the sandbox: the user ran `hostAgentGrantCommand`. */
+  hostAgentConnected: Schema.Boolean,
+  /** Run on the host, then restart the app. */
+  hostAgentGrantCommand: Schema.String,
+  hostAgentRevokeCommand: Schema.String,
+});
+export type ServerSshKey = typeof ServerSshKey.Type;
+
+export class ServerSshKeyError extends Schema.TaggedError<ServerSshKeyError>()(
+  "ServerSshKeyError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return `Could not create the app's SSH key: ${this.reason}`;
+  }
+}
+
 export const ServerSelfUpdateInput = Schema.Struct({
   /** Exact npm version, never a dist-tag, so server and client agree on the request. */
   targetVersion: TrimmedNonEmptyString,

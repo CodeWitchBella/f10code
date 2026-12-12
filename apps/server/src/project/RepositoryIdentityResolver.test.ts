@@ -2,6 +2,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { SshClientArgs } from "@t3tools/ssh/appIdentity";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -69,24 +70,28 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
 
       const runner = yield* ProcessRunner.ProcessRunner;
       // Stands in for `Host github.com-personal` / `HostName github.com` in ~/.ssh/config.
+      const sshRuns: Array<ReadonlyArray<string>> = [];
+      const sshConfig = ProcessRunner.ProcessRunner.of({
+        run: (input) => {
+          if (input.command === "ssh") sshRuns.push(input.args);
+          return input.command === "ssh" && input.args.includes("-G")
+            ? Effect.succeed({
+                stdout: input.args.some((arg) => arg.includes("github.com-personal"))
+                  ? "user git\nhostname github.com\nport 22\n"
+                  : `hostname ${input.args.at(-1) ?? ""}\nport 22\n`,
+                stderr: "",
+                code: ChildProcessSpawner.ExitCode(0),
+                timedOut: false,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+                stdoutInvalidUtf8: false,
+                stderrInvalidUtf8: false,
+              })
+            : runner.run(input);
+        },
+      });
       const resolver = yield* RepositoryIdentityResolver.make().pipe(
-        Effect.provideService(ProcessRunner.ProcessRunner, {
-          run: (input) =>
-            input.command === "ssh" && input.args.includes("-G")
-              ? Effect.succeed({
-                  stdout: input.args.some((arg) => arg.includes("github.com-personal"))
-                    ? "user git\nhostname github.com\nport 22\n"
-                    : `hostname ${input.args.at(-1) ?? ""}\nport 22\n`,
-                  stderr: "",
-                  code: ChildProcessSpawner.ExitCode(0),
-                  timedOut: false,
-                  stdoutTruncated: false,
-                  stderrTruncated: false,
-                  stdoutInvalidUtf8: false,
-                  stderrInvalidUtf8: false,
-                })
-              : runner.run(input),
-        }),
+        Effect.provideService(ProcessRunner.ProcessRunner, sshConfig),
       );
 
       const aliasIdentity = yield* resolver.resolve(aliasDir);
@@ -95,6 +100,15 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       expect(plainIdentity?.canonicalKey).toBe("github.com/owner/repo");
       expect(aliasIdentity?.canonicalKey).toBe(plainIdentity?.canonicalKey);
       expect(aliasIdentity?.locator.remoteUrl).toBe("git@github.com-personal:owner/repo.git");
+      expect(sshRuns.at(-1)).toEqual(["-G", "git@github.com-personal"]);
+
+      // In sandbox mode the alias is the app's own ssh config's.
+      const sandboxed = yield* RepositoryIdentityResolver.make().pipe(
+        Effect.provideService(ProcessRunner.ProcessRunner, sshConfig),
+        Effect.provideService(SshClientArgs, ["-F", "/app/ssh/config"]),
+      );
+      yield* sandboxed.resolve(aliasDir);
+      expect(sshRuns.at(-1)).toEqual(["-F", "/app/ssh/config", "-G", "git@github.com-personal"]);
     }).pipe(Effect.provide(ProcessRunner.layer)),
   );
 

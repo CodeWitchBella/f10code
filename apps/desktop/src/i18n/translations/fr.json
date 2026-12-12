@@ -5,6 +5,18 @@
   "be9c862bf6362cf6": "Saisissez le chemin complet du dossier de compilation contenant index.html.",
   "2fcf62b16083c240": "Impossible d’enregistrer le choix de l’interface",
   "e65bbe9fcd576a10": "OK",
+  "7efa63434248ed87": [
+    "Rien n'a été repris de la version précédente : ses fils, projets, réglages et connexions restent dans ",
+    ["home"],
+    ", que le bac à sable ne peut pas lire. Les fils et terminaux sur votre ordinateur ne sont plus disponibles ici ; cette app n'exécute les agents que dans des fils de VM."
+  ],
+  "9e9176b5199facb6": "Reconnectez-vous à Claude. Vos réglages Claude, serveurs MCP et skills de votre ordinateur ne sont pas repris non plus.",
+  "be31a633899eb721": [
+    "Pour les fils sur votre ordinateur et vos anciennes données, utilisez l'AppImage ou le .deb, qui utilisent toujours ",
+    ["home"],
+    "."
+  ],
+  "12d1d96f47340b19": "T3 Code s'exécute désormais dans un bac à sable",
   "0d4569fb5cff90e0": "Recherche d’une version plus récente…",
   "be924a534cb8ecc5": [
     "La version ",
