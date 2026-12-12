@@ -478,6 +478,12 @@ const make = Effect.gen(function* () {
     mapDirectory: isolatedSlotMap,
     slotsDirectory: path.join(userRoot, "slots"),
     shared: true,
+    // Another T3 home's VM keeps its slot's uid while it runs, even with its folder gone.
+    unitLoaded: (unit) =>
+      units.read(unit).pipe(
+        Effect.map((state) => state !== undefined),
+        Effect.orElseSucceed(() => true),
+      ),
   });
   const isolatedHome: VmHome = {
     ...userHome,
@@ -2044,7 +2050,7 @@ const make = Effect.gen(function* () {
           .slotFor(
             vmId(threadId),
             (free) => fs.makeDirectory(path.join(home.threads, formatSlot(free)), { mode: 0o700 }),
-            capacity,
+            { capacity, unit: vmUnitName(vmId(threadId)) },
           )
           .pipe(Effect.mapError(slotError));
         // Kept from a larger range: its uid would leave the range's top half.

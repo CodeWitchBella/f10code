@@ -70,33 +70,45 @@ describe("vmSlots", () => {
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-slots-" });
       const mapDirectory = path.join(root, "state");
       yield* fs.makeDirectory(mapDirectory);
+      const loaded = new Set<string>();
       const home = (name: string) => {
         const slotsDirectory = path.join(root, name, "vm", "slots");
         const create = (slot: number) =>
           fs.makeDirectory(path.join(slotsDirectory, String(slot).padStart(5, "0")), {
             recursive: true,
           });
-        return makeVmSlots({ mapDirectory, slotsDirectory, shared: true }).pipe(
-          Effect.map((slots) => ({ slots, create })),
-        );
+        return makeVmSlots({
+          mapDirectory,
+          slotsDirectory,
+          shared: true,
+          unitLoaded: (unit) => Effect.sync(() => loaded.has(unit)),
+        }).pipe(Effect.map((slots) => ({ slots, create })));
       };
       const app = yield* home("app");
       const prove = yield* home("prove");
 
       // Each slot is one uid: a second home never gets one the first holds.
       assert.equal(yield* app.slots.slotFor("app-vm", app.create), 0);
-      assert.equal(yield* prove.slots.slotFor("prove-vm", prove.create), 1);
+      assert.equal(
+        yield* prove.slots.slotFor("prove-vm", prove.create, { unit: "f10-vm-prove.service" }),
+        1,
+      );
       assert.deepEqual([...(yield* app.slots.read)], [["app-vm", 0]]);
       assert.deepEqual([...(yield* prove.slots.read)], [["prove-vm", 1]]);
       const written = JSON.parse(yield* fs.readFileString(path.join(mapDirectory, SLOT_MAP_FILE)));
       assert.deepEqual(written.slots["prove-vm"], {
         slot: 1,
         slotsDirectory: path.join(root, "prove", "vm", "slots"),
+        unit: "f10-vm-prove.service",
       });
 
-      // A T3 home deleted with its VMs (a finished vm:prove) leaves its slots to take.
+      // Its folder gone while its unit still runs, the slot's uid is still that VM's.
+      loaded.add("f10-vm-prove.service");
       yield* fs.remove(path.join(root, "prove"), { recursive: true });
-      assert.equal(yield* app.slots.slotFor("app-vm-2", app.create), 1);
+      assert.equal(yield* app.slots.slotFor("app-vm-2", app.create), 2);
+      // A T3 home deleted with its VMs (a finished vm:prove) leaves its slots to take.
+      loaded.clear();
+      assert.equal(yield* app.slots.slotFor("app-vm-3", app.create), 1);
       assert.equal(yield* app.slots.slotFor("app-vm", app.create), 0);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
