@@ -8,7 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { vmFilesIn } from "./FirecrackerVmRuntime.ts";
+import { RUN_SOCKETS, vmFilesIn } from "./FirecrackerVmRuntime.ts";
 import { grantSpec, makeVmAccess, restrictRunSpec, revokeSpec, type VmFiles } from "./vmAccess.ts";
 
 const hasAclTools = ["/usr/bin/setfacl", "/usr/bin/getfacl"].every((tool) =>
@@ -110,21 +110,26 @@ describe("vmAccess", () => {
 
   // The broker sets these ACLs for a sandboxed server (nix/f10-vm-launch/src/slot_acl.rs).
   it("grants what the host VM broker grants", () => {
-    const golden: ReadonlyArray<{
-      readonly op: "grantVm" | "grantSnapshot" | "restrictRun";
-      readonly directory: string;
-      readonly owner: number;
-      readonly vmUid: number;
-      readonly existing: ReadonlyArray<string>;
-      readonly spec: string;
-    }> = JSON.parse(
+    const golden: {
+      readonly runSockets: ReadonlyArray<string>;
+      readonly cases: ReadonlyArray<{
+        readonly op: "grantVm" | "grantSnapshot" | "restrictRun";
+        readonly directory: string;
+        readonly owner: number;
+        readonly vmUid: number;
+        readonly existing: ReadonlyArray<string>;
+        readonly spec: string;
+      }>;
+    } = JSON.parse(
       NodeFS.readFileSync(
         new URL("../../../nix/f10-vm-launch/src/slot-acl-golden.json", import.meta.url),
         "utf8",
       ),
     );
-    assert.isNotEmpty(golden);
-    for (const { op, directory, owner, vmUid, existing, spec: expected } of golden) {
+    // restrictRun's sockets: the broker checks the same two.
+    assert.deepStrictEqual(golden.runSockets, [RUN_SOCKETS.api, RUN_SOCKETS.vsock]);
+    assert.isNotEmpty(golden.cases);
+    for (const { op, directory, owner, vmUid, existing, spec: expected } of golden.cases) {
       const slotFiles = vmFilesIn(directory);
       const present = existing.map((name) => `${directory}/${name}`);
       const vm = { owner, vmUid };

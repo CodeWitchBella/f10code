@@ -1,13 +1,15 @@
 //! The ACLs that let an isolated VM's uid use its slot (`grantVm`, `grantSnapshot` and
 //! `restrictRun` in `packages/vm-firecracker/src/vmAccess.ts`), set by the broker because a
 //! sandboxed server can't name that uid. The slot folder is the sandbox's to change, so nothing
-//! here goes by path: every file is opened beneath the one descriptor of the slot folder, through
-//! no symlink or mount, checked, and its ACL set on that descriptor (`fsetxattr`), never through
-//! `setfacl`, which follows links.
+//! here goes by path: every file is opened beneath the one descriptor of the slot folder (the
+//! snapshot files beneath the checked `hibernation`'s), through no symlink or mount, checked, and
+//! its ACL set on that descriptor (`fsetxattr`), never through `setfacl`, which follows links.
 //!
 //! A slot file must be a regular file the user owns with no other hard link (one to a file
 //! outside would otherwise pass: `RESOLVE_NO_XDEV` stops only mount crossings), or a folder the
-//! user owns. Every file is checked before any ACL changes, so a refusal changes nothing.
+//! user owns. Every file is checked before any ACL changes, so a refusal changes nothing. A write
+//! that fails partway (say ENOSPC, the xattr space full) can leave the files before it granted:
+//! only the slot's own files, which passed the checks.
 
 use std::ffi::CStr;
 use std::io;
@@ -45,16 +47,18 @@ pub struct Ids {
 
 const HIBERNATION: &CStr = c"hibernation";
 const RUN: &CStr = c"run";
-/// `vmFilesIn`'s `readWrite`, in its order: the disk, logs and snapshot files.
-const READ_WRITE: [&CStr; 6] = [
-    c"data.ext4",
-    c"firecracker.log",
-    c"serial.log",
-    c"hibernation/memory",
-    c"hibernation/vmstate",
-    c"hibernation/vmstate.pending",
+/// `vmFilesIn`'s `readWrite`, in its order: the disk and logs in the slot folder, then the
+/// snapshot files in `hibernation`.
+const READ_WRITE: [(&CStr, bool); 6] = [
+    (c"data.ext4", false),
+    (c"firecracker.log", false),
+    (c"serial.log", false),
+    (c"memory", true),
+    (c"vmstate", true),
+    (c"vmstate.pending", true),
 ];
-/// What Firecracker binds in `run`: its API socket and the vsock (the runtime's `restrictRun`).
+/// What Firecracker binds in `run`: its API socket and the vsock (`RUN_SOCKETS` in
+/// `FirecrackerVmRuntime.ts`, held equal by the fixture).
 const RUN_SOCKETS: [&CStr; 2] = [c"api.sock", c"v.sock"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,8 +90,10 @@ enum Kind {
 }
 
 struct Target {
-    /// Relative to the slot folder; `.` is the folder itself.
+    /// In its folder; `.` is the slot folder itself.
     name: &'static CStr,
+    /// In `hibernation`, not the slot folder.
+    in_hibernation: bool,
     kind: Kind,
     /// Skipped when missing, as `vmAccess.ts` skips files that don't exist.
     optional: bool,
@@ -123,6 +129,7 @@ fn run_defaults(ids: Ids) -> Entries {
 fn targets(op: Op, ids: Ids) -> Vec<Target> {
     let folder = |name, optional| Target {
         name,
+        in_hibernation: false,
         kind: Kind::Folder,
         optional,
         acl: Acl {
@@ -132,6 +139,7 @@ fn targets(op: Op, ids: Ids) -> Vec<Target> {
     };
     let run = |vm| Target {
         name: RUN,
+        in_hibernation: false,
         kind: Kind::Folder,
         optional: false,
         acl: Acl {
@@ -143,8 +151,9 @@ fn targets(op: Op, ids: Ids) -> Vec<Target> {
         return vec![run(R | X)];
     }
     let mut targets = vec![folder(c".", false), folder(HIBERNATION, true)];
-    targets.extend(READ_WRITE.iter().map(|name| Target {
+    targets.extend(READ_WRITE.iter().map(|&(name, in_hibernation)| Target {
         name,
+        in_hibernation,
         kind: Kind::File,
         optional: true,
         acl: Acl {
@@ -229,28 +238,40 @@ fn shown(name: &CStr) -> String {
     }
 }
 
-fn refuse(name: &CStr, reason: &str) -> Failure {
-    failure(EXIT_SLOT_DIR, format!("{} {reason}", shown(name)))
+/// The target's name from the slot folder, as messages and `vmAccess.ts` give it.
+fn path_of(target: &Target) -> String {
+    let name = shown(target.name);
+    if target.in_hibernation {
+        format!("{}/{name}", shown(HIBERNATION))
+    } else {
+        name
+    }
 }
 
-fn open_error(name: &CStr) -> impl Fn(io::Error) -> Failure + '_ {
+fn refuse(shown: &str, reason: &str) -> Failure {
+    failure(EXIT_SLOT_DIR, format!("{shown} {reason}"))
+}
+
+fn open_error(name: &str) -> impl Fn(io::Error) -> Failure + '_ {
     move |error| match error.raw_os_error() {
         Some(libc::ELOOP) => refuse(name, "is or goes through a symlink"),
         Some(libc::EXDEV) => refuse(name, "is or goes through another mount"),
         Some(libc::ENOTDIR) => refuse(name, "goes through a file"),
-        _ => failure(EXIT_SYSTEM, format!("{}: {error}", shown(name))),
+        _ => failure(EXIT_SYSTEM, format!("{name}: {error}")),
     }
 }
 
-/// `name`, opened and checked, or `None` if it is optional and missing.
+/// `leaf` in `dir`, opened and checked, or `None` if it is optional and missing. `name` is how
+/// messages show it.
 fn open_target(
-    slot: BorrowedFd,
-    name: &CStr,
+    dir: BorrowedFd,
+    leaf: &CStr,
+    name: &str,
     kind: Kind,
     optional: bool,
     owner: u32,
 ) -> Result<Option<OwnedFd>, Failure> {
-    let fd = match open_beneath(slot, name) {
+    let fd = match open_beneath(dir, leaf) {
         Err(error) if optional && error.raw_os_error() == Some(libc::ENOENT) => return Ok(None),
         result => result.map_err(open_error(name))?,
     };
@@ -290,8 +311,8 @@ fn check_sockets(run: BorrowedFd, vm_uid: u32) -> Result<(), Failure> {
     Ok(())
 }
 
-fn set(fd: BorrowedFd, name: &CStr, kind: Kind, acl: &Acl) -> Result<(), Failure> {
-    let failed = |error: io::Error| failure(EXIT_SYSTEM, format!("{}: {error}", shown(name)));
+fn set(fd: BorrowedFd, name: &str, kind: Kind, acl: &Acl) -> Result<(), Failure> {
+    let failed = |error: io::Error| failure(EXIT_SYSTEM, format!("{name}: {error}"));
     let write = |attribute: &CStr, entries: &Entries| {
         let value = xattr(entries);
         check(unsafe {
@@ -325,17 +346,38 @@ fn set(fd: BorrowedFd, name: &CStr, kind: Kind, acl: &Acl) -> Result<(), Failure
 /// `open_slot_dir` gives it), for the VM uid the broker derived itself.
 pub fn apply(op: Op, slot: BorrowedFd, ids: Ids) -> Result<(), Failure> {
     let mut opened = Vec::new();
+    let mut hibernation: Option<OwnedFd> = None;
     for target in targets(op, ids) {
-        let fd = open_target(slot, target.name, target.kind, target.optional, ids.owner)?;
+        let dir = match (target.in_hibernation, &hibernation) {
+            (false, _) => slot,
+            (true, Some(fd)) => fd.as_fd(),
+            // No `hibernation`, so none of its files.
+            (true, None) => continue,
+        };
+        let name = path_of(&target);
+        let fd = open_target(
+            dir,
+            target.name,
+            &name,
+            target.kind,
+            target.optional,
+            ids.owner,
+        )?;
         if let Some(fd) = fd {
             if op == Op::RestrictRun {
                 check_sockets(fd.as_fd(), ids.vm_uid)?;
             }
-            opened.push((fd, target));
+            if target.name == HIBERNATION {
+                let copy = fd
+                    .try_clone()
+                    .map_err(|error| failure(EXIT_SYSTEM, format!("{name}: {error}")))?;
+                hibernation = Some(copy);
+            }
+            opened.push((fd, name, target));
         }
     }
-    for (fd, target) in &opened {
-        set(fd.as_fd(), target.name, target.kind, &target.acl)?;
+    for (fd, name, target) in &opened {
+        set(fd.as_fd(), name, target.kind, &target.acl)?;
     }
     Ok(())
 }
@@ -350,8 +392,12 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::str::Chars;
 
-    fn name_of(target: &Target) -> &str {
-        target.name.to_str().unwrap()
+    /// The target's path from the slot folder.
+    fn name_of(target: &Target) -> String {
+        match target.name.to_bytes() {
+            b"." => ".".into(),
+            _ => path_of(target),
+        }
     }
 
     /// One ACL as `vmAccess.ts` (and `getfacl -E`) writes it.
@@ -382,10 +428,10 @@ mod tests {
         targets(op, ids)
             .iter()
             .filter(|target| {
-                !target.optional || existing.iter().any(|name| name == name_of(target))
+                !target.optional || existing.iter().any(|name| *name == name_of(target))
             })
             .map(|target| {
-                let file = match name_of(target) {
+                let file = match name_of(target).as_str() {
                     "." => directory.to_owned(),
                     name => format!("{directory}/{name}"),
                 };
@@ -478,8 +524,13 @@ mod tests {
     /// The fixture `vmAccess.test.ts` checks against `grantSpec` and `restrictRunSpec`.
     #[test]
     fn sets_what_the_server_sets() {
-        let Json::List(cases) = parse(&mut include_str!("slot-acl-golden.json").chars().peekable())
-        else {
+        let golden = parse(&mut include_str!("slot-acl-golden.json").chars().peekable());
+        let Json::List(sockets) = golden.get("runSockets") else {
+            panic!()
+        };
+        let sockets: Vec<String> = sockets.iter().map(Json::text).collect();
+        assert_eq!(sockets, RUN_SOCKETS.map(|name| name.to_str().unwrap()));
+        let Json::List(cases) = golden.get("cases") else {
             panic!()
         };
         assert_eq!(cases.len(), 4);
@@ -565,8 +616,13 @@ mod tests {
         std::fs::create_dir_all(dir.join("run")).unwrap();
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("secret"), "x").unwrap();
-        for name in READ_WRITE {
-            std::fs::write(dir.join(name.to_str().unwrap()), "").unwrap();
+        for (name, in_hibernation) in READ_WRITE {
+            let folder = if in_hibernation {
+                dir.join("hibernation")
+            } else {
+                dir.clone()
+            };
+            std::fs::write(folder.join(name.to_str().unwrap()), "").unwrap();
         }
         for name in RUN_SOCKETS {
             UnixListener::bind(dir.join("run").join(name.to_str().unwrap())).unwrap();
@@ -586,7 +642,7 @@ mod tests {
         std::fs::create_dir(slot.root.join("probe")).unwrap();
         let probe = folder(&slot.root.join("probe"));
         let target = &targets(Op::RestrictRun, slot.ids)[0];
-        match set(probe.as_fd(), c"probe", Kind::Folder, &target.acl) {
+        match set(probe.as_fd(), "probe", Kind::Folder, &target.acl) {
             Ok(()) => Some(slot),
             Err(failure) => {
                 eprintln!(
@@ -658,7 +714,7 @@ mod tests {
         let ids = slot.ids;
         // A default ACL on the slot folder goes, as `setfacl --restore` drops one not listed.
         let target = &targets(Op::GrantVm, ids)[8];
-        set(folder(&slot.dir).as_fd(), c".", Kind::Folder, &target.acl).unwrap();
+        set(folder(&slot.dir).as_fd(), ".", Kind::Folder, &target.acl).unwrap();
         assert!(default(&slot.dir).is_some());
         std::fs::remove_file(slot.dir.join("hibernation/vmstate")).unwrap();
 
@@ -718,6 +774,30 @@ mod tests {
             Some(xattr(&with_vm(R | W, slot.ids.vm_uid, R | W)))
         );
         assert_eq!(access(&slot.dir.join("run")), None);
+    }
+
+    #[test]
+    fn opens_snapshot_files_only_in_the_checked_hibernation() {
+        let Some(slot) = slot("no-hibernation") else {
+            return;
+        };
+        std::fs::remove_dir_all(slot.dir.join("hibernation")).unwrap();
+        slot.apply(Op::GrantSnapshot).unwrap();
+        assert!(access(&slot.dir.join("data.ext4")).is_some());
+        // Its files are opened beneath its descriptor, so they are where it is.
+        let names: Vec<String> = targets(Op::GrantSnapshot, slot.ids)
+            .iter()
+            .filter(|target| target.in_hibernation)
+            .map(path_of)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "hibernation/memory",
+                "hibernation/vmstate",
+                "hibernation/vmstate.pending"
+            ]
+        );
     }
 
     #[test]
@@ -840,7 +920,7 @@ mod tests {
         // Without privileges no test can make a device node in the slot; one is refused by its
         // type before anything opens it for reading.
         let dev = folder(Path::new("/dev"));
-        let error = open_target(dev.as_fd(), c"null", Kind::File, false, 0).unwrap_err();
+        let error = open_target(dev.as_fd(), c"null", "null", Kind::File, false, 0).unwrap_err();
         assert_eq!(error.message, "null is not a regular file");
     }
 
@@ -850,6 +930,7 @@ mod tests {
         let error = open_target(
             folder(Path::new("/")).as_fd(),
             c"proc",
+            "proc",
             Kind::Folder,
             false,
             0,

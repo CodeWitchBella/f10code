@@ -1,50 +1,53 @@
-[
-  {
-    "op": "grantVm",
-    "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
-    "owner": 1000,
-    "vmUid": 1879100042,
-    "existing": ["data.ext4", "firecracker.log", "serial.log", "run"],
-    "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/data.ext4\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/firecracker.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/serial.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/run\nuser::rwx\nuser:1879100042:rwx\ngroup::---\nmask::rwx\nother::---\ndefault:user::rwx\ndefault:user:1000:rwx\ndefault:user:1879100042:rwx\ndefault:group::---\ndefault:mask::rwx\ndefault:other::---\n\n"
-  },
-  {
-    "op": "grantVm",
-    "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
-    "owner": 1000,
-    "vmUid": 1879100042,
-    "existing": [
-      "hibernation",
-      "data.ext4",
-      "firecracker.log",
-      "serial.log",
-      "hibernation/memory",
-      "hibernation/vmstate",
-      "run"
-    ],
-    "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/data.ext4\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/firecracker.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/serial.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/memory\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/vmstate\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/run\nuser::rwx\nuser:1879100042:rwx\ngroup::---\nmask::rwx\nother::---\ndefault:user::rwx\ndefault:user:1000:rwx\ndefault:user:1879100042:rwx\ndefault:group::---\ndefault:mask::rwx\ndefault:other::---\n\n"
-  },
-  {
-    "op": "grantSnapshot",
-    "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
-    "owner": 1000,
-    "vmUid": 1879100042,
-    "existing": [
-      "hibernation",
-      "data.ext4",
-      "firecracker.log",
-      "serial.log",
-      "hibernation/memory",
-      "hibernation/vmstate.pending",
-      "run"
-    ],
-    "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/data.ext4\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/firecracker.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/serial.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/memory\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/vmstate.pending\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n"
-  },
-  {
-    "op": "restrictRun",
-    "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
-    "owner": 1000,
-    "vmUid": 1879100042,
-    "existing": ["data.ext4", "run"],
-    "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/run\nuser::rwx\nuser:1879100042:r-x\ngroup::---\nmask::r-x\nother::---\ndefault:user::rwx\ndefault:user:1000:rwx\ndefault:user:1879100042:rwx\ndefault:group::---\ndefault:mask::rwx\ndefault:other::---\n\n"
-  }
-]
+{
+  "runSockets": ["api.sock", "v.sock"],
+  "cases": [
+    {
+      "op": "grantVm",
+      "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
+      "owner": 1000,
+      "vmUid": 1879100042,
+      "existing": ["data.ext4", "firecracker.log", "serial.log", "run"],
+      "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/data.ext4\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/firecracker.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/serial.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/run\nuser::rwx\nuser:1879100042:rwx\ngroup::---\nmask::rwx\nother::---\ndefault:user::rwx\ndefault:user:1000:rwx\ndefault:user:1879100042:rwx\ndefault:group::---\ndefault:mask::rwx\ndefault:other::---\n\n"
+    },
+    {
+      "op": "grantVm",
+      "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
+      "owner": 1000,
+      "vmUid": 1879100042,
+      "existing": [
+        "hibernation",
+        "data.ext4",
+        "firecracker.log",
+        "serial.log",
+        "hibernation/memory",
+        "hibernation/vmstate",
+        "run"
+      ],
+      "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/data.ext4\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/firecracker.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/serial.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/memory\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/vmstate\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/run\nuser::rwx\nuser:1879100042:rwx\ngroup::---\nmask::rwx\nother::---\ndefault:user::rwx\ndefault:user:1000:rwx\ndefault:user:1879100042:rwx\ndefault:group::---\ndefault:mask::rwx\ndefault:other::---\n\n"
+    },
+    {
+      "op": "grantSnapshot",
+      "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
+      "owner": 1000,
+      "vmUid": 1879100042,
+      "existing": [
+        "hibernation",
+        "data.ext4",
+        "firecracker.log",
+        "serial.log",
+        "hibernation/memory",
+        "hibernation/vmstate.pending",
+        "run"
+      ],
+      "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation\nuser::rwx\nuser:1879100042:--x\ngroup::---\nmask::--x\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/data.ext4\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/firecracker.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/serial.log\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/memory\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/hibernation/vmstate.pending\nuser::rw-\nuser:1879100042:rw-\ngroup::---\nmask::rw-\nother::---\n\n"
+    },
+    {
+      "op": "restrictRun",
+      "directory": "/home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042",
+      "owner": 1000,
+      "vmUid": 1879100042,
+      "existing": ["data.ext4", "run"],
+      "spec": "# file: /home/user/.var/app/app.f10code.F10Code/data/f10/vm/slots/00042/run\nuser::rwx\nuser:1879100042:r-x\ngroup::---\nmask::r-x\nother::---\ndefault:user::rwx\ndefault:user:1000:rwx\ndefault:user:1879100042:rwx\ndefault:group::---\ndefault:mask::rwx\ndefault:other::---\n\n"
+    }
+  ]
+}
