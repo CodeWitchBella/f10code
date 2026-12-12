@@ -361,7 +361,8 @@ const readKnownHosts = Effect.fnUntraced(function* (filePath: string) {
 });
 
 export const discoverSshHosts = Effect.fnUntraced(
-  function* (input: { readonly homeDir?: string }) {
+  // `sshDirectory` replaces `~/.ssh`, as the Flatpak's ssh reads the app's own files instead.
+  function* (input: { readonly homeDir?: string; readonly sshDirectory?: string }) {
     const path = yield* Path.Path;
     const env = yield* Config.all({
       home: Config.String("HOME").pipe(Config.option),
@@ -376,7 +377,7 @@ export const discoverSshHosts = Effect.fnUntraced(
       return [];
     }
 
-    const sshDirectory = path.join(homeDir, ".ssh");
+    const sshDirectory = input.sshDirectory ?? path.join(homeDir, ".ssh");
     const configAliases = new Set<string>();
     const hostNameRules: Array<HostRule> = [];
     yield* collectSshConfigAliasesFromFile(
