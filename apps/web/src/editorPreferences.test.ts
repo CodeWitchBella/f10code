@@ -88,3 +88,11 @@ it("opens a saved Devin preference", async () => {
     input: { cwd: "/work", editor: "devin" },
   });
 });
+
+it("without a saved preference, opens the server's first listed editor", async () => {
+  state.allowed.add(secondary);
+  // A sandboxed server lists VS Code before Cursor; EDITORS order would pick Cursor.
+  const open = useOpenInPreferredEditor(secondary, ["vscode", "cursor", "file-manager"]);
+  expect(await open("/work")).toMatchObject({ _tag: "Success", value: "vscode" });
+  expect(state.setPreference).toHaveBeenCalledWith(expect.anything(), "vscode", expect.anything());
+});
