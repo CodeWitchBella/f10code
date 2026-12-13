@@ -340,9 +340,12 @@ export function ProviderAuthenticationSection({
                 variant="ghost"
                 disabled={disabled || !auth}
                 onClick={() => {
+                  const name = provider.displayName ?? provider.driver;
                   void ensureLocalApi()
                     .dialogs.confirm(
-                      gt`Sign out of ${{ provider: provider.displayName ?? provider.driver }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`,
+                      provider.auth.type === "oauthToken"
+                        ? gt`Sign out of ${{ provider: name }} on ${{ environment: environmentLabel }}? This deletes the saved token and stops running threads that share this sign-in. Thread history is kept.`
+                        : gt`Sign out of ${{ provider: name }} on ${{ environment: environmentLabel }}? This stops running threads that share this sign-in. Thread history is kept.`,
                     )
                     .then((confirmed) => {
                       if (confirmed) void run(() => logout(target));
@@ -433,6 +436,7 @@ export function ProviderAuthenticationSection({
           {interaction?.type === "credentials" ? (
             <ProviderAuthCredentialsForm
               key={draftId}
+              description={auth?.methods?.find(({ id }) => id === interaction.id)?.description}
               fields={interaction.fields}
               disabled={disabled}
               onSubmit={(credentials) => send({ type: "credentials", values: credentials })}
@@ -498,15 +502,19 @@ type CredentialsInteraction = Extract<ProviderAuthInteraction, { type: "credenti
 
 /**
  * The fields a provider asks for to sign in, such as an API key. Mount it with a key per
- * interaction so a new request starts empty. `onSubmit` resolves true once the provider took
+ * interaction so a new request starts empty. Providers give the interaction its sign-in method's
+ * id, which finds the method's `description`. `onSubmit` resolves true once the provider took
  * the values, which clears the form.
  */
 export function ProviderAuthCredentialsForm({
+  description,
   fields,
   disabled,
   submitLabel,
   onSubmit,
 }: {
+  // How to get the credentials, when the sign-in method says.
+  readonly description?: string | null | undefined;
   readonly fields: CredentialsInteraction["fields"];
   readonly disabled: boolean;
   // Defaults to Connect.
@@ -524,6 +532,7 @@ export function ProviderAuthCredentialsForm({
         });
       }}
     >
+      {description ? <p className="text-muted-foreground">{description}</p> : null}
       {fields.map((field) => (
         <label key={field.name} className="grid gap-1">
           {field.label}

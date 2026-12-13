@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/react";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   AgentSessionProjectCandidate,
@@ -18,9 +17,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AgentSessionSource,
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthProvidersManageScope,
-  AuthRelayReadScope,
-  AuthRelayWriteScope,
   AuthTerminalOperateScope,
   CommandId,
   AuthOrchestrationOperateScope,
@@ -31,7 +30,6 @@ import {
 import { Link, useBlocker } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import {
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   FolderSearchIcon,
@@ -47,11 +45,7 @@ import { MOBILE_APP_URL } from "../../branding";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
-import { useCloudLinkState } from "../../cloud/cloudLinkState";
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
-import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   groupOnboardingProjects,
@@ -86,7 +80,12 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { isDriverOffered, managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import {
+  isDriverOffered,
+  isDriverUnsupported,
+  managedInstanceLocks,
+  useManagedPolicy,
+} from "../../state/managedPolicy";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -156,13 +155,11 @@ export function WelcomePage({
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  // The same access Settings → Sharing & access checks.
-  const canReadRelay = useEnvironmentScope(environmentId, AuthRelayReadScope);
-  const canWriteRelay = useEnvironmentScope(environmentId, AuthRelayWriteScope);
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
     isPrimary,
-    cloud: hasCloudPublicConfig(),
-    canShare: canReadRelay && canWriteRelay,
+    canPair: canReadAccess && canWriteAccess,
     policy: useManagedPolicy(environmentId),
   });
   const [storedSelection, storeSelection] = useLocalStorage(
@@ -325,12 +322,16 @@ export function WelcomePage({
                   <FindProjectsSection
                     environmentId={environmentId}
                     disabled={isImporting}
-                    onFind={() => setScanRequested(true)}
+                    onFind={() => {
+                      setScanRequested(true);
+                      // Stored with no choices yet, so a visit to Settings does not ask again.
+                      setImportSelection({ knownKeys: [], keys: [], optedOut: false });
+                    }}
                   />
                 )}
               </div>
             ) : null}
-            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+            {projectsOpen && showPhone ? <PhoneSection /> : null}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
               {projectsOpen ? (
                 <span />
@@ -462,8 +463,12 @@ function useWelcomeAgents(environmentId: EnvironmentId) {
   return {
     providers,
     serverConfig,
-    ...groupWelcomeAgents(providers, serverConfig?.settings, agentName, (provider) =>
-      isDriverOffered(serverConfig, provider.driver),
+    ...groupWelcomeAgents(
+      providers,
+      serverConfig?.settings,
+      agentName,
+      (provider) => isDriverOffered(serverConfig, provider.driver),
+      (provider) => isDriverUnsupported(serverConfig, provider.driver),
     ),
   };
 }
@@ -487,7 +492,7 @@ function AgentsSection({
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
-  const { serverConfig, checking, readyCount, firstClass, found, available } =
+  const { serverConfig, checking, readyCount, firstClass, found, available, unsupported } =
     useWelcomeAgents(environmentId);
   const gt = useGT();
   const m = useMessages();
@@ -773,7 +778,9 @@ function AgentsSection({
               >
                 {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
               </span>
-              {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
+              {showMore ? null : (
+                <AgentLogoStack providers={[...available, ...unsupported]} acp={acpAllowed} />
+              )}
               <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
             </CollapsibleTrigger>
             <CollapsiblePanel>
@@ -785,6 +792,20 @@ function AgentsSection({
                     state={stateOf(provider)}
                     compact
                     action={actionFor(provider)}
+                  />
+                ))}
+                {unsupported.map((provider) => (
+                  <AgentRowLayout
+                    key={provider.instanceId}
+                    provider={provider}
+                    compact
+                    muted
+                    detail={null}
+                    trailing={
+                      <span className="text-xs text-muted-foreground">
+                        <T>Not supported here yet</T>
+                      </span>
+                    }
                   />
                 ))}
               </div>
@@ -1141,7 +1162,7 @@ function ProjectsSection({
   );
 }
 
-function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId }) {
+function PhoneSection() {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
@@ -1164,11 +1185,11 @@ function PhoneSection({ environmentId }: { readonly environmentId: EnvironmentId
             <ol className="min-w-0 flex-1 space-y-5">
               <PhoneStep step={1}>
                 <p className="text-sm text-foreground">
-                  <T>Scan with your phone to get the app.</T>
+                  <T>Scan with your phone to get the T3 Code app.</T>
                 </p>
               </PhoneStep>
               <PhoneStep step={2}>
-                <PhoneConnectLink environmentId={environmentId} />
+                <PhonePairing />
               </PhoneStep>
             </ol>
             {/* One code for both stores: the link opens the store that matches the phone. */}
@@ -1197,93 +1218,36 @@ function PhoneStep({ step, children }: { readonly step: number; readonly childre
   );
 }
 
-function PhoneConnectLink({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const { isLoaded, isSignedIn, userId } = useAuth({ treatPendingAsSignedOut: false });
+// Settings opens over the page that linked to it, so closing it returns here.
+function PhonePairing() {
   const gt = useGT();
-  const loadFailed = useClerkLoadFailed();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
-  const linkState = useCloudLinkState(environmentId);
-  const refreshLinkState = useEffectEvent(linkState.refresh);
-  // The server rechecks the tunnel every 30 s; read its latest result while this panel is open.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 30 s interval that refreshes the cloud link reachability while mounted
-  useEffect(() => {
-    const interval = window.setInterval(() => refreshLinkState(), 30_000);
-    return () => window.clearInterval(interval);
-  }, []);
-  const link = linkState.data;
-  // The phone reaches this computer through its tunnel; older servers leave that flag out.
-  const shared =
-    link !== null &&
-    link.linked &&
-    link.linkRevoked !== true &&
-    link.cloudUserId === userId &&
-    link.managedTunnelActive !== false;
-  // The server checks the tunnel on its own; until it has, the result is unknown.
-  const reachability = shared ? link.reachability?.status : undefined;
-  const settingsLink = (label: string) => (
-    <Button variant="outline" size="xs" render={<Link to="/settings/access" />}>
-      {label}
-    </Button>
-  );
-  if (isSignedIn && link === null && linkState.isPending) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        <T>Checking T3 Connect…</T>
-      </p>
-    );
-  }
-  if (isSignedIn && linkState.error !== null) {
-    return (
-      <>
-        <p className="text-sm text-foreground">
-          <T>Could not check T3 Connect.</T>
-        </p>
-        {settingsLink(gt`Check T3 Connect`)}
-      </>
-    );
-  }
-  if (isSignedIn && reachability === "reachable") {
-    return (
-      <p className="flex gap-1.5 text-sm text-foreground">
-        <CheckIcon className="mt-0.5 size-4 shrink-0 text-success-foreground" />
-        <T>Your phone can reach this computer. Sign in to the app with the same account.</T>
-      </p>
-    );
-  }
-  if (isSignedIn && shared && reachability === undefined) {
-    return (
-      <p className="text-sm text-foreground">
-        <T>T3 Connect is on for this computer. Sign in to the app with the same account.</T>
-      </p>
-    );
-  }
-  if (isSignedIn) {
-    // Signing in alone does not share this computer, for example after "Not now".
-    return (
-      <>
-        <p className="text-sm text-foreground">
-          {shared
-            ? gt`T3 Connect is on, but the app cannot reach this computer.`
-            : gt`Signed in. Share this computer so the app can reach it.`}
-        </p>
-        {settingsLink(shared ? gt`Check T3 Connect` : gt`Set up T3 Connect`)}
-      </>
-    );
-  }
   return (
     <>
       <p className="text-sm text-foreground">
-        <T>Sign in to T3 Connect here, then in the app with the same account.</T>
+        <T>
+          Create a link in Settings, then scan its QR code in the app under Connect locally instead.
+        </T>
       </p>
-      {loadFailed ? (
-        <Button variant="outline" size="xs" onClick={retryClerkLoad}>
-          <T>Retry sign-in</T>
-        </Button>
-      ) : (
-        <Button variant="outline" size="xs" disabled={!isLoaded} onClick={openAuthPrompt}>
-          <T>Sign in to T3 Connect</T>
-        </Button>
-      )}
+      <p className="text-xs text-muted-foreground">
+        {isElectron ? (
+          <T>
+            Network access must be on there so your phone can reach this computer. Turning it on
+            restarts this app.
+          </T>
+        ) : (
+          <T>
+            Your phone must be able to reach this computer, so start the server with{" "}
+            <code>--lan</code>.
+          </T>
+        )}
+      </p>
+      <Button
+        variant="outline"
+        size="xs"
+        render={<Link to="/settings/access" hash="connections-environment" />}
+      >
+        {gt`Open Sharing & access`}
+      </Button>
     </>
   );
 }

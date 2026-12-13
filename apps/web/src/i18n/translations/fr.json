@@ -13227,9 +13227,6 @@
   "7f07dbeb56cf7789": ["Impossible de vérifier à nouveau les projets. ", ["error"]],
   "37594e7aadec2c39": "Téléphone",
   "a561dea696a57dbd": "App T3 Code pour iPhone et Android",
-  "d555ef79e7e50037": "Vérifier T3 Connect",
-  "13cf23e550bff7c3": "T3 Connect est activé, mais l’app ne parvient pas à joindre cet ordinateur.",
-  "2a87380f9cfca8b4": "Connecté. Partagez cet ordinateur pour que l’app puisse le joindre.",
   "cbd74fb932556cd7": "Vérifiez la commande, puis appuyez sur Enter pour l’exécuter.",
   "e0d076c5eb27f9e9": "Impossible d’ouvrir le terminal de configuration.",
   "3bc215a0bf819a72": "Préparation de la commande...",
@@ -13286,6 +13283,7 @@
     },
     "…"
   ],
+  "97082f08542437a3": "Pas encore pris en charge ici",
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
   "53d6f3510e1d2505": "Importez vos projets",
@@ -13315,11 +13313,19 @@
     }
   ],
   "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
-  "37c66042ce1906da": "Scannez avec votre téléphone pour obtenir l’app.",
-  "1b4364ef89b07f35": "Impossible de vérifier T3 Connect.",
-  "7b10d40dd15938e5": "Votre téléphone peut joindre cet ordinateur. Connectez-vous à l’app avec le même compte.",
-  "8330812e7b81f020": "T3 Connect est activé pour cet ordinateur. Connectez-vous à l’app avec le même compte.",
-  "b625d6ba3be34a56": "Connectez-vous à T3 Connect ici, puis dans l’app avec le même compte.",
+  "419e202d4109b507": "Scannez avec votre téléphone pour obtenir l’app T3 Code.",
+  "bdd46be6689bfacb": "Créez un lien dans les paramètres, puis scannez son code QR dans l’app, sous « Se connecter en local ».",
+  "621ed180b9203338": "L’accès réseau doit y être activé pour que votre téléphone puisse joindre cet ordinateur. L’activer redémarre cette app.",
+  "b628980561978203": [
+    "Votre téléphone doit pouvoir joindre cet ordinateur : démarrez le serveur avec",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
   "fc05a3512bf05489": "Vérification…",
   "8ea6b18a95b11d41": [
     "Exécutez",
@@ -18086,6 +18092,13 @@
   "dee7577532a78229": "Changer de compte",
   "8be9d7f3874364ef": "Réessayer la connexion",
   "54696ff0d5fe1b8e": "Se connecter",
+  "c51d4334dee53c13": [
+    "Se déconnecter de ",
+    ["provider"],
+    " sur ",
+    ["environment"],
+    " ? Cela supprime le jeton enregistré et arrête les fils en cours qui partagent cette connexion. L’historique des fils est conservé."
+  ],
   "71aecae4e088c882": [
     "Se déconnecter de ",
     ["provider"],

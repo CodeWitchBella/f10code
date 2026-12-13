@@ -13090,9 +13090,6 @@
   "7f07dbeb56cf7789": ["Kunde inte kontrollera projekten igen. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
   "a561dea696a57dbd": "T3 Code-appen för iPhone och Android",
-  "d555ef79e7e50037": "Kontrollera T3 Connect",
-  "13cf23e550bff7c3": "T3 Connect är på, men appen kan inte nå den här datorn.",
-  "2a87380f9cfca8b4": "Inloggad. Dela den här datorn så att appen kan nå den.",
   "cbd74fb932556cd7": "Granska kommandot och tryck sedan på Enter för att köra det.",
   "e0d076c5eb27f9e9": "Kunde inte öppna konfigurationsterminalen.",
   "3bc215a0bf819a72": "Förbereder kommando...",
@@ -13149,6 +13146,7 @@
     },
     "…"
   ],
+  "97082f08542437a3": "Stöds inte här än",
   "41c978af6006ea19": "Fler agenter i ACP Registry",
   "2e2db5059c528f47": "Bläddra",
   "53d6f3510e1d2505": "Ta med dina projekt",
@@ -13179,11 +13177,19 @@
     "-historik"
   ],
   "0070a15f6b693068": "Använd T3 Code på telefonen",
-  "37c66042ce1906da": "Skanna med telefonen för att skaffa appen.",
-  "1b4364ef89b07f35": "Kunde inte kontrollera T3 Connect.",
-  "7b10d40dd15938e5": "Din telefon kan nå den här datorn. Logga in i appen med samma konto.",
-  "8330812e7b81f020": "T3 Connect är på för den här datorn. Logga in i appen med samma konto.",
-  "b625d6ba3be34a56": "Logga in på T3 Connect här och sedan i appen med samma konto.",
+  "419e202d4109b507": "Skanna med telefonen för att skaffa T3 Code-appen.",
+  "bdd46be6689bfacb": "Skapa en länk i Inställningar och skanna sedan dess QR-kod i appen under ”Anslut lokalt i stället”.",
+  "621ed180b9203338": "Nätverksåtkomst måste vara på där för att telefonen ska nå den här datorn. När du slår på den startas den här appen om.",
+  "b628980561978203": [
+    "Telefonen måste kunna nå den här datorn, så starta servern med",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
   "fc05a3512bf05489": "Kontrollerar…",
   "8ea6b18a95b11d41": [
     "Kör",
@@ -17900,6 +17906,13 @@
   "dee7577532a78229": "Byt konto",
   "8be9d7f3874364ef": "Försök logga in igen",
   "54696ff0d5fe1b8e": "Anslut",
+  "c51d4334dee53c13": [
+    "Logga ut från ",
+    ["provider"],
+    " på ",
+    ["environment"],
+    "? Det tar bort den sparade tokenen och stoppar pågående trådar som delar den här inloggningen. Trådhistoriken behålls."
+  ],
   "71aecae4e088c882": [
     "Logga ut från ",
     ["provider"],

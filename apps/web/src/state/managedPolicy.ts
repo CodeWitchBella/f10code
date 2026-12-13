@@ -14,18 +14,20 @@ import { usePrimaryEnvironmentId } from "./environments";
 
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 
-/**
- * Whether an environment offers `driver`: its policy allows it, and a sandboxed server, which runs
- * agents only in VM threads, offers only Claude, the one agent those run.
- */
-export function isDriverOffered(
-  config: Pick<ServerConfig, "managedPolicy" | "sandboxMode"> | null | undefined,
-  driver: ProviderDriverKind,
-): boolean {
-  return (
-    isManagedDriverAllowed(config?.managedPolicy, driver) &&
-    (config?.sandboxMode !== true || driver === CLAUDE_DRIVER_KIND)
-  );
+type DriverRules = Pick<ServerConfig, "managedPolicy" | "sandboxMode"> | null | undefined;
+
+// A sandboxed server runs agents only in VM threads, and Claude is the one agent those run.
+const isSandboxBlocked = (config: DriverRules, driver: ProviderDriverKind) =>
+  config?.sandboxMode === true && driver !== CLAUDE_DRIVER_KIND;
+
+/** Whether an environment offers `driver`: its policy allows it and its sandbox can run it. */
+export function isDriverOffered(config: DriverRules, driver: ProviderDriverKind): boolean {
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && !isSandboxBlocked(config, driver);
+}
+
+/** Whether only the sandbox rules `driver` out. One the policy disallows is left unmentioned. */
+export function isDriverUnsupported(config: DriverRules, driver: ProviderDriverKind): boolean {
+  return isManagedDriverAllowed(config?.managedPolicy, driver) && isSandboxBlocked(config, driver);
 }
 
 /** The policy an environment's administrator applies, or undefined when it is unmanaged. */

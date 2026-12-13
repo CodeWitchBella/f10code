@@ -13189,9 +13189,6 @@
   "7f07dbeb56cf7789": ["Não foi possível verificar os projetos novamente. ", ["error"]],
   "37594e7aadec2c39": "Celular",
   "a561dea696a57dbd": "App do T3 Code para iPhone e Android",
-  "d555ef79e7e50037": "Verificar o T3 Connect",
-  "13cf23e550bff7c3": "O T3 Connect está ativado, mas o app não consegue acessar este computador.",
-  "2a87380f9cfca8b4": "Conectado. Compartilhe este computador para que o app consiga acessá-lo.",
   "cbd74fb932556cd7": "Revise o comando e pressione Enter para executá-lo.",
   "e0d076c5eb27f9e9": "Não foi possível abrir o terminal de configuração.",
   "3bc215a0bf819a72": "Preparando o comando...",
@@ -13248,6 +13245,7 @@
     },
     "…"
   ],
+  "97082f08542437a3": "Ainda sem suporte aqui",
   "41c978af6006ea19": "Mais agentes no ACP Registry",
   "2e2db5059c528f47": "Navegar",
   "53d6f3510e1d2505": "Traga seus projetos",
@@ -13277,11 +13275,19 @@
     }
   ],
   "0070a15f6b693068": "Use o T3 Code no seu celular",
-  "37c66042ce1906da": "Escaneie com o celular para baixar o app.",
-  "1b4364ef89b07f35": "Não foi possível verificar o T3 Connect.",
-  "7b10d40dd15938e5": "Seu celular consegue acessar este computador. Entre no app com a mesma conta.",
-  "8330812e7b81f020": "O T3 Connect está ativado neste computador. Entre no app com a mesma conta.",
-  "b625d6ba3be34a56": "Entre no T3 Connect aqui e depois no app com a mesma conta.",
+  "419e202d4109b507": "Escaneie com o celular para baixar o app T3 Code.",
+  "bdd46be6689bfacb": "Crie um link nas Configurações e escaneie o QR code dele no app, em “Conectar localmente”.",
+  "621ed180b9203338": "O acesso à rede precisa estar ativado lá para que seu celular alcance este computador. Ativá-lo reinicia este app.",
+  "b628980561978203": [
+    "Seu celular precisa alcançar este computador, então inicie o servidor com",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
   "fc05a3512bf05489": "Verificando…",
   "8ea6b18a95b11d41": [
     "Execute",
@@ -18034,6 +18040,13 @@
   "dee7577532a78229": "Trocar de conta",
   "8be9d7f3874364ef": "Tentar entrar novamente",
   "54696ff0d5fe1b8e": "Conectar",
+  "c51d4334dee53c13": [
+    "Sair de ",
+    ["provider"],
+    " em ",
+    ["environment"],
+    "? Isso exclui o token salvo e interrompe as threads em execução que compartilham este login. O histórico das threads é mantido."
+  ],
   "71aecae4e088c882": [
     "Sair de ",
     ["provider"],

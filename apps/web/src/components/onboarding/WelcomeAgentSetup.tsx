@@ -91,11 +91,14 @@ export function AgentRowLayout({
   detail,
   trailing,
   compact = false,
+  muted = false,
 }: {
   readonly provider: ServerProvider;
   readonly detail: ReactNode;
   readonly trailing: ReactNode;
   readonly compact?: boolean;
+  // An agent this computer cannot run.
+  readonly muted?: boolean;
 }) {
   const name = agentName(provider);
   return (
@@ -104,11 +107,17 @@ export function AgentRowLayout({
         <ProviderInstanceIcon
           driverKind={provider.driver}
           displayName={name}
-          iconClassName={compact ? "size-4" : "size-[18px]"}
+          iconClassName={cn(compact ? "size-4" : "size-[18px]", muted && "opacity-50 grayscale")}
         />
       </RowIcon>
       <div className="min-w-0 flex-1">
-        <span className={cn("block truncate text-sm text-foreground", !compact && "font-medium")}>
+        <span
+          className={cn(
+            "block truncate text-sm",
+            muted ? "text-muted-foreground" : "text-foreground",
+            !compact && "font-medium",
+          )}
+        >
           {name}
         </span>
         {detail ? (
@@ -444,6 +453,8 @@ export function useWelcomeSetup({
   /** Restarts the sign-in with another method, such as an API key instead of the browser. */
   const switchMethod = async (provider: ServerProvider, methodId: string) => {
     const instanceId = provider.instanceId;
+    // Stopping a sign-in this page did not start must not let the row start the default one.
+    signInBegunRef.current.add(instanceId);
     // A sign-in that still runs would only be returned by a new start.
     if (!(await stopRunningSignIn(instanceId))) return;
     setMethods((current) => new Map(current).set(instanceId, methodId));
@@ -1232,6 +1243,7 @@ function StepBody({
           {title}
           <ProviderAuthCredentialsForm
             key={step.interactionId}
+            description={auth?.methods?.find(({ id }) => id === step.interactionId)?.description}
             fields={step.fields}
             disabled={disabled}
             submitLabel={gt`Finish`}

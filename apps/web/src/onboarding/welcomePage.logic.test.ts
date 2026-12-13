@@ -1,7 +1,12 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import {
+  type ManagedPolicySummary,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupWelcomeAgents } from "./welcomePage.logic";
+import { groupWelcomeAgents, welcomeOffersPhone } from "./welcomePage.logic";
 
 function provider(name: string, overrides: Partial<ServerProvider> = {}): ServerProvider {
   return {
@@ -24,6 +29,7 @@ function provider(name: string, overrides: Partial<ServerProvider> = {}): Server
 const nameOf = (entry: ServerProvider) => entry.displayName ?? entry.driver;
 const names = (entries: ReadonlyArray<ServerProvider>) => entries.map(nameOf);
 const allowAll = () => true;
+const none = () => false;
 
 describe("groupWelcomeAgents", () => {
   it("lists agents on the computer by state, then name, and everything else by name", () => {
@@ -41,6 +47,7 @@ describe("groupWelcomeAgents", () => {
       undefined,
       nameOf,
       allowAll,
+      none,
     );
 
     expect(names(groups.found)).toEqual(["Claude", "Kiro", "Zeta"]);
@@ -70,10 +77,63 @@ describe("groupWelcomeAgents", () => {
       undefined,
       nameOf,
       allowAll,
+      none,
     );
 
     expect(names(groups.firstClass)).toEqual(["Claude", "Codex", "Antigravity"]);
     expect(names(groups.found)).toEqual(["Codex_Work", "Pi"]);
     expect(groups.readyCount).toBe(3);
+  });
+
+  it("keeps agents the server cannot run out of every other group", () => {
+    const claude = provider("Claude", { driver: ProviderDriverKind.make("claudeAgent") });
+    const codex = (name: string, id: string) =>
+      provider(name, {
+        driver: ProviderDriverKind.make("codex"),
+        instanceId: ProviderInstanceId.make(id),
+      });
+    const groups = groupWelcomeAgents(
+      [
+        codex("Codex_Work", "codex-work"),
+        codex("Codex", "codex"),
+        // Still being checked, which must not keep the page checking.
+        provider("Cursor", { installed: false, status: "warning", auth: { status: "unknown" } }),
+        provider("Goose", { driver: ProviderDriverKind.make("acpRegistry") }),
+        provider("Pi"),
+        claude,
+      ],
+      undefined,
+      nameOf,
+      (entry) => entry === claude,
+      // An administrator's policy hides Pi, so it is neither allowed nor unsupported.
+      (entry) => entry !== claude && entry.driver !== "pi",
+    );
+
+    expect(names(groups.unsupported)).toEqual(["Codex", "Cursor"]);
+    expect(names([...groups.firstClass, ...groups.found, ...groups.available])).toEqual(["Claude"]);
+    expect(groups.readyCount).toBe(1);
+    expect(groups.checking).toBe(false);
+  });
+});
+
+describe("welcomeOffersPhone", () => {
+  const policy = (limits: NonNullable<ManagedPolicySummary["limits"]>): ManagedPolicySummary => ({
+    organization: "Acme",
+    lockedSettings: [],
+    limits,
+  });
+
+  it.each([
+    { name: "this computer, with access to its links", offered: true },
+    { name: "another computer", isPrimary: false, offered: false },
+    { name: "no access to pairing links", canPair: false, offered: false },
+    {
+      name: "a policy against other devices",
+      policy: policy({ clients: ["desktop"] }),
+      offered: false,
+    },
+    { name: "a policy against T3 Connect only", policy: policy({ connect: false }), offered: true },
+  ])("$name: $offered", ({ offered, isPrimary = true, canPair = true, policy }) => {
+    expect(welcomeOffersPhone({ isPrimary, canPair, policy })).toBe(offered);
   });
 });

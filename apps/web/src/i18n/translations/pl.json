@@ -14241,9 +14241,6 @@
   "7f07dbeb56cf7789": ["Nie udało się ponownie sprawdzić projektów. ", ["error"]],
   "37594e7aadec2c39": "Telefon",
   "a561dea696a57dbd": "Aplikacja T3 Code na iPhone'a i Androida",
-  "d555ef79e7e50037": "Sprawdź T3 Connect",
-  "13cf23e550bff7c3": "T3 Connect jest włączone, ale aplikacja nie może uzyskać dostępu do tego komputera.",
-  "2a87380f9cfca8b4": "Zalogowano. Udostępnij ten komputer, aby aplikacja miała do niego dostęp.",
   "cbd74fb932556cd7": "Sprawdź polecenie, a następnie naciśnij Enter, aby je uruchomić.",
   "e0d076c5eb27f9e9": "Nie udało się otworzyć terminala konfiguracji.",
   "3bc215a0bf819a72": "Przygotowywanie polecenia...",
@@ -14324,6 +14321,7 @@
     },
     "…"
   ],
+  "97082f08542437a3": "Jeszcze nieobsługiwane tutaj",
   "41c978af6006ea19": "Więcej agentów w rejestrze ACP",
   "2e2db5059c528f47": "Przeglądaj",
   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
@@ -14354,11 +14352,19 @@
     " "
   ],
   "0070a15f6b693068": "Korzystaj z T3 Code na telefonie",
-  "37c66042ce1906da": "Zeskanuj telefonem, aby pobrać aplikację.",
-  "1b4364ef89b07f35": "Nie udało się sprawdzić T3 Connect.",
-  "7b10d40dd15938e5": "Twój telefon ma dostęp do tego komputera. Zaloguj się do aplikacji tym samym kontem.",
-  "8330812e7b81f020": "T3 Connect jest włączone dla tego komputera. Zaloguj się do aplikacji tym samym kontem.",
-  "b625d6ba3be34a56": "Zaloguj się do T3 Connect tutaj, a następnie w aplikacji tym samym kontem.",
+  "419e202d4109b507": "Zeskanuj telefonem, aby pobrać aplikację T3 Code.",
+  "bdd46be6689bfacb": "Utwórz link w Ustawieniach, a potem zeskanuj jego kod QR w aplikacji w sekcji „Zamiast tego połącz lokalnie”.",
+  "621ed180b9203338": "Dostęp sieciowy musi być tam włączony, aby telefon mógł połączyć się z tym komputerem. Włączenie go uruchamia tę aplikację ponownie.",
+  "b628980561978203": [
+    "Telefon musi móc połączyć się z tym komputerem, więc uruchom serwer z opcją",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
   "fc05a3512bf05489": "Sprawdzanie…",
   "8ea6b18a95b11d41": [
     "Uruchom",
@@ -19422,6 +19428,13 @@
   "dee7577532a78229": "Zmień konto",
   "8be9d7f3874364ef": "Ponów logowanie",
   "54696ff0d5fe1b8e": "Połącz",
+  "c51d4334dee53c13": [
+    "Wylogować ",
+    ["provider"],
+    " na ",
+    ["environment"],
+    "? Spowoduje to usunięcie zapisanego tokena i zatrzymanie działających wątków, które współdzielą to logowanie. Historia wątków zostanie zachowana."
+  ],
   "71aecae4e088c882": [
     "Wylogować ",
     ["provider"],

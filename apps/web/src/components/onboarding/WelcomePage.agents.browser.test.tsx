@@ -381,6 +381,17 @@ it.each([
   );
   expect(listed).toEqual(row.offered);
   expect(pageText().includes("Set up all")).toBe(!row.sandboxMode);
+
+  if (!row.sandboxMode) return;
+  // The sandbox's other agents wait under the fold, named but with nothing to press.
+  const moreAgents = button("Add more agents");
+  expect(moreAgents.querySelectorAll("[aria-hidden] svg, [aria-hidden] img")).toHaveLength(2);
+  await act(async () => moreAgents.click());
+  await vi.waitFor(() => expect(pageText()).toContain("Codex"));
+  expect(pageText()).toContain("Antigravity");
+  expect(pageText().split("Not supported here yet")).toHaveLength(3);
+  const panel = document.getElementById(moreAgents.getAttribute("aria-controls")!)!;
+  expect(panel.querySelectorAll("button, a, [tabindex]")).toHaveLength(0);
 });
 
 it("signs in to Claude Code with a pasted code, opening claude.ai only when asked", async () => {
@@ -543,6 +554,50 @@ it("offers the server's other sign-in methods and a terminal, and restarts with 
   await vi.waitFor(() => expect(state.startProviderAuth).toHaveBeenCalledTimes(2));
   expect(state.cancelProviderAuth).toHaveBeenCalledOnce();
   expect(state.startProviderAuth.mock.calls[1]![0].input.methodId).toBe("console");
+});
+
+it("switches a sign-in that already ran to a token, without starting the default one again", async () => {
+  setup([agent("claudeAgent", "Claude Code", signedOut), agent("codex", "Codex")]);
+  const browser = claudeBrowser(true);
+  const methods = [
+    ...browser.methods!,
+    {
+      id: "setupToken",
+      name: "Long-lived token",
+      description: "Run claude setup-token, then paste the token.",
+      type: "credentials" as const,
+    },
+  ];
+  // Welcome reopens while a sign-in it started earlier still runs.
+  setAuth("claudeAgent", signIn("claudeAgent", { ...browser, methods }));
+  signInsStartWith({
+    claudeAgent: {
+      flowId: "token-flow",
+      methods,
+      interaction: {
+        type: "credentials",
+        id: "setupToken",
+        fields: [{ name: "token", label: "Token", secret: true }],
+      },
+    },
+  });
+  const stopped = Promise.withResolvers<unknown>();
+  state.cancelProviderAuth.mockReturnValue(stopped.promise);
+  await using _screen = await mountWelcome();
+
+  await click("Set up Claude Code");
+  await click("Other ways to sign in");
+  await click("Long-lived token");
+  // The stopped state reaches the row before the cancel answers.
+  await act(async () =>
+    setAuth("claudeAgent", signIn("claudeAgent", { phase: "cancelled", methods })),
+  );
+  await act(async () => stopped.resolve(AsyncResult.success(undefined)));
+  await vi.waitFor(() =>
+    expect(pageText()).toContain("Run claude setup-token, then paste the token."),
+  );
+  expect(state.startProviderAuth).toHaveBeenCalledOnce();
+  expect(state.startProviderAuth.mock.calls[0]![0].input.methodId).toBe("setupToken");
 });
 
 it("stops a sign-in that was still starting when setup is cancelled", async () => {

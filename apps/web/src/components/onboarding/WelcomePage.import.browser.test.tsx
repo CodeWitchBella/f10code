@@ -1,5 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
@@ -10,7 +12,6 @@ import {
   type AgentSessionProjectCandidate,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  type EnvironmentCloudLinkStateResult,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -40,11 +41,6 @@ const state = vi.hoisted(() => ({
   scan: vi.fn(),
   refreshScan: vi.fn(),
   waitForProject: vi.fn(),
-  cloud: false,
-  auth: { isLoaded: true, isSignedIn: false, userId: null as string | null },
-  linkState: null as unknown,
-  linkError: null as string | null,
-  refreshLinkState: vi.fn(),
   scanError: null as string | null,
   scanPending: false,
   runningTerminalIds: null as unknown,
@@ -60,34 +56,6 @@ vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
     createEnvironmentSessionAtoms: ((runtime: never) => ({
       ...actual.createEnvironmentSessionAtoms(runtime),
       sessionStateAtom: (id: EnvironmentId) => state.sessions.get(id),
-    })) as never,
-  };
-});
-vi.mock(import("../../cloud/publicConfig"), async (original) => ({
-  ...(await original()),
-  hasCloudPublicConfig: () => state.cloud,
-}));
-vi.mock(import("@clerk/react"), async (original) => ({
-  ...(await original()),
-  useAuth: (() => state.auth) as never,
-}));
-vi.mock(import("../clerk/clerkLoadFailure"), async (original) => ({
-  ...(await original()),
-  useClerkLoadFailed: () => false,
-}));
-vi.mock(import("../clerk/useT3ConnectAuthPrompt"), async (original) => ({
-  ...(await original()),
-  useT3ConnectAuthPrompt: (() => ({ openAuthPrompt: () => {} })) as never,
-}));
-vi.mock(import("../../cloud/cloudLinkState"), async (original) => {
-  const { useAtomValue } = await import("@effect/atom-react");
-  return {
-    ...(await original()),
-    useCloudLinkState: (() => ({
-      data: useAtomValue(state.linkState as Atom.Atom<EnvironmentCloudLinkStateResult | null>),
-      error: state.linkError,
-      isPending: false,
-      refresh: state.refreshLinkState,
     })) as never,
   };
 });
@@ -363,11 +331,6 @@ function setup() {
   state.scan.mockReset();
   state.refreshScan.mockReset();
   state.waitForProject.mockReset().mockImplementation(waitForRecordedProject);
-  state.cloud = false;
-  state.auth = { isLoaded: true, isSignedIn: false, userId: null };
-  state.linkState = Atom.make<EnvironmentCloudLinkStateResult | null>(null).pipe(Atom.keepAlive);
-  state.linkError = null;
-  state.refreshLinkState.mockReset();
   state.scanError = null;
   state.scanPending = false;
   state.runningTerminalIds = Atom.make<ReadonlyArray<string>>([]).pipe(Atom.keepAlive);
@@ -401,6 +364,33 @@ it("reads no agent history until Find my projects is pressed, which can also all
       },
     },
   });
+  await vi.waitFor(() => button("Import 2 projects and start"));
+});
+
+it("pairs a phone through Settings, and still shows the found projects on return", async () => {
+  using _now = setup();
+  appAtomRegistry.set(
+    sessionAtom(primaryId),
+    AsyncResult.success(
+      session([AuthOrchestrationOperateScope, AuthAccessReadScope, AuthAccessWriteScope]),
+    ),
+  );
+  {
+    await using _screen = await mountWelcome();
+    await vi.waitFor(() => button("Import 2 projects and start"));
+    const phone = [...document.querySelectorAll("section")].find((section) =>
+      section.textContent?.includes("Use T3 Code on your phone"),
+    )!;
+    await act(async () => phone.querySelector("button")!.click());
+    await vi.waitFor(() =>
+      expect(phone.querySelector("a")?.getAttribute("href")).toBe(
+        "/settings/access#connections-environment",
+      ),
+    );
+    expect(phone.textContent).not.toContain("T3 Connect");
+  }
+  // Settings replaces this page, so coming back mounts it again.
+  await using _screen = await mountWelcome({ findProjects: false });
   await vi.waitFor(() => button("Import 2 projects and start"));
 });
 

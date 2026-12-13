@@ -9,7 +9,7 @@ The Welcome page runs on a fresh local installation to help you verify an agent,
 
 ## Agents
 
-Claude Code, Codex, and Antigravity are always listed first. Other agents on the computer follow, then **Add more agents** for everything else.
+Claude Code, Codex, and Antigravity are always listed first. Other agents on the computer follow, then **Add more agents** for everything else. In the [Flatpak](./flatpak.md), which runs only Claude, the others are listed there as not supported.
 
 **Set up** opens one agent and walks you through numbered steps. Only one agent is open at a time.
 
@@ -29,11 +29,17 @@ Projects and the phone open once one agent is ready. Click **Start** then, or **
 
 ## Phone
 
-Select **Set up** to scan the QR code for iOS or Android, then sign in to T3 Connect on both devices. If T3 Connect is unavailable or disabled by policy, pair with a code from **Settings → Sharing & access**.
+Select **Set up** and scan the QR code to get the T3 Code app for iOS or Android. Then pair it with this computer:
+
+1. Press **Open Sharing & access**. Your phone must be able to reach this computer over the network: in the desktop app, turn on **Network access** there, which restarts the app. If you started the server from a terminal, start it with `--lan`.
+2. Under **Authorized clients**, press **Create link** to show its QR code. Close Settings to get back to the Welcome page.
+3. In the mobile app, choose **Connect locally instead** and scan that code.
+
+The section needs permission to manage this computer's authorized clients, and is hidden when your organization's policy blocks other devices. For access away from your network, see [Remote access](./remote-access.md).
 
 ## Projects and conversation import
 
-T3 Code scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi sessions).
+T3 Code scans directories used by Claude Code, Codex, and Pi (turn on Pi under **Add more agents** to include Pi sessions). After you press **Find my projects**, the Welcome page remembers that choice on this device until setup is finished.
 
 - Git repositories active in the last 30 days with at least three conversations are pre-selected (excluding already-added projects, Codex scratch directories, and `Downloads`). Use **Review all** to customize the selection.
 - Conversations active in the last 30 days are imported so you can continue them in T3 Code.

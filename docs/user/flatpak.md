@@ -101,7 +101,7 @@ flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
 ## Not in the Flatpak
 
 - Threads and terminals that run directly on your computer, and agents other than Claude.
-- Tailscale; LAN and T3 Connect work.
+- Tailscale and T3 Connect. To reach the app from your phone or another computer on the same network, [pair over a LAN](./remote-access.md#pair-over-a-lan-or-private-network).
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
 - Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel (remote device hosts work).
 

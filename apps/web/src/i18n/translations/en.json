@@ -12939,9 +12939,6 @@
   "7f07dbeb56cf7789": ["Could not check projects again. ", ["error"]],
   "37594e7aadec2c39": "Phone",
   "a561dea696a57dbd": "T3 Code app for iPhone and Android",
-  "d555ef79e7e50037": "Check T3 Connect",
-  "13cf23e550bff7c3": "T3 Connect is on, but the app cannot reach this computer.",
-  "2a87380f9cfca8b4": "Signed in. Share this computer so the app can reach it.",
   "cbd74fb932556cd7": "Review the command, then press Enter to run it.",
   "e0d076c5eb27f9e9": "Could not open the setup terminal.",
   "3bc215a0bf819a72": "Preparing command...",
@@ -12998,6 +12995,7 @@
     },
     "…"
   ],
+  "97082f08542437a3": "Not supported here yet",
   "41c978af6006ea19": "More agents in the ACP Registry",
   "2e2db5059c528f47": "Browse",
   "53d6f3510e1d2505": "Bring in your projects",
@@ -13028,11 +13026,19 @@
     " history"
   ],
   "0070a15f6b693068": "Use T3 Code on your phone",
-  "37c66042ce1906da": "Scan with your phone to get the app.",
-  "1b4364ef89b07f35": "Could not check T3 Connect.",
-  "7b10d40dd15938e5": "Your phone can reach this computer. Sign in to the app with the same account.",
-  "8330812e7b81f020": "T3 Connect is on for this computer. Sign in to the app with the same account.",
-  "b625d6ba3be34a56": "Sign in to T3 Connect here, then in the app with the same account.",
+  "419e202d4109b507": "Scan with your phone to get the T3 Code app.",
+  "bdd46be6689bfacb": "Create a link in Settings, then scan its QR code in the app under Connect locally instead.",
+  "621ed180b9203338": "Network access must be on there so your phone can reach this computer. Turning it on restarts this app.",
+  "b628980561978203": [
+    "Your phone must be able to reach this computer, so start the server with",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
   "fc05a3512bf05489": "Checking…",
   "8ea6b18a95b11d41": [
     "Run",
@@ -17784,6 +17790,13 @@
   "dee7577532a78229": "Change account",
   "8be9d7f3874364ef": "Retry sign-in",
   "54696ff0d5fe1b8e": "Connect",
+  "c51d4334dee53c13": [
+    "Sign out of ",
+    ["provider"],
+    " on ",
+    ["environment"],
+    "? This deletes the saved token and stops running threads that share this sign-in. Thread history is kept."
+  ],
   "71aecae4e088c882": [
     "Sign out of ",
     ["provider"],

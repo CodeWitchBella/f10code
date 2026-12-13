@@ -178,15 +178,22 @@ export function agentSetupSteps(input: {
   readonly canAuthenticate: boolean;
 }): { readonly steps: ReadonlyArray<AgentSetupStep>; readonly current: number } {
   const { phase, auth, marks } = input;
+  // Saving a credential can rebuild the agent, whose status is unknown until its first check ends.
+  const checkingSignIn = phase === "wait" && (isAuthRunning(auth) || auth?.phase === "succeeded");
   const installing =
-    phase === "wait" || phase === "turnOn" || phase === "install" || phase === "terminalInstall";
+    (phase === "wait" && !checkingSignIn) ||
+    phase === "turnOn" ||
+    phase === "install" ||
+    phase === "terminalInstall";
   const install: AgentSetupStep = {
     kind: phase === "terminalInstall" ? "terminalInstall" : "install",
   };
   const signIn =
     phase === "terminalSignIn" || (installing && !input.canAuthenticate)
       ? [{ kind: "terminalSignIn" } as const]
-      : signInSteps(auth);
+      : checkingSignIn && auth?.phase === "succeeded"
+        ? [{ kind: "signIn", status: "verifying", message: null } as const]
+        : signInSteps(auth);
   const steps = [install, ...signIn];
   if (phase === "done") return { steps, current: steps.length };
   if (installing) return { steps, current: 0 };

@@ -274,6 +274,28 @@ describe("agentSetupSteps", () => {
     expect(steps("done", null).current).toBe(2);
   });
 
+  it("stays on the sign-in while the agent's status is checked again after it", () => {
+    for (const phase of ["verifying", "succeeded"] as const) {
+      expect(
+        agentSetupSteps({
+          phase: "wait",
+          auth: auth({ phase }),
+          marks: NO_SETUP_MARKS,
+          canAuthenticate: true,
+        }),
+      ).toEqual({
+        steps: [{ kind: "install" }, { kind: "signIn", status: "verifying", message: null }],
+        current: 1,
+      });
+    }
+    // A code the user is still pasting keeps its form.
+    expect(steps("wait", browser(true), { opened: true })).toEqual({
+      kinds: ["install", "openPage", "pasteCode"],
+      current: 2,
+    });
+    expect(steps("wait", auth({ phase: "idle" })).current).toBe(0);
+  });
+
   it("falls back to a terminal for what an older server cannot do", () => {
     expect(steps("terminalInstall", null, {}, false)).toEqual({
       kinds: ["terminalInstall", "terminalSignIn"],

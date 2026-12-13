@@ -13147,9 +13147,6 @@
   "7f07dbeb56cf7789": ["No se pudieron volver a comprobar los proyectos. ", ["error"]],
   "37594e7aadec2c39": "Teléfono",
   "a561dea696a57dbd": "App de T3 Code para iPhone y Android",
-  "d555ef79e7e50037": "Comprobar T3 Connect",
-  "13cf23e550bff7c3": "T3 Connect está activado, pero la app no puede acceder a este equipo.",
-  "2a87380f9cfca8b4": "Sesión iniciada. Comparte este equipo para que la app pueda acceder a él.",
   "cbd74fb932556cd7": "Revisa el comando y pulsa Enter para ejecutarlo.",
   "e0d076c5eb27f9e9": "No se pudo abrir la terminal de configuración.",
   "3bc215a0bf819a72": "Preparando el comando...",
@@ -13214,6 +13211,7 @@
     },
     "…"
   ],
+  "97082f08542437a3": "Aún no compatible aquí",
   "41c978af6006ea19": "Más agentes en el ACP Registry",
   "2e2db5059c528f47": "Explorar",
   "53d6f3510e1d2505": "Trae tus proyectos",
@@ -13243,11 +13241,19 @@
     }
   ],
   "0070a15f6b693068": "Usa T3 Code en tu teléfono",
-  "37c66042ce1906da": "Escanéalo con tu teléfono para obtener la app.",
-  "1b4364ef89b07f35": "No se pudo comprobar T3 Connect.",
-  "7b10d40dd15938e5": "Tu teléfono puede acceder a este equipo. Inicia sesión en la app con la misma cuenta.",
-  "8330812e7b81f020": "T3 Connect está activado en este equipo. Inicia sesión en la app con la misma cuenta.",
-  "b625d6ba3be34a56": "Inicia sesión en T3 Connect aquí y luego en la app con la misma cuenta.",
+  "419e202d4109b507": "Escanéalo con tu teléfono para obtener la app T3 Code.",
+  "bdd46be6689bfacb": "Crea un enlace en Ajustes y escanea su código QR en la app, en «Conectar en local».",
+  "621ed180b9203338": "El acceso a la red debe estar activado allí para que tu teléfono pueda llegar a este ordenador. Al activarlo, esta app se reinicia.",
+  "b628980561978203": [
+    "Tu teléfono debe poder llegar a este ordenador, así que inicia el servidor con",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
   "fc05a3512bf05489": "Comprobando…",
   "8ea6b18a95b11d41": [
     "Ejecuta",
@@ -17996,6 +18002,13 @@
   "dee7577532a78229": "Cambiar de cuenta",
   "8be9d7f3874364ef": "Reintentar inicio de sesión",
   "54696ff0d5fe1b8e": "Conectar",
+  "c51d4334dee53c13": [
+    "¿Cerrar sesión en ",
+    ["provider"],
+    " en ",
+    ["environment"],
+    "? Se elimina el token guardado y se detienen los hilos en curso que comparten este inicio de sesión. Se conserva el historial de los hilos."
+  ],
   "71aecae4e088c882": [
     "¿Cerrar sesión en ",
     ["provider"],

@@ -13290,9 +13290,6 @@
   "7f07dbeb56cf7789": ["Projekte konnten nicht erneut geprüft werden. ", ["error"]],
   "37594e7aadec2c39": "Smartphone",
   "a561dea696a57dbd": "T3-Code-App für iPhone und Android",
-  "d555ef79e7e50037": "T3 Connect prüfen",
-  "13cf23e550bff7c3": "T3 Connect ist aktiv, aber die App kann diesen Computer nicht erreichen.",
-  "2a87380f9cfca8b4": "Angemeldet. Gib diesen Computer frei, damit die App ihn erreichen kann.",
   "cbd74fb932556cd7": "Prüfe den Befehl und drücke dann Enter, um ihn auszuführen.",
   "e0d076c5eb27f9e9": "Das Einrichtungsterminal konnte nicht geöffnet werden.",
   "3bc215a0bf819a72": "Befehl wird vorbereitet...",
@@ -13354,6 +13351,7 @@
     },
     " wird geprüft…"
   ],
+  "97082f08542437a3": "Hier noch nicht unterstützt",
   "41c978af6006ea19": "Weitere Agenten in der ACP Registry",
   "2e2db5059c528f47": "Durchsuchen",
   "53d6f3510e1d2505": "Bring deine Projekte mit",
@@ -13384,11 +13382,19 @@
     "-Verlauf"
   ],
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
-  "37c66042ce1906da": "Scanne mit deinem Smartphone, um die App zu holen.",
-  "1b4364ef89b07f35": "T3 Connect konnte nicht geprüft werden.",
-  "7b10d40dd15938e5": "Dein Smartphone kann diesen Computer erreichen. Melde dich in der App mit demselben Konto an.",
-  "8330812e7b81f020": "T3 Connect ist für diesen Computer aktiv. Melde dich in der App mit demselben Konto an.",
-  "b625d6ba3be34a56": "Melde dich hier bei T3 Connect an und dann in der App mit demselben Konto.",
+  "419e202d4109b507": "Scanne mit deinem Smartphone, um die T3 Code App zu holen.",
+  "bdd46be6689bfacb": "Erstelle in den Einstellungen einen Link und scanne dann seinen QR-Code in der App unter „Stattdessen lokal verbinden“.",
+  "621ed180b9203338": "Dort muss der Netzwerkzugriff aktiv sein, damit dein Smartphone diesen Computer erreichen kann. Das Aktivieren startet diese App neu.",
+  "b628980561978203": [
+    "Dein Smartphone muss diesen Computer erreichen können. Starte den Server deshalb mit",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "--lan"
+    },
+    "."
+  ],
   "fc05a3512bf05489": "Wird geprüft…",
   "8ea6b18a95b11d41": [
     "Führe",
@@ -18083,6 +18089,13 @@
   "dee7577532a78229": "Konto wechseln",
   "8be9d7f3874364ef": "Anmeldung wiederholen",
   "54696ff0d5fe1b8e": "Verbinden",
+  "c51d4334dee53c13": [
+    "Von ",
+    ["provider"],
+    " auf ",
+    ["environment"],
+    " abmelden? Dadurch wird das gespeicherte Token gelöscht und laufende Threads mit dieser Anmeldung werden beendet. Der Thread-Verlauf bleibt erhalten."
+  ],
   "71aecae4e088c882": [
     "Von ",
     ["provider"],
