@@ -1,8 +1,9 @@
 name: F10 release
 
-# Builds F10 Code for Linux x64 and arm64 through upstream's release-desktop.yml. The nightly run
-# publishes the nightly, then starts a stable run of the same commit, which stages its build for
-# f10-promote.yml to make Stable a week later. Runbook: docs/operations/06_f10-release.md.
+# Builds F10 Code for Linux x64 and arm64 through upstream's release-desktop.yml. The scheduled
+# nightly run publishes the nightly, then starts a stable run of the same commit, which stages its
+# build for f10-promote.yml to make Stable a week later. A nightly run by hand only publishes the
+# nightly. Runbook: docs/operations/06_f10-release.md.
 
 on:
   schedule:
@@ -46,6 +47,7 @@ jobs:
       sha: ${{ steps.resolve.outputs.sha }}
       version: ${{ steps.resolve.outputs.version }}
       nightly: ${{ steps.resolve.outputs.nightly }}
+      stage: ${{ steps.resolve.outputs.stage }}
     steps:
       # The version counts commits since upstream's last stable tag, so this needs the history.
       - name: Checkout
@@ -63,9 +65,23 @@ jobs:
           sha="$(git rev-parse HEAD)"
           nightly="$(git tag --points-at "$sha" --list 'f10/v*-nightly.*' | sed 's#^f10/v##' | sort -V | tail -1)"
           build=true
-          if [[ "$GITHUB_EVENT_NAME" == schedule && -n "$nightly" ]]; then
-            echo "::notice::Nothing changed since nightly $nightly."
-            build=false
+          stage=false
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            stage=true
+            if [[ -n "$nightly" ]]; then
+              echo "::notice::Nothing changed since nightly $nightly."
+              build=false
+              # A nightly run by hand starts no stable build, so its commit may still need one.
+              stable="$(scripts/f10-release.sh version stable "$sha")"
+              for key in "staging/v$stable/STAGED" "releases/v$stable/SHA256SUMS"; do
+                status="$(curl -sSI --retry 3 -o /dev/null -w '%{http_code}' "https://f10code.app/$key")"
+                case "$status" in
+                  200) stage=false ;;
+                  404) ;;
+                  *) echo "::error::https://f10code.app/$key answered HTTP $status."; exit 1 ;;
+                esac
+              done
+            fi
           fi
           if [[ "$CHANNEL" == stable && "$PUBLISH" == true && -z "$nightly" ]]; then
             echo "::error::A stable build stages the commit of a published nightly; ${sha:0:10} has none."
@@ -78,6 +94,7 @@ jobs:
             echo "sha=$sha"
             echo "version=$version"
             echo "nightly=$nightly"
+            echo "stage=$stage"
           } >> "$GITHUB_OUTPUT"
 
   # The platform-independent JS, as release.yml's build_bundle makes it, minus the relay settings.
@@ -230,9 +247,8 @@ jobs:
     timeout-minutes: 30
     environment: f10-release
     permissions:
-      # Tags the release and starts the stable run.
+      # Tags the release.
       contents: write
-      actions: write
     concurrency:
       group: f10-feed
       cancel-in-progress: false
@@ -285,17 +301,33 @@ jobs:
         if: env.CHANNEL == 'nightly'
         run: scripts/f10-release.sh publish release "$VERSION" "$SHA"
 
-      - name: Start the stable build of this commit
-        if: env.CHANNEL == 'nightly'
-        run: gh workflow run f10-release.yml --ref "$GITHUB_REF_NAME" -f channel=stable -f ref="$SHA"
-
       - name: Stage for Stable
         if: env.CHANNEL == 'stable'
         run: scripts/f10-release.sh stage release "$VERSION" "$SHA" "$NIGHTLY"
 
+  # Runs without a build too, for a commit whose nightly was published by hand.
+  start_stable:
+    name: Start the stable build
+    needs: [preflight, publish]
+    if: >-
+      ${{ !cancelled() && needs.preflight.outputs.stage == 'true'
+      && (needs.publish.result == 'success' || needs.preflight.outputs.build == 'false') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.preflight.outputs.sha }}
+    steps:
+      - name: Start the stable build of this commit
+        run: >-
+          gh workflow run f10-release.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+          -f channel=stable -f ref="$SHA"
+
   # The Flatpak is built from the x64 .deb and server archive. It is x86-64 only, as it runs VM
-  # threads only; publish marks its arm64 branches end-of-life. Nothing waits for it: a failed
-  # Flatpak never holds back the AppImage, .deb or server.
+  # threads only. Nothing waits for it: a failed Flatpak never holds back the AppImage, .deb or
+  # server.
   # It bundles the pinned VM host binaries the mirror job uploads, so it waits for that job when it
   # runs; without it (publish off) a new pin isn't on f10code.app yet.
   flatpak:
@@ -344,6 +376,34 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install the Flatpak SDK
+        id: deps
+        run: |
+          set -euo pipefail
+          key="$(scripts/f10-flatpak.sh deps)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      # git, squashfs-tools and e2fsprogs take over two minutes to compile, and change only with
+      # the manifest or the SDK.
+      - name: Restore built tools
+        id: tools
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .flatpak-builder
+          key: flatpak-tools-${{ matrix.arch }}-${{ steps.deps.outputs.key }}
+
+      - name: Build tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: scripts/f10-flatpak.sh tools
+
+      # Before the build, which adds the release's files to the folder.
+      - name: Save built tools
+        if: steps.tools.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .flatpak-builder
+          key: ${{ steps.tools.outputs.cache-primary-key }}
 
       - name: Build
         run: |

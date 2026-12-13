@@ -9,6 +9,10 @@ usage() {
   cat <<'EOF'
 Usage: scripts/f10-flatpak.sh <command>
 
+  deps                          Install what the manifest builds with, and print the key its
+                                built tools are cached under
+  tools                         Build the manifest's from-source tools into .flatpak-builder/,
+                                which CI caches; build does it itself when they're missing
   build <deb> <server-archive> <nightly|stable> <out.tar>
                                 Build the Flatpak of this architecture into an unsigned OSTree
                                 repository, tarred
@@ -17,7 +21,7 @@ Usage: scripts/f10-flatpak.sh <command>
   publish <dir> <version> <nightly|stable>
                                 Commit the builds in dir (tarred repositories, or bundles staged
                                 before them) to the repository's branch, signed; skip ARM64
-                                builds and mark the branch's ARM64 ref end-of-life
+                                builds
   pending                       Print the newest promoted build waiting in flatpak/pending/;
                                 exit 3 when none waits
   publish-pending               Publish that build to the stable branch, then drop it and any
@@ -44,10 +48,10 @@ feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://f10code.app}"
 repo_url="$site_url/flatpak/repo/"
 flathub=https://dl.flathub.org/repo/flathub.flatpakrepo
+manifest="$root/packaging/flatpak/$app_id.yml"
+# The first module built from the release rather than from source.
+release_module=f10code
 immutable="Cache-Control: public, max-age=31536000, immutable"
-# The Flatpak is x86-64 only from the sandboxed release on, as it runs VM threads only. Installs keep
-# this message for good, so it names the landing page, which offers both for ARM64.
-arm64_end_of_life="F10 Code's Flatpak is x86-64 only now, as its VM threads are. On ARM64, install the AppImage or the .deb from https://f10code.app instead."
 fresh="Cache-Control: no-cache"
 
 # Global, for the EXIT traps that remove them.
@@ -112,6 +116,36 @@ fetch_pinned() {
     die "nix build ./nix#$name is not the pinned $sha; bump the pin in guestImage.ts"
 }
 
+manifest_value() { sed -n "s/^$1: *//p" "$manifest" | tr -d '"'; }
+
+# Without the related refs (locales, GL drivers) flatpak-builder's --install-deps-from adds: no
+# module uses them, and they are half the download.
+install_deps() {
+  local runtime_version sdk platform base
+  runtime_version="$(manifest_value runtime-version)"
+  sdk="$(manifest_value sdk)//$runtime_version"
+  platform="$(manifest_value runtime)//$runtime_version"
+  base="$(manifest_value base)//$(manifest_value base-version)"
+  flatpak remote-add --user --if-not-exists flathub "$flathub"
+  flatpak install --user --noninteractive --or-update --no-related flathub "$sdk" "$platform" "$base" >&2
+  # flatpak-builder rebuilds every module when the SDK or the base changes.
+  {
+    cat "$manifest"
+    flatpak info --user --show-commit "$sdk"
+    flatpak info --user --show-commit "$base"
+  } | sha256sum | cut -d' ' -f1
+}
+
+# rofiles-fuse needs FUSE, which CI runners lack; it only guards against builds editing the base.
+run_builder() { flatpak-builder --user --disable-rofiles-fuse --force-clean "$@"; }
+
+# Stops before the release's files, which would make the cache gigabytes that no later build reuses.
+cmd_tools() {
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  run_builder --stop-at="$release_module" "$work/build" "$manifest"
+}
+
 cmd_build() {
   local deb="$1" archive="$2" branch="$3" out="$4" references name
   local -A pins=()
@@ -120,7 +154,7 @@ cmd_build() {
   [[ -f "$archive" ]] || die "$archive is missing"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  cp "$root/packaging/flatpak/$app_id.yml" "$root/packaging/flatpak/f10code.sh" "$work/"
+  cp "$manifest" "$root/packaging/flatpak/f10code.sh" "$work/"
   cp "$deb" "$work/f10code.deb"
   cp "$archive" "$work/server.tar.gz"
   # The manifest builds them on x86_64 only (only-arches), as VMs run nowhere else.
@@ -132,10 +166,8 @@ cmd_build() {
       fetch_pinned "$name" "${pins[$name]}" "$work/f10-vm/$name"
     done
   fi
-  flatpak remote-add --user --if-not-exists flathub "$flathub"
-  # rofiles-fuse needs FUSE, which CI runners lack; it only guards against builds editing the base.
-  flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
-    --default-branch="$branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
+  install_deps >/dev/null
+  run_builder --default-branch="$branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
   # The installed bytes, so nothing in the build (stripping, say) can change what the broker runs.
   for name in "${!pins[@]}"; do
     sha256sum --quiet -c - <<<"${pins[$name]}  $work/build/files/$vm_directory/$name" ||
@@ -162,11 +194,12 @@ cmd_stage() {
 }
 
 # Each publish commits to a copy of the published repository: the newest commit of every app
-# branch, pulled from f10code.app, so the new summary still lists the other branch and
-# architectures. Only objects the bucket lacks go up, all before the refs and summary that name
-# them; nothing is ever deleted, so older commits stay installable.
+# branch, pulled from f10code.app, so the new summary still lists the other branch. Of those
+# commits it pulls only what the summary and appstream branches are made from: the app itself is
+# about 1 GB, and the bucket has it already. Only objects the bucket lacks go up, all before the
+# refs and summary that name them. No object is ever deleted, so older commits stay installable.
 cmd_publish() {
-  local dir="$1" version="$2" branch="$3" repo keyid build import ref name arm64_build=""
+  local dir="$1" version="$2" branch="$3" repo keyid build import ref name
   local -a builds refs
   check_branch "$branch"
   [[ -n "${F10_FLATPAK_GPG_PRIVATE_KEY:-}" ]] ||
@@ -194,10 +227,12 @@ cmd_publish() {
     ostree --repo="$repo" remote add --set=gpg-verify-summary=true --gpg-import="$work/key.gpg" \
       published "$repo_url"
     listing="$(ostree --repo="$repo" remote refs published)"
-    mapfile -t refs < <(sed -n 's#^published:\(app/\)#\1#p' <<<"$listing")
+    # x86-64 only: ARM64 refs published before the Flatpak dropped it leave the summary here.
+    mapfile -t refs < <(sed -n 's#^published:\(app/[^/]*/x86_64/\)#\1#p' <<<"$listing")
     if ((${#refs[@]} > 0)); then
       log "Pulling ${refs[*]}"
-      ostree --repo="$repo" pull --mirror published "${refs[@]}"
+      ostree --repo="$repo" pull --mirror --subpath=/metadata --subpath=/files/share/app-info \
+        published "${refs[@]}"
     fi
     ostree --repo="$repo" remote delete published
   elif [[ "$status" == 404 ]]; then
@@ -221,7 +256,6 @@ cmd_publish() {
     if [[ "$ref" == "app/$app_id/aarch64/"* ]]; then
       # Only a stable build staged before the cutover holds one.
       log "Skipped $ref: the Flatpak is x86-64 only"
-      arm64_build=1
       continue
     fi
     # A new commit on the published branch, so `flatpak remote-info --log` shows its history.
@@ -229,16 +263,6 @@ cmd_publish() {
       --no-update-summary "$repo" "$ref"
     log "Committed $ref"
   done
-  # Marked once, by the first publish to the branch without an ARM64 build; later publishes carry
-  # the mark forward. Builds staged with an ARM64 one predate the cutover, so they don't mark it.
-  ref="app/$app_id/aarch64/$branch"
-  if [[ -z "$arm64_build" ]] && ostree --repo="$repo" rev-parse "$ref" >/dev/null 2>&1 &&
-    ! ostree --repo="$repo" show --print-metadata-key=ostree.endoflife "$ref" >/dev/null 2>&1; then
-    flatpak build-commit-from --src-ref="$ref" --end-of-life="$arm64_end_of_life" \
-      --subject="End of life: x86-64 only" \
-      --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --no-update-summary "$repo" "$ref"
-    log "Marked $ref end-of-life"
-  fi
   flatpak build-update-repo --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --title="F10 Code" \
     --homepage="$site_url" --default-branch=stable "$repo"
 
@@ -247,7 +271,8 @@ cmd_publish() {
   if [[ -d "$repo/summaries" ]]; then
     rclone copy --ignore-existing --header-upload "$immutable" "$repo/summaries" "$dest/summaries"
   fi
-  rclone copy --header-upload "$fresh" "$repo/refs/heads" "$dest/refs/heads"
+  # sync, so the refs of dropped ARM64 branches go away.
+  rclone sync --header-upload "$fresh" "$repo/refs/heads" "$dest/refs/heads"
   rclone copyto --header-upload "$fresh" "$repo/config" "$dest/config"
   for name in summary.idx.sig summary.idx summary.sig summary; do
     if [[ -f "$repo/$name" ]]; then rclone copyto --header-upload "$fresh" "$repo/$name" "$dest/$name"; fi
@@ -307,6 +332,8 @@ cmd_publish_pending() {
 }
 
 case "${1:-}" in
+  deps) (($# == 1)) || { usage >&2; exit 2; }; install_deps ;;
+  tools) (($# == 1)) || { usage >&2; exit 2; }; cmd_tools ;;
   build) (($# == 5)) || { usage >&2; exit 2; }; cmd_build "$2" "$3" "$4" "$5" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;

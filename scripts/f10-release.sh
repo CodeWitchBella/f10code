@@ -41,6 +41,8 @@ site_url="${F10_SITE_URL:-https://f10code.app}"
 upstream_url=https://github.com/pingdotgg/t3code.git
 promote_after_days=7
 immutable="Cache-Control: public, max-age=31536000, immutable"
+# A build is over 1 GB in a few large files, and one connection to R2 carries about 10 MB/s.
+parallel=(--max-depth 1 --transfers 8 --s3-upload-concurrency 8 --s3-chunk-size 16M)
 
 now() { date -u +%FT%TZ; }
 log() { printf '==> %s\n' "$*" >&2; }
@@ -158,15 +160,10 @@ write_record() {
 # last. Builds staged before the landing page was staged have none.
 upload_release() {
   local dir="$1" version="$2" channel="$3" dest="$feed/releases" file yml served
-  for file in "$dir"/*.AppImage "$dir"/*.deb "$dir"/*.blockmap "$dir"/t3-*.tar.gz "$dir/artifacts.json" \
-    "$dir/SHA256SUMS"; do
-    if [[ -f "$file" ]]; then
-      rclone copyto --header-upload "$immutable" "$file" "$dest/v$version/$(basename "$file")"
-    fi
-  done
-  for file in "$dir"/*.AppImage; do
-    rclone copyto --header-upload "Cache-Control: no-cache" "$file" "$dest/$(basename "$file")"
-  done
+  rclone copy "${parallel[@]}" --header-upload "$immutable" --include '/*.AppImage' --include '/*.deb' \
+    --include '/*.blockmap' --include '/t3-*.tar.gz' --include /artifacts.json "$dir" "$dest/v$version"
+  rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/v$version/SHA256SUMS"
+  rclone copy "${parallel[@]}" --header-upload "Cache-Control: no-cache" --include '/*.AppImage' "$dir" "$dest"
   for yml in "$channel-linux.yml" "$channel-linux-arm64.yml"; do
     sed -E "s#^(  - url|path): #&v$version/#" "$dir/$yml" >"$dir/$yml.published"
     rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml.published" "$dest/$yml"
@@ -229,10 +226,9 @@ cmd_stage() {
   cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
-  for file in "$dir"/*.AppImage "$dir"/*.deb "$dir"/*.blockmap "$dir"/t3-*.tar.gz "$dir"/latest-linux*.yml \
-    "$dir/install.sh" "$dir/index.html" "$dir/artifacts.json" "$dir/SHA256SUMS"; do
-    if [[ -f "$file" ]]; then rclone copyto "$file" "$stage/$(basename "$file")"; fi
-  done
+  rclone copy "${parallel[@]}" --include '/*.AppImage' --include '/*.deb' --include '/*.blockmap' \
+    --include '/t3-*.tar.gz' --include '/latest-linux*.yml' --include /install.sh --include /index.html \
+    --include /artifacts.json --include /SHA256SUMS "$dir" "$stage"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
   printf 'date=%s\nsha=%s\nnightly=%s\n' "$(date -u +%F)" "$sha" "$nightly" | rclone rcat "$stage/STAGED"
 }
