@@ -467,16 +467,17 @@ sudo usermod -aG kvm "$USER"</pre>
             <a href="https://flathub.org/apps/it.mijorus.gearlever">Gear Lever</a>.
           </p>
           <p id="flatpak">
-            Or install the Flatpak, from F10 Code's own repository rather than Flathub, on x86-64 or
-            ARM64. It updates with <code>flatpak update</code>:
+            Or install the Flatpak, from F10 Code's own repository rather than Flathub, on x86-64
+            with Wayland. It updates with <code>flatpak update</code>:
           </p>
           <pre>
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak remote-add --user --if-not-exists f10code https://f10code.app/flatpak/f10code.flatpakrepo
 flatpak install --user f10code app.f10code.F10Code//stable</pre>
           <p>
-            Its server runs on the host, outside the sandbox, so the Flatpak isolates nothing the
-            AppImage doesn't; VM threads are what keep agents in.
+            It is a real sandbox: agents run only in VM threads, started by a small helper on the
+            host that the app shows you how to install. On ARM64 or X11, or for threads on your
+            computer, use the AppImage or the .deb.
             <a href="https://github.com/CodeWitchBella/t3code/blob/main/docs/user/flatpak.md"
               >More about the Flatpak</a
             >.
