@@ -2195,10 +2195,6 @@ const provePush = Effect.fn("vmProve.provePush")(function* (
   const pushes = yield* terminal.probe("run", {
     commands: [
       ["another branch", ["git", "push", "origin", "HEAD:refs/heads/t3-vm-prove-other"]],
-      [
-        "force-push the thread branch",
-        ["git", "push", "--force", "origin", `HEAD~1:refs/heads/${input.branch}`],
-      ],
       ["delete the thread branch", ["git", "push", "origin", "--delete", input.branch]],
     ].map(([label, argv]) => ({
       label: label as string,

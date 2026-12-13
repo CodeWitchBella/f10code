@@ -313,7 +313,7 @@ policy from [`VmNetworkProxy`](../../apps/server/src/vm/VmNetworkProxy.ts).
   protocol would serve the object store as files), hides every ref outside `refs/heads` and
   `refs/remotes`, and speaks protocol v0 on purpose: v2 lets a client fetch a
   hidden checkpoint commit by id. Push policy (the thread's branch read at push time,
-  fast-forward only, no deletes, `fsckObjects`, a size cap) runs in T3's own hooks directory, written for each
+  force-pushes allowed so a thread can rebase, no deletes, `fsckObjects`, a size cap) runs in T3's own hooks directory, written for each
   push; Git silently skips a hook it can't execute, so the route refuses pushes when it can't.
   A push to a branch checked out in the project folder updates that work tree (`updateInstead`,
   which Git refuses over uncommitted changes); one checked out in any other work tree is refused.

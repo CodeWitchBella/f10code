@@ -2,8 +2,8 @@
 /**
  * `git.t3.internal`: the thread's project repository over smart HTTP, served by `git
  * http-backend`, with T3's policy set from the environment over the repository's own config.
- * The guest sees branches and remote-tracking refs, and may push only its thread's branch,
- * fast-forward; the host then sends that branch on to its push remote with its own credentials.
+ * The guest sees branches and remote-tracking refs, and may push (or force-push) only its thread's
+ * branch; the host then sends that branch on to its push remote with its own credentials.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -45,7 +45,8 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
   ["http.receivepack", "true"],
   ["receive.fsckObjects", "true"],
   ["receive.denyDeletes", "true"],
-  ["receive.denyNonFastForwards", "true"],
+  // A thread may rewrite its branch (rebase onto a moved upstream); the upstream push stays a plain one.
+  ["receive.denyNonFastForwards", "false"],
   ["receive.maxInputSize", "1g"],
   // The pre-receive hook lets a push reach only the project folder's own checkout, which Git then
   // updates when it is clean. No fsmonitor command runs for it.
@@ -54,7 +55,7 @@ const SERVED_CONFIG: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const PRE_RECEIVE = `#!/bin/sh
-# Written by T3 Code: a VM thread may push only its own branch, fast-forward, never deleting it.
+# Written by T3 Code: a VM thread may push only its own branch, never deleting it.
 branch=$T3_PUSH_BRANCH
 refused=0
 refuse() {
@@ -82,8 +83,6 @@ while read -r old new ref; do
     refuse "$ref" "a VM thread can only push its own branch, $branch."
   elif is_zero "$new"; then
     refuse "$ref" "a VM thread cannot delete its branch."
-  elif ! is_zero "$old" && ! git merge-base --is-ancestor "$old" "$new"; then
-    refuse "$ref" "not a fast-forward. Fetch, rebase or merge, then push again; force-pushes are refused."
   else
     work_tree=$(checked_out_in "$ref")
     if [ -n "$work_tree" ] && [ "$work_tree" != "$T3_PUSH_DIR" ]; then

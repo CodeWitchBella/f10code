@@ -1151,7 +1151,7 @@ describe("VmProxy git route", () => {
   );
 
   it.live(
-    "refuses other refs, force-pushes, deletes and malformed objects, reading the branch per push",
+    "refuses other refs, deletes and malformed objects, reading the branch per push, and takes a force-push",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -1198,7 +1198,6 @@ describe("VmProxy git route", () => {
             "refs/tags/v1: a VM thread can only push its own branch, t3/thread.",
           ],
           ["HEAD:refs/t3/checkpoints/x/turn/1", "deny updating a hidden ref"],
-          [`+${rewritten}:refs/heads/${THREAD_BRANCH}`, "not a fast-forward"],
           [`:refs/heads/${THREAD_BRANCH}`, "a VM thread cannot delete its branch."],
           [`${malformed}:refs/heads/${THREAD_BRANCH}`, "badDate"],
         ] as const) {
@@ -1228,6 +1227,17 @@ describe("VmProxy git route", () => {
         // Refused objects never reach the project's object store.
         const stored = yield* runGit(project, ["cat-file", "-e", malformed], { PATH: HOST_PATH });
         assert.notEqual(stored.exitCode, 0);
+
+        // A rebase onto a moved upstream rewrites the thread's branch.
+        yield* Ref.set(branch, THREAD_BRANCH);
+        const forced = yield* guest(
+          work,
+          "push",
+          "origin",
+          `+${rewritten}:refs/heads/${THREAD_BRANCH}`,
+        );
+        assert.equal(forced.exitCode, 0, forced.stderr);
+        assert.equal(yield* git(project, "rev-parse", `refs/heads/${THREAD_BRANCH}`), rewritten);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
