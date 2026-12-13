@@ -47,9 +47,27 @@ const hasControlCharacter = (path: string) =>
  * home and what holds it, hidden folders of home, system folders, `:` (a mode suffix) and `\`
  * (unescaped by `--filesystem=`). The server checks symlinks, which need the disk.
  */
+// It goes into a shell command the user pastes, so only what an app id can hold.
+const FLATPAK_APP_ID = /^[A-Za-z0-9._-]+$/u;
+
+/** The app `flatpak override` must name: this Flatpak's own (`/.flatpak-info`), so forks get theirs. */
+export function flatpakOverrideAppId(flatpakInfo: string | null): string {
+  let section = "";
+  for (const rawLine of (flatpakInfo ?? "").split("\n")) {
+    const line = rawLine.trim();
+    if (line.startsWith("[")) section = line;
+    else if (section === "[Application]" && line.startsWith("name=")) {
+      const name = line.slice("name=".length);
+      return FLATPAK_APP_ID.test(name) ? name : LINUX_DESKTOP_ENTRY_ID;
+    }
+  }
+  return LINUX_DESKTOP_ENTRY_ID;
+}
+
 export function composeHostFolderOverride(
   hostPath: string,
   homeDirectory: string,
+  appId: string,
 ): HostFolderOverride {
   const trimmed = hostPath.trim();
   const refused = (reason: string): HostFolderOverride => ({
@@ -92,7 +110,7 @@ export function composeHostFolderOverride(
     }
   }
   const command = (flag: string) =>
-    `flatpak override --user --${flag}=${shellQuote(path)} ${LINUX_DESKTOP_ENTRY_ID}`;
+    `flatpak override --user --${flag}=${shellQuote(path)} ${appId}`;
   return {
     kind: "command",
     path,

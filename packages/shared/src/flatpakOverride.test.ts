@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { composeHostFolderOverride, flatpakFolderGrants } from "./flatpakOverride.ts";
+import {
+  composeHostFolderOverride as composeFor,
+  flatpakFolderGrants,
+  flatpakOverrideAppId,
+} from "./flatpakOverride.ts";
 
 const HOME = "/home/ada";
+const composeHostFolderOverride = (path: string, home: string) =>
+  composeFor(path, home, "app.f10code.F10Code");
 
 describe("composeHostFolderOverride", () => {
   it.each([
@@ -131,6 +137,24 @@ describe("composeHostFolderOverride", () => {
   it("normalises a home given with a trailing slash", () => {
     expect(composeHostFolderOverride("/home/ada", "/home/ada/")).toMatchObject({
       kind: "refused",
+    });
+  });
+});
+
+describe("flatpakOverrideAppId", () => {
+  it("is the Flatpak's own app id, else F10 Code's", () => {
+    expect(
+      flatpakOverrideAppId("[Application]\nname=org.example.Fork\n[Instance]\nbranch=stable\n"),
+    ).toBe("org.example.Fork");
+    expect(flatpakOverrideAppId(null)).toBe("app.f10code.F10Code");
+    expect(flatpakOverrideAppId("[Context]\nname=org.example.Fork\n")).toBe("app.f10code.F10Code");
+    expect(flatpakOverrideAppId("[Application]\nname=x; rm -rf ~\n")).toBe("app.f10code.F10Code");
+  });
+
+  it("goes into both folder commands", () => {
+    expect(composeFor(`${HOME}/code/project`, HOME, "org.example.Fork")).toMatchObject({
+      grantCommand: `flatpak override --user --filesystem=${HOME}/code/project org.example.Fork`,
+      revokeCommand: `flatpak override --user --nofilesystem=${HOME}/code/project org.example.Fork`,
     });
   });
 });

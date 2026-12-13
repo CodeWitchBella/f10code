@@ -1,5 +1,5 @@
 import { ServerSshKeyError, type ServerSshKey } from "@t3tools/contracts";
-import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
+import { flatpakOverrideAppId } from "@t3tools/shared/flatpakOverride";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   appGitSshCommand,
@@ -38,9 +38,6 @@ export const useAppSshForGit = Effect.fn("AppSsh.useForGit")(function* (options:
   return appSshArgs(files);
 });
 
-const flatpakOverride = (flag: string) =>
-  `flatpak override --user ${flag} ${LINUX_DESKTOP_ENTRY_ID}`;
-
 export class AppSsh extends Context.Service<
   AppSsh,
   {
@@ -56,6 +53,8 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const files = appSshFiles(yield* Path.Path, baseDir);
   const keygen = yield* Semaphore.make(1);
+  const appId = flatpakOverrideAppId(yield* HostProcess.FlatpakInfo);
+  const flatpakOverride = (flag: string) => `flatpak override --user ${flag} ${appId}`;
 
   const key = Effect.fn("AppSsh.key")(function* () {
     if (!sandboxMode) return null;

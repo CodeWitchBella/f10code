@@ -27,7 +27,12 @@ const exited = ChildProcessSpawner.makeHandle({
   unref: Effect.succeed(Effect.void),
 });
 
-const keyOf = (sandboxMode: boolean, baseDir: string, keygens: Array<string>) =>
+const keyOf = (
+  sandboxMode: boolean,
+  baseDir: string,
+  keygens: Array<string>,
+  flatpakInfo: string | null = null,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     // Stands in for ssh-keygen: writes the pair at `-f`.
@@ -55,7 +60,7 @@ const keyOf = (sandboxMode: boolean, baseDir: string, keygens: Array<string>) =>
       ),
     );
     return yield* Effect.all([appSsh.key, appSsh.key], { concurrency: 2 });
-  });
+  }).pipe(Effect.provideService(HostProcess.FlatpakInfo, flatpakInfo));
 
 describe("AppSsh", () => {
   it.effect("gives the app's key and the host agent commands only in sandbox mode", () =>
@@ -76,6 +81,22 @@ describe("AppSsh", () => {
       });
       assert.deepEqual(second, first);
       assert.deepEqual(keygens, [`${baseDir}/ssh/id_ed25519`]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("names the Flatpak's own app id in the host agent commands", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped();
+      const [key] = yield* keyOf(true, baseDir, [], "[Application]\nname=org.example.Fork\n");
+      assert.equal(
+        key?.hostAgentGrantCommand,
+        "flatpak override --user --socket=ssh-auth org.example.Fork",
+      );
+      assert.equal(
+        key?.hostAgentRevokeCommand,
+        "flatpak override --user --nosocket=ssh-auth org.example.Fork",
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
