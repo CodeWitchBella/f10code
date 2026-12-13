@@ -295,9 +295,14 @@ jobs:
 
   # The Flatpak is built from each architecture's .deb and server archive, on its own hardware.
   # Nothing waits for it: a failed Flatpak never holds back the AppImage, .deb or server.
+  # The x64 build bundles the pinned VM host binaries the mirror job uploads, so both builds wait
+  # for that job when it runs; without it (publish off) a new pin isn't on f10code.app yet.
   flatpak:
     name: Flatpak ${{ matrix.arch }}
-    needs: [preflight, desktop_x64, desktop_arm64]
+    needs: [preflight, bundle, desktop_x64, desktop_arm64, mirror]
+    if: >-
+      ${{ !cancelled() && needs.desktop_x64.result == 'success' && needs.desktop_arm64.result == 'success'
+      && needs.mirror.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -309,6 +314,8 @@ jobs:
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       BRANCH: ${{ (inputs.channel || 'nightly') == 'nightly' && 'nightly' || 'stable' }}
+      # The pins, as the bundle job's f10-mirror.ts --list lines.
+      F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

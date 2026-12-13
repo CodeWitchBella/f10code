@@ -26,6 +26,64 @@ finish-args:
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.kde.StatusNotifierWatcher
 modules:
+  # Modules that strip their binaries come first: each module's strip pass also rewrites the
+  # binaries modules before it installed, which f10code and f10-vm must keep as they are.
+
+  # Tools the server runs inside the sandbox to make VMs: git for worktrees, mksquashfs and
+  # mkfs.ext4 for their drives. The runtime has none of them.
+  - name: git
+    only-arches: [x86_64]
+    buildsystem: simple
+    sources:
+      - type: archive
+        url: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz
+        sha256: f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f
+    build-commands:
+      - >-
+        make -j"$FLATPAK_BUILDER_N_JOBS" prefix=/app NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1
+        INSTALL_SYMLINKS=1 install
+    cleanup:
+      - /share/gitweb
+      - /share/man
+
+  - name: squashfs-tools
+    only-arches: [x86_64]
+    buildsystem: simple
+    subdir: squashfs-tools
+    sources:
+      - type: archive
+        url: https://github.com/plougher/squashfs-tools/releases/download/4.7.5/squashfs-tools-4.7.5.tar.gz
+        sha256: 547b7b7f4d2e44bf91b6fc554664850c69563701deab9fd9cd7e21f694c88ea6
+    build-commands:
+      # The server makes gzip images, the default.
+      - >-
+        make -j"$FLATPAK_BUILDER_N_JOBS" XZ_SUPPORT=0 LZO_SUPPORT=0 LZ4_SUPPORT=0 ZSTD_SUPPORT=0
+        INSTALL_PREFIX=/app INSTALL_MANPAGES_DIR= install
+
+  - name: e2fsprogs
+    only-arches: [x86_64]
+    config-opts:
+      - --sbindir=/app/bin
+      - --disable-nls
+      - --disable-fuse2fs
+      - --disable-uuidd
+      - --disable-libuuid
+      - --disable-libblkid
+      - --disable-e2initrd-helper
+      - --without-udev-rules-dir
+      - --without-crond-dir
+      - --without-systemd-unit-dir
+    sources:
+      - type: archive
+        url: https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.xz
+        sha256: fd5bf388cbdbe006a3d3b318d983b2948382440acc85a87f1e7d108653e8db0b
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+      - /share/man
+      - /share/info
+      - "*.a"
+
   - name: f10code
     buildsystem: simple
     # Prebuilt binaries: stripping could drop the server executable's embedded application.
@@ -64,3 +122,18 @@ modules:
         deb/usr/share/metainfo/app.f10code.desktop.metainfo.xml
         > metainfo.xml
       - install -Dm644 metainfo.xml "/app/share/metainfo/${FLATPAK_ID}.metainfo.xml"
+
+  # The VM host binaries, PINNED_FILES' bytes, which f10-flatpak.sh fetches and checks against their
+  # pins. The host VM broker runs them from here, where the sandbox can't replace them, and
+  # `f10-vm-launch broker install` accepts only this folder. VMs are x86-64 only.
+  - name: f10-vm
+    only-arches: [x86_64]
+    buildsystem: simple
+    build-options:
+      no-debuginfo: true
+      strip: false
+    sources:
+      - type: dir
+        path: f10-vm
+    build-commands:
+      - install -Dm755 -t /app/libexec/f10-vm f10-vm-launch firecracker bwrap
