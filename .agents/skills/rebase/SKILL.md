@@ -6,15 +6,15 @@ disable-model-invocation: true
 
 # Rebase the fork
 
-The fork's `main` branch adds VM-isolated threads to upstream T3 Code; `docs/internals/18_vm-threads.md` is its maintainer summary. Below, `main` is always the fork's branch (local `main`, tracking `<fork remote>/main`); upstream's is `<upstream>/main`. A **hole** is any way a VM thread's agent can reach the host, the user's credentials, other threads or projects, or the network beyond the routes the server builds for it.
+The fork's `main` branch adds VM-isolated threads to upstream T3 Code; `docs/internals/18_vm-threads.md` is its maintainer summary. Below, `main` is always the fork's branch (local `main`, tracking `origin/main`); upstream's is `upstream/main`. A **hole** is any way a VM thread's agent can reach the host, the user's credentials, other threads or projects, or the network beyond the routes the server builds for it.
 
 Upstream **drift** is the main risk. Upstream doesn't know VM threads exist, so every new feature that reads a thread's folder, starts a process, or adds an MCP tool is a hole until the branch closes it, and a clean merge says nothing about that. The rebase is done when the branch sits on upstream's latest release, checks are green, an independent reviewer finds no hole, and `vm:prove` passes.
 
 ## 1. Back up, then pin the refs
 
-Fetch `<upstream>/main` with `--tags` (`<upstream>` is the remote pointing at `pingdotgg/t3code`) and `<fork remote>/main` (`<fork remote>` is the remote local `main` tracks).
+Check with `git remote -v` that `origin` is the fork (`CodeWitchBella/f10code`) and `upstream` is `pingdotgg/t3code`; a checkout that names them otherwise needs its remotes renamed first. Then fetch `upstream/main` with `--tags`, and `origin/main`.
 
-The target is upstream's latest release, not `<upstream>/main`'s tip: a release is a tag on `<upstream>/main` named `vX.Y.Z` with no suffix (`-nightly`, `-preview` and `-alpha` tags are not releases).
+The target is upstream's latest release, not `upstream/main`'s tip: a release is a tag on `upstream/main` named `vX.Y.Z` with no suffix (`-nightly`, `-preview` and `-alpha` tags are not releases).
 
 ```sh
 release=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -Exm1 'v[0-9]+(\.[0-9]+)*')
@@ -25,26 +25,26 @@ If `git merge-base --is-ancestor "$release" main` succeeds, the branch already c
 Then back up the local `main` tip to a fork branch named for today's date and the upstream version the branch sits on:
 
 ```sh
-version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$(git merge-base main <upstream>/main)")
+version=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$(git merge-base main upstream/main)")
 backup="backup/$(date +%F)-$version"
 git branch "$backup" main
-git push <fork remote> "$backup"
+git push origin "$backup"
 ```
 
 Push it plainly, without force. If the name already holds a different commit, locally or on the fork, add `-2` and retry.
 
 Then local `main` must equal the fork's copy; if they differ, stop and ask the user. Record:
 
-- `OLD_BASE`: `git merge-base main <upstream>/main`
+- `OLD_BASE`: `git merge-base main upstream/main`
 - `NEW_BASE`: `$release`, by name and by commit (`git rev-parse "$release^{commit}"`)
 - `FORK_TIP`: the fork's `main` commit, for the push lease
 - `BACKUP`: the backup branch, the rollback
 
-Done when `git ls-remote <fork remote> "refs/heads/$backup"` shows the `main` tip, all four are recorded, and you know how far upstream moved (`git log --oneline OLD_BASE..NEW_BASE | wc -l`).
+Done when `git ls-remote origin "refs/heads/$backup"` shows the `main` tip, all four are recorded, and you know how far upstream moved (`git log --oneline OLD_BASE..NEW_BASE | wc -l`).
 
 ## 2. Rebase in a worktree
 
-Create `git worktree add ../t3code-vm-rebase -b main-rebase main` next to the user's checkout, so their checkout and anything running from it keep the old branch. Run `vp i` there.
+Create `git worktree add ../f10code-vm-rebase -b main-rebase main` next to the user's checkout, so their checkout and anything running from it keep the old branch. Run `vp i` there.
 
 Register the translation catalog merge driver. It merges catalogs by key, so they stop the rebase only when both sides changed one key differently. Copy it out of the tree, because the branch's early commits predate it:
 
@@ -129,5 +129,5 @@ Done when `vm:prove` exits 0 on the tip you will push, after every fix.
 Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, each pin bumped or held back, the review's findings and fixes, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
 
 1. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
-2. `git push --force-with-lease=main:FORK_TIP <fork remote> main`.
+2. `git push --force-with-lease=main:FORK_TIP origin main`.
 3. Remove the worktree and the `main-rebase` branch. Keep `BACKUP`, locally and on the fork, until the user drops it.
