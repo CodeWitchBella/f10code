@@ -196,18 +196,17 @@ Files open read-only and as text: to change one, ask the agent. Images, PDFs and
 
 [Zed](https://zed.dev) can open a VM thread's `/workspace` over SSH, so you can read and edit the agent's files with your own editor. Choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
 
-It's off until you turn it on, from that first **Open VM in Zed** or in **Settings → VM threads → Open VM threads in Zed**. Zed signs in with your own SSH key:
+Zed signs in with your own SSH key:
 
 1. Zed asks whether to trust the VM's host key, once per thread. Accept it.
 2. The first time, the VM doesn't know your key yet, so F10 Code shows the keys Zed offered and asks which is yours. A key that's also on your GitHub account (the one signed in under **Source control**) says so. Choose **This is my key**, and Zed opens.
 
-The VM accepts only keys you confirmed, so another app on your computer can't sign in with its own. To check a key without a GitHub match, compare its fingerprint with `ssh-keygen -lf ~/.ssh/id_ed25519.pub`. Confirmed keys are listed under the setting, where you can remove them.
+The VM accepts only keys you confirmed, so another app on your computer can't sign in with its own. To check a key without a GitHub match, compare its fingerprint with `ssh-keygen -lf ~/.ssh/id_ed25519.pub`. Confirmed keys are listed in **Settings → VM threads → Open VM threads in Zed**. Removing one ends its open connections.
 
 - Zed treats the VM like any SSH server: its terminal, tasks and language servers run in the VM, and the agent can change what Zed opens. A project starts in Zed's Restricted Mode, which runs none of its settings, tasks or language servers until you trust it.
 - Zed copies its remote server into the VM itself. Language servers and formatters it downloads in the VM need their hosts on the [network allowlist](#network-allowlist) (for npm packages, `registry.npmjs.org`), or installing in the [project setup](#project-setup).
 - The VM keeps running while Zed is connected. After F10 Code restarts, Zed stops trying to reconnect: choose **Open VM in Zed** again.
 - Agent forwarding is off, so your SSH agent never reaches the VM; it only sees your public key.
-- Turning the setting off ends open connections.
 
 A thread on **VM on current checkout** also offers **Open in** for your project folder while it has the thread's branch checked out. That opens the folder on your computer, which has what the VM pushed but not its uncommitted changes.
 

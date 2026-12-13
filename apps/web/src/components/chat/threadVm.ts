@@ -35,10 +35,7 @@ export function readCanStopThreadVm(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(orchestrationEnvironment.stopVm.permissionAtom(environmentId));
 }
 
-/**
- * Zed opens on the server's machine, so only a client there offers it. While the server has it
- * off, choosing it opens the setup dialog instead.
- */
+/** Zed opens on the server's machine, so only a client there offers it. */
 export function canOpenThreadVmInEditor(input: {
   readonly allowed: boolean;
   readonly available: boolean;
@@ -59,24 +56,12 @@ export function readCanOpenThreadVmInEditor(environmentId: EnvironmentId): boole
 }
 
 export const vmEditorSetupDialog = createThreadDialog("vm-editor-setup:dialog-thread");
-/** The keys Zed offered when the dialog opens because it failed to sign in; null opens it as setup. */
-export const vmEditorSignInFailureAtom = Atom.make<NonNullable<
-  ThreadVmEditorError["offeredKeys"]
-> | null>(null).pipe(Atom.keepAlive, Atom.withLabel("vm-editor-setup:sign-in-failure"));
+/** The keys Zed offered the last time it failed to sign in. */
+export const vmEditorSignInFailureAtom = Atom.make<NonNullable<ThreadVmEditorError["offeredKeys"]>>(
+  [],
+).pipe(Atom.keepAlive, Atom.withLabel("vm-editor-setup:sign-in-failure"));
 
 export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
-  const settings = appAtomRegistry.get(
-    serverEnvironment.settingsValueAtom(threadRef.environmentId),
-  );
-  if (settings?.vm.editorSsh !== true) {
-    appAtomRegistry.set(vmEditorSignInFailureAtom, null);
-    vmEditorSetupDialog.open(threadRef);
-    return;
-  }
-  await launchThreadVmInEditor(threadRef);
-}
-
-export async function launchThreadVmInEditor(threadRef: ScopedThreadRef) {
   const result = await runAtomCommand(
     appAtomRegistry,
     orchestrationEnvironment.openVmInEditor,

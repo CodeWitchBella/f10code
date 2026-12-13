@@ -4,7 +4,7 @@ import {
   type ScopedThreadRef,
   type VmEditorSshKey,
 } from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react";
+import { T, Var } from "gt-react";
 import { useState } from "react";
 
 import { environmentSession, sessionHasScope } from "~/state/session";
@@ -21,9 +21,9 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { launchThreadVmInEditor, vmEditorSetupDialog, vmEditorSignInFailureAtom } from "./threadVm";
+import { openThreadVmInEditor, vmEditorSetupDialog, vmEditorSignInFailureAtom } from "./threadVm";
 
-const WRITE_SCOPES = requiredScopesForServerSettingsPatch({ vm: { editorSsh: true } });
+const WRITE_SCOPES = requiredScopesForServerSettingsPatch({ vm: { editorSshKeys: [] } });
 
 export function VmEditorSetupDialogHost() {
   const request = useAtomValue(vmEditorSetupDialog.atom);
@@ -36,10 +36,7 @@ export function VmEditorSetupDialogHost() {
   );
 }
 
-/**
- * Open VM in Zed on a server that has it off: turn it on. Once on, the dialog opens only after Zed
- * failed to sign in, and asks which of the keys Zed offered is the user's.
- */
+/** Opens after Zed failed to sign in to a VM, and asks which of the keys Zed offered is the user's. */
 function VmEditorSetupDialog({
   threadRef,
   onClose,
@@ -47,7 +44,6 @@ function VmEditorSetupDialog({
   readonly threadRef: ScopedThreadRef;
   readonly onClose: () => void;
 }) {
-  const gt = useGT();
   const { environmentId } = threadRef;
   const canWrite = useAtomValue(environmentSession.sessionStateAtom(environmentId), (session) =>
     WRITE_SCOPES.every((scope) => sessionHasScope(session, scope)),
@@ -60,17 +56,24 @@ function VmEditorSetupDialog({
   const [saving, setSaving] = useState(false);
   const offeredKeys = useAtomValue(vmEditorSignInFailureAtom);
 
-  const saveAndOpen = async (vm: { editorSsh?: true; editorSshKeys?: VmEditorSshKey[] }) => {
+  const confirmAndOpen = async (key: VmEditorSshKey) => {
     setSaving(true);
-    const result = await updateSettings({ environmentId, input: { patch: { vm } } });
+    const editorSshKeys = [
+      ...savedKeys,
+      { publicKey: key.publicKey, fingerprint: key.fingerprint },
+    ];
+    const result = await updateSettings({
+      environmentId,
+      input: { patch: { vm: { editorSshKeys } } },
+    });
     setSaving(false);
     if (result._tag === "Failure") return;
     onClose();
-    await launchThreadVmInEditor(threadRef);
+    await openThreadVmInEditor(threadRef);
   };
   const tryAgain = () => {
     onClose();
-    void launchThreadVmInEditor(threadRef);
+    void openThreadVmInEditor(threadRef);
   };
 
   return (
@@ -83,22 +86,14 @@ function VmEditorSetupDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {offeredKeys === null ? (
-              <T>Open VM in Zed</T>
-            ) : offeredKeys.length === 0 ? (
+            {offeredKeys.length === 0 ? (
               <T>Zed couldn't sign in to the VM</T>
             ) : (
               <T>Which key is yours?</T>
             )}
           </DialogTitle>
           <DialogDescription>
-            {offeredKeys === null ? (
-              <T>
-                Zed opens this VM's files over SSH on this computer, signing in with your own SSH
-                key. Its terminal, tasks and language servers run in the VM, and the agent can
-                change what Zed opens. Projects start in Zed's Restricted Mode until you trust them.
-              </T>
-            ) : offeredKeys.length === 0 ? (
+            {offeredKeys.length === 0 ? (
               <T>
                 ssh offered no key. If Zed asked whether to trust the VM's host key, accept it. If
                 you have no SSH key, create one with <code>ssh-keygen -t ed25519</code>, then try
@@ -113,19 +108,7 @@ function VmEditorSetupDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          {offeredKeys === null ? (
-            <p className="text-muted-foreground text-sm">
-              {canWrite ? (
-                <T>
-                  This turns on Open VM in Zed for every VM thread on this server. The first time,
-                  F10 Code asks which of your keys Zed may use. You can turn it off in Settings → VM
-                  threads.
-                </T>
-              ) : (
-                <T>This connection can't turn on Open VM in Zed. Ask the server's owner.</T>
-              )}
-            </p>
-          ) : offeredKeys.length === 0 ? null : (
+          {offeredKeys.length === 0 ? null : (
             <div className="flex flex-col gap-3">
               <ul className="flex flex-col gap-2">
                 {offeredKeys.map((key) => (
@@ -153,14 +136,7 @@ function VmEditorSetupDialog({
                       size="sm"
                       variant={key.githubAccount === undefined ? "outline" : "default"}
                       disabled={!canWrite || saving}
-                      onClick={() =>
-                        void saveAndOpen({
-                          editorSshKeys: [
-                            ...savedKeys,
-                            { publicKey: key.publicKey, fingerprint: key.fingerprint },
-                          ],
-                        })
-                      }
+                      onClick={() => void confirmAndOpen(key)}
                     >
                       <T>This is my key</T>
                     </Button>
@@ -187,15 +163,7 @@ function VmEditorSetupDialog({
           <Button variant="outline" size="sm" onClick={onClose}>
             <T>Cancel</T>
           </Button>
-          {offeredKeys === null ? (
-            <Button
-              size="sm"
-              disabled={!canWrite || saving}
-              onClick={() => void saveAndOpen({ editorSsh: true })}
-            >
-              {gt`Turn on and open`}
-            </Button>
-          ) : offeredKeys.length === 0 ? (
+          {offeredKeys.length === 0 ? (
             <Button size="sm" onClick={tryAgain}>
               <T>Try again</T>
             </Button>

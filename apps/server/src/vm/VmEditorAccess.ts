@@ -59,6 +59,7 @@ printf '%s' "$2" > "$1/authorized_keys"`;
 const VM_GUEST_USER = "agent";
 const OFFERED_KEY_TAG = "f10-offered-key";
 const OFFERED_KEY = new RegExp(`^${OFFERED_KEY_TAG} (\\S+ \\S+)$`);
+const ACCEPTED_FINGERPRINT = /^Accepted publickey .*? (SHA256:[A-Za-z0-9+/]+)/;
 
 const sshdCommand = [
   "/usr/sbin/sshd",
@@ -222,14 +223,10 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const editorSettings = settings.getSettings.pipe(
-    Effect.map((current: ServerSettings) => ({
-      enabled: current.vm.editorSsh,
-      keys: current.vm.editorSshKeys,
-    })),
-    Effect.orElseSucceed(() => ({ enabled: false, keys: [] as ReadonlyArray<VmEditorSshKey> })),
+  const confirmedKeys = settings.getSettings.pipe(
+    Effect.map((current: ServerSettings) => current.vm.editorSshKeys),
+    Effect.orElseSucceed((): ReadonlyArray<VmEditorSshKey> => []),
   );
-  const enabled = Effect.map(editorSettings, (current) => current.enabled);
   const vmThread = (threadId: ThreadId) =>
     projections.getThreadShell(threadId).pipe(
       Effect.map((thread) => (thread?.isolation === "vm" ? thread : null)),
@@ -258,11 +255,11 @@ const make = Effect.gen(function* () {
   const serve = Effect.fn("VmEditorAccess.serve")(
     function* (threadId: ThreadId, socket: NodeNet.Socket) {
       const thread = yield* vmThread(threadId);
-      const current = yield* editorSettings;
-      if (thread === null || !current.enabled) return;
+      if (thread === null) return;
+      const keys = yield* confirmedKeys;
       let signedIn = false;
       const offeredKeys: string[] = [];
-      const authorizedKeys = current.keys.map((key) => `${key.publicKey}\n`).join("");
+      const authorizedKeys = keys.map((key) => `${key.publicKey}\n`).join("");
       const vm = yield* workspace.prepare({ threadId, branch: thread.branch });
       const installed = yield* vm.exec({
         command: ["/bin/sh", "-c", INSTALL_KEYS, "sh", GUEST_DIRECTORY, authorizedKeys],
@@ -283,9 +280,10 @@ const make = Effect.gen(function* () {
             if (!offeredKeys.includes(offered)) offeredKeys.push(offered);
             return Effect.void;
           }
-          if (!line.startsWith("Accepted publickey "))
-            return Effect.logDebug("VM editor sshd", { threadId, line });
+          const accepted = ACCEPTED_FINGERPRINT.exec(line)?.[1];
+          if (accepted === undefined) return Effect.logDebug("VM editor sshd", { threadId, line });
           signedIn = true;
+          sockets.set(socket, accepted);
           return settleSignIn(threadId, null);
         }),
         Effect.ignore,
@@ -309,7 +307,7 @@ const make = Effect.gen(function* () {
         // sshd reports the last offered key just before it exits, so read its log to the end.
         yield* Fiber.join(log).pipe(Effect.timeoutOption("2 seconds"));
         const refused = offeredKeys.filter(
-          (offered) => !current.keys.some((key) => key.publicKey === offered),
+          (offered) => !keys.some((key) => key.publicKey === offered),
         );
         yield* settleSignIn(threadId, refused);
       }
@@ -340,7 +338,8 @@ const make = Effect.gen(function* () {
     ThreadId,
     { readonly address: string; readonly server: NodeNet.Server }
   >();
-  const sockets = new Set<NodeNet.Socket>();
+  // Each open connection, with the fingerprint of the key it signed in with.
+  const sockets = new Map<NodeNet.Socket, string | null>();
 
   yield* Queue.take(connections).pipe(
     Effect.flatMap(({ threadId, socket }) =>
@@ -356,12 +355,19 @@ const make = Effect.gen(function* () {
   const closeAll = Effect.sync(() => {
     for (const { server } of listeners.values()) server.close();
     listeners.clear();
-    for (const socket of sockets) socket.destroy();
+    for (const socket of sockets.keys()) socket.destroy();
   });
   yield* Effect.addFinalizer(() => closeAll);
-  // Turning the setting off ends every connection at once, not only new ones.
+  // Removing a key ends its connections at once, not only new ones.
   yield* (yield* settings.subscribeChanges).pipe(
-    Stream.runForEach((current) => (current.vm.editorSsh ? Effect.void : closeAll)),
+    Stream.runForEach((current) =>
+      Effect.sync(() => {
+        const kept = new Set(current.vm.editorSshKeys.map((key) => key.fingerprint));
+        for (const [socket, fingerprint] of sockets) {
+          if (fingerprint !== null && !kept.has(fingerprint)) socket.destroy();
+        }
+      }),
+    ),
     Effect.forkScoped,
   );
 
@@ -370,7 +376,7 @@ const make = Effect.gen(function* () {
       const server = NodeNet.createServer(
         { allowHalfOpen: true, pauseOnConnect: false },
         (socket) => {
-          sockets.add(socket);
+          sockets.set(socket, null);
           socket.on("error", () => {});
           socket.once("close", () => sockets.delete(socket));
           Queue.offerUnsafe(connections, { threadId, socket });
@@ -407,7 +413,7 @@ const make = Effect.gen(function* () {
         reason: "failed",
         detail: cause instanceof Error ? cause.message : String(cause),
       });
-    if (!linux || !(yield* enabled)) {
+    if (!linux) {
       return yield* new ThreadVmEditorError({ threadId, reason: "disabled" });
     }
     const thread = yield* vmThread(threadId);

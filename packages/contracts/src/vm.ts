@@ -9,7 +9,7 @@ const VmDiskGib = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16_38
 const VmIdleTimeoutMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }));
 
 /** `type base64` only: no options or comment, since it becomes a line of the guest's authorized keys. */
-export const VM_EDITOR_SSH_PUBLIC_KEY_PATTERN =
+const VM_EDITOR_SSH_PUBLIC_KEY_PATTERN =
   /^(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}$/u;
 
 /** A key the user said is theirs, so Zed may sign in to VM threads with it. */
@@ -46,12 +46,9 @@ export const VmSettings = Schema.Struct({
    */
   syncUserConfig: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /**
-   * The user's Zed on the server's machine may open a VM thread's `/workspace` over SSH, through a
-   * loopback port the server pipes to an `sshd` in the guest. Off by default: the editor then
-   * trusts what the guest's agent wrote.
+   * Keys the guest's `sshd` accepts when the user's Zed opens a VM thread over SSH, each confirmed
+   * by the user after Zed offered it. Removing one ends its open connections.
    */
-  editorSsh: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Keys the guest's `sshd` accepts for `editorSsh`, each confirmed by the user after Zed offered it. */
   editorSshKeys: Schema.Array(VmEditorSshKey).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type VmSettings = typeof VmSettings.Type;
@@ -65,7 +62,6 @@ export const VmSettingsPatch = Schema.Struct({
   vmThreadsOnly: Schema.optionalKey(Schema.Boolean),
   vmRequireIsolation: Schema.optionalKey(Schema.Boolean),
   syncUserConfig: Schema.optionalKey(Schema.Boolean),
-  editorSsh: Schema.optionalKey(Schema.Boolean),
   editorSshKeys: Schema.optionalKey(Schema.Array(VmEditorSshKey)),
 });
 
