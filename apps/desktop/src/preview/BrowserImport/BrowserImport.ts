@@ -217,7 +217,7 @@ export const make = Effect.gen(function* BrowserImportMake() {
   >();
   const pathContext = yield* sourcePathContext;
   // The Flatpak sandbox doesn't reach other apps' profiles or their keys.
-  const sandboxed = yield* DesktopFlatpak.serverInSandbox;
+  const sandboxed = yield* DesktopFlatpak.isSandboxed;
   const unavailable = (definition: BrowserImportSourceDefinition) =>
     sandboxed
       ? Effect.succeed<BrowserImportUnavailableReason>("unsupportedPlatform")

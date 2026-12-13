@@ -21,7 +21,7 @@ interface EarlyDesktopSettingsInput {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly readFileString: (path: string) => string;
-  /** `DesktopFlatpak.serverInSandbox`, decided once for the process. */
+  /** `DesktopFlatpak.isSandboxed`: the server runs in the Flatpak sandbox. */
   readonly serverInFlatpakSandbox: boolean;
 }
 

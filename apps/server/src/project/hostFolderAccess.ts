@@ -3,6 +3,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
   composeHostFolderOverride,
   flatpakFolderGrants,
+  flatpakOverrideAppId,
   isInsideFolder,
 } from "@t3tools/shared/flatpakOverride";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -33,6 +34,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const { baseDir } = yield* ServerConfig.ServerConfig;
   const sandboxMode = yield* SandboxMode;
+  const appId = flatpakOverrideAppId(yield* HostProcess.FlatpakInfo);
   const projectsRoot = ServerConfig.newProjectsFolder(baseDir, path);
 
   const exists = (target: string) =>
@@ -59,7 +61,7 @@ export const make = Effect.gen(function* () {
     folder: string,
     home: string,
   ) {
-    const override = composeHostFolderOverride(folder, home);
+    const override = composeHostFolderOverride(folder, home, appId);
     if (override.kind !== "command") return override;
     const link = yield* firstSymlink(override.path);
     if (link === undefined) return override;

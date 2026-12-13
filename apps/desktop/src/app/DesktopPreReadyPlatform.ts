@@ -74,7 +74,6 @@ export const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
   const flatpak = yield* DesktopFlatpak.isSandboxed;
-  const serverInFlatpakSandbox = yield* DesktopFlatpak.serverInSandbox;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
     const linuxPasswordStoreCommandLine =
       platform === "linux"
@@ -82,7 +81,7 @@ export const make = Effect.gen(function* () {
         : null;
     const linux =
       platform === "linux"
-        ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory, serverInFlatpakSandbox)
+        ? resolveEarlyLinuxElectronOptionsFromProcess(homeDirectory, flatpak)
         : null;
 
     if (linux !== null) {
@@ -92,7 +91,7 @@ export const make = Effect.gen(function* () {
         joinPath: NodePath.posix.join,
         commandLine: Electron.app.commandLine,
         readFileString: (path) => NodeFS.readFileSync(path, "utf8"),
-        serverInFlatpakSandbox,
+        serverInFlatpakSandbox: flatpak,
         writeFileString: (path, value) => {
           NodeFS.mkdirSync(NodePath.posix.dirname(path), { recursive: true });
           NodeFS.writeFileSync(path, value, "utf8");

@@ -515,13 +515,7 @@ export const make = Effect.gen(function* () {
         platform: environment.platform,
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
-        isFlatpak:
-          environment.platform === "linux" &&
-          Option.isSome(
-            yield* DesktopFlatpak.read.pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-            ),
-          ),
+        isFlatpak: environment.platform === "linux" && (yield* DesktopFlatpak.isSandboxed),
         disabledByEnv: config.disableAutoUpdate,
         hasUpdateFeedConfig: hasFeedConfig,
       }),
