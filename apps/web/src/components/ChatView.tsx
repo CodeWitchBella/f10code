@@ -2063,6 +2063,16 @@ export default function ChatView(props: ChatViewProps) {
     ),
     refresh: useEnvironmentQueryRefresh(gitStatusAtom).refresh,
   };
+  // A VM on the current checkout pushes into the project folder, so host editors show its work.
+  const vmCheckoutRoot =
+    vmThread && activeThread?.branch ? (activeProject?.workspaceRoot ?? null) : null;
+  const vmCheckoutStatus = useAtomValue(
+    vmCheckoutRoot === null
+      ? NO_CHAT_GIT_STATUS_ATOM
+      : chatGitStatusAtom(vcsEnvironment.status({ environmentId, input: { cwd: vmCheckoutRoot } })),
+  );
+  const vmOnHostCheckout =
+    vmCheckoutRoot !== null && vmCheckoutStatus?.refName === activeThread?.branch;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
   const ownerDocument = view.document;
@@ -2078,7 +2088,7 @@ export default function ChatView(props: ChatViewProps) {
     orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
   );
   const showOpenInPicker =
-    !vmThread &&
+    (!vmThread || vmOnHostCheckout) &&
     shouldShowOpenInPicker({
       activeProjectName: activeProject?.title,
       activeThreadEnvironmentId: openInEnvironmentId,

@@ -239,22 +239,30 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               showGitControls={props.offersWorkspaceModes}
             />
           ) : null,
-          openIn: !show.openIn ? null : props.onOpenVmInEditor !== undefined ? (
-            <ThreadDetailsControl part="row" onClick={props.onOpenVmInEditor}>
-              <SquareArrowOutUpRightIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-              <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                <T>Open in Zed</T>
-              </span>
-            </ThreadDetailsControl>
-          ) : (
-            <OpenInPicker
-              keybindings={props.keybindings}
-              environmentId={props.environmentId}
-              availableEditors={props.availableEditors}
-              openInCwd={props.gitCwd}
-              enableShortcut={props.openInShortcutEnabled}
-              displayMode="panel"
-            />
+          openIn: !show.openIn ? null : (
+            <>
+              {props.onOpenVmInEditor !== undefined ? (
+                <ThreadDetailsControl part="row" onClick={props.onOpenVmInEditor}>
+                  <SquareArrowOutUpRightIcon
+                    aria-hidden
+                    className={THREAD_DETAILS_PANEL_ICON_CLASS}
+                  />
+                  <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                    <T>Open VM in Zed</T>
+                  </span>
+                </ThreadDetailsControl>
+              ) : null}
+              {props.showOpenInPicker ? (
+                <OpenInPicker
+                  keybindings={props.keybindings}
+                  environmentId={props.environmentId}
+                  availableEditors={props.availableEditors}
+                  openInCwd={props.gitCwd}
+                  enableShortcut={props.openInShortcutEnabled}
+                  displayMode="panel"
+                />
+              ) : null}
+            </>
           ),
           scripts:
             show.scripts && props.activeProjectScripts ? (

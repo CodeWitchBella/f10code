@@ -335,7 +335,7 @@ function hostOnlyItem(state: Pick<ThreadActionMenuState, "vmThread">, resolve: M
     : {};
 }
 
-/** Open in Zed, Stop VM and Delete VM; the server refuses the last two while the agent works. */
+/** Open VM in Zed, Stop VM and Delete VM; the server refuses the last two while the agent works. */
 function vmMenuItems(
   state: Pick<
     ThreadActionMenuState,
@@ -349,7 +349,7 @@ function vmMenuItems(
       ? [
           {
             id: "open-vm-in-editor" as const,
-            label: resolve(msg("Open in Zed")),
+            label: resolve(msg("Open VM in Zed")),
             icon: "square-arrow-out-up-right",
           },
         ]

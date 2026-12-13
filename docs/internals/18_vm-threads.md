@@ -99,7 +99,7 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   so it refuses every peer but the host (CID 2); a guest process must never reach it. The guest reaches the host only through the proxy socket
   (`<vsock uds>_3128`). Firecracker turns a guest connect to _any_ host port into a connect to
   `<vsock uds>_<port>`, so listening on another such socket opens a new route for every guest.
-- **Editor access rides the agent channel.** Open in Zed ([`VmEditorAccess.ts`](../../apps/server/src/vm/VmEditorAccess.ts))
+- **Editor access rides the agent channel.** Open VM in Zed ([`VmEditorAccess.ts`](../../apps/server/src/vm/VmEditorAccess.ts))
   listens on a loopback address per thread and runs `sshd -i` in the guest per connection
   through the guest agent, so it adds no vsock port. The guest's host key and `authorized_keys`
   are the agent's to rewrite: SSH there authenticates the user to the guest, never the guest to
@@ -216,7 +216,9 @@ refused.
   user's host checkout, the data the VM keeps out. Clients resolve a thread's host folder with
   `threadHostCheckout` (client-runtime). `refuseInVmThread` in the orchestrator is the
   pattern, and host Git actions, previews, asset URLs, devices, handoff and fork follow it. When
-  the thread can't be read, treat it as a VM thread.
+  the thread can't be read, treat it as a VM thread. The one exception is **Open in** on the project folder while it
+  has the thread's branch checked out (VM on current checkout): the user opens their own folder,
+  and nothing reaches the guest.
 - **A VM thread's checkpoints live in its guest.** Capture, diff, and restore run Git in
   `/workspace` through the VM handle
   ([`VmCheckpointStore`](../../apps/server/src/vm/VmCheckpointStore.ts)). Callers pass

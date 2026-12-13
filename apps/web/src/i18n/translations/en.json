@@ -23690,12 +23690,12 @@
     { "i": 3, "v": "v" },
     "."
   ],
-  "9bfbcacb4bbf673f": "Open in Zed",
-  "45d70a26d1081784": "Open in Zed",
+  "f366f4b3d423ca32": "Open VM in Zed",
+  "0e6c9c538aa07458": "Open VM in Zed",
   "b32f6f136ce1ecd1": "Could not open the VM in Zed",
   "1b8f2b5bfdb97d58": "Clipboard API is unavailable while copying the line.",
   "61e6fc22e35b01d8": "Failed to copy the line to the clipboard.",
-  "f5e31799f3546d18": "Open in Zed, in a VM thread's menu and details, opens the VM's files in Zed on the server's computer, over SSH. Zed then trusts what the agent wrote, and its terminal and language servers run in the VM. Projects start in Zed's Restricted Mode until you trust them.",
+  "c711e5f7638da7b3": "Open VM in Zed, in a VM thread's menu and details, opens the VM's files in Zed on the server's computer, over SSH. Zed then trusts what the agent wrote, and its terminal and language servers run in the VM. Projects start in Zed's Restricted Mode until you trust them.",
   "fb092cdb8c8a8ae2": "Open VM threads in Zed",
   "b64f938e8214f6f9": "Copy line",
   "9de86fb0d91d71b1": [

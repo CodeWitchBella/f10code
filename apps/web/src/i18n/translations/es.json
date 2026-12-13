@@ -23988,12 +23988,12 @@
     { "i": 3, "v": "v" },
     "."
   ],
-  "9bfbcacb4bbf673f": "Abrir en Zed",
-  "45d70a26d1081784": "Abrir en Zed",
+  "f366f4b3d423ca32": "Abrir VM en Zed",
+  "0e6c9c538aa07458": "Abrir VM en Zed",
   "b32f6f136ce1ecd1": "No se pudo abrir la VM en Zed",
   "1b8f2b5bfdb97d58": "La API del portapapeles no está disponible al copiar la línea.",
   "61e6fc22e35b01d8": "No se pudo copiar la línea al portapapeles.",
-  "f5e31799f3546d18": "«Abrir en Zed», en el menú y los detalles de un hilo de VM, abre los archivos de la VM en Zed en el equipo del servidor, por SSH. Zed confía entonces en lo que escribió el agente, y su terminal y sus servidores de lenguaje se ejecutan en la VM. Los proyectos empiezan en el modo restringido de Zed hasta que confíes en ellos.",
+  "c711e5f7638da7b3": "«Abrir VM en Zed», en el menú y los detalles de un hilo de VM, abre los archivos de la VM en Zed en el equipo del servidor, por SSH. Zed confía entonces en lo que escribió el agente, y su terminal y sus servidores de lenguaje se ejecutan en la VM. Los proyectos empiezan en el modo restringido de Zed hasta que confíes en ellos.",
   "fb092cdb8c8a8ae2": "Abrir hilos de VM en Zed",
   "b64f938e8214f6f9": "Copiar línea",
   "9de86fb0d91d71b1": [

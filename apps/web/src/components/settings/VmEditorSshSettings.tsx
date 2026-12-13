@@ -14,7 +14,7 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 
 type Environment = ReturnType<typeof useSettingsScope>["connectedEnvironments"][number];
 
-/** Open in Zed for VM threads, and the line the user's ssh config needs once per machine. */
+/** Open VM in Zed for VM threads, and the line the user's ssh config needs once per machine. */
 export function VmEditorSshRow({ offered }: { readonly offered: ReadonlyArray<Environment> }) {
   const gt = useGT();
   const setting = useSearchableSetting();
@@ -40,7 +40,7 @@ export function VmEditorSshRow({ offered }: { readonly offered: ReadonlyArray<En
       serverScoped
       settingKeys={["vm"]}
       writeScope={AuthProvidersManageScope}
-      description={gt`Open in Zed, in a VM thread's menu and details, opens the VM's files in Zed on the server's computer, over SSH. Zed then trusts what the agent wrote, and its terminal and language servers run in the VM. Projects start in Zed's Restricted Mode until you trust them.`}
+      description={gt`Open VM in Zed, in a VM thread's menu and details, opens the VM's files in Zed on the server's computer, over SSH. Zed then trusts what the agent wrote, and its terminal and language servers run in the VM. Projects start in Zed's Restricted Mode until you trust them.`}
       control={
         <ScopedSwitch
           settingKeys={["vm"]}
