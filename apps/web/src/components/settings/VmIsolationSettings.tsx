@@ -1,10 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   DEFAULT_SERVER_SETTINGS,
+  type EnvironmentId,
   type ServerSettingsPatch,
   type VmSettings,
 } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import {
   CircleAlertIcon,
   CircleCheckIcon,
@@ -14,8 +16,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { APP_BASE_NAME } from "../../branding";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { CommandBlock } from "../CommandBlock";
+import { hostCommandMachine } from "../HostFolderAccessDialog";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -27,6 +34,7 @@ import {
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
 import {
+  resolveVmBrokerFix,
   resolveVmImageStatus,
   resolveVmIsolation,
   resolveVmUnavailableReason,
@@ -185,6 +193,117 @@ function VmRequireIsolationRow({ offered }: { offered: ReadonlyArray<OfferedEnvi
   );
 }
 
+/** Availability is checked when providers are refreshed; this asks for nothing else. */
+function VmCheckAgainButton({
+  environmentIds,
+}: {
+  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+}) {
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
+  const [checking, setChecking] = useState(false);
+  const checkAgain = async () => {
+    setChecking(true);
+    // Command results carry failures; none throws.
+    await Promise.all(
+      environmentIds.map((environmentId) =>
+        refreshProviders({ environmentId, input: { modelCatalogOnly: true } }),
+      ),
+    );
+    setChecking(false);
+  };
+  return (
+    <Button size="sm" variant="outline" disabled={checking} onClick={() => void checkAgain()}>
+      <T>Check again</T>
+    </Button>
+  );
+}
+
+/**
+ * A sandboxed server's way back out of its host setup: the VM helper stops every VM, deletes the
+ * VM folder and uninstalls itself. `machine` names where it is installed: null for this computer.
+ */
+function VmRemoveSetupRow({
+  environmentId,
+  label,
+  machine,
+}: {
+  readonly environmentId: EnvironmentId;
+  /** Set when several environments share the page. */
+  readonly label: string | null;
+  readonly machine: string | null;
+}) {
+  const gt = useGT();
+  const app = APP_BASE_NAME;
+  const allowed = useAtomValue(serverEnvironment.removeVmSetup.permissionAtom(environmentId));
+  const removeVmSetup = useAtomCommand(serverEnvironment.removeVmSetup);
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const remove = async () => {
+    setConfirming(false);
+    setRemoving(true);
+    await removeVmSetup({ environmentId, input: {} });
+    setRemoving(false);
+  };
+  return (
+    <SettingsRow
+      title={label === null ? gt`Remove VM setup` : gt`Remove VM setup on ${{ label }}`}
+      description={
+        <T>
+          Stops every VM, deletes every VM thread's VM with its data, and uninstalls the VM helper
+          from the host. Do this before you uninstall <Var>{app}</Var>. To use VM threads again, run
+          the install command again.
+        </T>
+      }
+      control={
+        <>
+          <Button
+            size="sm"
+            variant="destructive-outline"
+            disabled={!allowed || removing}
+            onClick={() => setConfirming(true)}
+          >
+            <T>Remove VM setup</T>
+          </Button>
+          <AlertDialog open={confirming} onOpenChange={setConfirming}>
+            <AlertDialogPopup>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  <T>Remove the VM setup?</T>
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {machine === null ? (
+                    <T>
+                      Every VM stops, and every VM thread's VM is deleted with its disk, saved state
+                      and anything not pushed from it, along with the VM image. The VM helper is
+                      uninstalled from this computer. Threads stay. To use VM threads again, run the
+                      install command again.
+                    </T>
+                  ) : (
+                    <T>
+                      Every VM stops, and every VM thread's VM is deleted with its disk, saved state
+                      and anything not pushed from it, along with the VM image. The VM helper is
+                      uninstalled from <Var>{machine}</Var>. Threads stay. To use VM threads again,
+                      run the install command again.
+                    </T>
+                  )}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  <T>Cancel</T>
+                </AlertDialogClose>
+                <Button variant="destructive" onClick={() => void remove()}>
+                  <T>Remove VM setup</T>
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogPopup>
+          </AlertDialog>
+        </>
+      }
+    />
+  );
+}
+
 /** How a server runs VM threads. Each project's network access lives on its Projects page. */
 export function VmThreadsSettingsPanel() {
   const gt = useGT();
@@ -223,8 +342,13 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
   const updateVmSettings = useUpdateVmSettings();
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
   const readOnlyReason = vmSettingsReadOnlyReason(connectedEnvironments, manageableIds, m);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  // Sandbox mode runs every launch in a VM, isolated (00-decisions F6, F7): nothing to choose.
+  const sandboxed = offered.filter((environment) => environment.serverConfig?.sandboxMode === true);
+  const hostSwitches = sandboxed.length < offered.length;
   const statuses = offered.map((environment) => {
     const availability = environment.serverConfig?.vmAvailability;
+    const machine = hostCommandMachine(environment, primaryEnvironmentId);
     const image = availability ? resolveVmImageStatus(availability, m) : null;
     const isolation =
       availability?.isolation === undefined ? null : resolveVmIsolation(availability.isolation, m);
@@ -236,6 +360,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         (availability ? resolveVmUnavailableReason(availability, m) : null) ??
         (image?.blocking === true ? image.message : null) ??
         (isolation?.blocking === true ? isolation.message : null),
+      brokerFix: availability ? resolveVmBrokerFix(availability, machine, m) : null,
       image: image?.blocking === true ? null : image,
       imageMissing: availability?.image?.status === "missing",
       isolation,
@@ -250,19 +375,36 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
       <SettingsRow
         title={gt`Availability`}
         description={gt`Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.`}
+        control={
+          statuses.some((status) => status.reason !== null || status.isolation?.fixCommand) ? (
+            <VmCheckAgainButton environmentIds={statuses.map((status) => status.environmentId)} />
+          ) : null
+        }
         status={
           <ul className="space-y-1">
             {statuses.flatMap((status) => [
-              <li key={status.environmentId} className="flex items-start gap-1.5">
-                {status.reason === null ? (
-                  <CircleCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" />
-                ) : (
-                  <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              <li key={status.environmentId} className="space-y-1.5">
+                <div className="flex items-start gap-1.5">
+                  {status.reason === null ? (
+                    <CircleCheckIcon
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0 text-success"
+                    />
+                  ) : (
+                    <CircleAlertIcon
+                      aria-hidden
+                      className="mt-0.5 size-3.5 shrink-0 text-warning"
+                    />
+                  )}
+                  <span className="min-w-0 break-words">
+                    {statuses.length > 1 ? `${status.label}: ` : null}
+                    {status.reason ?? gt`Ready to run VM threads.`}
+                    {status.brokerFix === null ? null : ` ${status.brokerFix.prompt}`}
+                  </span>
+                </div>
+                {status.brokerFix === null ? null : (
+                  <CommandBlock command={status.brokerFix.command} wrap />
                 )}
-                <span className="min-w-0 break-words">
-                  {statuses.length > 1 ? `${status.label}: ` : null}
-                  {status.reason ?? gt`Ready to run VM threads.`}
-                </span>
               </li>,
               status.image === null ? null : (
                 <li key={`${status.environmentId}:image`} className="flex items-start gap-1.5">
@@ -328,38 +470,42 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
           </ul>
         }
       />
-      <VmRequireIsolationRow offered={offered} />
-      <SettingsRow
-        {...setting("vm-threads-only")}
-        serverScoped
-        settingKeys={["vm"]}
-        writeScope={AuthProvidersManageScope}
-        description={gt`No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.`}
-        control={
-          <ScopedSwitch
-            settingKeys={["vm"]}
-            checked={vmThreadsOnly}
-            onCheckedChange={(checked) => updateVmSettings({ vmThreadsOnly: Boolean(checked) })}
-            aria-label={gt`Run agents only in VM threads`}
-          />
-        }
-      />
-      <SettingsRow
-        {...setting("vm-worktree-means-vm")}
-        serverScoped
-        settingKeys={["vm"]}
-        writeScope={AuthProvidersManageScope}
-        description={gt`Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.`}
-        control={
-          <ScopedSwitch
-            settingKeys={["vm"]}
-            checked={worktreeMeansVm || vmThreadsOnly}
-            disabled={vmThreadsOnly}
-            onCheckedChange={(checked) => updateVmSettings({ worktreeMeansVm: Boolean(checked) })}
-            aria-label={gt`Start every new worktree as a VM thread`}
-          />
-        }
-      />
+      {hostSwitches ? <VmRequireIsolationRow offered={offered} /> : null}
+      {hostSwitches ? (
+        <SettingsRow
+          {...setting("vm-threads-only")}
+          serverScoped
+          settingKeys={["vm"]}
+          writeScope={AuthProvidersManageScope}
+          description={gt`No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.`}
+          control={
+            <ScopedSwitch
+              settingKeys={["vm"]}
+              checked={vmThreadsOnly}
+              onCheckedChange={(checked) => updateVmSettings({ vmThreadsOnly: Boolean(checked) })}
+              aria-label={gt`Run agents only in VM threads`}
+            />
+          }
+        />
+      ) : null}
+      {hostSwitches ? (
+        <SettingsRow
+          {...setting("vm-worktree-means-vm")}
+          serverScoped
+          settingKeys={["vm"]}
+          writeScope={AuthProvidersManageScope}
+          description={gt`Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.`}
+          control={
+            <ScopedSwitch
+              settingKeys={["vm"]}
+              checked={worktreeMeansVm || vmThreadsOnly}
+              disabled={vmThreadsOnly}
+              onCheckedChange={(checked) => updateVmSettings({ worktreeMeansVm: Boolean(checked) })}
+              aria-label={gt`Start every new worktree as a VM thread`}
+            />
+          }
+        />
+      ) : null}
       <SettingsRow
         {...setting("vm-sync-user-config")}
         serverScoped
@@ -440,6 +586,18 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         max={10_080}
         step={1}
       />
+      {sandboxed.length === 0 ? null : (
+        <div id={setting("vm-remove-setup").id}>
+          {sandboxed.map((environment) => (
+            <VmRemoveSetupRow
+              key={environment.environmentId}
+              environmentId={environment.environmentId}
+              label={offered.length > 1 ? environment.label : null}
+              machine={hostCommandMachine(environment, primaryEnvironmentId)}
+            />
+          ))}
+        </div>
+      )}
     </SettingsSection>
   );
 }

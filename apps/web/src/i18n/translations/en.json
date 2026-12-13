@@ -23135,11 +23135,6 @@
   "70e61cd37d18e6ec": "Stop VM…",
   "896482405bd18f66": "Delete VM…",
   "3cd808a818689822": "VM threads need a Linux x86-64 server.",
-  "abcfdf8205230397": [
-    "T3 Code's Flatpak can't run programs outside its sandbox, so its server runs inside it, where VM threads can't. Allow it again with ",
-    ["command"],
-    " and restart T3 Code."
-  ],
   "fa6cc9854c4941e0": "VM threads need KVM, and /dev/kvm is not available on this server.",
   "e1de4a1a1f5f512a": [
     "VM threads run as systemd user services, and this server's user has no systemd user manager. On a headless server, run ",
@@ -23599,5 +23594,65 @@
       "v": "v"
     },
     " there, and try again."
+  ],
+  "730e59971217f4ed": [
+    ["app"],
+    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer."
+  ],
+  "1bbaef52f117164b": [
+    "The VM helper on the host is from another version of ",
+    ["app"],
+    ". Restart the app, or install the helper again for this version."
+  ],
+  "431104a0e2b186b7": "The VM helper on the host runs VMs in another folder than this server's home.",
+  "8892ed77000438e5": [
+    "The VM helper on the host runs VMs in another folder than this server's home. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [["app"], " runs in a sandbox and can't use its VM helper on the host."],
+  "7c1afc2748b933b8": [
+    "To install it again, run this in a terminal on this computer, outside ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "To install it, run this in a terminal on this computer, outside ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "To install it again, run this in a terminal on ",
+    ["machine"],
+    ", outside ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "To install it, run this in a terminal on ",
+    ["machine"],
+    ", outside ",
+    ["app"],
+    ":"
+  ],
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host",
+  "f6f220ef8abe9009": "Remove VM setup",
+  "9b25517df75de7c8": ["Remove VM setup on ", ["label"]],
+  "002df0c60002f425": [
+    "Stops every VM, deletes every VM thread's VM with its data, and uninstalls the VM helper from the host. Do this before you uninstall ",
+    { "i": 1, "v": "v" },
+    ". To use VM threads again, run the install command again."
+  ],
+  "d66e74560cf48885": "Remove VM setup",
+  "a8b67ab1c9dc19b7": "Remove the VM setup?",
+  "3db98282f5a68cf8": "Every VM stops, and every VM thread's VM is deleted with its disk, saved state and anything not pushed from it, along with the VM image. The VM helper is uninstalled from this computer. Threads stay. To use VM threads again, run the install command again.",
+  "66fc81018a7d4ee4": [
+    "Every VM stops, and every VM thread's VM is deleted with its disk, saved state and anything not pushed from it, along with the VM image. The VM helper is uninstalled from ",
+    { "i": 1, "v": "v" },
+    ". Threads stay. To use VM threads again, run the install command again."
   ]
 }

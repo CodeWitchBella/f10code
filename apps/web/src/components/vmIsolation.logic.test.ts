@@ -2,12 +2,78 @@ import type { VmAvailability, VmState } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  resolveVmBrokerFix,
   resolveVmImageStatus,
   resolveVmIsolation,
   resolveVmIsolationLevel,
   resolveVmStatus,
+  resolveVmUnavailableReason,
   resolveVmWorkspaceOption,
 } from "./vmIsolation.logic";
+
+const INSTALL =
+  '"$(flatpak info --show-location app.f10code.F10Code//stable)/files/libexec/f10-vm/f10-vm-launch" broker install';
+
+describe("a sandboxed server's host VM broker", () => {
+  const sandboxed = (broker?: VmAvailability["broker"]): VmAvailability => ({
+    available: false,
+    reason: "flatpak-sandbox",
+    ...(broker === undefined ? {} : { broker }),
+  });
+
+  it.each([
+    [
+      "not installed",
+      sandboxed({ problem: "missing", detail: "Could not connect.", fixCommand: INSTALL }),
+      "F10 Code runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer.",
+    ],
+    [
+      // A dev server has no install command; the detail says why.
+      "not installed, without an install command",
+      sandboxed({ problem: "missing", detail: "Set T3CODE_VM_BROKER_SOCKET." }),
+      "F10 Code runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer. Set T3CODE_VM_BROKER_SOCKET.",
+    ],
+    [
+      "from another version",
+      sandboxed({ problem: "other-version", detail: "Protocol 2.", fixCommand: INSTALL }),
+      "The VM helper on the host is from another version of F10 Code. Restart the app, or install the helper again for this version.",
+    ],
+    [
+      "for another home",
+      sandboxed({ problem: "other-home", detail: "This server's home is /srv/f10 (T3CODE_HOME)." }),
+      "The VM helper on the host runs VMs in another folder than this server's home. This server's home is /srv/f10 (T3CODE_HOME).",
+    ],
+    ["unknown", sandboxed(), "F10 Code runs in a sandbox and can't use its VM helper on the host."],
+  ])("says what is wrong when it is %s", (_name, availability, reason) => {
+    expect(resolveVmUnavailableReason(availability)).toBe(reason);
+  });
+
+  it("gives the install command, run on the server's machine", () => {
+    const missing = sandboxed({ problem: "missing", fixCommand: INSTALL });
+    expect(resolveVmBrokerFix(missing, null)).toEqual({
+      prompt: "To install it, run this in a terminal on this computer, outside F10 Code:",
+      command: INSTALL,
+    });
+    expect(resolveVmBrokerFix(missing, "Desk")).toEqual({
+      prompt: "To install it, run this in a terminal on Desk, outside F10 Code:",
+      command: INSTALL,
+    });
+    expect(
+      resolveVmBrokerFix(sandboxed({ problem: "other-version", fixCommand: INSTALL }), "Desk"),
+    ).toEqual({
+      prompt: "To install it again, run this in a terminal on Desk, outside F10 Code:",
+      command: INSTALL,
+    });
+  });
+
+  it("gives no command where none fixes it", () => {
+    expect(resolveVmBrokerFix(sandboxed({ problem: "missing" }), null)).toBeNull();
+    expect(
+      resolveVmBrokerFix(sandboxed({ problem: "other-home", detail: "Moved." }), null),
+    ).toBeNull();
+    expect(resolveVmBrokerFix({ available: true }, null)).toBeNull();
+  });
+});
 
 describe("resolveVmWorkspaceOption", () => {
   const ready = {

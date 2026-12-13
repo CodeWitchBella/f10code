@@ -23503,11 +23503,6 @@
   "70e61cd37d18e6ec": "VM stoppen…",
   "896482405bd18f66": "VM löschen…",
   "3cd808a818689822": "VM-Threads benötigen einen Linux-x86-64-Server.",
-  "abcfdf8205230397": [
-    "Das Flatpak von T3 Code darf keine Programme außerhalb seiner Sandbox starten, daher läuft sein Server darin, wo VM-Threads nicht laufen können. Erlaube es wieder mit ",
-    ["command"],
-    " und starte T3 Code neu."
-  ],
   "fa6cc9854c4941e0": "VM-Threads benötigen KVM, und /dev/kvm ist auf diesem Server nicht verfügbar.",
   "e1de4a1a1f5f512a": [
     "VM-Threads laufen als systemd-Benutzerdienste, und der Benutzer dieses Servers hat keinen systemd-Benutzermanager. Führe auf einem Server ohne Bildschirm ",
@@ -23956,5 +23951,68 @@
       "v": "v"
     },
     " dort neu und versuche es erneut."
+  ],
+  "730e59971217f4ed": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " läuft in einer Sandbox und startet VMs über sein VM-Hilfsprogramm auf dem Host, das nicht installiert ist oder nicht antwortet."
+  ],
+  "1bbaef52f117164b": [
+    "Das VM-Hilfsprogramm auf dem Host stammt aus einer anderen Version von ",
+    ["app"],
+    ". Starte die App neu oder installiere das Hilfsprogramm für diese Version erneut."
+  ],
+  "431104a0e2b186b7": "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers.",
+  "8892ed77000438e5": [
+    "Das VM-Hilfsprogramm auf dem Host führt VMs in einem anderen Ordner aus als im Home-Ordner dieses Servers. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " läuft in einer Sandbox und kann sein VM-Hilfsprogramm auf dem Host nicht nutzen."
+  ],
+  "7c1afc2748b933b8": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Um es zu installieren, führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Um es erneut zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Um es zu installieren, führe dies in einem Terminal auf ",
+    ["machine"],
+    " aus, außerhalb von ",
+    ["app"],
+    ":"
+  ],
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host deinstallieren hilfsprogramm alle vms löschen",
+  "f6f220ef8abe9009": "VM-Einrichtung entfernen",
+  "9b25517df75de7c8": ["VM-Einrichtung auf ", ["label"], " entfernen"],
+  "002df0c60002f425": [
+    "Stoppt jede VM, löscht die VM jedes VM-Threads mit ihren Daten und deinstalliert das VM-Hilfsprogramm vom Host. Tu das, bevor du ",
+    { "i": 1, "v": "v" },
+    " deinstallierst. Um VM-Threads wieder zu nutzen, führe den Installationsbefehl erneut aus."
+  ],
+  "d66e74560cf48885": "VM-Einrichtung entfernen",
+  "a8b67ab1c9dc19b7": "VM-Einrichtung entfernen?",
+  "3db98282f5a68cf8": "Jede VM stoppt, und die VM jedes VM-Threads wird mit ihrer Festplatte, ihrem gespeicherten Zustand und allem, was nicht aus ihr gepusht wurde, gelöscht, zusammen mit dem VM-Image. Das VM-Hilfsprogramm wird von diesem Computer deinstalliert. Die Threads bleiben. Um VM-Threads wieder zu nutzen, führe den Installationsbefehl erneut aus.",
+  "66fc81018a7d4ee4": [
+    "Jede VM stoppt, und die VM jedes VM-Threads wird mit ihrer Festplatte, ihrem gespeicherten Zustand und allem, was nicht aus ihr gepusht wurde, gelöscht, zusammen mit dem VM-Image. Das VM-Hilfsprogramm wird von ",
+    { "i": 1, "v": "v" },
+    " deinstalliert. Die Threads bleiben. Um VM-Threads wieder zu nutzen, führe den Installationsbefehl erneut aus."
   ]
 }

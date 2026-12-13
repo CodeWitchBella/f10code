@@ -76,6 +76,8 @@ export interface SettingsSearchItem {
   readonly localDevicesOnly?: boolean;
   /** Only a server in the Flatpak sandbox has it; hidden when none does. */
   readonly sandboxOnly?: boolean;
+  /** The Flatpak sandbox forces it; hidden when every server runs there. */
+  readonly forcedInSandbox?: boolean;
   readonly localEnvironmentOnly?: boolean;
   readonly primaryEnvironmentOnly?: boolean;
   readonly wslAvailableOnly?: boolean;
@@ -353,6 +355,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "vm-require-isolation",
+    forcedInSandbox: true,
     title: msg("Require isolation"),
     to: "/settings/vm-threads",
     vmIsolationOnly: true,
@@ -362,6 +365,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "vm-threads-only",
+    forcedInSandbox: true,
     title: msg("VM threads only"),
     to: "/settings/vm-threads",
     vmIsolationOnly: true,
@@ -369,10 +373,19 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "vm-worktree-means-vm",
+    forcedInSandbox: true,
     title: msg("Worktree means VM"),
     to: "/settings/vm-threads",
     vmIsolationOnly: true,
     searchTerms: [msg("every new worktree starts a vm thread mobile agents scheduled tasks")],
+  },
+  {
+    id: "vm-remove-setup",
+    title: msg("Remove VM setup"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    sandboxOnly: true,
+    searchTerms: [msg("uninstall vm helper broker delete every vm flatpak host")],
   },
   {
     id: "vm-sync-user-config",
@@ -1986,6 +1999,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.hostOnly || availability.primarySandboxed !== true) &&
       (!item.localDevicesOnly || availability.allEnvironmentsSandboxed !== true) &&
       (!item.sandboxOnly || availability.anyEnvironmentSandboxed === true) &&
+      (!item.forcedInSandbox || availability.allEnvironmentsSandboxed !== true) &&
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.primaryEnvironmentOnly || availability.hasPrimaryEnvironment === true) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&

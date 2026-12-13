@@ -13,7 +13,9 @@ import type { EnvironmentPresentation } from "../../state/environments";
 
 const environmentId = EnvironmentId.make("vm-host");
 const FIX_COMMAND = 'sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"';
-const config = Schema.decodeSync(ServerConfig)({
+const INSTALL =
+  '"$(flatpak info --show-location app.f10code.F10Code//stable)/files/libexec/f10-vm/f10-vm-launch" broker install';
+const hostConfig = Schema.decodeSync(ServerConfig)({
   environment: {
     environmentId,
     label: "Desk",
@@ -47,6 +49,23 @@ const config = Schema.decodeSync(ServerConfig)({
     isolation: { reason: "subids-missing", fixCommand: FIX_COMMAND },
   },
 });
+const sandboxConfig = Schema.decodeSync(ServerConfig)({
+  ...Schema.encodeSync(ServerConfig)(hostConfig),
+  sandboxMode: true,
+  vmAvailability: {
+    available: false,
+    reason: "flatpak-sandbox",
+    broker: { problem: "missing", detail: "Could not connect.", fixCommand: INSTALL },
+  },
+});
+const state = vi.hoisted(() => ({
+  updateSettings: vi.fn(),
+  refreshProviders: vi.fn(),
+  removeVmSetup: vi.fn(),
+  sandboxed: false,
+  canRemove: true,
+}));
+const configNow = () => (state.sandboxed ? sandboxConfig : hostConfig);
 const environments: EnvironmentPresentation[] = [
   {
     environmentId,
@@ -66,10 +85,11 @@ const environments: EnvironmentPresentation[] = [
     },
     connection: { phase: "connected", error: null, traceId: null },
     refusedRouteIds: [],
-    serverConfig: config,
+    get serverConfig() {
+      return configNow();
+    },
   },
 ];
-const state = vi.hoisted(() => ({ updateSettings: vi.fn() }));
 
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
@@ -91,19 +111,49 @@ vi.mock(import("../../state/session"), async (original) => ({
 }));
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
-  useServerConfigs: () => new Map([[environmentId, config]]),
+  useServerConfigs: () => new Map([[environmentId, configNow()]]),
 }));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: (() => state.updateSettings) as never,
+  useAtomCommand: ((command: { readonly label: string }) =>
+    command.label === "environment-data:server:remove-vm-setup"
+      ? state.removeVmSetup
+      : command.label.includes("refresh-providers")
+        ? state.refreshProviders
+        : state.updateSettings) as never,
 }));
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const allowed = Atom.make(true);
+  const denied = Atom.make(false);
+  return {
+    ...actual,
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      removeVmSetup: {
+        ...actual.serverEnvironment.removeVmSetup,
+        permissionAtom: () => (state.canRemove ? allowed : denied),
+      },
+    },
+  };
+});
 
 import { SettingsScopeProvider } from "./SettingsScopeContext";
 import { VmThreadsSettingsPanel } from "./VmIsolationSettings";
 
+function renderPanel() {
+  return render(
+    <SettingsScopeProvider search={{}} onChange={() => {}}>
+      <VmThreadsSettingsPanel />
+    </SettingsScopeProvider>,
+  );
+}
+
 it("asks before letting VMs run contained, and shows how to isolate them", async () => {
+  state.sandboxed = false;
   state.updateSettings.mockReset();
-  state.updateSettings.mockResolvedValue(AsyncResult.success(config.settings));
+  state.updateSettings.mockResolvedValue(AsyncResult.success(hostConfig.settings));
   await using screen = await render(
     <SettingsScopeProvider search={{}} onChange={() => {}}>
       <VmThreadsSettingsPanel />
@@ -114,6 +164,12 @@ it("asks before letting VMs run contained, and shows how to isolate them", async
     .element(screen.getByText("VMs can't start on this server.", { exact: false }))
     .toBeVisible();
   await expect.element(screen.getByText(FIX_COMMAND, { exact: false })).toBeVisible();
+  await expect
+    .element(screen.getByRole("switch", { name: "Run agents only in VM threads" }))
+    .toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove VM setup" }))
+    .not.toBeInTheDocument();
   const toggle = screen.getByRole("switch", { name: "Require isolation for VMs" });
   await expect.element(toggle).toBeChecked();
 
@@ -132,4 +188,65 @@ it("asks before letting VMs run contained, and shows how to isolate them", async
       }),
     ),
   );
+});
+
+it("walks a sandboxed server from no VM helper to its install command, and back out", async () => {
+  state.sandboxed = true;
+  state.canRemove = true;
+  state.refreshProviders.mockReset();
+  state.refreshProviders.mockResolvedValue(AsyncResult.success({ providers: [] }));
+  state.removeVmSetup.mockReset();
+  state.removeVmSetup.mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await renderPanel();
+
+  await expect
+    .element(screen.getByText("which isn't installed or doesn't answer.", { exact: false }))
+    .toBeVisible();
+  // A browser client runs the command on the server's machine, which it names.
+  await expect
+    .element(
+      screen.getByText("run this in a terminal on Desk, outside F10 Code:", { exact: false }),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByText(INSTALL, { exact: false })).toBeVisible();
+
+  // Sandbox mode runs every launch in an isolated VM: nothing to switch.
+  for (const name of [
+    "Require isolation for VMs",
+    "Run agents only in VM threads",
+    "Start every new worktree as a VM thread",
+  ]) {
+    await expect.element(screen.getByRole("switch", { name })).not.toBeInTheDocument();
+  }
+
+  await screen.getByRole("button", { name: "Check again" }).click();
+  await vi.waitFor(() =>
+    expect(state.refreshProviders).toHaveBeenCalledWith({
+      environmentId,
+      input: { modelCatalogOnly: true },
+    }),
+  );
+
+  await screen.getByRole("button", { name: "Remove VM setup" }).click();
+  const dialog = screen.getByRole("alertdialog");
+  await expect
+    .element(dialog.getByText("The VM helper is uninstalled from Desk.", { exact: false }))
+    .toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(screen.getByRole("alertdialog")).not.toBeInTheDocument();
+  expect(state.removeVmSetup).not.toHaveBeenCalled();
+
+  await screen.getByRole("button", { name: "Remove VM setup" }).click();
+  await screen.getByRole("alertdialog").getByRole("button", { name: "Remove VM setup" }).click();
+  await vi.waitFor(() =>
+    expect(state.removeVmSetup).toHaveBeenCalledWith({ environmentId, input: {} }),
+  );
+});
+
+it("offers Remove VM setup only to a connection that may change VM settings", async () => {
+  state.sandboxed = true;
+  state.canRemove = false;
+  await using screen = await renderPanel();
+
+  await expect.element(screen.getByRole("button", { name: "Remove VM setup" })).toBeDisabled();
 });

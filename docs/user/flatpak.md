@@ -28,7 +28,7 @@ The `f10` command the app sets up runs the Flatpak's server directly, through th
 
 VM threads work as they do with the AppImage: they need KVM, a systemd user manager and the other [requirements](./vm-threads.md), all on the host. The Flatpak needs no extra permission for them.
 
-If you take the Flatpak's access to `org.freedesktop.Flatpak` away (with Flatseal, or `flatpak override --no-talk-name=org.freedesktop.Flatpak`), F10 Code still starts, but its server runs inside the sandbox, where it can't run your agents, git or VMs as it should. **Settings → Worktrees → VM isolation** then says VM threads are unavailable and shows the command that gives the access back:
+If you take the Flatpak's access to `org.freedesktop.Flatpak` away (with Flatseal, or `flatpak override --no-talk-name=org.freedesktop.Flatpak`), F10 Code still starts, but its server runs inside the sandbox, where it can't run your agents or git as it should, and starts VMs only through a VM helper on the host. **Settings → VM threads → Availability** shows the command that installs the helper, and **Remove VM setup** there takes it away again with every VM. To give the access back instead, run:
 
 ```bash
 flatpak override --user --talk-name=org.freedesktop.Flatpak app.f10code.F10Code

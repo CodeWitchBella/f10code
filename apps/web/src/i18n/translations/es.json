@@ -23433,11 +23433,6 @@
   "70e61cd37d18e6ec": "Detener VM…",
   "896482405bd18f66": "Eliminar VM…",
   "3cd808a818689822": "Los hilos en VM necesitan un servidor Linux x86-64.",
-  "abcfdf8205230397": [
-    "El Flatpak de T3 Code no puede ejecutar programas fuera de su sandbox, así que su servidor se ejecuta dentro, donde los hilos en VM no pueden. Vuelve a permitirlo con ",
-    ["command"],
-    " y reinicia T3 Code."
-  ],
   "fa6cc9854c4941e0": "Los hilos en VM necesitan KVM, y /dev/kvm no está disponible en este servidor.",
   "e1de4a1a1f5f512a": [
     "Los hilos de VM se ejecutan como servicios de usuario de systemd, y el usuario de este servidor no tiene un administrador de usuario de systemd. En un servidor sin pantalla, ejecuta ",
@@ -23895,5 +23890,68 @@
       "v": "v"
     },
     " allí y vuelve a intentarlo."
+  ],
+  "730e59971217f4ed": [
+    ["app"],
+    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " se ejecuta en un sandbox e inicia las VM a través de su auxiliar de VM en el host, que no está instalado o no responde."
+  ],
+  "1bbaef52f117164b": [
+    "El auxiliar de VM del host es de otra versión de ",
+    ["app"],
+    ". Reinicia la app o vuelve a instalar el auxiliar para esta versión."
+  ],
+  "431104a0e2b186b7": "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor.",
+  "8892ed77000438e5": [
+    "El auxiliar de VM del host ejecuta las VM en una carpeta distinta de la carpeta personal de este servidor. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " se ejecuta en un sandbox y no puede usar su auxiliar de VM en el host."
+  ],
+  "7c1afc2748b933b8": [
+    "Para volver a instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Para instalarlo, ejecuta esto en una terminal de este equipo, fuera de ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Para volver a instalarlo, ejecuta esto en una terminal de ",
+    ["machine"],
+    ", fuera de ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Para instalarlo, ejecuta esto en una terminal de ",
+    ["machine"],
+    ", fuera de ",
+    ["app"],
+    ":"
+  ],
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host desinstalar auxiliar eliminar todas las vm",
+  "f6f220ef8abe9009": "Quitar la configuración de VM",
+  "9b25517df75de7c8": ["Quitar la configuración de VM en ", ["label"]],
+  "002df0c60002f425": [
+    "Detiene todas las VM, elimina la VM de cada hilo en VM con sus datos y desinstala el auxiliar de VM del host. Hazlo antes de desinstalar ",
+    { "i": 1, "v": "v" },
+    ". Para volver a usar hilos en VM, ejecuta de nuevo el comando de instalación."
+  ],
+  "d66e74560cf48885": "Quitar la configuración de VM",
+  "a8b67ab1c9dc19b7": "¿Quitar la configuración de VM?",
+  "3db98282f5a68cf8": "Todas las VM se detienen, y la VM de cada hilo en VM se elimina con su disco, su estado guardado y todo lo que no se haya enviado desde ella, junto con la imagen de VM. El auxiliar de VM se desinstala de este equipo. Los hilos se conservan. Para volver a usar hilos en VM, ejecuta de nuevo el comando de instalación.",
+  "66fc81018a7d4ee4": [
+    "Todas las VM se detienen, y la VM de cada hilo en VM se elimina con su disco, su estado guardado y todo lo que no se haya enviado desde ella, junto con la imagen de VM. El auxiliar de VM se desinstala de ",
+    { "i": 1, "v": "v" },
+    ". Los hilos se conservan. Para volver a usar hilos en VM, ejecuta de nuevo el comando de instalación."
   ]
 }
