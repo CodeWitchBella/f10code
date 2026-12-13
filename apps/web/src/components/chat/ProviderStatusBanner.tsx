@@ -1,11 +1,11 @@
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
-  isManagedDriverAllowed,
   type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { isDriverOffered } from "../../state/managedPolicy";
 import { useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { memo, useRef, useState, useSyncExternalStore } from "react";
@@ -196,12 +196,10 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
   const setup = canManageProviders ? welcomeSetupFor(status) : null;
   // Welcome sets up only its first-class rows; another instance opens its own provider settings.
   const openSetup = () => {
-    const policy = appAtomRegistry.get(
-      serverEnvironment.configValueAtom(environmentId),
-    )?.managedPolicy;
+    const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
     const allowed = (
       appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? []
-    ).filter((provider) => isManagedDriverAllowed(policy, provider.driver));
+    ).filter((provider) => isDriverOffered(config, provider.driver));
     const instanceId = status.instanceId;
     if (welcomeGuidesInstance(allowed, instanceId)) {
       void navigate({

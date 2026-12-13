@@ -34,6 +34,11 @@ import {
   type SidebarProjectSnapshot,
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import {
+  type HostFolderRevoke,
+  hostCommandMachine,
+  openHostFolderAccess,
+} from "../HostFolderAccessDialog";
 import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
 import { refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
@@ -389,8 +394,13 @@ function ProjectDetail({
             member.environmentId === candidate.environmentId && member.id === candidate.id,
         ),
     );
+    // A sandboxed server still sees a removed host folder until the user revokes its grant.
+    const revokes: HostFolderRevoke[] = [];
+    const showRevokes = () => {
+      if (revokes.length > 0) openHostFolderAccess({ kind: "revoke", folders: revokes });
+    };
     for (const member of members) {
-      if (checkProjectAccess([member], gt`Failed to remove project`)) return;
+      if (checkProjectAccess([member], gt`Failed to remove project`)) return showRevokes();
       const memberThreads = projectThreads.filter(
         (thread) => thread.environmentId === member.environmentId && thread.projectId === member.id,
       );
@@ -402,11 +412,19 @@ function ProjectDetail({
             force: true,
           },
         }),
-        () => undefined,
+        (removed) => removed.hostFolderRevokeCommand,
       );
       if (result._tag === "Failure") {
         reportProjectFailure(gt`Failed to remove "${{ title: member.title }}"`, result);
-        return;
+        return showRevokes();
+      }
+      const environment = environmentById.get(member.environmentId);
+      if (result.value !== undefined && environment !== undefined) {
+        revokes.push({
+          path: member.workspaceRoot,
+          command: result.value,
+          machine: hostCommandMachine(environment, primaryEnvironmentId),
+        });
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
       await waitForProjectRemoval(projectRef);
@@ -431,6 +449,7 @@ function ProjectDetail({
       }
       draftStore.clearProjectDraftThreadId(projectRef);
     }
+    showRevokes();
 
     if (isWholeGroup && !hasOtherMembers) {
       void navigate({

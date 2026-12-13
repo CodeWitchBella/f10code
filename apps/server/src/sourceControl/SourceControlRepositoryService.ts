@@ -36,6 +36,8 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
+import * as HostFolderAccess from "../project/hostFolderAccess.ts";
+import { hostFolderOverrideMessage } from "../project/hostFolderAccess.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { cloneUrlForProtocol, cloneUrlProtocol } from "@t3tools/shared/cloneUrl";
 const isSourceControlRepositoryError = Schema.is(SourceControlRepositoryError);
@@ -262,6 +264,7 @@ export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const path = yield* Path.Path;
   const providers = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
+  const hostFolders = yield* HostFolderAccess.make;
 
   const ensureConcreteProvider = (input: {
     readonly operation: string;
@@ -316,6 +319,16 @@ export const make = Effect.gen(function* () {
   const prepareDestination = Effect.fn("SourceControlRepositoryService.prepareDestination")(
     function* (destinationPath: string) {
       const normalizedDestination = yield* normalizeDestinationPath(destinationPath);
+      // Before any mkdir: in the sandbox, folders made outside a granted one are lost on restart.
+      const override = yield* hostFolders.missingAccess(normalizedDestination, true);
+      if (override !== undefined) {
+        return yield* new SourceControlRepositoryError({
+          operation: "cloneRepository",
+          provider: SourceControlProviderKind.make("unknown"),
+          detail: hostFolderOverrideMessage(override),
+          hostFolderOverride: override,
+        });
+      }
       if (yield* fileSystem.exists(normalizedDestination)) {
         const entries = yield* fileSystem
           .readDirectory(normalizedDestination, { recursive: false })

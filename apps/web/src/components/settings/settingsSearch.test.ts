@@ -207,6 +207,22 @@ describe("searchSettings", () => {
     ]);
   });
 
+  it.each([
+    { where: "with no server in the sandbox", anyEnvironmentSandboxed: false, found: false },
+    { where: "with a server in the sandbox", anyEnvironmentSandboxed: true, found: true },
+  ])("offers the app SSH key only $where", ({ anyEnvironmentSandboxed, found }) => {
+    const available = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+      anyEnvironmentSandboxed,
+    });
+    expect(available.some((item) => item.id === "app-ssh-key")).toBe(found);
+  });
+
   it("finds keybinding commands by label, command id, and default key", () => {
     expect(searchSettings("toggle sidebar")[0]?.id).toBe("keybinding-sidebar.toggle");
     expect(searchSettings("sidebar.toggle")[0]?.id).toBe("keybinding-sidebar.toggle");

@@ -137,6 +137,8 @@ interface BranchToolbarProps {
   vmOption?: VmWorkspaceOption | null | undefined;
   /** The server refuses host threads, so only new worktrees and VMs are offered. */
   vmThreadsOnly?: boolean | undefined;
+  /** The server runs every launch in a VM (sandbox mode), so host choices show as their VM forms. */
+  sandboxed?: boolean | undefined;
   activeThreadBranchOverride?: string | null;
   onActiveThreadBranchOverrideChange?: (branch: string | null) => void;
   startFromOrigin: boolean;
@@ -209,6 +211,8 @@ interface RunContextSelectorProps {
   vmOption: VmWorkspaceOption | null;
   /** "VM threads only": the current checkout can't be chosen and a new worktree starts a VM thread. */
   hostWorkspacesRefused: boolean;
+  /** The server runs every launch in a VM, so the host choices show as their VM forms. */
+  sandboxed: boolean;
   previousWorktreeLabel: string | null;
   previousWorktreeBranch: string | null;
   onUsePreviousWorktree: () => void;
@@ -236,6 +240,7 @@ const RunContextSelector = memo(function RunContextSelector({
   vmSelected,
   vmOption,
   hostWorkspacesRefused,
+  sandboxed,
   previousWorktreeLabel,
   previousWorktreeBranch,
   onUsePreviousWorktree,
@@ -259,14 +264,18 @@ const RunContextSelector = memo(function RunContextSelector({
   // A folder no worktree can come from runs threads in place, whatever mode was requested.
   const forceNewWorktree = offersWorkspaceModes && requestedForceNewWorktree;
   const effectiveEnvMode = offersWorkspaceModes ? requestedEnvMode : "local";
-  const WorkspaceIcon = vmSelected
+  const showsVm = vmSelected || sandboxed;
+  // A sandboxed server starts both choices as VMs, so the VM's reason disables both.
+  const sandboxNote = sandboxed ? (vmOption?.note ?? null) : null;
+  const sandboxVmDisabled = sandboxed && (vmOption?.disabledReason ?? null) !== null;
+  const WorkspaceIcon = showsVm
     ? BoxIcon
     : effectiveEnvMode === "worktree"
       ? FolderGit2Icon
       : activeWorktreePath && offersWorkspaceModes
         ? FolderGitIcon
         : FolderIcon;
-  const workspaceLabel = vmSelected
+  const workspaceLabel = showsVm
     ? !envModeLocked && effectiveEnvMode === "local"
       ? resolveVmCheckoutWorkspaceLabel(m)
       : resolveVmWorkspaceLabel(envModeLocked, m)
@@ -281,7 +290,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const workspaceModesLocked = envModeLocked || !offersWorkspaceModes;
   const isLocked = envLocked || (workspaceModesLocked && (!isPanel || !showEnvironmentPicker));
   const workspacePath =
-    vmSelected || forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
+    showsVm || forceNewWorktree || (effectiveEnvMode === "worktree" && !activeWorktreePath)
       ? null
       : (activeWorktreePath ?? workspaceRoot);
   const handleContextMenu = (event: ReactMouseEvent) => {
@@ -293,7 +302,7 @@ const RunContextSelector = memo(function RunContextSelector({
     <SharedTooltipTrigger
       render={<span className="inline-flex shrink-0" />}
       label={
-        vmSelected
+        showsVm
           ? (vmOption?.note ?? workspaceLabel)
           : isPanel
             ? forceNewWorktree
@@ -514,7 +523,7 @@ const RunContextSelector = memo(function RunContextSelector({
               <T>Workspace</T>
             </MenuGroupLabel>
             <MenuRadioGroup
-              value={workspaceChoiceOf(vmSelected, effectiveEnvMode)}
+              value={workspaceChoiceOf(vmSelected && !sandboxed, effectiveEnvMode)}
               onValueChange={(value) => {
                 if (value === "previous-worktree") {
                   onUsePreviousWorktree();
@@ -524,27 +533,51 @@ const RunContextSelector = memo(function RunContextSelector({
               }}
             >
               <MenuRadioItem
-                disabled={envModeLocked || forceNewWorktree || hostWorkspacesRefused}
+                disabled={
+                  envModeLocked || forceNewWorktree || hostWorkspacesRefused || sandboxVmDisabled
+                }
                 value="local"
                 closeOnClick
               >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  {activeWorktreePath ? (
-                    <FolderGitIcon className="size-3" />
-                  ) : (
-                    <FolderIcon className="size-3" />
-                  )}
-                  <MiddleTruncate value={resolveCurrentWorkspaceLabel(activeWorktreePath, m)} />
-                </span>
+                {sandboxed ? (
+                  <WorkspaceItemContent
+                    icon={BoxIcon}
+                    label={resolveVmCheckoutWorkspaceLabel(m)}
+                    note={sandboxNote}
+                  />
+                ) : (
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    {activeWorktreePath ? (
+                      <FolderGitIcon className="size-3" />
+                    ) : (
+                      <FolderIcon className="size-3" />
+                    )}
+                    <MiddleTruncate value={resolveCurrentWorkspaceLabel(activeWorktreePath, m)} />
+                  </span>
+                )}
               </MenuRadioItem>
-              <MenuRadioItem disabled={envModeLocked} value="worktree" closeOnClick>
+              <MenuRadioItem
+                disabled={envModeLocked || sandboxVmDisabled}
+                value="worktree"
+                closeOnClick
+              >
                 <WorkspaceItemContent
-                  icon={FolderGit2Icon}
-                  label={resolveEnvModeLabel("worktree", m)}
-                  note={hostWorkspacesRefused ? resolveWorktreeStartsVmNote(m) : null}
+                  icon={sandboxed ? BoxIcon : FolderGit2Icon}
+                  label={
+                    sandboxed
+                      ? resolveVmWorkspaceLabel(false, m)
+                      : resolveEnvModeLabel("worktree", m)
+                  }
+                  note={
+                    sandboxed
+                      ? sandboxNote
+                      : hostWorkspacesRefused
+                        ? resolveWorktreeStartsVmNote(m)
+                        : null
+                  }
                 />
               </MenuRadioItem>
-              {vmOption ? (
+              {vmOption && !sandboxed ? (
                 <MenuRadioItem
                   disabled={envModeLocked || vmOption.disabledReason !== null}
                   value="vm"
@@ -557,7 +590,7 @@ const RunContextSelector = memo(function RunContextSelector({
                   />
                 </MenuRadioItem>
               ) : null}
-              {vmOption && activeWorktreePath === null ? (
+              {vmOption && !sandboxed && activeWorktreePath === null ? (
                 <MenuRadioItem
                   disabled={envModeLocked || vmOption.disabledReason !== null}
                   value="vm-checkout"
@@ -762,6 +795,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   vmSelected = false,
   vmOption = null,
   vmThreadsOnly = false,
+  sandboxed = false,
   activeThreadBranchOverride,
   onActiveThreadBranchOverrideChange,
   startFromOrigin,
@@ -814,7 +848,13 @@ export const BranchToolbar = memo(function BranchToolbar({
     () => ({
       openBranchPicker: () => branchSelectorRef.current?.open(),
       usePreviousWorktree: () => {
-        if (vmThreadsOnly || !showGitControls || !canUsePreviousWorktree || !previousWorktreeSeed) {
+        if (
+          vmThreadsOnly ||
+          sandboxed ||
+          !showGitControls ||
+          !canUsePreviousWorktree ||
+          !previousWorktreeSeed
+        ) {
           return;
         }
         onUsePreviousWorktree();
@@ -828,6 +868,7 @@ export const BranchToolbar = memo(function BranchToolbar({
       previousWorktreeSeed,
       showGitControls,
       vmThreadsOnly,
+      sandboxed,
     ],
   );
 
@@ -848,7 +889,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   const [attachStrip, labelsOverflow] = useLabelsOverflow();
   const plainProjectBaseBranch = useWorktreeBaseBranch(activeProject ?? null);
   // A previous worktree is a host checkout.
-  const offeredPreviousWorktreeLabel = vmThreadsOnly ? null : previousWorktreeLabel;
+  const offeredPreviousWorktreeLabel = vmThreadsOnly || sandboxed ? null : previousWorktreeLabel;
 
   if (!activeProject) return null;
 
@@ -886,6 +927,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             vmSelected={vmSelected}
             vmOption={vmOption}
             hostWorkspacesRefused={vmThreadsOnly}
+            sandboxed={sandboxed}
             previousWorktreeLabel={offeredPreviousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
             onUsePreviousWorktree={onUsePreviousWorktree}
@@ -941,6 +983,7 @@ export const BranchToolbar = memo(function BranchToolbar({
             vmSelected={vmSelected}
             vmOption={vmOption}
             hostWorkspacesRefused={vmThreadsOnly}
+            sandboxed={sandboxed}
             previousWorktreeLabel={offeredPreviousWorktreeLabel}
             previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
             onUsePreviousWorktree={onUsePreviousWorktree}
@@ -987,6 +1030,7 @@ export const BranchToolbar = memo(function BranchToolbar({
               vmSelected={vmSelected}
               vmOption={vmOption}
               hostWorkspacesRefused={vmThreadsOnly}
+              sandboxed={sandboxed}
               previousWorktreeLabel={offeredPreviousWorktreeLabel}
               previousWorktreeBranch={previousWorktreeSeed?.branch ?? null}
               onUsePreviousWorktree={onUsePreviousWorktree}

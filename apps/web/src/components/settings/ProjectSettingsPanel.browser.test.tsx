@@ -46,7 +46,7 @@ const state = vi.hoisted(() => ({
       (request: {
         environmentId: EnvironmentId;
         input: DeleteProjectInput;
-      }) => Promise<AsyncResult.Success<void>>
+      }) => Promise<AsyncResult.Success<{ readonly hostFolderRevokeCommand?: string }>>
     >(),
   confirm: vi.fn<() => Promise<boolean>>(),
   releaseUploads: vi.fn(),
@@ -134,6 +134,7 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
 
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { HostFolderAccessDialogHost } from "../HostFolderAccessDialog";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
@@ -211,7 +212,7 @@ function setup() {
     );
     return AsyncResult.success(undefined);
   });
-  state.delete.mockResolvedValue(AsyncResult.success(undefined));
+  state.delete.mockResolvedValue(AsyncResult.success({}));
   state.confirm.mockResolvedValue(true);
   useComposerDraftStore.setState({ clearProjectDraftThreadId: state.clearDraft });
 }
@@ -260,6 +261,7 @@ async function mountPanel(search: Omit<SettingsScopeSearch, "project"> = {}) {
     await render(
       <RegistryContext.Provider value={appAtomRegistry}>
         <RouterProvider router={router} />
+        <HostFolderAccessDialogHost />
       </RegistryContext.Provider>,
       { router: false },
     ),
@@ -415,6 +417,32 @@ describe("project settings permissions", () => {
     await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
     expect(state.clearDraft).toHaveBeenCalledOnce();
     expect(screen.router.state.location.href).toBe(initialHref);
+  });
+
+  // A sandboxed server answers a host folder's removal with the command that revokes its grant.
+  it.each([
+    { revokeCommand: undefined },
+    { revokeCommand: "flatpak override --user --nofilesystem=/work/primary app.f10code.F10Code" },
+  ])("shows a removed folder's revoke command: $revokeCommand", async ({ revokeCommand }) => {
+    setup();
+    state.delete.mockResolvedValue(
+      AsyncResult.success(
+        revokeCommand === undefined ? {} : { hostFolderRevokeCommand: revokeCommand },
+      ),
+    );
+    await using screen = await mountPanel();
+    await userEvent.click(removeCheckout(screen, "/work/primary"));
+    await vi.waitFor(() => expect(state.releaseUploads).toHaveBeenCalledOnce());
+    const heading = page.getByRole("heading", { name: "Remove access to the folder" });
+    if (revokeCommand === undefined) {
+      expect(heading.query()).toBeNull();
+      return;
+    }
+    await expect.element(heading).toBeVisible();
+    await expect.element(page.getByText(revokeCommand, { exact: false })).toBeVisible();
+    // The request outlives this mount; closing it keeps it out of the next test.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(heading).not.toBeInTheDocument();
   });
 
   it("moves a draft on the removed checkout to a remaining checkout of the group", async () => {

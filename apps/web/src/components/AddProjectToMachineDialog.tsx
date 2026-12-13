@@ -40,12 +40,17 @@ import { formatBytes } from "../lib/formatBytes";
 import { seedDraftModelSelection } from "../lib/seedDraftModelSelection";
 import { newProjectId } from "../lib/utils";
 import { readProject, subscribeProject, useProject } from "../state/entities";
-import { useEnvironments } from "../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { holdProjectCloneToasts, silenceProjectCloneToasts } from "../state/projectClones";
 import { projectEnvironment } from "../state/projects";
 import { useDebouncedValue } from "../state/queries";
 import { useEnvironmentQuery } from "../state/query";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
+import {
+  hostCommandMachine,
+  hostFolderOverrideOf,
+  openHostFolderAccess,
+} from "./HostFolderAccessDialog";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -132,6 +137,7 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
     (protocol === "ssh" ? sshUrl : protocol === "https" ? httpsUrl : null) ?? sourceUrl;
 
   const targetEnvironment = environments.find((env) => env.environmentId === target?.environmentId);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const defaultPath = getCloneDestinationPath(
     getAddProjectInitialQuery(targetEnvironment?.serverConfig?.settings.addProjectBaseDirectory),
     getCloneDirectoryPath(
@@ -266,7 +272,16 @@ function AddProjectToMachineDialog({ request }: { request: AddProjectToMachineRe
         }
       }
     } catch (cause) {
-      setError(thrownErrorMessage(cause, m) ?? gt`Could not start the clone.`);
+      const override = hostFolderOverrideOf(cause);
+      if (override !== null && targetEnvironment !== undefined) {
+        openHostFolderAccess({
+          kind: "grant",
+          override,
+          machine: hostCommandMachine(targetEnvironment, primaryEnvironmentId),
+        });
+      } else {
+        setError(thrownErrorMessage(cause, m) ?? gt`Could not start the clone.`);
+      }
       setSubmitting(false);
     }
     releaseToastHold();

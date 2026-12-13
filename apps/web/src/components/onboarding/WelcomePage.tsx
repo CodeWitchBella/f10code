@@ -24,7 +24,6 @@ import {
   AuthTerminalOperateScope,
   CommandId,
   AuthOrchestrationOperateScope,
-  isManagedDriverAllowed,
   ProviderDriverKind,
   ThreadId,
   withProviderUsageAccess,
@@ -87,7 +86,7 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { isDriverOffered, managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -442,10 +441,11 @@ interface AgentTerminalSession {
 
 /**
  * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
- * once installed. Null when the agent has no such command.
+ * once installed. Null when the agent has no such command, or the server refuses host terminals
+ * (sandbox mode).
  */
 function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig | null) {
-  if (serverConfig === null) return null;
+  if (serverConfig === null || serverConfig.sandboxMode === true) return null;
   const os = serverConfig.environment.platform.os;
   if (provider.installed) {
     return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
@@ -459,12 +459,11 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig
 function useWelcomeAgents(environmentId: EnvironmentId) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const managedPolicy = serverConfig?.managedPolicy;
   return {
     providers,
     serverConfig,
     ...groupWelcomeAgents(providers, serverConfig?.settings, agentName, (provider) =>
-      isManagedDriverAllowed(managedPolicy, provider.driver),
+      isDriverOffered(serverConfig, provider.driver),
     ),
   };
 }
@@ -514,7 +513,7 @@ function AgentsSection({
     setMoreOpen(true);
   }
   const showMore = moreOpen ?? false;
-  const acpAllowed = isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
+  const acpAllowed = isDriverOffered(serverConfig, ACP_REGISTRY_DRIVER_KIND);
   const settings = serverConfig?.settings;
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
   const setupModeLocked = (provider: ServerProvider) =>

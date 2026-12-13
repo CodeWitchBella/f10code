@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { RepositoryIdentity, ThreadEnvMode } from "./environment.ts";
+import { HostFolderOverride } from "./hostFolderOverride.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   CommandId,
@@ -263,25 +264,6 @@ export const ProjectMutation = Schema.Union([
   }),
 ]);
 export type ProjectMutation = typeof ProjectMutation.Type;
-
-/**
- * A sandboxed server sees a host folder only once the user grants it with a Flatpak override on
- * the host: the commands to grant and later revoke it, or why the app won't compose one.
- */
-export const HostFolderOverride = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("command"),
-    path: TrimmedNonEmptyString,
-    grantCommand: TrimmedNonEmptyString,
-    revokeCommand: TrimmedNonEmptyString,
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("refused"),
-    path: Schema.String,
-    reason: TrimmedNonEmptyString,
-  }),
-]);
-export type HostFolderOverride = typeof HostFolderOverride.Type;
 
 export class ProjectMutationError extends Schema.TaggedError<ProjectMutationError>()(
   "ProjectMutationError",
