@@ -10,6 +10,7 @@ import {
   ThreadVmDeleteError,
   ThreadVmRunActiveError,
   ThreadVmStopError,
+  VmSetupRemoveError,
   VmState,
   VmThreadInput,
 } from "./vm.ts";
@@ -671,6 +672,7 @@ export const WS_METHODS = {
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverGetSshKey: "server.getSshKey",
+  serverRemoveVmSetup: "server.removeVmSetup",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
   serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
@@ -1205,6 +1207,15 @@ const WsServerGetSshKeyRpc = Rpc.make(WS_METHODS.serverGetSshKey, {
   payload: Schema.Struct({}),
   success: Schema.NullOr(ServerSshKey),
   error: Schema.Union([ServerSshKeyError, EnvironmentAuthorizationError]),
+});
+
+/**
+ * A sandboxed server's Remove VM setup: its host VM broker stops every VM, deletes the server's VM
+ * folder and uninstalls itself. Reinstalling is the broker's install command again.
+ */
+const WsServerRemoveVmSetupRpc = Rpc.make(WS_METHODS.serverRemoveVmSetup, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([VmSetupRemoveError, EnvironmentAuthorizationError]),
 });
 
 const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
@@ -2805,6 +2816,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
   WsServerGetSshKeyRpc,
+  WsServerRemoveVmSetupRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,
   WsServerUninstallAcpRegistryManagedBinaryRpc,

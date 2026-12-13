@@ -266,6 +266,8 @@ export interface VmBrokerHost {
   readonly installCommand: Result.Result<string, string>;
   /** Why the broker manages another home's VMs than this server's, when it does. */
   readonly otherHome?: string | undefined;
+  /** Remove VM setup: it stops every VM, deletes this home's VM folder and uninstalls itself. */
+  readonly removeSetup: Effect.Effect<void, VmBrokerError>;
 }
 
 /** The host's facts for VM availability, from the broker's `probe`. */
@@ -283,6 +285,21 @@ export const probeBrokerHost = (broker: VmBrokerClient) =>
       () =>
         new VmBrokerError({ op: "probe", reason: "lost", detail: "It sent an invalid answer." }),
     ),
+  );
+
+/** Its `done` comes once the VMs and their folder are gone; it uninstalls itself after that. */
+export const removeBrokerSetup = (broker: VmBrokerClient) =>
+  broker.call({ op: "remove-setup" }).pipe(
+    Effect.filterOrFail(
+      (reply) => reply.type === "done",
+      () =>
+        new VmBrokerError({
+          op: "remove-setup",
+          reason: "lost",
+          detail: "It sent an invalid answer.",
+        }),
+    ),
+    Effect.asVoid,
   );
 
 /** A key of `/.flatpak-info`, the keyfile Flatpak writes into every sandbox. */

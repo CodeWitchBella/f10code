@@ -8,6 +8,7 @@ import {
   type VmAvailability,
   type VmSettings,
   type VmState,
+  VmSetupRemoveError,
   VmUnavailableReason,
 } from "@t3tools/contracts";
 import type * as PtyAdapter from "@t3tools/shared/PtyAdapter";
@@ -365,6 +366,9 @@ export const VmImageGate = Context.Reference<{
 
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });
 
+/** Only a sandboxed server's VMs run through a VM setup the user installed on the host. */
+export const NO_VM_SETUP = "This server runs VMs without a VM setup to remove.";
+
 export class VmRuntime extends Context.Reference<{
   /** Checked on each read: KVM, the image files and host tools can change at any time. */
   readonly availability: Effect.Effect<VmAvailability>;
@@ -385,6 +389,11 @@ export class VmRuntime extends Context.Reference<{
   ) => Effect.Effect<void, VmDeleteError>;
   /** The current state, then every change. */
   readonly state: (threadId: ThreadId) => Stream.Stream<VmState>;
+  /**
+   * A sandboxed server's Remove VM setup: kills every VM, then its host VM broker deletes the VM
+   * folder (disks, images, layers) and uninstalls itself. Every VM then reads as not created.
+   */
+  readonly removeSetup: Effect.Effect<void, VmSetupRemoveError>;
 }>("t3/vm/VmRuntime", {
   // Fails closed: a server or test harness without the real runtime runs no VM.
   defaultValue: () => ({
@@ -393,5 +402,6 @@ export class VmRuntime extends Context.Reference<{
     stop: () => Effect.void,
     delete: () => Effect.void,
     state: () => Stream.make({ status: "absent" }),
+    removeSetup: Effect.fail(new VmSetupRemoveError({ detail: NO_VM_SETUP })),
   }),
 }) {}

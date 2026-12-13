@@ -1994,6 +1994,11 @@ export function createServerEnvironmentAtoms<R, E>(
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
     }),
     getSshKey,
+    removeVmSetup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:remove-vm-setup",
+      tag: WS_METHODS.serverRemoveVmSetup,
+      concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
     /** A sandboxed server's own SSH key, made on first read, and the host agent opt-in. */
     sshKey: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:ssh-key",
