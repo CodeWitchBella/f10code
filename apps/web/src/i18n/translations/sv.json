@@ -19833,6 +19833,11 @@
     "-inloggningen."
   ],
   "5b477f9fe68cfe61": ["Sparad för ", ["hosts"], "."],
+  "0f174f5ddaa552ec": [
+    "Länken fyller i de behörigheter som ",
+    { "i": 1, "v": "v" },
+    " använder, bland annat att redigera arbetsflöden och hantera repon, utan utgångsdatum. Granska listan på GitHub och ta bort allt du inte vill tillåta."
+  ],
   "915b8067988c0cf0": [
     "En token som sparas här används före",
     " ",

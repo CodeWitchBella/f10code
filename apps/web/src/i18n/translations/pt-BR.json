@@ -19968,6 +19968,11 @@
     "."
   ],
   "5b477f9fe68cfe61": ["Salvo para ", ["hosts"], "."],
+  "0f174f5ddaa552ec": [
+    "O link preenche as permissões que o ",
+    { "i": 1, "v": "v" },
+    " usa, incluindo editar workflows e administrar repositórios, sem data de expiração. Revise a lista no GitHub e remova tudo o que você não quiser permitir."
+  ],
   "915b8067988c0cf0": [
     "Um token salvo aqui é usado antes de",
     " ",

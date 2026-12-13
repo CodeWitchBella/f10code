@@ -20007,6 +20007,11 @@
     "-Anmeldung."
   ],
   "5b477f9fe68cfe61": ["Gespeichert für ", ["hosts"], "."],
+  "0f174f5ddaa552ec": [
+    "Der Link trägt die Berechtigungen ein, die ",
+    { "i": 1, "v": "v" },
+    " verwendet, darunter das Bearbeiten von Workflows und das Verwalten von Repositorys, ohne Ablaufdatum. Prüfe die Liste auf GitHub und entferne alles, was du nicht erlauben möchtest."
+  ],
   "915b8067988c0cf0": [
     "Ein hier gespeichertes Token wird vor",
     " ",

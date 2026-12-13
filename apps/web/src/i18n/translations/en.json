@@ -19719,6 +19719,11 @@
     " login."
   ],
   "5b477f9fe68cfe61": ["Saved for ", ["hosts"], "."],
+  "0f174f5ddaa552ec": [
+    "The link fills in the permissions ",
+    { "i": 1, "v": "v" },
+    " uses, including editing workflows and managing repositories, with no expiration date. Review the list on GitHub and remove anything you don't want to allow."
+  ],
   "915b8067988c0cf0": [
     "A token saved here is used before",
     " ",

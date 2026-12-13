@@ -20038,6 +20038,11 @@
     "."
   ],
   "5b477f9fe68cfe61": ["Enregistré pour ", ["hosts"], "."],
+  "0f174f5ddaa552ec": [
+    "Le lien préremplit les autorisations utilisées par ",
+    { "i": 1, "v": "v" },
+    ", y compris la modification des workflows et l’administration des dépôts, sans date d’expiration. Vérifiez la liste sur GitHub et retirez tout ce que vous ne souhaitez pas autoriser."
+  ],
   "915b8067988c0cf0": [
     "Un jeton enregistré ici est utilisé avant",
     " ",

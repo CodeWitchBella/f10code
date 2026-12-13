@@ -21390,6 +21390,11 @@
     "."
   ],
   "5b477f9fe68cfe61": ["Zapisane dla ", ["hosts"], "."],
+  "0f174f5ddaa552ec": [
+    "Link wypełnia uprawnienia, z których korzysta ",
+    { "i": 1, "v": "v" },
+    ", w tym edycję workflow i zarządzanie repozytoriami, bez daty wygaśnięcia. Przejrzyj listę na GitHubie i usuń wszystko, na co nie chcesz zezwolić."
+  ],
   "915b8067988c0cf0": [
     "Token zapisany tutaj jest używany przed",
     " ",

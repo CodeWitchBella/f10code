@@ -19936,6 +19936,11 @@
     "."
   ],
   "5b477f9fe68cfe61": ["Guardado para ", ["hosts"], "."],
+  "0f174f5ddaa552ec": [
+    "El enlace rellena los permisos que usa ",
+    { "i": 1, "v": "v" },
+    ", incluidos editar workflows y administrar repositorios, sin fecha de caducidad. Revisa la lista en GitHub y quita todo lo que no quieras permitir."
+  ],
   "915b8067988c0cf0": [
     "Un token guardado aquí se usa antes que",
     " ",

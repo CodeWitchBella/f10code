@@ -4,6 +4,7 @@ import {
   type SecretReference,
   type SettingsSecretValue,
 } from "@t3tools/contracts";
+import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import { T, useGT, Var } from "gt-react";
 import { ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
@@ -107,6 +108,15 @@ export function SourceControlTokenSettings({
             login, so <Var>{definition.label}</Var> works without the{" "}
             <Var>{credentials.cliLabel}</Var>. Give it <Var>{tokenAccess}</Var>.
           </T>{" "}
+          {definition.kind === "github" ? (
+            <>
+              <T>
+                The link fills in the permissions <Var>{PRODUCT_NAME}</Var> uses, including editing
+                workflows and managing repositories, with no expiration date. Review the list on
+                GitHub and remove anything you don't want to allow.
+              </T>{" "}
+            </>
+          ) : null}
           {normalizedHost || defaultHost ? (
             <InlineButton
               render={
