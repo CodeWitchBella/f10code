@@ -49,12 +49,12 @@ The sandbox can't start VMs itself, so a small VM helper on your computer starts
 The helper runs the VM launcher, Firecracker and bubblewrap from the Flatpak's own files, which the sandbox can't change, and updates with the Flatpak. Click **Check again** after installing; no restart is needed.
 
 - VMs run only at the isolated level. The other [requirements](./vm-threads.md#requirements) apply as usual; if your computer can't isolate VMs, **Availability** shows the fix, such as adding subordinate user IDs or, on Ubuntu, the [VM launcher package](./vm-threads.md#isolated-vms-on-ubuntu).
-- Quitting or updating F10 Code saves its running VMs, and they resume when it starts again. If F10 Code crashes, or you log out or shut down while it runs, its VMs stop without saving and start fresh next time; their disks stay.
+- Quitting F10 Code saves its running VMs, and they resume when it starts again. An update applies at that next start; if it brings a new VM image, VMs start fresh on it. If F10 Code crashes, or you log out or shut down while it runs, its VMs stop without saving and start fresh next time; their disks stay.
 - If **Availability** says the VM helper is from another F10 Code version (after an update, or with Stable and Nightly both installed), restart F10 Code, or run the install command again for the branch you use.
 
 ### Remove VM setup
 
-Before you `flatpak uninstall` F10 Code, open **Settings → VM threads** and choose **Remove VM setup**. It stops every VM, deletes every VM thread's disk with its unpushed work, and removes the VM helper. Threads stay; running the install command again brings VMs back.
+Before you `flatpak uninstall` F10 Code, open **Settings → VM threads** and choose **Remove VM setup**. It stops every VM, deletes every VM thread's disk with its unpushed work and the VM image, and removes the VM helper. Threads stay; running the install command again brings VMs back.
 
 If you uninstalled first, run `~/.local/share/f10code-vm/uninstall` on your computer: it stops the VMs, removes the helper and the VM files, and then itself.
 
@@ -96,7 +96,7 @@ flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
 `flatpak run --command=claude` doesn't find the app's Claude.
 
 - [Your Claude config in VMs](./vm-threads.md#your-claude-config) comes from that folder, not `~/.claude`: copy a `CLAUDE.md` or skills there to use them.
-- [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers) work when F10 Code reaches them over HTTP. Ones it would start as a command (`npx`, `uvx`, `docker`, …) don't start, because those commands aren't in the sandbox.
+- [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers) run inside the sandbox, so one starts only if its command is there. Most don't: `npx`, `uvx`, `docker` and the like aren't in the sandbox.
 
 ## Not in the Flatpak
 
@@ -111,4 +111,4 @@ Older versions of the Flatpak ran F10 Code's server outside the sandbox, with yo
 
 - Threads, projects, settings, saved connections and provider logins don't carry over. Sign in to Claude again, as in [Claude](#claude); your `~/.claude` config doesn't carry over either.
 - Your old data stays in `~/.f10`. The AppImage or the `.deb` opens it, with threads and terminals on your computer.
-- The older Flatpak set up an `f10` command at `~/.f10/bin/f10` that runs F10 Code's server from the Flatpak's files outside the sandbox, on `~/.f10`. It still does that when you run it. If you don't want it, and `grep app.f10code.F10Code ~/.f10/bin/f10` finds the Flatpak in it, remove it with `rm ~/.f10/bin/f10`. An AppImage or `.deb` sets up its own again.
+- The older Flatpak set up an `f10` command at `~/.f10/bin/f10` that runs F10 Code's server from the Flatpak's files outside the sandbox, on `~/.f10`. It still does that when you run it. If you don't want it, and `grep app.f10code.F10Code ~/.f10/bin/f10` finds the Flatpak in it, remove it and the `f10` link to it in `~/.local/bin` or `~/bin`: `rm ~/.f10/bin/f10 ~/.local/bin/f10` (or `~/bin/f10`). An AppImage or `.deb` sets up its own again.

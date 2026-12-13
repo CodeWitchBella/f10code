@@ -17,7 +17,9 @@ commit records how.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree.
   Allowing it needs a peer capability check.
-- **Untested surfaces.** The packaged desktop app.
+- **Untested surfaces.** The packaged desktop app. In the Flatpak, what the sandbox work's manual
+  checks (its ticket 23) still have to prove: Ubuntu, a real Claude turn, the actual **Open in**
+  opens, and the X11 refusal.
 - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
   brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
 - **Previews and dev-server detection** for VM threads, through the exec seam.

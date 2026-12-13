@@ -81,8 +81,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   sandbox-writable and `setfacl` follows links, so it opens slot files beneath the slot with
   `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV` and changes ACLs on the descriptor.
   Nothing it runs may be writable by the sandbox: it runs only the launcher, bwrap and Firecracker
-  in the Flatpak's deploy folder (`/app/libexec/f10-vm`, through the branch's `active` link) or
-  root's launcher, never the image folder's copies, which the sandboxed server writes. It reports one protocol number and
+  in the Flatpak's deploy folder (`/app/libexec/f10-vm` inside, `<deploy>/files/libexec/f10-vm` on
+  the host) or root's launcher, never the image folder's copies, which the sandboxed server writes.
+  Only the broker service starts through the branch's `active` link; the VM units it starts run
+  from the resolved commit folder. It reports one protocol number and
   keeps no compatibility list; the server keeps the ones it accepts
   (`COMPATIBLE_BROKER_PROTOCOLS` in [`launcher.ts`](../../packages/vm-firecracker/src/launcher.ts)),
   and without a broker it can use reports `flatpak-sandbox` with the broker's problem. Inside the
