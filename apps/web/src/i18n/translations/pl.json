@@ -25589,5 +25589,21 @@
     "Każda VM się zatrzymuje, a VM każdego wątku VM zostaje usunięta wraz z dyskiem, zapisanym stanem i wszystkim, czego z niej nie wypchnięto, a także z obrazem VM. Narzędzie pomocnicze VM zostaje odinstalowane z ",
     { "i": 1, "v": "v" },
     ". Wątki zostają. Aby znów używać wątków VM, uruchom ponownie polecenie instalacji."
+  ],
+  "bdae1f468369e2d1": [
+    "Narzędzie pomocnicze VM nie odpowiada, więc ",
+    { "i": 1, "v": "v" },
+    " nie może usunąć konfiguracji VM. Jeśli było zainstalowane, jego skrypt odinstalowujący usuwa to, co zostało: uruchom to w terminalu na tym komputerze, poza ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "Narzędzie pomocnicze VM nie odpowiada, więc ",
+    { "i": 1, "v": "v" },
+    " nie może usunąć konfiguracji VM. Jeśli było zainstalowane, jego skrypt odinstalowujący usuwa to, co zostało: uruchom to w terminalu na ",
+    { "i": 2, "v": "v" },
+    ", poza ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

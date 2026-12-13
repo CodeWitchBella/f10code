@@ -20,9 +20,9 @@ describe("searchSettings", () => {
   });
 
   it.each([
-    { where: "with no server in the sandbox", any: false, all: false },
-    { where: "with some servers in the sandbox", any: true, all: false },
-    { where: "with every server in the sandbox", any: true, all: true },
+    { where: "with no VM server in the sandbox", any: false, all: false },
+    { where: "with some VM servers in the sandbox", any: true, all: false },
+    { where: "with every VM server in the sandbox", any: true, all: true },
   ])("offers what sandbox mode decides for VMs $where", ({ any, all }) => {
     const ids = filterAvailableSettingsSearchItems({
       hasCloudPublicConfig: false,
@@ -33,7 +33,7 @@ describe("searchSettings", () => {
       hasThreadAutoSettlement: false,
       hasVmIsolationEnvironment: true,
       anyEnvironmentSandboxed: any,
-      allEnvironmentsSandboxed: all,
+      vmSettingsForcedBySandbox: all,
     }).map((item) => item.id);
     for (const forced of ["vm-require-isolation", "vm-threads-only", "vm-worktree-means-vm"]) {
       expect(ids.includes(forced), forced).toBe(!all);

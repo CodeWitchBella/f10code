@@ -49,23 +49,29 @@ const hostConfig = Schema.decodeSync(ServerConfig)({
     isolation: { reason: "subids-missing", fixCommand: FIX_COMMAND },
   },
 });
-const sandboxConfig = Schema.decodeSync(ServerConfig)({
-  ...Schema.encodeSync(ServerConfig)(hostConfig),
-  sandboxMode: true,
-  vmAvailability: {
-    available: false,
-    reason: "flatpak-sandbox",
-    broker: { problem: "missing", detail: "Could not connect.", fixCommand: INSTALL },
-  },
+const decodeConfig = Schema.decodeSync(ServerConfig);
+const encodedHostConfig = Schema.encodeSync(ServerConfig)(hostConfig);
+const sandboxConfig = (vmAvailability: unknown) =>
+  decodeConfig({ ...encodedHostConfig, sandboxMode: true, vmAvailability });
+const helperMissing = sandboxConfig({
+  available: false,
+  reason: "flatpak-sandbox",
+  broker: { problem: "missing", detail: "Could not connect.", fixCommand: INSTALL },
 });
+const helperReady = sandboxConfig({ available: true, isolation: { level: "isolated" } });
 const state = vi.hoisted(() => ({
   updateSettings: vi.fn(),
   refreshProviders: vi.fn(),
   removeVmSetup: vi.fn(),
-  sandboxed: false,
+  sandbox: null as "missing" | "ready" | null,
   canRemove: true,
 }));
-const configNow = () => (state.sandboxed ? sandboxConfig : hostConfig);
+const configNow = () =>
+  state.sandbox === "missing"
+    ? helperMissing
+    : state.sandbox === "ready"
+      ? helperReady
+      : hostConfig;
 const environments: EnvironmentPresentation[] = [
   {
     environmentId,
@@ -151,7 +157,7 @@ function renderPanel() {
 }
 
 it("asks before letting VMs run contained, and shows how to isolate them", async () => {
-  state.sandboxed = false;
+  state.sandbox = null;
   state.updateSettings.mockReset();
   state.updateSettings.mockResolvedValue(AsyncResult.success(hostConfig.settings));
   await using screen = await render(
@@ -170,6 +176,8 @@ it("asks before letting VMs run contained, and shows how to isolate them", async
   await expect
     .element(screen.getByRole("button", { name: "Remove VM setup" }))
     .not.toBeInTheDocument();
+  // A host server is checked again as before; only a sandboxed one waits on a host step.
+  await expect.element(screen.getByRole("button", { name: "Check again" })).not.toBeInTheDocument();
   const toggle = screen.getByRole("switch", { name: "Require isolation for VMs" });
   await expect.element(toggle).toBeChecked();
 
@@ -190,13 +198,11 @@ it("asks before letting VMs run contained, and shows how to isolate them", async
   );
 });
 
-it("walks a sandboxed server from no VM helper to its install command, and back out", async () => {
-  state.sandboxed = true;
+it("shows a sandboxed server without its VM helper the install command", async () => {
+  state.sandbox = "missing";
   state.canRemove = true;
   state.refreshProviders.mockReset();
   state.refreshProviders.mockResolvedValue(AsyncResult.success({ providers: [] }));
-  state.removeVmSetup.mockReset();
-  state.removeVmSetup.mockResolvedValue(AsyncResult.success(undefined));
   await using screen = await renderPanel();
 
   await expect
@@ -227,6 +233,20 @@ it("walks a sandboxed server from no VM helper to its install command, and back 
     }),
   );
 
+  // Nothing answers to remove it; the script install left on the host does.
+  await expect.element(screen.getByRole("button", { name: "Remove VM setup" })).toBeDisabled();
+  await expect
+    .element(screen.getByText("~/.local/share/f10code-vm/uninstall", { exact: false }))
+    .toBeVisible();
+});
+
+it("removes a sandboxed server's VM setup once confirmed", async () => {
+  state.sandbox = "ready";
+  state.canRemove = true;
+  state.removeVmSetup.mockReset();
+  state.removeVmSetup.mockResolvedValue(AsyncResult.success(undefined));
+  await using screen = await renderPanel();
+
   await screen.getByRole("button", { name: "Remove VM setup" }).click();
   const dialog = screen.getByRole("alertdialog");
   await expect
@@ -244,7 +264,7 @@ it("walks a sandboxed server from no VM helper to its install command, and back 
 });
 
 it("offers Remove VM setup only to a connection that may change VM settings", async () => {
-  state.sandboxed = true;
+  state.sandbox = "ready";
   state.canRemove = false;
   await using screen = await renderPanel();
 

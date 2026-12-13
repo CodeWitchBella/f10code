@@ -24014,5 +24014,21 @@
     "Jede VM stoppt, und die VM jedes VM-Threads wird mit ihrer Festplatte, ihrem gespeicherten Zustand und allem, was nicht aus ihr gepusht wurde, gelöscht, zusammen mit dem VM-Image. Das VM-Hilfsprogramm wird von ",
     { "i": 1, "v": "v" },
     " deinstalliert. Die Threads bleiben. Um VM-Threads wieder zu nutzen, führe den Installationsbefehl erneut aus."
+  ],
+  "bdae1f468369e2d1": [
+    "Das VM-Hilfsprogramm antwortet nicht, daher kann ",
+    { "i": 1, "v": "v" },
+    " die VM-Einrichtung nicht entfernen. Falls es installiert war, entfernt sein Deinstallationsskript, was übrig ist: Führe dies in einem Terminal auf diesem Computer aus, außerhalb von ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "Das VM-Hilfsprogramm antwortet nicht, daher kann ",
+    { "i": 1, "v": "v" },
+    " die VM-Einrichtung nicht entfernen. Falls es installiert war, entfernt sein Deinstallationsskript, was übrig ist: Führe dies in einem Terminal auf ",
+    { "i": 2, "v": "v" },
+    " aus, außerhalb von ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

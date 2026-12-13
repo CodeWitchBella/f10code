@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -82,4 +83,67 @@ it.effect.each([
       );
       expect(outcome).toBe(status === "running" ? "ThreadVmRunActiveError" : "acted");
     }),
+);
+
+it.effect.each([
+  { where: "on a host server", sandboxed: false, status: "completed", acted: [] },
+  { where: "while a VM thread runs a turn", sandboxed: true, status: "running", acted: [] },
+  {
+    where: "with every VM thread idle",
+    sandboxed: true,
+    status: "completed",
+    acted: ["release", "remove"],
+  },
+] as const)("Remove VM setup $where", ({ sandboxed, status, acted }) =>
+  Effect.gen(function* () {
+    const threadId = ThreadId.make("thread:thread-management:vm-remove-setup");
+    const actions: Array<string> = [];
+    const dispatched: Array<{ readonly type: string; readonly threadId?: string }> = [];
+    const layerTest = ThreadManagementService.layer.pipe(
+      Layer.provide(
+        Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+          release: () => Effect.sync(() => void actions.push("release")),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          // Archived VM threads come from the projection too, not only VMs that ran this time.
+          listVmThreadIds: () => Effect.succeed([threadId]),
+          getThreadRecords: () =>
+            Effect.succeed({
+              thread: { id: threadId, deletedAt: null, isolation: "vm" },
+              runs: [{ id: RunId.make("run:remove-setup"), ordinal: 1, status }],
+              providerThreads: [{ providerSessionId: "provider-session:remove-setup" }],
+            } as unknown as OrchestrationV2ThreadProjection),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              dispatched.push(command as never);
+              return { sequence: 1, storedEvents: [] } as never;
+            }),
+        }),
+      ),
+      Layer.provide(
+        Layer.succeed(VmRuntime, {
+          ...VmRuntime.defaultValue(),
+          removeSetup: Effect.sync(() => void actions.push("remove")),
+        }),
+      ),
+      Layer.provide(Layer.succeed(SandboxMode, sandboxed)),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(layerReceiptsTest),
+    );
+    const outcome = yield* Effect.gen(function* () {
+      const service = yield* ThreadManagementService.ThreadManagementService;
+      return yield* service.removeVmSetup().pipe(
+        Effect.as("removed"),
+        Effect.catch((error) => Effect.succeed(error.detail)),
+      );
+    }).pipe(Effect.provide(layerTest));
+    expect(actions).toEqual(acted);
+    expect(dispatched).toEqual(
+      acted.length === 0 ? [] : [expect.objectContaining({ type: "checkpoint.discard", threadId })],
+    );
+    if (status === "running") expect(outcome).toContain("Stop running turns first");
+    if (acted.length > 0) expect(outcome).toBe("removed");
+  }),
 );

@@ -76,7 +76,7 @@ export interface SettingsSearchItem {
   readonly localDevicesOnly?: boolean;
   /** Only a server in the Flatpak sandbox has it; hidden when none does. */
   readonly sandboxOnly?: boolean;
-  /** The Flatpak sandbox forces it; hidden when every server runs there. */
+  /** The Flatpak sandbox forces it; hidden when `vmSettingsForcedBySandbox`. */
   readonly forcedInSandbox?: boolean;
   readonly localEnvironmentOnly?: boolean;
   readonly primaryEnvironmentOnly?: boolean;
@@ -116,6 +116,8 @@ export interface SettingsSearchAvailability {
   readonly allEnvironmentsSandboxed?: boolean;
   /** Some known server runs in the Flatpak sandbox. */
   readonly anyEnvironmentSandboxed?: boolean;
+  /** `vmSettingsForcedBySandbox` over the connected servers. */
+  readonly vmSettingsForcedBySandbox?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -1999,7 +2001,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.hostOnly || availability.primarySandboxed !== true) &&
       (!item.localDevicesOnly || availability.allEnvironmentsSandboxed !== true) &&
       (!item.sandboxOnly || availability.anyEnvironmentSandboxed === true) &&
-      (!item.forcedInSandbox || availability.allEnvironmentsSandboxed !== true) &&
+      (!item.forcedInSandbox || availability.vmSettingsForcedBySandbox !== true) &&
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.primaryEnvironmentOnly || availability.hasPrimaryEnvironment === true) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&

@@ -23953,5 +23953,21 @@
     "Todas las VM se detienen, y la VM de cada hilo en VM se elimina con su disco, su estado guardado y todo lo que no se haya enviado desde ella, junto con la imagen de VM. El auxiliar de VM se desinstala de ",
     { "i": 1, "v": "v" },
     ". Los hilos se conservan. Para volver a usar hilos en VM, ejecuta de nuevo el comando de instalación."
+  ],
+  "bdae1f468369e2d1": [
+    "El auxiliar de VM no responde, así que ",
+    { "i": 1, "v": "v" },
+    " no puede quitar la configuración de VM. Si estaba instalado, su script de desinstalación quita lo que quede: ejecuta esto en una terminal de este equipo, fuera de ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "El auxiliar de VM no responde, así que ",
+    { "i": 1, "v": "v" },
+    " no puede quitar la configuración de VM. Si estaba instalado, su script de desinstalación quita lo que quede: ejecuta esto en una terminal de ",
+    { "i": 2, "v": "v" },
+    ", fuera de ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

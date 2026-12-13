@@ -51,8 +51,15 @@ import {
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { type SettingsSearchItemId, useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
-import { offersVmIsolation, vmSettingsReadOnlyReason } from "./VmIsolationSettings.logic";
+import {
+  offersVmIsolation,
+  vmSettingsForcedBySandbox,
+  vmSettingsReadOnlyReason,
+} from "./VmIsolationSettings.logic";
 import { VmMcpServersRow } from "./VmMcpServersSettings";
+
+/** Install writes it outside the sandbox; it works after `flatpak uninstall` too (05). */
+const VM_SETUP_UNINSTALL_SCRIPT = "~/.local/share/f10code-vm/uninstall";
 
 type VmNumberKey = "vcpuCount" | "memoryMib" | "diskGib" | "idleTimeoutMinutes";
 
@@ -226,11 +233,14 @@ function VmRemoveSetupRow({
   environmentId,
   label,
   machine,
+  helperMissing,
 }: {
   readonly environmentId: EnvironmentId;
   /** Set when several environments share the page. */
   readonly label: string | null;
   readonly machine: string | null;
+  /** The helper doesn't answer, so only its uninstall script on the host can remove what is left. */
+  readonly helperMissing: boolean;
 }) {
   const gt = useGT();
   const app = APP_BASE_NAME;
@@ -259,12 +269,12 @@ function VmRemoveSetupRow({
           <Button
             size="sm"
             variant="destructive-outline"
-            disabled={!allowed || removing}
+            disabled={!allowed || removing || helperMissing}
             onClick={() => setConfirming(true)}
           >
             <T>Remove VM setup</T>
           </Button>
-          <AlertDialog open={confirming} onOpenChange={setConfirming}>
+          <AlertDialog open={confirming && !helperMissing} onOpenChange={setConfirming}>
             <AlertDialogPopup>
               <AlertDialogHeader>
                 <AlertDialogTitle>
@@ -300,7 +310,28 @@ function VmRemoveSetupRow({
           </AlertDialog>
         </>
       }
-    />
+    >
+      {helperMissing ? (
+        <div className="space-y-1.5 text-muted-foreground text-sm">
+          <p>
+            {machine === null ? (
+              <T>
+                The VM helper doesn't answer, so <Var>{app}</Var> can't remove the VM setup. If it
+                was installed, its uninstall script removes what is left: run this in a terminal on
+                this computer, outside <Var>{app}</Var>.
+              </T>
+            ) : (
+              <T>
+                The VM helper doesn't answer, so <Var>{app}</Var> can't remove the VM setup. If it
+                was installed, its uninstall script removes what is left: run this in a terminal on{" "}
+                <Var>{machine}</Var>, outside <Var>{app}</Var>.
+              </T>
+            )}
+          </p>
+          <CommandBlock command={VM_SETUP_UNINSTALL_SCRIPT} />
+        </div>
+      ) : null}
+    </SettingsRow>
   );
 }
 
@@ -343,9 +374,8 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
   const manageableIds = useEnvironmentsWithScope(connectedEnvironments, AuthProvidersManageScope);
   const readOnlyReason = vmSettingsReadOnlyReason(connectedEnvironments, manageableIds, m);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  // Sandbox mode runs every launch in a VM, isolated (00-decisions F6, F7): nothing to choose.
   const sandboxed = offered.filter((environment) => environment.serverConfig?.sandboxMode === true);
-  const hostSwitches = sandboxed.length < offered.length;
+  const hostSwitches = !vmSettingsForcedBySandbox(offered);
   const statuses = offered.map((environment) => {
     const availability = environment.serverConfig?.vmAvailability;
     const machine = hostCommandMachine(environment, primaryEnvironmentId);
@@ -360,6 +390,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         (availability ? resolveVmUnavailableReason(availability, m) : null) ??
         (image?.blocking === true ? image.message : null) ??
         (isolation?.blocking === true ? isolation.message : null),
+      sandboxed: environment.serverConfig?.sandboxMode === true,
       brokerFix: availability ? resolveVmBrokerFix(availability, machine, m) : null,
       image: image?.blocking === true ? null : image,
       imageMissing: availability?.image?.status === "missing",
@@ -376,8 +407,13 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         title={gt`Availability`}
         description={gt`Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.`}
         control={
-          statuses.some((status) => status.reason !== null || status.isolation?.fixCommand) ? (
-            <VmCheckAgainButton environmentIds={statuses.map((status) => status.environmentId)} />
+          // Only a sandboxed server's helper is installed by hand, with nothing else to recheck it.
+          statuses.some((status) => status.sandboxed && status.reason !== null) ? (
+            <VmCheckAgainButton
+              environmentIds={statuses.flatMap((status) =>
+                status.sandboxed ? [status.environmentId] : [],
+              )}
+            />
           ) : null
         }
         status={
@@ -594,6 +630,9 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
               environmentId={environment.environmentId}
               label={offered.length > 1 ? environment.label : null}
               machine={hostCommandMachine(environment, primaryEnvironmentId)}
+              helperMissing={
+                environment.serverConfig?.vmAvailability?.broker?.problem === "missing"
+              }
             />
           ))}
         </div>

@@ -23654,5 +23654,22 @@
     "Every VM stops, and every VM thread's VM is deleted with its disk, saved state and anything not pushed from it, along with the VM image. The VM helper is uninstalled from ",
     { "i": 1, "v": "v" },
     ". Threads stay. To use VM threads again, run the install command again."
+  ],
+  "bdae1f468369e2d1": [
+    "The VM helper doesn't answer, so ",
+    { "i": 1, "v": "v" },
+    " can't remove the VM setup. If it was installed, its uninstall script removes what is left: run this in a terminal on this computer, outside ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "The VM helper doesn't answer, so ",
+    { "i": 1, "v": "v" },
+    " can't remove the VM setup. If it was installed, its uninstall script removes what is left: run this in a terminal on",
+    " ",
+    { "i": 2, "v": "v" },
+    ", outside ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

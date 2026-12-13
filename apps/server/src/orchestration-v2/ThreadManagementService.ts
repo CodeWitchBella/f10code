@@ -45,6 +45,7 @@ import {
   ThreadVmDeleteError,
   ThreadVmRunActiveError,
   ThreadVmStopError,
+  VmSetupRemoveError,
   type TurnItemId,
 } from "@t3tools/contracts";
 import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
@@ -52,7 +53,7 @@ import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2Pend
 import { latestUnheldRun, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadTranscriptHeader } from "@t3tools/shared/threadTranscript";
 import { AgentScope } from "@t3tools/shared/AgentScope";
-import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
+import { NO_VM_SETUP, VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -84,6 +85,7 @@ import {
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
@@ -589,6 +591,11 @@ export interface ThreadManagementServiceShape {
    * refusal, which would race the end of the turn the archive is ending.
    */
   readonly stopArchivedVm: (threadId: ThreadId) => Effect.Effect<void, ThreadVmStopError>;
+  /**
+   * A sandboxed server's Remove VM setup: every VM thread's VM goes, with its disk, so its
+   * checkpoints go too; the threads stay. Refuses while any VM thread runs a turn.
+   */
+  readonly removeVmSetup: () => Effect.Effect<void, VmSetupRemoveError>;
   readonly awaitBackgroundTasks: (input: {
     readonly threadId: ThreadId;
     readonly taskIds: ReadonlyArray<string>;
@@ -687,6 +694,7 @@ const make = Effect.gen(function* () {
   const layerScope = yield* Effect.scope;
   const agentScope = yield* AgentScope;
   const vmRuntime = yield* VmRuntime;
+  const sandboxMode = yield* SandboxMode;
   const legacyImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
@@ -1918,6 +1926,69 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const removeVmSetup: ThreadManagementServiceShape["removeVmSetup"] = Effect.fn(
+    "ThreadManagementService.removeVmSetup",
+  )(function* () {
+    if (!sandboxMode) return yield* new VmSetupRemoveError({ detail: NO_VM_SETUP });
+    const onError = (cause: { readonly message: string }) =>
+      new VmSetupRemoveError({ detail: cause.message });
+    const threadIds = (yield* orchestrator
+      .listVmThreadIds()
+      .pipe(Effect.mapError(onError))).toSorted();
+    let removal: Effect.Effect<void, VmSetupRemoveError> = Effect.gen(function* () {
+      const sessionIds = new Set<ProviderSessionId>();
+      for (const threadId of threadIds) {
+        const records = yield* orchestrator
+          .getThreadRecords(threadId, ["runs", "providerThreads"])
+          .pipe(Effect.mapError(onError));
+        if (latestActiveRun(records) !== undefined) {
+          return yield* new VmSetupRemoveError({
+            detail: "A VM thread is running a turn. Stop running turns first.",
+          });
+        }
+        for (const thread of records.providerThreads) {
+          if (thread.providerSessionId != null) sessionIds.add(thread.providerSessionId);
+        }
+      }
+      // As Delete VM: an idle session ended first spares the adapter a failure when its VM dies.
+      yield* Effect.forEach(
+        sessionIds,
+        (providerSessionId) =>
+          sessions.release({
+            providerSessionId,
+            reason: "manual_shutdown",
+            detail: "Remove VM setup",
+          }),
+        { discard: true },
+      ).pipe(Effect.mapError(onError));
+      yield* vmRuntime.removeSetup;
+    });
+    // Every VM thread's lock, taken in one order, so no turn starts between the check and the kill.
+    for (const threadId of threadIds) removal = threadDispatch.withLock(threadId, removal);
+    yield* removal;
+    // The disks were the only copies of these threads' checkpoints.
+    const at = yield* Clock.currentTimeMillis;
+    yield* Effect.forEach(
+      threadIds,
+      (threadId) =>
+        orchestrator
+          .dispatch({
+            type: "checkpoint.discard",
+            commandId: CommandId.make(`server:vm-remove-setup:${threadId}:${at}`),
+            threadId,
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Remove VM setup kept checkpoints a disk held", {
+                threadId,
+                cause,
+              }),
+            ),
+          ),
+      { discard: true },
+    );
+  });
+
   // Under the thread lock an unarchive, and so a terminal booting the VM, waits for the stop.
   const stopArchivedVm: ThreadManagementServiceShape["stopArchivedVm"] = Effect.fn(
     "ThreadManagementService.stopArchivedVm",
@@ -2349,6 +2420,7 @@ const make = Effect.gen(function* () {
     deleteVm,
     stopVm,
     stopArchivedVm,
+    removeVmSetup,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,
     recoverDelegatedTask: orchestrator.recoverDelegatedTask,

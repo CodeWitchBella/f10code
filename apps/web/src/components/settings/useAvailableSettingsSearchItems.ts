@@ -13,7 +13,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
-import { offersVmIsolation } from "./VmIsolationSettings.logic";
+import { offersVmIsolation, vmSettingsForcedBySandbox } from "./VmIsolationSettings.logic";
 import {
   filterAvailableSettingsSearchItems,
   getThreadAutoSettlementSearchAvailability,
@@ -85,6 +85,10 @@ export function useAvailableSettingsSearchItems() {
   const allEnvironmentsSandboxed =
     environments.length > 0 &&
     environments.every((environment) => environment.serverConfig?.sandboxMode === true);
+  const vmSwitchesForced =
+    vmSettingsForcedBySandbox(
+      environments.filter((environment) => environment.connection.phase === "connected"),
+    ) === true;
   const anyEnvironmentSandboxed = environments.some(
     (environment) => environment.serverConfig?.sandboxMode === true,
   );
@@ -127,6 +131,7 @@ export function useAvailableSettingsSearchItems() {
     hasMcpGatewayEnvironment,
     primarySandboxed,
     allEnvironmentsSandboxed,
+    vmSettingsForcedBySandbox: vmSwitchesForced,
     anyEnvironmentSandboxed,
   });
 }

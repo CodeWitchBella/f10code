@@ -24068,5 +24068,21 @@
     "Toutes les VM s'arrêtent, et la VM de chaque fil en VM est supprimée avec son disque, son état enregistré et tout ce qui n'en a pas été poussé, ainsi que l'image VM. L'utilitaire VM est désinstallé de ",
     { "i": 1, "v": "v" },
     ". Les fils restent. Pour réutiliser les fils en VM, exécutez à nouveau la commande d'installation."
+  ],
+  "bdae1f468369e2d1": [
+    "L'utilitaire VM ne répond pas, donc ",
+    { "i": 1, "v": "v" },
+    " ne peut pas supprimer la configuration VM. S'il était installé, son script de désinstallation supprime ce qui reste : exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "L'utilitaire VM ne répond pas, donc ",
+    { "i": 1, "v": "v" },
+    " ne peut pas supprimer la configuration VM. S'il était installé, son script de désinstallation supprime ce qui reste : exécutez ceci dans un terminal sur ",
+    { "i": 2, "v": "v" },
+    ", en dehors de ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

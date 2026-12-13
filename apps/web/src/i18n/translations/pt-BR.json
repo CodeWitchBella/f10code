@@ -23977,5 +23977,21 @@
     "Todas as VMs param, e a VM de cada thread em VM é excluída com o disco, o estado salvo e tudo o que não foi enviado dela, junto com a imagem de VM. O auxiliar de VM é desinstalado de ",
     { "i": 1, "v": "v" },
     ". As threads continuam. Para usar threads em VM de novo, rode o comando de instalação novamente."
+  ],
+  "bdae1f468369e2d1": [
+    "O auxiliar de VM não responde, então o ",
+    { "i": 1, "v": "v" },
+    " não consegue remover a configuração de VM. Se ele estava instalado, o script de desinstalação remove o que sobrou: rode isto em um terminal neste computador, fora do ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "O auxiliar de VM não responde, então o ",
+    { "i": 1, "v": "v" },
+    " não consegue remover a configuração de VM. Se ele estava instalado, o script de desinstalação remove o que sobrou: rode isto em um terminal em ",
+    { "i": 2, "v": "v" },
+    ", fora do ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

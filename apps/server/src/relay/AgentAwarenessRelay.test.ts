@@ -260,6 +260,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
     deleteVm: () => Effect.die("unused deleteVm"),
     stopVm: () => Effect.die("unused stopVm"),
     stopArchivedVm: () => Effect.die("unused stopArchivedVm"),
+    removeVmSetup: () => Effect.die("unused removeVmSetup"),
     awaitBackgroundTasks: unused,
     stopDelegatedTasks: unused,
     getThreadEventSequence: unused,

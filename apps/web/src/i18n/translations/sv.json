@@ -23790,5 +23790,21 @@
     "Varje VM stoppas, och varje VM-tråds VM tas bort med sin disk, sitt sparade tillstånd och allt som inte har pushats från den, tillsammans med VM-avbildningen. VM-hjälparen avinstalleras från ",
     { "i": 1, "v": "v" },
     ". Trådarna finns kvar. Kör installationskommandot igen för att använda VM-trådar igen."
+  ],
+  "bdae1f468369e2d1": [
+    "VM-hjälparen svarar inte, så ",
+    { "i": 1, "v": "v" },
+    " kan inte ta bort VM-konfigurationen. Om den var installerad tar dess avinstallationsskript bort det som är kvar: kör detta i en terminal på den här datorn, utanför ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "VM-hjälparen svarar inte, så ",
+    { "i": 1, "v": "v" },
+    " kan inte ta bort VM-konfigurationen. Om den var installerad tar dess avinstallationsskript bort det som är kvar: kör detta i en terminal på ",
+    { "i": 2, "v": "v" },
+    ", utanför ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }
