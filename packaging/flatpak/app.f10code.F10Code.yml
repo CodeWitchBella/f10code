@@ -1,6 +1,8 @@
 # F10 Code's Flatpak, built from a release's .deb and server archive by scripts/f10-flatpak.sh,
 # which copies both next to this file. The app id is the desktop entry id Electron already reports
 # as its window class (LINUX_DESKTOP_ENTRY_ID in packages/shared/src/distribution.ts).
+# A real sandbox: the window and the server both run inside it, threads run only in VMs that the
+# host VM broker starts, and nothing here reaches the host's files, keyring or processes.
 # Why these permissions: docs/operations/06_f10-release.md#flatpak.
 id: app.f10code.F10Code
 runtime: org.freedesktop.Platform
@@ -13,18 +15,16 @@ separate-locales: false
 finish-args:
   - --share=ipc
   - --share=network
+  # Wayland only: X11 would let the window type into any host window. f10code.sh explains.
   - --socket=wayland
-  - --socket=fallback-x11
   - --socket=pulseaudio
   - --device=dri
-  # The server, and with it git, agents, terminals and VMs, runs on the host through
-  # flatpak-spawn --host. This is a full escape from the sandbox.
-  - --talk-name=org.freedesktop.Flatpak
-  # Projects live anywhere, and the host server must get the paths the window shows.
-  - --filesystem=host
   - --talk-name=org.freedesktop.Notifications
-  - --talk-name=org.freedesktop.secrets
   - --talk-name=org.kde.StatusNotifierWatcher
+  # $HOME is temporary in the sandbox. The in-app Claude Code install lives in ~/.local, and its
+  # config (including ~/.claude.json, a file --persist can't keep) in the app's config folder.
+  - --persist=.local
+  - --env=CLAUDE_CONFIG_DIR=/var/config/claude
 modules:
   # Modules that strip their binaries come first: each module's strip pass also rewrites the
   # binaries modules before it installed, which f10code and f10-vm must keep as they are.
