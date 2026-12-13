@@ -13300,14 +13300,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               if (message.error === "authentication_failed") {
                 context.authenticationFailureMessage = claudeSignedOutMessage(
                   sandboxFlatpakAppId !== undefined
-                    ? { runsIn: "sandbox", flatpakAppId: sandboxFlatpakAppId }
-                    : context.input.runtimePolicy.isolation === "vm"
-                      ? { runsIn: "vm" }
-                      : {
-                          runsIn: "host",
-                          configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
-                          cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
-                        },
+                    ? {
+                        runsIn: "sandbox",
+                        flatpakAppId: sandboxFlatpakAppId,
+                        configDir: customHome ? homePath : undefined,
+                      }
+                    : {
+                        runsIn: "host",
+                        configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+                        // A VM's cwd is a guest path; the guest uses the host's credentials.
+                        cwd:
+                          context.input.runtimePolicy.isolation === "vm"
+                            ? undefined
+                            : path.resolve(context.input.runtimePolicy.cwd ?? "."),
+                      },
                 );
               }
             }

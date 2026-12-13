@@ -8897,40 +8897,38 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       return terminal.status === "failed" ? terminal.failure.message : "";
     });
 
-  it.effect(
-    "sends a VM thread's signed-out user to the provider's settings, not a guest path",
-    () =>
-      Effect.gen(function* () {
-        const message = yield* authFailureMessage({ vm: true });
-        assert.include(message, "this provider's settings");
-        assert.notInclude(message, "/workspace");
-        assert.notInclude(message, "claude auth login");
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-          ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
-        ),
-      ),
+  const layerVmAdapterTest = Layer.mergeAll(
+    VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+    IdAllocator.layer,
+    McpProviderSessions.layer,
+  ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+  it.effect("sends a VM thread's signed-out user to the host's Claude, not a guest path", () =>
+    Effect.gen(function* () {
+      const message = yield* authFailureMessage({ vm: true });
+      assert.include(message, "this provider's settings");
+      assert.include(message, "run `claude auth login`");
+      assert.include(message, JSON.stringify("/var/config/claude"));
+      assert.notInclude(message, "/workspace");
+    }).pipe(Effect.scoped, Effect.provide(layerVmAdapterTest)),
   );
 
-  it.effect("names the host command that reaches a sandboxed app's own Claude", () =>
+  it.effect("names the host command that reaches a sandboxed app's own Claude, VM or not", () =>
     Effect.gen(function* () {
-      const message = yield* authFailureMessage({});
+      const message = yield* authFailureMessage({ vm: true });
       assert.include(message, "this provider's settings");
       assert.include(
         message,
         '`flatpak run --command="$HOME/.local/bin/claude" org.example.Fork auth login`',
       );
       assert.notInclude(message, "/workspace");
-      assert.notInclude(message, "/var/config/claude");
+      assert.notInclude(message, "claude auth login`");
     }).pipe(
+      Effect.scoped,
       Effect.provideService(SandboxMode, true),
       Effect.provideService(HostProcess.FlatpakInfo, "[Application]\nname=org.example.Fork\n"),
-      Effect.provide(layerAdapterTest),
+      Effect.provideService(HostProcess.Environment, { CLAUDE_CONFIG_DIR: "/var/config/claude" }),
+      Effect.provide(layerVmAdapterTest),
     ),
   );
 

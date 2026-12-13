@@ -952,6 +952,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
           ? claudeSignedOutMessage({
               runsIn: "sandbox",
               flatpakAppId: flatpakOverrideAppId(yield* HostProcess.FlatpakInfo),
+              configDir:
+                configDir === (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR
+                  ? undefined
+                  : configDir,
             })
           : configDir === undefined
             ? "Claude Code is not signed in. Sign in to Claude Code in this provider's settings, or run `claude auth login`, then try again."

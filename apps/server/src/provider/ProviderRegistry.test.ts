@@ -3328,35 +3328,45 @@ it.layer(
     );
 
     // Sandbox paths mean nothing on the host, and a host `claude auth login` signs in the host's Claude.
-    it.effect("tells a sandboxed app's signed-out user how to reach the app's own Claude", () =>
-      Effect.gen(function* () {
-        const status = yield* checkClaudeProviderStatus(
-          defaultClaudeSettings,
-          claudeCapabilities({
-            tokenSource: "none",
-            apiKeySource: "none",
-            apiProvider: "firstParty",
+    it.effect.each([
+      { configDir: "/var/config/claude", env: "" },
+      {
+        configDir: "/var/data/claude-work",
+        env: ' --env=CLAUDE_CONFIG_DIR="/var/data/claude-work"',
+      },
+    ])(
+      "tells a sandboxed app's signed-out user how to reach its own Claude ($configDir)",
+      ({ configDir, env }) =>
+        Effect.gen(function* () {
+          const status = yield* checkClaudeProviderStatus(
+            defaultClaudeSettings,
+            claudeCapabilities({
+              tokenSource: "none",
+              apiKeySource: "none",
+              apiProvider: "firstParty",
+            }),
+            { ANTHROPIC_BASE_URL: "", CLAUDE_CONFIG_DIR: configDir },
+          );
+          assert.strictEqual(status.auth.status, "unauthenticated");
+          assert.include(status.message, "this provider's settings");
+          assert.include(
+            status.message,
+            `\`flatpak run --command="$HOME/.local/bin/claude"${env} org.example.Fork auth login\``,
+          );
+        }).pipe(
+          Effect.provideService(SandboxMode, true),
+          Effect.provideService(HostProcess.FlatpakInfo, "[Application]\nname=org.example.Fork\n"),
+          Effect.provideService(HostProcess.Environment, {
+            CLAUDE_CONFIG_DIR: "/var/config/claude",
           }),
-          { ANTHROPIC_BASE_URL: "", CLAUDE_CONFIG_DIR: "/var/config/claude" },
-        );
-        assert.strictEqual(status.auth.status, "unauthenticated");
-        assert.include(status.message, "this provider's settings");
-        assert.include(
-          status.message,
-          '`flatpak run --command="$HOME/.local/bin/claude" org.example.Fork auth login`',
-        );
-        assert.notInclude(status.message, "/var/config/claude");
-      }).pipe(
-        Effect.provideService(SandboxMode, true),
-        Effect.provideService(HostProcess.FlatpakInfo, "[Application]\nname=org.example.Fork\n"),
-        Effect.provide(
-          layerMockSpawner((args) => {
-            const joined = args.join(" ");
-            if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
-            throw new Error(`Unexpected args: ${joined}`);
-          }),
+          Effect.provide(
+            layerMockSpawner((args) => {
+              const joined = args.join(" ");
+              if (joined === "--version") return { stdout: "1.0.0\n", stderr: "", code: 0 };
+              throw new Error(`Unexpected args: ${joined}`);
+            }),
+          ),
         ),
-      ),
     );
 
     it.effect.each([

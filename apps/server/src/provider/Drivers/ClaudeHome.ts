@@ -179,25 +179,35 @@ export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesC
 );
 
 /**
- * Only a host Claude's paths mean anything on the host: a sandboxed app's and a VM guest's don't.
+ * A sandboxed app's paths mean nothing on the host, nor does a VM guest's cwd (pass `cwd` undefined).
  * Separate spawn env from login commands to preserve literal paths, including relative inherited values.
  */
 export const claudeSignedOutMessage = (
   input:
-    | { readonly runsIn: "host"; readonly configDir: string | undefined; readonly cwd: string }
-    | { readonly runsIn: "vm" }
-    | { readonly runsIn: "sandbox"; readonly flatpakAppId: string },
+    | {
+        readonly runsIn: "host";
+        readonly configDir: string | undefined;
+        readonly cwd: string | undefined;
+      }
+    | {
+        readonly runsIn: "sandbox";
+        readonly flatpakAppId: string;
+        /** Set only for an instance whose config folder isn't the app's default one. */
+        readonly configDir: string | undefined;
+      },
 ): string => {
   const command =
     input.runsIn === "host"
-      ? `, or run \`claude auth login\` on this environment's machine${
-          input.configDir !== undefined
-            ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
+      ? `\`claude auth login\` on this environment's machine${
+          input.cwd !== undefined && input.configDir !== undefined
+            ? ` from ${quotePath(input.cwd)}`
             : ""
-        }`
-      : input.runsIn === "sandbox"
-        ? // The sandbox PATH lacks the in-app install, which lives in the app's persistent home.
-          `, or run \`flatpak run --command="$HOME/.local/bin/claude" ${input.flatpakAppId} auth login\` in a terminal on this environment's machine`
-        : "";
-  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings${command}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+        }${input.configDir !== undefined ? `, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}` : ""}`
+      : // The sandbox PATH lacks the in-app install, which lives in the app's persistent home.
+        `\`flatpak run --command="$HOME/.local/bin/claude"${
+          input.configDir !== undefined
+            ? ` --env=CLAUDE_CONFIG_DIR=${quotePath(input.configDir)}`
+            : ""
+        } ${input.flatpakAppId} auth login\` in a terminal on this environment's machine`;
+  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run ${command}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
 };
