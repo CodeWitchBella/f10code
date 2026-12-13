@@ -4,8 +4,8 @@
  * JSON line each way, close; a watch runs until the client closes. Closing cancels no start or stop.
  */
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
-import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
 import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
@@ -17,17 +17,38 @@ const HELLO_TIMEOUT = "10 seconds";
 const MAX_LINE = 1 << 20;
 
 /**
- * The broker's socket, in the app's runtime folder, which Flatpak shares into the sandbox at the
- * same path; undefined when it can't be named. The path is what names the peer: never its
- * SO_PEERCRED, which reads pid 0 and uid 65534 inside the sandbox.
+ * The broker's socket, or why there is none. In a Flatpak it is in the app's runtime folder, which
+ * Flatpak shares into the sandbox at the same path. The path is what names the peer: never its
+ * SO_PEERCRED, which reads pid 0 and uid 65534 inside the sandbox. Outside one (a dev server in
+ * sandbox mode) only `T3CODE_VM_BROKER_SOCKET` names it, so it never reaches the installed app's.
  */
-export const brokerSocket = (environment: {
-  readonly XDG_RUNTIME_DIR?: string | undefined;
-  readonly FLATPAK_ID?: string | undefined;
-}): string | undefined => {
+export const brokerSocket = (
+  environment: {
+    readonly XDG_RUNTIME_DIR?: string | undefined;
+    readonly FLATPAK_ID?: string | undefined;
+    readonly T3CODE_VM_BROKER_SOCKET?: string | undefined;
+  },
+  inFlatpak: boolean,
+): Result.Result<string, string> => {
+  const explicit = environment.T3CODE_VM_BROKER_SOCKET;
+  if (explicit !== undefined && explicit !== "") {
+    return explicit.startsWith("/")
+      ? Result.succeed(explicit)
+      : Result.fail("T3CODE_VM_BROKER_SOCKET is not an absolute path.");
+  }
+  if (!inFlatpak) {
+    return Result.fail(
+      "Outside a Flatpak, a sandboxed server reaches a VM broker only through T3CODE_VM_BROKER_SOCKET, the socket of a broker installed for its own home.",
+    );
+  }
   const runtimeDir = environment.XDG_RUNTIME_DIR;
-  if (runtimeDir === undefined || !runtimeDir.startsWith("/")) return undefined;
-  return `${runtimeDir}/app/${environment.FLATPAK_ID ?? LINUX_DESKTOP_ENTRY_ID}/${BROKER_SOCKET}`;
+  if (runtimeDir === undefined || !runtimeDir.startsWith("/")) {
+    return Result.fail("XDG_RUNTIME_DIR is not set.");
+  }
+  if (environment.FLATPAK_ID === undefined || environment.FLATPAK_ID === "") {
+    return Result.fail("FLATPAK_ID is not set.");
+  }
+  return Result.succeed(`${runtimeDir}/app/${environment.FLATPAK_ID}/${BROKER_SOCKET}`);
 };
 
 export class VmBrokerError extends Schema.TaggedError<VmBrokerError>()("VmBrokerError", {
@@ -112,15 +133,14 @@ export interface VmBrokerClient {
   >;
 }
 
-export const makeVmBroker = (socket: string | undefined): VmBrokerClient => {
+export const makeVmBroker = (location: Result.Result<string, string>): VmBrokerClient => {
   const open = Effect.fnUntraced(function* (request: BrokerRequest) {
     const failure =
       (reason: VmBrokerError["reason"], detail: string) =>
       (cause?: unknown): VmBrokerError =>
         new VmBrokerError({ op: request.op, reason, detail, cause });
-    if (socket === undefined) {
-      return yield* failure("unreachable", "XDG_RUNTIME_DIR is not set.")();
-    }
+    if (Result.isFailure(location)) return yield* failure("unreachable", location.failure)();
+    const socket = location.success;
     const connection = yield* NodeSocket.makeNet({ path: socket, openTimeout: HELLO_TIMEOUT });
     const reader = yield* connection.reader.pipe(
       Effect.mapError(failure("unreachable", `Could not connect to ${socket}.`)),

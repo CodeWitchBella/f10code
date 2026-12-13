@@ -6,6 +6,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { RUN_SOCKETS, vmFilesIn } from "./FirecrackerVmRuntime.ts";
@@ -217,7 +218,7 @@ describe("vmAccess through the host VM broker", () => {
       );
       const vm = { unit: "f10-vm-0123456789abcdef.service", slot: 42, files: vmFilesIn(slot) };
       const local = yield* makeVmAccess("/nonexistent/setfacl");
-      const access = brokerVmAccess(makeVmBroker(broker.socket), local, vm);
+      const access = brokerVmAccess(makeVmBroker(Result.succeed(broker.socket)), local, vm);
 
       yield* access.grantVm(vmFilesIn(slot), ids);
       yield* access.grantSnapshot(vmFilesIn(slot), ids);

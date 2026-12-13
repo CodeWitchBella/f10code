@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
+import * as Result from "effect/Result";
 
 import {
   FLATPAK_VM_DIRECTORY,
@@ -23,6 +24,7 @@ import {
 } from "./launcher.ts";
 import { makeVmBroker } from "./vmBroker.ts";
 import * as VmHost from "./vmHost.ts";
+import { VmRuntimeConfig } from "./VmRuntime.ts";
 import { makeVmSlots, VmSlotHost } from "./vmSlots.ts";
 import { fakeBroker, type FakeBrokerRequest } from "./vmBroker.testkit.ts";
 import {
@@ -215,24 +217,29 @@ describe("the user manager", () => {
 });
 
 const UNIT = "f10-vm-0123456789abcdef.service";
-const SLOT_DIRECTORY = "/home/ada/.var/app/app.f10code.F10Code/data/f10/vm/slots/00007";
+const SLOTS = "/home/ada/.var/app/app.f10code.F10Code/data/f10/vm/slots";
+const SLOT_DIRECTORY = `${SLOTS}/00007`;
 const BINARIES = "/app/libexec/f10-vm";
 const ACTIVE = { mainPid: 42, activeState: "active", result: "success", execMainStatus: 0 };
 
 /** What the VM runtime asks for an isolated VM in slot 7. */
-const isolatedUnit = (launcher: string, writableSetup = false): SystemdUnits.TransientUnit => ({
+const isolatedUnit = (
+  launcher: string,
+  writableSetup = false,
+  slotDirectory = SLOT_DIRECTORY,
+): SystemdUnits.TransientUnit => ({
   execStart: vmExecStart([
     launcher,
     ...launcherArguments({
       level: "isolated",
       slot: 7,
-      slotDirectory: SLOT_DIRECTORY,
+      slotDirectory,
       firecracker: `${BINARIES}/firecracker`,
       bwrap: `${BINARIES}/bwrap`,
       writableSetup,
     }),
   ]),
-  workingDirectory: SLOT_DIRECTORY,
+  workingDirectory: slotDirectory,
   // The sandboxed server's own scope: the broker sets no ordering, so it is dropped.
   before: ["app-flatpak-app.f10code.F10Code-1.scope"],
   description: VM_UNIT_DESCRIPTION,
@@ -240,10 +247,10 @@ const isolatedUnit = (launcher: string, writableSetup = false): SystemdUnits.Tra
 });
 
 const brokerUnits = (socket: string | undefined) =>
-  SystemdUnits.makeBrokerUnits(makeVmBroker(socket), {
-    binaries: BINARIES,
-    systemLauncher: SYSTEM_LAUNCHER,
-  });
+  SystemdUnits.makeBrokerUnits(
+    makeVmBroker(socket === undefined ? Result.fail("no socket") : Result.succeed(socket)),
+    { binaries: BINARIES, systemLauncher: SYSTEM_LAUNCHER, slotsDirectory: SLOTS },
+  );
 
 const withoutProtocol = (requests: ReadonlyArray<FakeBrokerRequest>) =>
   requests.map(({ protocol, ...request }) => {
@@ -310,6 +317,9 @@ describe("SystemdUnits through the host VM broker", () => {
         isolatedUnit("/home/ada/.var/app/app.f10code.F10Code/data/f10/vm/images/x/f10-vm-launch"),
         { ...app, execStart: { path: "/bin/sh", argv: ["sh", "-c", "id"] } },
         { ...app, workingDirectory: "/home/ada" },
+        // A whole, consistent command line, but outside this home's slot 7.
+        isolatedUnit(`${BINARIES}/f10-vm-launch`, false, "/home/ada/.f10/userdata/vm/slots/00007"),
+        isolatedUnit(`${BINARIES}/f10-vm-launch`, false, `${SLOTS}/00008`),
         { ...app, sandbox: { ...ISOLATED_UNIT_SANDBOX, ReadWritePaths: ["/home/ada"] } },
         { ...app, sandbox: undefined },
         { ...app, description: "Something else" },
@@ -414,6 +424,8 @@ describe("SystemdUnits through the host VM broker", () => {
       const inactive = { ...ACTIVE, mainPid: 0, activeState: "inactive", execMainStatus: 15 };
       let watches = 0;
       const lastClosed = yield* Deferred.make<void>();
+      const firstClosed = yield* Deferred.make<void>();
+      let closedFirst = false;
       const broker = yield* fakeBroker((_request, { send, closed }) =>
         Effect.gen(function* () {
           watches += 1;
@@ -422,8 +434,13 @@ describe("SystemdUnits through the host VM broker", () => {
             yield* send({ type: "changed", state: ACTIVE });
             yield* send({ type: "removed", state: inactive });
             yield* send({ type: "removed", state: null });
+            // Not a watch's answer: the client gives up on this connection and must close it.
+            yield* send({ type: "done" });
+            yield* Deferred.await(closed);
+            yield* Deferred.succeed(firstClosed, undefined);
             return;
           }
+          closedFirst = yield* Deferred.isDone(firstClosed);
           yield* send({ type: "changed", state: inactive });
           yield* Deferred.await(closed);
           yield* Deferred.succeed(lastClosed, undefined);
@@ -445,6 +462,7 @@ describe("SystemdUnits through the host VM broker", () => {
         { _tag: "Changed", state: inactive },
       ]);
       yield* Deferred.await(lastClosed).pipe(Effect.timeout("5 seconds"));
+      assert.isTrue(closedFirst);
       assert.deepStrictEqual(withoutProtocol(broker.requests), [
         { op: "watch", unit: UNIT },
         { op: "watch", unit: UNIT },
@@ -472,8 +490,15 @@ describe("SystemdUnits through the host VM broker", () => {
         },
       );
 
+      const config = {
+        baseDir: "/home/ada/.var/app/app.f10code.F10Code/data/f10",
+        stateDir: "/home/ada/.var/app/app.f10code.F10Code/data/f10/userdata",
+        settings: Effect.die("unused"),
+      };
       const sandboxed = yield* Layer.build(VmHost.layer).pipe(
         Effect.provideService(SandboxMode, true),
+        Effect.provideService(VmRuntimeConfig, config),
+        Effect.provideService(HostProcess.InFlatpak, true),
         Effect.provideService(HostProcess.Environment, {
           XDG_RUNTIME_DIR: runtimeDir,
           FLATPAK_ID: "cz.example.F10Test",
@@ -487,7 +512,29 @@ describe("SystemdUnits through the host VM broker", () => {
       assert.strictEqual(Context.get(sandboxed, VmLauncherHost).binaries, FLATPAK_VM_DIRECTORY);
       assert.notStrictEqual(Context.get(sandboxed, VmSlotHost).slots, makeVmSlots);
 
-      const host = yield* Layer.build(VmHost.layer);
+      // Outside a Flatpak only an explicit socket is used, never the installed app's broker.
+      const devServer = (environment: NodeJS.ProcessEnv) =>
+        Layer.build(VmHost.layer).pipe(
+          Effect.provideService(SandboxMode, true),
+          Effect.provideService(HostProcess.InFlatpak, false),
+          Effect.provideService(VmRuntimeConfig, config),
+          Effect.provideService(HostProcess.Environment, environment),
+          Effect.map((context) => Context.get(context, SystemdUnits.SystemdUnits)),
+        );
+      const unnamed = yield* devServer({
+        XDG_RUNTIME_DIR: runtimeDir,
+        FLATPAK_ID: "cz.example.F10Test",
+      });
+      const refused = yield* Effect.flip(unnamed.read(UNIT));
+      assert.include(refused.message, "T3CODE_VM_BROKER_SOCKET");
+      assert.strictEqual(broker.requests.length, 1);
+      const named = yield* devServer({ T3CODE_VM_BROKER_SOCKET: broker.socket });
+      assert.deepStrictEqual(yield* named.read(UNIT), ACTIVE);
+      assert.strictEqual(broker.requests.length, 2);
+
+      const host = yield* Layer.build(VmHost.layer).pipe(
+        Effect.provideService(VmRuntimeConfig, config),
+      );
       assert.isTrue(Option.isSome(Context.getOption(host, SystemdUnits.SystemdUnits)));
       assert.isUndefined(Context.get(host, VmLauncherHost).binaries);
       assert.strictEqual(Context.get(host, VmSlotHost).slots, makeVmSlots);

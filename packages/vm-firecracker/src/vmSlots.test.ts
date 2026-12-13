@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 
 import { makeVmBroker } from "./vmBroker.ts";
 import { fakeBroker } from "./vmBroker.testkit.ts";
@@ -143,7 +144,7 @@ describe("vmSlots through the host VM broker", () => {
           }
         }).pipe(Effect.orDie),
       );
-      const slots = yield* brokerSlotHost(makeVmBroker(broker.socket)).slots({
+      const slots = yield* brokerSlotHost(makeVmBroker(Result.succeed(broker.socket))).slots({
         mapDirectory: "/unused",
         slotsDirectory,
         launcher: Effect.die("no launcher runs"),
@@ -185,7 +186,7 @@ describe("vmSlots through the host VM broker", () => {
             ? send({ type: "error", code, message: `refused with ${code}` })
             : send({ type: "slots", slots: [] }),
         );
-        const slots = yield* brokerSlotHost(makeVmBroker(broker.socket)).slots({
+        const slots = yield* brokerSlotHost(makeVmBroker(Result.succeed(broker.socket))).slots({
           mapDirectory: "/unused",
           slotsDirectory: "/nonexistent",
           launcher: Effect.die("no launcher runs"),

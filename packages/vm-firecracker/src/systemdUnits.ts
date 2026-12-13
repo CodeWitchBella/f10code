@@ -17,6 +17,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -29,6 +30,7 @@ import * as Stream from "effect/Stream";
 import { LAUNCHER, launcherArguments } from "./launcher.ts";
 import type { BrokerReply, VmBrokerClient, VmBrokerError } from "./vmBroker.ts";
 import {
+  formatSlot,
   ISOLATED_UNIT_SANDBOX,
   SLOT_LIMIT,
   type UnitSandbox,
@@ -50,13 +52,19 @@ const CALL_TIMEOUT = Duration.seconds(10);
 // Covers a user manager re-exec (`daemon-reexec`), which closes the socket for a moment.
 const RECONNECT = Schedule.exponential("50 millis");
 const RECONNECT_ATTEMPTS = 8;
+// Before every new watch through the broker, so one that subscribes and hangs up can't spin.
+const REWATCH_PAUSE = "500 millis";
 
 export class SystemdConnectError extends Schema.TaggedError<SystemdConnectError>()(
   "SystemdConnectError",
-  { cause: Schema.Defect() },
+  {
+    cause: Schema.Defect(),
+    /** Why the host VM broker, which stands in for it in sandbox mode, can't be reached. */
+    detail: Schema.optional(Schema.String),
+  },
 ) {
   override get message(): string {
-    return "Could not reach the systemd user manager.";
+    return this.detail ?? "Could not reach the systemd user manager.";
   }
 }
 
@@ -665,12 +673,14 @@ const make = Effect.fn("SystemdUnits.make")(function* () {
 
 export const layer = Layer.effect(SystemdUnits, make());
 
-/** The launchers a sandboxed server's VMs may start through, as the host VM broker names them. */
-export interface BrokerLaunchers {
+/** What a sandboxed server's VMs start from, as the host VM broker names it. */
+export interface BrokerUnitsHost {
   /** The Flatpak's folder of the launcher, bwrap and Firecracker: the broker's `app` launcher. */
   readonly binaries: string;
   /** Root's launcher: the broker's `system` one, which runs the same bwrap and Firecracker. */
   readonly systemLauncher: string;
+  /** `<home>/vm/slots`, where the broker runs a slot's VM: in `<slots>/<formatSlot(slot)>`. */
+  readonly slotsDirectory: string;
 }
 
 /** The only units the broker lists, and so the only pattern it can answer. */
@@ -695,12 +705,12 @@ const RUNNING = new Set(["active", "activating", "reloading"]);
  */
 export const makeBrokerUnits = (
   broker: VmBrokerClient,
-  launchers: BrokerLaunchers,
+  host: BrokerUnitsHost,
 ): SystemdUnitsShape => {
   const methodOf = (op: string) => BROKER_METHODS[op] ?? op;
   const unitError = (error: VmBrokerError, unit?: string): SystemdUnitError => {
     if (error.reason === "unreachable" || error.code === 73) {
-      return new SystemdConnectError({ cause: error });
+      return new SystemdConnectError({ cause: error, detail: error.message });
     }
     const method = error.method ?? methodOf(error.op);
     if (error.code === 75 && unit !== undefined) {
@@ -741,9 +751,9 @@ export const makeBrokerUnits = (
     const launcher = argv[2];
     const slot = Number(argv[5]);
     const choice =
-      launcher === `${launchers.binaries}/${LAUNCHER}`
+      launcher === `${host.binaries}/${LAUNCHER}`
         ? "app"
-        : launcher === launchers.systemLauncher
+        : launcher === host.systemLauncher
           ? "system"
           : undefined;
     if (choice === undefined || launcher === undefined) {
@@ -752,6 +762,9 @@ export const makeBrokerUnits = (
     if (!Number.isInteger(slot) || slot < 0 || slot >= SLOT_LIMIT) {
       return "it starts only isolated VMs.";
     }
+    if (unit.workingDirectory !== `${host.slotsDirectory}/${formatSlot(slot)}`) {
+      return `it runs slot ${slot}'s VM only in ${host.slotsDirectory}/${formatSlot(slot)}, not ${unit.workingDirectory}.`;
+    }
     const writableSetup = argv.at(-1) === "--writable-setup";
     const expected = vmExecStart([
       launcher,
@@ -759,8 +772,8 @@ export const makeBrokerUnits = (
         level: "isolated",
         slot,
         slotDirectory: unit.workingDirectory,
-        firecracker: `${launchers.binaries}/firecracker`,
-        bwrap: `${launchers.binaries}/bwrap`,
+        firecracker: `${host.binaries}/firecracker`,
+        bwrap: `${host.binaries}/bwrap`,
         writableSetup,
       }),
     ]);
@@ -848,7 +861,8 @@ export const makeBrokerUnits = (
 
   const watch = Effect.fn("SystemdUnits.watch")(function* (name: string) {
     yield* Effect.annotateCurrentSpan({ unit: name });
-    const connectError = (cause: unknown) => new SystemdConnectError({ cause });
+    const connectError = (cause: VmBrokerError | SystemdCallError) =>
+      new SystemdConnectError({ cause, detail: cause.message });
     // `watching` comes once the broker subscribed, so a start after it can't be missed.
     const opening = broker.open({ op: "watch", unit: name }).pipe(
       Effect.tap((connection) =>
@@ -875,10 +889,12 @@ export const makeBrokerUnits = (
         Effect.forever,
         Effect.ignore,
       );
-    const first = yield* opening;
+    const firstScope = yield* Scope.fork(yield* Effect.scope);
+    const first = yield* opening.pipe(Scope.provide(firstScope));
     yield* Effect.gen(function* () {
-      yield* follow(first);
+      yield* follow(first).pipe(Effect.ensuring(Scope.close(firstScope, Exit.void)));
       while (true) {
+        yield* Effect.sleep(REWATCH_PAUSE);
         yield* Effect.scoped(
           Effect.gen(function* () {
             const again = yield* opening.pipe(

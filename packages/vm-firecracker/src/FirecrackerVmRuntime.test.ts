@@ -28,6 +28,7 @@ import * as References from "effect/References";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Digest from "effect/crypto/Digest";
+import * as Result from "effect/Result";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { makeUserConfigDrives } from "./claudeUserConfig.ts";
@@ -240,12 +241,19 @@ const buildRuntime = (input: {
               : Layer.mergeAll(
                   Layer.succeed(
                     SystemdUnits.SystemdUnits,
-                    SystemdUnits.makeBrokerUnits(makeVmBroker(input.broker.socket), {
-                      binaries: input.broker.binaries,
-                      systemLauncher: launcherHostIn(input.baseDir).systemLauncher,
-                    }),
+                    SystemdUnits.makeBrokerUnits(
+                      makeVmBroker(Result.succeed(input.broker.socket)),
+                      {
+                        binaries: input.broker.binaries,
+                        systemLauncher: launcherHostIn(input.baseDir).systemLauncher,
+                        slotsDirectory: NodePath.join(input.baseDir, "vm", "slots"),
+                      },
+                    ),
                   ),
-                  Layer.succeed(VmSlotHost, brokerSlotHost(makeVmBroker(input.broker.socket))),
+                  Layer.succeed(
+                    VmSlotHost,
+                    brokerSlotHost(makeVmBroker(Result.succeed(input.broker.socket))),
+                  ),
                 ),
           ),
           // Never the host's isolated slot map.
