@@ -130,6 +130,9 @@ export class VmImageDownloadError extends Schema.TaggedError<VmImageDownloadErro
  */
 export const VM_ROOTFS_BASE_URL = `${WEBSITE_URL}/vm/rootfs`;
 
+const rootfsUrl = (baseUrl: string, inputsHash: string) =>
+  `${baseUrl}/${inputsHash}/rootfs.ext4.zst`;
+
 /** What a server reads from a published `manifest.json`; the rest is the build's record. */
 const RootfsManifest = Schema.Struct({
   inputsHash: Schema.String,
@@ -245,6 +248,10 @@ export const findGuestImageBuildTools = Effect.fn("guestImage.findBuildTools")(f
 /** Where a build's command output and progress lines go. */
 export type GuestImageOutput = (chunk: Uint8Array) => Effect.Effect<void>;
 
+/** Told the size of each chunk a download receives. */
+type OnBytes = (bytes: number) => Effect.Effect<void>;
+const ignoreBytes: OnBytes = () => Effect.void;
+
 const say = (output: GuestImageOutput, line: string) =>
   output(new TextEncoder().encode(`${line}\n`));
 
@@ -292,6 +299,7 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   target: string,
   pin: PinnedFile,
   output: GuestImageOutput,
+  onBytes: OnBytes = ignoreBytes,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -306,7 +314,10 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   yield* say(output, `Downloading ${pin.url}`);
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
   const response = yield* client.get(pin.url);
-  yield* response.stream.pipe(Stream.run(fs.sink(download)));
+  yield* response.stream.pipe(
+    Stream.tap((chunk) => onBytes(chunk.length)),
+    Stream.run(fs.sink(download)),
+  );
   yield* verify(download, pin.url, pin.sha256);
   yield* fs.chmod(download, pin.mode);
   yield* fs.rename(download, target);
@@ -322,6 +333,7 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
   inputs: GuestImageInputs,
   baseUrl: string,
   output: GuestImageOutput,
+  onBytes: OnBytes = ignoreBytes,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -362,9 +374,10 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
     prefix: `.${path.basename(target)}-`,
   });
   const file = path.join(staging, "rootfs.ext4");
-  const url = `${folder}/rootfs.ext4.zst`;
+  const url = rootfsUrl(baseUrl, inputsHash);
   const hash = NodeCrypto.createHash("sha256");
   yield* (yield* get(url)).stream.pipe(
+    Stream.tap((chunk) => onBytes(chunk.length)),
     Stream.mapError((error) => new VmImageDownloadError({ url, detail: `broke off: ${error}` })),
     NodeStream.pipeThroughDuplex({
       evaluate: () => NodeZlib.createZstdDecompress(),
@@ -381,6 +394,24 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
   yield* fs.rename(file, target);
   return "downloaded" as const;
 }, Effect.scoped);
+
+/** The size of each of `urls`, or undefined when the server doesn't say all of them. */
+const downloadSizes = Effect.fn("guestImage.downloadSizes")(
+  function* (urls: ReadonlyArray<string>) {
+    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+    const sizes = yield* Effect.forEach(
+      urls,
+      (url) =>
+        client
+          .head(url)
+          .pipe(Effect.map((response) => Number(response.headers["content-length"] ?? 0))),
+      { concurrency: "unbounded" },
+    );
+    return sizes.every((size) => size > 0) ? sizes : undefined;
+  },
+  Effect.timeout("10 seconds"),
+  Effect.orElseSucceed(() => undefined),
+);
 
 const IMAGE_LABEL = "t3code-vm-image";
 
@@ -430,6 +461,8 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   /** Needed only for `rootfs.ext4`. */
   readonly rootfs: RootfsSource | undefined;
   readonly output: GuestImageOutput;
+  /** Told each whole percent of the downloads that arrives, when their sizes are known. */
+  readonly onProgress?: (percent: number) => Effect.Effect<void>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -562,18 +595,44 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
       yield* fs.remove(path.join(input.directory, entry), { recursive: true });
     }
   }
+  const { onProgress, rootfs } = input;
+  const sizes =
+    onProgress === undefined || rootfs === undefined || !("download" in rootfs)
+      ? undefined
+      : yield* downloadSizes(
+          yield* Effect.forEach(input.files, (name) =>
+            name === "rootfs.ext4"
+              ? rootfsInputsHash(input.inputs).pipe(
+                  Effect.map((hash) => rootfsUrl(rootfs.download, hash)),
+                )
+              : Effect.succeed(PINNED_FILES[name].url),
+          ),
+        );
+  const total = sizes?.reduce((sum, size) => sum + size, 0) ?? 0;
+  let received = 0;
+  let percent = -1;
+  const onBytes = Effect.fnUntraced(function* (bytes: number) {
+    received += bytes;
+    if (onProgress === undefined || total === 0) return;
+    const next = Math.min(100, Math.floor((received / total) * 100));
+    if (next === percent) return;
+    percent = next;
+    yield* onProgress(next);
+  });
   const results: Partial<Record<GuestImageFile, "verified" | "downloaded" | "built">> = {};
-  for (const name of input.files) {
+  for (const [index, name] of input.files.entries()) {
     const target = path.join(input.directory, name);
     if (name === "rootfs.ext4") {
       const source = input.rootfs;
       if (source === undefined) return yield* Effect.die("rootfs.ext4 needs a source");
       results[name] =
         "download" in source
-          ? yield* downloadRootfs(target, input.inputs, source.download, input.output)
+          ? yield* downloadRootfs(target, input.inputs, source.download, input.output, onBytes)
           : yield* buildRootfs(target, source);
     } else {
-      results[name] = yield* ensurePinnedFile(target, PINNED_FILES[name], input.output);
+      const result = yield* ensurePinnedFile(target, PINNED_FILES[name], input.output, onBytes);
+      if (result === "verified") yield* onBytes(sizes?.[index] ?? 0);
+      results[name] = result;
     }
     yield* fs.writeFileString(`${target}.inputs`, input.inputs[name]);
   }

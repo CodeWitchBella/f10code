@@ -40,7 +40,7 @@ Check **Settings → VM threads → Availability** to see whether the server is 
 
 ## The VM image
 
-The first VM thread you start downloads the VM image from f10code.app, about 90 MB; the thread shows **VM · Downloading image** until it's done, and its first turn waits for it. **Availability** in the VM isolation settings says when the image isn't downloaded yet. The image goes in a folder of its own in `vm/images` in the server's home folder (`~/.f10` unless you changed it; in the Flatpak, `~/.var/app/app.f10code.F10Code/data/f10`), using less than 1 GB of disk space:
+The first VM thread you start downloads the VM image from f10code.app, about 90 MB; the thread shows **VM · Downloading image** until it's done, and its first turn waits for it, with a progress bar. **Availability** in the VM isolation settings says when the image isn't downloaded yet. The image goes in a folder of its own in `vm/images` in the server's home folder (`~/.f10` unless you changed it; in the Flatpak, `~/.var/app/app.f10code.F10Code/data/f10`), using less than 1 GB of disk space:
 
 - `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built by F10 Code's CI from `packages/vm-firecracker/image/Containerfile` for your version.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker.

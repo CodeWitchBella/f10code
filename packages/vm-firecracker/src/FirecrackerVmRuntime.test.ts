@@ -227,6 +227,7 @@ const buildRuntime = (input: {
     Effect.Effect<void, { readonly message: string }> | undefined,
     { readonly message: string }
   >;
+  readonly imageProgress?: Stream.Stream<number | undefined>;
   /** A packaged server's: the first start downloads the image. */
   readonly buildsMissingImage?: boolean;
   /** Drives the VM boots with for Claude and the user's Claude config. */
@@ -307,6 +308,7 @@ const buildRuntime = (input: {
             Layer.succeed(VmImageGate, {
               buildsMissing: input.buildsMissingImage ?? false,
               wait: input.imageGate ?? Effect.undefined,
+              progress: input.imageProgress ?? Stream.empty,
             }),
           ),
         ),
@@ -500,6 +502,7 @@ describe("FirecrackerVmRuntime", () => {
                 : Effect.succeed(Deferred.await(rebuilt)),
             ),
           ),
+          imageProgress: Stream.make(undefined, 42),
         });
         const threadId = ThreadId.make("vm-image-gate-test");
         const states = yield* Queue.unbounded<VmState>();
@@ -511,7 +514,7 @@ describe("FirecrackerVmRuntime", () => {
           Stream.fromQueue(states).pipe(Stream.takeUntil(matches), Stream.runDrain);
 
         const start = yield* runtime.ensure(threadId).pipe(Effect.flip, Effect.forkScoped);
-        yield* awaitState((state) => state.status === "starting" && state.waitingFor === "image");
+        yield* awaitState((state) => state.waitingFor === "image" && state.imageProgress === 42);
         yield* Deferred.succeed(rebuilt, undefined);
         // The boot goes on once the image is current: here as far as the disk, which needs a repository.
         const booted = yield* Fiber.join(start);

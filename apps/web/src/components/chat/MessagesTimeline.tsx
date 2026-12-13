@@ -274,6 +274,8 @@ interface MessagesTimelineProps {
   activeTurnStartedAt?: string | null;
   /** Replaces "Thinking" while the active run's provider has not started a turn. */
   providerStartingLabel?: string | null;
+  /** Percent done of what `providerStartingLabel` names, when known. */
+  providerStartingProgress?: number | null;
   providerStarting?: NonNullable<ThreadRunSummary["providerStarting"]> | null;
   worktreeSetup?: WorktreeSetupSnapshot | null;
   onCancelWorktreeSetup?: () => void;
@@ -413,6 +415,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   runlessWorkActive = false,
   activeTurnStartedAt = null,
   providerStartingLabel = null,
+  providerStartingProgress = null,
   providerStarting = null,
   worktreeSetup = null,
   footer = null,
@@ -1398,6 +1401,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     awaitingUser: awaitingUser !== null,
     isPreparingWorktree,
     providerStartingLabel,
+    providerStartingProgress,
     providerStarting,
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:

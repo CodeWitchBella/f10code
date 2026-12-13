@@ -1832,14 +1832,17 @@ export default function ChatView(props: ChatViewProps) {
   );
   // A VM start can wait minutes for the VM image or the project's VM setup; the run would only say
   // its provider is starting.
-  const vmWaitingFor = useEnvironmentQuerySelector(
+  const workingVmState =
     vmThread && isWorking
       ? orchestrationEnvironment.vmState({ environmentId, input: { threadId } })
-      : null,
-    (result) => {
-      const state = AsyncResult.getOrElse(result, () => null);
-      return state?.status === "starting" ? (state.waitingFor ?? null) : null;
-    },
+      : null;
+  const vmWaitingFor = useEnvironmentQuerySelector(workingVmState, (result) => {
+    const state = AsyncResult.getOrElse(result, () => null);
+    return state?.status === "starting" ? (state.waitingFor ?? null) : null;
+  });
+  const vmImageProgress = useEnvironmentQuerySelector(
+    workingVmState,
+    (result) => AsyncResult.getOrElse(result, () => null)?.imageProgress ?? null,
   );
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
@@ -4260,6 +4263,7 @@ export default function ChatView(props: ChatViewProps) {
                           ? messages(providerStartingRun.providerStartingLabelMsg)
                           : null
                   }
+                  providerStartingProgress={vmImageProgress}
                   providerStarting={
                     vmWaitingFor === null && providerStartingRun?.providerStartingLabelMsg
                       ? (providerStartingRun.providerStarting ?? null)

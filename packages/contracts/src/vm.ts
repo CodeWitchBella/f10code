@@ -302,6 +302,8 @@ export const VmState = Schema.Struct({
    * VM setup running.
    */
   waitingFor: Schema.optionalKey(Schema.Literals(["image", "setup"])),
+  /** While waiting for `image`: the whole percent downloaded, once the server knows its size. */
+  imageProgress: Schema.optionalKey(Schema.Number),
   /** On `stopped`: it saved its memory, and the next start resumes what it was running. */
   hibernated: Schema.optionalKey(Schema.Literal(true)),
   /** On `absent`: the thread had a VM until Delete VM removed it. */

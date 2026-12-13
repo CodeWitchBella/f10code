@@ -413,6 +413,7 @@ interface ThreadEntry {
   readonly persistent: Set<PersistentProcess>;
   transition: "starting" | "stopping" | undefined;
   waitingFor: VmState["waitingFor"];
+  imageProgress: VmState["imageProgress"];
   vm: RunningVm | undefined;
   failure: VmState["failure"];
 }
@@ -614,6 +615,7 @@ const make = Effect.gen(function* () {
         persistent: new Set(),
         transition: undefined,
         waitingFor: undefined,
+        imageProgress: undefined,
         vm: undefined,
         failure: undefined,
       };
@@ -701,6 +703,7 @@ const make = Effect.gen(function* () {
       return {
         status: entry.transition,
         ...(entry.waitingFor === undefined ? {} : { waitingFor: entry.waitingFor }),
+        ...(entry.imageProgress === undefined ? {} : { imageProgress: entry.imageProgress }),
       };
     }
     if (entry?.vm !== undefined) {
@@ -2760,10 +2763,21 @@ const make = Effect.gen(function* () {
           if (wait === undefined) return;
           entry.waitingFor = "image";
           yield* publish(threadId);
+          const reportProgress = imageGate.progress.pipe(
+            Stream.runForEach((percent) =>
+              Effect.suspend(() => {
+                entry.imageProgress = percent;
+                return publish(threadId);
+              }),
+            ),
+            Effect.andThen(Effect.never),
+          );
           yield* wait.pipe(
+            Effect.raceFirst(reportProgress),
             Effect.ensuring(
               Effect.sync(() => {
                 entry.waitingFor = undefined;
+                entry.imageProgress = undefined;
               }),
             ),
           );
@@ -2939,6 +2953,7 @@ const make = Effect.gen(function* () {
             (left, right) =>
               left.status === right.status &&
               left.waitingFor === right.waitingFor &&
+              left.imageProgress === right.imageProgress &&
               left.hibernated === right.hibernated &&
               left.deleted === right.deleted &&
               left.isolation === right.isolation &&

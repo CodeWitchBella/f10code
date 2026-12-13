@@ -32,6 +32,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { HttpClient } from "effect/http";
 import type { ChildProcessSpawner } from "effect/process";
 
@@ -77,6 +78,8 @@ export class VmImageUpdater extends Context.Service<
      * failed one runs again).
      */
     readonly gate: Effect.Effect<Effect.Effect<void, VmImageUpdateError> | undefined>;
+    /** The running build's download so far, in percent; undefined while unknown. */
+    readonly progress: Stream.Stream<number | undefined>;
     /** Each build's start and end, from now on. */
     readonly subscribeChanges: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
     /** Whether VM starts fetch a missing image; otherwise it is the user's (`vp run vm:image`). */
@@ -103,6 +106,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
   const buildContext = yield* Effect.context<BuildServices>();
   const build = options.build ?? buildGuestImage;
   const state = yield* Ref.make<State>({ _tag: "idle" });
+  const progress = yield* SubscriptionRef.make<number | undefined>(undefined);
   const changes = yield* PubSub.unbounded<void>();
   const shipped: ReadonlySet<GuestImageFile> = new Set(
     (yield* SandboxMode) ? VM_HOST_BINARIES : [],
@@ -157,6 +161,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
           : [[done, true], { _tag: "building", done }],
     );
     if (!started) return running;
+    yield* SubscriptionRef.set(progress, undefined);
     yield* PubSub.publish(changes, undefined);
     yield* Effect.scoped(
       Effect.gen(function* () {
@@ -169,6 +174,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
           sources: stale.sources,
           rootfs: { download: options.rootfsBaseUrl ?? VM_ROOTFS_BASE_URL },
           output: (chunk) => log.writeAll(chunk).pipe(Effect.ignore),
+          onProgress: (percent) => SubscriptionRef.set(progress, percent),
         });
       }),
     ).pipe(
@@ -224,6 +230,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
       if (current._tag === "building") return Deferred.await(current.done);
       return Deferred.await(yield* start(stale));
     }).pipe(Effect.withSpan("VmImageUpdater.gate")),
+    progress: SubscriptionRef.changes(progress),
     subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
     buildsMissing: true,
   });
@@ -232,6 +239,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
 const inert = VmImageUpdater.of({
   status: Effect.undefined,
   gate: Effect.undefined,
+  progress: Stream.empty,
   subscribeChanges: Effect.succeed(Stream.empty),
   buildsMissing: false,
 });
@@ -253,6 +261,10 @@ export const layerGate = Layer.effect(
   VmImageGate,
   Effect.gen(function* () {
     const updater = yield* VmImageUpdater;
-    return { buildsMissing: updater.buildsMissing, wait: updater.gate };
+    return {
+      buildsMissing: updater.buildsMissing,
+      wait: updater.gate,
+      progress: updater.progress,
+    };
   }),
 );

@@ -352,7 +352,8 @@ export const VmUserConfigSource = Context.Reference<
 /**
  * What a VM start waits for before it boots: undefined while the image is current, otherwise the
  * image's build. Fails, as the build can, when the image can't be made current. Without
- * `buildsMissing`, a missing image file makes VM threads unavailable instead.
+ * `buildsMissing`, a missing image file makes VM threads unavailable instead. `progress` is the
+ * percent of the running build's download so far, undefined while unknown.
  */
 export const VmImageGate = Context.Reference<{
   readonly buildsMissing: boolean;
@@ -360,8 +361,13 @@ export const VmImageGate = Context.Reference<{
     Effect.Effect<void, { readonly message: string }> | undefined,
     { readonly message: string }
   >;
+  readonly progress: Stream.Stream<number | undefined>;
 }>("t3/vm/VmImageGate", {
-  defaultValue: () => ({ buildsMissing: false, wait: Effect.undefined }),
+  defaultValue: () => ({
+    buildsMissing: false,
+    wait: Effect.undefined,
+    progress: Stream.empty,
+  }),
 });
 
 const notProvided = new VmUnavailableError({ reason: "unsupported-platform" });

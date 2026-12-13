@@ -10,6 +10,7 @@ import {
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
@@ -448,12 +449,13 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     isPreparingWorktree,
     liveAnswerPreview,
     providerStartingLabel,
+    providerStartingProgress,
     providerStarting,
   } = use(TimelineRowActivityCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const activity = (
+  const activityRow = (
     <LiveActivityRow
       label={
         (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
@@ -475,6 +477,15 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       shimmer={live}
     />
   );
+  const activity =
+    providerStartingLabel === null || providerStartingProgress === null ? (
+      activityRow
+    ) : (
+      <span className="flex min-w-0 max-w-full items-center gap-3">
+        {activityRow}
+        <StartingProgress label={m(providerStartingLabel)} percent={providerStartingProgress} />
+      </span>
+    );
   const { groupId } = row;
   if (groupId === undefined) return activity;
   return (
@@ -486,6 +497,30 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     >
       {activity}
     </button>
+  );
+}
+
+function StartingProgress({ label, percent }: { label: string; percent: number }) {
+  const percentFormat = new Intl.NumberFormat(useFormattingLocale(), { style: "percent" });
+  return (
+    <span className="flex shrink-0 items-center gap-2">
+      <span
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="block h-1 w-24 overflow-hidden rounded-full bg-foreground/10 sm:w-40 forced-colors:border"
+      >
+        <span
+          className="block h-full bg-primary transition-[width] duration-200 forced-colors:bg-[Highlight]"
+          style={{ width: `${percent}%` }}
+        />
+      </span>
+      <span aria-hidden className="text-xs text-muted-foreground tabular-nums">
+        {percentFormat.format(percent / 100)}
+      </span>
+    </span>
   );
 }
 
