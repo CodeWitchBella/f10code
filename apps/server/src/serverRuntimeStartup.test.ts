@@ -41,6 +41,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadLaunchVmErrors from "./orchestration-v2/ThreadLaunchVmErrors.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectService from "./project/ProjectService.ts";
@@ -55,6 +56,7 @@ it.effect.each([
   "disabled-codex",
   "disabled-default",
   "launch-failure",
+  "vm-unavailable",
   "project-failure",
   "project-refused",
 ] as const)("keeps bootstrap launch failures separate from project failures: %s", (scenario) =>
@@ -192,6 +194,14 @@ it.effect.each([
       Layer.mock(ThreadLaunch.ThreadLaunchService)({
         launch: (input) => {
           assert.equal(input.modelSelection.instanceId, instanceId);
+          if (scenario === "vm-unavailable") {
+            return Effect.fail(
+              new ThreadLaunchVmErrors.ThreadLaunchVmUnavailableError({
+                projectId,
+                reason: "flatpak-sandbox",
+              }),
+            );
+          }
           return scenario === "launch-failure"
             ? Effect.fail(
                 new ThreadLaunch.ThreadLaunchError({

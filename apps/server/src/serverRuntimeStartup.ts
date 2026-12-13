@@ -325,6 +325,13 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
                 operation: error.operation,
               }).pipe(Effect.as(undefined)),
           }),
+          // VM-only servers refuse launches they can't place (no VMs yet, no Git): still start.
+          Effect.catch((error) =>
+            Effect.logWarning("Skipped bootstrap thread", {
+              projectId: project.id,
+              reason: error._tag,
+            }).pipe(Effect.as(undefined)),
+          ),
         );
       bootstrapProjectId = project.id;
       bootstrapThreadId = launched?.threadId;
