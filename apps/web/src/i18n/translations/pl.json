@@ -25645,5 +25645,14 @@
     { "i": 2, "v": "v" },
     ":"
   ],
-  "ed5828d2cb331625": "zed edytor ssh zdalne programowanie otwórz pliki vm"
+  "ed5828d2cb331625": "zed edytor ssh zdalne programowanie otwórz pliki vm",
+  "92f2ed53910c2bad": "Włącz i otwórz",
+  "0cfc28c1c31d3a29": "Zed otwiera pliki tej maszyny wirtualnej przez SSH na tym komputerze. Jego terminal, zadania i serwery językowe działają w maszynie wirtualnej, a agent może zmienić to, co otwiera Zed. Projekty uruchamiają się w trybie ograniczonym Zed, dopóki im nie zaufasz.",
+  "2cccd3963175f572": [
+    "Jednorazowo dodaj ten wiersz na początku pliku ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    ":"
+  ],
+  "d40f5140841115f2": "To włącza „Otwórz VM w Zed” dla wszystkich wątków VM na tym serwerze. Możesz to wyłączyć w Ustawienia → Wątki VM.",
+  "773d24beba8e276c": "To połączenie nie może włączyć „Otwórz VM w Zed”. Poproś właściciela serwera."
 }

@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import type { ModelSelection, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
@@ -11,7 +11,10 @@ import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
-import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
+import type {
+  ProviderTextGeneration,
+  ThreadTitleGenerationResult,
+} from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -74,6 +77,25 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  // Only the thread's own instance, in its guest: no text generator, fallback or host run.
+  const generateInVm = Effect.fn("TextGeneration.generateInVm")(function* <A>(
+    operation: TextGenerationOp,
+    selection: ModelSelection,
+    threadId: ThreadId,
+    invoke: (
+      service: ProviderTextGeneration,
+      modelSelection: ModelSelection,
+    ) => Effect.Effect<A, TextGenerationError>,
+  ) {
+    const instance = yield* registry.getInstance(selection.instanceId);
+    if (instance?.vmTextGeneration === undefined) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "This VM thread's provider can't generate text in its VM.",
+      });
+    }
+    return yield* invoke(instance.vmTextGeneration(threadId), selection);
+  });
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
@@ -190,7 +212,15 @@ export const make = Effect.gen(function* () {
         (service, modelSelection) => service.generatePrContent({ ...input, modelSelection }),
       );
     }),
-    generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function (input) {
+    generateBranchName: Effect.fn("TextGeneration.generateBranchName")(function ({
+      vmThreadId,
+      ...input
+    }) {
+      if (vmThreadId !== undefined) {
+        return generateInVm("generateBranchName", input.modelSelection, vmThreadId, (service) =>
+          service.generateBranchName(input),
+        );
+      }
       return generate(
         "generateBranchName",
         input.modelSelection,
@@ -217,28 +247,31 @@ export const make = Effect.gen(function* () {
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
       );
     }),
-    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
-      return generate(
-        "generateThreadTitle",
-        input.modelSelection,
-        input.projectId,
-        (textGeneration, modelSelection) =>
-          Effect.gen(function* () {
-            const linkedContext =
-              input.linkedContext ??
-              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
-                Effect.provideService(
-                  SourceControlProviderRegistry.SourceControlProviderRegistry,
-                  sourceControl,
-                ),
-              ));
-            return yield* textGeneration.generateThreadTitle({
-              ...input,
-              linkedContext,
-              modelSelection,
-            });
-          }),
-      );
+    generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function ({
+      vmThreadId,
+      ...input
+    }) {
+      const run = Effect.fn("TextGeneration.generateThreadTitle.run")(function* (
+        textGeneration: ProviderTextGeneration,
+        modelSelection: ModelSelection,
+      ): Effect.fn.Return<ThreadTitleGenerationResult, TextGenerationError> {
+        const linkedContext =
+          input.linkedContext ??
+          (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+            Effect.provideService(
+              SourceControlProviderRegistry.SourceControlProviderRegistry,
+              sourceControl,
+            ),
+          ));
+        return yield* textGeneration.generateThreadTitle({
+          ...input,
+          linkedContext,
+          modelSelection,
+        });
+      });
+      return vmThreadId === undefined
+        ? generate("generateThreadTitle", input.modelSelection, input.projectId, run)
+        : generateInVm("generateThreadTitle", input.modelSelection, vmThreadId, run);
     }),
   });
 });

@@ -120,6 +120,7 @@ Other ways to start one:
 - **Stop** interrupts the agent in the VM. **Force stop** stops the whole VM with everything the agent started in it; the disk stays.
 - Stopping the T3 Code server saves its running VMs the same way, even ones with an open terminal or a running turn, which end with the server. A VM that takes too long to save is stopped and starts fresh, and so are the VMs of a server that ends without stopping them, such as in a crash: the next server start stops them, and their disks stay. A turn the restart interrupted [continues](./updating.md#continue-threads-after-restarts) as in other threads.
 - Images and PDFs you attach reach Claude as usual. Other files are copied into the VM under `/home/agent/.t3/attachments`, and the agent gets that path.
+- The thread's title and branch name come from the thread's own Claude model, run in its VM, not from the **Text generation model** setting. Naming a new thread's branch starts its VM a little before its first turn. **Regenerate title** needs the VM's disk, so it fails before the first turn and after **Delete VM**.
 
 ## Terminal
 
@@ -193,12 +194,9 @@ Files open read-only and as text: to change one, ask the agent. Images, PDFs and
 
 ## Open a VM in Zed
 
-[Zed](https://zed.dev) can open a VM thread's `/workspace` over SSH, so you can read and edit the agent's files with your own editor. It's off by default. To set it up:
+[Zed](https://zed.dev) can open a VM thread's `/workspace` over SSH, so you can read and edit the agent's files with your own editor. Choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
 
-1. Turn on **Settings → VM threads → Open VM threads in Zed**.
-2. Add the `Include` line it shows at the top of `~/.ssh/config` on the computer the server runs on. You do this once.
-
-Then choose **Open VM in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
+It's off until you set it up. The first time, F10 Code shows an `Include` line to add at the top of `~/.ssh/config`, then turns the feature on for the server and opens Zed. The same switch and line are in **Settings → VM threads → Open VM threads in Zed**.
 
 - Zed treats the VM like any SSH server: its terminal, tasks and language servers run in the VM, and the agent can change what Zed opens. A project starts in Zed's Restricted Mode, which runs none of its settings, tasks or language servers until you trust it.
 - Zed copies its remote server into the VM itself. Language servers and formatters it downloads in the VM need their hosts on the [network allowlist](#network-allowlist) (for npm packages, `registry.npmjs.org`), or installing in the [project setup](#project-setup).

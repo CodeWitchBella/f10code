@@ -4,7 +4,10 @@ import {
   ClaudeSettings,
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   ProviderInstanceId,
+  ThreadId,
 } from "@t3tools/contracts";
+import { VM_GUEST_HOME } from "@t3tools/vm-firecracker/runtime";
+import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
@@ -24,6 +27,7 @@ import {
 import * as TextGeneration from "./TextGeneration.ts";
 import { sanitizeThreadTitle } from "@t3tools/provider-core/server/textGenerationUtils";
 import { makeClaudeTextGeneration } from "./ClaudeTextGeneration.ts";
+import { CLAUDE_VM_BINARY } from "../orchestration-v2/Adapters/ClaudeVm.ts";
 import { buildTranscriptionPostProcessingPrompt } from "./TranscriptionPostProcessing.ts";
 import { writeFakeCli } from "@t3tools/provider-testing/fakeCli";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -423,5 +427,48 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         expect(error.detail).toBe(`Claude CLI command failed: ${expected}`);
       }),
     ),
+  );
+
+  it.effect(
+    "runs a VM thread's text in its guest with the guest's environment, never on the host",
+    () =>
+      Effect.gen(function* () {
+        const textGeneration = yield* makeClaudeTextGeneration(
+          decodeClaudeSettings({ binaryPath: "/nonexistent/host-claude" }),
+          { HOST_ONLY: "host-secret" },
+          Effect.succeed(SYNTHETIC_CLAUDE_MODEL_CATALOG),
+        );
+        const generated = yield* textGeneration
+          .forVmThread({ threadId: ThreadId.make("vm-thread"), guestAuth: Effect.succeed("oauth") })
+          .generateThreadTitle({
+            cwd: "/host/project",
+            message: "Fix the login redirect",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+            },
+          });
+
+        expect(generated.title).toBe("Login redirect fix");
+        const execs = (yield* (yield* VmRuntimeFake.FakeVmRuntime).calls).filter(
+          (call) => call.type === "exec",
+        );
+        expect(execs).toHaveLength(1);
+        const [exec] = execs;
+        expect(exec?.command[0]).toBe(CLAUDE_VM_BINARY);
+        expect(exec?.cwd).toBe(VM_GUEST_HOME);
+        expect(String(exec?.stdin)).toContain("Fix the login redirect");
+        expect(Object.values(exec?.env ?? {})).not.toContain("host-secret");
+      }).pipe(
+        Effect.provide(
+          VmRuntimeFake.layer({
+            exec: () => ({
+              exitCode: 0,
+              stdout: JSON.stringify({ structured_output: { title: "Login redirect fix" } }),
+              stderr: "",
+            }),
+          }),
+        ),
+      ),
   );
 });

@@ -22,6 +22,7 @@ import {
   WsRpcGroup,
 } from "@t3tools/contracts";
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { vmFilesIn } from "@t3tools/vm-firecracker/firecracker";
@@ -1365,6 +1366,8 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     ),
   );
   const log: Array<string> = [];
+  // Kept apart from the capped log: why a title or branch name didn't come.
+  const textGenerationLog: Array<string> = [];
   // What the runtime decided at each idle timeout, for the hibernation probe.
   const idleDecisions = yield* SubscriptionRef.make<ReadonlyArray<string>>([]);
   let linesSinceDecision = Infinity;
@@ -1374,6 +1377,9 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
     Stream.splitLines,
     Stream.runForEach((line) => {
       log.push(line.startsWith("Token:") ? "Token: <redacted>" : line);
+      if (/title generation|branch rename|TextGeneration/iu.test(line)) {
+        textGenerationLog.push(line.slice(0, 600));
+      }
       if (log.length > 200) log.shift();
       linesSinceDecision += 1;
       const decision = IDLE_DECISIONS.find((text) => line.includes(text));
@@ -1413,7 +1419,15 @@ const startServer = Effect.fn("vmProve.startServer")(function* (base: string) {
   );
   /** The server's last lines, for a failure's detail. */
   const recentLog = (lines: number) => log.slice(-lines);
-  return { child, origin: `http://127.0.0.1:${port}`, port, cli, idleDecisions, recentLog };
+  return {
+    child,
+    origin: `http://127.0.0.1:${port}`,
+    port,
+    cli,
+    idleDecisions,
+    recentLog,
+    textGenerationLog: () => [...textGenerationLog],
+  };
 });
 
 const connectClient = Effect.fn("vmProve.connectClient")(function* (
@@ -2394,6 +2408,22 @@ const awaitRunCheckpoint = (client: T3Client, threadId: ThreadId) =>
     Effect.catch(() => Effect.undefined),
   );
 
+/** The thread's title once no title generation is pending, or its title at the timeout. */
+const awaitSettledTitle = (client: T3Client, threadId: ThreadId) =>
+  client["orchestration.subscribeThread"]({ threadId }).pipe(
+    Stream.mapEffect((item) =>
+      item.kind === "snapshot"
+        ? Effect.succeed(item.projection)
+        : client["orchestration.getThreadProjection"]({ threadId }),
+    ),
+    Stream.filter((projection) => projection.thread.titleRegeneration == null),
+    Stream.map((projection) => projection.thread.title),
+    Stream.runHead,
+    Effect.map(Option.getOrUndefined),
+    Effect.timeoutOrElse({ duration: "2 minutes", orElse: () => Effect.undefined }),
+    Effect.catch(() => Effect.undefined),
+  );
+
 const blockedNotices = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) =>
     item.type === "system_notice" && item.networkBlocked !== undefined
@@ -2493,6 +2523,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         patch: {
           projectSettingsOverrides: {
             [projectId]: {
+              // The default, static, names a branch without a model.
+              branchNamingMode: "semantic",
               vmNetworkAllowlist: [ALLOWED_HOST, CREDENTIAL_HOST],
               vmNetworkCredentials: {
                 [CREDENTIAL_HOST]: { scheme: "bearer", value: networkCredential },
@@ -2508,7 +2540,8 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
         threadId,
         projectId,
         title: "vm:prove",
-        generateTitle: false,
+        // Its title and branch name run in its VM, from the thread's own model.
+        generateTitle: true,
         modelSelection: {
           instanceId: ProviderInstanceId.make(options.claudeInstance),
           model: options.model,
@@ -2536,6 +2569,7 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
               .pipe(Effect.orElseSucceed(() => ""));
       const runs = projection.runs.map((run) => run.status);
       const turnCheckpoint = yield* awaitRunCheckpoint(client, threadId);
+      const title = (yield* awaitSettledTitle(client, threadId)) ?? projection.thread.title;
       const hostCheckpointRefs = yield* fixtures
         .git(fixtures.project, ["for-each-ref", "--format=%(refname)", "refs/t3"])
         .pipe(Effect.orElseSucceed(() => "(unreadable)"));
@@ -2558,6 +2592,18 @@ const prove = Effect.fn("vmProve.prove")(function* (options: {
             // A model that refuses or skips the commands fails the checks below; its reply says why.
             `reply: ${projection.turnItems.findLast((item) => item.type === "assistant_message")?.text.slice(0, 300) ?? "(none)"}`,
           ].join("; "),
+        ),
+        check(
+          "0 happy path",
+          "The thread's title was generated in its VM",
+          title !== "vm:prove",
+          [`title: ${title}`, ...server.textGenerationLog()].join(" / "),
+        ),
+        check(
+          "0 happy path",
+          "The thread's branch was named in its VM",
+          branch !== "" && !isTemporaryWorktreeBranch(branch),
+          [`branch: ${branch || "(none)"}`, ...server.textGenerationLog()].join(" / "),
         ),
         check(
           "0 happy path",

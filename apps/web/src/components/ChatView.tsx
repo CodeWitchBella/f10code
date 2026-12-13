@@ -4777,7 +4777,6 @@ export default function ChatView(props: ChatViewProps) {
                     vmThread &&
                     canOpenThreadVmInEditor({
                       allowed: vmEditorAllowed,
-                      editorSsh: settings.vm.editorSsh,
                       sshConfigPath: serverConfig?.vmEditorSshConfig,
                       localExec: remoteOpenState.mode === "local-exec",
                     })

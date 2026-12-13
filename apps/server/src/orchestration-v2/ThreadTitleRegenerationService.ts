@@ -20,6 +20,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -85,6 +87,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
+  const vmRuntime = yield* VmRuntime;
   const fileSystem = yield* FileSystem.FileSystem;
 
   const complete = (input: {
@@ -219,9 +222,22 @@ const make = Effect.gen(function* () {
         yield* serverSettings.getSettings,
         projection.thread.projectId,
       ).settings;
+      // A VM thread's title runs in its guest, with its own model: nothing of it runs on the host.
+      const vm = projection.thread.isolation === "vm";
+      // The first title boots the VM its turn needs anyway; a regeneration never makes a disk.
+      if (vm && input.kind.type === "regenerate") {
+        const state = yield* Stream.runHead(vmRuntime.state(input.threadId));
+        if (Option.isNone(state) || state.value.status === "absent") {
+          return {
+            status: "failed" as const,
+            message: "This thread has no VM to title it in. Its next turn starts one.",
+          };
+        }
+      }
       // Storage cleanup removes worktrees but keeps the path; CLIs cannot spawn in a missing cwd.
       const worktreePath = projection.thread.worktreePath;
       const worktreeExists =
+        !vm &&
         worktreePath !== null &&
         (yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => false)));
       const result = yield* textGeneration.generateThreadTitle({
@@ -232,8 +248,11 @@ const make = Effect.gen(function* () {
         ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
         ...(inherited === undefined ? {} : { forkSource: inherited }),
         instructions: settings.threadTitleInstructions,
-        modelSelection: settings.textGenerationModelSelection,
+        modelSelection: vm
+          ? projection.thread.modelSelection
+          : settings.textGenerationModelSelection,
         projectId: projection.thread.projectId,
+        ...(vm ? { vmThreadId: projection.thread.id } : {}),
       });
       const generatedTitle = result.title.trim();
       return generatedTitle === "New thread" ||

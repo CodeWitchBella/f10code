@@ -253,6 +253,11 @@ refused.
   join it, since nothing else keeps it from a VM thread. One host read stays outside on purpose: bypass availability (a host ban on bypass still downgrades a VM thread's bypass request, and the downgrade respects a host auto ban). An instance whose credential the proxy can't serve (custom endpoint, Bedrock,
   Vertex, a key helper) must not declare it, and the guest's placeholder and the proxy's
   credential come from one decision (`claudeVmCredentialSource`), or the API rejects the turn.
+- **A VM thread's generated text runs in its guest.** Its titles and branch names run `claude -p`
+  in its VM with the thread's own model (`vmThreadId` on the input; `vmTextGeneration` on the
+  instance), never the text-generation setting's provider, a fallback, or the host. An instance
+  without `vmTextGeneration` gets none: keep it that way rather than fall back to the host. A
+  regenerated title never makes a disk.
 - **The user's config crosses only as a read-only copy of three things, and only while
   `syncUserConfig` is on** ([`claudeUserConfig.ts`](../../packages/vm-firecracker/src/claudeUserConfig.ts)):
   the instance's config folder's `CLAUDE.md`, `skills/`, and the folders of plugins installed

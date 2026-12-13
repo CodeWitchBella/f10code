@@ -23711,5 +23711,14 @@
     { "i": 2, "v": "v" },
     ":"
   ],
-  "ed5828d2cb331625": "zed editor ssh remote development open vm files"
+  "ed5828d2cb331625": "zed editor ssh remote development open vm files",
+  "92f2ed53910c2bad": "Turn on and open",
+  "0cfc28c1c31d3a29": "Zed opens this VM's files over SSH on this computer. Its terminal, tasks and language servers run in the VM, and the agent can change what Zed opens. Projects start in Zed's Restricted Mode until you trust them.",
+  "2cccd3963175f572": [
+    "Once, add this line at the top of ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    ":"
+  ],
+  "d40f5140841115f2": "This turns on Open VM in Zed for every VM thread on this server. You can turn it off in Settings → VM threads.",
+  "773d24beba8e276c": "This connection can't turn on Open VM in Zed. Ask the server's owner."
 }

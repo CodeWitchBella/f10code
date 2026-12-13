@@ -617,6 +617,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       vmUserConfigDir: configDir,
       orchestrationAdapter,
       textGeneration,
+      vmTextGeneration: (threadId) =>
+        textGeneration.forVmThread({ threadId, guestAuth: vmCredential.guestAuth }),
       investigatesCheckout: true,
       consumeResetCredit,
       auth,

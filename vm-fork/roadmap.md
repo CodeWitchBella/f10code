@@ -37,8 +37,6 @@ commit records how.
   built for aarch64, per-architecture pins in `guestImage.ts`, and an install script that accepts
   aarch64. Needs an aarch64 host with KVM to run `vm:prove` on. Untested so far: the image pins and
   the agent are x86_64 only.
-- **Text generation inside the thread's VM.** Titles, branch names and PR text run `claude -p` on
-  the server's side (in the Flatpak, inside the sandbox) rather than in the thread's VM.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
   hidden there, since its tools aren't in the sandbox; investigate a way to reach them.
 - **Open in external terminal**, on every build. No portal or URL scheme opens one, so in the
@@ -59,9 +57,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   field for VM tasks.
 - **Copy reference on a VM draft.** The command palette checks the server thread, so a VM draft
   that isn't a server thread yet still copies the host project root.
-- **Title regeneration** runs a host text-generation CLI in the project folder for VM threads, with
-  agent-written text in its prompt. A VM on the project checkout can push that folder's `AGENTS.md`
-  or config. It should run in an empty folder for VM threads.
 - **Guest share media** (`GuestShareService.media`) serves host image paths named in a shared
   reply's markdown, so a VM agent could name a host file for a guest-link viewer. Refuse media for
   VM threads, as `AssetAccess` does.

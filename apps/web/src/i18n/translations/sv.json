@@ -23846,5 +23846,14 @@
     { "i": 2, "v": "v" },
     ":"
   ],
-  "ed5828d2cb331625": "zed redigerare ssh fjärrutveckling öppna vm filer"
+  "ed5828d2cb331625": "zed redigerare ssh fjärrutveckling öppna vm filer",
+  "92f2ed53910c2bad": "Slå på och öppna",
+  "0cfc28c1c31d3a29": "Zed öppnar den här VM:ens filer över SSH på den här datorn. Dess terminal, uppgifter och språkservrar körs i VM:en, och agenten kan ändra det Zed öppnar. Projekt startar i Zeds begränsade läge tills du litar på dem.",
+  "2cccd3963175f572": [
+    "Lägg en gång till den här raden högst upp i ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    ":"
+  ],
+  "d40f5140841115f2": "Det här slår på ”Öppna VM i Zed” för alla VM-trådar på den här servern. Du kan slå av det under Inställningar → VM-trådar.",
+  "773d24beba8e276c": "Den här anslutningen kan inte slå på ”Öppna VM i Zed”. Be serverns ägare."
 }

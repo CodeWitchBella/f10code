@@ -27,6 +27,7 @@ import {
   type GitCommandError,
   type GitManagerServiceError,
   TaskFolderError,
+  TextGenerationError,
   ThreadId,
   isVmWorkspaceStrategy,
 } from "@t3tools/contracts";
@@ -871,8 +872,17 @@ const make = Effect.gen(function* () {
             yield* serverSettings.getSettings,
             input.projectId,
           ).settings;
-          const modelSelection =
-            settings.sourceControlWriterModelSelection === null
+          // A VM thread's name comes from its own model, in its guest.
+          const vmShell = vm ? yield* threads.getThreadShell(threadId) : null;
+          if (vm && vmShell === null) {
+            return yield* new TextGenerationError({
+              operation: "generateBranchName",
+              detail: "The VM thread to name a branch for can't be read.",
+            });
+          }
+          const modelSelection = vmShell
+            ? vmShell.modelSelection
+            : settings.sourceControlWriterModelSelection === null
               ? settings.textGenerationModelSelection
               : ServerSettings.resolveSourceControlWriterModelSelection(
                   settings,
@@ -893,6 +903,7 @@ const make = Effect.gen(function* () {
               modelSelection,
               projectId: input.projectId,
               responseTimeout: BRANCH_NAME_TIMEOUT,
+              ...(vm ? { vmThreadId: threadId } : {}),
             })
             .pipe(
               Effect.map((result) => ({
@@ -929,7 +940,9 @@ const make = Effect.gen(function* () {
           ? input.workspaceStrategy.worktreePath
           : null;
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
+      // A VM thread's runs in its guest, which needs the branch recorded below to boot.
       const branchName =
+        !vm &&
         reused === undefined &&
         initialMessage !== undefined &&
         (input.workspaceStrategy.type === "worktree" || worktreePath !== null) &&

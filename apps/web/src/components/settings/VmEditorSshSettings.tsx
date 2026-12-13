@@ -12,6 +12,8 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
+export const sshIncludeLine = (path: string) => `Include "${path}"`;
+
 type Environment = ReturnType<typeof useSettingsScope>["connectedEnvironments"][number];
 
 /** Open VM in Zed for VM threads, and the line the user's ssh config needs once per machine. */
@@ -29,7 +31,7 @@ export function VmEditorSshRow({ offered }: { readonly offered: ReadonlyArray<En
           {
             environmentId: environment.environmentId,
             machine: hostCommandMachine(environment, primaryEnvironmentId),
-            line: `Include "${path}"`,
+            line: sshIncludeLine(path),
           },
         ];
   });
@@ -75,7 +77,7 @@ export function VmEditorSshRow({ offered }: { readonly offered: ReadonlyArray<En
   );
 }
 
-function CopyLine({ text }: { readonly text: string }) {
+export function CopyLine({ text }: { readonly text: string }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     timeout: 1500,

@@ -24033,5 +24033,14 @@
     { "i": 2, "v": "v" },
     ":"
   ],
-  "ed5828d2cb331625": "zed editor ssh desenvolvimento remoto abrir arquivos vm"
+  "ed5828d2cb331625": "zed editor ssh desenvolvimento remoto abrir arquivos vm",
+  "92f2ed53910c2bad": "Ativar e abrir",
+  "0cfc28c1c31d3a29": "O Zed abre os arquivos desta VM por SSH neste computador. O terminal, as tarefas e os servidores de linguagem dele rodam na VM, e o agente pode alterar o que o Zed abre. Os projetos começam no Modo Restrito do Zed até você confiar neles.",
+  "2cccd3963175f572": [
+    "Uma única vez, adicione esta linha no início de ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    ":"
+  ],
+  "d40f5140841115f2": "Isso ativa “Abrir VM no Zed” para todas as threads em VM deste servidor. Você pode desativar em Configurações → Threads em VM.",
+  "773d24beba8e276c": "Esta conexão não pode ativar “Abrir VM no Zed”. Peça ao dono do servidor."
 }

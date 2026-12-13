@@ -20,6 +20,7 @@ import { readRemoteOpenState } from "../../remoteOpen";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { serverEnvironment } from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { createThreadDialog } from "./threadOverlayRetention";
 
 const isThreadVmRunActiveError = Schema.is(ThreadVmRunActiveError);
 
@@ -32,16 +33,15 @@ export function readCanStopThreadVm(environmentId: EnvironmentId): boolean {
 }
 
 /**
- * Zed opens on the server's machine, so only a client there offers it, and only once the user
- * turned it on for that server.
+ * Zed opens on the server's machine, so only a client there offers it. While the server has it
+ * off, choosing it opens the setup dialog instead.
  */
 export function canOpenThreadVmInEditor(input: {
   readonly allowed: boolean;
-  readonly editorSsh: boolean;
   readonly sshConfigPath: string | undefined;
   readonly localExec: boolean;
 }): boolean {
-  return input.allowed && input.editorSsh && input.sshConfigPath !== undefined && input.localExec;
+  return input.allowed && input.sshConfigPath !== undefined && input.localExec;
 }
 
 export function readCanOpenThreadVmInEditor(environmentId: EnvironmentId): boolean {
@@ -50,15 +50,25 @@ export function readCanOpenThreadVmInEditor(environmentId: EnvironmentId): boole
     allowed: appAtomRegistry.get(
       orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
     ),
-    editorSsh:
-      appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId))?.vm.editorSsh ===
-      true,
     sshConfigPath: config?.vmEditorSshConfig,
     localExec: readRemoteOpenState(environmentId).mode === "local-exec",
   });
 }
 
+export const vmEditorSetupDialog = createThreadDialog("vm-editor-setup:dialog-thread");
+
 export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
+  const settings = appAtomRegistry.get(
+    serverEnvironment.settingsValueAtom(threadRef.environmentId),
+  );
+  if (settings?.vm.editorSsh !== true) {
+    vmEditorSetupDialog.open(threadRef);
+    return;
+  }
+  await launchThreadVmInEditor(threadRef);
+}
+
+export async function launchThreadVmInEditor(threadRef: ScopedThreadRef) {
   const result = await runAtomCommand(
     appAtomRegistry,
     orchestrationEnvironment.openVmInEditor,
