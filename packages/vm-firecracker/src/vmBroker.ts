@@ -262,7 +262,8 @@ export const makeVmBroker = (location: Result.Result<string, string>): VmBrokerC
 /** What availability asks of a sandboxed server's broker, and the command that installs it. */
 export interface VmBrokerHost {
   readonly probe: Effect.Effect<BrokerHostReport, VmBrokerError>;
-  readonly installCommand: string;
+  /** The command that installs it, or why there is none. */
+  readonly installCommand: Result.Result<string, string>;
   /** Why the broker manages another home's VMs than this server's, when it does. */
   readonly otherHome?: string | undefined;
 }
@@ -284,23 +285,57 @@ export const probeBrokerHost = (broker: VmBrokerClient) =>
     ),
   );
 
-/**
- * The host command that installs the broker from this Flatpak's deploy folder, for the branch the
- * server runs (`/.flatpak-info`'s `[Instance] branch`); without one, whichever branch is installed.
- */
-export const brokerInstallCommand = (appId: string, flatpakInfo: string | undefined) => {
-  const branch = flatpakInfo
-    ?.split("[Instance]")[1]
-    ?.split(/\n\[/u)[0]
-    ?.match(/^branch=(\S+)$/mu)?.[1];
-  const launcher = `files${FLATPAK_VM_DIRECTORY.replace(/^\/app/u, "")}/${LAUNCHER}`;
-  const ref = branch === undefined ? appId : `${appId}//${branch}`;
-  return `"$(flatpak info --show-location ${ref})/${launcher}" broker install`;
+/** A key of `/.flatpak-info`, the keyfile Flatpak writes into every sandbox. */
+const flatpakInfoKey = (text: string, section: string, key: string) => {
+  let current = "";
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("[") && line.endsWith("]")) current = line.slice(1, -1);
+    else if (current === section && line.startsWith(`${key}=`)) return line.slice(key.length + 1);
+  }
+  return undefined;
 };
 
-/** Why the broker can't be used, with the install command as the fix either way. */
-export const brokerProblem = (error: VmBrokerError, fixCommand: string): VmBrokerStatus => ({
+// It goes into a shell command the user pastes, so only what an app id or branch can hold.
+const FLATPAK_NAME = /^[A-Za-z0-9._-]+$/u;
+
+/**
+ * The host command that installs the broker from this Flatpak's deploy folder, for the app and
+ * branch the server runs (`/.flatpak-info`), or why there is none.
+ */
+export const brokerInstallCommand = (
+  flatpakInfo: string | undefined,
+): Result.Result<string, string> => {
+  if (flatpakInfo === undefined) {
+    return Result.fail(
+      "This server isn't in a Flatpak, so there is no install command: set T3CODE_VM_BROKER_SOCKET to a broker installed for its home.",
+    );
+  }
+  const appId = flatpakInfoKey(flatpakInfo, "Application", "name");
+  const branch = flatpakInfoKey(flatpakInfo, "Instance", "branch");
+  if (
+    appId === undefined ||
+    branch === undefined ||
+    !FLATPAK_NAME.test(appId) ||
+    !FLATPAK_NAME.test(branch)
+  ) {
+    return Result.fail(
+      "/.flatpak-info names no app id and branch to build the install command from.",
+    );
+  }
+  const launcher = `files${FLATPAK_VM_DIRECTORY.replace(/^\/app/u, "")}/${LAUNCHER}`;
+  return Result.succeed(
+    `"$(flatpak info --show-location ${appId}//${branch})/${launcher}" broker install`,
+  );
+};
+
+/** Why the broker can't be used, with the install command as the fix either way, when there is one. */
+export const brokerProblem = (
+  error: VmBrokerError,
+  install: Result.Result<string, string>,
+): VmBrokerStatus => ({
   problem: error.protocol === undefined ? "missing" : "other-version",
-  detail: error.message,
-  fixCommand,
+  ...(Result.isSuccess(install)
+    ? { detail: error.message, fixCommand: install.success }
+    : { detail: `${error.message} ${install.failure}` }),
 });

@@ -272,7 +272,7 @@ const buildRuntime = (input: {
               binaries: input.broker?.binaries,
               broker: input.broker && {
                 probe: probeBrokerHost(makeVmBroker(Result.succeed(input.broker.socket))),
-                installCommand: BROKER_INSTALL,
+                installCommand: Result.succeed(BROKER_INSTALL),
                 otherHome: input.broker.otherHome,
               },
             }),

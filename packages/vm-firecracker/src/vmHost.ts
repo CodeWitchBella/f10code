@@ -4,6 +4,7 @@
  * first three only through the host VM broker, and its own copies of the binaries are the
  * Flatpak's, which the broker runs too. The runtime is the same either way.
  */
+import { SANDBOX_HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SandboxMode } from "@t3tools/shared/SandboxMode";
 import * as Effect from "effect/Effect";
@@ -30,21 +31,19 @@ export const layer = Layer.unwrap(
           .readFileString("/.flatpak-info")
           .pipe(Effect.orElseSucceed(() => undefined))
       : undefined;
-    // Install records the app's `$XDG_DATA_HOME/f10/vm` as the broker's, the server's default home.
-    const dataHome = environment.XDG_DATA_HOME;
+    // Install records the app's `$XDG_DATA_HOME/<home>/vm` as the broker's: the desktop's
+    // default home for the sandboxed server, trimmed as the desktop trims it.
+    const dataHome = environment.XDG_DATA_HOME?.trim();
     const brokerHome =
       inFlatpak && dataHome !== undefined && path.isAbsolute(dataHome)
-        ? path.join(dataHome, "f10")
+        ? path.join(dataHome, SANDBOX_HOME_DIRECTORY_NAME)
         : undefined;
     const launcherHost = {
       ...(yield* VmLauncherHost),
       binaries: FLATPAK_VM_DIRECTORY,
       broker: {
         probe: probeBrokerHost(broker),
-        installCommand: brokerInstallCommand(
-          environment.FLATPAK_ID || "app.f10code.F10Code",
-          flatpakInfo,
-        ),
+        installCommand: brokerInstallCommand(flatpakInfo),
         otherHome:
           brokerHome === undefined || path.resolve(baseDir) === brokerHome
             ? undefined

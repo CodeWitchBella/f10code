@@ -51,6 +51,8 @@ export const RELEASE_TAG_PREFIX = "f10/v";
 
 /** Under the user's home directory; holds the database, worktrees and VM images. */
 export const HOME_DIRECTORY_NAME = ".f10";
+/** The sandboxed Flatpak's home, under the app's `$XDG_DATA_HOME`; the host VM broker's install records it. */
+export const SANDBOX_HOME_DIRECTORY_NAME = HOME_DIRECTORY_NAME.replace(/^\./u, "");
 /** Upstream T3 Code's home, which the desktop app offers to copy or move on its first start. */
 export const UPSTREAM_HOME_DIRECTORY_NAME = ".t3";
 
