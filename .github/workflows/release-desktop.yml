@@ -395,6 +395,21 @@ jobs:
         shell: bash
         run: rustup target add x86_64-unknown-linux-musl
 
+      # The executable bundles the server again, so it needs the VM host files' manifest that
+      # f10-release.yml's bundle job fetched (apps/server/vite.config.ts); without it no VM image.
+      - name: Fetch the VM host files' manifest
+        if: inputs.cli_archive && inputs.platform == 'linux' && inputs.arch == 'x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
+          manifest="$RUNNER_TEMP/vm-host-files.json"
+          if curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
+            echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
+          else
+            echo "::warning::$url is not published: this executable downloads no VM image"
+          fi
+
       - name: Build CLI single-executable
         if: inputs.cli_archive
         shell: bash
