@@ -16,7 +16,8 @@ Usage: scripts/f10-flatpak.sh <command>
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
                                 Commit the builds in dir (tarred repositories, or bundles staged
-                                before them) to the repository's branch, signed
+                                before them) to the repository's branch, signed; skip ARM64
+                                builds and mark the branch's ARM64 ref end-of-life
   pending                       Print the newest promoted build waiting in flatpak/pending/;
                                 exit 3 when none waits
   publish-pending               Publish that build to the stable branch, then drop it and any
@@ -44,6 +45,9 @@ site_url="${F10_SITE_URL:-https://f10code.app}"
 repo_url="$site_url/flatpak/repo/"
 flathub=https://dl.flathub.org/repo/flathub.flatpakrepo
 immutable="Cache-Control: public, max-age=31536000, immutable"
+# The Flatpak is x86-64 only from the sandboxed release on, as it runs VM threads only. Installs keep
+# this message for good, so it names the landing page, which offers both for ARM64.
+arm64_end_of_life="F10 Code's Flatpak is x86-64 only now, as its VM threads are. On ARM64, install the AppImage or the .deb from https://f10code.app instead."
 fresh="Cache-Control: no-cache"
 
 # Global, for the EXIT traps that remove them.
@@ -162,7 +166,7 @@ cmd_stage() {
 # architectures. Only objects the bucket lacks go up, all before the refs and summary that name
 # them; nothing is ever deleted, so older commits stay installable.
 cmd_publish() {
-  local dir="$1" version="$2" branch="$3" repo keyid build import ref name
+  local dir="$1" version="$2" branch="$3" repo keyid build import ref name arm64_build=""
   local -a builds refs
   check_branch "$branch"
   [[ -n "${F10_FLATPAK_GPG_PRIVATE_KEY:-}" ]] ||
@@ -214,11 +218,27 @@ cmd_publish() {
     fi
     ref="$(ostree --repo="$import" refs | grep "^app/$app_id/")" || die "$build holds no $app_id"
     [[ "$ref" == "app/$app_id/"*"/$branch" ]] || die "$build is $ref, not branch $branch"
+    if [[ "$ref" == "app/$app_id/aarch64/"* ]]; then
+      # Only a stable build staged before the cutover holds one.
+      log "Skipped $ref: the Flatpak is x86-64 only"
+      arm64_build=1
+      continue
+    fi
     # A new commit on the published branch, so `flatpak remote-info --log` shows its history.
     flatpak build-commit-from --src-repo="$import" --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" \
       --no-update-summary "$repo" "$ref"
     log "Committed $ref"
   done
+  # Marked once, by the first publish to the branch without an ARM64 build; later publishes carry
+  # the mark forward. Builds staged with an ARM64 one predate the cutover, so they don't mark it.
+  ref="app/$app_id/aarch64/$branch"
+  if [[ -z "$arm64_build" ]] && ostree --repo="$repo" rev-parse "$ref" >/dev/null 2>&1 &&
+    ! ostree --repo="$repo" show --print-metadata-key=ostree.endoflife "$ref" >/dev/null 2>&1; then
+    flatpak build-commit-from --src-ref="$ref" --end-of-life="$arm64_end_of_life" \
+      --subject="End of life: x86-64 only" \
+      --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --no-update-summary "$repo" "$ref"
+    log "Marked $ref end-of-life"
+  fi
   flatpak build-update-repo --gpg-sign="$keyid" --gpg-homedir="$GNUPGHOME" --title="F10 Code" \
     --homepage="$site_url" --default-branch=stable "$repo"
 
