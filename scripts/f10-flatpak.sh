@@ -84,15 +84,23 @@ pin_sha256() {
   printf '%s' "$sha"
 }
 
-# The mirrored bytes, or the flake's build of them; either way checked against the pin.
+# The mirrored bytes, or the flake's build of them when not mirrored yet; either way checked
+# against the pin. The mirror is content-addressed, so other bytes there are an error, not a miss.
 fetch_pinned() {
-  local name="$1" sha="$2" out="$3" built
-  if curl -fsSL --retry 3 -o "$out" "$site_url/deps/$sha/$name" &&
-    sha256sum --quiet -c - <<<"$sha  $out" 2>/dev/null; then
-    log "Downloaded $name from $site_url/deps/$sha/"
-    return
-  fi
-  log "$site_url/deps/$sha/$name is not served; building it with Nix"
+  local name="$1" sha="$2" out="$3" url="$site_url/deps/$2/$1" status built
+  status="$(curl -sSL --retry 3 -o "$out" -w '%{http_code}' "$url")" ||
+    die "could not download $url (network error); run the build again"
+  case "$status" in
+    200)
+      sha256sum --quiet -c - <<<"$sha  $out" 2>/dev/null ||
+        die "the mirror serves wrong bytes at $url: sha256 $(sha256sum "$out" | cut -d' ' -f1)"
+      log "Downloaded $name from $site_url/deps/$sha/"
+      return
+      ;;
+    404) ;;
+    *) die "$url answered HTTP $status; run the build again" ;;
+  esac
+  log "$url is not served; building it with Nix"
   command -v nix >/dev/null || die "nix is not installed, and $name is not mirrored yet"
   built="$(nix build "path:$root/nix#$name" --no-link --print-out-paths)"
   cp "$built" "$out"
