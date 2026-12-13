@@ -49,6 +49,8 @@ vi.mock("../components/chat/threadVm", () => ({
   readCanDeleteThreadVm: () => true,
   confirmAndStopThreadVm: async () => recordEffect("stop-vm"),
   readCanStopThreadVm: () => true,
+  readCanOpenThreadVmInEditor: () => false,
+  openThreadVmInEditor: async () => recordEffect("open-vm-in-editor"),
 }));
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,

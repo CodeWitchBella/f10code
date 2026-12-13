@@ -350,6 +350,7 @@ import { requestUrl } from "./requestUrl.ts";
 import { VmRuntime } from "@t3tools/vm-firecracker/runtime";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
+import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
@@ -2189,6 +2190,7 @@ export const layerWsRpc = (
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
       // A VM thread's files are in its guest; its `cwd` names the thread, never a host folder.
       const vmWorkspaceFiles = yield* VmWorkspaceFiles.VmWorkspaceFiles;
+      const vmEditorAccess = yield* VmEditorAccess.VmEditorAccess;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -2607,6 +2609,9 @@ export const layerWsRpc = (
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           vmAvailability,
           ...(sandboxMode ? { sandboxMode: true as const } : {}),
+          ...(vmEditorAccess.sshConfigPath === undefined
+            ? {}
+            : { vmEditorSshConfig: vmEditorAccess.sshConfigPath }),
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
       });
@@ -4207,6 +4212,7 @@ export const layerWsRpc = (
         [WS_METHODS.subscribeVmState]: (input) => vmRuntime.state(input.threadId),
         [WS_METHODS.threadsDeleteVm]: (input) => threadManagement.deleteVm(input.threadId),
         [WS_METHODS.threadsStopVm]: (input) => threadManagement.stopVm(input.threadId),
+        [WS_METHODS.threadsOpenVmInEditor]: (input) => vmEditorAccess.open(input.threadId),
         [WS_METHODS.worktreeSetupCancel]: (input) =>
           worktreeSetupTracker
             .cancel(input.threadId)

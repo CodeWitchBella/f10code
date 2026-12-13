@@ -177,6 +177,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import {
   confirmAndDeleteThreadVm,
   confirmAndStopThreadVm,
+  openThreadVmInEditor,
+  readCanOpenThreadVmInEditor,
   readCanDeleteThreadVm,
   readCanStopThreadVm,
 } from "./chat/threadVm";
@@ -3190,6 +3192,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               vmThread: thread.isolation === "vm",
               canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
               canStopVm: readCanStopThreadVm(threadRef.environmentId),
+              canOpenVmInEditor: readCanOpenThreadVmInEditor(threadRef.environmentId),
               canRename: !fromSearch,
               // With Labs off, an open window still offers its way back.
               canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
@@ -3287,6 +3290,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "continue-elsewhere":
             openThreadHandoffDialog(threadRef);
             return;
+          case "open-vm-in-editor":
+            await openThreadVmInEditor(threadRef);
+            break;
           case "stop-vm":
             await confirmAndStopThreadVm(threadRef, thread.title);
             return;

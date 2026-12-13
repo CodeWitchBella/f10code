@@ -10,6 +10,7 @@ import {
   ThreadVmDeleteError,
   ThreadVmRunActiveError,
   ThreadVmStopError,
+  ThreadVmEditorError,
   VmSetupRemoveError,
   VmState,
   VmThreadInput,
@@ -798,6 +799,7 @@ export const WS_METHODS = {
   subscribeVmState: "subscribeVmState",
   threadsDeleteVm: "threads.deleteVm",
   threadsStopVm: "threads.stopVm",
+  threadsOpenVmInEditor: "threads.openVmInEditor",
   subscribeTerminalMetadata: "subscribeTerminalMetadata",
   subscribePreviewEvents: "subscribePreviewEvents",
   subscribeHtmlPreviewTheme: "subscribeHtmlPreviewTheme",
@@ -2112,6 +2114,13 @@ const WsThreadsStopVmRpc = Rpc.make(WS_METHODS.threadsStopVm, {
   error: Schema.Union([ThreadVmStopError, ThreadVmRunActiveError, EnvironmentAuthorizationError]),
 });
 
+/** Opens the thread's VM in the user's Zed on the server's machine, over SSH. */
+const WsThreadsOpenVmInEditorRpc = Rpc.make(WS_METHODS.threadsOpenVmInEditor, {
+  payload: VmThreadInput,
+  success: Schema.Void,
+  error: Schema.Union([ThreadVmEditorError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -2958,6 +2967,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeVmStateRpc,
   WsThreadsDeleteVmRpc,
   WsThreadsStopVmRpc,
+  WsThreadsOpenVmInEditorRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,
   WsGitRunStackedActionRpc,

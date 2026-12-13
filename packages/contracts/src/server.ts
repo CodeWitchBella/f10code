@@ -1165,6 +1165,11 @@ export const ServerConfig = Schema.Struct({
    * and no host terminals. A fact about the server for its lifetime; absent when it is not.
    */
   sandboxMode: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * The ssh config file a user's `~/.ssh/config` includes so their Zed can open VM threads over
+   * SSH. Absent on a server that can't run VM threads' editor access (not Linux).
+   */
+  vmEditorSshConfig: Schema.optionalKey(Schema.String),
 });
 export type ServerConfig = typeof ServerConfig.Type;
 

@@ -23824,5 +23824,27 @@
     ", utanför ",
     { "i": 3, "v": "v" },
     "."
-  ]
+  ],
+  "9bfbcacb4bbf673f": "Öppna i Zed",
+  "45d70a26d1081784": "Öppna i Zed",
+  "b32f6f136ce1ecd1": "Kunde inte öppna VM:en i Zed",
+  "1b8f2b5bfdb97d58": "Urklipps-API:et är inte tillgängligt när raden kopieras.",
+  "61e6fc22e35b01d8": "Kunde inte kopiera raden till urklipp.",
+  "f5e31799f3546d18": "”Öppna i Zed”, i en VM-tråds meny och detaljer, öppnar VM:ens filer i Zed på serverns dator, över SSH. Zed litar då på det agenten skrev, och dess terminal och språkservrar körs i VM:en. Projekt startar i Zeds begränsade läge tills du litar på dem.",
+  "fb092cdb8c8a8ae2": "Öppna VM-trådar i Zed",
+  "b64f938e8214f6f9": "Kopiera rad",
+  "9de86fb0d91d71b1": [
+    "Lägg en gång till den här raden högst upp i ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " på den här datorn:"
+  ],
+  "822620615d33f5de": [
+    "Lägg en gång till den här raden högst upp i ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " på",
+    " ",
+    { "i": 2, "v": "v" },
+    ":"
+  ],
+  "ed5828d2cb331625": "zed redigerare ssh fjärrutveckling öppna vm filer"
 }

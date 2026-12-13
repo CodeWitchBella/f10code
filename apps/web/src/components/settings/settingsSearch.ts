@@ -404,6 +404,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("mcp tools stdio opt in host secrets virtual machine")],
   },
   {
+    id: "vm-editor-ssh",
+    title: msg("Open VM threads in Zed"),
+    to: "/settings/vm-threads",
+    vmIsolationOnly: true,
+    searchTerms: [msg("zed editor ssh remote development open vm files")],
+  },
+  {
     id: "vm-vcpus",
     title: msg("VM vCPUs"),
     to: "/settings/vm-threads",

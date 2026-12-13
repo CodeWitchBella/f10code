@@ -16,7 +16,9 @@ import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { readRemoteOpenState } from "../../remoteOpen";
 import { orchestrationEnvironment } from "../../state/orchestration";
+import { serverEnvironment } from "../../state/server";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 const isThreadVmRunActiveError = Schema.is(ThreadVmRunActiveError);
@@ -27,6 +29,52 @@ export function readCanDeleteThreadVm(environmentId: EnvironmentId): boolean {
 
 export function readCanStopThreadVm(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(orchestrationEnvironment.stopVm.permissionAtom(environmentId));
+}
+
+/**
+ * Zed opens on the server's machine, so only a client there offers it, and only once the user
+ * turned it on for that server.
+ */
+export function canOpenThreadVmInEditor(input: {
+  readonly allowed: boolean;
+  readonly editorSsh: boolean;
+  readonly sshConfigPath: string | undefined;
+  readonly localExec: boolean;
+}): boolean {
+  return input.allowed && input.editorSsh && input.sshConfigPath !== undefined && input.localExec;
+}
+
+export function readCanOpenThreadVmInEditor(environmentId: EnvironmentId): boolean {
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+  return canOpenThreadVmInEditor({
+    allowed: appAtomRegistry.get(
+      orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
+    ),
+    editorSsh:
+      appAtomRegistry.get(serverEnvironment.settingsValueAtom(environmentId))?.vm.editorSsh ===
+      true,
+    sshConfigPath: config?.vmEditorSshConfig,
+    localExec: readRemoteOpenState(environmentId).mode === "local-exec",
+  });
+}
+
+export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    orchestrationEnvironment.openVmInEditor,
+    { environmentId: threadRef.environmentId, input: { threadId: threadRef.threadId } },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(msg("Could not open the VM in Zed")),
+        description:
+          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+      }),
+    );
+  }
 }
 
 /**

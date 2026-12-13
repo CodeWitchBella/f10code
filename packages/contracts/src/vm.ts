@@ -33,6 +33,12 @@ export const VmSettings = Schema.Struct({
    * config folder, read-only. Never `settings.json`, which holds hooks, permissions and env values.
    */
   syncUserConfig: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /**
+   * The user's Zed on the server's machine may open a VM thread's `/workspace` over SSH, through a
+   * loopback port the server pipes to an `sshd` in the guest. Off by default: the editor then
+   * trusts what the guest's agent wrote.
+   */
+  editorSsh: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type VmSettings = typeof VmSettings.Type;
 
@@ -45,6 +51,7 @@ export const VmSettingsPatch = Schema.Struct({
   vmThreadsOnly: Schema.optionalKey(Schema.Boolean),
   vmRequireIsolation: Schema.optionalKey(Schema.Boolean),
   syncUserConfig: Schema.optionalKey(Schema.Boolean),
+  editorSsh: Schema.optionalKey(Schema.Boolean),
 });
 
 export const VM_HOST_NAME_MAX_LENGTH = 253;
@@ -341,6 +348,27 @@ export class ThreadVmStopError extends Schema.TaggedError<ThreadVmStopError>()(
 ) {
   override get message(): string {
     return "Failed to stop the thread's VM.";
+  }
+}
+
+/** Opening a VM thread in the user's editor failed; `reason` says why. */
+export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>()(
+  "ThreadVmEditorError",
+  {
+    threadId: ThreadId,
+    reason: Schema.Literals(["disabled", "not-vm", "failed"]),
+    detail: Schema.optional(Schema.String),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "disabled":
+        return "Opening VM threads in Zed is turned off in Settings → VM threads.";
+      case "not-vm":
+        return "Only a VM thread opens in Zed this way.";
+      case "failed":
+        return `Could not open the thread's VM in Zed${this.detail ? `: ${this.detail}` : "."}`;
+    }
   }
 }
 

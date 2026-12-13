@@ -376,6 +376,7 @@ import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/si
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
 import { useRemoteOpenState } from "~/remoteOpen";
 import { shouldShowOpenInPicker } from "./chat/OpenInPicker.logic";
+import { canOpenThreadVmInEditor, openThreadVmInEditor } from "./chat/threadVm";
 import { useOpenFavoriteEditorShortcut } from "./chat/OpenInPickerShortcut";
 import {
   PanelLayoutControls,
@@ -2073,6 +2074,9 @@ export default function ChatView(props: ChatViewProps) {
     useAtomValue(serverEnvironment.configValueAtom(openInEnvironmentId))?.availableEditors ?? [];
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const remoteOpenState = useRemoteOpenState(openInEnvironmentId);
+  const vmEditorAllowed = useAtomValue(
+    orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
+  );
   const showOpenInPicker =
     !vmThread &&
     shouldShowOpenInPicker({
@@ -4759,6 +4763,18 @@ export default function ChatView(props: ChatViewProps) {
                   keybindings={keybindings}
                   availableEditors={availableEditors}
                   showOpenInPicker={showOpenInPicker}
+                  onOpenVmInEditor={
+                    vmThread &&
+                    canOpenThreadVmInEditor({
+                      allowed: vmEditorAllowed,
+                      editorSsh: settings.vm.editorSsh,
+                      sshConfigPath: serverConfig?.vmEditorSshConfig,
+                      localExec: remoteOpenState.mode === "local-exec",
+                    })
+                      ? () =>
+                          void openThreadVmInEditor({ environmentId, threadId: detailsThreadId })
+                      : undefined
+                  }
                   openInShortcutEnabled={
                     !(
                       rightPanelOpen &&

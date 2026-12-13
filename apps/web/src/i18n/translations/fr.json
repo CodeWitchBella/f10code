@@ -24102,5 +24102,27 @@
     ", en dehors de ",
     { "i": 3, "v": "v" },
     "."
-  ]
+  ],
+  "9bfbcacb4bbf673f": "Ouvrir dans Zed",
+  "45d70a26d1081784": "Ouvrir dans Zed",
+  "b32f6f136ce1ecd1": "Impossible d’ouvrir la VM dans Zed",
+  "1b8f2b5bfdb97d58": "L’API du presse-papiers est indisponible pendant la copie de la ligne.",
+  "61e6fc22e35b01d8": "Impossible de copier la ligne dans le presse-papiers.",
+  "f5e31799f3546d18": "« Ouvrir dans Zed », dans le menu et les détails d’un fil de VM, ouvre les fichiers de la VM dans Zed sur l’ordinateur du serveur, via SSH. Zed fait alors confiance à ce que l’agent a écrit, et son terminal et ses serveurs de langage s’exécutent dans la VM. Les projets démarrent dans le mode restreint de Zed jusqu’à ce que vous leur fassiez confiance.",
+  "fb092cdb8c8a8ae2": "Ouvrir les fils de VM dans Zed",
+  "b64f938e8214f6f9": "Copier la ligne",
+  "9de86fb0d91d71b1": [
+    "Une seule fois, ajoutez cette ligne en haut de ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " sur cet ordinateur :"
+  ],
+  "822620615d33f5de": [
+    "Une seule fois, ajoutez cette ligne en haut de ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " sur",
+    " ",
+    { "i": 2, "v": "v" },
+    " :"
+  ],
+  "ed5828d2cb331625": "zed éditeur ssh développement à distance ouvrir fichiers vm"
 }

@@ -83,7 +83,7 @@ F10 Code can then sign with every key loaded in your agent while it runs, but ne
 
 ## Open in editor
 
-**Open in** offers VS Code, VS Code Insiders, VSCodium, Cursor, Zed and your file manager, and opens them through your desktop's portal, which may ask which app to use. Other editors and terminals aren't offered. An editor that is itself a Flatpak sees only the folders it has access to.
+**Open in** offers VS Code, VS Code Insiders, VSCodium, Cursor, Zed and your file manager, and opens them through your desktop's portal, which may ask which app to use. Other editors and terminals aren't offered. An editor that is itself a Flatpak sees only the folders it has access to. VM threads open in Zed over SSH instead: see [Open a VM in Zed](./vm-threads.md#open-a-vm-in-zed).
 
 ## Claude
 

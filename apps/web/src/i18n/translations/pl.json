@@ -25623,5 +25623,27 @@
     ", poza ",
     { "i": 3, "v": "v" },
     "."
-  ]
+  ],
+  "9bfbcacb4bbf673f": "Otwórz w Zed",
+  "45d70a26d1081784": "Otwórz w Zed",
+  "b32f6f136ce1ecd1": "Nie udało się otworzyć VM w Zed",
+  "1b8f2b5bfdb97d58": "Interfejs API schowka jest niedostępny podczas kopiowania wiersza.",
+  "61e6fc22e35b01d8": "Nie udało się skopiować wiersza do schowka.",
+  "f5e31799f3546d18": "„Otwórz w Zed” w menu i szczegółach wątku VM otwiera pliki VM w Zed na komputerze serwera, przez SSH. Zed ufa wtedy temu, co napisał agent, a jego terminal i serwery językowe działają w VM. Projekty startują w trybie ograniczonym Zed, dopóki im nie zaufasz.",
+  "fb092cdb8c8a8ae2": "Otwieraj wątki VM w Zed",
+  "b64f938e8214f6f9": "Skopiuj wiersz",
+  "9de86fb0d91d71b1": [
+    "Jednorazowo dodaj ten wiersz na początku ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " na tym komputerze:"
+  ],
+  "822620615d33f5de": [
+    "Jednorazowo dodaj ten wiersz na początku ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " na",
+    " ",
+    { "i": 2, "v": "v" },
+    ":"
+  ],
+  "ed5828d2cb331625": "zed edytor ssh zdalne programowanie otwórz pliki vm"
 }

@@ -24048,5 +24048,27 @@
     " aus, außerhalb von ",
     { "i": 3, "v": "v" },
     "."
-  ]
+  ],
+  "9bfbcacb4bbf673f": "In Zed öffnen",
+  "45d70a26d1081784": "In Zed öffnen",
+  "b32f6f136ce1ecd1": "Die VM konnte nicht in Zed geöffnet werden",
+  "1b8f2b5bfdb97d58": "Die Zwischenablage-API ist beim Kopieren der Zeile nicht verfügbar.",
+  "61e6fc22e35b01d8": "Die Zeile konnte nicht in die Zwischenablage kopiert werden.",
+  "f5e31799f3546d18": "„In Zed öffnen“ im Menü und in den Details eines VM-Threads öffnet die Dateien der VM in Zed auf dem Computer des Servers, über SSH. Zed vertraut dann dem, was der Agent geschrieben hat, und sein Terminal und seine Language Server laufen in der VM. Projekte starten im eingeschränkten Modus von Zed, bis du ihnen vertraust.",
+  "fb092cdb8c8a8ae2": "VM-Threads in Zed öffnen",
+  "b64f938e8214f6f9": "Zeile kopieren",
+  "9de86fb0d91d71b1": [
+    "Füge einmalig diese Zeile ganz oben in ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " auf diesem Computer ein:"
+  ],
+  "822620615d33f5de": [
+    "Füge einmalig diese Zeile ganz oben in ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " auf",
+    " ",
+    { "i": 2, "v": "v" },
+    " ein:"
+  ],
+  "ed5828d2cb331625": "zed editor ssh remote-entwicklung vm dateien öffnen"
 }

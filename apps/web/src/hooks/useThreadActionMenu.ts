@@ -47,6 +47,8 @@ import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHand
 import {
   confirmAndDeleteThreadVm,
   confirmAndStopThreadVm,
+  openThreadVmInEditor,
+  readCanOpenThreadVmInEditor,
   readCanDeleteThreadVm,
   readCanStopThreadVm,
 } from "../components/chat/threadVm";
@@ -192,6 +194,7 @@ export function useThreadActionMenu(input: {
       vmThread: thread.isolation === "vm",
       canDeleteVm: readCanDeleteThreadVm(threadRef.environmentId),
       canStopVm: readCanStopThreadVm(threadRef.environmentId),
+      canOpenVmInEditor: readCanOpenThreadVmInEditor(threadRef.environmentId),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -342,6 +345,9 @@ export function useThreadActionMenu(input: {
         case "continue-elsewhere":
           openThreadHandoffDialog(threadRef);
           return;
+        case "open-vm-in-editor":
+          await openThreadVmInEditor(threadRef);
+          break;
         case "stop-vm":
           await confirmAndStopThreadVm(threadRef, thread.title);
           return;

@@ -30,6 +30,7 @@ export type ThreadActionMenuId =
   | "move-workspace"
   | "continue-elsewhere"
   | "stop-vm"
+  | "open-vm-in-editor"
   | "delete-vm"
   | "copy"
   | "copy-path"
@@ -148,6 +149,8 @@ export interface ThreadActionMenuState {
   readonly vmThread?: boolean;
   readonly canDeleteVm?: boolean;
   readonly canStopVm?: boolean;
+  /** Zed can open the VM over SSH from this client. */
+  readonly canOpenVmInEditor?: boolean;
 }
 
 /**
@@ -332,13 +335,25 @@ function hostOnlyItem(state: Pick<ThreadActionMenuState, "vmThread">, resolve: M
     : {};
 }
 
-/** Stop VM and Delete VM; the server refuses both while the agent works in the VM. */
+/** Open in Zed, Stop VM and Delete VM; the server refuses the last two while the agent works. */
 function vmMenuItems(
-  state: Pick<ThreadActionMenuState, "vmThread" | "canStopVm" | "canDeleteVm" | "isRunning">,
+  state: Pick<
+    ThreadActionMenuState,
+    "vmThread" | "canStopVm" | "canDeleteVm" | "canOpenVmInEditor" | "isRunning"
+  >,
   resolve: MessageResolver,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   if (!state.vmThread) return [];
   return [
+    ...(state.canOpenVmInEditor
+      ? [
+          {
+            id: "open-vm-in-editor" as const,
+            label: resolve(msg("Open in Zed")),
+            icon: "square-arrow-out-up-right",
+          },
+        ]
+      : []),
     ...(state.canStopVm
       ? [
           {

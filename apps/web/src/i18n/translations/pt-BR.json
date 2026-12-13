@@ -24011,5 +24011,27 @@
     ", fora do ",
     { "i": 3, "v": "v" },
     "."
-  ]
+  ],
+  "9bfbcacb4bbf673f": "Abrir no Zed",
+  "45d70a26d1081784": "Abrir no Zed",
+  "b32f6f136ce1ecd1": "Não foi possível abrir a VM no Zed",
+  "1b8f2b5bfdb97d58": "A API da área de transferência não está disponível ao copiar a linha.",
+  "61e6fc22e35b01d8": "Não foi possível copiar a linha para a área de transferência.",
+  "f5e31799f3546d18": "\"Abrir no Zed\", no menu e nos detalhes de um thread de VM, abre os arquivos da VM no Zed no computador do servidor, via SSH. O Zed passa a confiar no que o agente escreveu, e o terminal e os servidores de linguagem dele rodam na VM. Os projetos começam no modo restrito do Zed até você confiar neles.",
+  "fb092cdb8c8a8ae2": "Abrir threads de VM no Zed",
+  "b64f938e8214f6f9": "Copiar linha",
+  "9de86fb0d91d71b1": [
+    "Uma vez, adicione esta linha no topo de ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " neste computador:"
+  ],
+  "822620615d33f5de": [
+    "Uma vez, adicione esta linha no topo de ",
+    { "t": "code", "i": 1, "c": "~/.ssh/config" },
+    " em",
+    " ",
+    { "i": 2, "v": "v" },
+    ":"
+  ],
+  "ed5828d2cb331625": "zed editor ssh desenvolvimento remoto abrir arquivos vm"
 }

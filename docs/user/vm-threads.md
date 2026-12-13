@@ -191,6 +191,21 @@ The files panel, the file picker, content search, and `@` file mentions show the
 
 Files open read-only and as text: to change one, ask the agent. Images, PDFs and other binary files don't preview, and files past 1 MB show their first 1 MB. A folder shows at most 5,000 entries, and links that lead out of `/workspace` don't open.
 
+## Open a VM in Zed
+
+[Zed](https://zed.dev) can open a VM thread's `/workspace` over SSH, so you can read and edit the agent's files with your own editor. It's off by default. To set it up:
+
+1. Turn on **Settings → VM threads → Open VM threads in Zed**.
+2. Add the `Include` line it shows at the top of `~/.ssh/config` on the computer the server runs on. You do this once.
+
+Then choose **Open in Zed** in the thread's details or its menu. Zed opens on the server's computer, so it's offered only from a client there.
+
+- Zed treats the VM like any SSH server: its terminal, tasks and language servers run in the VM, and the agent can change what Zed opens. A project starts in Zed's Restricted Mode, which runs none of its settings, tasks or language servers until you trust it.
+- Zed copies its remote server into the VM itself. Language servers and formatters it downloads in the VM need their hosts on the [network allowlist](#network-allowlist) (for npm packages, `registry.npmjs.org`), or installing in the [project setup](#project-setup).
+- The VM keeps running while Zed is connected. After F10 Code restarts, Zed stops trying to reconnect: choose **Open in Zed** again.
+- Your SSH agent and keys never reach the VM; the connection uses a key of the app's own.
+- Turning the setting off ends open connections. To undo the setup, remove the `Include` line.
+
 ## Stop or delete a VM
 
 To end everything running in a VM but keep its disk, choose **Stop VM…** from the thread's menu (click the thread title), the sidebar's right-click menu, or the command palette. On a hibernated VM this discards what it saved, so the next turn or terminal starts it fresh instead of resuming it. You can't stop a VM while the agent works in it; stop the turn first.
@@ -208,7 +223,7 @@ These features act on files or processes on the host, so web and desktop mark th
 - Forks and side chats.
 - Opening the agent's file links in chat, and opening a VM's files in an editor, downloading them, or previewing them in the browser.
 - Built-in browser previews and devices.
-- Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor.
+- Git status, branch switching, **Commit & push**, **Create PR**, and opening the thread in an editor other than [Zed](#open-a-vm-in-zed).
 - **Move to project…** and **Continue on another machine…**.
 
 VM threads also don't run the project's worktree setup or settle scripts (project actions still run, in the VM's terminal; toolchains come from the [project setup](#project-setup)), and their agent can't delegate tasks, use T3 Code tools other than the three above, or use MCP servers you haven't [allowed](#mcp-servers). Its composer offers nothing that points at the host: `@` lists no projects, threads, or machines, folders can't be added, and a thread you drop on the composer comes in as a copy of its conversation.

@@ -20,6 +20,7 @@ import { isLoopbackHostname } from "~/environments/primary/target";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { environmentPresentations } from "~/state/presentation";
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 export interface RemoteOpenHost {
   readonly kind: "ssh-alias" | RemoteOpenTarget["kind"];
@@ -155,6 +156,11 @@ export function useRemoteOpenResolution(environmentId: EnvironmentId | null): Re
   return useAtomValue(
     environmentId === null ? UNRESOLVED_REMOTE_OPEN_ATOM : remoteOpenResolutionAtom(environmentId),
   );
+}
+
+/** Outside render: how this client reaches the environment's editors now. */
+export function readRemoteOpenState(environmentId: EnvironmentId): RemoteOpenState {
+  return appAtomRegistry.get(remoteOpenResolutionAtom(environmentId)).state;
 }
 
 export function useRemoteOpenState(environmentId: EnvironmentId | null): RemoteOpenState {

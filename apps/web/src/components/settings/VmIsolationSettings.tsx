@@ -56,6 +56,7 @@ import {
   vmSettingsForcedBySandbox,
   vmSettingsReadOnlyReason,
 } from "./VmIsolationSettings.logic";
+import { VmEditorSshRow } from "./VmEditorSshSettings";
 import { VmMcpServersRow } from "./VmMcpServersSettings";
 
 /** Install writes it outside the sandbox; it works after `flatpak uninstall` too (05). */
@@ -558,6 +559,7 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         }
       />
       <VmMcpServersRow />
+      <VmEditorSshRow offered={offered} />
       <VmNumberRow
         id="vm-vcpus"
         settingKey="vcpuCount"

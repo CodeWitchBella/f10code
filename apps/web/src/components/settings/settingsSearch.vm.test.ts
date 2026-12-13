@@ -11,6 +11,7 @@ describe("searchSettings", () => {
       ["Worktree means VM", "vm-worktree-means-vm"],
       ["Your Claude config in VMs", "vm-sync-user-config"],
       ["MCP servers in VMs", "vm-mcp-servers"],
+      ["Open VM threads in Zed", "vm-editor-ssh"],
       ["VM network allowlist", "vm-network-allowlist"],
       ["VM network credentials", "vm-network-credentials"],
       ["VM setup", "vm-setup-script"],

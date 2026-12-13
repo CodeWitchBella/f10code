@@ -48,7 +48,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { cn } from "../../lib/utils";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { SlidersHorizontalIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -74,6 +74,8 @@ interface ThreadDetailsPanelProps extends Pick<
   keybindings: ResolvedKeybindingsConfig;
   availableEditors: ReadonlyArray<EditorId>;
   showOpenInPicker: boolean;
+  /** A VM thread that Zed can open over SSH from this client. */
+  onOpenVmInEditor?: (() => void) | undefined;
   openInShortcutEnabled: boolean;
   gitCwd: string | null;
   workspaceMutationId: string | null;
@@ -204,7 +206,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
         const show = {
           environment: density === "full" && visible.environment,
-          openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
+          openIn:
+            density !== "essential" &&
+            visible.openIn &&
+            (props.showOpenInPicker || props.onOpenVmInEditor !== undefined),
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
           // Without a branch selector, linked pull requests and issues still need somewhere to show.
@@ -234,7 +239,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               showGitControls={props.offersWorkspaceModes}
             />
           ) : null,
-          openIn: show.openIn ? (
+          openIn: !show.openIn ? null : props.onOpenVmInEditor !== undefined ? (
+            <ThreadDetailsControl part="row" onClick={props.onOpenVmInEditor}>
+              <SquareArrowOutUpRightIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+              <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+                <T>Open in Zed</T>
+              </span>
+            </ThreadDetailsControl>
+          ) : (
             <OpenInPicker
               keybindings={props.keybindings}
               environmentId={props.environmentId}
@@ -243,7 +255,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               enableShortcut={props.openInShortcutEnabled}
               displayMode="panel"
             />
-          ) : null,
+          ),
           scripts:
             show.scripts && props.activeProjectScripts ? (
               <ProjectScriptsControl

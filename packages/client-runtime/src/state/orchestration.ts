@@ -223,6 +223,10 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       label: "environment-data:orchestration:stop-vm",
       tag: WS_METHODS.threadsStopVm,
     }),
+    openVmInEditor: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:orchestration:open-vm-in-editor",
+      tag: WS_METHODS.threadsOpenVmInEditor,
+    }),
     turnItem: (target: {
       readonly environmentId: EnvironmentId;
       readonly input: OrchestrationV2GetTurnItemInput;

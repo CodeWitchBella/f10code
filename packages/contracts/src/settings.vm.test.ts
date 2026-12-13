@@ -23,6 +23,7 @@ describe("ServerSettings VM isolation", () => {
       worktreeMeansVm: true,
       vmThreadsOnly: true,
       syncUserConfig: true,
+      editorSsh: false,
     });
     expect(decodeServerSettings({ vm: { vcpuCount: 8 } }).vm).toMatchObject({
       vcpuCount: 8,
