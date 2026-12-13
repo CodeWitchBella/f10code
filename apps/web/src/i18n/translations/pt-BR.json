@@ -11798,7 +11798,6 @@
   "93e413898ff4a07c": "Vale dentro da VM desta thread, isolada dos seus arquivos, logins e rede.",
   "92f2ed53910c2bad": "Ativar e abrir",
   "c225b0bc314c65ef": "O Zed não conseguiu entrar na VM",
-  "08a82c26c58079f7": "O Zed entra na VM com a configuração SSH do F10 Code, que sua configuração do ssh precisa incluir. Sem ela, o ssh pergunta sobre um host desconhecido ou oferece suas próprias chaves, que a VM recusa.",
   "0cfc28c1c31d3a29": "O Zed abre os arquivos desta VM por SSH neste computador. O terminal, as tarefas e os servidores de linguagem dele rodam na VM, e o agente pode alterar o que o Zed abre. Os projetos começam no Modo Restrito do Zed até você confiar neles.",
   "fb4836a0350e0928": [
     "Verifique se esta linha está no início de ",
@@ -24106,5 +24105,9 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "468b48351d0d8faf": "O ssh fechou a conexão sem oferecer uma chave, geralmente porque não aceitou a chave de host da VM. A configuração SSH do F10 Code informa ao ssh qual chave de host esperar.",
+  "314bd1462a6eba26": "A VM recusou as chaves que o Zed ofereceu. Ela aceita apenas a chave própria do F10 Code, que o ssh usa quando sua configuração do ssh inclui a configuração SSH do F10 Code.",
+  "de1709b7bfbaacb0": "Chaves que a VM recusou",
+  "bd4589c1ddbc2412": "Chave do F10 Code"
 }

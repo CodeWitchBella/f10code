@@ -358,6 +358,10 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
     threadId: ThreadId,
     reason: Schema.Literals(["disabled", "not-vm", "sign-in", "failed"]),
     detail: Schema.optional(Schema.String),
+    /** With `sign-in`: the keys Zed offered and the VM refused, as `ED25519 SHA256:…`. */
+    refusedKeys: Schema.optional(Schema.Array(Schema.String)),
+    /** With `sign-in`: the app key the VM accepts. */
+    appKey: Schema.optional(Schema.String),
   },
 ) {
   override get message(): string {
@@ -367,7 +371,11 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
       case "not-vm":
         return "Only a VM thread opens in Zed this way.";
       case "sign-in":
-        return "Zed could not sign in to the VM. Check that ~/.ssh/config includes F10 Code's SSH config.";
+        return `Zed could not sign in to the VM${
+          this.refusedKeys?.length
+            ? `: it offered ${this.refusedKeys.join(", ")}, and the VM accepts only ${this.appKey ?? "F10 Code's key"}`
+            : ", and offered no key"
+        }. Check that ~/.ssh/config includes F10 Code's SSH config.`;
       case "failed":
         return `Could not open the thread's VM in Zed${this.detail ? `: ${this.detail}` : "."}`;
     }

@@ -11,6 +11,7 @@ import {
   ThreadVmEditorError,
   ThreadVmRunActiveError,
 } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
@@ -58,12 +59,18 @@ export function readCanOpenThreadVmInEditor(environmentId: EnvironmentId): boole
 }
 
 export const vmEditorSetupDialog = createThreadDialog("vm-editor-setup:dialog-thread");
+/** Set when the dialog opens because Zed failed to sign in; null opens it as setup. */
+export const vmEditorSignInFailureAtom = Atom.make<{
+  readonly refusedKeys: ReadonlyArray<string>;
+  readonly appKey: string | undefined;
+} | null>(null).pipe(Atom.keepAlive, Atom.withLabel("vm-editor-setup:sign-in-failure"));
 
 export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
   const settings = appAtomRegistry.get(
     serverEnvironment.settingsValueAtom(threadRef.environmentId),
   );
   if (settings?.vm.editorSsh !== true) {
+    appAtomRegistry.set(vmEditorSignInFailureAtom, null);
     vmEditorSetupDialog.open(threadRef);
     return;
   }
@@ -81,6 +88,10 @@ export async function launchThreadVmInEditor(threadRef: ScopedThreadRef) {
     const error = squashAtomCommandFailure(result);
     // The dialog shows the ssh config line again, since a missing line is the usual cause.
     if (isThreadVmEditorError(error) && error.reason === "sign-in") {
+      appAtomRegistry.set(vmEditorSignInFailureAtom, {
+        refusedKeys: error.refusedKeys ?? [],
+        appKey: error.appKey,
+      });
       vmEditorSetupDialog.open(threadRef);
       return;
     }

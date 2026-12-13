@@ -18,7 +18,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { launchThreadVmInEditor, vmEditorSetupDialog } from "./threadVm";
+import { launchThreadVmInEditor, vmEditorSetupDialog, vmEditorSignInFailureAtom } from "./threadVm";
 
 const TURN_ON = { vm: { editorSsh: true } } as const;
 const TURN_ON_SCOPES = requiredScopesForServerSettingsPatch(TURN_ON);
@@ -54,10 +54,8 @@ function VmEditorSetupDialog({
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: true });
   const [saving, setSaving] = useState(false);
   const path = config?.vmEditorSshConfig;
-  const turnedOn = useAtomValue(
-    serverEnvironment.settingsValueAtom(environmentId),
-    (settings) => settings?.vm.editorSsh === true,
-  );
+  const failure = useAtomValue(vmEditorSignInFailureAtom);
+  const turnedOn = failure !== null;
   const tryAgain = () => {
     onClose();
     void launchThreadVmInEditor(threadRef);
@@ -85,13 +83,18 @@ function VmEditorSetupDialog({
             {turnedOn ? <T>Zed couldn't sign in to the VM</T> : <T>Open VM in Zed</T>}
           </DialogTitle>
           <DialogDescription>
-            {turnedOn ? (
+            {failure === null ? null : failure.refusedKeys.length === 0 ? (
               <T>
-                Zed signs in to the VM with F10 Code's SSH config, which your ssh config needs to
-                include. Without it, ssh asks about an unknown host or offers your own keys, which
-                the VM refuses.
+                ssh closed the connection without offering a key, usually because it didn't accept
+                the VM's host key. F10 Code's SSH config tells ssh which host key to expect.
               </T>
             ) : (
+              <T>
+                The VM refused the keys Zed offered. It accepts only F10 Code's own key, which ssh
+                uses once your ssh config includes F10 Code's SSH config.
+              </T>
+            )}
+            {turnedOn ? null : (
               <T>
                 Zed opens this VM's files over SSH on this computer. Its terminal, tasks and
                 language servers run in the VM, and the agent can change what Zed opens. Projects
@@ -102,6 +105,26 @@ function VmEditorSetupDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-3">
+            {failure === null || failure.refusedKeys.length === 0 ? null : (
+              <dl className="flex flex-col gap-1 text-sm">
+                <dt className="text-muted-foreground">
+                  <T>Keys the VM refused</T>
+                </dt>
+                {failure.refusedKeys.map((key) => (
+                  <dd key={key} className="break-all font-mono text-xs">
+                    {key}
+                  </dd>
+                ))}
+                {failure.appKey === undefined ? null : (
+                  <>
+                    <dt className="mt-1 text-muted-foreground">
+                      <T>F10 Code's key</T>
+                    </dt>
+                    <dd className="break-all font-mono text-xs">{failure.appKey}</dd>
+                  </>
+                )}
+              </dl>
+            )}
             {path === undefined ? null : (
               <div className="flex flex-col gap-2">
                 <p className="text-sm">

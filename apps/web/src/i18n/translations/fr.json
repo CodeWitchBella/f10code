@@ -11832,7 +11832,6 @@
   "93e413898ff4a07c": "S’applique dans la VM de ce fil, isolée de vos fichiers, identifiants et réseau.",
   "92f2ed53910c2bad": "Activer et ouvrir",
   "c225b0bc314c65ef": "Zed n'a pas pu se connecter à la VM",
-  "08a82c26c58079f7": "Zed se connecte à la VM avec la configuration SSH de F10 Code, que votre configuration ssh doit inclure. Sans elle, ssh demande confirmation pour un hôte inconnu ou propose vos propres clés, que la VM refuse.",
   "0cfc28c1c31d3a29": "Zed ouvre les fichiers de cette VM via SSH sur cet ordinateur. Son terminal, ses tâches et ses serveurs de langage s'exécutent dans la VM, et l'agent peut modifier ce que Zed ouvre. Les projets démarrent en mode restreint de Zed jusqu'à ce que vous leur fassiez confiance.",
   "fb4836a0350e0928": [
     "Vérifiez que cette ligne se trouve en haut de ",
@@ -24197,5 +24196,9 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "468b48351d0d8faf": "ssh a fermé la connexion sans proposer de clé, généralement parce qu'il n'a pas accepté la clé d'hôte de la VM. La configuration SSH de F10 Code indique à ssh quelle clé d'hôte attendre.",
+  "314bd1462a6eba26": "La VM a refusé les clés proposées par Zed. Elle n'accepte que la clé de F10 Code, que ssh utilise dès que votre configuration ssh inclut celle de F10 Code.",
+  "de1709b7bfbaacb0": "Clés refusées par la VM",
+  "bd4589c1ddbc2412": "Clé de F10 Code"
 }

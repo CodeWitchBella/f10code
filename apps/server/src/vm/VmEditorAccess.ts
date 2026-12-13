@@ -11,7 +11,9 @@ import { shortHash, VM_GUEST_HOME, VM_GUEST_PROXY_ENV } from "@t3tools/vm-firecr
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -62,6 +64,8 @@ const sshdCommand = [
     "X11Forwarding no",
     "PrintMotd no",
     "PrintLastLog no",
+    // Logs each key a client offers and the VM refuses, which Open shows when Zed can't sign in.
+    "LogLevel VERBOSE",
     "Subsystem sftp internal-sftp",
     // The agent's way out, so the editor's language servers reach allowlisted hosts too.
     `SetEnv ${Object.entries({ ...VM_GUEST_PROXY_ENV, LANG: "C.UTF-8" })
@@ -81,6 +85,15 @@ const threadAddress = (octet: number, threadId: ThreadId, attempt: number) => {
 
 // ssh expands `%` tokens in these options.
 const sshPath = (path: string) => `"${path.replaceAll("%", "%%")}"`;
+
+/** `ED25519 SHA256:…`, as sshd and `ssh-keygen -l` print it. */
+const keyFingerprint = Effect.fn("VmEditorAccess.keyFingerprint")(function* (publicKey: string) {
+  const digest = yield* Digest.Digest;
+  const blob = Buffer.from(publicKey.split(" ")[1] ?? "", "base64");
+  const hash = Buffer.from(yield* digest.digest(Digest.sha256, blob)).toString("base64");
+  return `ED25519 SHA256:${hash.replace(/=+$/, "")}`;
+});
+const REFUSED_KEY = /^Failed publickey for \S+ from .* ssh2: (\S+ \S+)/;
 
 const editorUrl = (address: string) => `zed://ssh/agent@${address}:${PORT}/workspace`;
 
@@ -211,6 +224,7 @@ const make = Effect.gen(function* () {
       const thread = yield* vmThread(threadId);
       if (thread === null || !(yield* enabled)) return;
       let signedIn = false;
+      const refusedKeys: string[] = [];
       const { hostKey, clientPublic } = yield* keys;
       const vm = yield* workspace.prepare({ threadId, branch: thread.branch });
       const installed = yield* vm.exec({
@@ -223,12 +237,13 @@ const make = Effect.gen(function* () {
       }
       // Its lease keeps the VM running while the editor is connected.
       const sshd = yield* vm.spawn({ command: sshdCommand, cwd: VM_GUEST_HOME });
-      // sshd logs nothing at its default level when a client fails to sign in, only on success.
-      yield* sshd.stderr.pipe(
+      const log = yield* sshd.stderr.pipe(
         Stream.decodeText(),
         Stream.splitLines,
         Stream.runForEach((line) => {
-          if (!line.startsWith("Accepted "))
+          const refused = REFUSED_KEY.exec(line)?.[1];
+          if (refused !== undefined && !refusedKeys.includes(refused)) refusedKeys.push(refused);
+          if (!line.startsWith("Accepted publickey "))
             return Effect.logDebug("VM editor sshd", { threadId, line });
           signedIn = true;
           return settleSignIn(threadId);
@@ -250,9 +265,20 @@ const make = Effect.gen(function* () {
         ),
         Effect.ignore,
       );
-      // Without F10 Code's ssh config, ssh offers the user's own keys or refuses the host key.
-      if (!signedIn)
-        yield* settleSignIn(threadId, new ThreadVmEditorError({ threadId, reason: "sign-in" }));
+      if (!signedIn) {
+        // sshd logs a refused key just before it exits, so read its log to the end first.
+        yield* Fiber.join(log).pipe(Effect.timeoutOption("2 seconds"));
+        // Without F10 Code's ssh config, ssh offers the user's own keys or refuses the host key.
+        yield* settleSignIn(
+          threadId,
+          new ThreadVmEditorError({
+            threadId,
+            reason: "sign-in",
+            refusedKeys,
+            appKey: yield* keyFingerprint(clientPublic),
+          }),
+        );
+      }
     },
     Effect.scoped,
     (effect, threadId) =>

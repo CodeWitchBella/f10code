@@ -12740,7 +12740,6 @@
   "93e413898ff4a07c": "Obowiązuje w VM tego wątku, odciętej od Twoich plików, loginów i sieci.",
   "92f2ed53910c2bad": "Włącz i otwórz",
   "c225b0bc314c65ef": "Zed nie mógł zalogować się do VM",
-  "08a82c26c58079f7": "Zed loguje się do VM za pomocą konfiguracji SSH F10 Code, którą musi dołączać twoja konfiguracja ssh. Bez niej ssh pyta o nieznany host albo oferuje twoje własne klucze, które VM odrzuca.",
   "0cfc28c1c31d3a29": "Zed otwiera pliki tej maszyny wirtualnej przez SSH na tym komputerze. Jego terminal, zadania i serwery językowe działają w maszynie wirtualnej, a agent może zmienić to, co otwiera Zed. Projekty uruchamiają się w trybie ograniczonym Zed, dopóki im nie zaufasz.",
   "fb4836a0350e0928": [
     "Sprawdź, czy ten wiersz jest na początku pliku ",
@@ -25718,5 +25717,9 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "468b48351d0d8faf": "ssh zamknął połączenie bez oferowania klucza, zwykle dlatego, że nie zaakceptował klucza hosta VM. Konfiguracja SSH F10 Code mówi ssh, jakiego klucza hosta się spodziewać.",
+  "314bd1462a6eba26": "VM odrzuciła klucze oferowane przez Zed. Akceptuje tylko własny klucz F10 Code, którego ssh używa, gdy twoja konfiguracja ssh dołącza konfigurację SSH F10 Code.",
+  "de1709b7bfbaacb0": "Klucze odrzucone przez VM",
+  "bd4589c1ddbc2412": "Klucz F10 Code"
 }

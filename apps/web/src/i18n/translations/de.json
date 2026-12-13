@@ -11867,7 +11867,6 @@
   "93e413898ff4a07c": "Gilt in der VM dieses Threads, abgeschottet von deinen Dateien, Anmeldungen und deinem Netzwerk.",
   "92f2ed53910c2bad": "Einschalten und öffnen",
   "c225b0bc314c65ef": "Zed konnte sich nicht bei der VM anmelden",
-  "08a82c26c58079f7": "Zed meldet sich mit der SSH-Konfiguration von F10 Code bei der VM an, die deine SSH-Konfiguration einbinden muss. Ohne sie fragt ssh nach einem unbekannten Host oder bietet deine eigenen Schlüssel an, die die VM ablehnt.",
   "0cfc28c1c31d3a29": "Zed öffnet die Dateien dieser VM über SSH auf diesem Computer. Sein Terminal, seine Tasks und Language Server laufen in der VM, und der Agent kann ändern, was Zed öffnet. Projekte starten im eingeschränkten Modus von Zed, bis du ihnen vertraust.",
   "fb4836a0350e0928": [
     "Prüfe, ob diese Zeile ganz oben in ",
@@ -24143,5 +24142,9 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "468b48351d0d8faf": "ssh hat die Verbindung beendet, ohne einen Schlüssel anzubieten, meist weil es den Host-Schlüssel der VM nicht akzeptiert hat. Die SSH-Konfiguration von F10 Code sagt ssh, welchen Host-Schlüssel es erwarten soll.",
+  "314bd1462a6eba26": "Die VM hat die Schlüssel abgelehnt, die Zed angeboten hat. Sie akzeptiert nur den eigenen Schlüssel von F10 Code, den ssh verwendet, sobald deine SSH-Konfiguration die von F10 Code einbindet.",
+  "de1709b7bfbaacb0": "Von der VM abgelehnte Schlüssel",
+  "bd4589c1ddbc2412": "Schlüssel von F10 Code"
 }

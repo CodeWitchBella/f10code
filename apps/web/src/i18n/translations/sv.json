@@ -11704,7 +11704,6 @@
   "93e413898ff4a07c": "Gäller i den här trådens VM, avskild från dina filer, inloggningar och ditt nätverk.",
   "92f2ed53910c2bad": "Slå på och öppna",
   "c225b0bc314c65ef": "Zed kunde inte logga in i VM:en",
-  "08a82c26c58079f7": "Zed loggar in i VM:en med F10 Codes SSH-konfiguration, som din ssh-konfiguration måste inkludera. Utan den frågar ssh om en okänd värd eller erbjuder dina egna nycklar, som VM:en nekar.",
   "0cfc28c1c31d3a29": "Zed öppnar den här VM:ens filer över SSH på den här datorn. Dess terminal, uppgifter och språkservrar körs i VM:en, och agenten kan ändra det Zed öppnar. Projekt startar i Zeds begränsade läge tills du litar på dem.",
   "fb4836a0350e0928": [
     "Kontrollera att den här raden står högst upp i ",
@@ -23919,5 +23918,9 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "468b48351d0d8faf": "ssh stängde anslutningen utan att erbjuda någon nyckel, oftast för att den inte godtog VM:ens värdnyckel. F10 Codes SSH-konfiguration talar om för ssh vilken värdnyckel den ska förvänta sig.",
+  "314bd1462a6eba26": "VM:en nekade nycklarna som Zed erbjöd. Den godtar bara F10 Codes egen nyckel, som ssh använder när din ssh-konfiguration inkluderar F10 Codes SSH-konfiguration.",
+  "de1709b7bfbaacb0": "Nycklar som VM:en nekade",
+  "bd4589c1ddbc2412": "F10 Codes nyckel"
 }

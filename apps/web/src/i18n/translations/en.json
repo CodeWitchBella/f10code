@@ -11581,7 +11581,6 @@
   "93e413898ff4a07c": "Applies inside this thread's VM, cut off from your files, logins, and network.",
   "92f2ed53910c2bad": "Turn on and open",
   "c225b0bc314c65ef": "Zed couldn't sign in to the VM",
-  "08a82c26c58079f7": "Zed signs in to the VM with F10 Code's SSH config, which your ssh config needs to include. Without it, ssh asks about an unknown host or offers your own keys, which the VM refuses.",
   "0cfc28c1c31d3a29": "Zed opens this VM's files over SSH on this computer. Its terminal, tasks and language servers run in the VM, and the agent can change what Zed opens. Projects start in Zed's Restricted Mode until you trust them.",
   "fb4836a0350e0928": [
     "Check that this line is at the top of ",
@@ -23783,5 +23782,9 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "468b48351d0d8faf": "ssh closed the connection without offering a key, usually because it didn't accept the VM's host key. F10 Code's SSH config tells ssh which host key to expect.",
+  "314bd1462a6eba26": "The VM refused the keys Zed offered. It accepts only F10 Code's own key, which ssh uses once your ssh config includes F10 Code's SSH config.",
+  "de1709b7bfbaacb0": "Keys the VM refused",
+  "bd4589c1ddbc2412": "F10 Code's key"
 }
