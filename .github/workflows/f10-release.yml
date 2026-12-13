@@ -100,8 +100,9 @@ jobs:
   # The platform-independent JS, as release.yml's build_bundle makes it, minus the relay settings.
   bundle:
     name: Build JS bundle
-    needs: preflight
-    if: needs.preflight.outputs.build == 'true'
+    needs: [preflight, vm_host]
+    if: >-
+      ${{ !cancelled() && needs.preflight.outputs.build == 'true' && needs.vm_host.result != 'failure' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     outputs:
@@ -121,6 +122,24 @@ jobs:
         with:
           install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 
+      # The server bundle carries the host files' manifest (apps/server/vite.config.ts). Without it
+      # a build downloads no VM image, which only a run that doesn't publish may ship.
+      - name: Fetch the VM host files' manifest
+        env:
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+        run: |
+          set -euo pipefail
+          url="https://f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
+          manifest="$RUNNER_TEMP/vm-host-files.json"
+          if curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
+            echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
+          elif [[ "$PUBLISH" == true ]]; then
+            echo "::error::$url is not published"
+            exit 1
+          else
+            echo "::warning::$url is not published: this build downloads no VM image"
+          fi
+
       # What this build downloads from the bucket, for the release's artifacts.json.
       - name: List bucket references
         id: references
@@ -129,6 +148,9 @@ jobs:
           {
             echo 'references<<EOF'
             node scripts/f10-mirror.ts --list
+            if [[ -n "${T3CODE_VM_HOST_FILES:-}" ]]; then
+              node scripts/f10-vm-host.ts list --manifest "$T3CODE_VM_HOST_FILES"
+            fi
             echo "vm/rootfs/$(node scripts/f10-vm-rootfs.ts hash)/"
             echo EOF
           } >> "$GITHUB_OUTPUT"
@@ -220,6 +242,20 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/f10-mirror.yml
+    with:
+      ref: ${{ needs.preflight.outputs.sha }}
+    # Without it, the called job's f10-release environment secrets come through empty.
+    secrets: inherit
+
+  # Release bundles carry the manifest of the VM host files nix/ builds, so they go up first. They
+  # build only when nix/ changed, which f10-vm-host.yml's push run has usually done already.
+  vm_host:
+    name: VM host files
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
+    permissions:
+      contents: read
+    uses: ./.github/workflows/f10-vm-host.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}
     # Without it, the called job's f10-release environment secrets come through empty.
@@ -332,9 +368,8 @@ jobs:
   # runs; without it (publish off) a new pin isn't on f10code.app yet.
   flatpak:
     name: Flatpak ${{ matrix.arch }}
-    needs: [preflight, bundle, desktop_x64, mirror]
-    if: >-
-      ${{ !cancelled() && needs.desktop_x64.result == 'success' && needs.mirror.result != 'failure' }}
+    needs: [preflight, bundle, desktop_x64]
+    if: ${{ !cancelled() && needs.desktop_x64.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -345,7 +380,7 @@ jobs:
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
       BRANCH: ${{ (inputs.channel || 'nightly') == 'nightly' && 'nightly' || 'stable' }}
-      # The pins, as the bundle job's f10-mirror.ts --list lines.
+      # The host files, as the bundle job's f10-vm-host.ts list lines.
       F10_PIN_REFERENCES: ${{ needs.bundle.outputs.references }}
     steps:
       - name: Checkout
@@ -481,9 +516,9 @@ jobs:
   # It packages the pinned launcher the mirror job uploads, so it waits for that job when it runs.
   vm_launcher_deb:
     name: VM launcher .deb
-    needs: [preflight, bundle, mirror]
-    # Without a mirror run (publish off) a new launcher pin isn't on f10code.app yet.
-    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.mirror.result == 'success' }}
+    needs: [preflight, bundle, vm_host]
+    # Without a vm_host run (publish off) a new launcher isn't on f10code.app yet.
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.vm_host.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -498,7 +533,7 @@ jobs:
             scripts
             packaging/apt
 
-      # The launcher's pin is the bundle job's f10-mirror.ts --list line for it.
+      # The launcher's sha256 is the bundle job's f10-vm-host.ts list line for it.
       - name: Build
         run: |
           set -euo pipefail

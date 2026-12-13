@@ -45,6 +45,14 @@ const vmGuestAgent =
   prebuiltVmGuestAgentPath || NodeFS.existsSync(vmGuestAgentPath)
     ? NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString("base64")
     : null;
+// The VM host files' manifest (scripts/f10-vm-host.ts): the release's, or a dev checkout's record
+// of them. A bundle without one downloads no VM image.
+const vmHostFilesPath =
+  process.env.T3CODE_VM_HOST_FILES ||
+  NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/host-files.json");
+const vmHostFiles = NodeFS.existsSync(vmHostFilesPath)
+  ? JSON.parse(NodeFS.readFileSync(vmHostFilesPath, "utf8"))
+  : null;
 const serverManifestPath = NodePath.join(import.meta.dirname, "package.json");
 // The desktop packager passes APP_VERSION; it can equal the manifest at a commit tagged otherwise.
 const buildVersion =
@@ -195,6 +203,7 @@ export default mergeConfig(
         ),
         __T3CODE_VM_GUEST_IMAGE__: JSON.stringify(vmGuestImage),
         __T3CODE_VM_GUEST_AGENT__: JSON.stringify(vmGuestAgent),
+        __T3CODE_VM_HOST_FILES__: JSON.stringify(vmHostFiles),
       },
     },
     test: {

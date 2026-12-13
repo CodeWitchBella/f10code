@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { PINNED_FILES } from "./guestImage.ts";
+import { vmHostFiles } from "./hostFiles.ts";
 import type { BrokerHostReport, LauncherRun, VmBrokerHost } from "./vmBroker.ts";
 
 export const LAUNCHER = "f10-vm-launch";
@@ -263,9 +263,11 @@ const judgeSystemLauncher = Effect.fnUntraced(function* <R>(
   if (!COMPATIBLE_LAUNCHER_VERSIONS.has(probe.version)) {
     return { rejected: `it is version ${probe.version}` };
   }
+  const pins = yield* vmHostFiles.pipe(Effect.option);
   if (
-    probe.firecrackerSha256 !== PINNED_FILES.firecracker.sha256 ||
-    probe.bwrapSha256 !== PINNED_FILES.bwrap.sha256
+    Option.isNone(pins) ||
+    probe.firecrackerSha256 !== pins.value.firecracker.sha256 ||
+    probe.bwrapSha256 !== pins.value.bwrap.sha256
   ) {
     return { rejected: "it pins another Firecracker or bwrap" };
   }

@@ -5,7 +5,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { PINNED_FILES } from "./guestImage.ts";
+import { VmHostFilesSource } from "./hostFiles.ts";
+import { TEST_VM_HOST_FILES } from "./hostFiles.testkit.ts";
 import {
   chooseIsolation,
   COMPATIBLE_LAUNCHER_VERSIONS,
@@ -74,8 +75,8 @@ const ISOLATED = {
   kvm: true,
   containedSandbox: true,
   version: [...COMPATIBLE_LAUNCHER_VERSIONS][0],
-  firecrackerSha256: PINNED_FILES.firecracker.sha256,
-  bwrapSha256: PINNED_FILES.bwrap.sha256,
+  firecrackerSha256: TEST_VM_HOST_FILES.firecracker.sha256,
+  bwrapSha256: TEST_VM_HOST_FILES.bwrap.sha256,
 };
 /** Stock Ubuntu: AppArmor keeps user namespaces from the Flatpak's launcher. */
 const UBUNTU = { ...ISOLATED, userns: false };
@@ -95,6 +96,7 @@ const decide = (report: BrokerHostReport) =>
       systemOwner: 0,
       binaries: FLATPAK_VM_DIRECTORY,
     }),
+    Effect.provideService(VmHostFilesSource, Effect.succeed(TEST_VM_HOST_FILES)),
     Effect.map((found) => ({
       launcher: found.launcher,
       isolation: chooseIsolation({

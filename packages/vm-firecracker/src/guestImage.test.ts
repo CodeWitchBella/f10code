@@ -17,9 +17,11 @@ import {
   GUEST_IMAGE_FILES,
   guestImageInputs,
   guestImageSources,
+  publishedRootfs,
   rootfsInputsHash,
   staleGuestImageFiles,
 } from "./guestImage.ts";
+import { TEST_VM_HOST_FILES } from "./hostFiles.testkit.ts";
 
 const KERNEL = "kernel image v1\n";
 const KERNEL_SHA256 = "fa082f4d0b4a6a8b7b335f103f6d09238d9b360af58d3996d3ca834198a6cf19";
@@ -129,7 +131,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const digest = yield* Digest.Digest;
-        const inputs = yield* guestImageInputs(SOURCES);
+        const inputs = yield* guestImageInputs(SOURCES, TEST_VM_HOST_FILES);
         const hash = yield* rootfsInputsHash(inputs);
         const rootfs = new TextEncoder().encode("ext4 image\n");
         const sha256 = yield* digest.digestHex(Digest.sha256, rootfs);
@@ -141,6 +143,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
                 [`https://example.test/vm/rootfs/${hash}/manifest.json`]: JSON.stringify({
                   inputsHash: hash,
                   rootfs: { sha256 },
+                  compressed: { size: NodeZlib.zstdCompressSync(published).length },
                 }),
                 [`https://example.test/vm/rootfs/${hash}/rootfs.ext4.zst`]: new Uint8Array(
                   NodeZlib.zstdCompressSync(published),
@@ -158,7 +161,10 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const dir = yield* tempDir;
         const target = path.join(dir, "rootfs.ext4");
         const install = (published: Uint8Array, baseUrl = "https://example.test/vm/rootfs") =>
-          downloadRootfs(target, inputs, baseUrl, quiet).pipe(Effect.provide(site(published)));
+          publishedRootfs(inputs, baseUrl, quiet).pipe(
+            Effect.flatMap((found) => downloadRootfs(target, found, quiet)),
+            Effect.provide(site(published)),
+          );
 
         const tampered = yield* Effect.flip(install(new TextEncoder().encode("tampered\n")));
         assert.equal(tampered._tag, "VmImageChecksumError");
@@ -185,11 +191,11 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
 
     it.effect("changes only the root filesystem's inputs with its sources", () =>
       Effect.gen(function* () {
-        const inputs = yield* guestImageInputs(SOURCES);
-        const edited = yield* guestImageInputs([
-          SOURCES[0]!,
-          { name: "fstab", content: "/dev/vdb /mnt/data ext4 ro 0 0\n" },
-        ]);
+        const inputs = yield* guestImageInputs(SOURCES, TEST_VM_HOST_FILES);
+        const edited = yield* guestImageInputs(
+          [SOURCES[0]!, { name: "fstab", content: "/dev/vdb /mnt/data ext4 ro 0 0\n" }],
+          TEST_VM_HOST_FILES,
+        );
 
         assert.notEqual(edited["rootfs.ext4"], inputs["rootfs.ext4"]);
         assert.equal(edited.vmlinux, inputs.vmlinux);
@@ -202,7 +208,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const dir = yield* tempDir;
-        const inputs = yield* guestImageInputs(SOURCES);
+        const inputs = yield* guestImageInputs(SOURCES, TEST_VM_HOST_FILES);
         assert.deepStrictEqual(yield* staleGuestImageFiles(dir, inputs), [...GUEST_IMAGE_FILES]);
 
         for (const name of GUEST_IMAGE_FILES) {
@@ -234,7 +240,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         yield* buildGuestImage({
           directory: dir,
           files: [],
-          inputs: yield* guestImageInputs(SOURCES),
+          inputs: yield* guestImageInputs(SOURCES, TEST_VM_HOST_FILES),
           sources: SOURCES,
           rootfs: undefined,
           output: quiet,

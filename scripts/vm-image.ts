@@ -12,6 +12,8 @@ import {
   guestImageSources,
   imageDirectoryFor,
   staleGuestImageFiles,
+  pinnedHostFile,
+  VM_HOST_FILE_NAMES,
 } from "@t3tools/vm-firecracker/image";
 import { buildGuestAgent } from "@t3tools/vm-firecracker/agent";
 import * as Console from "effect/Console";
@@ -21,7 +23,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
+import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient } from "effect/http";
+
+import { recordHostFiles } from "./lib/vm-host-files.ts";
 
 class VmImageUnsupportedHostError extends Schema.TaggedError<VmImageUnsupportedHostError>()(
   "VmImageUnsupportedHostError",
@@ -69,10 +74,22 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     path.resolve(yield* path.fromFileUrl(new URL("..", import.meta.url))),
     output,
   );
+  const fs = yield* FileSystem.FileSystem;
+  // Unpublished host files are built here, then placed in the folder, where they check out.
+  const built = yield* fs.makeTempDirectoryScoped({ prefix: "f10-vm-host-" });
+  const host = yield* recordHostFiles(built);
   const sources = yield* guestImageSources;
-  const inputs = yield* guestImageInputs(sources);
+  const inputs = yield* guestImageInputs(sources, host.files);
   // The folder for exactly these sources, which only servers with them and its pins boot.
   const directory = yield* imageDirectoryFor(baseDir, inputs);
+  if (host.built) {
+    yield* fs.makeDirectory(directory, { recursive: true });
+    for (const name of VM_HOST_FILE_NAMES) {
+      const target = path.join(directory, name);
+      yield* fs.copyFile(path.join(built, name), target);
+      yield* fs.chmod(target, pinnedHostFile(host.files, name).mode);
+    }
+  }
   yield* Console.log(`Building the VM image in ${directory}`);
   const files = input.force ? GUEST_IMAGE_FILES : yield* staleGuestImageFiles(directory, inputs);
   const found = files.includes("rootfs.ext4")
@@ -86,6 +103,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
     files,
     inputs,
     sources,
+    hostFiles: host.files,
     rootfs: found && {
       build: found.tools,
       // Set, it clamps the image's timestamps as CI's build does (scripts/f10-vm-rootfs.ts).
@@ -97,7 +115,7 @@ const buildVmImage = Effect.fn("vmImage.build")(function* (input: {
   for (const name of GUEST_IMAGE_FILES) {
     yield* Console.log(`  ${name.padEnd(14)} ${results[name] ?? "up to date"}`);
   }
-});
+}, Effect.scoped);
 
 const command = Command.make(
   "vm-image",

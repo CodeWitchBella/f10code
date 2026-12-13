@@ -14,7 +14,9 @@ import {
   imageDirectoryFor,
   staleGuestImageFiles,
   VM_HOST_BINARIES,
+  VM_HOST_FILES_BUNDLED,
   VM_ROOTFS_BASE_URL,
+  vmHostFiles,
   vmImagesDirectory,
 } from "@t3tools/vm-firecracker/image";
 import { SandboxMode } from "@t3tools/shared/SandboxMode";
@@ -131,7 +133,8 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
   // What the image needs: undefined when it is current.
   const inspect = Effect.gen(function* () {
     const sources = yield* guestImageSources;
-    const inputs = yield* guestImageInputs(sources);
+    const hostFiles = yield* vmHostFiles;
+    const inputs = yield* guestImageInputs(sources, hostFiles);
     const directory = yield* imageDirectoryFor(options.baseDir, inputs);
     // A new version's folder downloads in the background, as an update; only a home without any
     // image waits for a VM start.
@@ -143,6 +146,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
       directory,
       missing,
       sources,
+      hostFiles,
       inputs,
       files,
       key: imageFiles.map((name) => inputs[name]).join(""),
@@ -172,6 +176,7 @@ export const make = Effect.fn("VmImageUpdater.make")(function* (options: {
           files: stale.files,
           inputs: stale.inputs,
           sources: stale.sources,
+          hostFiles: stale.hostFiles,
           rootfs: { download: options.rootfsBaseUrl ?? VM_ROOTFS_BASE_URL },
           output: (chunk) => log.writeAll(chunk).pipe(Effect.ignore),
           onProgress: (percent) => SubscriptionRef.set(progress, percent),
@@ -246,12 +251,12 @@ const inert = VmImageUpdater.of({
 
 /**
  * Only a packaged server downloads its image. A dev server's guest files can be ones CI never
- * built, so `vp run vm:image` builds its folder.
+ * built, so `vp run vm:image` builds its folder; so does a bundle built without host files.
  */
 export const layer = Layer.effect(
   VmImageUpdater,
   Effect.gen(function* () {
-    if (!GUEST_IMAGE_BUNDLED) return inert;
+    if (!GUEST_IMAGE_BUNDLED || !VM_HOST_FILES_BUNDLED) return inert;
     return yield* make({ baseDir: (yield* ServerConfig.ServerConfig).baseDir });
   }),
 );

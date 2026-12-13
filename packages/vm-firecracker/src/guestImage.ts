@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest has no streaming hash, and the root filesystem is too big to hash in memory.
 /**
- * The VM image: the pinned Firecracker, rootless launcher, bwrap and guest kernel, and `rootfs.ext4` from `../image`,
+ * The VM image: the host files (`hostFiles.ts`), and `rootfs.ext4` from `../image`,
  * built with rootless Podman (by `vp run vm:image`, or by CI for packaged servers to download).
  * Each image has its own folder, `<T3 home>/vm/images/<imageInputsHash>`; beside each file,
  * `<name>.inputs` records what it was made from.
@@ -18,16 +18,13 @@ import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import {
-  type MirroredFile,
-  mirroredSource,
-  mirroredUrl,
-  WEBSITE_URL,
-} from "@t3tools/shared/distribution";
+import { WEBSITE_URL } from "@t3tools/shared/distribution";
 
 import { findHostTool, SBIN_DIRECTORIES, vmImagesDirectory } from "./availability.ts";
+import { type VmHostFileName, type VmHostFiles, vmHostFiles, vmHostFileUrl } from "./hostFiles.ts";
 
 export { vmImagesDirectory };
+export * from "./hostFiles.ts";
 
 /** A file of the image's build context. */
 export interface GuestImageSource {
@@ -43,42 +40,20 @@ export interface PinnedFile {
   readonly mode: number;
 }
 
-/** A pin of upstream's file, or nix/flake.nix's build of it, downloaded from f10code.app's copy. */
-const mirrored = <Pin extends Omit<PinnedFile, "url">>(
-  source: { readonly upstream: string } | { readonly nix: string },
-  pin: Pin,
-) => {
-  const mirror: MirroredFile = { ...source, sha256: pin.sha256 };
-  return { ...pin, mirror, url: mirroredUrl(mirror) };
+const HOST_FILE_MODES: Readonly<Record<VmHostFileName, number>> = {
+  firecracker: 0o755,
+  "f10-vm-launch": 0o755,
+  bwrap: 0o755,
+  vmlinux: 0o644,
 };
 
-export const PINNED_FILES = {
-  // Static musl builds, as upstream's release binaries are, built reproducibly by nix/flake.nix.
-  firecracker: mirrored(
-    { nix: "firecracker" },
-    { sha256: "b5e83763da0b7b2844c125617e05008a1786e5211a381565196573248b73a2d7", mode: 0o755 },
-  ),
-  /**
-   * Starts a rootless VM: maps it a uid of the user's own, jails it with the bwrap below and
-   * confines it with Landlock; built from nix/f10-vm-launch. It runs only this bwrap and the
-   * Firecracker above, whose sha256s it is built with.
-   */
-  "f10-vm-launch": mirrored(
-    { nix: "f10-vm-launch" },
-    { sha256: "ff6dfc704c469f472332ed937887a17669da0640fce5fb70d1642a42c246fb1f", mode: 0o755 },
-  ),
-  /** Static bubblewrap, which jails a rootless VM's Firecracker. */
-  bwrap: mirrored(
-    { nix: "bwrap" },
-    { sha256: "e54f0f35cb2675267455dce495703baa2ab0f280f11d50727b050080581aabf9", mode: 0o755 },
-  ),
-  // kernel.org's 6.18 (supported until 2028) with Firecracker's CI guest config, built
-  // reproducibly by nix/flake.nix: virtio-vsock, ext4, devtmpfs and the KVM PTP clock built in.
-  vmlinux: mirrored(
-    { nix: "vmlinux" },
-    { sha256: "c06cbd6668d556f32fb08b999a71764ba272d450b2635dc9f9bed34adf1a41a0", mode: 0o644 },
-  ),
-} satisfies Record<string, PinnedFile>;
+/** Where to download the host file `name` of `files`, and what it must be. */
+export const pinnedHostFile = (files: VmHostFiles, name: VmHostFileName) => ({
+  url: vmHostFileUrl(name, files[name].sha256),
+  sha256: files[name].sha256,
+  size: files[name].size,
+  mode: HOST_FILE_MODES[name],
+});
 
 /**
  * The launcher pins this Firecracker and bwrap by sha256, so the three ship in one folder. A
@@ -130,13 +105,11 @@ export class VmImageDownloadError extends Schema.TaggedError<VmImageDownloadErro
  */
 export const VM_ROOTFS_BASE_URL = `${WEBSITE_URL}/vm/rootfs`;
 
-const rootfsUrl = (baseUrl: string, inputsHash: string) =>
-  `${baseUrl}/${inputsHash}/rootfs.ext4.zst`;
-
 /** What a server reads from a published `manifest.json`; the rest is the build's record. */
 const RootfsManifest = Schema.Struct({
   inputsHash: Schema.String,
   rootfs: Schema.Struct({ sha256: Schema.String }),
+  compressed: Schema.Struct({ size: Schema.Number }),
 });
 
 /** Whether this is a packaged server, whose bundle fixed the image's sources. */
@@ -164,27 +137,36 @@ const sha256Hex = Effect.fnUntraced(function* (data: string | Uint8Array) {
   );
 });
 
-// Upstream's URL, recorded before the mirror: the bytes are the same, so existing files stay current.
-const pinInputs = (pin: { mirror: MirroredFile; sha256: string }) =>
-  `${mirroredSource(pin.mirror)} ${pin.sha256}\n`;
+// The record pins wrote before host files had a manifest, so existing files stay current.
+const hostFileInputs = (files: VmHostFiles, name: VmHostFileName) =>
+  `nix/flake.nix#${name} ${files[name].sha256}\n`;
 
-export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
+/** What `rootfs.ext4` is made from. */
+export const rootfsInputs = Effect.fn("guestImage.rootfsInputs")(function* (
   sources: ReadonlyArray<GuestImageSource>,
 ) {
   const sourceLines = yield* Effect.forEach(sources, (source) =>
     sha256Hex(source.content).pipe(Effect.map((hash) => `${hash}  ${source.name}\n`)),
   );
+  return sourceLines.join("");
+});
+
+export const guestImageInputs = Effect.fn("guestImage.inputs")(function* (
+  sources: ReadonlyArray<GuestImageSource>,
+  files: VmHostFiles,
+) {
   return {
-    firecracker: pinInputs(PINNED_FILES.firecracker),
-    "f10-vm-launch": pinInputs(PINNED_FILES["f10-vm-launch"]),
-    bwrap: pinInputs(PINNED_FILES.bwrap),
-    vmlinux: pinInputs(PINNED_FILES.vmlinux),
-    "rootfs.ext4": sourceLines.join(""),
+    firecracker: hostFileInputs(files, "firecracker"),
+    "f10-vm-launch": hostFileInputs(files, "f10-vm-launch"),
+    bwrap: hostFileInputs(files, "bwrap"),
+    vmlinux: hostFileInputs(files, "vmlinux"),
+    "rootfs.ext4": yield* rootfsInputs(sources),
   } satisfies GuestImageInputs;
 });
 
 /** Names a root filesystem's build: its folder under {@link VM_ROOTFS_BASE_URL}. */
-export const rootfsInputsHash = (inputs: GuestImageInputs) => sha256Hex(inputs["rootfs.ext4"]);
+export const rootfsInputsHash = (inputs: Pick<GuestImageInputs, "rootfs.ext4">) =>
+  sha256Hex(inputs["rootfs.ext4"]);
 
 /**
  * Names an image's folder under `vm/images`. Unlike {@link rootfsInputsHash} it covers the pins
@@ -206,7 +188,10 @@ export const imageDirectoryFor = Effect.fn("guestImage.directoryFor")(function* 
 export const currentImageDirectory = Effect.fn("guestImage.currentDirectory")(function* (
   baseDir: string,
 ) {
-  return yield* imageDirectoryFor(baseDir, yield* guestImageInputs(yield* guestImageSources));
+  return yield* imageDirectoryFor(
+    baseDir,
+    yield* guestImageInputs(yield* guestImageSources, yield* vmHostFiles),
+  );
 });
 
 /** The files of `names` in `directory` that are missing or were made from other inputs. */
@@ -324,39 +309,32 @@ export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(functio
   return "downloaded" as const;
 }, Effect.scoped);
 
-/**
- * Installs at `target` the root filesystem CI published for `inputs` under `baseUrl`, after
- * checking it against its manifest; never leaves an unverified file.
- */
-export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
-  target: string,
-  inputs: GuestImageInputs,
+const getRootfsFile = Effect.fnUntraced(function* (url: string, output: GuestImageOutput) {
+  const client = yield* HttpClient.HttpClient;
+  yield* say(output, `Downloading ${url}`);
+  const response = yield* client
+    .get(url)
+    .pipe(
+      Effect.mapError(
+        (error) => new VmImageDownloadError({ url, detail: `could not be reached: ${error}` }),
+      ),
+    );
+  if (response.status < 200 || response.status >= 300) {
+    return yield* new VmImageDownloadError({ url, detail: `answered HTTP ${response.status}` });
+  }
+  return response;
+});
+
+/** The root filesystem CI published for `inputs` under `baseUrl`, from its manifest. */
+export const publishedRootfs = Effect.fn("guestImage.publishedRootfs")(function* (
+  inputs: Pick<GuestImageInputs, "rootfs.ext4">,
   baseUrl: string,
   output: GuestImageOutput,
-  onBytes: OnBytes = ignoreBytes,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const client = yield* HttpClient.HttpClient;
   const inputsHash = yield* rootfsInputsHash(inputs);
   const folder = `${baseUrl}/${inputsHash}`;
-  const get = Effect.fnUntraced(function* (url: string) {
-    yield* say(output, `Downloading ${url}`);
-    const response = yield* client
-      .get(url)
-      .pipe(
-        Effect.mapError(
-          (error) => new VmImageDownloadError({ url, detail: `could not be reached: ${error}` }),
-        ),
-      );
-    if (response.status < 200 || response.status >= 300) {
-      return yield* new VmImageDownloadError({ url, detail: `answered HTTP ${response.status}` });
-    }
-    return response;
-  });
-
   const manifestUrl = `${folder}/manifest.json`;
-  const manifest = yield* (yield* get(manifestUrl)).json.pipe(
+  const manifest = yield* (yield* getRootfsFile(manifestUrl, output)).json.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(RootfsManifest)),
     Effect.mapError(
       (error) => new VmImageDownloadError({ url: manifestUrl, detail: `is invalid: ${error}` }),
@@ -368,15 +346,32 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
       detail: `names inputs ${manifest.inputsHash}`,
     });
   }
+  return {
+    url: `${folder}/rootfs.ext4.zst`,
+    /** Of the decompressed file. */
+    sha256: manifest.rootfs.sha256,
+    downloadSize: manifest.compressed.size,
+  };
+});
+type PublishedRootfs = Effect.Success<ReturnType<typeof publishedRootfs>>;
 
+/** Installs `published` at `target` once it checks out; never leaves an unverified file. */
+export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
+  target: string,
+  published: PublishedRootfs,
+  output: GuestImageOutput,
+  onBytes: OnBytes = ignoreBytes,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const staging = yield* fs.makeTempDirectoryScoped({
     directory: path.dirname(target),
     prefix: `.${path.basename(target)}-`,
   });
   const file = path.join(staging, "rootfs.ext4");
-  const url = rootfsUrl(baseUrl, inputsHash);
+  const { url } = published;
   const hash = NodeCrypto.createHash("sha256");
-  yield* (yield* get(url)).stream.pipe(
+  yield* (yield* getRootfsFile(url, output)).stream.pipe(
     Stream.tap((chunk) => onBytes(chunk.length)),
     Stream.mapError((error) => new VmImageDownloadError({ url, detail: `broke off: ${error}` })),
     NodeStream.pipeThroughDuplex({
@@ -387,31 +382,13 @@ export const downloadRootfs = Effect.fn("guestImage.downloadRootfs")(function* (
     Stream.run(fs.sink(file)),
   );
   const actual = hash.digest("hex");
-  if (actual !== manifest.rootfs.sha256) {
-    return yield* new VmImageChecksumError({ url, expected: manifest.rootfs.sha256, actual });
+  if (actual !== published.sha256) {
+    return yield* new VmImageChecksumError({ url, expected: published.sha256, actual });
   }
   yield* fs.chmod(file, 0o644);
   yield* fs.rename(file, target);
   return "downloaded" as const;
 }, Effect.scoped);
-
-/** The size of each of `urls`, or undefined when the server doesn't say all of them. */
-const downloadSizes = Effect.fn("guestImage.downloadSizes")(
-  function* (urls: ReadonlyArray<string>) {
-    const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
-    const sizes = yield* Effect.forEach(
-      urls,
-      (url) =>
-        client
-          .head(url)
-          .pipe(Effect.map((response) => Number(response.headers["content-length"] ?? 0))),
-      { concurrency: "unbounded" },
-    );
-    return sizes.every((size) => size > 0) ? sizes : undefined;
-  },
-  Effect.timeout("10 seconds"),
-  Effect.orElseSucceed(() => undefined),
-);
 
 const IMAGE_LABEL = "t3code-vm-image";
 
@@ -456,14 +433,30 @@ export type RootfsSource =
 export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
   readonly directory: string;
   readonly files: ReadonlyArray<GuestImageFile>;
-  readonly inputs: GuestImageInputs;
+  /** Needed for each of `files`. */
+  readonly inputs: Partial<GuestImageInputs>;
   readonly sources: ReadonlyArray<GuestImageSource>;
+  /** Needed only for the host files. */
+  readonly hostFiles?: VmHostFiles | undefined;
   /** Needed only for `rootfs.ext4`. */
   readonly rootfs: RootfsSource | undefined;
   readonly output: GuestImageOutput;
   /** Told each whole percent of the downloads that arrives, when their sizes are known. */
   readonly onProgress?: (percent: number) => Effect.Effect<void>;
 }) {
+  const inputOf = (name: GuestImageFile) => {
+    const recorded = input.inputs[name];
+    return recorded === undefined
+      ? Effect.die(`${name} needs its inputs`)
+      : Effect.succeed(recorded);
+  };
+  const rootfsInputsOf = inputOf("rootfs.ext4").pipe(
+    Effect.map((recorded) => ({ "rootfs.ext4": recorded })),
+  );
+  const hostFile = (name: VmHostFileName) =>
+    input.hostFiles === undefined
+      ? Effect.die(`${name} needs the host files`)
+      : Effect.succeed(pinnedHostFile(input.hostFiles, name));
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const run = (
@@ -488,7 +481,8 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     const identity =
       epoch === undefined
         ? []
-        : yield* rootfsInputsHash(input.inputs).pipe(
+        : yield* rootfsInputsOf.pipe(
+            Effect.flatMap(rootfsInputsHash),
             Effect.map((hash) => [
               "-U",
               asUuid(hash.slice(0, 32)),
@@ -596,19 +590,14 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     }
   }
   const { onProgress, rootfs } = input;
-  const sizes =
-    onProgress === undefined || rootfs === undefined || !("download" in rootfs)
-      ? undefined
-      : yield* downloadSizes(
-          yield* Effect.forEach(input.files, (name) =>
-            name === "rootfs.ext4"
-              ? rootfsInputsHash(input.inputs).pipe(
-                  Effect.map((hash) => rootfsUrl(rootfs.download, hash)),
-                )
-              : Effect.succeed(PINNED_FILES[name].url),
-          ),
-        );
-  const total = sizes?.reduce((sum, size) => sum + size, 0) ?? 0;
+  const published =
+    input.files.includes("rootfs.ext4") && rootfs !== undefined && "download" in rootfs
+      ? yield* publishedRootfs(yield* rootfsInputsOf, rootfs.download, input.output)
+      : undefined;
+  let total = published?.downloadSize ?? 0;
+  for (const name of input.files) {
+    if (name !== "rootfs.ext4") total += (yield* hostFile(name)).size;
+  }
   let received = 0;
   let percent = -1;
   const onBytes = Effect.fnUntraced(function* (bytes: number) {
@@ -620,21 +609,24 @@ export const buildGuestImage = Effect.fn("guestImage.build")(function* (input: {
     yield* onProgress(next);
   });
   const results: Partial<Record<GuestImageFile, "verified" | "downloaded" | "built">> = {};
-  for (const [index, name] of input.files.entries()) {
+  for (const name of input.files) {
     const target = path.join(input.directory, name);
+    const inputs = yield* inputOf(name);
     if (name === "rootfs.ext4") {
-      const source = input.rootfs;
-      if (source === undefined) return yield* Effect.die("rootfs.ext4 needs a source");
-      results[name] =
-        "download" in source
-          ? yield* downloadRootfs(target, input.inputs, source.download, input.output, onBytes)
-          : yield* buildRootfs(target, source);
+      if (published !== undefined) {
+        results[name] = yield* downloadRootfs(target, published, input.output, onBytes);
+      } else if (rootfs !== undefined && "build" in rootfs) {
+        results[name] = yield* buildRootfs(target, rootfs);
+      } else {
+        return yield* Effect.die("rootfs.ext4 needs a source");
+      }
     } else {
-      const result = yield* ensurePinnedFile(target, PINNED_FILES[name], input.output, onBytes);
-      if (result === "verified") yield* onBytes(sizes?.[index] ?? 0);
+      const pin = yield* hostFile(name);
+      const result = yield* ensurePinnedFile(target, pin, input.output, onBytes);
+      if (result === "verified") yield* onBytes(pin.size);
       results[name] = result;
     }
-    yield* fs.writeFileString(`${target}.inputs`, input.inputs[name]);
+    yield* fs.writeFileString(`${target}.inputs`, inputs);
   }
   return results;
 });

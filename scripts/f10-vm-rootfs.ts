@@ -15,8 +15,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   buildGuestImage,
   findGuestImageBuildTools,
-  guestImageInputs,
   guestImageSources,
+  rootfsInputs,
   rootfsInputsHash,
   runImageCommand,
 } from "@t3tools/vm-firecracker/image";
@@ -78,7 +78,7 @@ const capture = (command: string, args: ReadonlyArray<string>) =>
 
 const inputsHash = Effect.gen(function* () {
   const sources = yield* guestImageSources;
-  const inputs = yield* guestImageInputs(sources);
+  const inputs = { "rootfs.ext4": yield* rootfsInputs(sources) };
   return { sources, inputs, hash: yield* rootfsInputsHash(inputs) };
 });
 

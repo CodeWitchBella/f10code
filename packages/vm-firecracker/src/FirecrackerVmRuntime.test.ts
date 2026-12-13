@@ -33,7 +33,9 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { makeUserConfigDrives } from "./claudeUserConfig.ts";
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
-import { currentImageDirectory, PINNED_FILES } from "./guestImage.ts";
+import { currentImageDirectory } from "./guestImage.ts";
+import { vmHostFiles, VmHostFilesSource } from "./hostFiles.ts";
+import { TEST_VM_HOST_FILES } from "./hostFiles.testkit.ts";
 import { GUEST_AGENT_BUILD_PATH } from "./guestAgentDrive.ts";
 import {
   COMPATIBLE_LAUNCHER_VERSIONS,
@@ -68,12 +70,18 @@ import {
 // T3_VM_TEST_IMAGES tests images other than ~/.f10's; each runtime's T3 home links to the
 // checkout's folder in it. A thread hard-links its boot files, so the images must be on the
 // temporary directory's file system.
-const IMAGE_FOLDER = NodePath.basename(
+// The checkout's recorded host files (`vp run vm:image`), whose images the KVM tests boot.
+const { HOST_FILES, IMAGE_FOLDER } =
   // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- The KVM gate below picks the tests to run before any runs, and needs the checkout's image folder.
   await Effect.runPromise(
-    currentImageDirectory("/").pipe(Effect.provide([NodeServices.layer, Digest.layerWebCrypto])),
-  ),
-);
+    Effect.gen(function* () {
+      const files = yield* vmHostFiles.pipe(Effect.orElseSucceed(() => TEST_VM_HOST_FILES));
+      const folder = yield* currentImageDirectory("/").pipe(
+        Effect.provideService(VmHostFilesSource, Effect.succeed(files)),
+      );
+      return { HOST_FILES: files, IMAGE_FOLDER: NodePath.basename(folder) };
+    }).pipe(Effect.provide([NodeServices.layer, Digest.layerWebCrypto])),
+  );
 const IMAGE = NodePath.join(
   process.env.T3_VM_TEST_IMAGES ?? NodePath.join(NodeOS.homedir(), ".f10", "vm", "images"),
   IMAGE_FOLDER,
@@ -304,6 +312,7 @@ const buildRuntime = (input: {
               Layer.succeed(VmUserConfigSource, () => Effect.succeed(input.userConfig)),
             ),
           ),
+          Layer.provide(Layer.succeed(VmHostFilesSource, Effect.succeed(HOST_FILES))),
           Layer.provide(
             Layer.succeed(VmImageGate, {
               buildsMissing: input.buildsMissingImage ?? false,
@@ -1595,8 +1604,8 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         const { systemLauncher } = launcherHostIn(baseDir);
         const compatible = {
           version: [...COMPATIBLE_LAUNCHER_VERSIONS][0] ?? "",
-          firecrackerSha256: PINNED_FILES.firecracker.sha256,
-          bwrapSha256: PINNED_FILES.bwrap.sha256,
+          firecrackerSha256: HOST_FILES.firecracker.sha256,
+          bwrapSha256: HOST_FILES.bwrap.sha256,
         };
         NodeFS.copyFileSync(fakeLauncher(baseDir, compatible), systemLauncher);
         NodeFS.writeFileSync(launcher, "#!/bin/sh\nexit 1\n");

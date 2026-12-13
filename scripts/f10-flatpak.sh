@@ -32,9 +32,10 @@ F10_R2_* keys. publish needs F10_FLATPAK_GPG_PRIVATE_KEY, the repository's ASCII
 key without a passphrase, and reads the published repository from F10_SITE_URL (default
 https://f10code.app).
 
-On x86_64, build bundles the VM host binaries pinned in PINNED_FILES: f10code.app's mirrored
-copies, or else nix/flake.nix's builds, checked against the pins. F10_PIN_REFERENCES holds
-`node scripts/f10-mirror.ts --list`'s output; build runs that itself when it is unset.
+On x86_64, build bundles the VM host binaries the published manifest of nix/ names (see
+scripts/f10-vm-host.ts): f10code.app's copies, or else nix/flake.nix's builds, checked against it.
+F10_PIN_REFERENCES holds `node scripts/f10-vm-host.ts list`'s output; build runs that itself when
+it is unset.
 EOF
 }
 
@@ -84,7 +85,7 @@ builds_in() {
   ((${#into[@]} > 0)) || die "$1 has no Flatpak builds"
 }
 
-# Prints the sha256 PINNED_FILES pins for the flake output `name`, from the references' deps/ keys.
+# Prints the sha256 of the host file `name`, from the references' deps/ keys.
 pin_sha256() {
   local name="$1" references="$2" sha
   sha="$(sed -n "s#^deps/\([0-9a-f]\{64\}\)/$name\$#\1#p" <<<"$references")"
@@ -113,7 +114,7 @@ fetch_pinned() {
   built="$(nix build "path:$root/nix#$name" --no-link --print-out-paths)"
   cp "$built" "$out"
   sha256sum --quiet -c - <<<"$sha  $out" ||
-    die "nix build ./nix#$name is not the pinned $sha; bump the pin in guestImage.ts"
+    die "nix build ./nix#$name is not the published $sha"
 }
 
 manifest_value() { sed -n "s/^$1: *//p" "$manifest" | tr -d '"'; }
@@ -160,7 +161,7 @@ cmd_build() {
   # The manifest builds them on x86_64 only (only-arches), as VMs run nowhere else.
   mkdir "$work/f10-vm"
   if [[ "$(uname -m)" == x86_64 ]]; then
-    references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-mirror.ts --list)}"
+    references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-vm-host.ts list)}"
     for name in "${vm_binaries[@]}"; do
       pins[$name]="$(pin_sha256 "$name" "$references")"
       fetch_pinned "$name" "${pins[$name]}" "$work/f10-vm/$name"

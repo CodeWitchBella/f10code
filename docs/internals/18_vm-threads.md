@@ -424,7 +424,9 @@ An image is `rootfs.ext4`, `vmlinux` and `firecracker` in a folder of its own,
 `<T3 home>/vm/images/<hash>` ([`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)).
 The hash (`imageInputsHash`) covers what the files are made from: the guest files in
 [`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), which the server bundle
-inlines, and the Firecracker and kernel pins. Each file's `<name>.inputs` records its share, so a
+inlines, and the sha256s of the host files (Firecracker, the launcher, bwrap and the kernel)
+that the server bundle carries ([`hostFiles.ts`](../../packages/vm-firecracker/src/hostFiles.ts)),
+or that a dev checkout recorded with `vp run vm:image`. Each file's `<name>.inputs` records its share, so a
 folder an interrupted download left half-made is completed, never booted.
 
 - **A server only touches its own folder.** It computes the hash from its own guest files and

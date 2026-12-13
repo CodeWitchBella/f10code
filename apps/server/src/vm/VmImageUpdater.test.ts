@@ -4,6 +4,7 @@ import {
   type buildGuestImage,
   currentImageDirectory,
   GUEST_IMAGE_FILES,
+  VmHostFilesSource,
   VmImageDownloadError,
 } from "@t3tools/vm-firecracker/image";
 import { SandboxMode } from "@t3tools/shared/SandboxMode";
@@ -51,13 +52,30 @@ const fakeBuild = Effect.fn(function* (outcome: "succeed" | "fail") {
       const path = yield* Path.Path;
       for (const name of input.files) {
         yield* fs.writeFileString(path.join(input.directory, name), "file\n");
-        yield* fs.writeFileString(path.join(input.directory, `${name}.inputs`), input.inputs[name]);
+        yield* fs.writeFileString(
+          path.join(input.directory, `${name}.inputs`),
+          input.inputs[name] ?? "",
+        );
       }
     });
   return { builds, release, build };
 });
 
-const layer = Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto);
+const hostFile = { sha256: "0".repeat(64), size: 1 };
+const layer = Layer.mergeAll(
+  NodeServices.layer,
+  FetchHttpClient.layer,
+  Digest.layerWebCrypto,
+  Layer.succeed(
+    VmHostFilesSource,
+    Effect.succeed({
+      firecracker: hostFile,
+      "f10-vm-launch": hostFile,
+      bwrap: hostFile,
+      vmlinux: hostFile,
+    }),
+  ),
+);
 
 const ROOTFS_BASE_URL = "https://example.test/vm/rootfs";
 const ROOTFS_URL = `${ROOTFS_BASE_URL}/0123/manifest.json`;

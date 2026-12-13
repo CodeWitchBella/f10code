@@ -47,6 +47,7 @@ import {
   type VmHostTools,
 } from "./availability.ts";
 import { currentImageDirectory } from "./guestImage.ts";
+import { VmHostFilesSource } from "./hostFiles.ts";
 import { markImageUsed, sweepImageFolders } from "./imageFolders.ts";
 import {
   apiAnswers,
@@ -438,9 +439,12 @@ const make = Effect.gen(function* () {
   const layerContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   // Only these: the full layer context carries the layer's Scope, which would replace a caller's
   // (a spawn's process and idle lease would then live until the server stops).
-  const provideHost = Effect.provideContext(
-    Context.pick(FileSystem.FileSystem, Path.Path)(layerContext),
-  );
+  const hostFilesSource = yield* VmHostFilesSource;
+  const provideHost = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(VmHostFilesSource, hostFilesSource),
+      Effect.provideContext(Context.pick(FileSystem.FileSystem, Path.Path)(layerContext)),
+    );
   const runFork = Effect.runForkWith(layerContext);
   const layerScope = yield* Effect.scope;
   // Every VM's scope forks from this one, so the graceful stop below runs before any of them closes.
@@ -463,7 +467,12 @@ const make = Effect.gen(function* () {
     launcherHost.slotMap ??
     isolatedSlotMapDirectory(environment, yield* HostProcess.HomeDirectory, path);
   // A dev server's guest files can change while it runs, so each probe names the folder anew.
+  // Without known host files no folder is this server's: one that doesn't exist reports them missing.
   const imageDirectory = currentImageDirectory(config.baseDir).pipe(
+    Effect.catchTags({
+      VmHostFilesMissingError: () =>
+        Effect.succeed(path.join(vmImagesDirectory(config.baseDir, path), "host-files-unknown")),
+    }),
     Effect.provide(Digest.layerWebCrypto),
     provideHost,
     Effect.orDie,
@@ -508,6 +517,7 @@ const make = Effect.gen(function* () {
     function* (settings: VmSettings, reported: BrokerHostReport | undefined) {
       const found = yield* findLauncher(yield* imageDirectory, reported).pipe(
         Effect.provideService(VmLauncherHost, launcherHost),
+        Effect.provideService(VmHostFilesSource, hostFilesSource),
       );
       const { probe } = found;
       const subids =

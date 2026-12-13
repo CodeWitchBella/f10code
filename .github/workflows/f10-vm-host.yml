@@ -1,0 +1,128 @@
+name: F10 VM host files
+
+# Builds the VM host files (Firecracker, the rootless launcher, bwrap and the guest kernel) with
+# nix/flake.nix once per change to nix/, and publishes each at f10code.app/deps/<sha256>/<name>,
+# with their manifest at f10code.app/vm/host/<nixHash>/. Release bundles carry the manifest, so
+# f10-release.yml runs this before bundling. The weekly run audits the published binaries.
+# Runbook: docs/operations/06_f10-release.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - nix/**
+      - scripts/f10-vm-host.ts
+      - scripts/lib/vm-host-files.ts
+      - .github/workflows/f10-vm-host.yml
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit whose host files to build
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Build VM host files
+    runs-on: ubuntu-24.04
+    # Building the guest kernel and Firecracker, when nix/ changes, takes most of it.
+    timeout-minutes: 120
+    environment: f10-release
+    # A push and a release building the same nix/ would race to publish its manifest.
+    concurrency:
+      group: f10-vm-host
+      cancel-in-progress: false
+    env:
+      F10_R2_ENDPOINT: ${{ secrets.F10_R2_ENDPOINT }}
+      F10_R2_ACCESS_KEY_ID: ${{ secrets.F10_R2_ACCESS_KEY_ID }}
+      F10_R2_SECRET_ACCESS_KEY: ${{ secrets.F10_R2_SECRET_ACCESS_KEY }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      # The hash nixInputsHash computes (scripts/lib/vm-host-files.ts), without installing anything.
+      - name: Check for published host files
+        id: check
+        run: |
+          set -euo pipefail
+          hash="$(git ls-files -z nix | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          url="https://f10code.app/vm/host/$hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          status="$(curl -sS -o /dev/null -w '%{http_code}' -I -H 'Cache-Control: no-cache' "$url/manifest.json")"
+          case "$status" in
+            2??) echo "::notice::$url is already published"; echo "published=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::HEAD $url/manifest.json answered $status"; exit 1 ;;
+          esac
+
+      - name: Setup dependencies
+        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule'
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/scripts...
+
+      - name: Install Nix
+        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # Fails on a RustSec advisory before anything goes up.
+      - name: Build
+        if: steps.check.outputs.published == 'false'
+        run: node scripts/f10-vm-host.ts build --out "$RUNNER_TEMP/host"
+
+      - name: Audit the published binaries
+        if: steps.check.outputs.published == 'true' && github.event_name == 'schedule'
+        run: node scripts/f10-vm-host.ts audit
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        if: steps.check.outputs.published == 'false'
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+
+      # Each file at the key its bytes name, which --immutable never replaces; the manifest goes
+      # last, as servers, releases and this job's check read it as "published".
+      - name: Upload
+        if: steps.check.outputs.published == 'false'
+        env:
+          HASH: ${{ steps.check.outputs.hash }}
+          URL: ${{ steps.check.outputs.url }}
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+        run: |
+          set -euo pipefail
+          export RCLONE_CONFIG_R2_ENDPOINT="$F10_R2_ENDPOINT"
+          export RCLONE_CONFIG_R2_ACCESS_KEY_ID="$F10_R2_ACCESS_KEY_ID"
+          export RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$F10_R2_SECRET_ACCESS_KEY"
+          immutable="Cache-Control: public, max-age=31536000, immutable"
+          manifest="$RUNNER_TEMP/host/manifest.json"
+          [[ "$(jq -r .nixHash "$manifest")" == "$HASH" ]] || { echo "::error::the build is not of nix/ $HASH"; exit 1; }
+          for name in firecracker f10-vm-launch bwrap vmlinux; do
+            sha="$(jq -r --arg name "$name" '.files[$name].sha256' "$manifest")"
+            rclone copyto --immutable --header-upload "$immutable" \
+              "$RUNNER_TEMP/host/$name" "r2:f10code/deps/$sha/$name"
+            curl -fsSI -H 'Cache-Control: no-cache' "https://f10code.app/deps/$sha/$name" > /dev/null
+          done
+          rclone copyto --immutable --header-upload "$immutable" \
+            "$manifest" "r2:f10code/vm/host/$HASH/manifest.json"
+          curl -fsSI -H 'Cache-Control: no-cache' "$URL/manifest.json" > /dev/null
+          echo "::notice::Published $URL/"

@@ -22,7 +22,7 @@ Usage: scripts/f10-apt.sh <command>
 
 F10_FEED is the site root (default r2:f10code), as for scripts/f10-release.sh, with the same
 F10_R2_* keys. build-launcher reads the launcher's sha256 from F10_LAUNCHER_SHA256, or else from
-`node scripts/f10-mirror.ts --list`. publish needs F10_APT_GPG_PRIVATE_KEY, the repository's
+`node scripts/f10-vm-host.ts list`. publish needs F10_APT_GPG_PRIVATE_KEY, the repository's
 ASCII-armored private key without a passphrase, whose public key must be
 packaging/apt/f10code-archive-keyring.asc. Publishing to R2 checks what F10_SITE_URL (default
 https://f10code.app) serves.
@@ -70,7 +70,7 @@ has_public_key() { grep -qx -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$public_k
 launcher_sha256() {
   local sha="${F10_LAUNCHER_SHA256:-}"
   if [[ -z "$sha" ]]; then
-    sha="$(cd "$root" && node scripts/f10-mirror.ts --list |
+    sha="$(cd "$root" && node scripts/f10-vm-host.ts list |
       sed -n 's#^deps/\([0-9a-f]\{64\}\)/f10-vm-launch$#\1#p')"
   fi
   [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "no sha256 pin for f10-vm-launch (got '$sha')"
@@ -91,7 +91,7 @@ fetch_launcher() {
   [[ -f "$built" ]] || built="$built/bin/f10-vm-launch"
   cp "$built" "$out"
   sha256sum --quiet -c - <<<"$sha  $out" ||
-    die "nix build ./nix#f10-vm-launch is not the pinned $sha; bump the pin in guestImage.ts"
+    die "nix build ./nix#f10-vm-launch is not the published $sha"
 }
 
 cmd_build_launcher() {
