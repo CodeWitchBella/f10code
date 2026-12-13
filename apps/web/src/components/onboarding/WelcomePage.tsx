@@ -33,6 +33,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   FolderSearchIcon,
+  KeyRoundIcon,
   PlusIcon,
   SmartphoneIcon,
   TerminalIcon,
@@ -101,6 +102,14 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
+import {
+  AppSshKeyContent,
+  AppSshKeyDescription,
+  HostSshAgentContent,
+  HostSshAgentDescription,
+  useAppSshKey,
+} from "../settings/AppSshKeySettings";
+import { hostCommandMachine } from "../HostFolderAccessDialog";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
@@ -146,15 +155,17 @@ export function WelcomePage({
 }) {
   const { environments } = useEnvironments();
   const gt = useGT();
-  const label =
-    environments.find((environment) => environment.environmentId === environmentId)?.label ??
-    gt`this computer`;
+  const environment = environments.find((entry) => entry.environmentId === environmentId);
+  const label = environment?.label ?? gt`this computer`;
   const { readyCount } = useWelcomeAgents(environmentId);
   const agentReady = readyCount > 0;
   // Projects and the phone wait for an agent, unless Settings opened the page to import projects.
   const projectsOpen = agentReady || reviewProjects;
   // The phone and `t3` on PATH belong to the primary computer, so only it offers them.
-  const isPrimary = usePrimaryEnvironmentId() === environmentId;
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const isPrimary = primaryEnvironmentId === environmentId;
+  // A sandboxed server has no ~/.ssh, so Git over SSH needs the app key or the host agent.
+  const sandboxed = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.sandboxMode;
   const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
@@ -330,6 +341,12 @@ export function WelcomePage({
                   />
                 )}
               </div>
+            ) : null}
+            {projectsOpen && sandboxed === true && environment !== undefined ? (
+              <SshSection
+                environmentId={environmentId}
+                machine={hostCommandMachine(environment, primaryEnvironmentId)}
+              />
             ) : null}
             {projectsOpen && showPhone ? <PhoneSection /> : null}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
@@ -1162,6 +1179,59 @@ function ProjectsSection({
   );
 }
 
+function SshSection({
+  environmentId,
+  machine,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly machine: string | null;
+}) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const { allowed, state } = useAppSshKey(environmentId);
+  const key = state.kind === "ready" ? state.key : null;
+  return (
+    <WelcomeSection title={gt`SSH`}>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex min-h-10 items-center gap-3 py-1">
+          <RowIcon>
+            <KeyRoundIcon className="size-4" />
+          </RowIcon>
+          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+            <T>Use Git and SSH with your keys</T>
+          </span>
+          <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
+            {open ? gt`Hide` : gt`Set up`}
+            <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel>
+          <ol className="space-y-5 pt-2 pb-3 pl-8">
+            <SetupStep step={1}>
+              <p className="text-sm text-foreground">
+                <AppSshKeyDescription />
+              </p>
+              <div className="w-full">
+                <AppSshKeyContent allowed={allowed} state={state} />
+              </div>
+            </SetupStep>
+            {key === null ? null : (
+              <SetupStep step={2}>
+                <p className="text-sm text-foreground">
+                  <HostSshAgentDescription connected={key.hostAgentConnected} />
+                </p>
+                <div className="w-full">
+                  <HostSshAgentContent sshKey={key} machine={machine} />
+                </div>
+              </SetupStep>
+            )}
+          </ol>
+        </CollapsiblePanel>
+      </Collapsible>
+    </WelcomeSection>
+  );
+}
+
 function PhoneSection() {
   const gt = useGT();
   const [open, setOpen] = useState(false);
@@ -1183,14 +1253,14 @@ function PhoneSection() {
         <CollapsiblePanel>
           <div className="flex items-center gap-8 pt-2 pb-3 pl-8">
             <ol className="min-w-0 flex-1 space-y-5">
-              <PhoneStep step={1}>
+              <SetupStep step={1}>
                 <p className="text-sm text-foreground">
                   <T>Scan with your phone to get the T3 Code app.</T>
                 </p>
-              </PhoneStep>
-              <PhoneStep step={2}>
+              </SetupStep>
+              <SetupStep step={2}>
                 <PhonePairing />
-              </PhoneStep>
+              </SetupStep>
             </ol>
             {/* One code for both stores: the link opens the store that matches the phone. */}
             <div className="shrink-0 rounded-lg bg-white p-1.5">
@@ -1209,7 +1279,7 @@ function PhoneSection() {
   );
 }
 
-function PhoneStep({ step, children }: { readonly step: number; readonly children: ReactNode }) {
+function SetupStep({ step, children }: { readonly step: number; readonly children: ReactNode }) {
   return (
     <li className="flex gap-3">
       <span className="w-3 shrink-0 text-sm text-muted-foreground tabular-nums">{step}</span>

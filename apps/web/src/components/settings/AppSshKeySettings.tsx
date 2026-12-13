@@ -36,6 +36,11 @@ export function AppSshKeySettings({
   readonly environmentId: EnvironmentId;
   readonly machine: string | null;
 }) {
+  const { allowed, state } = useAppSshKey(environmentId);
+  return <AppSshKeyView allowed={allowed} state={state} machine={machine} />;
+}
+
+export function useAppSshKey(environmentId: EnvironmentId) {
   const allowed = useAtomValue(serverEnvironment.getSshKey.permissionAtom(environmentId));
   const key = useEnvironmentQuery(
     allowed ? serverEnvironment.sshKey({ environmentId, input: {} }) : null,
@@ -48,7 +53,7 @@ export function AppSshKeySettings({
     : key.error !== null
       ? { kind: "failed", message: key.error }
       : { kind: "loading" };
-  return <AppSshKeyView allowed={allowed} state={state} machine={machine} />;
+  return { allowed, state };
 }
 
 export function AppSshKeyView({
@@ -62,106 +67,145 @@ export function AppSshKeyView({
 }) {
   const gt = useGT();
   const setting = useSearchableSetting();
-  const app = APP_BASE_NAME;
   const key = state.kind === "ready" ? state.key : null;
   return (
     <SettingsSection id={setting("app-ssh-key").id} title={gt`SSH`}>
-      <SettingsRow
-        title={gt`App SSH key`}
-        description={
-          <T>
-            <Var>{app}</Var> runs in a sandbox without your <code>~/.ssh</code>, so Git and SSH
-            connections sign with this key. Add it to your Git host, or to a server's{" "}
-            <code>authorized_keys</code>.
-          </T>
-        }
-      >
-        {!allowed ? (
-          <p className="text-muted-foreground text-sm">
-            <T>This connection cannot read the app's SSH key.</T>
-          </p>
-        ) : state.kind === "loading" ? (
-          <p className="text-muted-foreground text-sm">
-            <T>Loading the SSH key…</T>
-          </p>
-        ) : state.kind === "none" ? (
-          <p className="text-muted-foreground text-sm">
-            <T>This server uses its own SSH setup.</T>
-          </p>
-        ) : state.kind === "failed" ? (
-          <p className="text-destructive-foreground text-sm">
-            {state.message ?? gt`Could not read the SSH key.`}
-          </p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <PublicKey publicKey={state.key.publicKey} />
-            <div className="flex flex-wrap gap-2">
-              {FORGE_KEY_PAGES.map((forge) => (
-                <Button
-                  key={forge.name}
-                  size="xs"
-                  variant="outline"
-                  render={<a href={forge.url} target="_blank" rel="noreferrer" />}
-                >
-                  <ExternalLinkIcon />
-                  {gt`Add to ${{ forge: forge.name }}`}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
+      <SettingsRow title={gt`App SSH key`} description={<AppSshKeyDescription />}>
+        <AppSshKeyContent allowed={allowed} state={state} />
       </SettingsRow>
       {key === null ? null : (
         <SettingsRow
           title={gt`Host SSH agent`}
-          description={
-            key.hostAgentConnected ? (
-              <T>
-                Connected: <Var>{app}</Var> can sign with the keys loaded in your SSH agent, but
-                can't read them.
-              </T>
-            ) : (
-              <T>
-                Optional: let <Var>{app}</Var> sign with the keys loaded in your SSH agent. It can
-                use them while it runs, but never read them.
-              </T>
-            )
-          }
+          description={<HostSshAgentDescription connected={key.hostAgentConnected} />}
         >
-          <div className="flex flex-col gap-2">
-            <p className="text-muted-foreground text-sm">
-              {key.hostAgentConnected ? (
-                machine === null ? (
-                  <T>
-                    To stop, run this in a terminal on this computer, then restart <Var>{app}</Var>.
-                  </T>
-                ) : (
-                  <T>
-                    To stop, run this in a terminal on <Var>{machine}</Var>, then restart{" "}
-                    <Var>{app}</Var> there.
-                  </T>
-                )
-              ) : machine === null ? (
-                <T>
-                  Run this in a terminal on this computer, then restart <Var>{app}</Var>.
-                </T>
-              ) : (
-                <T>
-                  Run this in a terminal on <Var>{machine}</Var>, then restart <Var>{app}</Var>{" "}
-                  there.
-                </T>
-              )}
-            </p>
-            <CommandBlock
-              command={
-                key.hostAgentConnected ? key.hostAgentRevokeCommand : key.hostAgentGrantCommand
-              }
-              wrap
-            />
-          </div>
+          <HostSshAgentContent sshKey={key} machine={machine} />
         </SettingsRow>
       )}
     </SettingsSection>
+  );
+}
+
+export function AppSshKeyDescription() {
+  const app = APP_BASE_NAME;
+  return (
+    <T>
+      <Var>{app}</Var> runs in a sandbox without your <code>~/.ssh</code>, so Git and SSH
+      connections sign with this key. Add it to your Git host, or to a server's{" "}
+      <code>authorized_keys</code>.
+    </T>
+  );
+}
+
+export function AppSshKeyContent({
+  allowed,
+  state,
+}: {
+  readonly allowed: boolean;
+  readonly state: KeyState;
+}) {
+  const gt = useGT();
+  if (!allowed) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        <T>This connection cannot read the app's SSH key.</T>
+      </p>
+    );
+  }
+  if (state.kind === "loading") {
+    return (
+      <p className="text-muted-foreground text-sm">
+        <T>Loading the SSH key…</T>
+      </p>
+    );
+  }
+  if (state.kind === "none") {
+    return (
+      <p className="text-muted-foreground text-sm">
+        <T>This server uses its own SSH setup.</T>
+      </p>
+    );
+  }
+  if (state.kind === "failed") {
+    return (
+      <p className="text-destructive-foreground text-sm">
+        {state.message ?? gt`Could not read the SSH key.`}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <PublicKey publicKey={state.key.publicKey} />
+      <div className="flex flex-wrap gap-2">
+        {FORGE_KEY_PAGES.map((forge) => (
+          <Button
+            key={forge.name}
+            size="xs"
+            variant="outline"
+            render={<a href={forge.url} target="_blank" rel="noreferrer" />}
+          >
+            <ExternalLinkIcon />
+            {gt`Add to ${{ forge: forge.name }}`}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function HostSshAgentDescription({ connected }: { readonly connected: boolean }) {
+  const app = APP_BASE_NAME;
+  return connected ? (
+    <T>
+      Connected: <Var>{app}</Var> can sign with the keys loaded in your SSH agent, but can't read
+      them.
+    </T>
+  ) : (
+    <T>
+      Optional: let <Var>{app}</Var> sign with the keys loaded in your SSH agent. It can use them
+      while it runs, but never read them.
+    </T>
+  );
+}
+
+export function HostSshAgentContent({
+  sshKey,
+  machine,
+}: {
+  readonly sshKey: ServerSshKey;
+  readonly machine: string | null;
+}) {
+  const app = APP_BASE_NAME;
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-muted-foreground text-sm">
+        {sshKey.hostAgentConnected ? (
+          machine === null ? (
+            <T>
+              To stop, run this in a terminal on this computer, then restart <Var>{app}</Var>.
+            </T>
+          ) : (
+            <T>
+              To stop, run this in a terminal on <Var>{machine}</Var>, then restart <Var>{app}</Var>{" "}
+              there.
+            </T>
+          )
+        ) : machine === null ? (
+          <T>
+            Run this in a terminal on this computer, then restart <Var>{app}</Var>.
+          </T>
+        ) : (
+          <T>
+            Run this in a terminal on <Var>{machine}</Var>, then restart <Var>{app}</Var> there.
+          </T>
+        )}
+      </p>
+      <CommandBlock
+        command={
+          sshKey.hostAgentConnected ? sshKey.hostAgentRevokeCommand : sshKey.hostAgentGrantCommand
+        }
+        wrap
+      />
+    </div>
   );
 }
 
