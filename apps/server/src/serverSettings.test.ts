@@ -1821,6 +1821,45 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }),
   );
 
+  it.effect(
+    "sets and removes one secret variable without touching an instance's other secrets",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const driver = ProviderDriverKind.make("claudeAgent");
+        const instanceId = ProviderInstanceId.make("claudeAgent");
+        const variable = { instanceId, driver, name: "CLAUDE_CODE_OAUTH_TOKEN" };
+        const environment = () =>
+          service.getSettings.pipe(
+            Effect.map((settings) =>
+              settings.providerInstances[instanceId]?.environment?.map(({ name, value }) => [
+                name,
+                value,
+              ]),
+            ),
+          );
+        // The built-in default instance has no saved entry until something is saved on it.
+        yield* service.updateProviderInstanceSecretVariable({ ...variable, value: "token-one" });
+        assert.deepEqual(yield* environment(), [["CLAUDE_CODE_OAUTH_TOKEN", "token-one"]]);
+        yield* service.updateProviderInstanceSecretVariable({
+          ...variable,
+          name: "OTHER",
+          value: "other-secret",
+        });
+        yield* service.updateProviderInstanceSecretVariable({ ...variable, value: "token-two" });
+        assert.deepEqual(yield* environment(), [
+          ["OTHER", "other-secret"],
+          ["CLAUDE_CODE_OAUTH_TOKEN", "token-two"],
+        ]);
+        const disk = yield* fs.readFileString(config.settingsPath);
+        assert.notInclude(disk, "token-two");
+        yield* service.updateProviderInstanceSecretVariable({ ...variable, value: null });
+        assert.deepEqual(yield* environment(), [["OTHER", "other-secret"]]);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("folds legacy project overrides into projectSettingsOverrides once", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;

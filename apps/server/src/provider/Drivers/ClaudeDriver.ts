@@ -20,6 +20,7 @@ import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGenerat
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
+import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import {
@@ -69,7 +70,7 @@ import {
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
-import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { CLAUDE_OAUTH_TOKEN_VARIABLE, makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 import { customClaudeApiEndpointHost } from "./ClaudeSkills.ts";
@@ -98,7 +99,8 @@ export type ClaudeDriverEnv =
   | ModelCatalog.ModelCatalog
   | Path.Path
   | ProviderEventLoggers.ProviderEventLoggers
-  | ServerConfig.ServerConfig;
+  | ServerConfig.ServerConfig
+  | ServerSettings.ServerSettingsService;
 
 export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.Path> = {
   driverKind: DRIVER_KIND,
@@ -122,6 +124,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const host = yield* ProviderHost.ProviderHost;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     // The server cwd is $HOME in packaged desktop builds, and `claude`
     // wrappers that scope themselves to their cwd refuse to run there.
     const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -483,6 +486,20 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       credentialKey: continuationGroupKey,
       binaryPath: effectiveConfig.binaryPath,
       environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
+      savedToken:
+        environment
+          .findLast((variable) => variable.name === CLAUDE_OAUTH_TOKEN_VARIABLE)
+          ?.value.trim() || undefined,
+      inheritsToken: Boolean((yield* HostProcess.Environment)[CLAUDE_OAUTH_TOKEN_VARIABLE]?.trim()),
+      saveToken: (token) =>
+        serverSettings
+          .updateProviderInstanceSecretVariable({
+            instanceId,
+            driver: DRIVER_KIND,
+            name: CLAUDE_OAUTH_TOKEN_VARIABLE,
+            value: token,
+          })
+          .pipe(Effect.asVoid),
       onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignore,

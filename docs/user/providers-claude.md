@@ -8,8 +8,24 @@ Click **Set up** next to Claude Code on the Welcome page, or open Claude Code in
 
 - Sign-in happens at claude.ai in your browser. T3 Code never asks for your Claude password.
 - **Another device**: claude.ai shows a code after you sign in. Paste it into T3 Code.
-- **Sign-in method**: Choose **Claude subscription** or **Anthropic Console**.
+- **Sign-in method**: Choose **Claude subscription**, **Anthropic Console**, **Single sign-on**, or a [long-lived token](#sign-in-with-a-long-lived-token).
 - You can still run `claude auth login` yourself, or choose **Do it in a terminal instead**. See [provider setup](./install.md#providers).
+
+### Sign in with a long-lived token
+
+Use this when signing in with a browser is awkward, such as on a remote server.
+
+1. Run `claude setup-token` in a terminal on any computer, and finish the sign-in it opens.
+2. Choose **Long-lived token** as the sign-in method, and paste the token it prints.
+
+Remove `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` first if you use them: Claude prefers them to the token.
+
+T3 Code stores the token as a sensitive `CLAUDE_CODE_OAUTH_TOKEN` variable of that one Claude instance, and it also works in VM threads. Saving, replacing, or removing it stops the instance's running sessions.
+
+- Claude uses the token instead of a browser sign-in until you remove it. Paste a new one the same way to replace it.
+- **To remove it**: Choose **Sign out**, which also signs Claude Code out on that machine. To keep that login, delete the variable under **Environment → Variables** in the instance's settings instead.
+- T3 Code refuses an incomplete token, but can't check that Claude accepts it. If it expired or was revoked, your next message shows Claude's sign-in error.
+- If T3 Code was started with `CLAUDE_CODE_OAUTH_TOKEN` in its own environment, unset it there and restart T3 Code to stop using it.
 
 ## Multiple accounts and presets
 

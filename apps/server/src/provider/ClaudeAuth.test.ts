@@ -15,6 +15,7 @@ import { claudeSignInUrl, makeClaudeAuth } from "./ClaudeAuth.ts";
 
 const testLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const owner = "session-1";
+const TOKEN = `sk-ant-oat01-${"test_token-".repeat(8)}0123456`;
 const PRINTED_URL = "https://claude.ai/oauth/authorize?abc123";
 const OPENED_URL =
   "https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A40123%2Fcallback&state=s";
@@ -51,7 +52,12 @@ esac
 `;
 
 const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
-  options: { readonly statusSaysSignedOut?: boolean } = {},
+  options: {
+    readonly statusSaysSignedOut?: boolean;
+    readonly savedToken?: string;
+    readonly inheritedToken?: string;
+    readonly environment?: NodeJS.ProcessEnv;
+  } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-claude-auth-" });
@@ -63,14 +69,32 @@ const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
     { mode: 0o755 },
   );
   let changes = 0;
+  const token = options.savedToken ?? options.inheritedToken;
+  const tokenSaves: Array<string | null> = [];
   const controller = yield* makeClaudeAuth({
     instanceId: ProviderInstanceId.make("claudeAgent"),
     credentialKey: `claude:home:${dir}`,
     binaryPath,
-    environment: { PATH: "/usr/bin:/bin", HOME: dir },
-    onChanged: Effect.sync(() => {
-      changes++;
-    }),
+    environment: {
+      PATH: "/usr/bin:/bin",
+      HOME: dir,
+      ...(token === undefined ? {} : { CLAUDE_CODE_OAUTH_TOKEN: token }),
+      ...options.environment,
+    },
+    savedToken: options.savedToken,
+    inheritsToken: options.inheritedToken !== undefined,
+    saveToken: (next) =>
+      Effect.sync(() => {
+        tokenSaves.push(next);
+      }),
+    // Asynchronous like a real re-probe, so it never finishes a flow inside the response to it.
+    onChanged: Effect.yieldNow.pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          changes++;
+        }),
+      ),
+    ),
   }).pipe(Effect.provideService(HostProcess.HomeDirectory, dir));
   const waitFor = (predicate: (state: ProviderAuthState) => boolean) =>
     controller
@@ -81,7 +105,7 @@ const makeHarness = Effect.fn("ClaudeAuth.test.makeHarness")(function* (
       state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled",
   );
   const waiting = waitFor((state) => state.phase === "waiting");
-  return { fs, dir, controller, waiting, finished, changes: () => changes };
+  return { fs, dir, controller, waiting, finished, changes: () => changes, tokenSaves };
 });
 
 // The fixtures are /bin/sh scripts.
@@ -170,6 +194,137 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       assert.strictEqual(state.message, "Signed out of Claude Code.");
       assert.isFalse(yield* fs.exists(`${dir}/signed-in`));
       assert.strictEqual(changes(), 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("a token prompt keeps sessions until a token is saved, and logout still stops them", () =>
+    Effect.gen(function* () {
+      const { controller, waiting } = yield* makeHarness({ savedToken: TOKEN });
+      const stopSessions = Effect.die("Opening a token prompt must not stop sessions.");
+      let closed = 0;
+      const openSession = controller.withAccess!(
+        Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            closed++;
+          }),
+        ),
+      );
+      yield* openSession;
+      yield* controller.start(owner, stopSessions, "setupToken");
+      const prompt = yield* waiting;
+      assert.strictEqual(closed, 0);
+      assert.isFalse(yield* controller.isChangingCredentials!);
+      yield* openSession;
+      yield* controller.cancel(owner, prompt.flowId!);
+      assert.strictEqual(closed, 0);
+
+      // An instance on the same config directory may change the shared login meanwhile.
+      yield* controller.start(owner, stopSessions, "setupToken");
+      yield* waiting;
+      yield* controller.invalidate!;
+      assert.strictEqual(closed, 2);
+      assert.strictEqual((yield* waiting).phase, "waiting");
+
+      yield* openSession;
+      yield* controller.logout(
+        Effect.gen(function* () {
+          assert.isTrue(yield* controller.isChangingCredentials!);
+        }),
+      );
+      assert.strictEqual(closed, 3);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("refuses a malformed long-lived token without echoing it, then takes a good one", () =>
+    Effect.gen(function* () {
+      const { controller, waiting, finished, tokenSaves, changes } = yield* makeHarness({
+        savedToken: TOKEN,
+      });
+      const stopSessions = Effect.die("Pasting a token must not stop other instances' sessions.");
+      yield* controller.start(owner, stopSessions, "setupToken");
+      const prompt = yield* waiting;
+      const paste = (token: string) =>
+        controller.respond!(owner, {
+          instanceId: prompt.instanceId,
+          flowId: prompt.flowId!,
+          interactionId: prompt.interaction!.id,
+          response: { type: "credentials", values: { token } },
+        });
+      for (const token of [
+        "",
+        "sk-ant-api03-secretsecretsecret",
+        `sk-ant-oat01-${"secret".repeat(500)}`,
+        `sk-ant-oat01-${"secret".repeat(16)}\n\nStore this token securely. You won't see it again.`,
+      ]) {
+        const refused = yield* Effect.flip(paste(token));
+        assert.include(refused.detail, "claude setup-token");
+        assert.notInclude(JSON.stringify(refused), "secret");
+      }
+      const firstLine = `sk-ant-oat01-${"secret".repeat(12)}`.slice(0, 80);
+      const partial = yield* Effect.flip(paste(firstLine));
+      assert.include(partial.detail, "looks incomplete");
+      assert.notInclude(JSON.stringify(partial), "secret");
+      // The token already saved rebuilds nothing, so the flow finishes by itself.
+      yield* paste(`  ${TOKEN.slice(0, 80)}\r\n  ${TOKEN.slice(80)}\n`);
+      const done = yield* finished;
+      assert.strictEqual(done.phase, "succeeded");
+      assert.notInclude(JSON.stringify(done), TOKEN);
+      assert.deepEqual(tokenSaves, []);
+      assert.strictEqual(changes(), 1);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("refuses a browser sign-in that a token would override, before stopping sessions", () =>
+    Effect.gen(function* () {
+      const stopSessions = Effect.die("A refused sign-in must not stop sessions.");
+      const saved = yield* makeHarness({ savedToken: TOKEN });
+      const inherited = yield* makeHarness({ inheritedToken: TOKEN });
+      for (const methodId of [undefined, "claudeai", "console", "sso"]) {
+        for (const { controller } of [saved, inherited]) {
+          const refused = yield* Effect.flip(controller.start(owner, stopSessions, methodId));
+          assert.include(refused.detail, "override this sign-in");
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("logout removes only a token saved for the instance", () =>
+    Effect.gen(function* () {
+      const saved = yield* makeHarness({ savedToken: TOKEN });
+      yield* saved.fs.writeFileString(`${saved.dir}/signed-in`, "");
+      yield* saved.controller.logout(Effect.void);
+      assert.deepEqual(saved.tokenSaves, [null]);
+      assert.isFalse(yield* saved.fs.exists(`${saved.dir}/signed-in`));
+
+      const inherited = yield* makeHarness({ inheritedToken: TOKEN });
+      const refused = yield* Effect.flip(inherited.controller.logout(Effect.void));
+      assert.include(refused.detail, "T3 Code can't remove");
+      assert.deepEqual(inherited.tokenSaves, []);
+
+      const both = yield* makeHarness({ savedToken: TOKEN, inheritedToken: TOKEN });
+      const still = yield* Effect.flip(both.controller.logout(Effect.void));
+      assert.include(still.detail, "The saved token was removed, but");
+      assert.deepEqual(both.tokenSaves, [null]);
+
+      const broken = yield* makeHarness({ savedToken: TOKEN });
+      yield* broken.fs.writeFileString(`${broken.dir}/claude`, "#!/bin/sh\nexit 1\n");
+      const partial = yield* Effect.flip(broken.controller.logout(Effect.void));
+      assert.include(partial.detail, "its own login may remain");
+      assert.deepEqual(broken.tokenSaves, [null]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("refuses a token that a key would override", () =>
+    Effect.gen(function* () {
+      const withKey = yield* makeHarness({ environment: { ANTHROPIC_API_KEY: "sk-key" } });
+      const refused = yield* Effect.flip(
+        withKey.controller.start(owner, Effect.void, "setupToken"),
+      );
+      assert.include(refused.detail, "ANTHROPIC_API_KEY");
+      assert.notInclude(JSON.stringify(refused), "sk-key");
+      const emptyKey = yield* makeHarness({ environment: { ANTHROPIC_API_KEY: "" } });
+      yield* emptyKey.controller.start(owner, Effect.void, "setupToken");
+      assert.strictEqual((yield* emptyKey.waiting).phase, "waiting");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

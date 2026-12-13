@@ -11,6 +11,7 @@ import {
   EnvironmentId,
   type ClaudeSettings,
   type CodexSettings,
+  type ProviderAuthState,
   ProviderDriverKind,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
@@ -31,9 +32,11 @@ import * as Scope from "effect/Scope";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
@@ -431,6 +434,100 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         version: "2.1.219",
       });
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live.skipIf(windowsHost)(
+    "a pasted Claude token survives the rebuild its own save causes, and only that instance is rebuilt",
+    () =>
+      Effect.gen(function* () {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const fixtures = yield* makeTildeProviderFixtures();
+        const token = `sk-ant-oat01-${"test_token-".repeat(8)}0123456`;
+        const claudeId = ProviderInstanceId.make("claude_token");
+        const siblingId = ProviderInstanceId.make("claude_sibling");
+        const kept = { name: "KEPT", value: "1", sensitive: false };
+        const entry = {
+          driver: ClaudeDriver.driverKind,
+          displayName: "Work",
+          environment: [kept],
+          config: makeClaudeConfig({
+            enabled: true,
+            binaryPath: fixtures.claudeBinaryPath,
+            homePath: fixtures.claudeHomePath,
+          }),
+        };
+        // The two share a config directory, so they share the CLI's login.
+        for (const instanceId of [claudeId, siblingId]) {
+          yield* settings.updateProviderInstance({
+            operation: "upsert",
+            instanceId,
+            instance: entry,
+          });
+        }
+        const stored = (yield* settings.getSettings).providerInstances[claudeId];
+        const registryScope = yield* Effect.scope;
+        let reconcile: Effect.Effect<void> = Effect.void;
+        // Like the live settings watcher: the rebuild runs beside the save, not inside it.
+        const watchedSettings = ServerSettings.ServerSettingsService.of({
+          ...settings,
+          updateProviderInstanceSecretVariable: (variable) =>
+            settings
+              .updateProviderInstanceSecretVariable(variable)
+              .pipe(Effect.tap(() => reconcile.pipe(Effect.forkIn(registryScope)))),
+        });
+        const { registry, mutator } = yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
+          drivers: [ClaudeDriver],
+          configMap: (yield* settings.getSettings).providerInstances,
+        }).pipe(Effect.provideService(ServerSettings.ServerSettingsService, watchedSettings));
+        reconcile = settings.getSettings.pipe(
+          Effect.flatMap((current) => mutator.reconcile(current.providerInstances)),
+          Effect.orDie,
+        );
+        const before = (yield* registry.getInstance(claudeId))!;
+        const sibling = yield* registry.getInstance(siblingId);
+        const seen: Array<string> = [];
+        const prompted = yield* Deferred.make<ProviderAuthState>();
+        yield* before.auth!.subscribe("owner").pipe(
+          Stream.runForEach((state) => {
+            seen.push(state.phase);
+            return state.phase === "waiting" ? Deferred.succeed(prompted, state) : Effect.void;
+          }),
+          Effect.forkScoped,
+        );
+        const changes = yield* registry.subscribeChanges;
+        yield* before.auth!.start("owner", Effect.void, "setupToken");
+        const prompt = yield* Deferred.await(prompted);
+        yield* before.auth!.respond!("owner", {
+          instanceId: claudeId,
+          flowId: prompt.flowId!,
+          interactionId: prompt.interaction!.id,
+          response: { type: "credentials", values: { token } },
+        });
+        yield* PubSub.take(changes);
+
+        expect(seen.at(-1)).toBe("verifying");
+        const after = (yield* registry.getInstance(claudeId))!;
+        expect(after).not.toBe(before);
+        expect(yield* registry.getInstance(siblingId)).toBe(sibling);
+        expect(yield* after.vmApiCredential!({ refresh: false })).toEqual({
+          type: "oauth",
+          accessToken: token,
+        });
+        const state = yield* after
+          .auth!.subscribe("owner")
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+        expect(state.phase).toBe("succeeded");
+        const saved = yield* settings.getSettings;
+        expect(saved.providerInstances[claudeId]).toEqual({
+          ...stored,
+          environment: [kept, { name: "CLAUDE_CODE_OAUTH_TOKEN", value: token, sensitive: true }],
+        });
+        expect(
+          JSON.stringify(
+            ServerSettings.redactServerSettingsForClient(saved, { secretReferences: true }),
+          ),
+        ).not.toContain(token);
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
   it.live("keeps usage and uncapped efforts when the CLI rejects get_settings", () =>

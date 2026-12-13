@@ -48,6 +48,7 @@ import {
   spawnAndCollect,
   type ServerProviderDraft,
 } from "@t3tools/provider-core/server/snapshotProbe";
+import { CLAUDE_OAUTH_TOKEN_VARIABLE } from "./ClaudeAuth.ts";
 import { resolveClaudeSdkExecutablePath } from "./Drivers/ClaudeExecutable.ts";
 import {
   claudeSignedOutMessage,
@@ -203,6 +204,10 @@ function claudeAuthMetadata(input: {
       type: input.subscriptionType,
       label: formatClaudeSubscriptionAuthLabel(input.subscriptionType),
     };
+  }
+
+  if (input.authMethod === CLAUDE_OAUTH_TOKEN_VARIABLE) {
+    return { type: "oauthToken", label: "Claude long-lived token" };
   }
 
   return undefined;

@@ -283,6 +283,34 @@ export function applyProviderInstanceMutation(
   return { ...settings, providerInstances, projectSettingsOverrides };
 }
 
+interface ProviderInstanceSecretVariable {
+  readonly instanceId: ProviderInstanceId;
+  /** The driver of a built-in default instance that has no saved entry yet. */
+  readonly driver: ProviderDriverKind;
+  readonly name: string;
+  /** `null` removes the variable. */
+  readonly value: string | null;
+}
+
+/** `settings` with one sensitive variable of a provider instance set or removed; the rest is kept. */
+function setProviderInstanceSecretVariable(
+  settings: ServerSettings,
+  { instanceId, driver, name, value }: ProviderInstanceSecretVariable,
+): ServerSettings {
+  const saved = settings.providerInstances[instanceId];
+  if (saved === undefined && value === null) return settings;
+  const { environment = [], ...instance } = saved ?? { driver };
+  const others = environment.filter((variable) => variable.name !== name);
+  return applyProviderInstanceMutation(settings, {
+    operation: "upsert",
+    instanceId,
+    instance: {
+      ...instance,
+      environment: value === null ? others : [...others, { name, value, sensitive: true }],
+    },
+  });
+}
+
 /** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
 function setProjectMcpServer(
   settings: ServerSettings,
@@ -379,6 +407,11 @@ export class ServerSettingsService extends Context.Service<
       patch?: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** One sensitive variable of an instance, set on the latest settings so no other change is lost. */
+    readonly updateProviderInstanceSecretVariable: (
+      variable: ProviderInstanceSecretVariable,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
     readonly updateProjectMcpServer: (
       projectId: ProjectId,
@@ -456,6 +489,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           const patched = applyServerSettingsPatch(currentSettings, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
+      ),
+    updateProviderInstanceSecretVariable: (variable) =>
+      updateTestSettings((currentSettings) =>
+        Effect.succeed(setProviderInstanceSecretVariable(currentSettings, variable)),
       ),
     updateProjectMcpServer: (projectId, name, server) =>
       updateTestSettings((currentSettings) =>
@@ -1780,6 +1817,10 @@ const make = Effect.gen(function* () {
           const patched = applyServerSettingsPatch(current, patch);
           return applyProviderInstanceMutation(patched, mutation);
         }),
+      ),
+    updateProviderInstanceSecretVariable: (variable) =>
+      updateAndPersistSettings({}, (current) =>
+        Effect.succeed(setProviderInstanceSecretVariable(current, variable)),
       ),
     updateProjectMcpServer: (projectId, name, server) =>
       updateAndPersistSettings({}, (current) =>
