@@ -28,7 +28,7 @@ VM threads use [Firecracker](https://firecracker-microvm.github.io/), need a Lin
 ## Requirements
 
 - A T3 Code server on x86-64 Linux. The VM runs where the server runs; any client can use it, locally or remotely.
-- In the [Flatpak](./flatpak.md), the app's access to run programs on the host (`org.freedesktop.Flatpak`, on unless you removed it): its server runs VMs from the host, never from inside the sandbox.
+- In the [Flatpak](./flatpak.md), F10 Code's [VM helper](./flatpak.md#vm-threads) on the host, which **Availability** shows how to install. The Flatpak runs VMs isolated only, and brings its own `git`, squashfs-tools and e2fsprogs.
 - KVM: the server's user must be able to read and write `/dev/kvm`. On most distributions, add yourself to the `kvm` group (`sudo usermod -aG kvm "$USER"`), log out and back in, and restart the server. VM threads need no root access otherwise, except to install the VM launcher package on [Ubuntu](#isolated-vms-on-ubuntu).
 - For the isolated level: user namespaces, Landlock, and 65,536 subordinate user and group IDs for your user in `/etc/subuid` and `/etc/subgid`. Fedora gives each new user these. If yours has none, **Availability** shows a `sudo usermod --add-subuids … --add-subgids …` command that adds a free range. Without them, VMs run contained where systemd can sandbox a user service and the kernel is Linux 7.1 or later (Landlock ABI 9), and otherwise don't start, with **Availability** saying why. Ubuntu needs F10 Code's VM launcher package first; see [Isolated VMs on Ubuntu](#isolated-vms-on-ubuntu).
 - A systemd user manager: each VM runs as a systemd user service of the server's user, started through F10 Code's VM launcher, `f10-vm-launch`. Desktop sessions have one. On a headless server, run `sudo loginctl enable-linger "$(id -un)"` so it starts at boot and outlives your SSH sessions.
@@ -40,7 +40,7 @@ Check **Settings → VM threads → Availability** to see whether the server is 
 
 ## The VM image
 
-The first VM thread you start downloads the VM image from f10code.app, about 90 MB; the thread shows **VM · Downloading image** until it's done, and its first turn waits for it. **Availability** in the VM isolation settings says when the image isn't downloaded yet. The image goes in a folder of its own in `vm/images` in the server's home folder (`~/.f10` unless you changed it), using less than 1 GB of disk space:
+The first VM thread you start downloads the VM image from f10code.app, about 90 MB; the thread shows **VM · Downloading image** until it's done, and its first turn waits for it. **Availability** in the VM isolation settings says when the image isn't downloaded yet. The image goes in a folder of its own in `vm/images` in the server's home folder (`~/.f10` unless you changed it; in the Flatpak, `~/.var/app/app.f10code.F10Code/data/f10`), using less than 1 GB of disk space:
 
 - `rootfs.ext4`: the VM's file system (Debian with Node.js, Git, and curl), built by F10 Code's CI from `packages/vm-firecracker/image/Containerfile` for your version.
 - `vmlinux` and `firecracker`: the VM kernel and Firecracker.
@@ -118,7 +118,7 @@ Other ways to start one:
 - The VM starts with the first turn or terminal. It hibernates once nothing has used it for the **Idle timeout** (2 minutes by default): no turn, open terminal, running command, or connection a process in the VM holds open to the internet or to T3 Code. Background work the agent waits on keeps the VM running. Claude hibernates with the VM and picks up where it left off on the next turn. A stopped VM keeps its disk and starts again on the next turn.
 - Hibernating writes the memory the VM has used to disk (up to its **Memory** setting) and stops it, and the next turn or terminal resumes it in well under a second, with whatever the agent left running, such as a database or a dev server. Its clock catches up with the host's within a second of resuming. A saved VM shows **VM · Hibernated** and stays saved across a T3 Code server restart, for up to 7 days (less when disk space runs short). A VM starts fresh instead after **Stop VM**, **Delete VM**, or archiving the thread, after an update that changes the VM image or a change to its vCPUs or Memory, or when it can't be resumed or there isn't room on disk to save it.
 - **Stop** interrupts the agent in the VM. **Force stop** stops the whole VM with everything the agent started in it; the disk stays.
-- Stopping the T3 Code server saves its running VMs the same way, even ones with an open terminal or a running turn, which end with the server. A VM that takes too long to save is stopped and starts fresh. A turn the restart interrupted [continues](./updating.md#continue-threads-after-restarts) as in other threads.
+- Stopping the T3 Code server saves its running VMs the same way, even ones with an open terminal or a running turn, which end with the server. A VM that takes too long to save is stopped and starts fresh, and so are the VMs of a server that ends without stopping them, such as in a crash: the next server start stops them, and their disks stay. A turn the restart interrupted [continues](./updating.md#continue-threads-after-restarts) as in other threads.
 - Images and PDFs you attach reach Claude as usual. Other files are copied into the VM under `/home/agent/.t3/attachments`, and the agent gets that path.
 
 ## Terminal
