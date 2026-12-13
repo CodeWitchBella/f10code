@@ -23844,7 +23844,12 @@
   ],
   "b0bb051066e940ab": "ssh clave clave pública agente flatpak sandbox clave de despliegue authorized_keys",
   "5385fd1cda4c69be": "Pulsa Enter para añadir esta carpeta. Debe existir ya: créala primero si no existe.",
-  "c0506a43c357e117": [
+  "b9f82046054d47ef": [
+    "Déjalo vacío para clonar en la carpeta de proyectos propia de la app. En otro lugar, ",
+    ["app"],
+    " solo clona en una carpeta a la que le hayas dado acceso; un clon allí muestra el comando que debes ejecutar."
+  ],
+  "cf3fabe3ef2b5165": [
     {
       "i": 1,
       "v": "v"
@@ -23858,14 +23863,14 @@
         "v": "v"
       }
     },
-    ". Crea la carpeta en este equipo si no existe, porque Flatpak omite las carpetas que faltan. Luego ejecuta esto en una terminal, reinicia ",
+    ". Crea la carpeta en este equipo si no existe, porque Flatpak omite las carpetas que faltan. Debe ser una carpeta real, no un enlace a una. Luego ejecuta esto en una terminal, reinicia ",
     {
       "i": 4,
       "v": "v"
     },
     " y vuelve a intentarlo."
   ],
-  "87d1a15b4bc74ec1": [
+  "7ffac5fd3156c9bc": [
     {
       "i": 1,
       "v": "v"
@@ -23884,16 +23889,11 @@
       "i": 4,
       "v": "v"
     },
-    " si no existe, porque Flatpak omite las carpetas que faltan. Luego ejecuta esto en una terminal allí, reinicia ",
+    " si no existe, porque Flatpak omite las carpetas que faltan. Debe ser una carpeta real, no un enlace a una. Luego ejecuta esto en una terminal allí, reinicia ",
     {
       "i": 5,
       "v": "v"
     },
     " allí y vuelve a intentarlo."
-  ],
-  "b9f82046054d47ef": [
-    "Déjalo vacío para clonar en la carpeta de proyectos propia de la app. En otro lugar, ",
-    ["app"],
-    " solo clona en una carpeta a la que le hayas dado acceso; un clon allí muestra el comando que debes ejecutar."
   ]
 }

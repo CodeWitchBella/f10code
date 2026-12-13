@@ -100,3 +100,36 @@ export function composeHostFolderOverride(
     revokeCommand: command("nofilesystem"),
   };
 }
+
+/**
+ * The host folders a sandbox sees, from `/.flatpak-info`'s `[Context] filesystems=`: the manifest's
+ * grants merged with `flatpak override` ones. `"all"` for `host`. Only folder grants count; `xdg-*`
+ * and the like are left out, so a folder under one asks for its own grant.
+ */
+export function flatpakFolderGrants(
+  flatpakInfo: string,
+  homeDirectory: string,
+): ReadonlyArray<string> | "all" {
+  let section = "";
+  const grants: Array<string> = [];
+  for (const rawLine of flatpakInfo.split("\n")) {
+    const line = rawLine.trim();
+    if (line.startsWith("[")) {
+      section = line;
+      continue;
+    }
+    if (section !== "[Context]" || !line.startsWith("filesystems=")) continue;
+    for (const entry of line.slice("filesystems=".length).split(";")) {
+      const grant = entry.trim().replace(/:(?:ro|rw|create)$/u, "");
+      if (grant === "" || grant.startsWith("!")) continue;
+      if (grant === "host") return "all";
+      if (grant === "home" || grant === "~") grants.push(normalizePosix(homeDirectory));
+      else if (grant.startsWith("~/")) grants.push(normalizePosix(homeDirectory + grant.slice(1)));
+      else if (grant.startsWith("/")) grants.push(normalizePosix(grant));
+    }
+  }
+  return grants;
+}
+
+export const isInsideFolder = (path: string, folder: string) =>
+  isSameOrInside(withHomeAlias(normalizePosix(path)), withHomeAlias(normalizePosix(folder)));

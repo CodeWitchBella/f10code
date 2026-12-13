@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { composeHostFolderOverride } from "./flatpakOverride.ts";
+import { composeHostFolderOverride, flatpakFolderGrants } from "./flatpakOverride.ts";
 
 const HOME = "/home/ada";
 
@@ -132,5 +132,28 @@ describe("composeHostFolderOverride", () => {
     expect(composeHostFolderOverride("/home/ada", "/home/ada/")).toMatchObject({
       kind: "refused",
     });
+  });
+});
+
+describe("flatpakFolderGrants", () => {
+  it("reads the folder grants of the keyfile's Context, overrides included", () => {
+    const info = [
+      "[Application]",
+      "name=app.f10code.F10Code",
+      "filesystems=/not/context;",
+      "",
+      "[Context]",
+      "shared=ipc;",
+      "filesystems=xdg-download;~/code:ro;/srv/projects;!/srv/projects/private;home;/data:create;",
+      "",
+    ].join("\n");
+    expect(flatpakFolderGrants(info, HOME)).toEqual([
+      `${HOME}/code`,
+      "/srv/projects",
+      HOME,
+      "/data",
+    ]);
+    expect(flatpakFolderGrants("[Context]\nfilesystems=host;\n", HOME)).toBe("all");
+    expect(flatpakFolderGrants("[Context]\nshared=ipc;\n", HOME)).toEqual([]);
   });
 });

@@ -23681,7 +23681,12 @@
   ],
   "b0bb051066e940ab": "ssh nyckel publik nyckel agent flatpak sandlåda sandbox deploy-nyckel authorized_keys",
   "5385fd1cda4c69be": "Tryck på Enter för att lägga till den här mappen. Den måste redan finnas: skapa den först om den inte gör det.",
-  "c0506a43c357e117": [
+  "b9f82046054d47ef": [
+    "Lämna tomt för att klona till appens egen projektmapp. På andra ställen klonar ",
+    ["app"],
+    " bara till en mapp som du har gett den åtkomst till; en klon dit visar kommandot att köra."
+  ],
+  "cf3fabe3ef2b5165": [
     {
       "i": 1,
       "v": "v"
@@ -23695,14 +23700,14 @@
         "v": "v"
       }
     },
-    " än. Skapa mappen på den här datorn om den saknas, eftersom Flatpak hoppar över mappar som saknas. Kör sedan det här i en terminal, starta om ",
+    " än. Skapa mappen på den här datorn om den saknas, eftersom Flatpak hoppar över mappar som saknas. Det måste vara en riktig mapp, inte en länk till en. Kör sedan det här i en terminal, starta om ",
     {
       "i": 4,
       "v": "v"
     },
     " och försök igen."
   ],
-  "87d1a15b4bc74ec1": [
+  "7ffac5fd3156c9bc": [
     {
       "i": 1,
       "v": "v"
@@ -23721,16 +23726,11 @@
       "i": 4,
       "v": "v"
     },
-    " om den saknas, eftersom Flatpak hoppar över mappar som saknas. Kör sedan det här i en terminal där, starta om ",
+    " om den saknas, eftersom Flatpak hoppar över mappar som saknas. Det måste vara en riktig mapp, inte en länk till en. Kör sedan det här i en terminal där, starta om ",
     {
       "i": 5,
       "v": "v"
     },
     " där och försök igen."
-  ],
-  "b9f82046054d47ef": [
-    "Lämna tomt för att klona till appens egen projektmapp. På andra ställen klonar ",
-    ["app"],
-    " bara till en mapp som du har gett den åtkomst till; en klon dit visar kommandot att köra."
   ]
 }

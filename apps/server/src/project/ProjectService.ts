@@ -12,7 +12,6 @@ import {
   type ProjectSnapshot,
   type ThreadId,
 } from "@t3tools/contracts";
-import { composeHostFolderOverride } from "@t3tools/shared/flatpakOverride";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
@@ -29,8 +28,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import * as ServerConfig from "../config.ts";
 import { withCommandMetrics } from "../observability/Metrics.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -45,7 +42,8 @@ import {
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import { planThreadDeletion } from "../orchestration-v2/ThreadDeletion.ts";
-import { SandboxMode } from "../sandboxMode.ts";
+import * as HostFolderAccess from "./hostFolderAccess.ts";
+import { hostFolderOverrideMessage } from "./hostFolderAccess.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { deletedProjectOverridePatch } from "../provider/ProjectSettingsOverrideSweep.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
@@ -151,9 +149,7 @@ export class ProjectHostFolderNotVisibleError extends Schema.TaggedError<Project
   { projectId: ProjectId, override: HostFolderOverride },
 ) {
   override get message(): string {
-    return this.override.kind === "command"
-      ? `This app runs in a sandbox and can't see ${this.override.path} yet. Run this on the host, then restart the app: ${this.override.grantCommand}`
-      : `This app runs in a sandbox and can't see ${this.override.path || "that folder"}. ${this.override.reason}`;
+    return hostFolderOverrideMessage(this.override);
   }
 }
 
@@ -185,11 +181,6 @@ export class ProjectService extends Context.Service<
       readonly workspaceRoot: string;
       readonly subdirectory: string | null;
     }) => Effect.Effect<Project, ProjectServiceError>;
-    /** On a sandboxed server, fails unless the clone lands in a folder the host keeps. */
-    readonly requireVisibleCloneDestination: (
-      projectId: ProjectId,
-      destinationPath: string,
-    ) => Effect.Effect<void, ProjectHostFolderNotVisibleError>;
     /** On a sandboxed server, a removed host folder also carries the command revoking its grant. */
     readonly delete: (
       input: ProjectDeleteInput,
@@ -231,8 +222,6 @@ export class ProjectService extends Context.Service<
 >()("t3/project/ProjectService") {}
 
 const FOLDER_SYNC_INTERVAL_MS = 30_000;
-// Where the document portal mounts files and folders it hands a Flatpak app.
-const PORTAL_DOCUMENT_PATH = /^\/run\/(?:user\/\d+|flatpak)\/doc(?:\/|$)/u;
 
 export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
@@ -246,8 +235,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { baseDir } = yield* ServerConfig.ServerConfig;
-  const sandboxMode = yield* SandboxMode;
+  const hostFolders = yield* HostFolderAccess.make;
   const isManagedWorktreePath = yield* makeIsManagedWorktreePath;
   const isWorktreeContainer = yield* makeIsWorktreeContainer.pipe(
     Effect.provide(ProcessRunner.layer),
@@ -668,92 +656,15 @@ export const make = Effect.gen(function* () {
           ),
         );
 
-  // Flatpak grants a symlink's target, so no folder on the way may be one. A link that dangles in
-  // the sandbox (say ~/code/x -> ~/.config) still counts; Silverblue's /home -> var/home is fine.
-  const firstSymlink = Effect.fn("ProjectService.firstSymlink")(function* (target: string) {
-    let current = "/";
-    for (const segment of target.split("/").filter(Boolean)) {
-      current = path.join(current, segment);
-      const info = yield* fileSystem.lstat(current).pipe(Effect.option);
-      if (Option.isNone(info)) return undefined;
-      if (info.value.type !== "SymbolicLink") continue;
-      const link = yield* fileSystem.readLink(current).pipe(Effect.option);
-      if (current === "/home" && Option.exists(link, (to) => path.resolve("/", to) === "/var/home"))
-        continue;
-      return current;
-    }
-    return undefined;
-  });
-
-  const grantableHostFolder = Effect.fn("ProjectService.grantableHostFolder")(function* (
-    workspaceRoot: string,
-    home: string,
-  ) {
-    const override = composeHostFolderOverride(workspaceRoot, home);
-    if (override.kind !== "command") return override;
-    const link = yield* firstSymlink(override.path);
-    if (link === undefined) return override;
-    return {
-      kind: "refused" as const,
-      path: override.path,
-      reason: `${link} is a symbolic link, and Flatpak would grant the folder it points to. Enter the real folder's path.`,
-    };
-  });
-
-  // The sandbox sees a host folder only once the user grants it; one made here is not the host's.
-  // A folder still to be made must go inside the app's own folder or a granted one: any folder
-  // above a grant lives only in the sandbox's temporary home.
   const requireVisibleHostFolder = Effect.fn("ProjectService.requireVisibleHostFolder")(function* (
     projectId: ProjectId,
     workspaceRoot: string,
     createIfMissing: boolean,
   ) {
-    if (!sandboxMode) return;
-    const home = yield* HostProcess.HomeDirectory;
-    const resolved = path.resolve(expandHomePath(workspaceRoot.trim(), home));
-    if (isWithinRoot(path, resolved, baseDir)) return;
-    // A portal path exists in the sandbox, but stands in for the folder only until a restart.
-    if (PORTAL_DOCUMENT_PATH.test(resolved)) {
-      return yield* new ProjectHostFolderNotVisibleError({
-        projectId,
-        override: {
-          kind: "refused",
-          path: resolved,
-          reason:
-            "This folder came through the desktop's file portal, which lends it to the app only until it restarts. Enter the folder's own path instead.",
-        },
-      });
+    const override = yield* hostFolders.missingAccess(workspaceRoot, createIfMissing);
+    if (override !== undefined) {
+      return yield* new ProjectHostFolderNotVisibleError({ projectId, override });
     }
-    const exists = (target: string) =>
-      fileSystem.exists(target).pipe(Effect.orElseSucceed(() => true));
-    if (yield* exists(resolved)) return;
-    const target = yield* grantableHostFolder(resolved, home);
-    if (!createIfMissing || target.kind === "refused") {
-      return yield* new ProjectHostFolderNotVisibleError({ projectId, override: target });
-    }
-    let missing = resolved;
-    let existing = path.dirname(resolved);
-    while (existing !== missing && !(yield* exists(existing))) {
-      missing = existing;
-      existing = path.dirname(existing);
-    }
-    const visible = yield* grantableHostFolder(existing, home);
-    if (visible.kind === "command") return;
-    return yield* new ProjectHostFolderNotVisibleError({
-      projectId,
-      override: missing === resolved ? visible : yield* grantableHostFolder(missing, home),
-    });
-  });
-
-  const requireVisibleCloneDestination = (projectId: ProjectId, destinationPath: string) =>
-    requireVisibleHostFolder(projectId, destinationPath, true);
-
-  const hostFolderRevokeCommand = Effect.fn("ProjectService.hostFolderRevokeCommand")(function* (
-    workspaceRoot: string,
-  ) {
-    if (!sandboxMode || isWithinRoot(path, workspaceRoot, baseDir)) return undefined;
-    const override = yield* grantableHostFolder(workspaceRoot, yield* HostProcess.HomeDirectory);
-    return override.kind === "command" ? override.revokeCommand : undefined;
   });
 
   const create: ProjectService["Service"]["create"] = Effect.fn("ProjectService.create")(
@@ -1062,7 +973,7 @@ export const make = Effect.gen(function* () {
       }
       yield* projectEnrichment.invalidate([existing.value.workspaceRoot]);
       const project = yield* readCommitted(projectId);
-      const revokeCommand = yield* hostFolderRevokeCommand(existing.value.workspaceRoot);
+      const revokeCommand = yield* hostFolders.revokeCommand(existing.value.workspaceRoot);
       return revokeCommand === undefined
         ? project
         : { ...project, hostFolderRevokeCommand: revokeCommand };
@@ -1144,7 +1055,6 @@ export const make = Effect.gen(function* () {
     bootstrap,
     update,
     finishClone,
-    requireVisibleCloneDestination,
     delete: deleteProject,
     getById,
     getByWorkspaceRoot,

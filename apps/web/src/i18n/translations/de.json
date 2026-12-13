@@ -23905,7 +23905,12 @@
   ],
   "b0bb051066e940ab": "ssh schlüssel öffentlicher schlüssel agent flatpak sandbox deploy key authorized_keys",
   "5385fd1cda4c69be": "Drücke Enter, um diesen Ordner hinzuzufügen. Er muss bereits existieren: Lege ihn zuerst an, falls nicht.",
-  "c0506a43c357e117": [
+  "b9f82046054d47ef": [
+    "Leer lassen, um in den eigenen Projektordner der App zu klonen. Woanders klont ",
+    ["app"],
+    " nur in einen Ordner, den du freigegeben hast; ein Klon dorthin zeigt den Befehl dafür."
+  ],
+  "cf3fabe3ef2b5165": [
     {
       "i": 1,
       "v": "v"
@@ -23919,14 +23924,14 @@
         "v": "v"
       }
     },
-    " noch nicht. Lege den Ordner auf diesem Computer an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Führe dann dies in einem Terminal aus, starte ",
+    " noch nicht. Lege den Ordner auf diesem Computer an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Es muss ein echter Ordner sein, kein Link darauf. Führe dann dies in einem Terminal aus, starte ",
     {
       "i": 4,
       "v": "v"
     },
     " neu und versuche es erneut."
   ],
-  "87d1a15b4bc74ec1": [
+  "7ffac5fd3156c9bc": [
     {
       "i": 1,
       "v": "v"
@@ -23945,16 +23950,11 @@
       "i": 4,
       "v": "v"
     },
-    " an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Führe dann dies dort in einem Terminal aus, starte ",
+    " an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Es muss ein echter Ordner sein, kein Link darauf. Führe dann dies dort in einem Terminal aus, starte ",
     {
       "i": 5,
       "v": "v"
     },
     " dort neu und versuche es erneut."
-  ],
-  "b9f82046054d47ef": [
-    "Leer lassen, um in den eigenen Projektordner der App zu klonen. Woanders klont ",
-    ["app"],
-    " nur in einen Ordner, den du freigegeben hast; ein Klon dorthin zeigt den Befehl dafür."
   ]
 }

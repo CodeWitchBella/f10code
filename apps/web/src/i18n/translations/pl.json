@@ -25480,7 +25480,12 @@
   ],
   "b0bb051066e940ab": "ssh klucz klucz publiczny agent flatpak piaskownica sandbox klucz wdrożeniowy authorized_keys",
   "5385fd1cda4c69be": "Naciśnij Enter, aby dodać ten folder. Musi już istnieć: jeśli nie istnieje, najpierw go utwórz.",
-  "c0506a43c357e117": [
+  "b9f82046054d47ef": [
+    "Pozostaw puste, aby klonować do własnego folderu projektów aplikacji. Gdzie indziej ",
+    ["app"],
+    " klonuje tylko do folderu, do którego dasz mu dostęp; klon w takim miejscu pokaże polecenie do uruchomienia."
+  ],
+  "cf3fabe3ef2b5165": [
     {
       "i": 1,
       "v": "v"
@@ -25494,14 +25499,14 @@
         "v": "v"
       }
     },
-    ". Jeśli folder nie istnieje, utwórz go na tym komputerze, bo Flatpak pomija brakujące foldery. Następnie uruchom to w terminalu, uruchom ponownie ",
+    ". Jeśli folder nie istnieje, utwórz go na tym komputerze, bo Flatpak pomija brakujące foldery. Musi to być prawdziwy folder, a nie link do niego. Następnie uruchom to w terminalu, uruchom ponownie ",
     {
       "i": 4,
       "v": "v"
     },
     " i spróbuj jeszcze raz."
   ],
-  "87d1a15b4bc74ec1": [
+  "7ffac5fd3156c9bc": [
     {
       "i": 1,
       "v": "v"
@@ -25520,16 +25525,11 @@
       "i": 4,
       "v": "v"
     },
-    ", bo Flatpak pomija brakujące foldery. Następnie uruchom to tam w terminalu, uruchom tam ponownie ",
+    ", bo Flatpak pomija brakujące foldery. Musi to być prawdziwy folder, a nie link do niego. Następnie uruchom to tam w terminalu, uruchom tam ponownie ",
     {
       "i": 5,
       "v": "v"
     },
     " i spróbuj jeszcze raz."
-  ],
-  "b9f82046054d47ef": [
-    "Pozostaw puste, aby klonować do własnego folderu projektów aplikacji. Gdzie indziej ",
-    ["app"],
-    " klonuje tylko do folderu, do którego dasz mu dostęp; klon w takim miejscu pokaże polecenie do uruchomienia."
   ]
 }

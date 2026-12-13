@@ -122,6 +122,20 @@ export const InFlatpak = Context.Reference<boolean>("@t3tools/shared/HostProcess
   defaultValue: () => NodeFS.existsSync("/.flatpak-info"),
 });
 
+/** Flatpak's keyfile describing this sandbox, null outside one. Written at launch, so read once. */
+export const FlatpakInfo = Context.Reference<string | null>(
+  "@t3tools/shared/HostProcess/FlatpakInfo",
+  {
+    defaultValue: () => {
+      try {
+        return NodeFS.readFileSync("/.flatpak-info", "utf8");
+      } catch {
+        return null;
+      }
+    },
+  },
+);
+
 export class HostnameLookupError extends Schema.TaggedError<HostnameLookupError>()(
   "HostnameLookupError",
   { hostname: Schema.String, cause: Schema.Defect() },

@@ -23959,7 +23959,12 @@
   ],
   "b0bb051066e940ab": "ssh clé clé publique agent flatpak bac à sable sandbox clé de déploiement authorized_keys",
   "5385fd1cda4c69be": "Appuyez sur Entrée pour ajouter ce dossier. Il doit déjà exister : créez-le d’abord sinon.",
-  "c0506a43c357e117": [
+  "b9f82046054d47ef": [
+    "Laissez vide pour cloner dans le dossier de projets propre à l’app. Ailleurs, ",
+    ["app"],
+    " ne clone que dans un dossier auquel vous lui avez donné accès ; un clone à cet endroit affiche la commande à exécuter."
+  ],
+  "cf3fabe3ef2b5165": [
     {
       "i": 1,
       "v": "v"
@@ -23973,14 +23978,14 @@
         "v": "v"
       }
     },
-    ". Créez le dossier sur cet ordinateur s’il n’existe pas, car Flatpak ignore les dossiers absents. Exécutez ensuite ceci dans un terminal, redémarrez ",
+    ". Créez le dossier sur cet ordinateur s’il n’existe pas, car Flatpak ignore les dossiers absents. Ce doit être un vrai dossier, pas un lien vers un dossier. Exécutez ensuite ceci dans un terminal, redémarrez ",
     {
       "i": 4,
       "v": "v"
     },
     " et réessayez."
   ],
-  "87d1a15b4bc74ec1": [
+  "7ffac5fd3156c9bc": [
     {
       "i": 1,
       "v": "v"
@@ -23999,16 +24004,11 @@
       "i": 4,
       "v": "v"
     },
-    " s’il n’existe pas, car Flatpak ignore les dossiers absents. Exécutez ensuite ceci dans un terminal sur cette machine, redémarrez-y ",
+    " s’il n’existe pas, car Flatpak ignore les dossiers absents. Ce doit être un vrai dossier, pas un lien vers un dossier. Exécutez ensuite ceci dans un terminal sur cette machine, redémarrez-y ",
     {
       "i": 5,
       "v": "v"
     },
     " et réessayez."
-  ],
-  "b9f82046054d47ef": [
-    "Laissez vide pour cloner dans le dossier de projets propre à l’app. Ailleurs, ",
-    ["app"],
-    " ne clone que dans un dossier auquel vous lui avez donné accès ; un clone à cet endroit affiche la commande à exécuter."
   ]
 }

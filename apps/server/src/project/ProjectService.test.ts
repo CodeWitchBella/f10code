@@ -883,29 +883,82 @@ it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
 
-    it.effect("refuses clones straight into home and folders lent by the document portal", () =>
+    it.effect("refuses home, the app's own data and folders lent by the document portal", () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const service = yield* ProjectService.ProjectService;
+        const { baseDir } = yield* ServerConfig.ServerConfig;
         const home = yield* fileSystem.realPath(
           yield* fileSystem.makeTempDirectoryScoped({ prefix: "host-home-" }),
         );
         const projectId = ProjectId.make("project:refused");
         const refusal = (workspaceRoot: string) =>
-          Effect.flip(service.requireVisibleCloneDestination(projectId, workspaceRoot)).pipe(
-            Effect.map((error) => error.override),
+          Effect.flip(
+            service.create({
+              commandId: CommandId.make(`command:refused:${workspaceRoot}`),
+              projectId,
+              title: "Refused",
+              workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            }),
+          ).pipe(
+            Effect.map((error) =>
+              error._tag === "ProjectHostFolderNotVisibleError" ? error.override : error,
+            ),
             Effect.provideService(HostProcess.HomeDirectory, home),
           );
 
         assert.deepInclude(yield* refusal(`${home}/repo`), { kind: "refused", path: home });
+        assert.deepInclude(yield* refusal(`${baseDir}/secrets`), {
+          kind: "refused",
+          path: `${baseDir}/secrets`,
+        });
         assert.deepInclude(yield* refusal("/run/user/1000/doc/1a2b3c/project"), {
           kind: "refused",
           path: "/run/user/1000/doc/1a2b3c/project",
         });
-        yield* fileSystem.makeDirectory(`${home}/code`);
-        yield* service
-          .requireVisibleCloneDestination(projectId, `${home}/code/github.com/owner/repo`)
-          .pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
+
+    it.effect("in a Flatpak, keeps projects only in folders its keyfile lists as granted", () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const service = yield* ProjectService.ProjectService;
+        const granted = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "granted-" }),
+        );
+        // Exists in the sandbox, like its private /tmp, but the host never lent it.
+        const sandboxOnly = yield* fileSystem.realPath(
+          yield* fileSystem.makeTempDirectoryScoped({ prefix: "sandbox-only-" }),
+        );
+        const create = (workspaceRoot: string) =>
+          service
+            .create({
+              commandId: CommandId.make(`command:granted:${workspaceRoot}`),
+              projectId: ProjectId.make(`project:${workspaceRoot}`),
+              title: "Project",
+              workspaceRoot,
+              createWorkspaceRootIfMissing: true,
+            })
+            .pipe(
+              Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+              Effect.provideService(
+                HostProcess.FlatpakInfo,
+                `[Application]\nname=app.f10code.F10Code\n\n[Context]\nfilesystems=xdg-download;${granted};\n`,
+              ),
+            );
+
+        assert.deepInclude(yield* Effect.flip(create(`${sandboxOnly}/new/repo`)), {
+          _tag: "ProjectHostFolderNotVisibleError",
+          override: {
+            kind: "command",
+            path: `${sandboxOnly}/new`,
+            grantCommand: `flatpak override --user --filesystem=${sandboxOnly}/new app.f10code.F10Code`,
+            revokeCommand: `flatpak override --user --nofilesystem=${sandboxOnly}/new app.f10code.F10Code`,
+          },
+        });
+        assert.isFalse(yield* fileSystem.exists(`${sandboxOnly}/new`));
+        assert.equal((yield* create(`${granted}/code/repo`)).workspaceRoot, `${granted}/code/repo`);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
 

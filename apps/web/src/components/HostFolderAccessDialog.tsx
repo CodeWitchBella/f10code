@@ -184,7 +184,8 @@ function HostFolderAccessContent({ request }: { readonly request: HostFolderAcce
                 <Var>{override.path}</Var>
               </code>{" "}
               yet. Create the folder on this computer if it doesn't exist, since Flatpak skips
-              missing folders. Then run this in a terminal, restart <Var>{app}</Var>, and try again.
+              missing folders. It must be a real folder, not a link to one. Then run this in a
+              terminal, restart <Var>{app}</Var>, and try again.
             </T>
           ) : (
             <T>
@@ -193,8 +194,8 @@ function HostFolderAccessContent({ request }: { readonly request: HostFolderAcce
                 <Var>{override.path}</Var>
               </code>{" "}
               yet. Create the folder on <Var>{request.machine}</Var> if it doesn't exist, since
-              Flatpak skips missing folders. Then run this in a terminal there, restart{" "}
-              <Var>{app}</Var> there, and try again.
+              Flatpak skips missing folders. It must be a real folder, not a link to one. Then run
+              this in a terminal there, restart <Var>{app}</Var> there, and try again.
             </T>
           )}
         </DialogDescription>
