@@ -36,6 +36,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Making the key writes it, and whoever sees it may add it where it grants access.
   [WS_METHODS.serverGetSshKey]: AuthSettingsWriteScope,
+  // Deletes every VM and uninstalls the host VM broker, so as strong as changing VM settings.
+  [WS_METHODS.serverRemoveVmSetup]: AuthProvidersManageScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,

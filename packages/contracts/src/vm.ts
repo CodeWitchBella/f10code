@@ -342,6 +342,16 @@ export class ThreadVmStopError extends Schema.TaggedError<ThreadVmStopError>()(
   }
 }
 
+/** Remove VM setup failed, or the server has no host VM broker to remove (not sandboxed). */
+export class VmSetupRemoveError extends Schema.TaggedError<VmSetupRemoveError>()(
+  "VmSetupRemoveError",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return `Could not remove the VM setup: ${this.detail}`;
+  }
+}
+
 export class ThreadVmDeleteError extends Schema.TaggedError<ThreadVmDeleteError>()(
   "ThreadVmDeleteError",
   {

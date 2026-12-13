@@ -43,7 +43,7 @@ import {
   VmLauncherHost,
 } from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
-import { makeVmBroker, probeBrokerHost } from "./vmBroker.ts";
+import { makeVmBroker, probeBrokerHost, removeBrokerSetup } from "./vmBroker.ts";
 import { fakeBroker, hostReport, type FakeBrokerRequest } from "./vmBroker.testkit.ts";
 import { formatSlot } from "./vmLayout.ts";
 import { brokerSlotHost, SLOT_MAP_FILE, VmSlotHost } from "./vmSlots.ts";
@@ -272,6 +272,7 @@ const buildRuntime = (input: {
               binaries: input.broker?.binaries,
               broker: input.broker && {
                 probe: probeBrokerHost(makeVmBroker(Result.succeed(input.broker.socket))),
+                removeSetup: removeBrokerSetup(makeVmBroker(Result.succeed(input.broker.socket))),
                 installCommand: Result.succeed(BROKER_INSTALL),
                 otherHome: input.broker.otherHome,
               },
@@ -1817,6 +1818,48 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.equal(probes(ubuntu), 1);
         const isolated = yield* (yield* sandboxed(current)).availability;
         assert.deepEqual(isolated.isolation, { level: "isolated" });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live.runIf(isLinux)(
+    "Remove VM setup asks the host VM broker, and only a sandboxed server has one",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-remove-setup-" });
+        fakeImages(baseDir);
+        const binaries = NodePath.join(baseDir, "app");
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+
+        const host = yield* buildRuntime({ baseDir, scope });
+        assert.deepInclude(yield* Effect.flip(host.removeSetup), { _tag: "VmSetupRemoveError" });
+
+        const broker = yield* fakeBroker((request, { send }) =>
+          send(request.op === "remove-setup" ? { type: "done" } : hostReport(ISOLATED_HOST)),
+        );
+        const sandboxed = yield* buildRuntime({
+          baseDir,
+          scope,
+          broker: { socket: broker.socket, binaries },
+        });
+        yield* sandboxed.removeSetup;
+        // Nothing the sandbox chooses: the broker removes only the folder it was installed for.
+        assert.deepEqual(
+          broker.requests.filter((request) => request.op === "remove-setup"),
+          [{ protocol: 1, op: "remove-setup" }],
+        );
+
+        const failing = yield* fakeBroker((_request, { send }) =>
+          send({ type: "error", code: 71, message: "vm is on another file system" }),
+        );
+        const refused = yield* Effect.flip(
+          (yield* buildRuntime({ baseDir, scope, broker: { socket: failing.socket, binaries } }))
+            .removeSetup,
+        );
+        assert.equal(refused._tag, "VmSetupRemoveError");
+        assert.include(refused.message, "vm is on another file system");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

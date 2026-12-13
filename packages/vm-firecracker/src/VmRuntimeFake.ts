@@ -340,6 +340,7 @@ export const layer = (
 
       const runtime = {
         availability: Ref.get(availability),
+        removeSetup: VmRuntime.defaultValue().removeSetup,
         ensure: Effect.fnUntraced(function* (threadId: ThreadId) {
           yield* record({ type: "ensure", threadId });
           const failure = options.ensureError?.(threadId);

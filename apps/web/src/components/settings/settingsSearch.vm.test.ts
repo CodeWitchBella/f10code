@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { searchSettings } from "./settingsSearch";
+import { filterAvailableSettingsSearchItems, searchSettings } from "./settingsSearch";
 
 describe("searchSettings", () => {
   it("finds the VM settings by the titles shown on their pages", () => {
@@ -17,5 +17,27 @@ describe("searchSettings", () => {
     ] as const) {
       expect(searchSettings(title)[0]?.id, title).toBe(id);
     }
+  });
+
+  it.each([
+    { where: "with no VM server in the sandbox", any: false, all: false },
+    { where: "with some VM servers in the sandbox", any: true, all: false },
+    { where: "with every VM server in the sandbox", any: true, all: true },
+  ])("offers what sandbox mode decides for VMs $where", ({ any, all }) => {
+    const ids = filterAvailableSettingsSearchItems({
+      hasCloudPublicConfig: false,
+      hasEnvironment: true,
+      hasProviderSettingsEnvironment: true,
+      canManageLocalBackend: true,
+      isWslSettingsRowVisible: false,
+      hasThreadAutoSettlement: false,
+      hasVmIsolationEnvironment: true,
+      anyEnvironmentSandboxed: any,
+      vmSettingsForcedBySandbox: all,
+    }).map((item) => item.id);
+    for (const forced of ["vm-require-isolation", "vm-threads-only", "vm-worktree-means-vm"]) {
+      expect(ids.includes(forced), forced).toBe(!all);
+    }
+    expect(ids.includes("vm-remove-setup")).toBe(any);
   });
 });

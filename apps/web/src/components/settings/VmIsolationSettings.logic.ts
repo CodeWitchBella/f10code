@@ -1,5 +1,6 @@
 import {
   type EnvironmentId,
+  type ServerConfig,
   isVmInternalHostName,
   type McpServerConfig,
   normalizeVmHostName,
@@ -19,6 +20,22 @@ const isAllowlist = Schema.is(VmNetworkAllowlist);
 /** A server that could ever run VM threads; one that never can shows no VM settings. */
 export function offersVmIsolation(availability: VmAvailability | undefined): boolean {
   return availability !== undefined && availability.reason !== "unsupported-platform";
+}
+
+/**
+ * Every server here that could run VM threads runs in the Flatpak sandbox, which runs every launch
+ * in an isolated VM (00-decisions F6, F7), so the VM switches have nothing to choose. One rule for
+ * the settings page and for search.
+ */
+export function vmSettingsForcedBySandbox(
+  environments: ReadonlyArray<{
+    readonly serverConfig?: Pick<ServerConfig, "sandboxMode" | "vmAvailability"> | null;
+  }>,
+): boolean {
+  const vm = environments.filter((environment) =>
+    offersVmIsolation(environment.serverConfig?.vmAvailability),
+  );
+  return vm.length > 0 && vm.every((environment) => environment.serverConfig?.sandboxMode === true);
 }
 
 /**

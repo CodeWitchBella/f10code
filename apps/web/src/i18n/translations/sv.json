@@ -23274,11 +23274,6 @@
   "70e61cd37d18e6ec": "Stoppa VM…",
   "896482405bd18f66": "Ta bort VM…",
   "3cd808a818689822": "VM-trådar kräver en Linux-server med x86-64.",
-  "abcfdf8205230397": [
-    "T3 Codes Flatpak kan inte köra program utanför sin sandlåda, så dess server körs i den, där VM-trådar inte kan köras. Tillåt det igen med ",
-    ["command"],
-    " och starta om T3 Code."
-  ],
   "fa6cc9854c4941e0": "VM-trådar kräver KVM, och /dev/kvm är inte tillgängligt på den här servern.",
   "e1de4a1a1f5f512a": [
     "VM-trådar körs som systemd-användartjänster, och den här serverns användare har ingen systemd-användarhanterare. På en server utan skärm kör du ",
@@ -23732,5 +23727,84 @@
       "v": "v"
     },
     " där och försök igen."
+  ],
+  "730e59971217f4ed": [
+    ["app"],
+    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " körs i en sandlåda och startar VM:ar via sin VM-hjälpare på värden, som inte är installerad eller inte svarar."
+  ],
+  "1bbaef52f117164b": [
+    "VM-hjälparen på värden kommer från en annan version av ",
+    ["app"],
+    ". Starta om appen, eller installera hjälparen igen för den här versionen."
+  ],
+  "431104a0e2b186b7": "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp.",
+  "8892ed77000438e5": [
+    "VM-hjälparen på värden kör VM:ar i en annan mapp än den här serverns hemmapp. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " körs i en sandlåda och kan inte använda sin VM-hjälpare på värden."
+  ],
+  "7c1afc2748b933b8": [
+    "Installera den igen genom att köra detta i en terminal på den här datorn, utanför ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Installera den genom att köra detta i en terminal på den här datorn, utanför ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Installera den igen genom att köra detta i en terminal på ",
+    ["machine"],
+    ", utanför ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Installera den genom att köra detta i en terminal på ",
+    ["machine"],
+    ", utanför ",
+    ["app"],
+    ":"
+  ],
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host avinstallera hjälpare ta bort alla vm",
+  "f6f220ef8abe9009": "Ta bort VM-konfigurationen",
+  "9b25517df75de7c8": ["Ta bort VM-konfigurationen på ", ["label"]],
+  "002df0c60002f425": [
+    "Stoppar varje VM, tar bort varje VM-tråds VM med dess data och avinstallerar VM-hjälparen från värden. Gör det innan du avinstallerar ",
+    { "i": 1, "v": "v" },
+    ". Kör installationskommandot igen för att använda VM-trådar igen."
+  ],
+  "d66e74560cf48885": "Ta bort VM-konfigurationen",
+  "a8b67ab1c9dc19b7": "Ta bort VM-konfigurationen?",
+  "3db98282f5a68cf8": "Varje VM stoppas, och varje VM-tråds VM tas bort med sin disk, sitt sparade tillstånd och allt som inte har pushats från den, tillsammans med VM-avbildningen. VM-hjälparen avinstalleras från den här datorn. Trådarna finns kvar. Kör installationskommandot igen för att använda VM-trådar igen.",
+  "66fc81018a7d4ee4": [
+    "Varje VM stoppas, och varje VM-tråds VM tas bort med sin disk, sitt sparade tillstånd och allt som inte har pushats från den, tillsammans med VM-avbildningen. VM-hjälparen avinstalleras från ",
+    { "i": 1, "v": "v" },
+    ". Trådarna finns kvar. Kör installationskommandot igen för att använda VM-trådar igen."
+  ],
+  "bdae1f468369e2d1": [
+    "VM-hjälparen svarar inte, så ",
+    { "i": 1, "v": "v" },
+    " kan inte ta bort VM-konfigurationen. Om den var installerad tar dess avinstallationsskript bort det som är kvar: kör detta i en terminal på den här datorn, utanför ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "VM-hjälparen svarar inte, så ",
+    { "i": 1, "v": "v" },
+    " kan inte ta bort VM-konfigurationen. Om den var installerad tar dess avinstallationsskript bort det som är kvar: kör detta i en terminal på ",
+    { "i": 2, "v": "v" },
+    ", utanför ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

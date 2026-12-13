@@ -14,7 +14,13 @@ import * as Path from "effect/Path";
 
 import { FLATPAK_VM_DIRECTORY, VmLauncherHost } from "./launcher.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
-import { brokerInstallCommand, brokerSocket, makeVmBroker, probeBrokerHost } from "./vmBroker.ts";
+import {
+  brokerInstallCommand,
+  brokerSocket,
+  makeVmBroker,
+  probeBrokerHost,
+  removeBrokerSetup,
+} from "./vmBroker.ts";
 import { VmRuntimeConfig } from "./VmRuntime.ts";
 import { brokerSlotHost, VmSlotHost } from "./vmSlots.ts";
 
@@ -48,6 +54,7 @@ export const layer = Layer.unwrap(
           brokerHome === undefined || path.resolve(baseDir) === brokerHome
             ? undefined
             : `This server's home is ${baseDir} (T3CODE_HOME), but the VM broker runs VMs only in ${path.join(brokerHome, "vm")}.`,
+        removeSetup: removeBrokerSetup(broker),
       },
     };
     return Layer.mergeAll(

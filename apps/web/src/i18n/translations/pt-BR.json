@@ -23441,11 +23441,6 @@
   "70e61cd37d18e6ec": "Parar VM…",
   "896482405bd18f66": "Excluir VM…",
   "3cd808a818689822": "As threads em VM precisam de um servidor Linux x86-64.",
-  "abcfdf8205230397": [
-    "O Flatpak do T3 Code não pode executar programas fora do sandbox, então o servidor dele roda dentro do sandbox, onde as threads em VM não funcionam. Permita de novo com ",
-    ["command"],
-    " e reinicie o T3 Code."
-  ],
   "fa6cc9854c4941e0": "As threads em VM precisam de KVM, e /dev/kvm não está disponível neste servidor.",
   "e1de4a1a1f5f512a": [
     "As threads de VM rodam como serviços de usuário do systemd, e o usuário deste servidor não tem um gerenciador de usuário do systemd. Em um servidor sem tela, execute ",
@@ -23919,5 +23914,84 @@
       "v": "v"
     },
     " lá e tente novamente."
+  ],
+  "730e59971217f4ed": [
+    ["app"],
+    " roda em um sandbox e inicia as VMs pelo auxiliar de VM no host, que não está instalado ou não responde. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " roda em um sandbox e inicia as VMs pelo auxiliar de VM no host, que não está instalado ou não responde."
+  ],
+  "1bbaef52f117164b": [
+    "O auxiliar de VM no host é de outra versão do ",
+    ["app"],
+    ". Reinicie o app ou instale o auxiliar de novo para esta versão."
+  ],
+  "431104a0e2b186b7": "O auxiliar de VM no host roda VMs em uma pasta diferente da pasta pessoal deste servidor.",
+  "8892ed77000438e5": [
+    "O auxiliar de VM no host roda VMs em uma pasta diferente da pasta pessoal deste servidor. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " roda em um sandbox e não consegue usar o auxiliar de VM no host."
+  ],
+  "7c1afc2748b933b8": [
+    "Para instalá-lo de novo, rode isto em um terminal neste computador, fora do ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Para instalá-lo, rode isto em um terminal neste computador, fora do ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Para instalá-lo de novo, rode isto em um terminal em ",
+    ["machine"],
+    ", fora do ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Para instalá-lo, rode isto em um terminal em ",
+    ["machine"],
+    ", fora do ",
+    ["app"],
+    ":"
+  ],
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host desinstalar auxiliar excluir todas as vms",
+  "f6f220ef8abe9009": "Remover configuração de VM",
+  "9b25517df75de7c8": ["Remover configuração de VM em ", ["label"]],
+  "002df0c60002f425": [
+    "Para todas as VMs, exclui a VM de cada thread em VM com seus dados e desinstala o auxiliar de VM do host. Faça isso antes de desinstalar o ",
+    { "i": 1, "v": "v" },
+    ". Para usar threads em VM de novo, rode o comando de instalação novamente."
+  ],
+  "d66e74560cf48885": "Remover configuração de VM",
+  "a8b67ab1c9dc19b7": "Remover a configuração de VM?",
+  "3db98282f5a68cf8": "Todas as VMs param, e a VM de cada thread em VM é excluída com o disco, o estado salvo e tudo o que não foi enviado dela, junto com a imagem de VM. O auxiliar de VM é desinstalado deste computador. As threads continuam. Para usar threads em VM de novo, rode o comando de instalação novamente.",
+  "66fc81018a7d4ee4": [
+    "Todas as VMs param, e a VM de cada thread em VM é excluída com o disco, o estado salvo e tudo o que não foi enviado dela, junto com a imagem de VM. O auxiliar de VM é desinstalado de ",
+    { "i": 1, "v": "v" },
+    ". As threads continuam. Para usar threads em VM de novo, rode o comando de instalação novamente."
+  ],
+  "bdae1f468369e2d1": [
+    "O auxiliar de VM não responde, então o ",
+    { "i": 1, "v": "v" },
+    " não consegue remover a configuração de VM. Se ele estava instalado, o script de desinstalação remove o que sobrou: rode isto em um terminal neste computador, fora do ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "O auxiliar de VM não responde, então o ",
+    { "i": 1, "v": "v" },
+    " não consegue remover a configuração de VM. Se ele estava instalado, o script de desinstalação remove o que sobrou: rode isto em um terminal em ",
+    { "i": 2, "v": "v" },
+    ", fora do ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

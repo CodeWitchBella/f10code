@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   offersVmIsolation,
   validateVmAllowlistEntry,
+  vmSettingsForcedBySandbox,
   vmSettingsReadOnlyReason,
 } from "./VmIsolationSettings.logic";
 
@@ -20,6 +21,28 @@ describe("offersVmIsolation", () => {
       expect(offersVmIsolation(availability)).toBe(offered);
     },
   );
+});
+
+describe("vmSettingsForcedBySandbox", () => {
+  const server = (sandboxMode: boolean, vm = true) => ({
+    serverConfig: {
+      ...(sandboxMode ? { sandboxMode: true as const } : {}),
+      vmAvailability: vm
+        ? { available: true }
+        : { available: false, reason: "unsupported-platform" as const },
+    },
+  });
+
+  it.each([
+    ["no server", [], false],
+    ["a host server", [server(false)], false],
+    ["only sandboxed servers", [server(true), server(true)], true],
+    ["a host server beside a sandboxed one", [server(true), server(false)], false],
+    // A server that can never run a VM has no VM switches to keep.
+    ["a sandboxed server beside one without VMs", [server(true), server(false, false)], true],
+  ])("is %s", (_name, environments, forced) => {
+    expect(vmSettingsForcedBySandbox(environments)).toBe(forced);
+  });
 });
 
 describe("validateVmAllowlistEntry", () => {

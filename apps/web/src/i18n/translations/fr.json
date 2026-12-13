@@ -23540,11 +23540,6 @@
   "70e61cd37d18e6ec": "Arrêter la VM…",
   "896482405bd18f66": "Supprimer la VM…",
   "3cd808a818689822": "Les fils en VM nécessitent un serveur Linux x86-64.",
-  "abcfdf8205230397": [
-    "Le Flatpak de T3 Code ne peut pas lancer de programmes hors de son bac à sable, donc son serveur s’y exécute, où les fils en VM ne peuvent pas fonctionner. Autorisez-le à nouveau avec ",
-    ["command"],
-    " puis redémarrez T3 Code."
-  ],
   "fa6cc9854c4941e0": "Les fils en VM nécessitent KVM, et /dev/kvm n’est pas disponible sur ce serveur.",
   "e1de4a1a1f5f512a": [
     "Les fils VM s'exécutent comme services utilisateur systemd, et l'utilisateur de ce serveur n'a pas de gestionnaire utilisateur systemd. Sur un serveur sans écran, exécutez ",
@@ -24010,5 +24005,84 @@
       "v": "v"
     },
     " et réessayez."
+  ],
+  "730e59971217f4ed": [
+    ["app"],
+    " s'exécute dans un bac à sable et démarre les VM via son utilitaire VM sur l'hôte, qui n'est pas installé ou ne répond pas. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " s'exécute dans un bac à sable et démarre les VM via son utilitaire VM sur l'hôte, qui n'est pas installé ou ne répond pas."
+  ],
+  "1bbaef52f117164b": [
+    "L'utilitaire VM de l'hôte provient d'une autre version de ",
+    ["app"],
+    ". Redémarrez l'app, ou réinstallez l'utilitaire pour cette version."
+  ],
+  "431104a0e2b186b7": "L'utilitaire VM de l'hôte exécute les VM dans un autre dossier que le dossier personnel de ce serveur.",
+  "8892ed77000438e5": [
+    "L'utilitaire VM de l'hôte exécute les VM dans un autre dossier que le dossier personnel de ce serveur. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " s'exécute dans un bac à sable et ne peut pas utiliser son utilitaire VM sur l'hôte."
+  ],
+  "7c1afc2748b933b8": [
+    "Pour le réinstaller, exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "e4a5d190ee507dca": [
+    "Pour l'installer, exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "1646ddb44f40c617": [
+    "Pour le réinstaller, exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "c127de89e49f2cbf": [
+    "Pour l'installer, exécutez ceci dans un terminal sur ",
+    ["machine"],
+    ", en dehors de ",
+    ["app"],
+    " :"
+  ],
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host désinstaller utilitaire supprimer toutes les vm",
+  "f6f220ef8abe9009": "Supprimer la configuration VM",
+  "9b25517df75de7c8": ["Supprimer la configuration VM sur ", ["label"]],
+  "002df0c60002f425": [
+    "Arrête toutes les VM, supprime la VM de chaque fil en VM avec ses données, et désinstalle l'utilitaire VM de l'hôte. Faites-le avant de désinstaller ",
+    { "i": 1, "v": "v" },
+    ". Pour réutiliser les fils en VM, exécutez à nouveau la commande d'installation."
+  ],
+  "d66e74560cf48885": "Supprimer la configuration VM",
+  "a8b67ab1c9dc19b7": "Supprimer la configuration VM ?",
+  "3db98282f5a68cf8": "Toutes les VM s'arrêtent, et la VM de chaque fil en VM est supprimée avec son disque, son état enregistré et tout ce qui n'en a pas été poussé, ainsi que l'image VM. L'utilitaire VM est désinstallé de cet ordinateur. Les fils restent. Pour réutiliser les fils en VM, exécutez à nouveau la commande d'installation.",
+  "66fc81018a7d4ee4": [
+    "Toutes les VM s'arrêtent, et la VM de chaque fil en VM est supprimée avec son disque, son état enregistré et tout ce qui n'en a pas été poussé, ainsi que l'image VM. L'utilitaire VM est désinstallé de ",
+    { "i": 1, "v": "v" },
+    ". Les fils restent. Pour réutiliser les fils en VM, exécutez à nouveau la commande d'installation."
+  ],
+  "bdae1f468369e2d1": [
+    "L'utilitaire VM ne répond pas, donc ",
+    { "i": 1, "v": "v" },
+    " ne peut pas supprimer la configuration VM. S'il était installé, son script de désinstallation supprime ce qui reste : exécutez ceci dans un terminal sur cet ordinateur, en dehors de ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "L'utilitaire VM ne répond pas, donc ",
+    { "i": 1, "v": "v" },
+    " ne peut pas supprimer la configuration VM. S'il était installé, son script de désinstallation supprime ce qui reste : exécutez ceci dans un terminal sur ",
+    { "i": 2, "v": "v" },
+    ", en dehors de ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }

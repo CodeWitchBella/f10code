@@ -12,6 +12,7 @@ import {
   type VmBrokerStatus,
   type VmIsolationLevel,
   type VmSettings,
+  VmSetupRemoveError,
   type VmState,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -129,6 +130,7 @@ import {
 } from "./vmLayout.ts";
 import { VmSlotHost, type VmSlots } from "./vmSlots.ts";
 import {
+  NO_VM_SETUP,
   shortHash,
   threadDirectoryName,
   VmBootError,
@@ -2978,6 +2980,29 @@ const make = Effect.gen(function* () {
     } satisfies VmAvailability;
   });
 
+  // Nothing is saved: the broker deletes the folder snapshots would go to. A VM a racing start
+  // boots after its thread's stop here is stopped by the broker.
+  const removeSetup = Effect.gen(function* () {
+    const broker = launcherHost.broker;
+    if (broker === undefined) return yield* new VmSetupRemoveError({ detail: NO_VM_SETUP });
+    yield* Effect.forEach(
+      Array.from(threads.values()),
+      (entry) =>
+        withLock(
+          entry,
+          Effect.suspend(() =>
+            entry.vm === undefined ? Effect.void : stopVm(entry, entry.vm, "kill"),
+          ),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+    yield* broker.removeSetup.pipe(
+      Effect.mapError((error) => new VmSetupRemoveError({ detail: error.detail })),
+    );
+    for (const entry of threads.values()) entry.failure = undefined;
+    yield* Effect.forEach(Array.from(threads.keys()), publish, { discard: true });
+  }).pipe(provideHost, Effect.withSpan("VmRuntime.removeSetup"));
+
   // Every running VM hibernates, in use or not, by a deadline set at the first stop; a second
   // stop only takes VMs whose boot finished since. One another stop is already ending is left to
   // it, one still booting stops with its scope, and one not hibernated in time is killed, its
@@ -3048,6 +3073,7 @@ const make = Effect.gen(function* () {
     stop,
     delete: deleteVm,
     state,
+    removeSetup,
   };
 });
 

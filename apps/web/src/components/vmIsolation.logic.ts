@@ -1,10 +1,73 @@
-import type { VmAvailability, VmIsolation, VmState } from "@t3tools/contracts";
-import { LINUX_DESKTOP_ENTRY_ID } from "@t3tools/shared/distribution";
+import type { VmAvailability, VmBrokerStatus, VmIsolation, VmState } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
+import { APP_BASE_NAME } from "../branding";
 import { m, type MessageResolver } from "../i18n/messages";
 
-const FLATPAK_HOST_ACCESS_COMMAND = `flatpak override --user --talk-name=org.freedesktop.Flatpak ${LINUX_DESKTOP_ENTRY_ID}`;
+/** Why a sandboxed server can't use its host VM broker, which the copy calls its VM helper. */
+function resolveVmBrokerProblem(
+  broker: VmBrokerStatus | undefined,
+  resolve: MessageResolver,
+): string {
+  const app = APP_BASE_NAME;
+  const detail = broker?.detail;
+  switch (broker?.problem) {
+    case "missing":
+      // With an install command, the detail is only the failed connection.
+      return broker.fixCommand === undefined && detail !== undefined
+        ? resolve(
+            msg`${{ app }} runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer. ${{ detail }}`,
+          )
+        : resolve(
+            msg`${{ app }} runs in a sandbox and starts VMs through its VM helper on the host, which isn't installed or doesn't answer.`,
+          );
+    case "other-version":
+      return resolve(
+        msg`The VM helper on the host is from another version of ${{ app }}. Restart the app, or install the helper again for this version.`,
+      );
+    case "other-home":
+      return detail === undefined
+        ? resolve(
+            msg("The VM helper on the host runs VMs in another folder than this server's home."),
+          )
+        : resolve(
+            msg`The VM helper on the host runs VMs in another folder than this server's home. ${{ detail }}`,
+          );
+    case undefined:
+      return resolve(msg`${{ app }} runs in a sandbox and can't use its VM helper on the host.`);
+  }
+}
+
+/**
+ * The host command that installs a sandboxed server's VM helper, for its own Flatpak branch.
+ * `machine` names where it runs: null for this computer.
+ */
+export function resolveVmBrokerFix(
+  availability: VmAvailability,
+  machine: string | null,
+  resolve: MessageResolver = m,
+): { readonly prompt: string; readonly command: string } | null {
+  const broker = availability.reason === "flatpak-sandbox" ? availability.broker : undefined;
+  const command = broker?.fixCommand;
+  if (command === undefined || broker?.problem === "other-home") return null;
+  const app = APP_BASE_NAME;
+  const again = broker?.problem === "other-version";
+  const prompt =
+    machine === null
+      ? again
+        ? resolve(
+            msg`To install it again, run this in a terminal on this computer, outside ${{ app }}:`,
+          )
+        : resolve(msg`To install it, run this in a terminal on this computer, outside ${{ app }}:`)
+      : again
+        ? resolve(
+            msg`To install it again, run this in a terminal on ${{ machine }}, outside ${{ app }}:`,
+          )
+        : resolve(
+            msg`To install it, run this in a terminal on ${{ machine }}, outside ${{ app }}:`,
+          );
+  return { prompt, command };
+}
 
 /** Why this server can't run VM threads. `detail` is the missing path, tool or device. */
 export function resolveVmUnavailableReason(
@@ -17,9 +80,7 @@ export function resolveVmUnavailableReason(
     case "unsupported-platform":
       return resolve(msg("VM threads need a Linux x86-64 server."));
     case "flatpak-sandbox":
-      return resolve(
-        msg`T3 Code's Flatpak can't run programs outside its sandbox, so its server runs inside it, where VM threads can't. Allow it again with ${{ command: FLATPAK_HOST_ACCESS_COMMAND }} and restart T3 Code.`,
-      );
+      return resolveVmBrokerProblem(availability.broker, resolve);
     case "guest-agent-missing":
       return detail
         ? resolve(

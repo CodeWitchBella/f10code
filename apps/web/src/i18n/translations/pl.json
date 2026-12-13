@@ -25071,11 +25071,6 @@
   "70e61cd37d18e6ec": "Zatrzymaj VM…",
   "896482405bd18f66": "Usuń VM…",
   "3cd808a818689822": "Wątki VM wymagają serwera Linux x86-64.",
-  "abcfdf8205230397": [
-    "Flatpak T3 Code nie może uruchamiać programów poza swoją piaskownicą, więc jego serwer działa w niej, a tam wątki VM nie mogą działać. Zezwól na to ponownie poleceniem ",
-    ["command"],
-    " i uruchom ponownie T3 Code."
-  ],
   "fa6cc9854c4941e0": "Wątki VM wymagają KVM, a /dev/kvm nie jest dostępne na tym serwerze.",
   "e1de4a1a1f5f512a": [
     "Wątki VM działają jako usługi użytkownika systemd, a użytkownik tego serwera nie ma menedżera użytkownika systemd. Na serwerze bez ekranu uruchom ",
@@ -25531,5 +25526,84 @@
       "v": "v"
     },
     " i spróbuj jeszcze raz."
+  ],
+  "730e59971217f4ed": [
+    ["app"],
+    " działa w piaskownicy i uruchamia VM przez swoje narzędzie pomocnicze VM na hoście, które nie jest zainstalowane lub nie odpowiada. ",
+    ["detail"]
+  ],
+  "e5fc4124fc0efc51": [
+    ["app"],
+    " działa w piaskownicy i uruchamia VM przez swoje narzędzie pomocnicze VM na hoście, które nie jest zainstalowane lub nie odpowiada."
+  ],
+  "1bbaef52f117164b": [
+    "Narzędzie pomocnicze VM na hoście pochodzi z innej wersji ",
+    ["app"],
+    ". Uruchom aplikację ponownie albo zainstaluj narzędzie ponownie dla tej wersji."
+  ],
+  "431104a0e2b186b7": "Narzędzie pomocnicze VM na hoście uruchamia VM w innym folderze niż folder domowy tego serwera.",
+  "8892ed77000438e5": [
+    "Narzędzie pomocnicze VM na hoście uruchamia VM w innym folderze niż folder domowy tego serwera. ",
+    ["detail"]
+  ],
+  "5baee83b65d292d8": [
+    ["app"],
+    " działa w piaskownicy i nie może użyć swojego narzędzia pomocniczego VM na hoście."
+  ],
+  "7c1afc2748b933b8": [
+    "Aby zainstalować je ponownie, uruchom to w terminalu na tym komputerze, poza ",
+    ["app"],
+    ":"
+  ],
+  "e4a5d190ee507dca": [
+    "Aby je zainstalować, uruchom to w terminalu na tym komputerze, poza ",
+    ["app"],
+    ":"
+  ],
+  "1646ddb44f40c617": [
+    "Aby zainstalować je ponownie, uruchom to w terminalu na ",
+    ["machine"],
+    ", poza ",
+    ["app"],
+    ":"
+  ],
+  "c127de89e49f2cbf": [
+    "Aby je zainstalować, uruchom to w terminalu na ",
+    ["machine"],
+    ", poza ",
+    ["app"],
+    ":"
+  ],
+  "a758a1932f1a94a7": "uninstall vm helper broker delete every vm flatpak host odinstaluj narzędzie pomocnicze usuń wszystkie vm",
+  "f6f220ef8abe9009": "Usuń konfigurację VM",
+  "9b25517df75de7c8": ["Usuń konfigurację VM na ", ["label"]],
+  "002df0c60002f425": [
+    "Zatrzymuje każdą VM, usuwa VM każdego wątku VM wraz z danymi i odinstalowuje narzędzie pomocnicze VM z hosta. Zrób to przed odinstalowaniem ",
+    { "i": 1, "v": "v" },
+    ". Aby znów używać wątków VM, uruchom ponownie polecenie instalacji."
+  ],
+  "d66e74560cf48885": "Usuń konfigurację VM",
+  "a8b67ab1c9dc19b7": "Usunąć konfigurację VM?",
+  "3db98282f5a68cf8": "Każda VM się zatrzymuje, a VM każdego wątku VM zostaje usunięta wraz z dyskiem, zapisanym stanem i wszystkim, czego z niej nie wypchnięto, a także z obrazem VM. Narzędzie pomocnicze VM zostaje odinstalowane z tego komputera. Wątki zostają. Aby znów używać wątków VM, uruchom ponownie polecenie instalacji.",
+  "66fc81018a7d4ee4": [
+    "Każda VM się zatrzymuje, a VM każdego wątku VM zostaje usunięta wraz z dyskiem, zapisanym stanem i wszystkim, czego z niej nie wypchnięto, a także z obrazem VM. Narzędzie pomocnicze VM zostaje odinstalowane z ",
+    { "i": 1, "v": "v" },
+    ". Wątki zostają. Aby znów używać wątków VM, uruchom ponownie polecenie instalacji."
+  ],
+  "bdae1f468369e2d1": [
+    "Narzędzie pomocnicze VM nie odpowiada, więc ",
+    { "i": 1, "v": "v" },
+    " nie może usunąć konfiguracji VM. Jeśli było zainstalowane, jego skrypt odinstalowujący usuwa to, co zostało: uruchom to w terminalu na tym komputerze, poza ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "481012d3092196ea": [
+    "Narzędzie pomocnicze VM nie odpowiada, więc ",
+    { "i": 1, "v": "v" },
+    " nie może usunąć konfiguracji VM. Jeśli było zainstalowane, jego skrypt odinstalowujący usuwa to, co zostało: uruchom to w terminalu na ",
+    { "i": 2, "v": "v" },
+    ", poza ",
+    { "i": 3, "v": "v" },
+    "."
   ]
 }
