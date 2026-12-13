@@ -178,14 +178,26 @@ export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesC
   },
 );
 
-/** Separate spawn env from login commands to preserve literal paths, including relative inherited values. */
-export const claudeSignedOutMessage = (input: {
-  readonly configDir: string | undefined;
-  readonly cwd: string;
-}): string => {
-  const configuration =
-    input.configDir !== undefined
-      ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
-      : "";
-  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run \`claude auth login\` on this environment's machine${configuration}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+/**
+ * Only a host Claude's paths mean anything on the host: a sandboxed app's and a VM guest's don't.
+ * Separate spawn env from login commands to preserve literal paths, including relative inherited values.
+ */
+export const claudeSignedOutMessage = (
+  input:
+    | { readonly runsIn: "host"; readonly configDir: string | undefined; readonly cwd: string }
+    | { readonly runsIn: "vm" }
+    | { readonly runsIn: "sandbox"; readonly flatpakAppId: string },
+): string => {
+  const command =
+    input.runsIn === "host"
+      ? `, or run \`claude auth login\` on this environment's machine${
+          input.configDir !== undefined
+            ? ` from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}`
+            : ""
+        }`
+      : input.runsIn === "sandbox"
+        ? // The sandbox PATH lacks the in-app install, which lives in the app's persistent home.
+          `, or run \`flatpak run --command="$HOME/.local/bin/claude" ${input.flatpakAppId} auth login\` in a terminal on this environment's machine`
+        : "";
+  return `Claude could not authenticate. Sign in to Claude Code in this provider's settings${command}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
 };
