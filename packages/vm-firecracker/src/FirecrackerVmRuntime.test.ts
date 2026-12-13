@@ -43,8 +43,8 @@ import {
   VmLauncherHost,
 } from "./launcher.ts";
 import { processIdentity, readRecord, RECORD_FILE, writeRecord } from "./processRecords.ts";
-import { makeVmBroker } from "./vmBroker.ts";
-import { fakeBroker, type FakeBrokerRequest } from "./vmBroker.testkit.ts";
+import { makeVmBroker, probeBrokerHost } from "./vmBroker.ts";
+import { fakeBroker, hostReport, type FakeBrokerRequest } from "./vmBroker.testkit.ts";
 import { formatSlot } from "./vmLayout.ts";
 import { brokerSlotHost, SLOT_MAP_FILE, VmSlotHost } from "./vmSlots.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
@@ -202,6 +202,8 @@ for (const url of process.argv.slice(1)) {
 `;
 const PROVIDER_URL = "http://api.t3.internal/v1/messages/count_tokens";
 const HOST_PATH = process.env.PATH ?? "/usr/bin:/bin";
+const BROKER_INSTALL =
+  '"$(flatpak info --show-location app.f10code.F10Code//stable)/files/libexec/f10-vm/f10-vm-launch" broker install';
 
 const buildRuntime = (input: {
   readonly baseDir: string;
@@ -211,8 +213,15 @@ const buildRuntime = (input: {
   readonly proxy?: (connection: VmProxyConnection) => Effect.Effect<void>;
   readonly repository?: (threadId: ThreadId) => Effect.Effect<VmThreadRepository | undefined>;
   readonly units?: Layer.Layer<SystemdUnits.SystemdUnits>;
-  /** A sandboxed server's host: units, slots and grants through this broker, binaries there. */
-  readonly broker?: { readonly socket: string; readonly binaries: string };
+  /**
+   * A sandboxed server's host: units, slots, grants and the host's facts through this broker,
+   * binaries there.
+   */
+  readonly broker?: {
+    readonly socket: string;
+    readonly binaries: string;
+    readonly otherHome?: string;
+  };
   readonly requireIsolation?: boolean;
   readonly imageGate?: Effect.Effect<
     Effect.Effect<void, { readonly message: string }> | undefined,
@@ -261,6 +270,11 @@ const buildRuntime = (input: {
             Layer.succeed(VmLauncherHost, {
               ...launcherHostIn(input.baseDir),
               binaries: input.broker?.binaries,
+              broker: input.broker && {
+                probe: probeBrokerHost(makeVmBroker(Result.succeed(input.broker.socket))),
+                installCommand: BROKER_INSTALL,
+                otherHome: input.broker.otherHome,
+              },
             }),
           ),
           Layer.provide(
@@ -1744,6 +1758,68 @@ describe("FirecrackerVmRuntime isolation levels", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live.runIf(isLinux)(
+    "in a sandboxed server, says what the host VM broker lacks, with the command that installs it",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-broker-availability-" });
+        fakeImages(baseDir);
+        const binaries = NodePath.join(baseDir, "app");
+        const scope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
+          Scope.close(scope, Exit.void),
+        );
+        const sandboxed = (broker: { readonly socket: string; readonly otherHome?: string }) =>
+          buildRuntime({ baseDir, scope, broker: { ...broker, binaries } });
+
+        // Not installed: install's socket is removed when it stops, so there is no file.
+        const missing = yield* sandboxed({ socket: NodePath.join(baseDir, "no-broker.sock") });
+        const notInstalled = yield* missing.availability;
+        assert.deepInclude(notInstalled, { available: false, reason: "flatpak-sandbox" });
+        assert.equal(notInstalled.broker?.problem, "missing");
+        assert.equal(notInstalled.broker?.fixCommand, BROKER_INSTALL);
+        assert.include(notInstalled.broker?.detail, "Could not connect");
+        const refused = yield* Effect.flip(missing.ensure(ThreadId.make("broker-missing")));
+        assert.deepInclude(refused, { _tag: "VmUnavailableError", reason: "flatpak-sandbox" });
+
+        const newer = yield* fakeBroker((_request, { send }) => send(hostReport(ISOLATED_HOST)), {
+          protocol: 2,
+        });
+        assert.deepEqual((yield* (yield* sandboxed(newer)).availability).broker, {
+          problem: "other-version",
+          detail:
+            "The host VM broker's probe failed: It speaks protocol 2, from another F10 Code version.",
+          fixCommand: BROKER_INSTALL,
+        });
+
+        // Its VMs are in another home than this server's: nothing is asked of it.
+        const current = yield* fakeBroker((_request, { send }) => send(hostReport(ISOLATED_HOST)));
+        const moved = yield* sandboxed({ socket: current.socket, otherHome: "Moved." });
+        assert.deepEqual(yield* moved.availability, {
+          available: false,
+          reason: "flatpak-sandbox",
+          broker: { problem: "other-home", detail: "Moved." },
+        });
+        const probes = (broker: { readonly requests: ReadonlyArray<FakeBrokerRequest> }) =>
+          broker.requests.filter((request) => request.op === "probe").length;
+        assert.equal(probes(current), 0);
+
+        // Isolated only: a host that would run VMs contained gets the fix for isolated instead,
+        // whatever the setting says.
+        const ubuntu = yield* fakeBroker((_request, { send }) =>
+          send(hostReport({ ...ISOLATED_HOST, userns: false })),
+        );
+        const contained = yield* (yield* sandboxed(ubuntu)).availability;
+        assert.isUndefined(contained.broker);
+        assert.isUndefined(contained.isolation?.level);
+        assert.equal(contained.isolation?.reason, "userns-unavailable");
+        assert.equal(contained.isolation?.fixCommand, UPDATE_LAUNCHER_PACKAGE_COMMAND);
+        assert.equal(probes(ubuntu), 1);
+        const isolated = yield* (yield* sandboxed(current)).availability;
+        assert.deepEqual(isolated.isolation, { level: "isolated" });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live.runIf(isLinux && hasKvm)(
     "in a sandboxed server, places and starts an isolated VM through the host VM broker",
     () =>
@@ -1768,6 +1844,8 @@ describe("FirecrackerVmRuntime isolation levels", () => {
                   type: "slots",
                   slots: [...held].map(([unit, slot]) => ({ unit, slot })),
                 });
+              case "probe":
+                return yield* send(hostReport(ISOLATED_HOST));
               case "allocate":
                 NodeFS.mkdirSync(slotDirectory, { recursive: true, mode: 0o700 });
                 held.set(String(request.unit), 0);

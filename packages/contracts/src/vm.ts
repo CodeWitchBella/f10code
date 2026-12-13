@@ -173,6 +173,10 @@ export const VmNetworkCredentials = Schema.Record(Schema.String, VmNetworkCreden
 );
 export type VmNetworkCredentials = typeof VmNetworkCredentials.Type;
 
+/**
+ * Why VMs can't run here. `flatpak-sandbox`: this server runs in the Flatpak sandbox and can't use
+ * its host VM broker; `VmAvailability.broker` says why.
+ */
 export const VmUnavailableReason = Schema.Literals([
   "unsupported-platform",
   "flatpak-sandbox",
@@ -240,11 +244,28 @@ export const VmIsolation = Schema.Struct({
 });
 export type VmIsolation = typeof VmIsolation.Type;
 
+/**
+ * Why a sandboxed server can't use its host VM broker. `missing`: not installed, or not
+ * answering. `other-version`: it is from another F10 Code version. `other-home`: it manages
+ * another home's VMs than this server's.
+ */
+export const VmBrokerProblem = Schema.Literals(["missing", "other-version", "other-home"]);
+
+export const VmBrokerStatus = Schema.Struct({
+  problem: VmBrokerProblem,
+  detail: Schema.optionalKey(Schema.String),
+  /** The command that installs the broker for this server's Flatpak branch, run on the host. */
+  fixCommand: Schema.optionalKey(Schema.String),
+});
+export type VmBrokerStatus = typeof VmBrokerStatus.Type;
+
 /** Whether this server can run VM threads; `detail` names the missing file, tool or device. */
 export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,
   reason: Schema.optionalKey(VmUnavailableReason),
   detail: Schema.optionalKey(Schema.String),
+  /** With `flatpak-sandbox`; a field of its own so clients that predate it still decode. */
+  broker: Schema.optionalKey(VmBrokerStatus),
   image: Schema.optionalKey(VmImageStatus),
   /** Absent where VMs can never run, and from servers that predate isolation levels. */
   isolation: Schema.optionalKey(VmIsolation),

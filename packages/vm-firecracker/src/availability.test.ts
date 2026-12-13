@@ -147,11 +147,37 @@ describe("VM availability", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("is unavailable inside a Flatpak sandbox", () =>
+  it.effect("in a Flatpak, takes KVM and the user manager from the host VM broker's report", () =>
     Effect.gen(function* () {
-      const { probe } = yield* setup;
-      const availability = yield* probe().pipe(Effect.provideService(HostProcess.InFlatpak, true));
-      assert.deepEqual(availability, { available: false, reason: "flatpak-sandbox" });
+      const { fs, path, baseDir, images, bin, userManager } = yield* setup;
+      // The sandbox has neither /dev/kvm nor the user manager's socket.
+      const missing = path.join(baseDir, "not-in-the-sandbox");
+      yield* fs.remove(userManager);
+      const probe = (reported: { readonly kvm: boolean; readonly userManager: boolean }) =>
+        probeHost({
+          imageDirectory: images,
+          binaryDirectory: images,
+          kvmDevice: "/dev/kvm",
+          searchPath: bin,
+          missingGuestAgent: Effect.undefined,
+          buildsMissingImage: false,
+          userManagerSocket: missing,
+          isolated: false,
+          reported,
+        }).pipe(
+          Effect.map((probe) => probe.availability),
+          Effect.provideService(HostProcess.InFlatpak, true),
+        );
+      assert.deepEqual(yield* probe({ kvm: true, userManager: true }), { available: true });
+      assert.deepEqual(yield* probe({ kvm: false, userManager: true }), {
+        available: false,
+        reason: "kvm-unavailable",
+        detail: "/dev/kvm",
+      });
+      assert.deepEqual(yield* probe({ kvm: true, userManager: false }), {
+        available: false,
+        reason: "systemd-user-manager-missing",
+      });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

@@ -22,7 +22,7 @@ import {
   SYSTEM_LAUNCHER,
   VmLauncherHost,
 } from "./launcher.ts";
-import { makeVmBroker } from "./vmBroker.ts";
+import { brokerInstallCommand, makeVmBroker } from "./vmBroker.ts";
 import * as VmHost from "./vmHost.ts";
 import { VmRuntimeConfig } from "./VmRuntime.ts";
 import { makeVmSlots, VmSlotHost } from "./vmSlots.ts";
@@ -476,6 +476,19 @@ describe("SystemdUnits through the host VM broker", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it("installs the broker from the branch the server runs", () => {
+    const info =
+      "[Application]\nname=app.f10code.F10Code\n\n[Instance]\napp-path=/x\nbranch=nightly\narch=x86_64\n\n[Context]\nshared=network;\n";
+    assert.strictEqual(
+      brokerInstallCommand("app.f10code.F10Code", info),
+      '"$(flatpak info --show-location app.f10code.F10Code//nightly)/files/libexec/f10-vm/f10-vm-launch" broker install',
+    );
+    assert.strictEqual(
+      brokerInstallCommand("app.f10code.F10Code", undefined),
+      '"$(flatpak info --show-location app.f10code.F10Code)/files/libexec/f10-vm/f10-vm-launch" broker install',
+    );
+  });
+
   it.live("is the VM runtime's host only in sandbox mode, read when the layer is built", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -502,7 +515,24 @@ describe("SystemdUnits through the host VM broker", () => {
         Effect.provideService(HostProcess.Environment, {
           XDG_RUNTIME_DIR: runtimeDir,
           FLATPAK_ID: "cz.example.F10Test",
+          XDG_DATA_HOME: "/home/ada/.var/app/app.f10code.F10Code/data",
         }),
+      );
+      const brokerHost = Context.get(sandboxed, VmLauncherHost).broker;
+      assert.include(brokerHost?.installCommand, "flatpak info --show-location cz.example.F10Test");
+      assert.isUndefined(brokerHost?.otherHome);
+      // T3CODE_HOME moved the server's home away from the one the broker was installed for.
+      const moved = yield* Layer.build(VmHost.layer).pipe(
+        Effect.provideService(SandboxMode, true),
+        Effect.provideService(VmRuntimeConfig, { ...config, baseDir: "/home/ada/elsewhere" }),
+        Effect.provideService(HostProcess.InFlatpak, true),
+        Effect.provideService(HostProcess.Environment, {
+          XDG_DATA_HOME: "/home/ada/.var/app/app.f10code.F10Code/data",
+        }),
+      );
+      assert.include(
+        Context.get(moved, VmLauncherHost).broker?.otherHome,
+        "/home/ada/.var/app/app.f10code.F10Code/data/f10/vm",
       );
       assert.deepStrictEqual(
         yield* Context.get(sandboxed, SystemdUnits.SystemdUnits).read(UNIT),
