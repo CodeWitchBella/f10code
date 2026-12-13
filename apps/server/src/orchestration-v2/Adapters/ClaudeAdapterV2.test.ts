@@ -85,6 +85,7 @@ import * as VmRuntimeFake from "@t3tools/vm-firecracker/testing";
 import { FakeVmRuntime } from "@t3tools/vm-firecracker/testing";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as ServerConfig from "../../config.ts";
+import { SandboxMode } from "../../sandboxMode.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
@@ -8858,6 +8859,77 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.include(terminal.failure.message, JSON.stringify(cwd));
       assert.notInclude(terminal.failure.message, "repeated API errors");
     }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  const authFailureMessage = (options: { readonly vm?: true }) =>
+    Effect.gen(function* () {
+      const harness = yield* makeWakeHarnessWithOptions({
+        ...options,
+        environment: { CLAUDE_CONFIG_DIR: "/var/config/claude" },
+      });
+      yield* harness.runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-claude-auth-failure-elsewhere"),
+          text: "Continue.",
+          attachments: [],
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            ...harness.runtimePolicy,
+            cwd: "/workspace",
+          }),
+        }),
+      );
+      yield* Queue.offerAll(harness.sdkMessages, [
+        makeAssistantErrorFrame({
+          uuid: "00000000-0000-4000-8000-000000000608",
+          error: "authentication_failed",
+        }),
+        makeResultFrame({
+          uuid: "00000000-0000-4000-8000-000000000609",
+          result: "API Error: 401 Invalid API key.",
+          terminalReason: "api_error",
+        }),
+      ]);
+      const terminal = yield* Queue.take(harness.terminalReceipts);
+      assert.equal(terminal.status, "failed");
+      return terminal.status === "failed" ? terminal.failure.message : "";
+    });
+
+  const layerVmAdapterTest = Layer.mergeAll(
+    VmRuntimeFake.layer().pipe(Layer.provide(NodeServices.layer)),
+    IdAllocator.layer,
+    McpProviderSessions.layer,
+  ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+  it.effect("sends a VM thread's signed-out user to the host's Claude, not a guest path", () =>
+    Effect.gen(function* () {
+      const message = yield* authFailureMessage({ vm: true });
+      assert.include(message, "this provider's settings");
+      assert.include(message, "run `claude auth login`");
+      assert.include(message, JSON.stringify("/var/config/claude"));
+      assert.notInclude(message, "/workspace");
+    }).pipe(Effect.scoped, Effect.provide(layerVmAdapterTest)),
+  );
+
+  it.effect("names the host command that reaches a sandboxed app's own Claude, VM or not", () =>
+    Effect.gen(function* () {
+      const message = yield* authFailureMessage({ vm: true });
+      assert.include(message, "this provider's settings");
+      assert.include(
+        message,
+        '`flatpak run --command="$HOME/.local/bin/claude" org.example.Fork auth login`',
+      );
+      assert.notInclude(message, "/workspace");
+      assert.notInclude(message, "claude auth login`");
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(SandboxMode, true),
+      Effect.provideService(HostProcess.FlatpakInfo, "[Application]\nname=org.example.Fork\n"),
+      Effect.provideService(HostProcess.Environment, { CLAUDE_CONFIG_DIR: "/var/config/claude" }),
+      Effect.provide(layerVmAdapterTest),
+    ),
   );
 
   const lastProviderTurn = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) => {

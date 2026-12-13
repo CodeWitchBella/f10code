@@ -117,6 +117,8 @@ import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { flatpakOverrideAppId } from "@t3tools/shared/flatpakOverride";
+import { SandboxMode } from "../../sandboxMode.ts";
 import { applyClaudePromptEffortPrefix } from "@t3tools/shared/model";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { compareSemverVersions } from "@t3tools/shared/semver";
@@ -6911,6 +6913,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   ).pipe(Effect.provideService(Path.Path, path));
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
+  const sandboxFlatpakAppId = (yield* SandboxMode)
+    ? flatpakOverrideAppId(yield* HostProcess.FlatpakInfo)
+    : undefined;
   const customHome =
     adapterOptions.settings.homePath.trim().length > 0 ||
     adapterOptions.environment.CLAUDE_CONFIG_DIR !== hostEnvironment.CLAUDE_CONFIG_DIR;
@@ -13293,10 +13298,23 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }
               }
               if (message.error === "authentication_failed") {
-                context.authenticationFailureMessage = claudeSignedOutMessage({
-                  configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
-                  cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
-                });
+                context.authenticationFailureMessage = claudeSignedOutMessage(
+                  sandboxFlatpakAppId !== undefined
+                    ? {
+                        runsIn: "sandbox",
+                        flatpakAppId: sandboxFlatpakAppId,
+                        configDir: customHome ? homePath : undefined,
+                      }
+                    : {
+                        runsIn: "host",
+                        configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+                        // A VM's cwd is a guest path; the guest uses the host's credentials.
+                        cwd:
+                          context.input.runtimePolicy.isolation === "vm"
+                            ? undefined
+                            : path.resolve(context.input.runtimePolicy.cwd ?? "."),
+                      },
+                );
               }
             }
           }

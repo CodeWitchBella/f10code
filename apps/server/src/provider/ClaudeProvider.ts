@@ -19,10 +19,12 @@ import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { flatpakOverrideAppId } from "@t3tools/shared/flatpakOverride";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as LaunchedChild from "../process/launchedChild.ts";
 import * as SpawnWorker from "../process/SpawnWorker.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   query as claudeQuery,
@@ -946,10 +948,18 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: parsedVersion,
         status: "error",
         auth: { status: "unauthenticated" },
-        message:
-          configDir === undefined
+        message: (yield* SandboxMode)
+          ? claudeSignedOutMessage({
+              runsIn: "sandbox",
+              flatpakAppId: flatpakOverrideAppId(yield* HostProcess.FlatpakInfo),
+              configDir:
+                configDir === (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR
+                  ? undefined
+                  : configDir,
+            })
+          : configDir === undefined
             ? "Claude Code is not signed in. Sign in to Claude Code in this provider's settings, or run `claude auth login`, then try again."
-            : claudeSignedOutMessage({ configDir, cwd: path.resolve(cwd ?? ".") }),
+            : claudeSignedOutMessage({ runsIn: "host", configDir, cwd: path.resolve(cwd ?? ".") }),
       },
     });
   }
