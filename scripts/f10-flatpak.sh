@@ -26,10 +26,18 @@ F10_FEED is the site root (default r2:f10code), as for scripts/f10-release.sh, w
 F10_R2_* keys. publish needs F10_FLATPAK_GPG_PRIVATE_KEY, the repository's ASCII-armored private
 key without a passphrase, and reads the published repository from F10_SITE_URL (default
 https://f10code.app).
+
+On x86_64, build bundles the VM host binaries pinned in PINNED_FILES: f10code.app's mirrored
+copies, or else nix/flake.nix's builds, checked against the pins. F10_PIN_REFERENCES holds
+`node scripts/f10-mirror.ts --list`'s output; build runs that itself when it is unset.
 EOF
 }
 
+root="$(cd "$(dirname "$0")/.." && pwd)"
 app_id=app.f10code.F10Code
+# The host VM broker runs these from the Flatpak's files, which the sandbox can't write.
+vm_binaries=(f10-vm-launch firecracker bwrap)
+vm_directory=libexec/f10-vm
 feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
 feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://f10code.app}"
@@ -68,20 +76,59 @@ builds_in() {
   ((${#into[@]} > 0)) || die "$1 has no Flatpak builds"
 }
 
+# Prints the sha256 PINNED_FILES pins for the flake output `name`, from the references' deps/ keys.
+pin_sha256() {
+  local name="$1" references="$2" sha
+  sha="$(sed -n "s#^deps/\([0-9a-f]\{64\}\)/$name\$#\1#p" <<<"$references")"
+  [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "no sha256 pin for $name (got '$sha')"
+  printf '%s' "$sha"
+}
+
+# The mirrored bytes, or the flake's build of them; either way checked against the pin.
+fetch_pinned() {
+  local name="$1" sha="$2" out="$3" built
+  if curl -fsSL --retry 3 -o "$out" "$site_url/deps/$sha/$name" &&
+    sha256sum --quiet -c - <<<"$sha  $out" 2>/dev/null; then
+    log "Downloaded $name from $site_url/deps/$sha/"
+    return
+  fi
+  log "$site_url/deps/$sha/$name is not served; building it with Nix"
+  command -v nix >/dev/null || die "nix is not installed, and $name is not mirrored yet"
+  built="$(nix build "path:$root/nix#$name" --no-link --print-out-paths)"
+  cp "$built" "$out"
+  sha256sum --quiet -c - <<<"$sha  $out" ||
+    die "nix build ./nix#$name is not the pinned $sha; bump the pin in guestImage.ts"
+}
+
 cmd_build() {
-  local deb="$1" archive="$2" branch="$3" out="$4"
+  local deb="$1" archive="$2" branch="$3" out="$4" references name
+  local -A pins=()
   check_branch "$branch"
   [[ -f "$deb" ]] || die "$deb is missing"
   [[ -f "$archive" ]] || die "$archive is missing"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  cp "$(dirname "$0")/../packaging/flatpak/$app_id.yml" "$(dirname "$0")/../packaging/flatpak/f10code.sh" "$work/"
+  cp "$root/packaging/flatpak/$app_id.yml" "$root/packaging/flatpak/f10code.sh" "$work/"
   cp "$deb" "$work/f10code.deb"
   cp "$archive" "$work/server.tar.gz"
+  # The manifest builds them on x86_64 only (only-arches), as VMs run nowhere else.
+  mkdir "$work/f10-vm"
+  if [[ "$(uname -m)" == x86_64 ]]; then
+    references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-mirror.ts --list)}"
+    for name in "${vm_binaries[@]}"; do
+      pins[$name]="$(pin_sha256 "$name" "$references")"
+      fetch_pinned "$name" "${pins[$name]}" "$work/f10-vm/$name"
+    done
+  fi
   flatpak remote-add --user --if-not-exists flathub "$flathub"
   # rofiles-fuse needs FUSE, which CI runners lack; it only guards against builds editing the base.
   flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
     --default-branch="$branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
+  # The installed bytes, so nothing in the build (stripping, say) can change what the broker runs.
+  for name in "${!pins[@]}"; do
+    sha256sum --quiet -c - <<<"${pins[$name]}  $work/build/files/$vm_directory/$name" ||
+      die "/app/$vm_directory/$name is not the pinned ${pins[$name]}"
+  done
   mkdir -p "$(dirname "$out")"
   # Not a bundle: build-bundle LZMA-compresses the whole app on one core, which took 8 minutes.
   # The repository's objects are compressed already.
