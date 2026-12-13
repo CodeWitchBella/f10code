@@ -98,8 +98,7 @@ jobs:
           unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
-      # Each file at the key its bytes name, which --immutable never replaces; the manifest goes
-      # last, as servers, releases and this job's check read it as "published".
+      # Each file at the key its bytes name, never replaced; the manifest goes last, as servers, releases and this job's check read it as "published".
       - name: Upload
         if: steps.check.outputs.published == 'false'
         env:
@@ -118,9 +117,16 @@ jobs:
           [[ "$(jq -r .nixHash "$manifest")" == "$HASH" ]] || { echo "::error::the build is not of nix/ $HASH"; exit 1; }
           for name in firecracker f10-vm-launch bwrap vmlinux; do
             sha="$(jq -r --arg name "$name" '.files[$name].sha256' "$manifest")"
+            url="https://f10code.app/deps/$sha/$name"
+            # The key names the bytes, so one already there is these; rclone would refuse it for
+            # its other timestamp.
+            if curl -fsSI -H 'Cache-Control: no-cache' "$url" > /dev/null; then
+              echo "$url is already published"
+              continue
+            fi
             rclone copyto --immutable --header-upload "$immutable" \
               "$RUNNER_TEMP/host/$name" "r2:f10code/deps/$sha/$name"
-            curl -fsSI -H 'Cache-Control: no-cache' "https://f10code.app/deps/$sha/$name" > /dev/null
+            curl -fsSI -H 'Cache-Control: no-cache' "$url" > /dev/null
           done
           rclone copyto --immutable --header-upload "$immutable" \
             "$manifest" "r2:f10code/vm/host/$HASH/manifest.json"
