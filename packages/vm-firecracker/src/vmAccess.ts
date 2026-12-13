@@ -12,11 +12,16 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { THREAD_SETUP_FILE } from "./projectLayers.ts";
+import type { VmBrokerClient } from "./vmBroker.ts";
+
 export class VmAccessError extends Schema.TaggedError<VmAccessError>()("VmAccessError", {
   step: Schema.Literals(["grant", "restrict-run", "revoke"]),
   /** A socket in `run/` that isn't one the VM's uid bound. */
   socket: Schema.optional(Schema.String),
   exitCode: Schema.optional(Schema.Number),
+  /** Why the host VM broker refused or couldn't set it. */
+  detail: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -24,7 +29,8 @@ export class VmAccessError extends Schema.TaggedError<VmAccessError>()("VmAccess
       return `${this.socket} is not a socket the VM's own uid bound.`;
     }
     const exit = this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`;
-    return `Could not set an isolated VM's file access (${this.step})${exit}.`;
+    const detail = this.detail === undefined ? "" : ` ${this.detail}`;
+    return `Could not set an isolated VM's file access (${this.step})${exit}.${detail}`;
   }
 }
 
@@ -198,3 +204,65 @@ export const makeVmAccess = Effect.fnUntraced(function* (setfacl: string) {
 });
 
 export type VmAccess = Effect.Success<ReturnType<typeof makeVmAccess>>;
+
+/** An isolated VM as the host VM broker knows it: its unit, its slot, and the files it grants. */
+export interface SlotVm {
+  readonly unit: string;
+  readonly slot: number;
+  readonly files: VmFiles;
+}
+
+/**
+ * A sandboxed server's access for `vm`. Only the host can name the VM's uid in an ACL (the sandbox
+ * maps no other uid), so grants go to the broker, which opens the slot's fixed files itself and
+ * checks `run`'s sockets (`slot_acl.rs`). Revoking names no uid and stays `local`.
+ */
+export const brokerVmAccess = (broker: VmBrokerClient, local: VmAccess, vm: SlotVm): VmAccess => {
+  const send = (
+    request:
+      | { readonly op: "grantVm" | "grantSnapshot"; readonly writableSetup: boolean }
+      | { readonly op: "restrictRun" },
+    step: VmAccessError["step"],
+  ) =>
+    broker.call({ ...request, unit: vm.unit, slot: vm.slot }).pipe(
+      Effect.mapError((cause) => new VmAccessError({ step, detail: cause.message, cause })),
+      Effect.flatMap((reply) =>
+        reply.type === "done"
+          ? Effect.undefined
+          : Effect.fail(new VmAccessError({ step, detail: `The broker answered ${reply.type}.` })),
+      ),
+    );
+  // The broker grants exactly the slot's own files, which `vm.files` lists, and a setup build's
+  // output after them when asked.
+  const withSetup: VmFiles = {
+    ...vm.files,
+    readWrite: [...vm.files.readWrite, `${vm.files.directory}/${THREAD_SETUP_FILE}`],
+  };
+  const grant = (op: "grantVm" | "grantSnapshot", files: VmFiles) => {
+    const sent = JSON.stringify(files);
+    if (sent === JSON.stringify(vm.files)) return send({ op, writableSetup: false }, "grant");
+    if (sent === JSON.stringify(withSetup)) return send({ op, writableSetup: true }, "grant");
+    return Effect.fail(
+      new VmAccessError({
+        step: "grant",
+        detail: `The host VM broker grants only a slot's own files: ${files.readWrite
+          .filter((file) => !withSetup.readWrite.includes(file))
+          .join(", ")}.`,
+      }),
+    );
+  };
+  return {
+    grantVm: (files) => grant("grantVm", files),
+    grantSnapshot: (files) => grant("grantSnapshot", files),
+    restrictRun: (run) =>
+      run === vm.files.run
+        ? send({ op: "restrictRun" }, "restrict-run")
+        : Effect.fail(
+            new VmAccessError({
+              step: "restrict-run",
+              detail: `The host VM broker restricts only ${vm.files.run}.`,
+            }),
+          ),
+    revokeVm: local.revokeVm,
+  };
+};

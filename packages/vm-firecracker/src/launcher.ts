@@ -21,6 +21,12 @@ export const LAUNCHER = "f10-vm-launch";
 /** Root's folder for F10 Code's VM files, which the `f10code-vm-launcher` package installs. */
 export const SYSTEM_VM_DIRECTORY = "/usr/libexec/f10-vm";
 
+/**
+ * Where the Flatpak ships the launcher, bwrap and Firecracker, which the host VM broker runs from
+ * the app's deploy folder; a sandboxed server's own copies, read-only to it.
+ */
+export const FLATPAK_VM_DIRECTORY = "/app/libexec/f10-vm";
+
 /** Where a root install (Ubuntu's) puts it, under an AppArmor profile granting user namespaces. */
 export const SYSTEM_LAUNCHER = `${SYSTEM_VM_DIRECTORY}/${LAUNCHER}`;
 
@@ -39,12 +45,20 @@ const LAUNCHER_PACKAGE_SOURCE = `The ${LAUNCHER_PACKAGE} package needs F10 Code'
  */
 export const COMPATIBLE_LAUNCHER_VERSIONS: ReadonlySet<string> = new Set(["0.1.0"]);
 
+/**
+ * Host VM broker protocols (its hello's `protocol`) a sandboxed server speaks. The broker holds no
+ * such list: it answers only its own, so the server decides.
+ */
+export const COMPATIBLE_BROKER_PROTOCOLS: ReadonlySet<number> = new Set([1]);
+
 /** Where the root-installed launcher would be and who owns it; tests point it elsewhere. */
 export const VmLauncherHost = Context.Reference<{
   readonly systemLauncher: string;
   readonly systemOwner: number;
   /** The user's isolated slot map; unset, {@link isolatedSlotMapDirectory}. */
   readonly slotMap?: string | undefined;
+  /** Where this server's own launcher, bwrap and Firecracker are; unset, its image folder. */
+  readonly binaries?: string | undefined;
 }>("@t3tools/vm-firecracker/launcher/VmLauncherHost", {
   defaultValue: () => ({ systemLauncher: SYSTEM_LAUNCHER, systemOwner: 0 }),
 });
@@ -226,15 +240,16 @@ const checkSystemLauncher = Effect.fnUntraced(function* () {
 
 /**
  * The launcher a start uses, its probe, and its bwrap: the root-installed one while it is root's,
- * not writable by others, compatible and built with this server's pins; else the image folder's
- * (none while it is missing), whose pin its download checked. `systemRejected` says why not root's.
+ * not writable by others, compatible and built with this server's pins; else this server's own
+ * (none while it is missing): the image folder's, whose pin its download checked, or the Flatpak's. `systemRejected` says why not root's.
  */
 export const findLauncher = Effect.fn("VmLauncher.find")(function* (imageDirectory: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const host = yield* VmLauncherHost;
-  const own = path.join(imageDirectory, LAUNCHER);
-  const bwrap = path.join(imageDirectory, "bwrap");
+  const binaries = host.binaries ?? imageDirectory;
+  const own = path.join(binaries, LAUNCHER);
+  const bwrap = path.join(binaries, "bwrap");
   const system = yield* checkSystemLauncher();
   if ("probe" in system) {
     return {

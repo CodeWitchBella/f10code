@@ -67,6 +67,8 @@ const unavailable = (
 export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   /** The server's own image folder. */
   readonly imageDirectory: string;
+  /** Where its Firecracker is: the image folder, or the Flatpak's own (`VmLauncherHost`). */
+  readonly binaryDirectory: string;
   readonly kvmDevice: string;
   readonly searchPath: string | undefined;
   /** Why the server has no guest agent to give a VM, as `guestAgentDrive.missingGuestAgent`. */
@@ -121,7 +123,7 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   const files: VmHostFiles = {
     rootfs: path.join(images, "rootfs.ext4"),
     kernel: path.join(images, "vmlinux"),
-    firecracker: path.join(images, "firecracker"),
+    firecracker: path.join(input.binaryDirectory, "firecracker"),
   };
   if (!input.buildsMissingImage) {
     if (!(yield* usable(files.rootfs, false))) return unavailable("rootfs-missing", files.rootfs);

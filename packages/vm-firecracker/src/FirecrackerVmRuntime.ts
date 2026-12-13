@@ -124,7 +124,7 @@ import {
   VM_UNIT_DESCRIPTION,
   type UnitSandbox,
 } from "./vmLayout.ts";
-import { makeVmSlots, type VmSlots } from "./vmSlots.ts";
+import { VmSlotHost, type VmSlots } from "./vmSlots.ts";
 import {
   shortHash,
   threadDirectoryName,
@@ -419,6 +419,7 @@ const make = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const units = yield* SystemdUnits;
   const launcherHost = yield* VmLauncherHost;
+  const slotHost = yield* VmSlotHost;
   const proxyHandler = yield* VmProxyHandler;
   const repositoryFor = yield* VmRepositorySource;
   const claudeFor = yield* VmClaudeSource;
@@ -461,7 +462,7 @@ const make = Effect.gen(function* () {
     provideHost,
     Effect.orDie,
   );
-  const isolatedSlots = yield* makeVmSlots({
+  const isolatedSlots = yield* slotHost.slots({
     mapDirectory: isolatedSlotMap,
     slotsDirectory: path.join(userRoot, "slots"),
     launcher: imageDirectory.pipe(Effect.map((directory) => path.join(directory, LAUNCHER))),
@@ -1834,13 +1835,14 @@ const make = Effect.gen(function* () {
     });
     const { slot, uid } = yield* vmUid();
     const paths = pathsFor(threadId, home, slot);
+    const files = vmFilesIn(paths.directory);
     const slotUid: SlotUid = {
       slot,
       ids: { owner: userId, vmUid: uid },
-      access: yield* makeVmAccess(setfacl).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      ),
-      files: vmFilesIn(paths.directory),
+      access: yield* slotHost
+        .access(setfacl, { unit: paths.unit, slot, files })
+        .pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)),
+      files,
     };
     return { paths, slotUid };
   });
@@ -2107,6 +2109,8 @@ const make = Effect.gen(function* () {
 
         // Listening before the guest runs: a restored guest may connect at once.
         if (proxyHandler !== undefined) {
+          // The socket's path names the thread, never its peer's credentials (SO_PEERCRED),
+          // which a Flatpak sandbox reads as uid 65534.
           const server = yield* NodeSocketServer.make({ path: paths.proxySocket }).pipe(
             Scope.provide(scope),
             Effect.mapError(fail("start")),
@@ -2692,6 +2696,7 @@ const make = Effect.gen(function* () {
           const status = yield* isolationStatus(settings);
           const probe = yield* probeHost({
             imageDirectory: images,
+            binaryDirectory: launcherHost.binaries ?? images,
             kvmDevice: KVM_DEVICE,
             searchPath: environment.PATH,
             missingGuestAgent: guestAgentProbe,
@@ -2907,8 +2912,10 @@ const make = Effect.gen(function* () {
 
   const availability = Effect.gen(function* () {
     const { isolation, launcherPending } = yield* isolationStatus(yield* config.settings);
+    const images = yield* imageDirectory;
     const { availability } = yield* probeHost({
-      imageDirectory: yield* imageDirectory,
+      imageDirectory: images,
+      binaryDirectory: launcherHost.binaries ?? images,
       kvmDevice: KVM_DEVICE,
       searchPath: environment.PATH,
       missingGuestAgent: guestAgentProbe,

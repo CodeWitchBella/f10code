@@ -115,6 +115,8 @@ pub enum Request {
         op: slot_acl::Op,
         unit: String,
         slot: u64,
+        /// A setup build's: its output `setup.img` is granted too (grants only).
+        writable_setup: bool,
     },
 }
 
@@ -173,7 +175,8 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "read" | "watch" => &["unit"],
         "allocate" | "release" => &["unit"],
         "slots" | "remove-setup" => &[],
-        "grantVm" | "grantSnapshot" | "restrictRun" => &["unit", "slot"],
+        "grantVm" | "grantSnapshot" => &["unit", "slot", "writableSetup"],
+        "restrictRun" => &["unit", "slot"],
         _ => return Err(format!("unknown op {}", json::string(op))),
     };
     if let Some((key, _)) = fields
@@ -213,12 +216,16 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
         "watch" => Request::Watch {
             unit: unit_name(string("unit")?)?,
         },
-        name => Request::SlotAcl {
-            op: slot_acl::Op::parse(name)
-                .ok_or_else(|| format!("unknown op {}", json::string(name)))?,
-            unit: unit_name(string("unit")?)?,
-            slot: slot()?,
-        },
+        name => {
+            let op = slot_acl::Op::parse(name)
+                .ok_or_else(|| format!("unknown op {}", json::string(name)))?;
+            Request::SlotAcl {
+                op,
+                unit: unit_name(string("unit")?)?,
+                slot: slot()?,
+                writable_setup: op != slot_acl::Op::RestrictRun && boolean("writableSetup")?,
+            }
+        }
     })
 }
 
@@ -723,8 +730,20 @@ impl Session {
                 setup::reload(&mut self.bus)?;
                 replied
             }
-            Request::SlotAcl { op, unit, slot } => {
-                set_slot_acl(&slots::user_map_dir()?, install, op, &unit, slot)?;
+            Request::SlotAcl {
+                op,
+                unit,
+                slot,
+                writable_setup,
+            } => {
+                set_slot_acl(
+                    &slots::user_map_dir()?,
+                    install,
+                    op,
+                    &unit,
+                    slot,
+                    writable_setup,
+                )?;
                 self.send("{\"type\":\"done\"}")
             }
             Request::Probe => unreachable!("run answers probe before connecting"),
@@ -823,6 +842,7 @@ fn set_slot_acl(
     op: slot_acl::Op,
     unit: &str,
     slot: u64,
+    writable_setup: bool,
 ) -> Result<(), Failure> {
     let (vm_uid, _) = vm_ids(slot)?;
     // Held throughout, so a `release` can't free the slot meanwhile.
@@ -830,7 +850,12 @@ fn set_slot_acl(
     check_assigned(&slots::read(map_dir)?, install, unit, slot)?;
     let owner = unsafe { libc::getuid() };
     let (slot_dir, _) = open_slot_dir(&install.slot_dir(slot), owner)?;
-    slot_acl::apply(op, slot_dir.as_fd(), slot_acl::Ids { owner, vm_uid })
+    slot_acl::apply(
+        op,
+        writable_setup,
+        slot_dir.as_fd(),
+        slot_acl::Ids { owner, vm_uid },
+    )
 }
 
 /// The VM's host uid and gid for `slot`, as `isolatedVmIds` gives them and the launcher maps.
@@ -1404,22 +1429,46 @@ mod tests {
             ("grantSnapshot", slot_acl::Op::GrantSnapshot),
             ("restrictRun", slot_acl::Op::RestrictRun),
         ] {
+            let restrict = acl == slot_acl::Op::RestrictRun;
+            // Grants say whether a setup build's output is granted too; restrictRun can't.
+            let setup = if restrict {
+                ""
+            } else {
+                r#","writableSetup":true"#
+            };
             assert_eq!(
-                op(&format!(r#""op":"{name}",{unit},"slot":3"#)),
+                op(&format!(r#""op":"{name}",{unit},"slot":3{setup}"#)),
                 Ok(Request::SlotAcl {
                     op: acl,
                     unit: UNIT_NAME.into(),
-                    slot: 3
+                    slot: 3,
+                    writable_setup: !restrict,
                 })
             );
+            assert_eq!(
+                op(&format!(r#""op":"{name}",{unit},"slot":3"#)).is_err(),
+                !restrict
+            );
+            if restrict {
+                assert!(op(&format!(
+                    r#""op":"{name}",{unit},"slot":3,"writableSetup":false"#
+                ))
+                .is_err());
+            } else {
+                assert!(op(&format!(
+                    r#""op":"{name}",{unit},"slot":3,"writableSetup":1"#
+                ))
+                .is_err());
+            }
             // The broker derives the uid and the files; the caller names neither.
             for extra in [
                 r#","uid":0"#,
                 r#","path":"/home""#,
                 r#","files":"data.ext4""#,
                 r#","sockets":"x""#,
+                r#","setup":"setup.img""#,
             ] {
-                assert!(op(&format!(r#""op":"{name}",{unit},"slot":3{extra}"#)).is_err());
+                assert!(op(&format!(r#""op":"{name}",{unit},"slot":3{setup}{extra}"#)).is_err());
             }
             assert!(op(&format!(r#""op":"{name}",{unit}"#)).is_err());
             assert!(op(&format!(r#""op":"{name}",{unit},"slot":100000"#)).is_err());
@@ -1465,12 +1514,19 @@ mod tests {
             (UNIT_NAME, 7),
             ("f10-vm-00000000000000cc.service", slot),
         ] {
-            let refused = set_slot_acl(&map, &install, slot_acl::Op::GrantVm, unit, slot);
+            let refused = set_slot_acl(&map, &install, slot_acl::Op::GrantVm, unit, slot, false);
             assert_eq!(refused.err().map(|failure| failure.code), Some(78));
         }
         assert!(!acl(&slot_dir.join("data.ext4")).contains(&vm_uid.to_string()));
 
-        match set_slot_acl(&map, &install, slot_acl::Op::GrantVm, UNIT_NAME, slot) {
+        match set_slot_acl(
+            &map,
+            &install,
+            slot_acl::Op::GrantVm,
+            UNIT_NAME,
+            slot,
+            false,
+        ) {
             Ok(()) => {
                 assert!(acl(&slot_dir.join("data.ext4")).contains(&format!("user:{vm_uid}:rw-")))
             }

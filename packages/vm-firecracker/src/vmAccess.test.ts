@@ -6,10 +6,20 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { RUN_SOCKETS, vmFilesIn } from "./FirecrackerVmRuntime.ts";
-import { grantSpec, makeVmAccess, restrictRunSpec, revokeSpec, type VmFiles } from "./vmAccess.ts";
+import {
+  brokerVmAccess,
+  grantSpec,
+  makeVmAccess,
+  restrictRunSpec,
+  revokeSpec,
+  type VmFiles,
+} from "./vmAccess.ts";
+import { makeVmBroker } from "./vmBroker.ts";
+import { fakeBroker } from "./vmBroker.testkit.ts";
 
 const hasAclTools = ["/usr/bin/setfacl", "/usr/bin/getfacl"].every((tool) =>
   NodeFS.existsSync(tool),
@@ -114,6 +124,7 @@ describe("vmAccess", () => {
       readonly runSockets: ReadonlyArray<string>;
       readonly cases: ReadonlyArray<{
         readonly op: "grantVm" | "grantSnapshot" | "restrictRun";
+        readonly writableSetup?: boolean;
         readonly directory: string;
         readonly owner: number;
         readonly vmUid: number;
@@ -129,8 +140,20 @@ describe("vmAccess", () => {
     // restrictRun's sockets: the broker checks the same two.
     assert.deepStrictEqual(golden.runSockets, [RUN_SOCKETS.api, RUN_SOCKETS.vsock]);
     assert.isNotEmpty(golden.cases);
-    for (const { op, directory, owner, vmUid, existing, spec: expected } of golden.cases) {
-      const slotFiles = vmFilesIn(directory);
+    for (const {
+      op,
+      writableSetup,
+      directory,
+      owner,
+      vmUid,
+      existing,
+      spec: expected,
+    } of golden.cases) {
+      const own = vmFilesIn(directory);
+      // A setup build's output follows the VM's own files, as the runtime appends it.
+      const slotFiles = writableSetup
+        ? { ...own, readWrite: [...own.readWrite, `${directory}/setup.img`] }
+        : own;
       const present = existing.map((name) => `${directory}/${name}`);
       const vm = { owner, vmUid };
       assert.equal(
@@ -177,6 +200,51 @@ describe("vmAccess", () => {
       for (const file of [directory, real.run, path.join(directory, "data.ext4")]) {
         assert.notInclude(yield* acl(file), "1879100042");
       }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("vmAccess through the host VM broker", () => {
+  it.live("asks the broker to grant and restrict a slot it names by unit and number", () =>
+    Effect.gen(function* () {
+      const broker = yield* fakeBroker((request, { send }) =>
+        request.op === "restrictRun"
+          ? send({
+              type: "error",
+              code: 66,
+              message: "run/v.sock is not a socket the VM's own uid bound",
+            })
+          : send({ type: "done" }),
+      );
+      const vm = { unit: "f10-vm-0123456789abcdef.service", slot: 42, files: vmFilesIn(slot) };
+      const local = yield* makeVmAccess("/nonexistent/setfacl");
+      const access = brokerVmAccess(makeVmBroker(Result.succeed(broker.socket)), local, vm);
+
+      yield* access.grantVm(vmFilesIn(slot), ids);
+      yield* access.grantSnapshot(vmFilesIn(slot), ids);
+      const restricted = yield* Effect.flip(
+        access.restrictRun(`${slot}/run`, [RUN_SOCKETS.api, RUN_SOCKETS.vsock], ids),
+      );
+      assert.equal(restricted.step, "restrict-run");
+      assert.include(restricted.message, "run/v.sock is not a socket the VM's own uid bound");
+      // A setup build's output too, which the broker grants when asked; nothing else.
+      const own = vmFilesIn(slot);
+      yield* access.grantVm({ ...own, readWrite: [...own.readWrite, `${slot}/setup.img`] }, ids);
+      const extra = yield* Effect.flip(
+        access.grantVm({ ...own, readWrite: [...own.readWrite, `${slot}/layer.sqfs`] }, ids),
+      );
+      assert.equal(extra.step, "grant");
+      assert.include(extra.message, "host VM broker");
+
+      assert.deepStrictEqual(
+        broker.requests.map(({ protocol: _, ...request }) => request),
+        [
+          { op: "grantVm", writableSetup: false, unit: vm.unit, slot: 42 },
+          { op: "grantSnapshot", writableSetup: false, unit: vm.unit, slot: 42 },
+          { op: "restrictRun", unit: vm.unit, slot: 42 },
+          { op: "grantVm", writableSetup: true, unit: vm.unit, slot: 42 },
+        ],
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
