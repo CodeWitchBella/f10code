@@ -63,15 +63,32 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   scope (ABI 6) from signalling the user's processes. MainPID is the launcher's,
   not Firecracker's: nothing in the runtime reads it, and a stop ends the whole unit. A server
   inside the user manager orders its VMs `Before=` its own unit, so a shutdown stops them only after
-  the server could hibernate them. A server stopping ends its VMs with a stop job that ignores
+  the server could hibernate them; the broker can't order a sandboxed server's VMs that way, so they
+  boot cold after a logout. A server stopping ends its VMs with a stop job that ignores
   ordering (`ignore-dependencies`), not `KillUnit`: Firecracker has no SIGTERM handler. No user manager (a headless server without lingering) means no VM threads, at
   any level. VMs are outside the agent slice; their machine config bounds their memory.
 - **Units get host paths.** Either unit opens the files the server names (T3 home, images, thread
-  directory) in the host's mount namespace. The Flatpak's server runs inside the sandbox, so its home
-  is under the app's `$XDG_DATA_HOME`, a path that is the same inside and outside. It asks the host
-  VM broker instead: the broker starts only isolated units, from paths it sets, and reports the
-  host's facts, which the same launcher and availability code decides on. Without a broker it can
-  use, that server reports `flatpak-sandbox` with the broker's problem.
+  directory) in the host's mount namespace. A sandboxed server's home is under the app's
+  `$XDG_DATA_HOME`, which Flatpak mounts at its host path, so slot paths are the same inside and
+  out. Keep it there: a `--persist` folder or any path that differs outside breaks every slot the
+  broker opens, and the Unix socket length limit leaves little room to grow it.
+- **The Flatpak's VM broker is a trust boundary.** A sandboxed server can't start a user unit
+  (`StartTransientUnit` takes any `ExecStart`) or name a VM's uid in an ACL (Flatpak maps only the
+  user), so `f10-vm-launch broker` ([`broker.rs`](../../nix/f10-vm-launch/src/broker.rs)), a
+  socket-activated user service, does both for it. Write every operation against a compromised
+  caller: it accepts `f10-vm-*` unit names and slot numbers, resolved under the VM folder fixed in
+  its own unit at install, never a path, `ExecStart`, argv, uid or ACL target. The slot folder is
+  sandbox-writable and `setfacl` follows links, so it opens slot files beneath the slot with
+  `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV` and changes ACLs on the descriptor.
+  Nothing it runs may be writable by the sandbox: it runs only the launcher, bwrap and Firecracker
+  in the Flatpak's deploy folder (`/app/libexec/f10-vm` inside, `<deploy>/files/libexec/f10-vm` on
+  the host) or root's launcher, never the image folder's copies, which the sandboxed server writes.
+  Only the broker service starts through the branch's `active` link; the VM units it starts run
+  from the resolved commit folder. It reports one protocol number and
+  keeps no compatibility list; the server keeps the ones it accepts
+  (`COMPATIBLE_BROKER_PROTOCOLS` in [`launcher.ts`](../../packages/vm-firecracker/src/launcher.ts)),
+  and without a broker it can use reports `flatpak-sandbox` with the broker's problem. Inside the
+  sandbox, `SO_PEERCRED` reads pid 0 and uid 65534: never use it as identity there.
 - **`vmRequireIsolation` refuses `contained`.** The server turns it on the first time it sees the
   host can run VMs isolated, and only the user turns it off, behind a confirmation. While it's on, a
   start on a host that can't isolate fails with the fix. A disk never moves to a weaker level,

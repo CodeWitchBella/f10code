@@ -1,6 +1,6 @@
 # F10 Code as a Flatpak
 
-F10 Code's Linux desktop app also comes as a Flatpak, from F10 Code's own repository at f10code.app, not Flathub. It's the same app as the AppImage, on x86-64 and ARM64, with Stable and Nightly as the repository's `stable` and `nightly` branches.
+F10 Code's Linux desktop app also comes as a Flatpak, from F10 Code's own repository at f10code.app, not Flathub, with Stable and Nightly as the repository's `stable` and `nightly` branches. Unlike the AppImage and the `.deb`, it's a sandbox: F10 Code itself runs inside it, and agents run only in [VM threads](./vm-threads.md). It runs on x86-64 with a Wayland session only. On ARM64 or X11, or to run agents directly on your computer, use the [AppImage or the `.deb`](./install.md).
 
 ## Install
 
@@ -14,24 +14,101 @@ flatpak install --user f10code app.f10code.F10Code//stable
 
 This installs for your user. To install for everyone on the computer, leave out `--user` in all three commands, which asks for an administrator password; the app works the same either way.
 
-For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Updates come with `flatpak update`, not from the app.
+For Nightly, install `app.f10code.F10Code//nightly`. With both installed, `flatpak make-current --user app.f10code.F10Code nightly` picks the one your app launcher opens. Both share one data folder and one VM helper, so run only one at a time. Updates come with `flatpak update`, not from the app, and apply the next time you start F10 Code.
+
+Then set up [VM threads](#vm-threads) and [Claude](#claude): no thread runs until both are ready.
 
 ## What the sandbox does
 
-Almost nothing. F10 Code's server runs coding agents, git, terminals and VMs on your computer, so the Flatpak starts its server outside the sandbox, on the host, as your user, through Flatpak's `org.freedesktop.Flatpak` service. The app window stays in the sandbox, but it can read and write every file you can (`--filesystem=host`), and it can start any program on the host. Treat the Flatpak like the AppImage: it protects you from nothing the AppImage doesn't. What protects you from an agent is [VM threads](./vm-threads.md).
+F10 Code's server, its window and its preview browser all run in the sandbox. They can't see your files, except folders you [grant](#projects), can't start programs on your computer, and keep the app's secrets through your desktop's Secret portal instead of reading your whole keyring. On an X11 session the app doesn't open and says why: there it could type into any other window.
 
-Because the server runs on the host, agents, provider CLIs, `git` and terminals are the ones installed on your computer, and the server reads your login shell's `PATH` as the AppImage's does. Your data is in `~/.f10`, shared with an AppImage or `f10` server on the same account; the window's own settings (size, zoom, signed-in web pages) are in `~/.var/app/app.f10code.F10Code`.
+- **Agents run only in VM threads, and only Claude.** A new thread on a worktree starts as **New VM**, and one on your project folder as **VM on current checkout**, a VM on that folder's committed branch. Folders without Git and threads without a project can't start threads.
+- **Terminals open only in VM threads.**
+- **Your data is the app's own**, in `~/.var/app/app.f10code.F10Code`, never `~/.f10`: threads, settings, secrets, cloned projects, VMs, and the Claude login.
 
-The `f10` command the app sets up runs the Flatpak's server directly, through the installation's current version, so it keeps working after an update. The app itself doesn't: after `flatpak update` (or an update from your software center) while F10 Code is open, some things can fail until you quit F10 Code and open it again, and if its server has to start again before that, the app asks you to.
+### What it doesn't protect
+
+The sandbox contains F10 Code if something takes it over, for example through remote access, the preview browser, or a VM. Such a takeover still has what the sandbox holds:
+
+- this install's threads, settings and secrets, its Claude login, and its SSH key (and the keys in your SSH agent, while you [grant it](#ssh));
+- the folders you granted, and starting more VMs, which stay jailed as any VM thread is;
+- the network, including services that listen only on `localhost` on your computer.
+
+**Files that run when you open a granted folder elsewhere.** A takeover can plant Git hooks, `core.fsmonitor` in `.git/config` (which runs on any `git status`, including your editor's), `.envrc`, editor tasks that run on open, or `package.json` scripts in a folder you granted. They run as you once you work in that folder outside F10 Code. Your editor's workspace trust catches some of these. Projects you only clone into F10 Code are not affected.
+
+What a VM thread keeps from its agent is in [VM threads](./vm-threads.md#what-a-vm-thread-isolates).
 
 ## VM threads
 
-VM threads work as they do with the AppImage: they need KVM, a systemd user manager and the other [requirements](./vm-threads.md), all on the host. The Flatpak needs no extra permission for them.
-
-If you take the Flatpak's access to `org.freedesktop.Flatpak` away (with Flatseal, or `flatpak override --no-talk-name=org.freedesktop.Flatpak`), F10 Code still starts, but its server runs inside the sandbox, where it can't run your agents or git as it should, and starts VMs only through a VM helper on the host. **Settings → VM threads → Availability** shows the command that installs the helper, and **Remove VM setup** there takes it away again with every VM. To give the access back instead, run:
+The sandbox can't start VMs itself, so a small VM helper on your computer starts them for it. **Settings → VM threads → Availability** shows the command that installs it; run it once in a terminal on your computer (Nightly's says `//nightly`):
 
 ```bash
-flatpak override --user --talk-name=org.freedesktop.Flatpak app.f10code.F10Code
+"$(flatpak info --show-location app.f10code.F10Code//stable)/files/libexec/f10-vm/f10-vm-launch" broker install
 ```
 
-Restart F10 Code afterwards.
+The helper runs the VM launcher, Firecracker and bubblewrap from the Flatpak's own files, which the sandbox can't change, and updates with the Flatpak. Click **Check again** after installing; no restart is needed.
+
+- VMs run only at the isolated level. The other [requirements](./vm-threads.md#requirements) apply as usual; if your computer can't isolate VMs, **Availability** shows the fix, such as adding subordinate user IDs or, on Ubuntu, the [VM launcher package](./vm-threads.md#isolated-vms-on-ubuntu).
+- Quitting F10 Code saves its running VMs, and they resume when it starts again. An update applies at that next start; if it brings a new VM image, VMs start fresh on it. If F10 Code crashes, or you log out or shut down while it runs, its VMs stop without saving and start fresh next time; their disks stay.
+- If **Availability** says the VM helper is from another F10 Code version (after an update, or with Stable and Nightly both installed), restart F10 Code, or run the install command again for the branch you use.
+
+### Remove VM setup
+
+Before you `flatpak uninstall` F10 Code, open **Settings → VM threads** and choose **Remove VM setup**. It stops every VM, deletes every VM thread's disk with its unpushed work and the VM image, and removes the VM helper. Threads stay; running the install command again brings VMs back.
+
+If you uninstalled first, run `~/.local/share/f10code-vm/uninstall` on your computer: it stops the VMs, removes the helper and the VM files, and then itself.
+
+## Projects
+
+- **Clone by URL**: pasting a Git URL clones the project into the app's data folder. From a browser or phone, this is how you add projects.
+- **Folders on your computer**: choose **Host folder** when adding a project and enter the folder's path. F10 Code shows a command like this, to run on the computer F10 Code runs on:
+
+  ```bash
+  flatpak override --user --filesystem=/home/you/code/project app.f10code.F10Code
+  ```
+
+  Restart F10 Code and add the folder again. The folder must exist and be a real folder, not a link. F10 Code doesn't offer the command for your home folder or anything that contains it, anything in a hidden folder of your home (such as `~/.config` or `~/.local`), or system folders: a sandbox that can write those can run programs on your computer the next time you log in. Removing the project shows the matching `--nofilesystem=` command to take the access back.
+
+## SSH
+
+F10 Code doesn't see `~/.ssh`. It clones and pushes with an SSH key of its own: **Settings → Source control & issues → SSH** shows its public key to add to GitHub, GitLab or Bitbucket, as an account key or as a deploy key for one repository. Revoke it there if you need to. A host is trusted the first time F10 Code connects to it, and refused if its key changes later.
+
+To use your own SSH agent instead, run the command shown there, then restart F10 Code:
+
+```bash
+flatpak override --user --socket=ssh-auth app.f10code.F10Code
+```
+
+F10 Code can then sign with every key loaded in your agent while it runs, but never read them. `--nosocket=ssh-auth` undoes it. An agent set up only through `IdentityAgent` in `~/.ssh/config`, as 1Password often is, isn't passed on: set `SSH_AUTH_SOCK` to its socket in your session instead.
+
+## Open in editor
+
+**Open in** offers VS Code, VS Code Insiders, VSCodium, Cursor, Zed and your file manager, and opens them through your desktop's portal, which may ask which app to use. Other editors and terminals aren't offered. An editor that is itself a Flatpak sees only the folders it has access to.
+
+## Claude
+
+Install Claude and sign in from **Settings → Providers → Claude** or the Welcome page. The login and Claude's settings stay in `~/.var/app/app.f10code.F10Code/config/claude`, not `~/.claude`. To sign in from a terminal instead, run:
+
+```bash
+flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
+```
+
+`flatpak run --command=claude` doesn't find the app's Claude.
+
+- [Your Claude config in VMs](./vm-threads.md#your-claude-config) comes from that folder, not `~/.claude`: copy a `CLAUDE.md` or skills there to use them.
+- [MCP servers you allow in VM threads](./vm-threads.md#mcp-servers) run inside the sandbox, so one starts only if its command is there. Most don't: `npx`, `uvx`, `docker` and the like aren't in the sandbox.
+
+## Not in the Flatpak
+
+- Threads and terminals that run directly on your computer, and agents other than Claude.
+- Tailscale; LAN and T3 Connect work.
+- GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
+- Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel (remote device hosts work).
+
+## Updating from an older Flatpak
+
+Older versions of the Flatpak ran F10 Code's server outside the sandbox, with your files and `~/.f10`. The sandboxed version starts fresh, and says so once on its first start:
+
+- Threads, projects, settings, saved connections and provider logins don't carry over. Sign in to Claude again, as in [Claude](#claude); your `~/.claude` config doesn't carry over either.
+- Your old data stays in `~/.f10`. The AppImage or the `.deb` opens it, with threads and terminals on your computer.
+- The older Flatpak set up an `f10` command at `~/.f10/bin/f10` that runs F10 Code's server from the Flatpak's files outside the sandbox, on `~/.f10`. It still does that when you run it. If you don't want it, and `grep app.f10code.F10Code ~/.f10/bin/f10` finds the Flatpak in it, remove it and the `f10` link to it in `~/.local/bin` or `~/bin`: `rm ~/.f10/bin/f10 ~/.local/bin/f10` (or `~/bin/f10`). An AppImage or `.deb` sets up its own again.

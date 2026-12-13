@@ -17,7 +17,9 @@ commit records how.
 - **VM launches are local only.** MCP refuses a VM request bound for a linked environment
   (`McpToolAccess.routed`), because a peer that predates VM threads would start a host worktree.
   Allowing it needs a peer capability check.
-- **Untested surfaces.** The packaged desktop app, and the Flatpak installed and running VMs.
+- **Untested surfaces.** The packaged desktop app. In the Flatpak, what the sandbox work's manual
+  checks (its ticket 23) still have to prove: Ubuntu, a real Claude turn, the actual **Open in**
+  opens, and the X11 refusal.
 - **A VM turn's diff includes what it pulled.** Host turns leave out files a pull or merge
   brought in (`listAuthoredPaths`); VM turns count every change in `/workspace` as the turn's own.
 - **Previews and dev-server detection** for VM threads, through the exec seam.
@@ -39,6 +41,13 @@ commit records how.
   the server's side (in the Flatpak, inside the sandbox) rather than in the thread's VM.
 - **Local devices for the sandboxed Flatpak.** The Device panel's local host (adb, emulators) is
   hidden there, since its tools aren't in the sandbox; investigate a way to reach them.
+- **Open in external terminal**, on every build. No portal or URL scheme opens one, so in the
+  Flatpak it would be a broker operation that takes only a path, with the terminal
+  (`xdg-terminal-exec` or host config) chosen on the host. The same shape could open a path in a
+  terminal editor, if those start to matter.
+- **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest
+  (`ClaudeVm.ts`), and their commands (`npx`, `uvx`, `docker`, …) aren't in the sandbox, so they
+  don't start there. Likely fixable by running them in the sandbox.
 
 ## To look at later
 
