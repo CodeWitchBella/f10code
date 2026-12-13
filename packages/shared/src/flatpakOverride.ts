@@ -42,28 +42,36 @@ const hasControlCharacter = (path: string) =>
     return code < 0x20 || code === 0x7f;
   });
 
+// It goes into a shell command the user pastes, so only what an app id or branch can hold.
+const FLATPAK_NAME = /^[A-Za-z0-9._-]+$/u;
+
+/** A name from `/.flatpak-info`, the keyfile Flatpak writes into every sandbox, if it's shell-safe. */
+export function flatpakInfoName(
+  flatpakInfo: string | null | undefined,
+  section: string,
+  key: string,
+): string | undefined {
+  let current = "";
+  for (const raw of (flatpakInfo ?? "").split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("[") && line.endsWith("]")) current = line.slice(1, -1);
+    else if (current === section && line.startsWith(`${key}=`)) {
+      const value = line.slice(key.length + 1);
+      return FLATPAK_NAME.test(value) ? value : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The app `flatpak override` must name: this Flatpak's own, so forks get theirs. */
+export const flatpakOverrideAppId = (flatpakInfo: string | null): string =>
+  flatpakInfoName(flatpakInfo, "Application", "name") ?? LINUX_DESKTOP_ENTRY_ID;
+
 /**
  * The Flatpak overrides granting and revoking `hostPath`, shown to the user, never written. Refuses
  * home and what holds it, hidden folders of home, system folders, `:` (a mode suffix) and `\`
  * (unescaped by `--filesystem=`). The server checks symlinks, which need the disk.
  */
-// It goes into a shell command the user pastes, so only what an app id can hold.
-const FLATPAK_APP_ID = /^[A-Za-z0-9._-]+$/u;
-
-/** The app `flatpak override` must name: this Flatpak's own (`/.flatpak-info`), so forks get theirs. */
-export function flatpakOverrideAppId(flatpakInfo: string | null): string {
-  let section = "";
-  for (const rawLine of (flatpakInfo ?? "").split("\n")) {
-    const line = rawLine.trim();
-    if (line.startsWith("[")) section = line;
-    else if (section === "[Application]" && line.startsWith("name=")) {
-      const name = line.slice("name=".length);
-      return FLATPAK_APP_ID.test(name) ? name : LINUX_DESKTOP_ENTRY_ID;
-    }
-  }
-  return LINUX_DESKTOP_ENTRY_ID;
-}
-
 export function composeHostFolderOverride(
   hostPath: string,
   homeDirectory: string,

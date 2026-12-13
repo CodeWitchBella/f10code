@@ -5,6 +5,7 @@
  */
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import type { VmBrokerStatus } from "@t3tools/contracts";
+import { flatpakInfoName } from "@t3tools/shared/flatpakOverride";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -302,20 +303,6 @@ export const removeBrokerSetup = (broker: VmBrokerClient) =>
     Effect.asVoid,
   );
 
-/** A key of `/.flatpak-info`, the keyfile Flatpak writes into every sandbox. */
-const flatpakInfoKey = (text: string, section: string, key: string) => {
-  let current = "";
-  for (const raw of text.split("\n")) {
-    const line = raw.trim();
-    if (line.startsWith("[") && line.endsWith("]")) current = line.slice(1, -1);
-    else if (current === section && line.startsWith(`${key}=`)) return line.slice(key.length + 1);
-  }
-  return undefined;
-};
-
-// It goes into a shell command the user pastes, so only what an app id or branch can hold.
-const FLATPAK_NAME = /^[A-Za-z0-9._-]+$/u;
-
 /**
  * The host command that installs the broker from this Flatpak's deploy folder, for the app and
  * branch the server runs (`/.flatpak-info`), or why there is none.
@@ -328,14 +315,9 @@ export const brokerInstallCommand = (
       "This server isn't in a Flatpak, so there is no install command: set T3CODE_VM_BROKER_SOCKET to a broker installed for its home.",
     );
   }
-  const appId = flatpakInfoKey(flatpakInfo, "Application", "name");
-  const branch = flatpakInfoKey(flatpakInfo, "Instance", "branch");
-  if (
-    appId === undefined ||
-    branch === undefined ||
-    !FLATPAK_NAME.test(appId) ||
-    !FLATPAK_NAME.test(branch)
-  ) {
+  const appId = flatpakInfoName(flatpakInfo, "Application", "name");
+  const branch = flatpakInfoName(flatpakInfo, "Instance", "branch");
+  if (appId === undefined || branch === undefined) {
     return Result.fail(
       "/.flatpak-info names no app id and branch to build the install command from.",
     );
