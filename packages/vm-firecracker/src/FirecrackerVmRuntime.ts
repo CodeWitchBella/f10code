@@ -9,6 +9,7 @@ import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import {
   ThreadId,
   type VmAvailability,
+  type VmBrokerStatus,
   type VmIsolationLevel,
   type VmSettings,
   type VmState,
@@ -77,6 +78,7 @@ import {
   findLauncher,
   isolatedSlotMapDirectory,
   freeSubidRange,
+  subidRangesIn,
   isolatedSlotCapacity,
   isolatedVmIds,
   LAUNCHER,
@@ -112,6 +114,7 @@ import {
   type UnitState,
 } from "./systemdUnits.ts";
 import * as GuestAgent from "./guestAgent.ts";
+import { brokerProblem, type BrokerHostReport } from "./vmBroker.ts";
 import { makeGuestAgentDrives, missingGuestAgent } from "./guestAgentDrive.ts";
 import { makeGuestPty } from "./guestPty.ts";
 import { makeVmAccess, type VmAccess, type VmFiles, type VmIds } from "./vmAccess.ts";
@@ -477,18 +480,43 @@ const make = Effect.gen(function* () {
   const homes = [userHome, isolatedHome];
   const homeAt = (level: VmIsolationLevel) => (level === "isolated" ? isolatedHome : userHome);
 
-  /** The level a start uses now, from the launcher's probe. */
+  /**
+   * A sandboxed server's host facts, from its host VM broker, or why the broker can't be used;
+   * a host server has no report and checks its own host.
+   */
+  const hostReport: Effect.Effect<
+    { readonly report: BrokerHostReport | undefined } | { readonly problem: VmBrokerStatus }
+  > = Effect.gen(function* () {
+    const broker = launcherHost.broker;
+    if (broker === undefined) return { report: undefined };
+    if (broker.otherHome !== undefined) {
+      return { problem: { problem: "other-home", detail: broker.otherHome } };
+    }
+    return yield* broker.probe.pipe(
+      Effect.map((report) => ({ report })),
+      Effect.catch((error) =>
+        Effect.succeed({ problem: brokerProblem(error, broker.installCommand) }),
+      ),
+    );
+  });
+
+  /** The level a start uses now, from the launcher's probe, here or by the host VM broker. */
   const isolationStatus = Effect.fnUntraced(
-    function* (settings: VmSettings) {
-      const found = yield* findLauncher(yield* imageDirectory).pipe(
+    function* (settings: VmSettings, reported: BrokerHostReport | undefined) {
+      const found = yield* findLauncher(yield* imageDirectory, reported).pipe(
         Effect.provideService(VmLauncherHost, launcherHost),
       );
       const { probe } = found;
-      const subids = yield* Effect.forEach(["/etc/subuid", "/etc/subgid"], (file) =>
-        fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
-      );
+      const subids =
+        reported?.subidRanges ??
+        subidRangesIn(
+          yield* Effect.forEach(["/etc/subuid", "/etc/subgid"], (file) =>
+            fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
+          ),
+        );
       const isolation = chooseIsolation({
-        required: settings.vmRequireIsolation === true,
+        // A sandboxed server runs VMs isolated only, whatever the setting says.
+        required: settings.vmRequireIsolation === true || reported !== undefined,
         probe,
         launcherSearched: found.searched,
         systemLauncherRejected: found.systemRejected,
@@ -2693,7 +2721,14 @@ const make = Effect.gen(function* () {
         const settings = yield* config.settings;
         const images = yield* imageDirectory;
         const hostNow = Effect.gen(function* () {
-          const status = yield* isolationStatus(settings);
+          const host = yield* hostReport;
+          if ("problem" in host) {
+            return yield* new VmUnavailableError({
+              reason: "flatpak-sandbox",
+              detail: host.problem.detail,
+            });
+          }
+          const status = yield* isolationStatus(settings, host.report);
           const probe = yield* probeHost({
             imageDirectory: images,
             binaryDirectory: launcherHost.binaries ?? images,
@@ -2703,6 +2738,7 @@ const make = Effect.gen(function* () {
             buildsMissingImage: imageGate.buildsMissing,
             userManagerSocket,
             isolated: status.isolation.level === "isolated",
+            reported: host.report,
           });
           if (!probe.availability.available || !("files" in probe)) {
             return yield* new VmUnavailableError({
@@ -2911,7 +2947,18 @@ const make = Effect.gen(function* () {
     );
 
   const availability = Effect.gen(function* () {
-    const { isolation, launcherPending } = yield* isolationStatus(yield* config.settings);
+    const host = yield* hostReport;
+    if ("problem" in host) {
+      return {
+        available: false,
+        reason: "flatpak-sandbox",
+        broker: host.problem,
+      } satisfies VmAvailability;
+    }
+    const { isolation, launcherPending } = yield* isolationStatus(
+      yield* config.settings,
+      host.report,
+    );
     const images = yield* imageDirectory;
     const { availability } = yield* probeHost({
       imageDirectory: images,
@@ -2922,13 +2969,9 @@ const make = Effect.gen(function* () {
       buildsMissingImage: imageGate.buildsMissing,
       userManagerSocket,
       isolated: isolation.level === "isolated",
+      reported: host.report,
     });
-    if (
-      availability.reason === "unsupported-platform" ||
-      availability.reason === "flatpak-sandbox"
-    ) {
-      return availability;
-    }
+    if (availability.reason === "unsupported-platform") return availability;
     return {
       ...availability,
       ...(launcherPending ? {} : { isolation }),

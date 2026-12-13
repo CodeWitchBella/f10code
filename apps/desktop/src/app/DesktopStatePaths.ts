@@ -1,6 +1,6 @@
 import * as Option from "effect/Option";
 
-import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
+import { HOME_DIRECTORY_NAME, SANDBOX_HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;
 
@@ -25,7 +25,7 @@ export function resolveDesktopBaseDir(input: {
   return Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
     Option.match(input.flatpakDataHome, {
       onNone: () => input.joinPath(input.homeDirectory, HOME_DIRECTORY_NAME),
-      onSome: (dataHome) => input.joinPath(dataHome, HOME_DIRECTORY_NAME.replace(/^\./u, "")),
+      onSome: (dataHome) => input.joinPath(dataHome, SANDBOX_HOME_DIRECTORY_NAME),
     }),
   );
 }

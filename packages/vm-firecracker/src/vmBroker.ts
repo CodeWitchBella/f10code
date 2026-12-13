@@ -4,15 +4,18 @@
  * JSON line each way, close; a watch runs until the client closes. Closing cancels no start or stop.
  */
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import type { VmBrokerStatus } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 
-import { COMPATIBLE_BROKER_PROTOCOLS } from "./launcher.ts";
+import { COMPATIBLE_BROKER_PROTOCOLS, FLATPAK_VM_DIRECTORY, LAUNCHER } from "./launcher.ts";
 
 const BROKER_SOCKET = "f10-vm-broker.sock";
 const HELLO_TIMEOUT = "10 seconds";
+// Its probe takes up to about 12 s: 2 s for the user manager, then 5 s for each launcher's probe.
+const PROBE_TIMEOUT = "15 seconds";
 // Its longest answer is a list of units; anything past this is not the broker.
 const MAX_LINE = 1 << 20;
 
@@ -65,6 +68,8 @@ export class VmBrokerError extends Schema.TaggedError<VmBrokerError>()("VmBroker
   method: Schema.optional(Schema.String),
   dbusError: Schema.optional(Schema.String),
   result: Schema.optional(Schema.String),
+  /** The protocol of a broker from another F10 Code version, which this server doesn't speak. */
+  protocol: Schema.optional(Schema.Number),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -78,6 +83,40 @@ const BrokerUnitState = Schema.Struct({
   result: Schema.String,
   execMainStatus: Schema.Number,
 });
+
+/** A run of `f10-vm-launch probe`, by the broker on the host. `code` is null when a signal killed it. */
+const LauncherRun = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("exited"),
+    code: Schema.NullOr(Schema.Int),
+    stdout: Schema.String,
+  }),
+  Schema.Struct({ type: Schema.Literal("timedOut") }),
+  Schema.Struct({ type: Schema.Literal("failed"), message: Schema.String }),
+]);
+export type LauncherRun = typeof LauncherRun.Type;
+
+/** What the broker's `probe` found on the host, for the same availability checks a host server makes. */
+const HostReport = Schema.Struct({
+  type: Schema.Literal("host"),
+  kvm: Schema.Boolean,
+  /** The broker reached the user manager and had an answer. */
+  userManager: Schema.Boolean,
+  /** Every range in /etc/subuid and /etc/subgid, without their owners. */
+  subidRanges: Schema.Array(Schema.Struct({ start: Schema.Int, count: Schema.Int })),
+  /** The Flatpak's own launcher, beside the broker. */
+  appLauncher: LauncherRun,
+  /** Root's launcher, null when it can't be stat'ed; `probe` runs only when it is root's only. */
+  systemLauncher: Schema.NullOr(
+    Schema.Struct({
+      file: Schema.Boolean,
+      uid: Schema.Int,
+      mode: Schema.Int,
+      probe: Schema.NullOr(LauncherRun),
+    }),
+  ),
+});
+export type BrokerHostReport = typeof HostReport.Type;
 
 const Hello = Schema.Struct({ type: Schema.Literal("hello"), protocol: Schema.Int });
 
@@ -96,6 +135,7 @@ const BrokerReply = Schema.Union([
     type: Schema.Literal("slots"),
     slots: Schema.Array(Schema.Struct({ unit: Schema.String, slot: Schema.Int })),
   }),
+  HostReport,
   Schema.Struct({
     type: Schema.Literal("error"),
     code: Schema.Int,
@@ -174,10 +214,12 @@ export const makeVmBroker = (location: Result.Result<string, string>): VmBrokerC
       ),
     );
     if (!COMPATIBLE_BROKER_PROTOCOLS.has(hello.protocol)) {
-      return yield* failure(
-        "unreachable",
-        `It speaks protocol ${hello.protocol}, from another F10 Code version.`,
-      )();
+      return yield* new VmBrokerError({
+        op: request.op,
+        reason: "unreachable",
+        detail: `It speaks protocol ${hello.protocol}, from another F10 Code version.`,
+        protocol: hello.protocol,
+      });
     }
     // Nothing follows the request: the broker ignores a half-close, and only the scope's close,
     // which hangs up, ends a watch.
@@ -216,3 +258,84 @@ export const makeVmBroker = (location: Result.Result<string, string>): VmBrokerC
     open,
   };
 };
+
+/** What availability asks of a sandboxed server's broker, and the command that installs it. */
+export interface VmBrokerHost {
+  readonly probe: Effect.Effect<BrokerHostReport, VmBrokerError>;
+  /** The command that installs it, or why there is none. */
+  readonly installCommand: Result.Result<string, string>;
+  /** Why the broker manages another home's VMs than this server's, when it does. */
+  readonly otherHome?: string | undefined;
+}
+
+/** The host's facts for VM availability, from the broker's `probe`. */
+export const probeBrokerHost = (broker: VmBrokerClient) =>
+  broker.call({ op: "probe" }).pipe(
+    Effect.timeoutOrElse({
+      duration: PROBE_TIMEOUT,
+      orElse: () =>
+        Effect.fail(
+          new VmBrokerError({ op: "probe", reason: "lost", detail: "It did not answer in time." }),
+        ),
+    }),
+    Effect.filterOrFail(
+      (reply) => reply.type === "host",
+      () =>
+        new VmBrokerError({ op: "probe", reason: "lost", detail: "It sent an invalid answer." }),
+    ),
+  );
+
+/** A key of `/.flatpak-info`, the keyfile Flatpak writes into every sandbox. */
+const flatpakInfoKey = (text: string, section: string, key: string) => {
+  let current = "";
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("[") && line.endsWith("]")) current = line.slice(1, -1);
+    else if (current === section && line.startsWith(`${key}=`)) return line.slice(key.length + 1);
+  }
+  return undefined;
+};
+
+// It goes into a shell command the user pastes, so only what an app id or branch can hold.
+const FLATPAK_NAME = /^[A-Za-z0-9._-]+$/u;
+
+/**
+ * The host command that installs the broker from this Flatpak's deploy folder, for the app and
+ * branch the server runs (`/.flatpak-info`), or why there is none.
+ */
+export const brokerInstallCommand = (
+  flatpakInfo: string | undefined,
+): Result.Result<string, string> => {
+  if (flatpakInfo === undefined) {
+    return Result.fail(
+      "This server isn't in a Flatpak, so there is no install command: set T3CODE_VM_BROKER_SOCKET to a broker installed for its home.",
+    );
+  }
+  const appId = flatpakInfoKey(flatpakInfo, "Application", "name");
+  const branch = flatpakInfoKey(flatpakInfo, "Instance", "branch");
+  if (
+    appId === undefined ||
+    branch === undefined ||
+    !FLATPAK_NAME.test(appId) ||
+    !FLATPAK_NAME.test(branch)
+  ) {
+    return Result.fail(
+      "/.flatpak-info names no app id and branch to build the install command from.",
+    );
+  }
+  const launcher = `files${FLATPAK_VM_DIRECTORY.replace(/^\/app/u, "")}/${LAUNCHER}`;
+  return Result.succeed(
+    `"$(flatpak info --show-location ${appId}//${branch})/${launcher}" broker install`,
+  );
+};
+
+/** Why the broker can't be used, with the install command as the fix either way, when there is one. */
+export const brokerProblem = (
+  error: VmBrokerError,
+  install: Result.Result<string, string>,
+): VmBrokerStatus => ({
+  problem: error.protocol === undefined ? "missing" : "other-version",
+  ...(Result.isSuccess(install)
+    ? { detail: error.message, fixCommand: install.success }
+    : { detail: `${error.message} ${install.failure}` }),
+});

@@ -79,6 +79,11 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   readonly userManagerSocket: string | undefined;
   /** VMs run isolated, as their slots' own uids, which needs `setfacl` too. */
   readonly isolated: boolean;
+  /**
+   * KVM and the user manager as a sandboxed server's host VM broker found them on the host, where
+   * its VMs run; unset, this host's `kvmDevice` and `userManagerSocket` are checked.
+   */
+  readonly reported?: { readonly kvm: boolean; readonly userManager: boolean } | undefined;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -86,9 +91,6 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
   const architecture = yield* HostProcess.Architecture;
   // The guest kernel, Firecracker and the image build are pinned for x86_64 Linux only.
   if (platform !== "linux" || architecture !== "x64") return unavailable("unsupported-platform");
-  // VMs start as host systemd units, which would get this sandbox's paths. The Flatpak runs its
-  // server on the host, so this one lost the app's host access (org.freedesktop.Flatpak).
-  if (yield* HostProcess.InFlatpak) return unavailable("flatpak-sandbox");
   const missingAgent = yield* input.missingGuestAgent;
   if (missingAgent !== undefined) return unavailable("guest-agent-missing", missingAgent.detail);
 
@@ -107,12 +109,15 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
       ? Effect.zipWith(accessible(file, false), isFile(file, executable), (a, b) => a && b)
       : Effect.succeed(false);
 
-  if (!(yield* accessible(input.kvmDevice, true))) {
+  const reported = input.reported;
+  if (!(reported?.kvm ?? (yield* accessible(input.kvmDevice, true)))) {
     return unavailable("kvm-unavailable", input.kvmDevice);
   }
   // Without lingering, a headless server's user manager exists only while the user is logged in.
   const userManager = input.userManagerSocket;
-  if (
+  if (reported !== undefined) {
+    if (!reported.userManager) return unavailable("systemd-user-manager-missing");
+  } else if (
     userManager === undefined ||
     !(yield* fs.exists(userManager).pipe(Effect.orElseSucceed(() => false)))
   ) {

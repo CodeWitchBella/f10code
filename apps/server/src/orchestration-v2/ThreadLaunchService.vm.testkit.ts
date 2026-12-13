@@ -146,6 +146,19 @@ it.effect.each([
     message: "VM threads are not available on this server (kvm-unavailable).",
   },
   {
+    name: "a sandboxed server has no host VM broker",
+    options: {
+      vm: {
+        available: false,
+        reason: "flatpak-sandbox",
+        broker: { problem: "missing", detail: "No socket.", fixCommand: "install-broker" },
+      },
+    },
+    workspace: vmStrategy,
+    message:
+      "VM threads are not available on this server (flatpak-sandbox). No socket. Run `install-broker` in a terminal on the host, outside F10 Code.",
+  },
+  {
     name: "the project is not a Git repository",
     options: { isGitRepository: () => Effect.succeed(false) },
     workspace: vmStrategy,

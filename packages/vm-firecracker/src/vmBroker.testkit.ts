@@ -5,6 +5,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import type { BrokerHostReport } from "./vmBroker.ts";
+
 const FakeBrokerRequest = Schema.Record(Schema.String, Schema.Unknown);
 export type FakeBrokerRequest = typeof FakeBrokerRequest.Type;
 const decodeRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(FakeBrokerRequest));
@@ -59,4 +61,18 @@ export const fakeBroker = Effect.fnUntraced(function* (
     )
     .pipe(Effect.ignore, Effect.forkScoped);
   return { socket, requests };
+});
+
+/** A broker's `probe` answer: a host where `probe` is what the Flatpak's launcher prints. */
+export const hostReport = (
+  probe: object,
+  overrides: Partial<BrokerHostReport> = {},
+): BrokerHostReport => ({
+  type: "host",
+  kvm: true,
+  userManager: true,
+  subidRanges: [{ start: 524_288, count: 65_536 }],
+  appLauncher: { type: "exited", code: 0, stdout: `${JSON.stringify(probe)}\n` },
+  systemLauncher: null,
+  ...overrides,
 });

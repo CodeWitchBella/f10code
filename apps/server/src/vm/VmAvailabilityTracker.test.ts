@@ -117,3 +117,33 @@ it.effect("requires isolation once it first sees it, and never overrides a choic
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped),
 );
+
+it.effect("reports the image's upkeep while a sandboxed server's broker is missing", () =>
+  Effect.gen(function* () {
+    const sandboxed: VmAvailability = {
+      available: false,
+      reason: "flatpak-sandbox",
+      broker: { problem: "missing", fixCommand: "install" },
+    };
+    const layer = VmAvailabilityTracker.layer.pipe(
+      Layer.provideMerge(VmRuntimeFake.layer({ availability: sandboxed })),
+      Layer.provide(
+        Layer.mock(ServerSettings.ServerSettingsService)({
+          subscribeChanges: Effect.succeed(Stream.empty),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(VmImageUpdater.VmImageUpdater)({
+          status: Effect.succeed({ status: "missing" }),
+          subscribeChanges: Effect.succeed(Stream.empty),
+          buildsMissing: true,
+        }),
+      ),
+      Layer.provide(NodeServices.layer),
+    );
+    yield* Effect.gen(function* () {
+      const tracker = yield* VmAvailabilityTracker.VmAvailabilityTracker;
+      assert.deepEqual(yield* tracker.refresh, { ...sandboxed, image: { status: "missing" } });
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.scoped),
+);

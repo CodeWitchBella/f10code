@@ -695,6 +695,12 @@ const make = Effect.gen(function* () {
         return yield* new ThreadLaunchVmUnavailableError({
           projectId,
           ...(availability.reason === undefined ? {} : { reason: availability.reason }),
+          ...(availability.broker?.detail === undefined
+            ? {}
+            : { detail: availability.broker.detail }),
+          ...(availability.broker?.fixCommand === undefined
+            ? {}
+            : { fixCommand: availability.broker.fixCommand }),
         });
       }
       const project = Option.getOrUndefined(

@@ -69,8 +69,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
 - **Units get host paths, so the server runs on the host.** Either unit opens the files the server
   names (T3 home, images, thread directory) in the host's mount namespace. The Flatpak therefore
   starts its server outside the sandbox (`flatpak-spawn --host`,
-  [`DesktopFlatpak.ts`](../../apps/desktop/src/app/DesktopFlatpak.ts)); a server that finds
-  `/.flatpak-info` is inside one and reports `flatpak-sandbox` instead of starting VMs.
+  [`DesktopFlatpak.ts`](../../apps/desktop/src/app/DesktopFlatpak.ts)). A server inside the
+  sandbox asks the host VM broker instead: it starts only isolated units, from paths it sets, and
+  reports the host's facts, which the same launcher and availability code decides on. Without a
+  broker it can use, that server reports `flatpak-sandbox` with the broker's problem.
 - **`vmRequireIsolation` refuses `contained`.** The server turns it on the first time it sees the
   host can run VMs isolated, and only the user turns it off, behind a confirmation. While it's on, a
   start on a host that can't isolate fails with the fix. A disk never moves to a weaker level,

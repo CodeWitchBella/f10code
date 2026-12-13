@@ -22,7 +22,7 @@ import {
   SYSTEM_LAUNCHER,
   VmLauncherHost,
 } from "./launcher.ts";
-import { makeVmBroker } from "./vmBroker.ts";
+import { brokerInstallCommand, makeVmBroker } from "./vmBroker.ts";
 import * as VmHost from "./vmHost.ts";
 import { VmRuntimeConfig } from "./VmRuntime.ts";
 import { makeVmSlots, VmSlotHost } from "./vmSlots.ts";
@@ -476,6 +476,32 @@ describe("SystemdUnits through the host VM broker", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it("installs the broker for the app and branch the server runs, named safely", () => {
+    const info = (name: string, branch: string) =>
+      `[Application]\nname=${name}\n\n[Instance]\napp-path=/x\nbranch=${branch}\narch=x86_64\n\n[Context]\nshared=network;\n`;
+    assert.deepStrictEqual(
+      brokerInstallCommand(info("app.f10code.F10Code", "nightly")),
+      Result.succeed(
+        '"$(flatpak info --show-location app.f10code.F10Code//nightly)/files/libexec/f10-vm/f10-vm-launch" broker install',
+      ),
+    );
+    // Pasted into a shell: no command rather than one that runs something else.
+    for (const unsafe of [
+      info("app.f10code.F10Code", "x$(id)"),
+      info("a;b", "stable"),
+      "[Instance]\nbranch=stable\n",
+    ]) {
+      assert.isTrue(Result.isFailure(brokerInstallCommand(unsafe)));
+    }
+    assert.include(
+      Result.getOrThrowWith(
+        Result.flip(brokerInstallCommand(undefined)),
+        () => new Error("command"),
+      ),
+      "T3CODE_VM_BROKER_SOCKET",
+    );
+  });
+
   it.live("is the VM runtime's host only in sandbox mode, read when the layer is built", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -502,7 +528,25 @@ describe("SystemdUnits through the host VM broker", () => {
         Effect.provideService(HostProcess.Environment, {
           XDG_RUNTIME_DIR: runtimeDir,
           FLATPAK_ID: "cz.example.F10Test",
+          XDG_DATA_HOME: "/home/ada/.var/app/app.f10code.F10Code/data",
         }),
+      );
+      const brokerHost = Context.get(sandboxed, VmLauncherHost).broker;
+      // No /.flatpak-info outside a real sandbox, so no command.
+      assert.isTrue(brokerHost !== undefined && Result.isFailure(brokerHost.installCommand));
+      assert.isUndefined(brokerHost?.otherHome);
+      // T3CODE_HOME moved the server's home away from the one the broker was installed for.
+      const moved = yield* Layer.build(VmHost.layer).pipe(
+        Effect.provideService(SandboxMode, true),
+        Effect.provideService(VmRuntimeConfig, { ...config, baseDir: "/home/ada/elsewhere" }),
+        Effect.provideService(HostProcess.InFlatpak, true),
+        Effect.provideService(HostProcess.Environment, {
+          XDG_DATA_HOME: "/home/ada/.var/app/app.f10code.F10Code/data",
+        }),
+      );
+      assert.include(
+        Context.get(moved, VmLauncherHost).broker?.otherHome,
+        "/home/ada/.var/app/app.f10code.F10Code/data/f10/vm",
       );
       assert.deepStrictEqual(
         yield* Context.get(sandboxed, SystemdUnits.SystemdUnits).read(UNIT),
