@@ -30,7 +30,6 @@ RUN --mount=type=bind,source=repro-sources-list.sh,target=/run/repro-sources-lis
     linuxptp \
     openssh-server \
     procps \
-    python3 \
     socat \
     squashfs-tools \
     systemd \
@@ -56,6 +55,14 @@ RUN --mount=type=bind,source=repro-sources-list.sh,target=/run/repro-sources-lis
   && systemd-tmpfiles --create --prefix=/var \
   && rm -f /etc/ssh/ssh_host_* \
   && : > /etc/machine-id
+
+# uv, and the Python it installs: the pinned uv checks the download against its own sha256s.
+# The CA bundle is under /usr/local/share/t3 here, since /etc/ssl/certs points into /run.
+COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 \
+  /uv /uvx /usr/local/bin/
+RUN SSL_CERT_FILE=/usr/local/share/t3/ca-certificates.crt UV_NO_CACHE=1 \
+  UV_PYTHON_INSTALL_DIR=/usr/local/share/uv/python UV_PYTHON_BIN_DIR=/usr/local/bin \
+  uv python install --default 3.15.3
 
 COPY --chmod=0644 hosts /etc/hosts
 COPY --chmod=0644 resolv.conf /etc/resolv.conf

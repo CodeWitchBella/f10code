@@ -54,7 +54,7 @@ A development server run from a checkout (`vp run dev`) never downloads the imag
 
 Claude isn't part of the image. A VM thread runs the Claude version its Claude instance has on your machine, so updating Claude for the instance updates it in VM threads too. If that version wasn't tested with your version of T3 Code, is older than 2.1.89 (the first version Anthropic signs), or can't be downloaded, the VM runs the version T3 Code was built with instead. T3 Code downloads each version from Anthropic once, checks that Anthropic signed it, keeps it in `vm/claude` (about 180 MB per version), and removes versions no Claude instance uses any more. A VM that's running keeps its version until it next starts. If a version's download isn't signed by Anthropic, or doesn't match what Anthropic signed, VMs that would run it don't start, and say why.
 
-Every VM runs T3 Code's image; you can't swap in your own, but a project can add the toolchains it needs to it with a [setup](#project-setup). In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. On a checkout, Podman keeps the `node` base image the Containerfile names to speed up `vp run vm:image`; remove it with `podman rmi` to reclaim about 250 MB.
+The image comes with Node.js, Python 3.15, [uv](https://docs.astral.sh/uv/) and Git. Every VM runs T3 Code's image; you can't swap in your own, but a project can add the toolchains it needs to it with a [setup](#project-setup). In a running VM only `/workspace`, `/home/agent`, `/tmp`, and `/run` are writable. On a checkout, Podman keeps the `node` base image the Containerfile names to speed up `vp run vm:image`; remove it with `podman rmi` to reclaim about 250 MB.
 
 ## Project setup
 
