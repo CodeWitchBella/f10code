@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { GitRefName, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { HostFolderOverride } from "./hostFolderOverride.ts";
 import { VcsDriverKind } from "./vcs.ts";
 
 /** Accept unknown hosts so clients can fall back to generic presentation. */
@@ -267,6 +268,8 @@ export class SourceControlRepositoryError extends Schema.TaggedError<SourceContr
     provider: SourceControlProviderKind,
     operation: Schema.String,
     detail: Schema.String,
+    /** A sandboxed server can't see the clone's folder yet: show this instead of a failure. */
+    hostFolderOverride: Schema.optionalKey(HostFolderOverride),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {

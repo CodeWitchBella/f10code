@@ -2,11 +2,20 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  ProjectMutationError,
+  SourceControlProviderKind,
+  SourceControlRepositoryError,
+} from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { act, render } from "../../test/render";
 import { CommandPalette } from "./CommandPalette";
+import { HostFolderAccessDialogHost } from "./HostFolderAccessDialog";
 import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId } from "../composerDraftStore";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -25,6 +34,7 @@ const scopes = vi.hoisted(() => ({
   isBrowsePending: false,
   lookupRepository: vi.fn(),
   hasRemote: false,
+  sandboxed: false,
   browse: vi.fn().mockResolvedValue({ _tag: "Success", value: { entries: [] } }),
   moveWorkspace: vi.fn().mockResolvedValue({ _tag: "Success" }),
   createNewProject: vi.fn<() => Promise<typeof createdProject>>(),
@@ -34,14 +44,25 @@ const scopes = vi.hoisted(() => ({
       (command?: {
         readonly environmentId: EnvironmentId;
         readonly input: { readonly projectId: ProjectId; readonly workspaceRoot: string };
-      }) => Promise<{ _tag: "Success"; value: Partial<EnvironmentProject> }>
+      }) => Promise<
+        | { _tag: "Success"; value: Partial<EnvironmentProject> }
+        | { _tag: "Failure"; cause: Cause.Cause<unknown> }
+      >
     >(),
   waitForProject: vi.fn<() => Promise<EnvironmentProject | undefined>>(),
+  startClone:
+    vi.fn<
+      () => Promise<
+        | { _tag: "Success"; value: { projectId: string } }
+        | { _tag: "Failure"; cause: Cause.Cause<unknown> }
+      >
+    >(),
 }));
 const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = false) => {
   scopes.denied = deniedScope;
   scopes.sourceControl = sourceControl;
   scopes.hasRemote = false;
+  scopes.sandboxed = false;
   scopes.browse.mockClear();
   scopes.moveWorkspace.mockClear();
   scopes.createNewProject.mockReset().mockResolvedValue(createdProject);
@@ -52,6 +73,9 @@ const setup = (deniedScope?: string, sourceControl?: unknown, isBrowsePending = 
   });
   scopes.isBrowsePending = isBrowsePending;
   scopes.waitForProject.mockReset().mockResolvedValue(undefined);
+  scopes.startClone
+    .mockReset()
+    .mockResolvedValue({ _tag: "Success", value: { projectId: "project-cloned" } });
 };
 
 vi.mock("@effect/atom-react", async (original) => ({
@@ -93,7 +117,9 @@ vi.mock("../state/use-atom-command", () => ({
         ? scopes.addProject
         : command === projectEnvironment.moveThreadWorkspace
           ? scopes.moveWorkspace
-          : async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
+          : command === sourceControlEnvironment.startProjectClone
+            ? scopes.startClone
+            : async () => ({ _tag: "Success", value: { projectId: "project-cloned" } }),
 }));
 vi.mock("../state/use-atom-query-runner", () => ({
   // Doubles as the add-project folder scan, which finds nothing to track.
@@ -113,6 +139,7 @@ vi.mock("../state/environments", async (original) => ({
           environment: { platform: { os: "linux" }, capabilities: { projectCloneTracking: true } },
           settings: { addProjectBaseDirectory: "/workspace/" },
           newProjectsRoot: "/workspace/",
+          ...(scopes.sandboxed ? { sandboxMode: true } : {}),
         },
       },
       ...(scopes.hasRemote
@@ -239,4 +266,92 @@ it.each([
   expect(scopes.openDraft).toHaveBeenLastCalledWith(
     expect.objectContaining({ environmentId, projectId: opened?.input.projectId }),
   );
+});
+
+it.each([
+  { sandboxed: false, sources: ["New project", "Local folder", "Git URL"] },
+  { sandboxed: true, sources: ["Git URL", "New project", "Host folder"] },
+])("orders add-project sources (sandboxed: $sandboxed)", async (row) => {
+  setup();
+  scopes.sandboxed = row.sandboxed;
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await expect.element(page.getByText("Git URL", { exact: true })).toBeVisible();
+  const titles = page
+    .getByRole("option")
+    .elements()
+    .map((option) => row.sources.find((source) => option.textContent?.startsWith(source)))
+    .filter((title) => title !== undefined);
+  expect(titles).toEqual(row.sources);
+});
+
+it("shows the grant command when a sandboxed server can't see the folder yet", async () => {
+  setup();
+  scopes.sandboxed = true;
+  const grantCommand =
+    "flatpak override --user --filesystem=/home/ada/code/app app.f10code.F10Code";
+  scopes.addProject.mockResolvedValue({
+    _tag: "Failure",
+    cause: Cause.fail(
+      new ProjectMutationError({
+        commandId: CommandId.make("command-1"),
+        message: "This app runs in a sandbox and can't see /home/ada/code/app yet.",
+        hostFolderOverride: {
+          kind: "command",
+          path: "/home/ada/code/app",
+          grantCommand,
+          revokeCommand: grantCommand.replace("--filesystem", "--nofilesystem"),
+        },
+      }),
+    ),
+  });
+  await using _screen = await render(
+    <>
+      <CommandPalette>{null}</CommandPalette>
+      <HostFolderAccessDialogHost />
+    </>,
+  );
+  await submitProjectAdd("Host folder", "/home/ada/code/app");
+  await expect
+    .element(page.getByRole("heading", { name: "Give F10 Code access to this folder" }))
+    .toBeVisible();
+  await expect.element(page.getByText(grantCommand, { exact: false })).toBeVisible();
+  expect(scopes.openDraft).not.toHaveBeenCalled();
+});
+
+it("shows the grant command when a sandboxed server can't keep the clone's folder", async () => {
+  setup();
+  scopes.sandboxed = true;
+  const grantCommand = "flatpak override --user --filesystem=/home/ada/code app.f10code.F10Code";
+  scopes.startClone.mockResolvedValue({
+    _tag: "Failure",
+    cause: Cause.fail(
+      new SourceControlRepositoryError({
+        provider: SourceControlProviderKind.make("unknown"),
+        operation: "cloneRepository",
+        detail: "This app runs in a sandbox and can't see /home/ada/code yet.",
+        hostFolderOverride: {
+          kind: "command",
+          path: "/home/ada/code",
+          grantCommand,
+          revokeCommand: grantCommand.replace("--filesystem", "--nofilesystem"),
+        },
+      }),
+    ),
+  });
+  await using _screen = await render(
+    <>
+      <CommandPalette>{null}</CommandPalette>
+      <HostFolderAccessDialogHost />
+    </>,
+  );
+  await submitProjectAdd("Git URL", "https://example.com/ada/app.git");
+  await page.getByRole("combobox").fill("/home/ada/code/app");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("heading", { name: "Give F10 Code access to this folder" }))
+    .toBeVisible();
+  await expect.element(page.getByText(grantCommand, { exact: false })).toBeVisible();
+  expect(scopes.startClone).toHaveBeenCalledOnce();
+  await userEvent.keyboard("{Escape}");
 });

@@ -23698,5 +23698,226 @@
   "1622a8ffed684ad2": ["Disponível em threads de VM: ", ["server"]],
   "131c788f096346b0": "Servidores MCP em VMs",
   "6910c757a3e39015": "mcp ferramentas stdio ativar host segredos máquina virtual",
-  "4e6f634ba10b2326": "Disponível em threads de VM"
+  "4e6f634ba10b2326": "Disponível em threads de VM",
+  "67fca599f09327d6": "Pasta do host",
+  "d0e73ee4cf66ac72": ["Digite o caminho de uma pasta para dar acesso a ela ao ", ["app"]],
+  "b0f62c31258832a2": "Remover o acesso à pasta",
+  "ee70733f90949126": [
+    "O projeto foi removido, mas o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ainda pode ver ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Para retirar esse acesso, execute isto em um terminal neste computador e depois reinicie o ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    "."
+  ],
+  "34fcb795aa3e816f": [
+    "O projeto foi removido, mas o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ainda pode ver ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Para retirar esse acesso, execute isto em um terminal em ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " e depois reinicie o ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " lá."
+  ],
+  "5c0df6214cec322a": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não pode usar esta pasta"
+  ],
+  "5e652f98eb2cfe5d": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e só vê as pastas às quais você dá acesso. Escolha uma pasta não oculta na sua pasta pessoal ou clone o projeto pela URL do Git."
+  ],
+  "8d6aa6bcbd7f6ad2": [
+    "Dar ao ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " acesso a esta pasta"
+  ],
+  "ee7004e921f292cd": "A API da área de transferência não está disponível ao copiar a chave SSH.",
+  "e0effcfa47cada11": "Não foi possível copiar a chave SSH para a área de transferência.",
+  "54b4538e3ee77fb7": "SSH",
+  "d21b1f43c94bc9e1": "Chave SSH do app",
+  "7a988ed9e1a1daca": "Não foi possível ler a chave SSH.",
+  "c298a0f2c819dd4c": ["Adicionar ao ", ["forge"]],
+  "f4e62956e2fcd2a3": "Agente SSH do host",
+  "f21953d4eec28c68": "Copiar chave SSH",
+  "51e4ee3a2cf646ff": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox sem o seu ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh"
+    },
+    ", então as conexões Git e SSH assinam com esta chave. Adicione-a ao seu host Git ou ao ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "authorized_keys"
+    },
+    " de um servidor."
+  ],
+  "e20d62c371c3aa4d": "Esta conexão não pode ler a chave SSH do app.",
+  "99e983632e9c9dd5": "Carregando a chave SSH…",
+  "b04b4f0cc606c3a4": "Este servidor usa a própria configuração de SSH.",
+  "2a7d31ddf0c0860c": [
+    "Conectado: o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pode assinar com as chaves carregadas no seu agente SSH, mas não pode lê-las."
+  ],
+  "b33b5c014a0c2255": [
+    "Opcional: deixe o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " assinar com as chaves carregadas no seu agente SSH. Ele pode usá-las enquanto roda, mas nunca lê-las."
+  ],
+  "a1dfe276b8b3e0f9": [
+    "Para parar, execute isto em um terminal neste computador e depois reinicie o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "9cc24e71ae74b564": [
+    "Para parar, execute isto em um terminal em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " e depois reinicie o ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " lá."
+  ],
+  "9232489a44949f89": [
+    "Execute isto em um terminal neste computador e depois reinicie o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c150ca2bda432cb": [
+    "Execute isto em um terminal em ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " e depois reinicie o ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " lá."
+  ],
+  "b0bb051066e940ab": "ssh chave chave pública agente flatpak sandbox chave de implantação authorized_keys",
+  "5385fd1cda4c69be": "Pressione Enter para adicionar esta pasta. Ela já precisa existir: crie-a primeiro se não existir.",
+  "b9f82046054d47ef": [
+    "Deixe vazio para clonar na pasta de projetos do próprio app. Em outros lugares, o ",
+    ["app"],
+    " só clona em uma pasta à qual você deu acesso; um clone lá mostra o comando a executar."
+  ],
+  "cf3fabe3ef2b5165": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e ainda não vê ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crie a pasta neste computador se ela não existir, pois o Flatpak ignora pastas ausentes. Precisa ser uma pasta real, não um link para uma. Depois execute isto em um terminal, reinicie o ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " e tente novamente."
+  ],
+  "7ffac5fd3156c9bc": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " roda em um sandbox e ainda não vê ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ". Crie a pasta em ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " se ela não existir, pois o Flatpak ignora pastas ausentes. Precisa ser uma pasta real, não um link para uma. Depois execute isto em um terminal lá, reinicie o ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " lá e tente novamente."
+  ]
 }

@@ -1980,12 +1980,35 @@ export function createServerEnvironmentAtoms<R, E>(
     },
   });
 
+  const getSshKey = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:server:get-ssh-key",
+    tag: WS_METHODS.serverGetSshKey,
+    concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+  });
+
   return {
     configValueAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,
       concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+    }),
+    getSshKey,
+    /** A sandboxed server's own SSH key, made on first read, and the host agent opt-in. */
+    sshKey: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:ssh-key",
+      idleTtlMs: 0,
+      // Guarded: the read goes through the command, which checks this client's scopes.
+      execute: Effect.fnUntraced(function* (
+        input: EnvironmentRpcInput<typeof WS_METHODS.serverGetSshKey>,
+      ) {
+        const registry = yield* AtomRegistry.AtomRegistry;
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        return yield* getSshKey.run(registry, {
+          environmentId: supervisor.target.environmentId,
+          input,
+        });
+      }),
     }),
     prepareTriage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:prepare-triage",

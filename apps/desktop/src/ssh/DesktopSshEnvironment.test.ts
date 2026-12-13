@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { resolveClientArgs } from "./DesktopSshEnvironment.ts";
+import { resolveAppSsh } from "./DesktopSshEnvironment.ts";
 
 describe("DesktopSshEnvironment", () => {
   it.effect("uses the app's own ssh files only when the server runs in the Flatpak sandbox", () =>
@@ -11,12 +11,13 @@ describe("DesktopSshEnvironment", () => {
       const fs = yield* FileSystem.FileSystem;
       const baseDir = yield* fs.makeTempDirectoryScoped();
 
-      const host = yield* resolveClientArgs(baseDir, false);
-      assert.deepEqual(host, []);
+      const host = yield* resolveAppSsh(baseDir, false);
+      assert.deepEqual(host, {});
       assert.isFalse(yield* fs.exists(`${baseDir}/ssh`));
 
-      const flatpak = yield* resolveClientArgs(baseDir, true);
-      assert.deepEqual(flatpak, [
+      const flatpak = yield* resolveAppSsh(baseDir, true);
+      assert.equal(flatpak.sshDirectory, `${baseDir}/ssh`);
+      assert.deepEqual(flatpak.clientArgs, [
         "-F",
         `${baseDir}/ssh/config`,
         "-o",

@@ -23741,5 +23741,220 @@
   "1622a8ffed684ad2": ["In VM-Threads verfügbar: ", ["server"]],
   "131c788f096346b0": "MCP-Server in VMs",
   "6910c757a3e39015": "mcp tools stdio aktivieren host secrets virtuelle maschine",
-  "4e6f634ba10b2326": "In VM-Threads verfügbar"
+  "4e6f634ba10b2326": "In VM-Threads verfügbar",
+  "67fca599f09327d6": "Host-Ordner",
+  "d0e73ee4cf66ac72": ["Gib den Pfad eines Ordners ein, um ", ["app"], " Zugriff darauf zu geben"],
+  "b0f62c31258832a2": "Zugriff auf den Ordner entfernen",
+  "ee70733f90949126": [
+    "Das Projekt ist entfernt, aber ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sieht ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " weiterhin. Um diesen Zugriff zu entziehen, führe dies in einem Terminal auf diesem Computer aus und starte ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " dann neu."
+  ],
+  "34fcb795aa3e816f": [
+    "Das Projekt ist entfernt, aber ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sieht ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " weiterhin. Um diesen Zugriff zu entziehen, führe dies in einem Terminal auf ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " aus und starte ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " dort dann neu."
+  ],
+  "5c0df6214cec322a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kann diesen Ordner nicht verwenden"
+  ],
+  "5e652f98eb2cfe5d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " läuft in einer Sandbox und sieht nur Ordner, die du freigibst. Wähle einen nicht versteckten Ordner in deinem Home-Verzeichnis oder klone das Projekt über seine Git-URL."
+  ],
+  "8d6aa6bcbd7f6ad2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " Zugriff auf diesen Ordner geben"
+  ],
+  "ee7004e921f292cd": "Die Zwischenablage-API ist beim Kopieren des SSH-Schlüssels nicht verfügbar.",
+  "e0effcfa47cada11": "Der SSH-Schlüssel konnte nicht in die Zwischenablage kopiert werden.",
+  "54b4538e3ee77fb7": "SSH",
+  "d21b1f43c94bc9e1": "SSH-Schlüssel der App",
+  "7a988ed9e1a1daca": "Der SSH-Schlüssel konnte nicht gelesen werden.",
+  "c298a0f2c819dd4c": ["Zu ", ["forge"], " hinzufügen"],
+  "f4e62956e2fcd2a3": "SSH-Agent des Hosts",
+  "f21953d4eec28c68": "SSH-Schlüssel kopieren",
+  "51e4ee3a2cf646ff": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " läuft in einer Sandbox ohne dein ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "~/.ssh"
+    },
+    ", daher signieren Git- und SSH-Verbindungen mit diesem Schlüssel. Füge ihn bei deinem Git-Host oder in den ",
+    {
+      "t": "code",
+      "i": 3,
+      "c": "authorized_keys"
+    },
+    " eines Servers hinzu."
+  ],
+  "e20d62c371c3aa4d": "Diese Verbindung kann den SSH-Schlüssel der App nicht lesen.",
+  "99e983632e9c9dd5": "SSH-Schlüssel wird geladen…",
+  "b04b4f0cc606c3a4": "Dieser Server nutzt seine eigene SSH-Einrichtung.",
+  "2a7d31ddf0c0860c": [
+    "Verbunden: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " kann mit den Schlüsseln in deinem SSH-Agent signieren, sie aber nicht lesen."
+  ],
+  "b33b5c014a0c2255": [
+    "Optional: Lass ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " mit den Schlüsseln in deinem SSH-Agent signieren. Es kann sie nutzen, solange es läuft, aber nie lesen."
+  ],
+  "a1dfe276b8b3e0f9": [
+    "Zum Beenden führe dies in einem Terminal auf diesem Computer aus und starte ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dann neu."
+  ],
+  "9cc24e71ae74b564": [
+    "Zum Beenden führe dies in einem Terminal auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aus und starte ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " dort dann neu."
+  ],
+  "9232489a44949f89": [
+    "Führe dies in einem Terminal auf diesem Computer aus und starte ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dann neu."
+  ],
+  "0c150ca2bda432cb": [
+    "Führe dies in einem Terminal auf ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aus und starte ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " dort dann neu."
+  ],
+  "b0bb051066e940ab": "ssh schlüssel öffentlicher schlüssel agent flatpak sandbox deploy key authorized_keys",
+  "5385fd1cda4c69be": "Drücke Enter, um diesen Ordner hinzuzufügen. Er muss bereits existieren: Lege ihn zuerst an, falls nicht.",
+  "b9f82046054d47ef": [
+    "Leer lassen, um in den eigenen Projektordner der App zu klonen. Woanders klont ",
+    ["app"],
+    " nur in einen Ordner, den du freigegeben hast; ein Klon dorthin zeigt den Befehl dafür."
+  ],
+  "cf3fabe3ef2b5165": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " läuft in einer Sandbox und sieht ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " noch nicht. Lege den Ordner auf diesem Computer an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Es muss ein echter Ordner sein, kein Link darauf. Führe dann dies in einem Terminal aus, starte ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " neu und versuche es erneut."
+  ],
+  "7ffac5fd3156c9bc": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " läuft in einer Sandbox und sieht ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " noch nicht. Lege den Ordner auf ",
+    {
+      "i": 4,
+      "v": "v"
+    },
+    " an, falls er fehlt, denn Flatpak überspringt fehlende Ordner. Es muss ein echter Ordner sein, kein Link darauf. Führe dann dies dort in einem Terminal aus, starte ",
+    {
+      "i": 5,
+      "v": "v"
+    },
+    " dort neu und versuche es erneut."
+  ]
 }

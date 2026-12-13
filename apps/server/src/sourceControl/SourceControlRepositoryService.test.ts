@@ -16,7 +16,9 @@ import {
   type SourceControlCloneRepositoryInput,
 } from "@t3tools/contracts";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerConfig from "../config.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlProviderRegistry from "./SourceControlProviderRegistry.ts";
@@ -503,6 +505,45 @@ it.effect("strips embedded credentials from the remote URL it reports", () =>
     assert.equal(result.remoteUrl, "https://github.com/octocat/t3code.git");
     assert.equal(result.cloneUrl, "https://user:s3cret@github.com/octocat/t3code.git");
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
+it.effect("in the sandbox, clones only inside a folder the host grants, making nothing first", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const granted = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "granted-" }));
+    // Exists in the sandbox, like its private /tmp, but the host never lent it.
+    const sandboxOnly = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "sandbox-only-" }),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* SourceControlRepositoryService.SourceControlRepositoryService;
+      const prepare = (destinationPath: string) =>
+        service.prepareClone({
+          remoteUrl: "https://github.com/octocat/t3code.git",
+          destinationPath,
+        });
+
+      const refused = yield* Effect.flip(prepare(`${sandboxOnly}/new/t3code`));
+      assert.deepInclude(refused.hostFolderOverride, {
+        kind: "command",
+        path: `${sandboxOnly}/new`,
+      });
+      assert.isFalse(yield* fs.exists(`${sandboxOnly}/new`));
+
+      assert.equal(
+        (yield* prepare(`${granted}/github.com/octocat/t3code`)).destinationPath,
+        `${granted}/github.com/octocat/t3code`,
+      );
+      assert.isTrue(yield* fs.exists(`${granted}/github.com/octocat`));
+    }).pipe(
+      Effect.provide(layer({}).pipe(Layer.provide(Layer.succeed(SandboxMode, true)))),
+      Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
+      Effect.provideService(
+        HostProcess.FlatpakInfo,
+        `[Context]\nfilesystems=${granted}:ro;!/srv;\n`,
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("discards only a directory git wrote to", () =>

@@ -14,6 +14,29 @@ function makeTempHomeDir() {
 }
 
 describe("ssh config", () => {
+  it.effect("reads another ssh directory in place of ~/.ssh", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* makeTempHomeDir();
+      yield* fs.makeDirectory(path.join(homeDir, ".ssh"));
+      yield* fs.writeFileString(path.join(homeDir, ".ssh", "config"), "Host hostonly\n");
+      const sshDirectory = path.join(homeDir, "app-ssh");
+      yield* fs.makeDirectory(sshDirectory);
+      yield* fs.writeFileString(path.join(sshDirectory, "config"), "Host appbox\n");
+      yield* fs.writeFileString(
+        path.join(sshDirectory, "known_hosts"),
+        "known.example.com ssh-ed25519 AAAA\n",
+      );
+
+      const hosts = yield* discoverSshHosts({ homeDir, sshDirectory });
+      assert.deepEqual(
+        hosts.map((host) => host.alias),
+        ["appbox", "known.example.com"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("discovers ssh config hosts across included files", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

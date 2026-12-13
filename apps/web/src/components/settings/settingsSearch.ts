@@ -74,6 +74,8 @@ export interface SettingsSearchItem {
   readonly hostOnly?: boolean;
   /** Devices on a server's own machine; hidden when every server runs in the Flatpak sandbox. */
   readonly localDevicesOnly?: boolean;
+  /** Only a server in the Flatpak sandbox has it; hidden when none does. */
+  readonly sandboxOnly?: boolean;
   readonly localEnvironmentOnly?: boolean;
   readonly primaryEnvironmentOnly?: boolean;
   readonly wslAvailableOnly?: boolean;
@@ -110,6 +112,8 @@ export interface SettingsSearchAvailability {
   readonly primarySandboxed?: boolean;
   /** Every known server runs in the Flatpak sandbox. */
   readonly allEnvironmentsSandboxed?: boolean;
+  /** Some known server runs in the Flatpak sandbox. */
+  readonly anyEnvironmentSandboxed?: boolean;
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
@@ -1535,6 +1539,13 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("linear jira issues tracker team api key connect bind project")],
   },
   {
+    id: "app-ssh-key",
+    title: msg("App SSH key"),
+    to: "/settings/source-control",
+    searchTerms: [msg("ssh key public key agent flatpak sandbox deploy key authorized_keys")],
+    sandboxOnly: true,
+  },
+  {
     id: "source-control",
     title: msg("Source control"),
     to: "/settings/source-control",
@@ -1974,6 +1985,7 @@ export function filterAvailableSettingsSearchItems(
       (!item.localBackendManagementOnly || availability.canManageLocalBackend) &&
       (!item.hostOnly || availability.primarySandboxed !== true) &&
       (!item.localDevicesOnly || availability.allEnvironmentsSandboxed !== true) &&
+      (!item.sandboxOnly || availability.anyEnvironmentSandboxed === true) &&
       (!item.localEnvironmentOnly || !availability.localEnvironmentDisabled) &&
       (!item.primaryEnvironmentOnly || availability.hasPrimaryEnvironment === true) &&
       (!item.wslAvailableOnly || availability.isWslSettingsRowVisible) &&

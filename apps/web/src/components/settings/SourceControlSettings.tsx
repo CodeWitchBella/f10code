@@ -35,6 +35,9 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../../i18n/messages";
 
 import { GitIcon, JujutsuIcon, type Icon } from "../Icons";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { AppSshKeySettings } from "./AppSshKeySettings";
+import { hostCommandMachine } from "../HostFolderAccessDialog";
 import { IssueTrackerSettings } from "./IssueTrackerSettings";
 import { SourceControlHostSettings } from "./SourceControlHostSettings";
 import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
@@ -458,6 +461,7 @@ export function SourceControlSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const { scope, environment, connectedEnvironments } = useSettingsScope();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
 
   const environmentId =
     environment?.connection.phase === "connected" ? environment.environmentId : null;
@@ -646,6 +650,13 @@ export function SourceControlSettingsPanel() {
           error={discovery.error}
           isPending={discovery.isPending}
           onScan={handleScan}
+        />
+      )}
+      {environmentId === null || environment?.serverConfig?.sandboxMode !== true ? null : (
+        <AppSshKeySettings
+          key={environmentId}
+          environmentId={environmentId}
+          machine={hostCommandMachine(environment, primaryEnvironmentId)}
         />
       )}
       {environmentId === null ? null : (

@@ -83,19 +83,21 @@ export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
   readonly resolveLauncherId?: Effect.Effect<string | null>;
   readonly clientArgs?: ReadonlyArray<string>;
+  /** Where host suggestions come from in place of `~/.ssh`. */
+  readonly sshDirectory?: string;
 }
 
 /** A sandboxed Flatpak has no `~/.ssh`: its ssh uses the app's own files, as its server's git does. */
-export const resolveClientArgs = Effect.fn("desktop.ssh.resolveClientArgs")(function* (
+export const resolveAppSsh = Effect.fn("desktop.ssh.resolveAppSsh")(function* (
   baseDir: string,
   serverInFlatpakSandbox: boolean,
 ) {
-  if (!serverInFlatpakSandbox) return [];
+  if (!serverInFlatpakSandbox) return {};
   const files = appSshFiles(yield* Path.Path, baseDir);
   yield* prepareAppSsh(files).pipe(
     Effect.catch((cause) => Effect.logWarning("Could not prepare the app's ssh config.", cause)),
   );
-  return appSshArgs(files);
+  return { clientArgs: appSshArgs(files), sshDirectory: files.directory };
 });
 
 export const resolveDesktopSshCliRunner = (
@@ -136,10 +138,6 @@ export const readOrCreateLauncherId = Effect.fn("desktop.ssh.readOrCreateLaunche
   },
   Effect.orElseSucceed(() => null),
 );
-
-function discoverDesktopSshHostsEffect(input?: { readonly homeDir?: string }) {
-  return discoverSshHosts(input ?? {});
-}
 
 const isSshPasswordPromptError = Schema.is(SshPasswordPromptError);
 
@@ -195,7 +193,7 @@ const makePasswordPrompt = (
 });
 
 /** @public */
-export const make = Effect.gen(function* () {
+export const make = Effect.fn("desktop.ssh.make")(function* (sshDirectory?: string) {
   const manager = yield* SshTunnel.SshEnvironmentManager;
   const prompts = yield* DesktopSshPasswordPrompts.DesktopSshPasswordPrompts;
   const runtimeContext = yield* Effect.context<DesktopSshEnvironmentRuntimeServices>();
@@ -208,7 +206,10 @@ export const make = Effect.gen(function* () {
 
   return DesktopSshEnvironment.of({
     discoverHosts: Effect.fn("desktop.ssh.discoverHosts")(function* (input) {
-      return yield* discoverDesktopSshHostsEffect(input);
+      return yield* discoverSshHosts({
+        ...input,
+        ...(sshDirectory === undefined ? {} : { sshDirectory }),
+      });
     }, Effect.provide(runtimeContext)),
     resolveHost: Effect.fn("desktop.ssh.resolveHost")(function* (alias) {
       return yield* resolveSshTarget(alias.trim());
@@ -233,7 +234,7 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
-  Layer.effect(DesktopSshEnvironment, make).pipe(
+  Layer.effect(DesktopSshEnvironment, make(options.sshDirectory)).pipe(
     Layer.provide(Layer.succeed(SshClientArgs, options.clientArgs ?? [])),
     Layer.provide(
       SshTunnel.SshEnvironmentManager.layer({
