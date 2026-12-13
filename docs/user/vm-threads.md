@@ -202,6 +202,7 @@ It's off until you set it up. The first time, F10 Code shows an `Include` line t
 - Zed copies its remote server into the VM itself. Language servers and formatters it downloads in the VM need their hosts on the [network allowlist](#network-allowlist) (for npm packages, `registry.npmjs.org`), or installing in the [project setup](#project-setup).
 - The VM keeps running while Zed is connected. After F10 Code restarts, Zed stops trying to reconnect: choose **Open VM in Zed** again.
 - Your SSH agent and keys never reach the VM; the connection uses a key of the app's own.
+- If Zed can't sign in, F10 Code shows the `Include` line again. It has to come before any `Host` or `Match` line in `~/.ssh/config`; if home-manager or another tool writes that file, add it there.
 - Turning the setting off ends open connections. To undo the setup, remove the `Include` line.
 
 A thread on **VM on current checkout** also offers **Open in** for your project folder while it has the thread's branch checked out. That opens the folder on your computer, which has what the VM pushed but not its uncommitted changes.

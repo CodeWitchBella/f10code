@@ -356,7 +356,7 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
   "ThreadVmEditorError",
   {
     threadId: ThreadId,
-    reason: Schema.Literals(["disabled", "not-vm", "failed"]),
+    reason: Schema.Literals(["disabled", "not-vm", "sign-in", "failed"]),
     detail: Schema.optional(Schema.String),
   },
 ) {
@@ -366,6 +366,8 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
         return "Opening VM threads in Zed is turned off in Settings → VM threads.";
       case "not-vm":
         return "Only a VM thread opens in Zed this way.";
+      case "sign-in":
+        return "Zed could not sign in to the VM. Check that ~/.ssh/config includes F10 Code's SSH config.";
       case "failed":
         return `Could not open the thread's VM in Zed${this.detail ? `: ${this.detail}` : "."}`;
     }

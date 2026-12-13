@@ -8,6 +8,7 @@ import {
 import {
   type EnvironmentId,
   type ScopedThreadRef,
+  ThreadVmEditorError,
   ThreadVmRunActiveError,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -23,6 +24,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { createThreadDialog } from "./threadOverlayRetention";
 
 const isThreadVmRunActiveError = Schema.is(ThreadVmRunActiveError);
+const isThreadVmEditorError = Schema.is(ThreadVmEditorError);
 
 export function readCanDeleteThreadVm(environmentId: EnvironmentId): boolean {
   return appAtomRegistry.get(orchestrationEnvironment.deleteVm.permissionAtom(environmentId));
@@ -76,12 +78,17 @@ export async function launchThreadVmInEditor(threadRef: ScopedThreadRef) {
     { reportFailure: false },
   );
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    const error = squashAtomCommandFailure(result);
+    // The dialog shows the ssh config line again, since a missing line is the usual cause.
+    if (isThreadVmEditorError(error) && error.reason === "sign-in") {
+      vmEditorSetupDialog.open(threadRef);
+      return;
+    }
     toastManager.add(
       stackedThreadToast({
         type: "error",
         title: m(msg("Could not open the VM in Zed")),
-        description:
-          thrownErrorMessage(squashAtomCommandFailure(result), m) ?? m(msg("An error occurred.")),
+        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
       }),
     );
   }

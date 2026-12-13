@@ -8,7 +8,9 @@ import { type ServerSettings, type ThreadId, ThreadVmEditorError } from "@t3tool
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { shortHash, VM_GUEST_HOME, VM_GUEST_PROXY_ENV } from "@t3tools/vm-firecracker/runtime";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -33,6 +35,9 @@ const PORT = 2286;
 const GUEST_DIRECTORY = `${VM_GUEST_HOME}/.f10-editor-ssh`;
 // A taken address (another server's thread with the same hash) moves on to the next one.
 const BIND_ATTEMPTS = 8;
+// How long Open waits for Zed's first connection to sign in or fail. Past it (a slow start, or
+// Zed asking about the host key) Open reports success and stays quiet.
+const SIGN_IN_WAIT = "30 seconds";
 
 // The key files go in each time a connection starts: the agent owns the guest's files, and a
 // deleted VM's new disk has none.
@@ -189,10 +194,23 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => null),
     );
 
+  // An Open waiting for its thread's next connection to sign in.
+  const signIns = new Map<ThreadId, Deferred.Deferred<void, ThreadVmEditorError>>();
+  const settleSignIn = (threadId: ThreadId, error?: ThreadVmEditorError) =>
+    Effect.suspend(() => {
+      const waiting = signIns.get(threadId);
+      if (waiting === undefined) return Effect.void;
+      signIns.delete(threadId);
+      return error === undefined
+        ? Deferred.succeed(waiting, undefined)
+        : Deferred.fail(waiting, error);
+    });
+
   const serve = Effect.fn("VmEditorAccess.serve")(
     function* (threadId: ThreadId, socket: NodeNet.Socket) {
       const thread = yield* vmThread(threadId);
       if (thread === null || !(yield* enabled)) return;
+      let signedIn = false;
       const { hostKey, clientPublic } = yield* keys;
       const vm = yield* workspace.prepare({ threadId, branch: thread.branch });
       const installed = yield* vm.exec({
@@ -205,9 +223,16 @@ const make = Effect.gen(function* () {
       }
       // Its lease keeps the VM running while the editor is connected.
       const sshd = yield* vm.spawn({ command: sshdCommand, cwd: VM_GUEST_HOME });
+      // sshd logs nothing at its default level when a client fails to sign in, only on success.
       yield* sshd.stderr.pipe(
         Stream.decodeText(),
-        Stream.runForEach((text) => Effect.logDebug("VM editor sshd", { threadId, text })),
+        Stream.splitLines,
+        Stream.runForEach((line) => {
+          if (!line.startsWith("Accepted "))
+            return Effect.logDebug("VM editor sshd", { threadId, line });
+          signedIn = true;
+          return settleSignIn(threadId);
+        }),
         Effect.ignore,
         Effect.forkScoped,
       );
@@ -225,13 +250,28 @@ const make = Effect.gen(function* () {
         ),
         Effect.ignore,
       );
+      // Without F10 Code's ssh config, ssh offers the user's own keys or refuses the host key.
+      if (!signedIn)
+        yield* settleSignIn(threadId, new ThreadVmEditorError({ threadId, reason: "sign-in" }));
     },
     Effect.scoped,
     (effect, threadId) =>
       effect.pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("A VM editor connection failed", { threadId, cause }),
-        ),
+        Effect.catchCause((cause) => {
+          const error = Cause.squash(cause);
+          return Effect.logWarning("A VM editor connection failed", { threadId, cause }).pipe(
+            Effect.andThen(
+              settleSignIn(
+                threadId,
+                new ThreadVmEditorError({
+                  threadId,
+                  reason: "failed",
+                  detail: error instanceof Error ? error.message : String(error),
+                }),
+              ),
+            ),
+          );
+        }),
       ),
   );
 
@@ -316,7 +356,17 @@ const make = Effect.gen(function* () {
     // Started here, so a VM that can't start says so instead of the editor's retries.
     yield* workspace.prepare({ threadId, branch: thread.branch }).pipe(Effect.mapError(failed));
     const address = yield* listen(threadId).pipe(Effect.mapError(failed));
+    const signIn = yield* Deferred.make<void, ThreadVmEditorError>();
+    signIns.set(threadId, signIn);
     yield* launcher.launchBrowser(editorUrl(address)).pipe(Effect.mapError(failed));
+    yield* Deferred.await(signIn).pipe(
+      Effect.timeoutOption(SIGN_IN_WAIT),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (signIns.get(threadId) === signIn) signIns.delete(threadId);
+        }),
+      ),
+    );
   });
 
   return { sshConfigPath: linux ? files.config : undefined, open };

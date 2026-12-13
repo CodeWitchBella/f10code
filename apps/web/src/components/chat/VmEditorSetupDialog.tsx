@@ -34,7 +34,10 @@ export function VmEditorSetupDialogHost() {
   );
 }
 
-/** First Open VM in Zed on a server that has it off: the one ssh line, then turn it on. */
+/**
+ * Open VM in Zed on a server that has it off: the one ssh line, then turn it on. Once it's on,
+ * the dialog only opens after Zed failed to sign in, so it asks for the line again.
+ */
 function VmEditorSetupDialog({
   threadRef,
   onClose,
@@ -51,6 +54,14 @@ function VmEditorSetupDialog({
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: true });
   const [saving, setSaving] = useState(false);
   const path = config?.vmEditorSshConfig;
+  const turnedOn = useAtomValue(
+    serverEnvironment.settingsValueAtom(environmentId),
+    (settings) => settings?.vm.editorSsh === true,
+  );
+  const tryAgain = () => {
+    onClose();
+    void launchThreadVmInEditor(threadRef);
+  };
 
   const turnOnAndOpen = async () => {
     setSaving(true);
@@ -71,14 +82,22 @@ function VmEditorSetupDialog({
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            <T>Open VM in Zed</T>
+            {turnedOn ? <T>Zed couldn't sign in to the VM</T> : <T>Open VM in Zed</T>}
           </DialogTitle>
           <DialogDescription>
-            <T>
-              Zed opens this VM's files over SSH on this computer. Its terminal, tasks and language
-              servers run in the VM, and the agent can change what Zed opens. Projects start in
-              Zed's Restricted Mode until you trust them.
-            </T>
+            {turnedOn ? (
+              <T>
+                Zed signs in to the VM with F10 Code's SSH config, which your ssh config needs to
+                include. Without it, ssh asks about an unknown host or offers your own keys, which
+                the VM refuses.
+              </T>
+            ) : (
+              <T>
+                Zed opens this VM's files over SSH on this computer. Its terminal, tasks and
+                language servers run in the VM, and the agent can change what Zed opens. Projects
+                start in Zed's Restricted Mode until you trust them.
+              </T>
+            )}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -86,32 +105,48 @@ function VmEditorSetupDialog({
             {path === undefined ? null : (
               <div className="flex flex-col gap-2">
                 <p className="text-sm">
-                  <T>
-                    Once, add this line at the top of <code>~/.ssh/config</code>:
-                  </T>
+                  {turnedOn ? (
+                    <T>
+                      Check that this line is at the top of <code>~/.ssh/config</code>, before any{" "}
+                      <code>Host</code> or <code>Match</code> line. If a tool such as home-manager
+                      writes that file, add the line there.
+                    </T>
+                  ) : (
+                    <T>
+                      Once, add this line at the top of <code>~/.ssh/config</code>:
+                    </T>
+                  )}
                 </p>
                 <CopyLine text={sshIncludeLine(path)} />
               </div>
             )}
-            <p className="text-muted-foreground text-sm">
-              {canTurnOn ? (
-                <T>
-                  This turns on Open VM in Zed for every VM thread on this server. You can turn it
-                  off in Settings → VM threads.
-                </T>
-              ) : (
-                <T>This connection can't turn on Open VM in Zed. Ask the server's owner.</T>
-              )}
-            </p>
+            {turnedOn ? null : (
+              <p className="text-muted-foreground text-sm">
+                {canTurnOn ? (
+                  <T>
+                    This turns on Open VM in Zed for every VM thread on this server. You can turn it
+                    off in Settings → VM threads.
+                  </T>
+                ) : (
+                  <T>This connection can't turn on Open VM in Zed. Ask the server's owner.</T>
+                )}
+              </p>
+            )}
           </div>
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={onClose}>
             <T>Cancel</T>
           </Button>
-          <Button size="sm" disabled={!canTurnOn || saving} onClick={() => void turnOnAndOpen()}>
-            {gt`Turn on and open`}
-          </Button>
+          {turnedOn ? (
+            <Button size="sm" onClick={tryAgain}>
+              <T>Try again</T>
+            </Button>
+          ) : (
+            <Button size="sm" disabled={!canTurnOn || saving} onClick={() => void turnOnAndOpen()}>
+              {gt`Turn on and open`}
+            </Button>
+          )}
         </DialogFooter>
       </DialogPopup>
     </Dialog>
