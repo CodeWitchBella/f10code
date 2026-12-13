@@ -2609,9 +2609,7 @@ export const layerWsRpc = (
           ...(lastEventLoopStall === undefined ? {} : { lastEventLoopStall }),
           vmAvailability,
           ...(sandboxMode ? { sandboxMode: true as const } : {}),
-          ...(vmEditorAccess.sshConfigPath === undefined
-            ? {}
-            : { vmEditorSshConfig: vmEditorAccess.sshConfigPath }),
+          ...(vmEditorAccess.available ? { vmEditorSsh: true as const } : {}),
           serverTime: DateTime.formatIso(yield* DateTime.now),
         };
       });

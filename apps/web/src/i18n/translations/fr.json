@@ -11832,38 +11832,6 @@
   "93e413898ff4a07c": "S’applique dans la VM de ce fil, isolée de vos fichiers, identifiants et réseau.",
   "92f2ed53910c2bad": "Activer et ouvrir",
   "c225b0bc314c65ef": "Zed n'a pas pu se connecter à la VM",
-  "0cfc28c1c31d3a29": "Zed ouvre les fichiers de cette VM via SSH sur cet ordinateur. Son terminal, ses tâches et ses serveurs de langage s'exécutent dans la VM, et l'agent peut modifier ce que Zed ouvre. Les projets démarrent en mode restreint de Zed jusqu'à ce que vous leur fassiez confiance.",
-  "fb4836a0350e0928": [
-    "Vérifiez que cette ligne se trouve en haut de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ", avant toute ligne ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "Host"
-    },
-    " ou ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": "Match"
-    },
-    ". Si un outil comme home-manager écrit ce fichier, ajoutez-y la ligne."
-  ],
-  "2cccd3963175f572": [
-    "Une seule fois, ajoutez cette ligne en haut de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ":"
-  ],
-  "d40f5140841115f2": "Cela active « Ouvrir la VM dans Zed » pour tous les fils en VM de ce serveur. Vous pouvez le désactiver dans Paramètres → Fils en VM.",
   "773d24beba8e276c": "Cette connexion ne peut pas activer « Ouvrir la VM dans Zed ». Demandez au propriétaire du serveur.",
   "34a2e814d1437969": "Micro bloqué",
   "e7f7a1847aaf1a15": "Aucun micro trouvé",
@@ -21837,35 +21805,8 @@
   "d0c48c036ea14b08": [["name"], " · Désactivé"],
   "c792e744936dbe1b": "Ajouter une source HTTP",
   "4032a03ee5301037": "La connexion enregistrée et ses identifiants sont supprimés de cet environnement.",
-  "1b8f2b5bfdb97d58": "L’API du presse-papiers est indisponible pendant la copie de la ligne.",
-  "61e6fc22e35b01d8": "Impossible de copier la ligne dans le presse-papiers.",
   "c711e5f7638da7b3": "« Ouvrir la VM dans Zed », dans le menu et les détails d’un fil de VM, ouvre les fichiers de la VM dans Zed sur l’ordinateur du serveur, via SSH. Zed fait alors confiance à ce que l’agent a écrit, et son terminal et ses serveurs de langage s’exécutent dans la VM. Les projets démarrent dans le mode restreint de Zed jusqu’à ce que vous leur fassiez confiance.",
   "fb092cdb8c8a8ae2": "Ouvrir les fils de VM dans Zed",
-  "b64f938e8214f6f9": "Copier la ligne",
-  "9de86fb0d91d71b1": [
-    "Une seule fois, ajoutez cette ligne en haut de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " sur cet ordinateur :"
-  ],
-  "822620615d33f5de": [
-    "Une seule fois, ajoutez cette ligne en haut de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " sur",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " :"
-  ],
   "889f626cd79e0c33": "Omettez le port. Les fils en VM n’atteignent les hôtes autorisés que sur le port 443.",
   "9272831df5f1077f": "Utilisez un nom d’hôte. Les fils en VM ne peuvent pas atteindre d’adresses IP.",
   "12ed79fc4f58ec50": "Les hôtes VM internes de T3 Code ne peuvent pas être ajoutés.",
@@ -24197,8 +24138,25 @@
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
   "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "468b48351d0d8faf": "ssh a fermé la connexion sans proposer de clé, généralement parce qu'il n'a pas accepté la clé d'hôte de la VM. La configuration SSH de F10 Code indique à ssh quelle clé d'hôte attendre.",
-  "314bd1462a6eba26": "La VM a refusé les clés proposées par Zed. Elle n'accepte que la clé de F10 Code, que ssh utilise dès que votre configuration ssh inclut celle de F10 Code.",
-  "de1709b7bfbaacb0": "Clés refusées par la VM",
-  "bd4589c1ddbc2412": "Clé de F10 Code"
+  "e7b6289dc4370236": "Quelle clé est la vôtre ?",
+  "06eafa2582cd6c73": "Zed ouvre les fichiers de cette VM via SSH sur cet ordinateur, en se connectant avec votre propre clé SSH. Son terminal, ses tâches et ses serveurs de langage s'exécutent dans la VM, et l'agent peut modifier ce que Zed ouvre. Les projets démarrent en mode restreint de Zed jusqu'à ce que vous leur fassiez confiance.",
+  "4b9cf5a1cfe2b09b": [
+    "ssh n'a proposé aucune clé. Si Zed a demandé s'il fallait faire confiance à la clé d'hôte de la VM, acceptez-la. Si vous n'avez pas de clé SSH, créez-en une avec ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -t ed25519" },
+    ", puis réessayez."
+  ],
+  "08c30d94d17d3be8": "Zed a proposé ces clés SSH. La VM ne laisse entrer Zed qu'avec une clé dont vous confirmez qu'elle est la vôtre, pour qu'une autre app de cet ordinateur ne puisse pas se connecter avec la sienne.",
+  "1059340cd3003b7c": "Cela active « Ouvrir la VM dans Zed » pour tous les fils en VM de ce serveur. La première fois, F10 Code demande laquelle de vos clés Zed peut utiliser. Vous pouvez le désactiver dans Paramètres → Fils en VM.",
+  "a09c695ea698f3bc": "Absente de votre compte GitHub",
+  "f519a415710246e7": ["Correspond à une clé du compte GitHub ", { "i": 1, "v": "v" }],
+  "bd9f9f8b5a7ca3f1": "C'est ma clé",
+  "f59bc62104b56ccb": [
+    "Pour vérifier une clé, comparez-la avec",
+    " ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub" },
+    ". Vous pouvez retirer des clés dans Paramètres → Fils en VM."
+  ],
+  "22fc63d9666e6202": "Cette connexion ne peut pas autoriser de clés pour « Ouvrir la VM dans Zed ». Demandez au propriétaire du serveur.",
+  "a5481b64d0715223": "Clés avec lesquelles Zed peut se connecter :",
+  "e1d9a3ea6d9df6fd": "Retirer"
 }

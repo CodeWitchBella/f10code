@@ -1,11 +1,15 @@
 /**
  * Opens a VM thread's `/workspace` in the user's Zed over SSH. Each VM thread gets a loopback
  * address on the server's machine; every connection to it runs `sshd -i` in the guest through the
- * guest agent, so the guest gets no new route to the host. The user's `~/.ssh/config` includes the
- * config written here, which names the app's key and pins the guests' shared host key.
+ * guest agent, so the guest gets no new route to the host. Zed signs in with the user's own keys:
+ * the guest accepts the ones the user confirmed after Zed first offered them.
  */
-import { type ServerSettings, type ThreadId, ThreadVmEditorError } from "@t3tools/contracts";
-import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import {
+  type ServerSettings,
+  type ThreadId,
+  type VmEditorSshKey,
+  ThreadVmEditorError,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { shortHash, VM_GUEST_HOME, VM_GUEST_PROXY_ENV } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
@@ -14,8 +18,10 @@ import * as Deferred from "effect/Deferred";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import { HttpClient } from "effect/http";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -25,6 +31,7 @@ import * as NodeNet from "node:net";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SourceControlDiscovery from "../sourceControl/SourceControlDiscovery.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
@@ -47,7 +54,11 @@ const INSTALL_KEYS = `set -e
 umask 077
 mkdir -p "$1"
 cat > "$1/host"
-printf '%s\\n' "$2" > "$1/authorized_keys"`;
+printf '%s' "$2" > "$1/authorized_keys"`;
+
+const VM_GUEST_USER = "agent";
+const OFFERED_KEY_TAG = "f10-offered-key";
+const OFFERED_KEY = new RegExp(`^${OFFERED_KEY_TAG} (\\S+ \\S+)$`);
 
 const sshdCommand = [
   "/usr/sbin/sshd",
@@ -57,15 +68,18 @@ const sshdCommand = [
   "/dev/null",
   ...[
     `HostKey ${GUEST_DIRECTORY}/host`,
-    `AuthorizedKeysFile ${GUEST_DIRECTORY}/authorized_keys`,
+    "AuthorizedKeysFile none",
+    // sshd runs as the guest user, so it can't check passwords, and its keys command must be
+    // root-owned: /bin/sh reports each key ssh offers, which Open asks the user about, and
+    // answers with the confirmed ones.
+    `AuthorizedKeysCommand /bin/sh -c 'echo ${OFFERED_KEY_TAG} $1 $2 >&2; cat $3 2>/dev/null' sh %t %k ${GUEST_DIRECTORY}/authorized_keys`,
+    `AuthorizedKeysCommandUser ${VM_GUEST_USER}`,
     "PasswordAuthentication no",
     "KbdInteractiveAuthentication no",
     "AllowAgentForwarding no",
     "X11Forwarding no",
     "PrintMotd no",
     "PrintLastLog no",
-    // Logs each key a client offers and the VM refuses, which Open shows when Zed can't sign in.
-    "LogLevel VERBOSE",
     "Subsystem sftp internal-sftp",
     // The agent's way out, so the editor's language servers reach allowlisted hosts too.
     `SetEnv ${Object.entries({ ...VM_GUEST_PROXY_ENV, LANG: "C.UTF-8" })
@@ -74,7 +88,7 @@ const sshdCommand = [
   ].flatMap((option) => ["-o", option]),
 ];
 
-/** `127.<o>.*.*` is this server's: its config's `Host` pattern names no other server's VMs. */
+/** `127.<o>.*.*` is this server's, so two servers' threads don't share an address. */
 const serverOctet = (baseDir: string) =>
   64 + (Number.parseInt(shortHash(baseDir).slice(0, 8), 16) % 62);
 
@@ -83,29 +97,29 @@ const threadAddress = (octet: number, threadId: ThreadId, attempt: number) => {
   return `127.${octet}.${(hash >>> 8) & 0xff}.${1 + ((hash & 0xff) % 254)}`;
 };
 
-// ssh expands `%` tokens in these options.
-const sshPath = (path: string) => `"${path.replaceAll("%", "%%")}"`;
-
-/** `ED25519 SHA256:…`, as sshd and `ssh-keygen -l` print it. */
+/** `SHA256:…`, as `ssh-keygen -l` prints it. */
 const keyFingerprint = Effect.fn("VmEditorAccess.keyFingerprint")(function* (publicKey: string) {
   const digest = yield* Digest.Digest;
   const blob = Buffer.from(publicKey.split(" ")[1] ?? "", "base64");
   const hash = Buffer.from(yield* digest.digest(Digest.sha256, blob)).toString("base64");
-  return `ED25519 SHA256:${hash.replace(/=+$/, "")}`;
+  return `SHA256:${hash.replace(/=+$/, "")}`;
 });
-const REFUSED_KEY = /^Failed publickey for \S+ from .* ssh2: (\S+ \S+)/;
 
-const editorUrl = (address: string) => `zed://ssh/agent@${address}:${PORT}/workspace`;
+const isThreadVmEditorError = Schema.is(ThreadVmEditorError);
+
+const editorUrl = (address: string) => `zed://ssh/${VM_GUEST_USER}@${address}:${PORT}/workspace`;
 
 export class VmEditorAccess extends Context.Reference<{
-  /** The file `~/.ssh/config` includes; undefined where VM threads can't run. */
-  readonly sshConfigPath: string | undefined;
+  /** Whether this server can open VM threads in Zed at all (Linux only). */
+  readonly available: boolean;
   /** Opens the thread's VM in Zed, starting the VM and its address as needed. */
-  readonly open: (threadId: ThreadId) => Effect.Effect<void, ThreadVmEditorError>;
+  readonly open: (
+    threadId: ThreadId,
+  ) => Effect.Effect<void, ThreadVmEditorError, SourceControlDiscovery.SourceControlDiscovery>;
 }>("t3/vm/VmEditorAccess", {
   // Fails closed, like the runtime: a server or harness without it opens nothing.
   defaultValue: () => ({
-    sshConfigPath: undefined,
+    available: false,
     open: (threadId) => Effect.fail(new ThreadVmEditorError({ threadId, reason: "disabled" })),
   }),
 }) {}
@@ -121,86 +135,101 @@ const make = Effect.gen(function* () {
   const launcher = yield* ExternalLauncher.ExternalLauncher;
   const linux = (yield* HostProcess.Platform) === "linux";
 
-  const directory = path.join(baseDir, "vm", "editor-ssh");
-  const files = {
-    client: path.join(directory, "client"),
-    host: path.join(directory, "host"),
-    knownHosts: path.join(directory, "known_hosts"),
-    config: path.join(directory, "config"),
-  };
-  const octet = serverOctet(baseDir);
-  const alias = `f10-vm-${octet}`;
+  const http = yield* HttpClient.HttpClient;
+  const digest = yield* Digest.Digest;
 
-  const keygen = (file: string) =>
-    spawner
-      .exitCode(
+  const directory = path.join(baseDir, "vm", "editor-ssh");
+  const hostKeyFile = path.join(directory, "host");
+  const octet = serverOctet(baseDir);
+
+  const prepareHostKey = Effect.gen(function* () {
+    yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
+    if (!(yield* fs.exists(hostKeyFile))) {
+      const code = yield* spawner.exitCode(
         ChildProcess.make(
           "ssh-keygen",
-          ["-q", "-t", "ed25519", "-N", "", "-C", alias, "-f", file],
-          {
-            stdin: "ignore",
-          },
-        ),
-      )
-      .pipe(
-        Effect.flatMap((code) =>
-          code === 0
-            ? Effect.void
-            : Effect.fail(new VmEditorSetupError({ message: `ssh-keygen exited with ${code}` })),
+          ["-q", "-t", "ed25519", "-N", "", "-C", "f10-vm", "-f", hostKeyFile],
+          { stdin: "ignore" },
         ),
       );
-
-  const prepareKeys = Effect.gen(function* () {
-    if (directory.includes('"')) {
-      return yield* new VmEditorSetupError({
-        message: `its folder ${directory} has a double quote in its path`,
-      });
+      if (code !== 0) {
+        return yield* new VmEditorSetupError({ message: `ssh-keygen exited with ${code}` });
+      }
     }
-    yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
-    for (const file of [files.client, files.host]) {
-      if (!(yield* fs.exists(file))) yield* keygen(file);
-    }
-    const hostPublic = (yield* fs.readFileString(`${files.host}.pub`)).trim().split(" ");
-    yield* writeFileStringAtomically({
-      filePath: files.knownHosts,
-      contents: `${alias} ${hostPublic[0]} ${hostPublic[1]}\n`,
-    });
-    yield* writeFileStringAtomically({
-      filePath: files.config,
-      contents: [
-        "# Written by F10 Code so Zed can open VM threads; it rewrites this file.",
-        `Host 127.${octet}.*.*`,
-        `  HostKeyAlias ${alias}`,
-        "  User agent",
-        `  Port ${PORT}`,
-        `  IdentityFile ${sshPath(files.client)}`,
-        "  IdentitiesOnly yes",
-        "  IdentityAgent none",
-        "  ForwardAgent no",
-        "  ForwardX11 no",
-        "  StrictHostKeyChecking yes",
-        `  UserKnownHostsFile ${sshPath(files.knownHosts)}`,
-        "  ServerAliveInterval 15",
-        "",
-      ].join("\n"),
-    });
-    return {
-      hostKey: yield* fs.readFile(files.host),
-      clientPublic: (yield* fs.readFileString(`${files.client}.pub`)).trim(),
-    };
-  }).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path));
+    return yield* fs.readFile(hostKeyFile);
+  });
   // Kept once made; a failure is tried again on the next open.
-  let prepared: Effect.Effect<Effect.Success<typeof prepareKeys>> | undefined;
-  const keys = Effect.suspend(
+  let prepared: Effect.Effect<Uint8Array> | undefined;
+  const hostKey = Effect.suspend(
     () =>
       prepared ??
-      prepareKeys.pipe(Effect.tap((made) => Effect.sync(() => (prepared = Effect.succeed(made))))),
+      prepareHostKey.pipe(
+        Effect.tap((made) => Effect.sync(() => (prepared = Effect.succeed(made)))),
+      ),
   );
 
-  const enabled = settings.getSettings.pipe(
-    Effect.map((current: ServerSettings) => current.vm.editorSsh),
-    Effect.orElseSucceed(() => false),
+  /** The user's GitHub accounts on github.com, from Source control's sign-ins. */
+  const githubAccounts = SourceControlDiscovery.SourceControlDiscovery.use(
+    (discovery) => discovery.discover,
+  ).pipe(
+    Effect.map((result) => [
+      ...new Set(
+        result.sourceControlProviders
+          .filter((provider) => provider.kind === "github")
+          .flatMap((provider) =>
+            provider.auth.accounts !== undefined
+              ? provider.auth.accounts
+                  .filter((entry) => entry.host === "github.com")
+                  .map((entry) => entry.account)
+              : Option.getOrElse(provider.auth.host, () => "github.com") === "github.com"
+                ? Option.toArray(provider.auth.account)
+                : [],
+          ),
+      ),
+    ]),
   );
+  /** Keys GitHub publishes for an account, as `type base64`; none when it can't be reached. */
+  const githubKeys = (account: string) =>
+    http.get(`https://github.com/${encodeURIComponent(account)}.keys`).pipe(
+      Effect.flatMap((response) => (response.status === 200 ? response.text : Effect.succeed(""))),
+      Effect.map((text) =>
+        text
+          .split("\n")
+          .map((line) => line.trim().split(" ").slice(0, 2).join(" "))
+          .filter((line) => line !== ""),
+      ),
+      Effect.timeoutOption("5 seconds"),
+      Effect.map(Option.getOrElse((): ReadonlyArray<string> => [])),
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+    );
+  const describeOfferedKeys = Effect.fn("VmEditorAccess.describeOfferedKeys")(function* (
+    offered: ReadonlyArray<string>,
+  ) {
+    const accounts = yield* githubAccounts;
+    const listed = yield* Effect.forEach(
+      accounts,
+      (account) => githubKeys(account).pipe(Effect.map((keys) => ({ account, keys }))),
+      { concurrency: "unbounded" },
+    );
+    return yield* Effect.forEach(offered, (publicKey) =>
+      keyFingerprint(publicKey).pipe(
+        Effect.provideService(Digest.Digest, digest),
+        Effect.map((fingerprint) => {
+          const githubAccount = listed.find((entry) => entry.keys.includes(publicKey))?.account;
+          return { publicKey, fingerprint, ...(githubAccount ? { githubAccount } : {}) };
+        }),
+      ),
+    );
+  });
+
+  const editorSettings = settings.getSettings.pipe(
+    Effect.map((current: ServerSettings) => ({
+      enabled: current.vm.editorSsh,
+      keys: current.vm.editorSshKeys,
+    })),
+    Effect.orElseSucceed(() => ({ enabled: false, keys: [] as ReadonlyArray<VmEditorSshKey> })),
+  );
+  const enabled = Effect.map(editorSettings, (current) => current.enabled);
   const vmThread = (threadId: ThreadId) =>
     projections.getThreadShell(threadId).pipe(
       Effect.map((thread) => (thread?.isolation === "vm" ? thread : null)),
@@ -208,28 +237,36 @@ const make = Effect.gen(function* () {
     );
 
   // An Open waiting for its thread's next connection to sign in.
-  const signIns = new Map<ThreadId, Deferred.Deferred<void, ThreadVmEditorError>>();
-  const settleSignIn = (threadId: ThreadId, error?: ThreadVmEditorError) =>
+  // Its value is the keys the VM refused, or null once one signed in.
+  const signIns = new Map<
+    ThreadId,
+    Deferred.Deferred<ReadonlyArray<string> | null, ThreadVmEditorError>
+  >();
+  const settleSignIn = (
+    threadId: ThreadId,
+    outcome: ReadonlyArray<string> | null | ThreadVmEditorError,
+  ) =>
     Effect.suspend(() => {
       const waiting = signIns.get(threadId);
       if (waiting === undefined) return Effect.void;
       signIns.delete(threadId);
-      return error === undefined
-        ? Deferred.succeed(waiting, undefined)
-        : Deferred.fail(waiting, error);
+      return isThreadVmEditorError(outcome)
+        ? Deferred.fail(waiting, outcome)
+        : Deferred.succeed(waiting, outcome);
     });
 
   const serve = Effect.fn("VmEditorAccess.serve")(
     function* (threadId: ThreadId, socket: NodeNet.Socket) {
       const thread = yield* vmThread(threadId);
-      if (thread === null || !(yield* enabled)) return;
+      const current = yield* editorSettings;
+      if (thread === null || !current.enabled) return;
       let signedIn = false;
-      const refusedKeys: string[] = [];
-      const { hostKey, clientPublic } = yield* keys;
+      const offeredKeys: string[] = [];
+      const authorizedKeys = current.keys.map((key) => `${key.publicKey}\n`).join("");
       const vm = yield* workspace.prepare({ threadId, branch: thread.branch });
       const installed = yield* vm.exec({
-        command: ["/bin/sh", "-c", INSTALL_KEYS, "sh", GUEST_DIRECTORY, clientPublic],
-        stdin: hostKey,
+        command: ["/bin/sh", "-c", INSTALL_KEYS, "sh", GUEST_DIRECTORY, authorizedKeys],
+        stdin: yield* hostKey,
         cwd: VM_GUEST_HOME,
       });
       if (installed.exitCode !== 0) {
@@ -241,12 +278,15 @@ const make = Effect.gen(function* () {
         Stream.decodeText(),
         Stream.splitLines,
         Stream.runForEach((line) => {
-          const refused = REFUSED_KEY.exec(line)?.[1];
-          if (refused !== undefined && !refusedKeys.includes(refused)) refusedKeys.push(refused);
+          const offered = OFFERED_KEY.exec(line)?.[1];
+          if (offered !== undefined) {
+            if (!offeredKeys.includes(offered)) offeredKeys.push(offered);
+            return Effect.void;
+          }
           if (!line.startsWith("Accepted publickey "))
             return Effect.logDebug("VM editor sshd", { threadId, line });
           signedIn = true;
-          return settleSignIn(threadId);
+          return settleSignIn(threadId, null);
         }),
         Effect.ignore,
         Effect.forkScoped,
@@ -266,18 +306,12 @@ const make = Effect.gen(function* () {
         Effect.ignore,
       );
       if (!signedIn) {
-        // sshd logs a refused key just before it exits, so read its log to the end first.
+        // sshd reports the last offered key just before it exits, so read its log to the end.
         yield* Fiber.join(log).pipe(Effect.timeoutOption("2 seconds"));
-        // Without F10 Code's ssh config, ssh offers the user's own keys or refuses the host key.
-        yield* settleSignIn(
-          threadId,
-          new ThreadVmEditorError({
-            threadId,
-            reason: "sign-in",
-            refusedKeys,
-            appKey: yield* keyFingerprint(clientPublic),
-          }),
+        const refused = offeredKeys.filter(
+          (offered) => !current.keys.some((key) => key.publicKey === offered),
         );
+        yield* settleSignIn(threadId, refused);
       }
     },
     Effect.scoped,
@@ -378,14 +412,14 @@ const make = Effect.gen(function* () {
     }
     const thread = yield* vmThread(threadId);
     if (thread === null) return yield* new ThreadVmEditorError({ threadId, reason: "not-vm" });
-    yield* keys.pipe(Effect.mapError(failed));
+    yield* hostKey.pipe(Effect.mapError(failed));
     // Started here, so a VM that can't start says so instead of the editor's retries.
     yield* workspace.prepare({ threadId, branch: thread.branch }).pipe(Effect.mapError(failed));
     const address = yield* listen(threadId).pipe(Effect.mapError(failed));
-    const signIn = yield* Deferred.make<void, ThreadVmEditorError>();
+    const signIn = yield* Deferred.make<ReadonlyArray<string> | null, ThreadVmEditorError>();
     signIns.set(threadId, signIn);
     yield* launcher.launchBrowser(editorUrl(address)).pipe(Effect.mapError(failed));
-    yield* Deferred.await(signIn).pipe(
+    const outcome = yield* Deferred.await(signIn).pipe(
       Effect.timeoutOption(SIGN_IN_WAIT),
       Effect.ensuring(
         Effect.sync(() => {
@@ -393,9 +427,16 @@ const make = Effect.gen(function* () {
         }),
       ),
     );
+    const refused = Option.getOrNull(outcome);
+    if (refused === null) return;
+    return yield* new ThreadVmEditorError({
+      threadId,
+      reason: "sign-in",
+      offeredKeys: yield* describeOfferedKeys(refused),
+    });
   });
 
-  return { sshConfigPath: linux ? files.config : undefined, open };
+  return { available: linux, open };
 });
 
 export const layer = Layer.effect(VmEditorAccess, make);

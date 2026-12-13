@@ -8,6 +8,18 @@ const VmMemoryMib = Schema.Int.check(Schema.isBetween({ minimum: 512, maximum: 1
 const VmDiskGib = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 16_384 }));
 const VmIdleTimeoutMinutes = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_080 }));
 
+/** `type base64` only: no options or comment, since it becomes a line of the guest's authorized keys. */
+export const VM_EDITOR_SSH_PUBLIC_KEY_PATTERN =
+  /^(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,3}$/u;
+
+/** A key the user said is theirs, so Zed may sign in to VM threads with it. */
+export const VmEditorSshKey = Schema.Struct({
+  publicKey: Schema.String.check(Schema.isPattern(VM_EDITOR_SSH_PUBLIC_KEY_PATTERN)),
+  /** `SHA256:…`, as `ssh-keygen -l` prints it, to tell keys apart in Settings. */
+  fingerprint: Schema.String,
+});
+export type VmEditorSshKey = typeof VmEditorSshKey.Type;
+
 /** Firecracker VMs for VM-isolated threads. The image is always the server's own, in `<T3 home>/vm/images`. */
 export const VmSettings = Schema.Struct({
   vcpuCount: VmVcpuCount.pipe(Schema.withDecodingDefault(Effect.succeed(4))),
@@ -39,6 +51,8 @@ export const VmSettings = Schema.Struct({
    * trusts what the guest's agent wrote.
    */
   editorSsh: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Keys the guest's `sshd` accepts for `editorSsh`, each confirmed by the user after Zed offered it. */
+  editorSshKeys: Schema.Array(VmEditorSshKey).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 export type VmSettings = typeof VmSettings.Type;
 
@@ -52,6 +66,7 @@ export const VmSettingsPatch = Schema.Struct({
   vmRequireIsolation: Schema.optionalKey(Schema.Boolean),
   syncUserConfig: Schema.optionalKey(Schema.Boolean),
   editorSsh: Schema.optionalKey(Schema.Boolean),
+  editorSshKeys: Schema.optionalKey(Schema.Array(VmEditorSshKey)),
 });
 
 export const VM_HOST_NAME_MAX_LENGTH = 253;
@@ -358,10 +373,16 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
     threadId: ThreadId,
     reason: Schema.Literals(["disabled", "not-vm", "sign-in", "failed"]),
     detail: Schema.optional(Schema.String),
-    /** With `sign-in`: the keys Zed offered and the VM refused, as `ED25519 SHA256:…`. */
-    refusedKeys: Schema.optional(Schema.Array(Schema.String)),
-    /** With `sign-in`: the app key the VM accepts. */
-    appKey: Schema.optional(Schema.String),
+    /** With `sign-in`: the keys Zed offered and the VM refused. */
+    offeredKeys: Schema.optional(
+      Schema.Array(
+        Schema.Struct({
+          ...VmEditorSshKey.fields,
+          /** A GitHub account of the user's that lists this key. */
+          githubAccount: Schema.optional(Schema.String),
+        }),
+      ),
+    ),
   },
 ) {
   override get message(): string {
@@ -372,10 +393,10 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
         return "Only a VM thread opens in Zed this way.";
       case "sign-in":
         return `Zed could not sign in to the VM${
-          this.refusedKeys?.length
-            ? `: it offered ${this.refusedKeys.join(", ")}, and the VM accepts only ${this.appKey ?? "F10 Code's key"}`
-            : ", and offered no key"
-        }. Check that ~/.ssh/config includes F10 Code's SSH config.`;
+          this.offeredKeys?.length
+            ? ` with the keys it offered (${this.offeredKeys.map((key) => key.fingerprint).join(", ")}): confirm which is yours in F10 Code`
+            : ": ssh offered no key, or the VM's host key was refused"
+        }.`;
       case "failed":
         return `Could not open the thread's VM in Zed${this.detail ? `: ${this.detail}` : "."}`;
     }

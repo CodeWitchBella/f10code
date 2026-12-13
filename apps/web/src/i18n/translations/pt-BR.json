@@ -11798,38 +11798,6 @@
   "93e413898ff4a07c": "Vale dentro da VM desta thread, isolada dos seus arquivos, logins e rede.",
   "92f2ed53910c2bad": "Ativar e abrir",
   "c225b0bc314c65ef": "O Zed não conseguiu entrar na VM",
-  "0cfc28c1c31d3a29": "O Zed abre os arquivos desta VM por SSH neste computador. O terminal, as tarefas e os servidores de linguagem dele rodam na VM, e o agente pode alterar o que o Zed abre. Os projetos começam no Modo Restrito do Zed até você confiar neles.",
-  "fb4836a0350e0928": [
-    "Verifique se esta linha está no início de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ", antes de qualquer linha ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "Host"
-    },
-    " ou ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": "Match"
-    },
-    ". Se uma ferramenta como o home-manager escreve esse arquivo, adicione a linha lá."
-  ],
-  "2cccd3963175f572": [
-    "Uma única vez, adicione esta linha no início de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ":"
-  ],
-  "d40f5140841115f2": "Isso ativa “Abrir VM no Zed” para todas as threads em VM deste servidor. Você pode desativar em Configurações → Threads em VM.",
   "773d24beba8e276c": "Esta conexão não pode ativar “Abrir VM no Zed”. Peça ao dono do servidor.",
   "34a2e814d1437969": "Microfone bloqueado",
   "e7f7a1847aaf1a15": "Nenhum microfone encontrado",
@@ -21747,35 +21715,8 @@
   "d0c48c036ea14b08": [["name"], " · Desativado"],
   "c792e744936dbe1b": "Adicionar fonte HTTP",
   "4032a03ee5301037": "A conexão salva e suas credenciais são removidas deste ambiente.",
-  "1b8f2b5bfdb97d58": "A API da área de transferência não está disponível ao copiar a linha.",
-  "61e6fc22e35b01d8": "Não foi possível copiar a linha para a área de transferência.",
   "c711e5f7638da7b3": "\"Abrir VM no Zed\", no menu e nos detalhes de um thread de VM, abre os arquivos da VM no Zed no computador do servidor, via SSH. O Zed passa a confiar no que o agente escreveu, e o terminal e os servidores de linguagem dele rodam na VM. Os projetos começam no modo restrito do Zed até você confiar neles.",
   "fb092cdb8c8a8ae2": "Abrir threads de VM no Zed",
-  "b64f938e8214f6f9": "Copiar linha",
-  "9de86fb0d91d71b1": [
-    "Uma vez, adicione esta linha no topo de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " neste computador:"
-  ],
-  "822620615d33f5de": [
-    "Uma vez, adicione esta linha no topo de ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " em",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ":"
-  ],
   "889f626cd79e0c33": "Omita a porta. As threads em VM só acessam os hosts permitidos pela porta 443.",
   "9272831df5f1077f": "Use um nome de host. As threads em VM não conseguem acessar endereços IP.",
   "12ed79fc4f58ec50": "Os hosts de VM do próprio T3 Code não podem ser adicionados.",
@@ -24106,8 +24047,25 @@
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
   "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "468b48351d0d8faf": "O ssh fechou a conexão sem oferecer uma chave, geralmente porque não aceitou a chave de host da VM. A configuração SSH do F10 Code informa ao ssh qual chave de host esperar.",
-  "314bd1462a6eba26": "A VM recusou as chaves que o Zed ofereceu. Ela aceita apenas a chave própria do F10 Code, que o ssh usa quando sua configuração do ssh inclui a configuração SSH do F10 Code.",
-  "de1709b7bfbaacb0": "Chaves que a VM recusou",
-  "bd4589c1ddbc2412": "Chave do F10 Code"
+  "e7b6289dc4370236": "Qual chave é sua?",
+  "06eafa2582cd6c73": "O Zed abre os arquivos desta VM por SSH neste computador, entrando com sua própria chave SSH. O terminal, as tarefas e os servidores de linguagem dele rodam na VM, e o agente pode alterar o que o Zed abre. Os projetos começam no Modo Restrito do Zed até você confiar neles.",
+  "4b9cf5a1cfe2b09b": [
+    "O ssh não ofereceu nenhuma chave. Se o Zed perguntou se deve confiar na chave de host da VM, aceite. Se você não tem chave SSH, crie uma com ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -t ed25519" },
+    ", e tente de novo."
+  ],
+  "08c30d94d17d3be8": "O Zed ofereceu estas chaves SSH. A VM só deixa o Zed entrar com uma chave que você confirmar como sua, para que outro app neste computador não consiga entrar com a dele.",
+  "1059340cd3003b7c": "Isso ativa “Abrir VM no Zed” para todas as threads em VM deste servidor. Na primeira vez, o F10 Code pergunta qual das suas chaves o Zed pode usar. Você pode desativar em Configurações → Threads em VM.",
+  "a09c695ea698f3bc": "Não está na sua conta do GitHub",
+  "f519a415710246e7": ["Corresponde a uma chave da conta do GitHub ", { "i": 1, "v": "v" }],
+  "bd9f9f8b5a7ca3f1": "Esta é a minha chave",
+  "f59bc62104b56ccb": [
+    "Para conferir uma chave, compare-a com",
+    " ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub" },
+    ". Você pode remover chaves em Configurações → Threads em VM."
+  ],
+  "22fc63d9666e6202": "Esta conexão não pode permitir chaves para “Abrir VM no Zed”. Peça ao dono do servidor.",
+  "a5481b64d0715223": "Chaves com que o Zed pode entrar:",
+  "e1d9a3ea6d9df6fd": "Remover"
 }

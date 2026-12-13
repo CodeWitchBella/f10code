@@ -24,12 +24,21 @@ describe("ServerSettings VM isolation", () => {
       vmThreadsOnly: true,
       syncUserConfig: true,
       editorSsh: false,
+      editorSshKeys: [],
     });
     expect(decodeServerSettings({ vm: { vcpuCount: 8 } }).vm).toMatchObject({
       vcpuCount: 8,
       memoryMib: 4096,
     });
     expect(() => decodeServerSettingsPatch({ vm: { idleTimeoutMinutes: 0 } })).toThrow();
+    // Each key becomes a line of the guest's authorized keys, so options or a newline can't ride in.
+    const editorSshKey = (publicKey: string) =>
+      decodeServerSettingsPatch({
+        vm: { editorSshKeys: [{ publicKey, fingerprint: "SHA256:x" }] },
+      });
+    expect(() => editorSshKey("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA==")).not.toThrow();
+    expect(() => editorSshKey('command="sh" ssh-ed25519 AAAA')).toThrow();
+    expect(() => editorSshKey("ssh-ed25519 AAAA\nssh-ed25519 BBBB")).toThrow();
   });
 
   it("drops the image paths older servers saved", () => {

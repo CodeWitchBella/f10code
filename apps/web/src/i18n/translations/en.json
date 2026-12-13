@@ -11581,39 +11581,6 @@
   "93e413898ff4a07c": "Applies inside this thread's VM, cut off from your files, logins, and network.",
   "92f2ed53910c2bad": "Turn on and open",
   "c225b0bc314c65ef": "Zed couldn't sign in to the VM",
-  "0cfc28c1c31d3a29": "Zed opens this VM's files over SSH on this computer. Its terminal, tasks and language servers run in the VM, and the agent can change what Zed opens. Projects start in Zed's Restricted Mode until you trust them.",
-  "fb4836a0350e0928": [
-    "Check that this line is at the top of ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ", before any",
-    " ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "Host"
-    },
-    " or ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": "Match"
-    },
-    " line. If a tool such as home-manager writes that file, add the line there."
-  ],
-  "2cccd3963175f572": [
-    "Once, add this line at the top of ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ":"
-  ],
-  "d40f5140841115f2": "This turns on Open VM in Zed for every VM thread on this server. You can turn it off in Settings → VM threads.",
   "773d24beba8e276c": "This connection can't turn on Open VM in Zed. Ask the server's owner.",
   "34a2e814d1437969": "Mic blocked",
   "e7f7a1847aaf1a15": "No mic found",
@@ -21469,35 +21436,8 @@
   "d0c48c036ea14b08": [["name"], " · Disabled"],
   "c792e744936dbe1b": "Add HTTP source",
   "4032a03ee5301037": "The saved connection and its credentials are removed from this environment.",
-  "1b8f2b5bfdb97d58": "Clipboard API is unavailable while copying the line.",
-  "61e6fc22e35b01d8": "Failed to copy the line to the clipboard.",
   "c711e5f7638da7b3": "Open VM in Zed, in a VM thread's menu and details, opens the VM's files in Zed on the server's computer, over SSH. Zed then trusts what the agent wrote, and its terminal and language servers run in the VM. Projects start in Zed's Restricted Mode until you trust them.",
   "fb092cdb8c8a8ae2": "Open VM threads in Zed",
-  "b64f938e8214f6f9": "Copy line",
-  "9de86fb0d91d71b1": [
-    "Once, add this line at the top of ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " on this computer:"
-  ],
-  "822620615d33f5de": [
-    "Once, add this line at the top of ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " on",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ":"
-  ],
   "889f626cd79e0c33": "Leave out the port. VM threads reach allowed hosts on port 443 only.",
   "9272831df5f1077f": "Use a host name. VM threads can't reach IP addresses.",
   "12ed79fc4f58ec50": "T3 Code's own VM hosts can't be added.",
@@ -23783,8 +23723,25 @@
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
   "f105ebba00bd4f07": "Could not start a review guide",
-  "468b48351d0d8faf": "ssh closed the connection without offering a key, usually because it didn't accept the VM's host key. F10 Code's SSH config tells ssh which host key to expect.",
-  "314bd1462a6eba26": "The VM refused the keys Zed offered. It accepts only F10 Code's own key, which ssh uses once your ssh config includes F10 Code's SSH config.",
-  "de1709b7bfbaacb0": "Keys the VM refused",
-  "bd4589c1ddbc2412": "F10 Code's key"
+  "e7b6289dc4370236": "Which key is yours?",
+  "06eafa2582cd6c73": "Zed opens this VM's files over SSH on this computer, signing in with your own SSH key. Its terminal, tasks and language servers run in the VM, and the agent can change what Zed opens. Projects start in Zed's Restricted Mode until you trust them.",
+  "4b9cf5a1cfe2b09b": [
+    "ssh offered no key. If Zed asked whether to trust the VM's host key, accept it. If you have no SSH key, create one with ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -t ed25519" },
+    ", then try again."
+  ],
+  "08c30d94d17d3be8": "Zed offered these SSH keys. The VM lets Zed in only with a key you confirm is yours, so another app on this computer can't sign in with its own.",
+  "1059340cd3003b7c": "This turns on Open VM in Zed for every VM thread on this server. The first time, F10 Code asks which of your keys Zed may use. You can turn it off in Settings → VM threads.",
+  "a09c695ea698f3bc": "Not on your GitHub account",
+  "f519a415710246e7": ["Matches a key on GitHub account ", { "i": 1, "v": "v" }],
+  "bd9f9f8b5a7ca3f1": "This is my key",
+  "f59bc62104b56ccb": [
+    "To check a key, compare it with",
+    " ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub" },
+    ". You can remove keys in Settings → VM threads."
+  ],
+  "22fc63d9666e6202": "This connection can't allow keys for Open VM in Zed. Ask the server's owner.",
+  "a5481b64d0715223": "Keys Zed may sign in with:",
+  "e1d9a3ea6d9df6fd": "Remove"
 }

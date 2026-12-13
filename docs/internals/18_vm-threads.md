@@ -101,9 +101,12 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   `<vsock uds>_<port>`, so listening on another such socket opens a new route for every guest.
 - **Editor access rides the agent channel.** Open VM in Zed ([`VmEditorAccess.ts`](../../apps/server/src/vm/VmEditorAccess.ts))
   listens on a loopback address per thread and runs `sshd -i` in the guest per connection
-  through the guest agent, so it adds no vsock port. The guest's host key and `authorized_keys`
+  through the guest agent, so it adds no vsock port. The guest's host key and authorized keys
   are the agent's to rewrite: SSH there authenticates the user to the guest, never the guest to
-  the user, and the routing to the right VM is the server's.
+  the user, and the routing to the right VM is the server's. Its `sshd` runs as the guest user,
+  which rules out password logins and needs a root-owned `AuthorizedKeysCommand`: `/bin/sh`
+  carries a script that reports every offered key on stderr, which is how a failed sign-in
+  learns the full keys the user then confirms (sshd itself logs only fingerprints).
 - **What comes out of the guest is untrusted input.** That covers the transcript mirror pulled
   into `<T3 home>/vm/mirrors/<thread>`, pushed objects and refs, and tool output. `pull` keeps only
   regular files and directories and refuses absolute or `..` names; host code that reads the

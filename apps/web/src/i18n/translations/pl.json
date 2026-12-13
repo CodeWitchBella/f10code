@@ -12740,38 +12740,6 @@
   "93e413898ff4a07c": "Obowiązuje w VM tego wątku, odciętej od Twoich plików, loginów i sieci.",
   "92f2ed53910c2bad": "Włącz i otwórz",
   "c225b0bc314c65ef": "Zed nie mógł zalogować się do VM",
-  "0cfc28c1c31d3a29": "Zed otwiera pliki tej maszyny wirtualnej przez SSH na tym komputerze. Jego terminal, zadania i serwery językowe działają w maszynie wirtualnej, a agent może zmienić to, co otwiera Zed. Projekty uruchamiają się w trybie ograniczonym Zed, dopóki im nie zaufasz.",
-  "fb4836a0350e0928": [
-    "Sprawdź, czy ten wiersz jest na początku pliku ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ", przed każdym wierszem ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "Host"
-    },
-    " lub ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": "Match"
-    },
-    ". Jeśli ten plik zapisuje narzędzie takie jak home-manager, dodaj wiersz tam."
-  ],
-  "2cccd3963175f572": [
-    "Jednorazowo dodaj ten wiersz na początku pliku ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    ":"
-  ],
-  "d40f5140841115f2": "To włącza „Otwórz VM w Zed” dla wszystkich wątków VM na tym serwerze. Możesz to wyłączyć w Ustawienia → Wątki VM.",
   "773d24beba8e276c": "To połączenie nie może włączyć „Otwórz VM w Zed”. Poproś właściciela serwera.",
   "34a2e814d1437969": "Mikrofon zablokowany",
   "e7f7a1847aaf1a15": "Nie znaleziono mikrofonu",
@@ -23206,35 +23174,8 @@
   "d0c48c036ea14b08": [["name"], " · Wyłączony"],
   "c792e744936dbe1b": "Dodaj źródło HTTP",
   "4032a03ee5301037": "Zapisane połączenie i jego dane uwierzytelniające zostaną usunięte z tego środowiska.",
-  "1b8f2b5bfdb97d58": "Interfejs API schowka jest niedostępny podczas kopiowania wiersza.",
-  "61e6fc22e35b01d8": "Nie udało się skopiować wiersza do schowka.",
   "c711e5f7638da7b3": "„Otwórz VM w Zed” w menu i szczegółach wątku VM otwiera pliki VM w Zed na komputerze serwera, przez SSH. Zed ufa wtedy temu, co napisał agent, a jego terminal i serwery językowe działają w VM. Projekty startują w trybie ograniczonym Zed, dopóki im nie zaufasz.",
   "fb092cdb8c8a8ae2": "Otwieraj wątki VM w Zed",
-  "b64f938e8214f6f9": "Skopiuj wiersz",
-  "9de86fb0d91d71b1": [
-    "Jednorazowo dodaj ten wiersz na początku ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " na tym komputerze:"
-  ],
-  "822620615d33f5de": [
-    "Jednorazowo dodaj ten wiersz na początku ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " na",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ":"
-  ],
   "889f626cd79e0c33": "Pomiń port. Wątki VM łączą się z dozwolonymi hostami tylko na porcie 443.",
   "9272831df5f1077f": "Użyj nazwy hosta. Wątki VM nie mogą łączyć się z adresami IP.",
   "12ed79fc4f58ec50": "Nie można dodać wewnętrznych hostów VM T3 Code.",
@@ -25718,8 +25659,25 @@
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
   "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "468b48351d0d8faf": "ssh zamknął połączenie bez oferowania klucza, zwykle dlatego, że nie zaakceptował klucza hosta VM. Konfiguracja SSH F10 Code mówi ssh, jakiego klucza hosta się spodziewać.",
-  "314bd1462a6eba26": "VM odrzuciła klucze oferowane przez Zed. Akceptuje tylko własny klucz F10 Code, którego ssh używa, gdy twoja konfiguracja ssh dołącza konfigurację SSH F10 Code.",
-  "de1709b7bfbaacb0": "Klucze odrzucone przez VM",
-  "bd4589c1ddbc2412": "Klucz F10 Code"
+  "e7b6289dc4370236": "Który klucz jest twój?",
+  "06eafa2582cd6c73": "Zed otwiera pliki tej maszyny wirtualnej przez SSH na tym komputerze, logując się twoim własnym kluczem SSH. Jego terminal, zadania i serwery językowe działają w maszynie wirtualnej, a agent może zmienić to, co otwiera Zed. Projekty uruchamiają się w trybie ograniczonym Zed, dopóki im nie zaufasz.",
+  "4b9cf5a1cfe2b09b": [
+    "ssh nie zaoferował żadnego klucza. Jeśli Zed zapytał, czy ufać kluczowi hosta VM, zaakceptuj go. Jeśli nie masz klucza SSH, utwórz go poleceniem ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -t ed25519" },
+    ", a potem spróbuj ponownie."
+  ],
+  "08c30d94d17d3be8": "Zed zaoferował te klucze SSH. VM wpuszcza Zed tylko z kluczem, który potwierdzisz jako swój, więc inna aplikacja na tym komputerze nie zaloguje się własnym.",
+  "1059340cd3003b7c": "To włącza „Otwórz VM w Zed” dla wszystkich wątków VM na tym serwerze. Za pierwszym razem F10 Code zapyta, którego z twoich kluczy może używać Zed. Możesz to wyłączyć w Ustawienia → Wątki VM.",
+  "a09c695ea698f3bc": "Nie ma go na twoim koncie GitHub",
+  "f519a415710246e7": ["Pasuje do klucza na koncie GitHub ", { "i": 1, "v": "v" }],
+  "bd9f9f8b5a7ca3f1": "To mój klucz",
+  "f59bc62104b56ccb": [
+    "Aby sprawdzić klucz, porównaj go z",
+    " ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub" },
+    ". Klucze możesz usunąć w Ustawienia → Wątki VM."
+  ],
+  "22fc63d9666e6202": "To połączenie nie może zezwalać na klucze dla „Otwórz VM w Zed”. Poproś właściciela serwera.",
+  "a5481b64d0715223": "Klucze, którymi Zed może się logować:",
+  "e1d9a3ea6d9df6fd": "Usuń"
 }

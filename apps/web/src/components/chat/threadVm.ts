@@ -41,10 +41,10 @@ export function readCanStopThreadVm(environmentId: EnvironmentId): boolean {
  */
 export function canOpenThreadVmInEditor(input: {
   readonly allowed: boolean;
-  readonly sshConfigPath: string | undefined;
+  readonly available: boolean;
   readonly localExec: boolean;
 }): boolean {
-  return input.allowed && input.sshConfigPath !== undefined && input.localExec;
+  return input.allowed && input.available && input.localExec;
 }
 
 export function readCanOpenThreadVmInEditor(environmentId: EnvironmentId): boolean {
@@ -53,17 +53,16 @@ export function readCanOpenThreadVmInEditor(environmentId: EnvironmentId): boole
     allowed: appAtomRegistry.get(
       orchestrationEnvironment.openVmInEditor.permissionAtom(environmentId),
     ),
-    sshConfigPath: config?.vmEditorSshConfig,
+    available: config?.vmEditorSsh === true,
     localExec: readRemoteOpenState(environmentId).mode === "local-exec",
   });
 }
 
 export const vmEditorSetupDialog = createThreadDialog("vm-editor-setup:dialog-thread");
-/** Set when the dialog opens because Zed failed to sign in; null opens it as setup. */
-export const vmEditorSignInFailureAtom = Atom.make<{
-  readonly refusedKeys: ReadonlyArray<string>;
-  readonly appKey: string | undefined;
-} | null>(null).pipe(Atom.keepAlive, Atom.withLabel("vm-editor-setup:sign-in-failure"));
+/** The keys Zed offered when the dialog opens because it failed to sign in; null opens it as setup. */
+export const vmEditorSignInFailureAtom = Atom.make<NonNullable<
+  ThreadVmEditorError["offeredKeys"]
+> | null>(null).pipe(Atom.keepAlive, Atom.withLabel("vm-editor-setup:sign-in-failure"));
 
 export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
   const settings = appAtomRegistry.get(
@@ -86,12 +85,9 @@ export async function launchThreadVmInEditor(threadRef: ScopedThreadRef) {
   );
   if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
     const error = squashAtomCommandFailure(result);
-    // The dialog shows the ssh config line again, since a missing line is the usual cause.
+    // The dialog asks which of the keys Zed offered is the user's.
     if (isThreadVmEditorError(error) && error.reason === "sign-in") {
-      appAtomRegistry.set(vmEditorSignInFailureAtom, {
-        refusedKeys: error.refusedKeys ?? [],
-        appKey: error.appKey,
-      });
+      appAtomRegistry.set(vmEditorSignInFailureAtom, error.offeredKeys ?? []);
       vmEditorSetupDialog.open(threadRef);
       return;
     }

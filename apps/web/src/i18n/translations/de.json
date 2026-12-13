@@ -11867,38 +11867,6 @@
   "93e413898ff4a07c": "Gilt in der VM dieses Threads, abgeschottet von deinen Dateien, Anmeldungen und deinem Netzwerk.",
   "92f2ed53910c2bad": "Einschalten und öffnen",
   "c225b0bc314c65ef": "Zed konnte sich nicht bei der VM anmelden",
-  "0cfc28c1c31d3a29": "Zed öffnet die Dateien dieser VM über SSH auf diesem Computer. Sein Terminal, seine Tasks und Language Server laufen in der VM, und der Agent kann ändern, was Zed öffnet. Projekte starten im eingeschränkten Modus von Zed, bis du ihnen vertraust.",
-  "fb4836a0350e0928": [
-    "Prüfe, ob diese Zeile ganz oben in ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " steht, vor jeder ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "Host"
-    },
-    "- oder ",
-    {
-      "t": "code",
-      "i": 3,
-      "c": "Match"
-    },
-    "-Zeile. Wenn ein Tool wie home-manager diese Datei schreibt, füge die Zeile dort hinzu."
-  ],
-  "2cccd3963175f572": [
-    "Füge diese Zeile einmalig ganz oben in ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " ein:"
-  ],
-  "d40f5140841115f2": "Damit wird „VM in Zed öffnen“ für alle VM-Threads auf diesem Server eingeschaltet. Du kannst es unter Einstellungen → VM-Threads wieder ausschalten.",
   "773d24beba8e276c": "Diese Verbindung kann „VM in Zed öffnen“ nicht einschalten. Frag den Besitzer des Servers.",
   "34a2e814d1437969": "Mikrofon blockiert",
   "e7f7a1847aaf1a15": "Kein Mikrofon gefunden",
@@ -21782,35 +21750,8 @@
   "d0c48c036ea14b08": [["name"], " · Deaktiviert"],
   "c792e744936dbe1b": "HTTP-Quelle hinzufügen",
   "4032a03ee5301037": "Die gespeicherte Verbindung und ihre Zugangsdaten werden aus dieser Umgebung entfernt.",
-  "1b8f2b5bfdb97d58": "Die Zwischenablage-API ist beim Kopieren der Zeile nicht verfügbar.",
-  "61e6fc22e35b01d8": "Die Zeile konnte nicht in die Zwischenablage kopiert werden.",
   "c711e5f7638da7b3": "„VM in Zed öffnen“ im Menü und in den Details eines VM-Threads öffnet die Dateien der VM in Zed auf dem Computer des Servers, über SSH. Zed vertraut dann dem, was der Agent geschrieben hat, und sein Terminal und seine Language Server laufen in der VM. Projekte starten im eingeschränkten Modus von Zed, bis du ihnen vertraust.",
   "fb092cdb8c8a8ae2": "VM-Threads in Zed öffnen",
-  "b64f938e8214f6f9": "Zeile kopieren",
-  "9de86fb0d91d71b1": [
-    "Füge einmalig diese Zeile ganz oben in ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " auf diesem Computer ein:"
-  ],
-  "822620615d33f5de": [
-    "Füge einmalig diese Zeile ganz oben in ",
-    {
-      "t": "code",
-      "i": 1,
-      "c": "~/.ssh/config"
-    },
-    " auf",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " ein:"
-  ],
   "889f626cd79e0c33": "Lass den Port weg. VM-Threads erreichen erlaubte Hosts nur über Port 443.",
   "9272831df5f1077f": "Verwende einen Hostnamen. VM-Threads können keine IP-Adressen erreichen.",
   "12ed79fc4f58ec50": "Die eigenen VM-Hosts von T3 Code können nicht hinzugefügt werden.",
@@ -24143,8 +24084,25 @@
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
   "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "468b48351d0d8faf": "ssh hat die Verbindung beendet, ohne einen Schlüssel anzubieten, meist weil es den Host-Schlüssel der VM nicht akzeptiert hat. Die SSH-Konfiguration von F10 Code sagt ssh, welchen Host-Schlüssel es erwarten soll.",
-  "314bd1462a6eba26": "Die VM hat die Schlüssel abgelehnt, die Zed angeboten hat. Sie akzeptiert nur den eigenen Schlüssel von F10 Code, den ssh verwendet, sobald deine SSH-Konfiguration die von F10 Code einbindet.",
-  "de1709b7bfbaacb0": "Von der VM abgelehnte Schlüssel",
-  "bd4589c1ddbc2412": "Schlüssel von F10 Code"
+  "e7b6289dc4370236": "Welcher Schlüssel gehört dir?",
+  "06eafa2582cd6c73": "Zed öffnet die Dateien dieser VM über SSH auf diesem Computer und meldet sich mit deinem eigenen SSH-Schlüssel an. Sein Terminal, seine Tasks und Language Server laufen in der VM, und der Agent kann ändern, was Zed öffnet. Projekte starten im eingeschränkten Modus von Zed, bis du ihnen vertraust.",
+  "4b9cf5a1cfe2b09b": [
+    "ssh hat keinen Schlüssel angeboten. Wenn Zed gefragt hat, ob es dem Host-Schlüssel der VM vertrauen soll, bestätige das. Wenn du keinen SSH-Schlüssel hast, erstelle einen mit ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -t ed25519" },
+    ", und versuche es dann erneut."
+  ],
+  "08c30d94d17d3be8": "Zed hat diese SSH-Schlüssel angeboten. Die VM lässt Zed nur mit einem Schlüssel hinein, den du als deinen bestätigst, damit sich keine andere App auf diesem Computer mit ihrem eigenen anmelden kann.",
+  "1059340cd3003b7c": "Damit wird „VM in Zed öffnen“ für alle VM-Threads auf diesem Server eingeschaltet. Beim ersten Mal fragt F10 Code, welchen deiner Schlüssel Zed verwenden darf. Du kannst es unter Einstellungen → VM-Threads wieder ausschalten.",
+  "a09c695ea698f3bc": "Nicht in deinem GitHub-Konto",
+  "f519a415710246e7": ["Passt zu einem Schlüssel im GitHub-Konto ", { "i": 1, "v": "v" }],
+  "bd9f9f8b5a7ca3f1": "Das ist mein Schlüssel",
+  "f59bc62104b56ccb": [
+    "Um einen Schlüssel zu prüfen, vergleiche ihn mit",
+    " ",
+    { "t": "code", "i": 1, "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub" },
+    ". Schlüssel kannst du unter Einstellungen → VM-Threads entfernen."
+  ],
+  "22fc63d9666e6202": "Diese Verbindung kann keine Schlüssel für „VM in Zed öffnen“ erlauben. Frag den Besitzer des Servers.",
+  "a5481b64d0715223": "Schlüssel, mit denen sich Zed anmelden darf:",
+  "e1d9a3ea6d9df6fd": "Entfernen"
 }
