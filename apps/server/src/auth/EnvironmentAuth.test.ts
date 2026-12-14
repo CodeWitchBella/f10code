@@ -1,8 +1,10 @@
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { AuthStandardClientScopes } from "@t3tools/contracts";
+import { AuthStandardClientScopes, type RtcKeyId } from "@t3tools/contracts";
+import { generateRtcKeys } from "@t3tools/shared/rtc/protocol";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -292,6 +294,160 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           .renewAccessToken(renewed.access_token, key.thumbprint, Effect.void)
           .pipe(Effect.flip);
         expect(refused._tag).toBe("ServerAuthInvalidCredentialError");
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("pairs an RTC device only with an unspent plain pairing link", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const admin = yield* serverAuth.issueSession({ label: "Owner" });
+        const { publicKeys: keys } = yield* generateRtcKeys();
+        const dpopKey = makeDpopKey();
+        const pairRtc = (credential: string) =>
+          serverAuth.pairRtcDevice({ credential, keys, label: "Firefox on Linux" });
+
+        const refusals = {
+          startup: (yield* serverAuth.issueStartupPairingCredential()).credential,
+          peerLink: (yield* serverAuth.issuePairingCredential({
+            access: "approval-required",
+            purpose: "peer-link",
+          })).credential,
+          keyBound: (yield* serverAuth.issuePairingCredential({}, dpopKey.thumbprint)).credential,
+          mcpApproval: (yield* serverAuth.issuePairingCredential({ access: "read-only" }))
+            .credential,
+        };
+        for (const [grant, credential] of Object.entries(refusals)) {
+          const refused = yield* Effect.flip(pairRtc(credential));
+          expect([grant, refused]).toMatchObject([
+            grant,
+            {
+              _tag: "ServerAuthRtcPairingRefusedError",
+              reason: grant === "mcpApproval" ? "invalid_credential" : "not_plain_pairing_link",
+            },
+          ]);
+        }
+        // Refusing a grant does not spend it.
+        yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          refusals.keyBound,
+          undefined,
+          requestMetadata,
+          { proofKeyThumbprint: dpopKey.thumbprint },
+        );
+
+        const link = yield* serverAuth.issuePairingCredential({ scopes: ["orchestration:read"] });
+        const [pairingLink] = (yield* serverAuth.listRtcPairingLinks()).filter(
+          (candidate) => candidate.id === link.id,
+        );
+        expect(pairingLink?.credential).toBe(link.credential);
+        const paired = yield* pairRtc(link.credential.toLowerCase());
+        expect(paired.session).toMatchObject({
+          subject: "one-time-token",
+          scopes: ["orchestration:read"],
+          proofKeyThumbprint: paired.kid,
+        });
+        expect(paired.mailboxId).not.toBe(pairingLink?.mailboxId);
+        expect(yield* serverAuth.listRtcDevices()).toMatchObject([
+          {
+            sessionId: paired.session.sessionId,
+            kid: paired.kid,
+            keys,
+            mailboxId: paired.mailboxId,
+          },
+        ]);
+        expect(
+          (yield* serverAuth.listClientSessions(admin.sessionId)).find(
+            (session) => session.sessionId === paired.session.sessionId,
+          ),
+        ).toMatchObject({ transport: "rtc", client: { label: "Firefox on Linux" } });
+        expect(
+          (yield* serverAuth.listRtcPairingLinks()).some((candidate) => candidate.id === link.id),
+        ).toBe(false);
+        expect(yield* Effect.flip(pairRtc(link.credential))).toMatchObject({
+          _tag: "ServerAuthRtcPairingRefusedError",
+          reason: "invalid_credential",
+        });
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
+    it.effect("keeps RTC and DPoP sessions apart and resumes only a live RTC session", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const admin = yield* serverAuth.issueSession({ label: "Owner" });
+        const { publicKeys: keys } = yield* generateRtcKeys();
+        const otherKeys = (yield* generateRtcKeys()).publicKeys;
+        const dpopKey = makeDpopKey();
+        const pairing = () => serverAuth.issuePairingCredential({});
+        const paired = yield* serverAuth.pairRtcDevice({
+          credential: (yield* pairing()).credential,
+          keys,
+        });
+        const dpop = yield* serverAuth.exchangeBootstrapCredentialForAccessToken(
+          (yield* pairing()).credential,
+          undefined,
+          requestMetadata,
+          { proofKeyThumbprint: dpopKey.thumbprint },
+        );
+        const expiry = (sessionId: string) =>
+          serverAuth
+            .listClientSessions(admin.sessionId)
+            .pipe(
+              Effect.map(
+                (listed) =>
+                  listed.find((session) => session.sessionId === sessionId)?.expiresAt
+                    .epochMilliseconds,
+              ),
+            );
+        const resume = (kid: string, resumeKeys = keys) =>
+          serverAuth.resumeRtcSession({ kid: kid as RtcKeyId, keys: resumeKeys });
+
+        // An RTC device never holds its session's token; even one issued like it renews nothing
+        // under a DPoP proof, and a DPoP session is never found by an RTC key id.
+        const rtcStyleToken = yield* sessions.issue({
+          method: "dpop-access-token",
+          subject: "one-time-token",
+          proofKeyThumbprint: paired.kid,
+          renewalWindow: Duration.days(30),
+          rtcDevice: { keys: otherKeys, mailboxId: "AAAAAAAAAAAAAAAAAAAAAA" },
+        });
+        expect(
+          (yield* Effect.flip(
+            serverAuth.renewAccessToken(rtcStyleToken.token, dpopKey.thumbprint, Effect.void),
+          ))._tag,
+        ).toBe("ServerAuthInvalidCredentialError");
+        expect(yield* Effect.flip(resume(dpopKey.thumbprint))).toMatchObject({
+          reason: "no_live_session",
+        });
+        yield* serverAuth.renewAccessToken(dpop.access_token, dpopKey.thumbprint, Effect.void);
+        yield* sessions.revoke(rtcStyleToken.sessionId);
+
+        yield* TestClock.adjust("20 days");
+        expect(
+          yield* Effect.flip(resume(paired.kid, { ...keys, kem: otherKeys.kem })),
+        ).toMatchObject({
+          _tag: "ServerAuthRtcSessionUnavailableError",
+          reason: "keys_mismatch",
+        });
+        const resumed = yield* resume(paired.kid);
+        const resumedAt = (yield* DateTime.now).epochMilliseconds;
+        expect(resumed).toMatchObject({
+          sessionId: paired.session.sessionId,
+          proofKeyThumbprint: paired.kid,
+        });
+        expect(yield* expiry(paired.session.sessionId)).toBe(resumedAt + 30 * 24 * 60 * 60 * 1000);
+
+        yield* TestClock.adjust("31 days");
+        expect(yield* Effect.flip(resume(paired.kid))).toMatchObject({ reason: "no_live_session" });
+
+        const repaired = yield* serverAuth.pairRtcDevice({
+          credential: (yield* pairing()).credential,
+          keys,
+        });
+        expect(yield* serverAuth.revokeClient(repaired.session.sessionId)).toBe(true);
+        expect(yield* Effect.flip(resume(repaired.kid))).toMatchObject({
+          reason: "no_live_session",
+        });
+        expect(yield* serverAuth.listRtcDevices()).toEqual([]);
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
