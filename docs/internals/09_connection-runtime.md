@@ -34,6 +34,17 @@ sockets whose access token nears expiry renew in place on the same session so op
 not interrupted. Session listings retain unrevoked connected sessions after credential expiry so
 active connections stay manageable without extending the credential's lifetime.
 
+## RTC routes have no HTTP
+
+An [end-to-end encrypted route](./05_remote.md#end-to-end-encrypted-route) carries only the RPC
+socket. Its prepared connection marks HTTP unavailable, so the
+[HTTP helper](../../packages/client-runtime/src/state/environmentHttpAuth.ts) fails at once with
+`RemoteEnvironmentHttpUnavailableError` and features label themselves instead of reporting a
+failure. Nothing may fall back to HTTP on such a route. The shell skips its HTTP snapshot and asks the
+socket for one; with no descriptor on the route, that subscription waits for initial configuration
+instead of pipelining with it. Code that reads an HTTP base URL directly must check
+`preparedHttpAvailable` first, because the route's base URL is a reserved name that reaches nothing.
+
 ## Transport health and data freshness are separate
 
 - An open socket does not mean the environment is usable. The RPC session waits for initial server

@@ -21,6 +21,18 @@ service can log in to it. See [SECURITY.md](../../SECURITY.md) for the overall t
   DPoP binds tokens to a client proof key; an invalid proof must fail rather than fall back to
   bearer auth. Plain paired DPoP sessions renew in place so live sockets and Sharing & access rows
   stay stable; CLI and desktop sessions never self-renew so revoking cuts them off.
+- **RTC sessions are paired DPoP-style sessions keyed by `kid`.** A device on the
+  [end-to-end encrypted route](./05_remote.md#end-to-end-encrypted-route) holds keys, not a bearer
+  token: its `rtc1:` key id is the session's `proofKeyThumbprint` (the prefix keeps RTC and DPoP
+  thumbprints from matching each other), and its public keys and mailbox are stored at pairing in
+  fork-only `f10_` tables ([fork migrations](./01_architecture.md)). A reconnect offer carries only
+  the `kid`; the environment refuses a signer whose keys differ from the stored ones, then extends the
+  session like a DPoP renewal. Only plain pairing links pair over RTC (CLI one-shot and peer-link
+  grants are refused). Revocation ends the data channel through the same `awaitInvalidation` race as
+  a WebSocket.
+- **Retired Connect principals never authenticate.** Sessions and pairing links with upstream's
+  `cloud-connect` subject are rejected at validation, not only removed by the startup sweep, so a
+  failed sweep cannot leave one usable.
 - **WebSocket tickets and per-RPC authorization.** Bearer and DPoP clients mint short-lived tickets
   over authenticated HTTP so long-lived tokens never appear in socket URLs. DPoP RPC tickets stay
   proof-key bound at upgrade. A successful handshake grants no extra authority: every RPC declares

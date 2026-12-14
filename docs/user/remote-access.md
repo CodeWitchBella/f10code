@@ -23,6 +23,10 @@ Environments use their machine's name. To rename one on every device, choose **R
 
 A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH). T3 Code automatically learns LAN and Tailscale routes when network access is enabled, connects over the fastest working route, and switches back to higher-priority routes when you return home. On Android, connections follow the saved order. Reorder or add routes in **Settings → Environments** (**Add route**).
 
+### End-to-end encrypted connections
+
+To connect without trusting the network in between, pair the device over an encrypted WebRTC connection signaled through an ntfy server you host. See [End-to-end encrypted remote access](./remote-access-encrypted.md) (experimental).
+
 ### Tailscale HTTPS
 
 Join both devices to a tailnet with [MagicDNS and HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) enabled (on Linux, grant [operator permission](https://tailscale.com/docs/reference/troubleshooting/linux/linux-operator-permission)).
