@@ -96,7 +96,7 @@ The rebase brings upstream's dependency bumps. Nobody bumps the fork's own pins 
 
 The fork doesn't own the cloudflared and audio.cpp pins: they follow upstream's versions, and the fork only mirrors them. The guest's Claude CLI follows the SDK version.
 
-`node scripts/f10-mirror.ts --dry-run` checks every pin against upstream or its Nix build. A new pin's f10code.app URL returns 404 until the push to `main` mirrors it, so `vm:image` can't download it yet. Put the file yourself in a scratch home's image folder, `<dir>/vm/images/<hash>/<name>` (`vp run vm:image --base-dir <dir>` prints the folder before it downloads; a file whose sha256 matches the pin is accepted as-is), build with `vp run vm:image --base-dir <dir>`, and run `vm:prove` in step 6 with `--images <dir>/vm/images`. A Firecracker bump also re-pins `f10-vm-launch`, which is built with Firecracker's sha256.
+`node scripts/f10-mirror.ts --dry-run` checks every pin against upstream or its Nix build. A new pin's f10code.app URL returns 404 until the push to `main` mirrors it, so `vm:image` can't download it yet. Put the file yourself in a scratch home's image folder, `<dir>/vm/images/<hash>/<name>` (`vp run vm:image --base-dir <dir>` prints the folder before it downloads; a file whose sha256 matches the pin is accepted as-is), build with `vp run vm:image --base-dir <dir>`, and run `vm:prove` in step 7 with `--images <dir>/vm/images`. A Firecracker bump also re-pins `f10-vm-launch`, which is built with Firecracker's sha256.
 
 Done when each pin is on its newest release or has a stated reason to stay, and the dry run passes.
 
@@ -110,7 +110,28 @@ Web browser tests run from `apps/web` with `vp test run --project browser <file>
 
 Done when every test file in each total ran and passed, or each failure also fails on `NEW_BASE` alone (show it).
 
-## 5. Isolation review
+## 5. Database migrations
+
+Fork users and fresh installs reach the new schema along different paths. **A**: the old fork's database (upstream's old migrations, then fork migrations) upgraded by the new build, so upstream's new migrations run on a database that already holds `f10_` tables and rows. **B**: upstream's migrations old then new, then fork migrations. Both must end in the same database. Run, in the worktree:
+
+```sh
+node .agents/skills/rebase/migration-paths.mjs FORK_TIP HEAD
+```
+
+It builds both paths from each ref's `apps/server/src` with foreign keys on, as the server runs them, seeds `migration-seed.sql` (fork rows and the upstream rows they reference), diffs the normalized `sqlite_schema` and every table's rows, and exits 1 on a difference or a failed seed. When it says an `f10_` table has no seed row, add one and rerun.
+
+Read every new upstream migration it lists, and give special care to:
+
+- Lines it marks `CARE`: a migration that rebuilds, renames or drops a table `f10_` rows reference. A copy-and-drop rebuild fires `ON DELETE CASCADE` and deletes fork rows on path A only.
+- Any upstream migration that names an `f10_` object.
+- An upstream id whose name differs from one already recorded: upstream's `assertV2MigrationsCanRun` refuses that database.
+- A fork migration that reads or references an upstream table the new migrations change.
+
+When the paths differ, stop. The fix is a new fork migration that carries fork data across upstream's change; a shipped fork migration stays as it is. Show the user the difference and the planned migration, and get their yes before writing it.
+
+Done when the script prints `Paths A and B produce the same schema and rows.` on the tip you will push, and you can say why each listed new upstream migration is safe for fork data.
+
+## 6. Isolation review
 
 Start a fresh general-purpose subagent once steps 2 and 3 are done, alongside step 4, so its read isn't anchored on your conflict resolutions. Brief it with pointers only: read `.agents/skills/rebase/isolation-review.md`, then review the worktree with `OLD_BASE`, `NEW_BASE`, `RESHAPED` and `HEAD` filled in, writing its findings to a file outside the repo whose path you give it.
 
@@ -118,15 +139,15 @@ Fix every finding with a test that fails before the fix. A fix for VM behaviour 
 
 Done when the reviewer agrees every finding is fixed, false, or not a hole.
 
-## 6. Prove
+## 7. Prove
 
 Run `vp run vm:image` (it rebuilds only what changed, such as a new Claude CLI version from an SDK bump), then `vp run vm:prove --claude-instance <id>` with a signed-in Claude instance. Ask the user which instance if the default `claudeAgent` isn't signed in.
 
 Done when `vm:prove` exits 0 on the tip you will push, after every fix.
 
-## 7. Land
+## 8. Land
 
-Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, each pin bumped or held back, the review's findings and fixes, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
+Show the user a summary: the release the branch now sits on, how far upstream moved, each conflict and how you resolved it, each pin bumped or held back, the new upstream migrations and the `migration-paths.mjs` result, the review's findings and fixes, and the `vm:prove` result. Rewriting the fork needs the user's yes. Then:
 
 1. Move `main` to the rebased tip. If a checkout has `main` checked out, confirm it is clean and run `git reset --keep main-rebase` there; otherwise `git branch -f main main-rebase`. Tell the user to restart anything running from that checkout.
 2. `git push --force-with-lease=main:FORK_TIP origin main`.
