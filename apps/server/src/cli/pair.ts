@@ -1,6 +1,7 @@
 import {
   type AuthEnvironmentScope,
   AuthStandardClientScopes,
+  EnvironmentId,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
   isAllowedRtcServiceUrl,
@@ -12,8 +13,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
-import { formatRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
-import { keyBundleHash } from "@t3tools/shared/rtc/protocol";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import {
   buildTailscaleHttpsBaseUrl,
@@ -40,7 +39,7 @@ import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import * as RtcEnvironmentKeys from "../rtc/RtcEnvironmentKeys.ts";
-import { mailboxTopic } from "../rtc/RtcSignaling.ts";
+import { mailboxTopic, rtcPairingUrl } from "../rtc/RtcSignaling.ts";
 import { detectSandboxMode } from "../sandboxMode.ts";
 import { readServerSettingsFromDisk } from "../serverSettings.ts";
 import {
@@ -587,13 +586,14 @@ const mintRtcPairingLink = Effect.fn("pair.mintRtcPairingLink")(function* (input
     const link = (yield* environmentAuth.listRtcPairingLinks()).find(
       (candidate) => candidate.id === issued.id,
     );
-    const kh = yield* keyBundleHash(input.environmentId, keys.value.publicKeys);
     const pairingUrl = Option.flatMap(Option.fromNullishOr(link), (link) =>
-      formatRtcPairingLink(webAppUrl, {
+      rtcPairingUrl({
+        webAppUrl,
         token: issued.credential,
-        kh,
-        nt: ntfyUrl,
-        mb: mailboxTopic(topicPrefix, link.mailboxId),
+        environmentId: EnvironmentId.make(input.environmentId),
+        keys: keys.value.publicKeys,
+        ntfyUrl,
+        mailbox: mailboxTopic(topicPrefix, link.mailboxId),
       }),
     );
     if (Option.isNone(pairingUrl)) {

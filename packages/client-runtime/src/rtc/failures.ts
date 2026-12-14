@@ -77,7 +77,7 @@ export function rtcDialConnectionError(error: RtcDialError, host: string): Conne
       return new ConnectionTransientError({
         reason: "endpoint-unavailable",
         ...translatableDetail(
-          error.stage === "bundle"
+          error.stage === "pairing"
             ? msg`${{ host }} did not answer the pairing link. The link may have expired or been used.`
             : msg`${{ host }} did not answer. It may be offline, or this device's access was revoked.`,
         ),

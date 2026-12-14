@@ -93,8 +93,8 @@ describe("isServerNetworkAccessible", () => {
 
 describe("RTC pairing links", () => {
   const link =
-    "https://f10.example.com/pair#token=23456789ABCD&kh=dApuQuvSqwUxPuy5otcAhei-wlzRe7xF1tQ-PqK1T80&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g";
-  const damaged = "https://f10.example.com/pair#token=23456789ABCD&kh=short";
+    "https://f10.example.com/pair#token=23456789ABCD&env=6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f&sig=AtmNkqRy4mfmV_xZuyfIoPWX1PMRo-P0MKpVglM4YrZji2ejZsOQktbm6Tx0sbjzQA&kem=Aita1LjZWcvNHkoAPvuQEhGQhkpkE8A4fEiUI0TAszgxpqNnTgohzdRU70_cX8p2ag&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g";
+  const damaged = "https://f10.example.com/pair#token=23456789ABCD&sig=short";
 
   it("keeps the whole link, fragment included, and never offers it as cookie pairing", () => {
     expect(parsePairingUrlFields(link)).toBeNull();
@@ -126,7 +126,7 @@ describe("takeRtcPairingRequest", () => {
 
   it("takes a damaged RTC link out of the URL before cookie pairing can read its token", () => {
     __resetRtcPairingRequestForTests();
-    const page = replaceState("https://f10.example.com/pair#token=23456789ABCD&kh=short");
+    const page = replaceState("https://f10.example.com/pair#token=23456789ABCD&sig=short");
     expect(takeRtcPairingRequest("/pair", page.history, page.url)).toEqual({ _tag: "Invalid" });
     expect(page.calls).toEqual(["https://f10.example.com/pair"]);
     expect(getPairingTokenFromUrl(new URL(page.calls[0]!))).toBeNull();

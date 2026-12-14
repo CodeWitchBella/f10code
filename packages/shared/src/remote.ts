@@ -9,7 +9,9 @@ const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
-const RTC_PAIRING_LINK_PARAMS = ["kh", "mb", "nt"] as const;
+// Same list as `rtc/pairingLink`, kept here so this module stays free of the RTC crypto imports.
+// `kh` is the old key-hash parameter: such links are refused too.
+const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const;
 
 const readHashParams = (url: URL): URLSearchParams =>
   new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);

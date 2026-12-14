@@ -3,15 +3,13 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type RtcEnvironmentPins,
   type RtcMailboxTopic,
-  type RtcPairingLinkFragment,
 } from "@t3tools/contracts";
 import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import { formatRtcPairingLink, parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
-  decodeBundleRequest,
+  compressPublicKey,
   decodeFrameBody,
-  encodeBundle,
   generateRtcKeys,
-  keyBundleHash,
   openVerified,
   randomId,
   type RtcKeys,
@@ -138,7 +136,6 @@ const makeParties = Effect.gen(function* () {
   const pins: RtcEnvironmentPins = {
     nt: NTFY_URL,
     mailbox: DEVICE_MAILBOX,
-    kh: yield* keyBundleHash(ENV, environment.publicKeys),
     keys: environment.publicKeys,
     clientKid: client.kid,
   };
@@ -334,26 +331,27 @@ describe("RtcDialer", () => {
     }),
   );
 
-  it.effect("pairs only with keys that match the link's hash", () =>
+  it.effect("pairs with the keys the link pins, re-sending the offer until it is answered", () =>
     Effect.gen(function* () {
       const { environment, attacker } = yield* makeParties;
-      const fragment: RtcPairingLinkFragment = {
-        token: CODE,
-        kh: yield* keyBundleHash(ENV, environment.publicKeys),
-        nt: NTFY_URL,
-        mb: PAIRING_MAILBOX,
-      };
+      const compressed = (key: string) => Option.getOrThrow(compressPublicKey(key));
+      const url = Option.getOrThrow(
+        formatRtcPairingLink("https://f10.test", {
+          token: CODE,
+          env: ENV,
+          sig: compressed(environment.publicKeys.sig),
+          kem: compressed(environment.publicKeys.kem),
+          nt: NTFY_URL,
+          mb: PAIRING_MAILBOX,
+        }),
+      );
+      const link = parseRtcPairingLink(url);
+      if (link._tag !== "Valid") return expect.unreachable();
+      const offers: Array<string> = [];
       const ntfy = makeNtfy((topic, frame) =>
         Effect.gen(function* () {
           if (topic !== PAIRING_MAILBOX) return;
-          const request = decodeBundleRequest(frame);
-          if (Option.isSome(request)) {
-            // A hostile ntfy answers first with its own keys.
-            for (const keys of [attacker.publicKeys, environment.publicKeys]) {
-              yield* ntfy.deliver(request.value.reply, encodeBundle({ v: 1, env: ENV, keys }));
-            }
-            return;
-          }
+          offers.push(Base64Url.encode(frame));
           const offer = yield* openVerified({
             frame,
             environmentId: ENV,
@@ -361,38 +359,55 @@ describe("RtcDialer", () => {
             recipient: environment.kem,
             pairingCode: CODE,
           }).pipe(Effect.orDie);
-          const answer = yield* sealMessage({
-            payload: {
-              v: 1,
-              typ: "pair-answer",
-              env: ENV,
-              kid: environment.kid,
-              iat: 0,
-              nonce: randomId(),
-              re: offer.nonce,
-              sdp: yield* answerSdp("paired"),
-              keys: environment.publicKeys,
-              mb: DEVICE_MAILBOX,
-              srv: SERVER,
-            },
-            sender: environment,
-            recipient: offer.keys,
-            pairingCode: CODE,
-          }).pipe(Effect.orDie);
-          yield* ntfy.deliver(offer.reply, answer);
+          const pairAnswer = (sender: RtcKeys) =>
+            Effect.gen(function* () {
+              return yield* sealMessage({
+                payload: {
+                  v: 1,
+                  typ: "pair-answer",
+                  env: ENV,
+                  kid: sender.kid,
+                  iat: 0,
+                  nonce: randomId(),
+                  re: offer.nonce,
+                  sdp: yield* answerSdp("paired"),
+                  keys: sender.publicKeys,
+                  mb: DEVICE_MAILBOX,
+                  srv: SERVER,
+                },
+                sender,
+                recipient: offer.keys,
+                pairingCode: CODE,
+              }).pipe(Effect.orDie);
+            });
+          // The environment isn't reading the mailbox yet; a hostile ntfy that knows the code
+          // answers with its own keys, which the link doesn't pin.
+          if (offers.length === 1) {
+            return yield* ntfy.deliver(offer.reply, yield* pairAnswer(attacker));
+          }
+          yield* ntfy.deliver(offer.reply, yield* pairAnswer(environment));
         }),
       );
       const { layer: peers } = makePeer();
+      const { ignored, layer: logs } = yield* ignoredReplies;
       const pairing = yield* Effect.gen(function* () {
-        const bundle = yield* RtcDialer.fetchKeyBundle(fragment);
         const keys = yield* RtcDialer.generateKeys;
-        return yield* RtcDialer.pair({ fragment, bundle, keys, query: "", label: "Laptop" });
-      }).pipe(Effect.provide([ntfy.layer, peers]));
+        const dial = yield* Effect.forkChild(
+          RtcDialer.pair({ link, keys, query: "", label: "Laptop" }),
+        );
+        yield* Queue.take(ignored);
+        yield* TestClock.adjust("4 seconds");
+        return yield* Fiber.join(dial);
+      }).pipe(
+        Effect.provide([ntfy.layer, peers, logs]),
+        Effect.provideService(References.MinimumLogLevel, "Debug"),
+      );
+      expect(offers).toHaveLength(2);
+      expect(offers[1]).toBe(offers[0]);
       expect(pairing.environmentId).toBe(ENV);
       expect(pairing.pins).toEqual({
         nt: NTFY_URL,
         mailbox: DEVICE_MAILBOX,
-        kh: fragment.kh,
         keys: environment.publicKeys,
         clientKid: pairing.keys.kid,
       });

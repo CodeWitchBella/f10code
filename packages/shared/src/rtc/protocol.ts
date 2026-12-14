@@ -7,9 +7,7 @@ import { PAIRING_CODE_ALPHABET, PAIRING_CODE_LENGTH } from "@t3tools/contracts";
 import {
   RtcAnswer,
   RtcAnswerRefusal,
-  RtcKeyBundle,
-  RtcKeyBundleRequest,
-  RtcKeyHash,
+  type RtcCompressedPublicKey,
   RtcKeyId,
   RtcMailboxTopic,
   RtcOffer,
@@ -29,6 +27,8 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { compressP384Point, decompressP384Point } from "./p384.ts";
+
 const RTC_PROTOCOL = "f10-rtc/v1";
 /** Largest |now − iat| an opened message may have. */
 const RTC_MAX_SKEW_MS = 60_000;
@@ -39,12 +39,13 @@ const MAX_FRAME_BYTES = Math.floor((NTFY_MAX_BODY_BYTES * 3) / 4);
 const RTC_MAILBOX_TOPIC_PREFIX = "f10-in-";
 const RTC_REPLY_TOPIC_PREFIX = "f10-reply-";
 
-/** Frame tags. Only the public key bundle (and its request) travels in the clear. */
-const FRAME_BUNDLE = 0x00;
+/**
+ * Every frame is sealed; the tag leaves room for another frame kind (a new KEM) without guessing
+ * from the length. 0x00 was the cleartext key bundle, removed when the link began carrying the keys.
+ */
 const FRAME_SEALED = 0x01;
 
 const KID_LABEL = "f10-rtc-kid/v1";
-const KEYS_LABEL = "f10-rtc-keys/v1";
 const PSK_LABEL = "f10-rtc-psk/v1";
 const PSK_ID = "f10-pairing/v1";
 
@@ -71,7 +72,7 @@ const DIRECTION: Record<RtcMessageType, "c2e" | "e2c"> = {
 export class RtcMessageError extends Schema.TaggedError<RtcMessageError>()("RtcMessageError", {
   /**
    * `unopened`: not a sealed message for this recipient, context and secret (nothing was learned).
-   * The others mean the frame opened, or was a bundle, and then failed a check.
+   * The others mean the frame opened and then failed a check.
    */
   reason: Schema.Literals([
     "unopened",
@@ -146,22 +147,6 @@ export const keyId = (sigPublicKey: string): Effect.Effect<RtcKeyId> =>
     (hash) => `rtc1:${Base64Url.encode(hash)}`,
   );
 
-/** `kh`: base64url(SHA-256("f10-rtc-keys/v1\0" ‖ envId ‖ "\0" ‖ sig ‖ kem)). */
-export const keyBundleHash = (
-  environmentId: string,
-  keys: RtcPublicKeys,
-): Effect.Effect<RtcKeyHash> =>
-  Effect.map(
-    digest(
-      "SHA-256",
-      label(KEYS_LABEL),
-      label(environmentId),
-      decodePublicKey(keys.sig),
-      decodePublicKey(keys.kem),
-    ),
-    Base64Url.encode,
-  );
-
 /** HPKE `info`: `"f10-rtc/v1\0" + environmentId + "\0" + typ + "\0" + dir`. */
 export const messageInfo = (environmentId: string, typ: RtcMessageType): Bytes =>
   utf8.encode(`${RTC_PROTOCOL}\0${environmentId}\0${typ}\0${DIRECTION[typ]}`);
@@ -176,7 +161,8 @@ export const canonicalPairingCode = (code: string): Option.Option<string> => {
 
 /**
  * HPKE PSK for pairing: SHA-384("f10-rtc-psk/v1\0" ‖ code), id "f10-pairing/v1". Hashing stretches
- * the length RFC 9180 asks for, not the entropy; `kh` is what keeps the code from offline guessing.
+ * the length RFC 9180 asks for, not the entropy. Sealing only to keys pinned from the link is what
+ * keeps the code from offline guessing.
  */
 export const pairingPsk = (pairingCode: string) =>
   Effect.map(digest("SHA-384", label(PSK_LABEL), utf8.encode(pairingCode)), (key) => ({
@@ -293,60 +279,26 @@ export const decodeFrameBody = (body: string): Option.Option<Bytes> =>
     ? Option.none()
     : Option.filter(fromBase64Url(body), (frame) => frame.length > 0);
 
-/** @public */
-export const frameKind = (frame: Uint8Array): "bundle" | "sealed" | undefined =>
-  frame[0] === FRAME_BUNDLE ? "bundle" : frame[0] === FRAME_SEALED ? "sealed" : undefined;
-
-const BundleRequestJson = Schema.fromJsonString(RtcKeyBundleRequest);
-const BundleJson = Schema.fromJsonString(RtcKeyBundle);
-const encodeBundleRequestJson = Schema.encodeSync(BundleRequestJson);
-const encodeBundleJson = Schema.encodeSync(BundleJson);
-const decodeBundleRequestJson = Schema.decodeUnknownOption(BundleRequestJson);
-const decodeBundleJson = Schema.decodeUnknownOption(BundleJson);
-
-const bundleFrame = (json: string) => concat(new Uint8Array([FRAME_BUNDLE]), utf8.encode(json));
-const bundleJson = (frame: Uint8Array): Option.Option<string> => {
-  if (frame[0] !== FRAME_BUNDLE) return Option.none();
-  try {
-    return Option.some(new TextDecoder("utf-8", { fatal: true }).decode(frame.subarray(1)));
-  } catch {
-    return Option.none();
-  }
-};
-
-/** @public */
-export const encodeBundleRequest = (request: RtcKeyBundleRequest): Bytes =>
-  bundleFrame(encodeBundleRequestJson(request));
-export const encodeBundle = (bundle: RtcKeyBundle): Bytes => bundleFrame(encodeBundleJson(bundle));
-
-/**
- * The reply topic of a key bundle request, or none when the frame is not a valid one.
- * @public
- */
-export const decodeBundleRequest = (frame: Uint8Array): Option.Option<RtcKeyBundleRequest> =>
-  Option.flatMap(bundleJson(frame), decodeBundleRequestJson);
-
-/** Public keys a pairing seal may encrypt to: a bundle matching `kh`, or a verified pair-offer's. */
+/** Public keys a pairing seal may encrypt to: pinned from the link, or a verified pair-offer's. */
 export type VerifiedRtcPublicKeys = RtcPublicKeys & Brand.Brand<"VerifiedRtcPublicKeys">;
 const verified = (keys: RtcPublicKeys) => keys as VerifiedRtcPublicKeys;
 
+/** A raw (uncompressed) public key in the compressed form a pairing link carries. */
+export const compressPublicKey = (key: string): Option.Option<RtcCompressedPublicKey> =>
+  Option.map(Option.flatMap(fromBase64Url(key), compressP384Point), Base64Url.encode);
+
 /**
- * The unauthenticated bundle, only if it hashes to the pairing link's `kh`. A bundle that doesn't
- * match must be ignored, not treated as fatal, so injected junk can't win a race.
+ * The environment's keys from a pairing link, decompressed. The link arrives out of band (QR code
+ * or a pasted link), which is what makes them pinned: none unless both are points on the curve.
  */
-export const verifyBundle = Effect.fn("RtcProtocol.verifyBundle")(function* (
-  frame: Uint8Array,
-  keyHash: RtcKeyHash,
-): Effect.fn.Return<RtcKeyBundle & { readonly keys: VerifiedRtcPublicKeys }, RtcMessageError> {
-  const bundle = yield* Effect.fromOption(Option.flatMap(bundleJson(frame), decodeBundleJson)).pipe(
-    // oxlint-disable-next-line t3code/require-error-cause -- the cause is only "no such element"
-    Effect.mapError(() => new RtcMessageError({ reason: "malformed" })),
-  );
-  if ((yield* keyBundleHash(bundle.env, bundle.keys)) !== keyHash) {
-    return yield* new RtcMessageError({ reason: "keys" });
-  }
-  return { ...bundle, keys: verified(bundle.keys) };
-});
+export const pinnedKeysFromLink = (link: {
+  readonly sig: RtcCompressedPublicKey;
+  readonly kem: RtcCompressedPublicKey;
+}): Option.Option<VerifiedRtcPublicKeys> => {
+  const raw = (key: string) =>
+    Option.map(Option.flatMap(fromBase64Url(key), decompressP384Point), Base64Url.encode);
+  return Option.map(Option.all({ sig: raw(link.sig), kem: raw(link.kem) }), verified);
+};
 
 const PAIRING_TYPES: ReadonlySet<RtcMessageType> = new Set(["pair-offer", "pair-answer"]);
 

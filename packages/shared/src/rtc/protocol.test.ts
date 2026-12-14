@@ -3,10 +3,11 @@ import { EnvironmentId, type RtcPublicKeys } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Option from "effect/Option";
+
 import {
-  encodeBundle,
+  compressPublicKey,
   generateRtcKeys,
-  keyBundleHash,
   keyId,
   makeReplayWindow,
   messageInfo,
@@ -14,8 +15,8 @@ import {
   pairingPsk,
   randomId,
   type RtcKeys,
+  pinnedKeysFromLink,
   sealMessage,
-  verifyBundle,
   type VerifiedRtcPublicKeys,
 } from "./protocol.ts";
 
@@ -27,7 +28,6 @@ const VECTOR = {
     kem: "BD_dG4-bNu8ozCz4A9eFE_lK2aTcyTfL73OeHODuQVuk9wMQKk2cWdX-EMiAkIeA2IrE6HXLPnAl4Id2evUCKkiR85CVgm5-vwJVKilll0cuDikI1AE7t_exDQpH4RrnaQ",
   },
   kid: "rtc1:6ZNf0itB_djHj-ucBm1y7UPvO2QjwcskGsCZJbUROLM",
-  kh: "dApuQuvSqwUxPuy5otcAhei-wlzRe7xF1tQ-PqK1T80",
   psk: "d8ac0ea214ff87756f843e7c8ad282efe894b90cc7f24702efa47e65000b13ed553e05a2aa6a377a642de1a8b8915832",
 };
 
@@ -80,24 +80,24 @@ const parties = Effect.gen(function* () {
   };
 });
 
+/** As a client pins them: compressed into a link, then decompressed. */
 const verifiedKeys = (keys: RtcKeys) =>
-  Effect.gen(function* () {
-    const bundle = { v: 1 as const, env: ENV, keys: keys.publicKeys };
-    const verified = yield* verifyBundle(
-      encodeBundle(bundle),
-      yield* keyBundleHash(ENV, bundle.keys),
-    );
-    return verified.keys;
-  });
+  Effect.succeed(
+    Option.getOrThrow(
+      pinnedKeysFromLink({
+        sig: Option.getOrThrow(compressPublicKey(keys.publicKeys.sig)),
+        kem: Option.getOrThrow(compressPublicKey(keys.publicKeys.kem)),
+      }),
+    ),
+  );
 
 const reasonOf = <A, R>(effect: Effect.Effect<A, { readonly reason: string }, R>) =>
   effect.pipe(Effect.match({ onFailure: (error) => error.reason, onSuccess: () => "opened" }));
 
 describe("rtc protocol", () => {
-  it.effect("derives kid, kh, info and the pairing PSK exactly", () =>
+  it.effect("derives kid, info and the pairing PSK exactly", () =>
     Effect.gen(function* () {
       assert.strictEqual(yield* keyId(VECTOR.keys.sig), VECTOR.kid);
-      assert.strictEqual(yield* keyBundleHash(ENV, VECTOR.keys), VECTOR.kh);
       assert.strictEqual(
         new TextDecoder().decode(messageInfo(ENV, "pair-answer")),
         `f10-rtc/v1\0${ENV}\0pair-answer\0e2c`,
@@ -250,6 +250,11 @@ describe("rtc protocol", () => {
         ["tampered enc", openOffer({ frame: tampered(5) }), "unopened"],
         ["truncated", openOffer({ frame: sealedOffer.slice(0, 150) }), "unopened"],
         [
+          "other frame tag (0x00 was the cleartext bundle)",
+          openOffer({ frame: Uint8Array.from([0x00, ...sealedOffer.subarray(1)]) }),
+          "unopened",
+        ],
+        [
           "answer direction opened as an offer",
           reasonOf(
             openVerified({
@@ -382,19 +387,13 @@ describe("rtc protocol", () => {
     }),
   );
 
-  it.effect("accepts only a bundle that hashes to kh", () =>
+  it.effect("pins exactly the keys a link carries", () =>
     Effect.gen(function* () {
-      const { env, other } = yield* parties;
-      const kh = yield* keyBundleHash(ENV, env.publicKeys);
-      const bundle = { v: 1 as const, env: ENV, keys: env.publicKeys };
-      assert.deepStrictEqual<unknown>(yield* verifyBundle(encodeBundle(bundle), kh), bundle);
-      const swapped = encodeBundle({
-        ...bundle,
-        keys: { ...env.publicKeys, kem: other.publicKeys.kem },
-      });
-      assert.strictEqual(yield* reasonOf(verifyBundle(swapped, kh)), "keys");
-      const otherEnv = encodeBundle({ ...bundle, env: EnvironmentId.make("other") });
-      assert.strictEqual(yield* reasonOf(verifyBundle(otherEnv, kh)), "keys");
+      const { env } = yield* parties;
+      assert.deepStrictEqual<RtcPublicKeys>(yield* verifiedKeys(env), env.publicKeys);
+      const compressed = Option.getOrThrow(compressPublicKey(VECTOR.keys.sig));
+      assert.strictEqual(compressed.length, 66);
+      assert.isTrue(Option.isNone(compressPublicKey("not a key")));
     }),
   );
 

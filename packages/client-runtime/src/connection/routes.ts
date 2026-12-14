@@ -234,7 +234,7 @@ function routeAddressKey(route: ConnectionRoute): string | null {
       return `ssh:${sshTargetKey(profile.target)}`;
     // The pinned keys are the environment's identity; pairing again with them replaces the route.
     case "RtcConnectionProfile":
-      return `rtc:${profile.rtc.kh}`;
+      return `rtc:${profile.environmentId}:${profile.rtc.keys.sig}:${profile.rtc.keys.kem}`;
     default:
       return null;
   }

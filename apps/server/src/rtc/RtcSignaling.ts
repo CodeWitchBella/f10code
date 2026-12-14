@@ -32,10 +32,7 @@ import {
 } from "@t3tools/shared/rtc/ntfyMailbox";
 import { formatRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
-  decodeBundleRequest,
-  encodeBundle,
-  frameKind,
-  keyBundleHash,
+  compressPublicKey,
   makeReplayWindow,
   openVerified,
   randomId,
@@ -88,9 +85,6 @@ const MAX_PENDING_PEERS = 16;
 const MAX_CHANNELS_PER_SESSION = 4;
 /** Frames being opened and answered at once; more are dropped (ntfy rate limits senders too). */
 const MAX_FRAMES_IN_FLIGHT = 32;
-/** Bundle replies per pairing mailbox: a client repeats its request a few times in 15 s. */
-const BUNDLE_REPLIES_PER_WINDOW = 5;
-const BUNDLE_REPLY_WINDOW_MS = 10_000;
 /** Picks up pairing links another process (`t3 pair --rtc`) wrote to the database. */
 const RECONCILE_INTERVAL = Duration.seconds(10);
 const REFRESH_DEBOUNCE = Duration.millis(100);
@@ -141,7 +135,6 @@ type Desired =
 interface Active {
   readonly config: SignalingConfig;
   readonly keys: RtcKeys;
-  readonly keyHash: string;
   readonly environmentId: EnvironmentId;
   readonly srv: RtcServerInfo;
 }
@@ -158,6 +151,28 @@ const isTopicPrefix = Schema.is(RtcTopicPrefix);
 
 export const mailboxTopic = (prefix: string, mailboxId: string): RtcMailboxTopic =>
   `f10-in-${prefix}-${mailboxId}`;
+
+/** The link pins the environment's keys: it carries them compressed, with the environment id. */
+export const rtcPairingUrl = (input: {
+  readonly webAppUrl: string;
+  readonly token: string;
+  readonly environmentId: EnvironmentId;
+  readonly keys: RtcPublicKeys;
+  readonly ntfyUrl: string;
+  readonly mailbox: RtcMailboxTopic;
+}): Option.Option<string> =>
+  Option.flatMap(
+    Option.all({ sig: compressPublicKey(input.keys.sig), kem: compressPublicKey(input.keys.kem) }),
+    ({ sig, kem }) =>
+      formatRtcPairingLink(input.webAppUrl, {
+        token: input.token,
+        env: input.environmentId,
+        sig,
+        kem,
+        nt: input.ntfyUrl,
+        mb: input.mailbox,
+      }),
+  );
 
 const isCompatibleQuery = (query: string) =>
   new URLSearchParams(query).get(ORCHESTRATION_PROTOCOL_QUERY_PARAM) ===
@@ -220,7 +235,6 @@ const make = Effect.gen(function* () {
   let liveChannels = 0;
   let framesInFlight = 0;
   const channelsPerSession = new Map<string, number>();
-  const bundleReplies = new Map<string, Array<number>>();
   const seenFrameIds = new Set<string>();
 
   // ntfy is untrusted: no trace headers, no redirects to somewhere else.
@@ -279,17 +293,6 @@ const make = Effect.gen(function* () {
       next.set(mailboxTopic(prefix, device.mailboxId), { kind: "device", device });
     }
     return next;
-  });
-
-  const allowBundleReply = Effect.fn("RtcSignaling.allowBundleReply")(function* (topic: string) {
-    const now = yield* Clock.currentTimeMillis;
-    const recent = (bundleReplies.get(topic) ?? []).filter(
-      (sentAt) => now - sentAt < BUNDLE_REPLY_WINDOW_MS,
-    );
-    const allowed = recent.length < BUNDLE_REPLIES_PER_WINDOW;
-    if (allowed) recent.push(now);
-    bundleReplies.set(topic, recent);
-    return allowed;
   });
 
   const answerFields = Effect.fn("RtcSignaling.answerFields")(function* (
@@ -562,31 +565,15 @@ const make = Effect.gen(function* () {
       context: Active,
       route: WsRpcRoute["Service"],
       channels: FiberSet.FiberSet<unknown, unknown>,
-      topic: string,
       mailbox: Mailbox,
       frame: Uint8Array,
     ) {
-      switch (frameKind(frame)) {
-        case "bundle": {
-          // Public keys only; the client checks them against the link's `kh`.
-          if (mailbox.kind !== "pairing") return yield* drop("bundle request on a device mailbox");
-          const request = decodeBundleRequest(frame);
-          if (Option.isNone(request)) return yield* drop("malformed bundle request");
-          if (!(yield* allowBundleReply(topic))) return yield* drop("bundle rate limit");
-          const bundle = encodeBundle({
-            v: 1,
-            env: context.environmentId,
-            keys: context.keys.publicKeys,
-          });
-          return yield* withHttp(publish(context.config.ntfy, request.value.reply, bundle));
-        }
-        case "sealed":
-          return yield* mailbox.kind === "pairing"
-            ? handlePairOffer(context, route, channels, mailbox.link, frame)
-            : handleOffer(context, route, channels, mailbox.device, frame);
-        default:
-          return yield* drop("unknown frame");
-      }
+      // Only a frame that opens and verifies can lead to a publish: anything else on a mailbox,
+      // including the pairing mailbox anyone with the link knows, costs the environment's ntfy
+      // budget nothing.
+      return yield* mailbox.kind === "pairing"
+        ? handlePairOffer(context, route, channels, mailbox.link, frame)
+        : handleOffer(context, route, channels, mailbox.device, frame);
     },
     (effect) =>
       effect.pipe(
@@ -633,7 +620,6 @@ const make = Effect.gen(function* () {
     const context: Active = {
       config,
       keys,
-      keyHash: yield* keyBundleHash(environmentId, keys.publicKeys),
       environmentId,
       srv: { op: ORCHESTRATION_PROTOCOL_VERSION, sv: packageJson.version },
     };
@@ -642,7 +628,6 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         if (active === context) active = undefined;
         mailboxes = new Map();
-        bundleReplies.clear();
         yield* SubscriptionRef.set(openTopics, new Set());
         yield* setCounts;
       }),
@@ -664,7 +649,7 @@ const make = Effect.gen(function* () {
       framesInFlight += 1;
       yield* FiberSet.run(
         handlers,
-        handleFrame(context, route, channels, topic, mailbox, frame).pipe(
+        handleFrame(context, route, channels, mailbox, frame).pipe(
           Effect.ensuring(Effect.sync(() => (framesInFlight -= 1))),
         ),
       );
@@ -676,7 +661,6 @@ const make = Effect.gen(function* () {
       next: Map<string, Mailbox>,
     ) {
       mailboxes = next;
-      for (const topic of bundleReplies.keys()) if (!next.has(topic)) bundleReplies.delete(topic);
       yield* setCounts;
       const mine = ++generation;
       const previous = current;
@@ -828,11 +812,13 @@ const make = Effect.gen(function* () {
     );
     if (link === undefined) return yield* Effect.andThen(revoke, fail("pairing_link_failed"));
     const topic = mailboxTopic(context.config.topicPrefix, link.mailboxId);
-    const url = formatRtcPairingLink(webAppUrl, {
+    const url = rtcPairingUrl({
+      webAppUrl,
       token: issued.credential,
-      kh: context.keyHash,
-      nt: context.config.ntfyUrl,
-      mb: topic,
+      environmentId: context.environmentId,
+      keys: context.keys.publicKeys,
+      ntfyUrl: context.config.ntfyUrl,
+      mailbox: topic,
     });
     if (Option.isNone(url)) return yield* Effect.andThen(revoke, fail("pairing_link_failed"));
 

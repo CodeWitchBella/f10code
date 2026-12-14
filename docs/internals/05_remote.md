@@ -66,9 +66,15 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   certificate against the signed SDP, and logs carry failure categories only, never topics, codes,
   tokens, or SDP. The hosted web app is not a supported client, because whoever serves the
   JavaScript holds the keys.
-- **`kh` is mandatory.** The pairing code is 60 bits, so it is safe as an HPKE PSK only because the
-  client encrypts to keys it checked against `kh` from the link. Never accept a typed host and code
-  for RTC; that would need a PAKE.
+- **The link pins the keys.** The pairing code is 60 bits, so it is safe as an HPKE PSK only because
+  the client seals to environment keys it got out of band: the link carries the environment id and
+  both public keys (compressed P-384 points, decompressed and checked on the curve when parsed).
+  Never accept a typed host and code for RTC; that would need a PAKE. Nothing is fetched over ntfy
+  before pairing: an earlier key-bundle request let anyone holding one link make the environment
+  publish replies from the ntfy request budget every device's reconnects depend on.
+- **Only verified frames cost a publish.** The environment publishes only an answer or refusal to an
+  offer that opened and verified; anything else on a mailbox is dropped without a reply. Keep it
+  that way: the pairing mailbox is known to whoever saw the link.
 - **No HTTP descriptor.** Version compatibility travels as `srv` in the signed answer, and an
   incompatible offer gets a signed, sealed refusal before any peer exists. Refusal reasons are open
   strings so newer environments can add them.

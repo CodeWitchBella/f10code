@@ -21,16 +21,16 @@ const base64Url = (length: number) =>
 export const RtcPublicKey = base64Url(130);
 export type RtcPublicKey = typeof RtcPublicKey.Type;
 
+/** Compressed P-384 point (49 bytes), base64url, as a pairing link carries it. */
+export const RtcCompressedPublicKey = base64Url(66);
+export type RtcCompressedPublicKey = typeof RtcCompressedPublicKey.Type;
+
 export const RtcPublicKeys = Schema.Struct({ sig: RtcPublicKey, kem: RtcPublicKey });
 export type RtcPublicKeys = typeof RtcPublicKeys.Type;
 
 /** `rtc1:` + base64url(SHA-256(label ‖ signing key)); stored as the session's proof key thumbprint. */
 export const RtcKeyId = Schema.String.check(Schema.isPattern(/^rtc1:[A-Za-z0-9_-]{43}$/));
 export type RtcKeyId = typeof RtcKeyId.Type;
-
-/** `kh`: SHA-256 over the environment id and both public keys, base64url. */
-export const RtcKeyHash = base64Url(43);
-export type RtcKeyHash = typeof RtcKeyHash.Type;
 
 /** 128 random bits, base64url: offer and answer nonces. */
 export const RtcNonce = base64Url(22);
@@ -76,16 +76,6 @@ export const RtcNtfyUrl = Schema.String.check(
   Schema.makeFilter(isAllowedRtcServiceUrl, { expected: "an https ntfy URL" }),
 );
 export type RtcNtfyUrl = typeof RtcNtfyUrl.Type;
-
-export const RtcKeyBundleRequest = Schema.Struct({ reply: RtcReplyTopic });
-export type RtcKeyBundleRequest = typeof RtcKeyBundleRequest.Type;
-
-export const RtcKeyBundle = Schema.Struct({
-  v: Schema.Literal(1),
-  env: EnvironmentId,
-  keys: RtcPublicKeys,
-});
-export type RtcKeyBundle = typeof RtcKeyBundle.Type;
 
 export const RtcMessageType = Schema.Literals(["pair-offer", "offer", "pair-answer", "answer"]);
 export type RtcMessageType = typeof RtcMessageType.Type;
@@ -193,10 +183,15 @@ export const RtcSignalingPayload = Schema.Union([
 ]);
 export type RtcSignalingPayload = typeof RtcSignalingPayload.Type;
 
-/** The fragment of `https://<web app>/pair#token=..&kh=..&nt=..&mb=..`. */
+/**
+ * The fragment of `https://<web app>/pair#token=..&env=..&sig=..&kem=..&nt=..&mb=..`. The link is
+ * the out-of-band channel that pins the environment's keys, so no key request ever crosses ntfy.
+ */
 export const RtcPairingLinkFragment = Schema.Struct({
   token: TrimmedNonEmptyString,
-  kh: RtcKeyHash,
+  env: EnvironmentId,
+  sig: RtcCompressedPublicKey,
+  kem: RtcCompressedPublicKey,
   nt: RtcNtfyUrl,
   mb: RtcMailboxTopic,
 });
@@ -207,7 +202,7 @@ export const RtcEnvironmentPins = Schema.Struct({
   nt: RtcNtfyUrl,
   /** Device mailbox from the pair answer. */
   mailbox: RtcMailboxTopic,
-  kh: RtcKeyHash,
+  /** The environment's keys, pinned from the pairing link. Records saved with `kh` still decode. */
   keys: RtcPublicKeys,
   clientKid: RtcKeyId,
   turn: Schema.optionalKey(RtcTurnCredentials),

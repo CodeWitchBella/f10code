@@ -184,7 +184,6 @@ describe("ConnectionResolver", () => {
         rtc: {
           nt: "https://ntfy.example.test",
           mailbox: `f10-in-test-${"M".repeat(22)}`,
-          kh: "K".repeat(43),
           keys: keys.publicKeys,
           clientKid: keys.kid,
         },

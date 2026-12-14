@@ -1,5 +1,5 @@
 import type { RtcPairingLinkFragment } from "@t3tools/contracts";
-import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { parseRtcPairingLink, RTC_PAIRING_LINK_PARAMS } from "@t3tools/shared/rtc/pairingLink";
 
 export type RtcPairingRequest =
   | { readonly _tag: "Valid"; readonly fragment: RtcPairingLinkFragment }
@@ -9,7 +9,7 @@ export type RtcPairingRequest =
 /** Where the page runs, which decides whether it may save another environment. */
 export type RtcPairingHost = "static" | "signed-in" | "signed-out";
 
-const LINK_PARAMS = ["token", "kh", "nt", "mb"] as const;
+const LINK_PARAMS = ["token", ...RTC_PAIRING_LINK_PARAMS] as const;
 
 // Survives the route reloads the stripped URL and the redirect to /pair cause.
 let pending: RtcPairingRequest | null = null;
@@ -33,7 +33,7 @@ export function takeRtcPairingRequest(
   stripped.hash = "";
   for (const param of LINK_PARAMS) stripped.searchParams.delete(param);
   history.replaceState(history.state, "", stripped.toString());
-  pending = parsed;
+  pending = parsed._tag === "Valid" ? { _tag: "Valid", fragment: parsed.fragment } : parsed;
   return pending;
 }
 

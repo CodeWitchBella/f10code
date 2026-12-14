@@ -20,7 +20,7 @@ import {
   exchangeRemoteDpopAccessToken,
   readClientOwnerParams,
 } from "../authorization/remote.ts";
-import { fetchKeyBundle, generateKeys, pair, type RtcDialError } from "../rtc/dialer.ts";
+import { generateKeys, pair, type RtcDialError } from "../rtc/dialer.ts";
 import { rtcDialConnectionError, rtcUnsupportedError } from "../rtc/failures.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { RtcPeerFactory } from "../rtc/peer.ts";
@@ -280,8 +280,8 @@ const registerRtcPairingConnection = Effect.fn(
   const host = new URL(fragment.nt).host;
   const dialFailure = (error: RtcDialError) => rtcDialConnectionError(error, host);
 
-  const bundle = yield* fetchKeyBundle(fragment).pipe(Effect.mapError(dialFailure));
-  const environmentId = bundle.env;
+  // The link pins the environment: its id and keys come from it, never from ntfy.
+  const environmentId = fragment.env;
   if (input.expectedEnvironmentId !== undefined && environmentId !== input.expectedEnvironmentId) {
     return yield* new ConnectionBlockedError({
       reason: "configuration",
@@ -297,7 +297,7 @@ const registerRtcPairingConnection = Effect.fn(
   const profileFor = (pins: RtcEnvironmentPins) =>
     new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins });
   const knownAddressOnly = input.expectedEnvironmentId === undefined;
-  // Checked before the code is spent. The key hash pins the environment, so the pairing mailbox
+  // Checked before the code is spent. The link's keys pin the environment, so the pairing mailbox
   // stands in for the device mailbox the answer will name.
   if (knownAddressOnly) {
     yield* registry.assertKnownAddress({
@@ -306,8 +306,7 @@ const registerRtcPairingConnection = Effect.fn(
         profileFor({
           nt: fragment.nt,
           mailbox: fragment.mb,
-          kh: fragment.kh,
-          keys: bundle.keys,
+          keys: parsed.keys,
           clientKid: keys.kid,
         }),
       ),
@@ -321,8 +320,7 @@ const registerRtcPairingConnection = Effect.fn(
     yield* readClientOwnerParams,
   );
   const pairing = yield* pair({
-    fragment,
-    bundle,
+    link: parsed,
     keys,
     query: new URL(appendOrchestrationProtocol(socketUrl.toString(), { http: false })).search.slice(
       1,

@@ -12,14 +12,12 @@ import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
 import { publish, subscribe } from "@t3tools/shared/rtc/ntfyMailbox";
 import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
-  encodeBundleRequest,
   generateRtcKeys,
   newReplyTopic,
   openVerified,
   randomId,
   RtcMessageError,
   sealMessage,
-  verifyBundle,
   type RtcKeys,
   type VerifiedRtcPublicKeys,
 } from "@t3tools/shared/rtc/protocol";
@@ -68,6 +66,7 @@ const makeFakeNtfy = () => {
   const subscribers = new Set<{ topics: Set<string>; push: (line: string) => void }>();
   let nextId = 0;
   let requests = 0;
+  const published: Array<string> = [];
   let rateLimited = false;
   const failingTopics = new Set<string>();
   let heldOpen: { requested: () => void; released: Promise<void> } | undefined;
@@ -80,6 +79,7 @@ const makeFakeNtfy = () => {
       const url = new URL(request.url);
       if (request.method === "POST") {
         const topic = url.pathname.slice(1);
+        published.push(topic);
         if (failingTopics.has(topic)) {
           return HttpClientResponse.fromWeb(request, new Response("", { status: 500 }));
         }
@@ -123,6 +123,8 @@ const makeFakeNtfy = () => {
     client,
     subscriptions: () => subscribers.size,
     requests: () => requests,
+    /** Topics published to, in order, by anyone (the test included). */
+    published: () => [...published],
     rateLimit: () => {
       rateLimited = true;
     },
@@ -237,12 +239,16 @@ const start = Effect.fn("test.start")(function* (harness: Harness) {
   return signaling;
 });
 
+/** A new link, with the environment as a client pins it from the link alone. */
 const newLink = Effect.fn("test.newLink")(function* () {
   const signaling = yield* RtcSignaling.RtcSignaling;
   const { url } = yield* signaling.createPairingLink({});
   const parsed = parseRtcPairingLink(url);
-  assert.strictEqual(parsed._tag, "Valid");
-  return (parsed as { readonly fragment: RtcPairingLinkFragment }).fragment;
+  if (parsed._tag !== "Valid") return assert.fail(`not a valid link: ${parsed._tag}`);
+  return {
+    ...parsed.fragment,
+    environment: { env: parsed.fragment.env, keys: parsed.keys },
+  };
 });
 
 /** Subscribes to a fresh reply topic, publishes `frame` to `mailbox`, returns the first reply. */
@@ -288,12 +294,8 @@ const pairOffer = Effect.fn("test.pairOffer")(function* (input: {
   });
 });
 
-const environmentKeys = Effect.fn("test.environmentKeys")(function* (link: RtcPairingLinkFragment) {
-  const bundle = yield* exchange(link.mb, (reply) =>
-    Effect.succeed(encodeBundleRequest({ reply: reply as never })),
-  );
-  return yield* verifyBundle(bundle, link.kh);
-});
+const environmentKeys = (link: Effect.Success<ReturnType<typeof newLink>>) =>
+  Effect.succeed(link.environment);
 
 const unspentLinks = Effect.flatMap(EnvironmentAuth.EnvironmentAuth, (auth) =>
   Effect.map(auth.listRtcPairingLinks(), (links) => links.length),
@@ -443,6 +445,57 @@ describe("RtcSignaling", () => {
           yield* harness.awaitDrop("pairing invalid_credential");
           yield* Queue.take(harness.served);
           assert.strictEqual((yield* auth.listRtcDevices()).length, 1);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.live(
+    "publishes nothing for frames on a pairing mailbox that are not its sealed pair-offer",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        yield* Effect.gen(function* () {
+          yield* start(harness);
+          const link = yield* newLink();
+          const environment = yield* environmentKeys(link);
+          const client = yield* generateRtcKeys();
+          const reply = newReplyTopic();
+          const send = (frame: Uint8Array) => publish(ANONYMOUS, link.mb, frame);
+          const before = harness.ntfy.published().length;
+
+          // What an older client sent: a cleartext key bundle request naming a reply topic.
+          yield* send(
+            Uint8Array.from([0x00, ...new TextEncoder().encode(JSON.stringify({ reply }))]),
+          );
+          yield* send(Uint8Array.from([0x01, ...crypto.getRandomValues(new Uint8Array(400))]));
+          yield* send(yield* pairOffer({ link, client, environment, reply, code: "ABCDEFGHJKLM" }));
+          // A device's reconnect offer (base mode) is not read on a pairing mailbox.
+          yield* send(
+            yield* sealMessage({
+              payload: {
+                v: 1,
+                typ: "offer",
+                env: environment.env,
+                kid: client.kid,
+                iat: yield* Clock.currentTimeMillis,
+                nonce: randomId(),
+                sdp: "v=0\r\noffer",
+                reply,
+                query: COMPATIBLE_QUERY,
+              },
+              sender: client,
+              recipient: environment.keys,
+            }),
+          );
+          for (let index = 0; index < 4; index++) yield* harness.awaitDrop("unopened");
+
+          assert.deepStrictEqual(harness.ntfy.published().slice(before), [
+            link.mb,
+            link.mb,
+            link.mb,
+            link.mb,
+          ]);
+          assert.strictEqual(yield* unspentLinks, 1);
         }).pipe(Effect.provide(harness.layer));
       }),
   );

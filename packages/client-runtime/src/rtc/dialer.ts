@@ -8,7 +8,6 @@ import {
   type RtcAnswerRefusal,
   type RtcMailboxTopic,
   type RtcPairAnswer,
-  type RtcPairingLinkFragment,
   type RtcPublicKeys,
   RtcServerInfo,
   RtcSignalingFailureCategory,
@@ -21,8 +20,8 @@ import {
   publish,
   subscribe,
 } from "@t3tools/shared/rtc/ntfyMailbox";
+import type { RtcPairingLinkParse } from "@t3tools/shared/rtc/pairingLink";
 import {
-  encodeBundleRequest,
   generateRtcKeys,
   newReplyTopic,
   openVerified,
@@ -31,7 +30,6 @@ import {
   type RtcKeys,
   sealMessage,
   type VerifiedRtcPublicKeys,
-  verifyBundle,
 } from "@t3tools/shared/rtc/protocol";
 import { filterCandidates, sdpFingerprints } from "@t3tools/shared/rtc/sdp";
 import * as Clock from "effect/Clock";
@@ -53,8 +51,12 @@ import { type RtcPeer, RtcPeerFactory } from "./peer.ts";
 const REPLY_TIMEOUT = Duration.seconds(15);
 /** ICE, DTLS and the channel opening, after the answer is applied. */
 const CONNECT_TIMEOUT = Duration.seconds(15);
-/** The environment may learn of a pairing link late (another process made it), so ask again. */
-const BUNDLE_REQUEST_INTERVAL = Duration.seconds(4);
+/**
+ * The environment may start reading a pairing mailbox late (`pair --rtc` writes the link from
+ * another process) and ntfy keeps nothing, so the same sealed pair-offer goes out again until
+ * answered. Copies after the first are replays the environment drops; none costs it a publish.
+ */
+const PAIR_OFFER_RESEND_INTERVAL = Duration.seconds(4);
 /**
  * Long enough for the dial to fail with its own reason first: ntfy's open (≤ 15 s), the publish
  * (≤ 10 s), the reply window and the connect window.
@@ -78,7 +80,8 @@ export class RtcDialError extends Schema.TaggedError<RtcDialError>()("RtcDialErr
     "unsupported",
     "offer_too_large",
   ]),
-  stage: Schema.optionalKey(Schema.Literals(["bundle", "answer"])),
+  /** `pairing`: the answer to a pair-offer, which only arrives while the link is valid. */
+  stage: Schema.optionalKey(Schema.Literals(["pairing", "answer"])),
   rejected: Schema.optionalKey(Schema.Int),
   /** Every rejected frame failed only on its timestamp: one of the clocks is off. */
   stale: Schema.optionalKey(Schema.Boolean),
@@ -118,7 +121,7 @@ const tryPeer = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catc
 const firstAccepted = Effect.fn("RtcDialer.firstAccepted")(function* <A, E>(
   frames: Stream.Stream<NtfyFrame, NtfyMailboxError>,
   accept: (frame: Uint8Array) => Effect.Effect<A, RtcMessageError | E>,
-  stage: "bundle" | "answer",
+  stage: "pairing" | "answer",
 ) {
   let rejected = 0;
   let stale = true;
@@ -296,7 +299,16 @@ const exchange = Effect.fn("RtcDialer.exchange")(function* (input: {
               recipient: mode.recipient,
             })
       ).pipe(Effect.mapError(offerError));
-      yield* publish(input.ntfy, input.mailbox, frame).pipe(Effect.mapError(offerError));
+      const send = publish(input.ntfy, input.mailbox, frame).pipe(Effect.mapError(offerError));
+      yield* send;
+      if (mode._tag === "pair") {
+        yield* send.pipe(
+          Effect.ignore,
+          Effect.repeat(Schedule.spaced(PAIR_OFFER_RESEND_INTERVAL)),
+          Effect.delay(PAIR_OFFER_RESEND_INTERVAL),
+          Effect.forkScoped,
+        );
+      }
       return yield* firstAccepted(
         frames,
         Effect.fnUntraced(function* (frame) {
@@ -312,7 +324,7 @@ const exchange = Effect.fn("RtcDialer.exchange")(function* (input: {
           }
           return payload;
         }),
-        "answer",
+        mode._tag === "pair" ? "pairing" : "answer",
       );
     }),
   );
@@ -396,30 +408,6 @@ export const generateKeys = generateRtcKeys().pipe(
   Effect.mapError(() => new RtcDialError({ reason: "unsupported" })),
 );
 
-/** The environment's public keys, accepted only if they hash to the link's `kh`. */
-export const fetchKeyBundle = Effect.fn("RtcDialer.fetchKeyBundle")(function* (
-  fragment: RtcPairingLinkFragment,
-) {
-  const ntfy = { baseUrl: fragment.nt };
-  const reply = newReplyTopic();
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const frames = yield* subscribe(ntfy, [reply]).pipe(Effect.mapError(signalingError));
-      const request = publish(ntfy, fragment.mb, encodeBundleRequest({ reply })).pipe(
-        Effect.mapError(offerError),
-      );
-      yield* request;
-      yield* request.pipe(
-        Effect.ignore,
-        Effect.repeat(Schedule.spaced(BUNDLE_REQUEST_INTERVAL)),
-        Effect.delay(BUNDLE_REQUEST_INTERVAL),
-        Effect.forkScoped,
-      );
-      return yield* firstAccepted(frames, (frame) => verifyBundle(frame, fragment.kh), "bundle");
-    }),
-  );
-});
-
 export interface RtcPairing {
   readonly environmentId: EnvironmentId;
   /** Public pins to save in the connection catalog. */
@@ -429,22 +417,23 @@ export interface RtcPairing {
 }
 
 /**
- * Pairs with the environment the bundle came from: a pair-offer in PSK mode, a verified
- * pair-answer, then a verified channel, which is closed (the supervisor dials afresh).
+ * Pairs with the environment the link names, sealing only to the keys the link pins: a pair-offer
+ * in PSK mode, a verified pair-answer, then a verified channel, which is closed (the supervisor
+ * dials afresh).
  */
 export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
-  readonly fragment: RtcPairingLinkFragment;
-  readonly bundle: Effect.Success<ReturnType<typeof fetchKeyBundle>>;
+  readonly link: Extract<RtcPairingLinkParse, { readonly _tag: "Valid" }>;
   /** From `generateKeys`; the pair-answer binds the new session to their `kid`. */
   readonly keys: RtcKeys;
   readonly query: string;
   /** This device's name in the environment's Sharing & access list. */
   readonly label?: string | undefined;
 }) {
-  const { fragment, bundle, keys } = input;
+  const { link, keys } = input;
+  const { fragment } = link;
   const answer = yield* withPeer((peer) =>
     exchange({
-      environmentId: bundle.env,
+      environmentId: fragment.env,
       ntfy: { baseUrl: fragment.nt },
       mailbox: fragment.mb,
       keys,
@@ -452,7 +441,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
       mode: {
         _tag: "pair",
         pairingCode: fragment.token,
-        recipient: bundle.keys,
+        recipient: link.keys,
         label: input.label?.trim().slice(0, 80).trim() || undefined,
       },
       peer,
@@ -460,12 +449,11 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
   );
   if (answer.typ !== "pair-answer") return yield* new RtcDialError({ reason: "peer_failed" });
   return {
-    environmentId: bundle.env,
+    environmentId: fragment.env,
     pins: {
       nt: fragment.nt,
       mailbox: answer.mb,
-      kh: fragment.kh,
-      keys: { sig: answer.keys.sig, kem: answer.keys.kem },
+      keys: { sig: link.keys.sig, kem: link.keys.kem },
       clientKid: keys.kid,
       ...(answer.turn === undefined ? {} : { turn: answer.turn }),
     },
