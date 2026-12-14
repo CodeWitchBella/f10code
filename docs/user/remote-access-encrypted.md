@@ -8,7 +8,7 @@ Use it when you want remote access without trusting the network or a relay in be
 
 - **Clients**: the desktop app, and the web app when you host it yourself. Not `app.t3.codes`, and not the mobile apps yet.
 - **Browsers**: Chromium-based browsers also check the computer's certificate against its signed answer. Firefox and Safari rely on the browser's own certificate check.
-- **Features**: threads, chat, settings, and everything else that runs over the app's live connection. Features that load files over HTTP aren't available yet: images and attachments, file previews and reads, HTML renders, browser previews and port forwarding, voice input, pull request diffs, and loading older messages in a long thread. The app labels each of them on such a connection.
+- **Features**: threads, chat, terminals, settings, and everything else that runs over the app's live connection. Images you paste into the composer are sent inside the message. Features that load files over HTTP aren't available yet: showing images and attachments in a thread, attaching other files, file previews and downloads, HTML renders, browser previews and port forwarding, voice input and read aloud, pull request diffs, older messages in a long thread, and creating pairing links or revoking clients from that device. The app marks each of them as not available over end-to-end encrypted connections yet.
 - **Networks**: there is no STUN or TURN yet. It works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. It does not work when both sides are behind their own NAT; that needs TURN, which comes later.
 
 ## Host an ntfy server
@@ -48,22 +48,22 @@ ntfy access env-<name> 'f10-reply-*' write-only
 ntfy token add env-<name>
 ```
 
-`<prefix>` is the computer's topic prefix. Settings shows these commands with that computer's prefix filled in, so you can copy them from there.
+`<prefix>` is the computer's topic prefix. **ntfy server setup** in that computer's settings shows these commands with its prefix filled in, so you can copy them from there.
 
 ## Turn it on
 
-On the computer you want to reach, open **Settings → Environments**, select it, and find **End-to-end encrypted remote access**:
+On the computer you want to reach, open **Settings → Sharing & access** and find **End-to-end encrypted remote access**:
 
-1. Turn it on.
-2. Enter the ntfy URL and the token from `ntfy token add`. Keep the suggested topic prefix unless you already set up ntfy with another one.
-3. Enter the web app URL: the address of your self-hosted web app that opens pairing links. It must be HTTPS (or `localhost`).
-4. Choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or an anonymous user that can read mailboxes.
+1. Turn on **Allow encrypted connections**.
+2. Enter the **ntfy server** URL and the **ntfy token** from `ntfy token add`. Keep the suggested **Topic prefix** unless you already set up ntfy with another one.
+3. Enter the **Web app URL**: the address of your self-hosted web app that opens pairing links. It must be HTTPS (or `localhost`).
+4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or an anonymous user that can read mailboxes.
 
 Changing these settings needs access-management permission on that computer. Turning it off closes every encrypted connection to it right away.
 
 ## Pair a device
 
-1. On the computer, open **Settings → Sharing & access** and choose **Pair a device (encrypted)**. Pick its access, then copy the link or show its QR code. On a headless server, run `t3 pair --rtc`.
+1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**, then copy the link or show its QR code. On a headless server, run `t3 pair --rtc`.
 2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute.
 
