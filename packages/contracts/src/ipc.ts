@@ -506,6 +506,7 @@ export const PersistedSavedEnvironmentRecordSchema = Schema.Struct({
   createdAt: Schema.String,
   lastConnectedAt: Schema.NullOr(Schema.String),
   desktopSsh: Schema.optionalKey(DesktopSshEnvironmentTargetSchema),
+  /** Retired with T3 Connect: these records reached the server through its relay. */
   relayManaged: Schema.optionalKey(
     Schema.Struct({
       relayUrl: Schema.String,
@@ -1127,15 +1128,8 @@ export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;
-  readonly connectConfig?: {
-    readonly clerkPublishableKey: string;
-    readonly clerkJwtTemplate: string;
-    readonly relayUrl: string;
-  } | null;
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
-  /** `null` until the desktop host has read the login shell's environment; ask again later. */
-  getRelayTelemetryEnabled: () => boolean | null;
   getPathForFile: (file: File) => string;
   getClientPlatform: () => string;
   restartAudioService?: () => Promise<boolean>;

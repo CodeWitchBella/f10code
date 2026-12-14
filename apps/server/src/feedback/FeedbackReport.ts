@@ -135,10 +135,6 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 app",
   "t3 pair",
   "t3 auth",
-  "t3 auth connect-device",
-  "t3 auth connect-device approve",
-  "t3 auth connect-device list",
-  "t3 auth connect-device revoke",
   "t3 auth pairing",
   "t3 auth pairing create",
   "t3 auth pairing list",
@@ -204,16 +200,6 @@ const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3 policy templates",
   "t3 policy settings",
   "t3 triage",
-  "t3 connect",
-  "t3 connect link",
-  "t3 connect login",
-  "t3 connect logout",
-  "t3 connect publish",
-  "t3 connect request",
-  "t3 connect request status",
-  "t3 connect request cancel",
-  "t3 connect status",
-  "t3 connect unlink",
 ];
 
 export type FeedbackInput = typeof FeedbackInput.Type;

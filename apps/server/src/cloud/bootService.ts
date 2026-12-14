@@ -1298,7 +1298,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   const markRestart = fs.writeFileString(restartMarker, "", { mode: 0o600 }).pipe(
     Effect.as(true),
     Effect.catch((error) =>
-      Effect.logWarning("Could not mark the service restart to preserve its relay tunnel", {
+      Effect.logWarning("Could not mark the service restart", {
         errorTag: error._tag,
       }).pipe(Effect.as(false)),
     ),

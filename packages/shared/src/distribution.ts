@@ -7,6 +7,8 @@
 export const PRODUCT_NAME = "F10 Code";
 export const UPSTREAM_PRODUCT_NAME = "T3 Code";
 export const WEBSITE_URL = "https://f10code.app";
+/** Upstream's hosted web app; thread and prompt links still accept it. */
+export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
 /**
  * Every release's files live in `v<version>/` here, beside each track's feeds (`latest-linux.yml`,
  * `nightly-linux-arm64.yml`), which name its newest release for the desktop app and the server

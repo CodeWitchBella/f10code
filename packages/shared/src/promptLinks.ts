@@ -1,5 +1,4 @@
-import { DEFAULT_HOSTED_APP_URL } from "./connectAuth.ts";
-import { APP_LINK_PROTOCOL, DESKTOP_URL_SCHEME } from "./distribution.ts";
+import { APP_LINK_PROTOCOL, DEFAULT_HOSTED_APP_URL, DESKTOP_URL_SCHEME } from "./distribution.ts";
 import { trimMessageText } from "./model.ts";
 import { parseUrl } from "./url.ts";
 
