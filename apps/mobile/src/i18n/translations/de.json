@@ -7198,10 +7198,16 @@
     ["host"],
     " hat den Anmeldenachweis dieses Geräts abgelehnt"
   ],
+  "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
+  "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "0bdc021cb93821d7": ["T3 Code auf ", ["host"], " hat nicht geantwortet"],
+  "103cf48447a5ec1a": "Answers from the signaling server failed verification",
+  "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
+  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
+  "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
   "51ae508ed80acee6": ["T3 Code auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
-  "0bdc021cb93821d7": ["T3 Code auf ", ["host"], " hat nicht geantwortet"],
   "b3fb340aca1c3cf1": "Verbinde dieses Gerät mit dem Internet. T3 Code verbindet sich von selbst neu.",
   "2cdb53a074eaf3e2": ["Aktualisiere T3 Code auf ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -7235,6 +7241,39 @@
     ["host"],
     " oder kopple dieses Gerät erneut."
   ],
+  "9b8e06d50c2d3605": ["Pair this device again with a new pairing link from ", ["host"], "."],
+  "78d3783ca7064ddd": [
+    "Check that this device can reach the ntfy server ",
+    ["host"],
+    " signals through."
+  ],
+  "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
+  "f3b223e1dd2cd203": [
+    "Make sure T3 Code is running on ",
+    ["host"],
+    " with end-to-end encrypted access turned on."
+  ],
+  "211521ab2e65ef78": [
+    "If this device's access to ",
+    ["host"],
+    " was revoked, pair it again with a new pairing link."
+  ],
+  "6ff57ed68fe32528": [
+    "Something other than ",
+    ["host"],
+    " answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages."
+  ],
+  "7ebefb00d66db23d": [
+    "Update T3 Code on this device and on ",
+    ["host"],
+    " so they run compatible releases."
+  ],
+  "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+  "6dd7045228d8fb85": [
+    "Retry. If it keeps failing, something between this device and ",
+    ["host"],
+    " may be intercepting the connection."
+  ],
   "66be29976146fa46": "Starte T3 Code auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",
@@ -7256,7 +7295,7 @@
     "."
   ],
   "af6e26f55b8534f4": ["Stelle sicher, dass T3 Code auf ", ["host"], " läuft."],
-  "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
+  "5967d9fb45f1c6df": "Signaling server",
   "77cf0dd437e97fc8": ["T3 Code auf ", ["host"]],
   "19525502f7f9d83d": "Ursache",
   "142615b813f083e3": "HTTP-Status",
@@ -7309,6 +7348,9 @@
     ["host"],
     ", einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu."
   ],
+  "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
+  "cb9c12e00996bc81": "That pairing link is for a different environment.",
+  "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
@@ -7339,8 +7381,15 @@
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
   "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
+  "f3893d7897fdd757": [
+    "Connection profile ",
+    ["connectionId"],
+    " is not an end-to-end encrypted connection."
+  ],
+  "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote-Verbindung",
+  "5d2aad09bd7bf673": "End-to-end encrypted",
   "8e52844c1ee827e5": ["Die Verbindung zu ", ["host"], " ist unerwartet fehlgeschlagen."],
   "29896686c8f8f380": [["host"], " hat während der Verbindungseinrichtung nicht geantwortet."],
   "9d272cd97e977ff6": [["host"], " hat auf eine Verbindungsprüfung nicht geantwortet."],
@@ -7420,6 +7469,7 @@
     ["timeoutMs"],
     " ms."
   ],
+  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
   "62111f83eab9de94": [
     "Der Endpunkt der Remote-Umgebung hat eine ungültige Antwort von ",
     ["url"],
@@ -7441,6 +7491,27 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " hat eine inkompatible Serverkonfiguration gesendet."],
   "e64a058cde21bcdc": "Aktualisiere Client und Server auf kompatible Versionen.",
+  "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
+  "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
+  "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
+  "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
+  "9b9b20770837e94d": [
+    ["host"],
+    " did not answer the pairing link. The link may have expired or been used."
+  ],
+  "5b45e7e86f2557ad": [
+    ["host"],
+    " did not answer. It may be offline, or this device's access was revoked."
+  ],
+  "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
+  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
+  "dc3efbc60cefa2fe": [
+    "The certificate ",
+    ["host"],
+    " presented does not match its signed answer."
+  ],
+  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
+  "8797980903924fdc": "The connection offer is too large for the signaling server.",
   "2682ac8c9cb59733": "Upload fehlgeschlagen. Zum Wiederholen tippen.",
   "e8e07f50232cd188": "0 Byte",
   "355422b3b11276a5": [["size"], " KB"],

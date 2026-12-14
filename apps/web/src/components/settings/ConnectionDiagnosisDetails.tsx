@@ -128,10 +128,13 @@ export function ConnectionDiagnosisPanel({
   hostLabel,
   diagnosis,
   onRetry,
+  onRemove,
 }: {
   readonly hostLabel: string;
   readonly diagnosis: ConnectionDiagnosis;
   readonly onRetry: () => void;
+  /** For failures a retry can't fix, such as an RTC route whose keys this device lost. */
+  readonly onRemove?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -202,6 +205,11 @@ export function ConnectionDiagnosisPanel({
         >
           <T>Copy diagnostics</T>
         </Button>
+        {onRemove ? (
+          <Button type="button" size="xs" variant="destructive-outline" onClick={onRemove}>
+            <T>Remove from this device…</T>
+          </Button>
+        ) : null}
       </div>
     </div>
   );

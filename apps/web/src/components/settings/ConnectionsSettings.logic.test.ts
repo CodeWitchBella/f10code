@@ -1,6 +1,11 @@
+import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
 import { describe, expect, it } from "vite-plus/test";
+
+import { __resetRtcPairingRequestForTests, takeRtcPairingRequest } from "../../rtc/rtcPairingGate";
 import {
   isServerNetworkAccessible,
+  parsePairingUrlFields,
+  parseRemotePairingFields,
   resolveCurrentOriginPairingUrl,
   selectQrEndpointOption,
   togglePairingScopeSelection,
@@ -83,5 +88,59 @@ describe("isServerNetworkAccessible", () => {
     { authPolicy: "loopback-browser", directEndpoints: served, expected: true },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
+  });
+});
+
+describe("RTC pairing links", () => {
+  const link =
+    "https://f10.example.com/pair#token=23456789ABCD&kh=dApuQuvSqwUxPuy5otcAhei-wlzRe7xF1tQ-PqK1T80&nt=https://ntfy.example.com&mb=f10-in-abcdEFGH1234-R_wg58fhOhP7_iJjkdXT6g";
+  const damaged = "https://f10.example.com/pair#token=23456789ABCD&kh=short";
+
+  it("keeps the whole link, fragment included, and never offers it as cookie pairing", () => {
+    expect(parsePairingUrlFields(link)).toBeNull();
+    expect(parseRemotePairingFields({ host: link, pairingCode: "" })).toEqual({
+      kind: "rtc",
+      pairingLink: link,
+    });
+  });
+
+  it("refuses a damaged RTC link instead of sending its code to the link's host", () => {
+    expect(parsePairingUrlFields(damaged)).toBeNull();
+    expect(() => parseRemotePairingFields({ host: damaged, pairingCode: "" })).toThrow();
+  });
+});
+
+describe("takeRtcPairingRequest", () => {
+  const replaceState = (url: string) => {
+    const calls: Array<string> = [];
+    return {
+      history: {
+        state: null,
+        replaceState: (_state: unknown, _unused: string, next?: string | URL | null) =>
+          void calls.push(String(next)),
+      },
+      calls,
+      url,
+    };
+  };
+
+  it("takes a damaged RTC link out of the URL before cookie pairing can read its token", () => {
+    __resetRtcPairingRequestForTests();
+    const page = replaceState("https://f10.example.com/pair#token=23456789ABCD&kh=short");
+    expect(takeRtcPairingRequest("/pair", page.history, page.url)).toEqual({ _tag: "Invalid" });
+    expect(page.calls).toEqual(["https://f10.example.com/pair"]);
+    expect(getPairingTokenFromUrl(new URL(page.calls[0]!))).toBeNull();
+    // The route reload after stripping still sees the refusal, not a plain /pair.
+    expect(takeRtcPairingRequest("/pair", page.history, page.calls[0]!)).toEqual({
+      _tag: "Invalid",
+    });
+    expect(takeRtcPairingRequest("/", page.history, "https://f10.example.com/")).toBeNull();
+  });
+
+  it("leaves ordinary pairing links to cookie pairing", () => {
+    __resetRtcPairingRequestForTests();
+    const page = replaceState("https://f10.example.com/pair#token=23456789ABCD");
+    expect(takeRtcPairingRequest("/pair", page.history, page.url)).toBeNull();
+    expect(page.calls).toEqual([]);
   });
 });
