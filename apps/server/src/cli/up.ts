@@ -325,6 +325,8 @@ export const upCommand = Command.make("up", {
     ),
     Flag.withDefault(false),
   ),
+  // Scripts written for upstream T3 Code pass this; they get a reason, not an unknown flag.
+  connect: Flag.Boolean("connect").pipe(Flag.withHidden, Flag.optional),
 }).pipe(
   Command.withShortDescription("Set up remote access and the T3 Code background service."),
   Command.withDescription(
@@ -337,7 +339,16 @@ export const upCommand = Command.make("up", {
     { command: "t3 up --yes", description: "Take the defaults with no questions." },
     { command: "t3 status --json", description: "Read the settings from a script." },
   ]),
-  Command.withHandler((flags) => runUpCommand(flags, setUp(flags))),
+  Command.withHandler((flags) =>
+    Option.isSome(flags.connect)
+      ? Effect.fail(
+          new CliError.UserError({
+            cause: "--connect",
+            userMessage: "T3 Connect was removed from F10 Code.",
+          }),
+        )
+      : runUpCommand(flags, setUp(flags)),
+  ),
 );
 
 /** `t3 status --json`, for scripts and agents. */

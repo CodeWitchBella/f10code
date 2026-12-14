@@ -99,6 +99,16 @@ it.layer(
       envAfter: "T3CODE_LAN=false\n",
     },
     {
+      label: "--connect is refused without changing anything",
+      installed: true,
+      env: "",
+      args: ["--connect"],
+      fails: true,
+      installs: 0,
+      restarts: 0,
+      envAfter: "",
+    },
+    {
       label: "the local network opens",
       prints: ["Run `t3 pair --base-dir <baseDir>`."],
       installed: true,

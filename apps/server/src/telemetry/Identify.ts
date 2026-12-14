@@ -9,11 +9,8 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { hashTelemetryId } from "@t3tools/shared/telemetryId";
 import * as ServerConfig from "../config.ts";
 
-/**
- * Who an install belongs to, from strongest to weakest. `connect` is the T3
- * Connect account. `device` is a client device that connected.
- */
-export const TelemetryOwnerSource = Schema.Literals(["connect", "device"]);
+/** Who an install belongs to. `device` is a client device that connected. */
+export const TelemetryOwnerSource = Schema.Literals(["device"]);
 export type TelemetryOwnerSource = typeof TelemetryOwnerSource.Type;
 
 export interface TelemetryOwner {
