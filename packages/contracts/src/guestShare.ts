@@ -77,6 +77,7 @@ export class GuestShareCreateError extends Schema.TaggedError<GuestShareCreateEr
   {
     reason: Schema.Literals([
       "disabled",
+      // Means "no public host"; the name is from T3 Connect and stays for older clients.
       "connect_unavailable",
       "thread_unavailable",
       "read_failed",

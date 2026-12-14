@@ -76,8 +76,8 @@ const SNAPSHOT_ROW_LIMIT = 600;
 const SNAPSHOT_USER_TURN_LIMIT = 20;
 // Shares with no open guest stream whose sent image replies are still kept.
 const SHARED_THREAD_REPLIES_LIMIT = 64;
-// How soon an open read notices that its link stopped working, such as Connect no longer serving
-// the host. Closing or replacing the link ends the main stream at once.
+// How soon an open read notices that its link stopped working, such as the public host going
+// away. Closing or replacing the link ends the main stream at once.
 const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 
 const GUEST_ACCESS_MESSAGES = {
@@ -206,8 +206,8 @@ export class GuestShareService extends Context.Service<
 >()("t3/guest/GuestShareService") {}
 
 /**
- * The public hostname guest links are served on. Upstream used the T3 Connect tunnel's; F10 has
- * no public host yet, so by default no link opens and existing ones stay inactive.
+ * The public hostname guest links are served on. F10 has no setting for one yet, so by default
+ * no link opens and existing ones stay inactive. A public-URL setting would provide it here.
  */
 export class GuestShareHost extends Context.Reference<Effect.Effect<string | null>>(
   "t3/guest/GuestShareService/GuestShareHost",
@@ -330,7 +330,7 @@ const make = Effect.gen(function* () {
       Effect.orDie,
     );
 
-  /** Checks a token against the live share: same id, not expired, and Connect still serving it. */
+  /** Checks a token against the live share: same id, not expired, and still on the public host. */
   const authorize = Effect.fn("GuestShareService.authorize")(function* (
     token: string,
     kind: "invite" | "session",
