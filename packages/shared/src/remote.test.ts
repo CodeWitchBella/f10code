@@ -40,6 +40,18 @@ describe("remote", () => {
     });
   });
 
+  it("never sends an end-to-end encrypted link's code to the web app that hosts the link", () => {
+    expect(() =>
+      resolveRemotePairingTarget({
+        pairingUrl:
+          "https://f10.example.com/pair#token=23456789ABCD&kh=dApuQuvSqwUxPuy5otcAhei-wlzRe7xF1tQ-PqK1T80&nt=https://ntfy.example.com&mb=f10-in-abcd-R_wg58fhOhP7_iJjkdXT6g",
+      }),
+    ).toThrow("Pairing URL is invalid.");
+    expect(() =>
+      resolveRemotePairingTarget({ pairingUrl: "https://f10.example.com/pair#token=ABCD&kh=x" }),
+    ).toThrow("Pairing URL is invalid.");
+  });
+
   it("derives backend urls from a host and pairing code", () => {
     expect(
       resolveRemotePairingTarget({

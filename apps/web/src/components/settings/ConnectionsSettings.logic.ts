@@ -5,6 +5,7 @@ import { msg, plural, part as gtPart } from "gt-react";
 
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
@@ -238,11 +239,16 @@ export function parseManualDesktopSshTarget(
   };
 }
 
+/**
+ * Null for an end-to-end encrypted (RTC) link, valid or not: its code must never reach the host
+ * it names (the web app's server), so it pairs only through `parseRemotePairingFields`'s RTC case.
+ */
 export function parsePairingUrlFields(
   input: string,
 ): { readonly host: string; readonly pairingCode: string } | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
+  if (parseRtcPairingLink(trimmed)._tag !== "NotRtc") return null;
 
   try {
     const urlLikeInput =
@@ -269,18 +275,27 @@ export function parsePairingUrlFields(
   }
 }
 
+export const INVALID_RTC_PAIRING_LINK = msg(
+  "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
+);
+
+export type RemotePairingFields =
+  | { readonly kind: "bearer"; readonly host: string; readonly pairingCode: string }
+  /** The whole link, fragment included: the code, key hash and mailbox all live there. */
+  | { readonly kind: "rtc"; readonly pairingLink: string };
+
 export function parseRemotePairingFields(
   input: {
     readonly host: string;
     readonly pairingCode: string;
   },
   resolve: MessageResolver = m,
-): {
-  readonly host: string;
-  readonly pairingCode: string;
-} {
+): RemotePairingFields {
+  const rtc = parseRtcPairingLink(input.host.trim());
+  if (rtc._tag === "Valid") return { kind: "rtc", pairingLink: input.host.trim() };
+  if (rtc._tag === "Invalid") throw new Error(resolve(INVALID_RTC_PAIRING_LINK));
   const parsedPairingUrl = parsePairingUrlFields(input.host);
-  if (parsedPairingUrl) return parsedPairingUrl;
+  if (parsedPairingUrl) return { kind: "bearer", ...parsedPairingUrl };
 
   const host = input.host.trim();
   const pairingCode = input.pairingCode.trim();
@@ -290,7 +305,7 @@ export function parseRemotePairingFields(
   if (!pairingCode) {
     throw new Error(resolve(msg("Enter a pairing code.")));
   }
-  return { host, pairingCode };
+  return { kind: "bearer", host, pairingCode };
 }
 
 export function formatDesktopSshConnectionError(

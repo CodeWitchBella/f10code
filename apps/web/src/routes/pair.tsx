@@ -5,11 +5,12 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
+import { RtcPairingSurface } from "../components/auth/RtcPairingSurface";
 
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {
     const { authGateState } = context;
-    if (authGateState.status === "hosted-pairing") {
+    if (authGateState.status === "hosted-pairing" || authGateState.status === "rtc-pairing") {
       return {
         authGateState,
       };
@@ -40,6 +41,10 @@ function PairRouteView() {
 
   if (authGateState.status === "hosted-pairing") {
     return <HostedPairingRouteSurface />;
+  }
+
+  if (authGateState.status === "rtc-pairing") {
+    return <RtcPairingSurface request={authGateState.request} host={authGateState.host} />;
   }
 
   return (

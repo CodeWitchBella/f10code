@@ -7237,10 +7237,16 @@
     ["host"],
     " a rejeté la preuve de connexion de cet appareil"
   ],
+  "983f3e3a48d5ffc0": ["Cet appareil a perdu ses clés pour ", ["host"]],
+  "b9482ae29c02783b": ["Le serveur de signalisation de ", ["host"], " n’a pas répondu"],
+  "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
+  "103cf48447a5ec1a": "Des réponses du serveur de signalisation ont échoué à la vérification",
+  "2fe6017700e0d11b": ["T3 Code sur ", ["host"], " a refusé la connexion"],
+  "5362a96a3ff2e4fa": ["Cet appareil n’a pas pu ouvrir de connexion directe vers ", ["host"]],
+  "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
   "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
-  "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
   "b3fb340aca1c3cf1": "Connectez cet appareil à Internet. T3 Code se reconnecte tout seul.",
   "2cdb53a074eaf3e2": ["Mettez à jour T3 Code sur ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -7274,6 +7280,43 @@
     ["host"],
     ", ou appairez cet appareil à nouveau."
   ],
+  "9b8e06d50c2d3605": [
+    "Appairez de nouveau cet appareil avec un nouveau lien d’appairage de ",
+    ["host"],
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Vérifiez que cet appareil peut joindre le serveur ntfy par lequel ",
+    ["host"],
+    " signale."
+  ],
+  "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
+  "f3b223e1dd2cd203": [
+    "Vérifiez que T3 Code tourne sur ",
+    ["host"],
+    " avec l’accès chiffré de bout en bout activé."
+  ],
+  "211521ab2e65ef78": [
+    "Si l’accès de cet appareil à ",
+    ["host"],
+    " a été révoqué, appairez-le de nouveau avec un nouveau lien d’appairage."
+  ],
+  "6ff57ed68fe32528": [
+    "Autre chose que ",
+    ["host"],
+    " a répondu, et cet appareil l’a ignoré. Réessayez ; si cela se reproduit, le serveur de signalisation modifie peut-être les messages."
+  ],
+  "7ebefb00d66db23d": [
+    "Mettez à jour T3 Code sur cet appareil et sur ",
+    ["host"],
+    " pour qu’ils utilisent des versions compatibles."
+  ],
+  "c39d2aae158282fd": "Les deux appareils doivent pouvoir se joindre par le réseau : même LAN, Tailscale ou IPv6 publique.",
+  "6dd7045228d8fb85": [
+    "Réessayez. Si l’échec persiste, quelque chose entre cet appareil et ",
+    ["host"],
+    " intercepte peut-être la connexion."
+  ],
   "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
@@ -7295,7 +7338,7 @@
     "."
   ],
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
-  "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
+  "5967d9fb45f1c6df": "Serveur de signalisation",
   "77cf0dd437e97fc8": ["T3 Code sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
@@ -7352,6 +7395,9 @@
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
+  "5a7cbcbadc27f00c": "Le lien d’appairage chiffré de bout en bout n’est pas valide.",
+  "cb9c12e00996bc81": "Ce lien d’appairage concerne un autre environnement.",
+  "b9ceafd711259947": "Cet appareil n’a pas pu enregistrer ses clés de chiffrement de bout en bout.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
@@ -7387,8 +7433,15 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "f3893d7897fdd757": [
+    "Le profil de connexion ",
+    ["connectionId"],
+    " n’est pas une connexion chiffrée de bout en bout."
+  ],
+  "be649ad42f1eb499": "Cet appareil n’a pas pu lire ses clés de chiffrement de bout en bout.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
+  "5d2aad09bd7bf673": "Chiffré de bout en bout",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
   "29896686c8f8f380": [["host"], " n’a pas répondu pendant la configuration de la connexion."],
   "9d272cd97e977ff6": [["host"], " n’a pas répondu à une vérification de l’état de la connexion."],
@@ -7464,6 +7517,7 @@
     ["timeoutMs"],
     " ms."
   ],
+  "73460876fff0f445": "Ce n’est pas encore disponible via une connexion chiffrée de bout en bout.",
   "62111f83eab9de94": [
     "Le point de terminaison distant de l’environnement a renvoyé une réponse non valide depuis ",
     ["url"],
@@ -7485,6 +7539,27 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " a envoyé une configuration de serveur incompatible."],
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
+  "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
+  "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
+  "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
+  "df3c58a6f5845669": ["Impossible de joindre le serveur de signalisation de ", ["host"], "."],
+  "9b9b20770837e94d": [
+    ["host"],
+    " n’a pas répondu au lien d’appairage. Le lien a peut-être expiré ou déjà été utilisé."
+  ],
+  "5b45e7e86f2557ad": [
+    ["host"],
+    " n’a pas répondu. Il est peut-être hors ligne, ou l’accès de cet appareil a été révoqué."
+  ],
+  "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
+  "3a5ecb99c87750a8": ["Impossible d’ouvrir une connexion directe vers ", ["host"], "."],
+  "dc3efbc60cefa2fe": [
+    "Le certificat présenté par ",
+    ["host"],
+    " ne correspond pas à sa réponse signée."
+  ],
+  "a11a4099b6f03ca8": "Ce navigateur ne peut pas indiquer le certificat de la connexion, qui ne peut donc pas être vérifié. Utilisez l’app de bureau ou un navigateur basé sur Chromium.",
+  "8797980903924fdc": "L’offre de connexion est trop volumineuse pour le serveur de signalisation.",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
   "e8e07f50232cd188": "0 octet",
   "355422b3b11276a5": [["size"], " Ko"],

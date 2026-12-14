@@ -2735,10 +2735,16 @@
     ["host"],
     " a rejeté la preuve de connexion de cet appareil"
   ],
+  "983f3e3a48d5ffc0": ["Cet appareil a perdu ses clés pour ", ["host"]],
+  "b9482ae29c02783b": ["Le serveur de signalisation de ", ["host"], " n’a pas répondu"],
+  "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
+  "103cf48447a5ec1a": "Des réponses du serveur de signalisation ont échoué à la vérification",
+  "2fe6017700e0d11b": ["T3 Code sur ", ["host"], " a refusé la connexion"],
+  "5362a96a3ff2e4fa": ["Cet appareil n’a pas pu ouvrir de connexion directe vers ", ["host"]],
+  "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
   "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
-  "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
   "b3fb340aca1c3cf1": "Connectez cet appareil à Internet. T3 Code se reconnecte tout seul.",
   "2cdb53a074eaf3e2": ["Mettez à jour T3 Code sur ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -2772,6 +2778,43 @@
     ["host"],
     ", ou appairez cet appareil à nouveau."
   ],
+  "9b8e06d50c2d3605": [
+    "Appairez de nouveau cet appareil avec un nouveau lien d’appairage de ",
+    ["host"],
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Vérifiez que cet appareil peut joindre le serveur ntfy par lequel ",
+    ["host"],
+    " signale."
+  ],
+  "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
+  "f3b223e1dd2cd203": [
+    "Vérifiez que T3 Code tourne sur ",
+    ["host"],
+    " avec l’accès chiffré de bout en bout activé."
+  ],
+  "211521ab2e65ef78": [
+    "Si l’accès de cet appareil à ",
+    ["host"],
+    " a été révoqué, appairez-le de nouveau avec un nouveau lien d’appairage."
+  ],
+  "6ff57ed68fe32528": [
+    "Autre chose que ",
+    ["host"],
+    " a répondu, et cet appareil l’a ignoré. Réessayez ; si cela se reproduit, le serveur de signalisation modifie peut-être les messages."
+  ],
+  "7ebefb00d66db23d": [
+    "Mettez à jour T3 Code sur cet appareil et sur ",
+    ["host"],
+    " pour qu’ils utilisent des versions compatibles."
+  ],
+  "c39d2aae158282fd": "Les deux appareils doivent pouvoir se joindre par le réseau : même LAN, Tailscale ou IPv6 publique.",
+  "6dd7045228d8fb85": [
+    "Réessayez. Si l’échec persiste, quelque chose entre cet appareil et ",
+    ["host"],
+    " intercepte peut-être la connexion."
+  ],
   "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
@@ -2793,8 +2836,8 @@
     "."
   ],
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
-  "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
   "d794ec1b0592d85a": "Cet appareil",
+  "5967d9fb45f1c6df": "Serveur de signalisation",
   "77cf0dd437e97fc8": ["T3 Code sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
@@ -2851,6 +2894,9 @@
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
+  "5a7cbcbadc27f00c": "Le lien d’appairage chiffré de bout en bout n’est pas valide.",
+  "cb9c12e00996bc81": "Ce lien d’appairage concerne un autre environnement.",
+  "b9ceafd711259947": "Cet appareil n’a pas pu enregistrer ses clés de chiffrement de bout en bout.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
@@ -2888,8 +2934,15 @@
     ["connectionId"],
     " n’est pas une connexion SSH."
   ],
+  "f3893d7897fdd757": [
+    "Le profil de connexion ",
+    ["connectionId"],
+    " n’est pas une connexion chiffrée de bout en bout."
+  ],
+  "be649ad42f1eb499": "Cet appareil n’a pas pu lire ses clés de chiffrement de bout en bout.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
+  "5d2aad09bd7bf673": "Chiffré de bout en bout",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
   "29896686c8f8f380": [["host"], " n’a pas répondu pendant la configuration de la connexion."],
   "9d272cd97e977ff6": [["host"], " n’a pas répondu à une vérification de l’état de la connexion."],
@@ -2967,6 +3020,7 @@
     ["timeoutMs"],
     " ms."
   ],
+  "73460876fff0f445": "Ce n’est pas encore disponible via une connexion chiffrée de bout en bout.",
   "62111f83eab9de94": [
     "Le point de terminaison distant de l’environnement a renvoyé une réponse non valide depuis ",
     ["url"],
@@ -2988,6 +3042,27 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " a envoyé une configuration de serveur incompatible."],
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
+  "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
+  "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
+  "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
+  "df3c58a6f5845669": ["Impossible de joindre le serveur de signalisation de ", ["host"], "."],
+  "9b9b20770837e94d": [
+    ["host"],
+    " n’a pas répondu au lien d’appairage. Le lien a peut-être expiré ou déjà été utilisé."
+  ],
+  "5b45e7e86f2557ad": [
+    ["host"],
+    " n’a pas répondu. Il est peut-être hors ligne, ou l’accès de cet appareil a été révoqué."
+  ],
+  "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
+  "3a5ecb99c87750a8": ["Impossible d’ouvrir une connexion directe vers ", ["host"], "."],
+  "dc3efbc60cefa2fe": [
+    "Le certificat présenté par ",
+    ["host"],
+    " ne correspond pas à sa réponse signée."
+  ],
+  "a11a4099b6f03ca8": "Ce navigateur ne peut pas indiquer le certificat de la connexion, qui ne peut donc pas être vérifié. Utilisez l’app de bureau ou un navigateur basé sur Chromium.",
+  "8797980903924fdc": "L’offre de connexion est trop volumineuse pour le serveur de signalisation.",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
   "e8e07f50232cd188": "0 octet",
   "355422b3b11276a5": [["size"], " Ko"],
@@ -9559,6 +9634,32 @@
   "984c25ffcae69300": "Ajouter le backend",
   "08570ee0982df89d": "Appairage...",
   "3bbae7c96b6cbfc3": "Ouvrir l’app",
+  "5c9bc3c8ca7931a7": "Lien d’appairage non valide",
+  "6ca70ec0f4e93e33": "Connectez-vous d’abord",
+  "9e4284ebaa391475": "Cette page est servie par un environnement auquel ce navigateur n’est pas connecté ; il ne peut donc pas enregistrer un autre environnement. Connectez-vous-y d’abord puis rouvrez le lien, ou collez le lien dans Ajouter un environnement dans l’app de bureau.",
+  "fd6eabcb3815f0f7": "Échec de l’appairage.",
+  "50bf53918a606cf3": "Environnement appairé",
+  "fac0370598159b17": "Appairer avec un environnement ?",
+  "a65fe5e19985fbb1": "L’environnement est enregistré sur cet appareil et se connecte avec un chiffrement de bout en bout.",
+  "8382a9fb06eae5af": "Appairage via une connexion chiffrée de bout en bout. Cela peut prendre jusqu’à une demi-minute.",
+  "d0574ce7948ce1c7": "Ce lien ajoute un environnement à cet appareil via une connexion chiffrée de bout en bout. Ne continuez que si vous faites confiance à la personne qui l’a envoyé.",
+  "54aa046892677e0e": "Réessayer",
+  "cfc51a040cf86907": "Appairer",
+  "11a298416a36ee50": [
+    "Serveur de signalisation : ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Il relaie les messages mais ne peut pas lire la connexion."
+  ],
+  "cce5e012d609e7f7": "Nom de cet appareil",
+  "1a08ae402bba75da": "Affiché dans la liste Partage et accès de l’environnement.",
+  "47ae944bcaf9f3a6": "Si l’environnement a déjà accepté ce lien, demandez-en un nouveau avant de réessayer.",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -11035,7 +11136,6 @@
   "99203222db28dd1c": "Cette copie est en lecture seule.",
   "be370e07948a1bd6": ["Ouvrir sur ", ["machine"]],
   "8b89c0dbe806dc05": ["Impossible de déplacer vers ", ["machine"]],
-  "54aa046892677e0e": "Réessayer",
   "ad21c43bec138cbf": ["Impossible de déplacer le fil vers ", ["machine"]],
   "eb1ec0903b8ed338": "Cette machine n’a aucune machine associée.",
   "36b67972144524cb": "Associez-en une dans les Paramètres",
@@ -12015,6 +12115,11 @@
   "98d972592024c01a": "Impossible d’ouvrir le lien",
   "66c2203e8ec53f5e": "Impossible d’ajouter le backend",
   "54012076139dd46f": "Échec de l’ajout du backend.",
+  "730edb38c2411363": [
+    "Appairer avec un environnement via une connexion chiffrée de bout en bout, signalée par ",
+    ["ntfyHost"],
+    " ?"
+  ],
   "aed00530c8bb0c82": ["Ajouter le backend à l’adresse ", ["origin"], " ?"],
   "f27e279e67a9c931": "Backend ajouté",
   "7a8dae29148e27a5": "L’environnement est enregistré et se reconnectera au démarrage de l’app.",
@@ -15628,6 +15733,18 @@
   "b8202934a70c3f04": "Appairez un autre environnement à ce client.",
   "6376c778fad07067": "Saisissez un hôte de backend et un code d’appairage.",
   "b9ef8b708adba03c": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
+  "2a6c3fd365abfec2": [
+    "Appairage chiffré de bout en bout. La signalisation passe par ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ", qui ne peut pas lire la connexion. Les fichiers, images et aperçus ne sont pas encore disponibles par ce biais."
+  ],
   "e147ee6a5a38e6cd": "Hôte",
   "5e11277c0af743da": "Collez ici une URL d’appairage complète pour remplir automatiquement les deux champs.",
   "5cb52026e1ff75f1": "Hôte ou alias SSH",
@@ -16435,6 +16552,7 @@
   "30da3cd3e5597bc9": "À essayer",
   "23f769dd2971059d": "Réessayer maintenant",
   "0d67a123a8dd869d": "Copier les diagnostics",
+  "230e1850b16b1f7e": "Retirer de cet appareil…",
   "cc02b788b6488cf4": "Activez l’accès réseau pour détecter Tailscale.",
   "0c2a66276421595f": "Démarrez Tailscale pour configurer l’accès HTTPS via MagicDNS.",
   "7435b85fbb6eabfe": ["Téléchargement de la mise à jour ", ["version"]],
@@ -16443,6 +16561,7 @@
   "bc180ba81f137d59": "Mise à jour disponible",
   "9cbd84a5ede57a8d": "L’hôte ou l’alias SSH est obligatoire.",
   "f3e39020b6a86231": "Le port SSH doit être compris entre 1 et 65535.",
+  "8c8e7894072a2e4a": "Ce lien d’appairage chiffré de bout en bout est incomplet ou endommagé. Copiez de nouveau le lien entier.",
   "55db22de95835682": "Saisissez un hôte de backend.",
   "c6acf88eaa6bb6a3": "Saisissez un code d’appairage.",
   "52d8d9d6e2c07f51": "Échec de la connexion à l’hôte SSH.",
@@ -17049,6 +17168,7 @@
     ["back"]
   ],
   "af62f47adc48f93d": "Publique",
+  "b2920325e069bcda": "Chiffré de bout en bout",
   "49176210c2822002": "Désactivés",
   "0fe287ef0e9482b7": "Mise à jour requise",
   "b3f75956c0383b83": "Expirée",

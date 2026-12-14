@@ -327,6 +327,11 @@ export function SavedBackendListRow({
               hostLabel={environment.label}
               diagnosis={diagnosis}
               onRetry={() => void retryNow(environmentId)}
+              onRemove={
+                connectionState.lastFailure?.failureCause === "rtc_keys_missing"
+                  ? () => onRemove(environment)
+                  : undefined
+              }
             />
           ) : null}
           {routesOpen && (

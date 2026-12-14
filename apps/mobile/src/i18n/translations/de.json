@@ -7198,10 +7198,20 @@
     ["host"],
     " hat den Anmeldenachweis dieses Geräts abgelehnt"
   ],
+  "983f3e3a48d5ffc0": ["Dieses Gerät hat seine Schlüssel für ", ["host"], " verloren"],
+  "b9482ae29c02783b": ["Der Signalisierungsserver für ", ["host"], " hat nicht geantwortet"],
+  "0bdc021cb93821d7": ["T3 Code auf ", ["host"], " hat nicht geantwortet"],
+  "103cf48447a5ec1a": "Antworten vom Signalisierungsserver haben die Prüfung nicht bestanden",
+  "2fe6017700e0d11b": ["T3 Code auf ", ["host"], " hat die Verbindung abgelehnt"],
+  "5362a96a3ff2e4fa": ["Dieses Gerät konnte keine direkte Verbindung zu ", ["host"], " herstellen"],
+  "d06779281ef7145f": [
+    "Die Verbindung zu ",
+    ["host"],
+    " hat die Sicherheitsprüfung nicht bestanden"
+  ],
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
   "51ae508ed80acee6": ["T3 Code auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
-  "0bdc021cb93821d7": ["T3 Code auf ", ["host"], " hat nicht geantwortet"],
   "b3fb340aca1c3cf1": "Verbinde dieses Gerät mit dem Internet. T3 Code verbindet sich von selbst neu.",
   "2cdb53a074eaf3e2": ["Aktualisiere T3 Code auf ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -7235,6 +7245,43 @@
     ["host"],
     " oder kopple dieses Gerät erneut."
   ],
+  "9b8e06d50c2d3605": [
+    "Kopple dieses Gerät erneut mit einem neuen Kopplungslink von ",
+    ["host"],
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Prüfe, ob dieses Gerät den ntfy-Server erreicht, über den ",
+    ["host"],
+    " signalisiert."
+  ],
+  "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
+  "f3b223e1dd2cd203": [
+    "Stelle sicher, dass T3 Code auf ",
+    ["host"],
+    " läuft und der Ende-zu-Ende-verschlüsselte Zugriff aktiviert ist."
+  ],
+  "211521ab2e65ef78": [
+    "Wurde der Zugriff dieses Geräts auf ",
+    ["host"],
+    " widerrufen, kopple es erneut mit einem neuen Kopplungslink."
+  ],
+  "6ff57ed68fe32528": [
+    "Etwas anderes als ",
+    ["host"],
+    " hat geantwortet, und dieses Gerät hat es ignoriert. Versuche es erneut; passiert das wiederholt, verändert der Signalisierungsserver möglicherweise Nachrichten."
+  ],
+  "7ebefb00d66db23d": [
+    "Aktualisiere T3 Code auf diesem Gerät und auf ",
+    ["host"],
+    ", damit beide kompatible Versionen nutzen."
+  ],
+  "c39d2aae158282fd": "Beide Geräte brauchen einen Netzwerkweg zueinander: dasselbe LAN, Tailscale oder öffentliches IPv6.",
+  "6dd7045228d8fb85": [
+    "Erneut versuchen. Schlägt es weiter fehl, fängt möglicherweise etwas zwischen diesem Gerät und ",
+    ["host"],
+    " die Verbindung ab."
+  ],
   "66be29976146fa46": "Starte T3 Code auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",
@@ -7256,7 +7303,7 @@
     "."
   ],
   "af6e26f55b8534f4": ["Stelle sicher, dass T3 Code auf ", ["host"], " läuft."],
-  "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
+  "5967d9fb45f1c6df": "Signalisierungsserver",
   "77cf0dd437e97fc8": ["T3 Code auf ", ["host"]],
   "19525502f7f9d83d": "Ursache",
   "142615b813f083e3": "HTTP-Status",
@@ -7309,6 +7356,9 @@
     ["host"],
     ", einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu."
   ],
+  "5a7cbcbadc27f00c": "Der Ende-zu-Ende-verschlüsselte Kopplungslink ist ungültig.",
+  "cb9c12e00996bc81": "Dieser Kopplungslink gehört zu einer anderen Umgebung.",
+  "b9ceafd711259947": "Dieses Gerät konnte seine Ende-zu-Ende-Schlüssel nicht speichern.",
   "9e0bfb0117e752dd": "Die URL der Umgebung ist ungültig.",
   "78b74c9039fcde9a": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
@@ -7339,8 +7389,15 @@
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
   "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
+  "f3893d7897fdd757": [
+    "Das Verbindungsprofil ",
+    ["connectionId"],
+    " ist keine Ende-zu-Ende-verschlüsselte Verbindung."
+  ],
+  "be649ad42f1eb499": "Dieses Gerät konnte seine Ende-zu-Ende-Schlüssel nicht lesen.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote-Verbindung",
+  "5d2aad09bd7bf673": "Ende-zu-Ende-verschlüsselt",
   "8e52844c1ee827e5": ["Die Verbindung zu ", ["host"], " ist unerwartet fehlgeschlagen."],
   "29896686c8f8f380": [["host"], " hat während der Verbindungseinrichtung nicht geantwortet."],
   "9d272cd97e977ff6": [["host"], " hat auf eine Verbindungsprüfung nicht geantwortet."],
@@ -7420,6 +7477,7 @@
     ["timeoutMs"],
     " ms."
   ],
+  "73460876fff0f445": "Das ist über eine Ende-zu-Ende-verschlüsselte Verbindung noch nicht verfügbar.",
   "62111f83eab9de94": [
     "Der Endpunkt der Remote-Umgebung hat eine ungültige Antwort von ",
     ["url"],
@@ -7441,6 +7499,27 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " hat eine inkompatible Serverkonfiguration gesendet."],
   "e64a058cde21bcdc": "Aktualisiere Client und Server auf kompatible Versionen.",
+  "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
+  "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
+  "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
+  "df3c58a6f5845669": ["Der Signalisierungsserver für ", ["host"], " ist nicht erreichbar."],
+  "9b9b20770837e94d": [
+    ["host"],
+    " hat auf den Kopplungslink nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
+  ],
+  "5b45e7e86f2557ad": [
+    ["host"],
+    " hat nicht geantwortet. Die Umgebung ist vielleicht offline, oder der Zugriff dieses Geräts wurde widerrufen."
+  ],
+  "f2d73ef5339dd048": [["count"], " Antworten haben die Prüfung nicht bestanden."],
+  "3a5ecb99c87750a8": ["Keine direkte Verbindung zu ", ["host"], " möglich."],
+  "dc3efbc60cefa2fe": [
+    "Das Zertifikat von ",
+    ["host"],
+    " passt nicht zu seiner signierten Antwort."
+  ],
+  "a11a4099b6f03ca8": "Dieser Browser kann das Zertifikat der Verbindung nicht melden, daher lässt es sich nicht prüfen. Nutze die Desktop-App oder einen Chromium-basierten Browser.",
+  "8797980903924fdc": "Das Verbindungsangebot ist zu groß für den Signalisierungsserver.",
   "2682ac8c9cb59733": "Upload fehlgeschlagen. Zum Wiederholen tippen.",
   "e8e07f50232cd188": "0 Byte",
   "355422b3b11276a5": [["size"], " KB"],

@@ -23,6 +23,19 @@ export const connectPairing = createRuntimeCommand(connectionAtomRuntime, {
     ),
 });
 
+export const connectRtcPairing = createRuntimeCommand(connectionAtomRuntime, {
+  label: "web:connection:connect-rtc-pairing",
+  scheduler: onboardingScheduler,
+  concurrency: {
+    mode: "singleFlight",
+    key: (input: ConnectionOnboarding.RtcPairingInput) => input.pairingLink,
+  },
+  execute: (input: ConnectionOnboarding.RtcPairingInput) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.registerRtcPairing(input)),
+    ),
+});
+
 export const connectSshEnvironment = createRuntimeCommand(connectionAtomRuntime, {
   label: "web:connection:connect-ssh",
   scheduler: onboardingScheduler,

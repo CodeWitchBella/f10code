@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { pipe } from "effect/Function";
-import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { ChevronsLeftRightEllipsisIcon, LockIcon, PlusIcon, TerminalIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -14,6 +14,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 
 import { cn } from "../../lib/utils";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
@@ -42,8 +43,11 @@ import { Button } from "../ui/button";
 import { AnimatedHeight } from "../AnimatedHeight";
 import {
   connectPairing as connectPairingAtom,
+  connectRtcPairing as connectRtcPairingAtom,
   connectSshEnvironment as connectSshEnvironmentAtom,
 } from "~/connection/onboarding";
+import { defaultDeviceLabel } from "~/connection/clientMetadata";
+import { currentClientMetadata } from "~/connection/platform";
 import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import type { EnvironmentPresentation } from "~/state/environments";
@@ -57,6 +61,7 @@ import {
   threadJumpIndexFromCommand,
 } from "../../keybindings";
 import {
+  INVALID_RTC_PAIRING_LINK,
   parseManualDesktopSshTarget,
   parsePairingUrlFields,
   parseRemotePairingFields,
@@ -93,6 +98,7 @@ export function AddEnvironmentDialog({
   const desktopBridge = window.desktopBridge;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
+  const connectRtcPairing = useAtomCommand(connectRtcPairingAtom, { reportFailure: false });
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
     reportFailure: false,
   });
@@ -116,6 +122,9 @@ export function AddEnvironmentDialog({
   const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
+  // Null until edited; the default is read only once an RTC link is pasted.
+  const [rtcDeviceLabel, setRtcDeviceLabel] = useState<string | null>(null);
+  const rtcPairingLink = parseRtcPairingLink(savedBackendHost.trim());
   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState("");
   const [savedBackendSshPort, setSavedBackendSshPort] = useState("");
@@ -158,6 +167,7 @@ export function AddEnvironmentDialog({
       setSavedBackendMode("remote");
       setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
+      setRtcDeviceLabel(null);
       setSavedBackendSshHost("");
       setSavedBackendSshUsername("");
       setSavedBackendSshPort("");
@@ -242,10 +252,23 @@ export function AddEnvironmentDialog({
     }
 
     const expected = routeTarget ?? prefill;
-    const result = await connectPairing({
-      ...remotePairingInput,
-      ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
-    });
+    const expectedEnvironment = expected ? { expectedEnvironmentId: expected.environmentId } : {};
+    const label =
+      remotePairingInput.kind === "rtc"
+        ? (rtcDeviceLabel ?? defaultDeviceLabel(currentClientMetadata())).trim()
+        : "";
+    const result =
+      remotePairingInput.kind === "rtc"
+        ? await connectRtcPairing({
+            pairingLink: remotePairingInput.pairingLink,
+            ...(label ? { label } : {}),
+            ...expectedEnvironment,
+          })
+        : await connectPairing({
+            host: remotePairingInput.host,
+            pairingCode: remotePairingInput.pairingCode,
+            ...expectedEnvironment,
+          });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
@@ -415,9 +438,46 @@ export function AddEnvironmentDialog({
     );
   };
 
+  const renderRtcPairingFields = (ntfyHost: string) => (
+    <div className="space-y-3 rounded-lg border border-border/60 p-3">
+      <div className="flex items-start gap-2">
+        <LockIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          <T>
+            End-to-end encrypted pairing. Signaling goes through{" "}
+            <span className="font-medium text-foreground">
+              <Var>{ntfyHost}</Var>
+            </span>
+            , which can't read the connection. Files, images, and previews are not available over it
+            yet.
+          </T>
+        </p>
+      </div>
+      <label className="block">
+        <span className="mb-1.5 block text-xs font-medium text-foreground">
+          <T>This device's name</T>
+        </span>
+        <Input
+          value={rtcDeviceLabel ?? defaultDeviceLabel(currentClientMetadata())}
+          onChange={(event) => setRtcDeviceLabel(event.target.value)}
+          maxLength={80}
+          disabled={isAddingSavedBackend}
+          spellCheck={false}
+        />
+        <span className="mt-1 block text-2xs text-muted-foreground">
+          <T>Shown in the environment's Sharing & access list.</T>
+        </span>
+      </label>
+    </div>
+  );
   const renderRemoteFields = () => (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+      <div
+        className={cn(
+          "grid gap-3",
+          rtcPairingLink._tag === "NotRtc" && "sm:grid-cols-[minmax(0,1fr)_10rem]",
+        )}
+      >
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
             <T>Host</T>
@@ -430,24 +490,32 @@ export function AddEnvironmentDialog({
             spellCheck={false}
           />
         </label>
-        <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-foreground">
-            <T>Pairing code</T>
+        {rtcPairingLink._tag === "NotRtc" ? (
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-medium text-foreground">
+              <T>Pairing code</T>
+            </span>
+            <Input
+              value={savedBackendPairingCode}
+              onChange={(event) => setSavedBackendPairingCode(event.target.value)}
+              placeholder={gt`PAIRCODE`}
+              disabled={isAddingSavedBackend}
+              spellCheck={false}
+            />
+          </label>
+        ) : null}
+      </div>
+      {rtcPairingLink._tag === "Valid" ? (
+        renderRtcPairingFields(new URL(rtcPairingLink.fragment.nt).host)
+      ) : rtcPairingLink._tag === "Invalid" ? (
+        <p className="text-xs text-destructive">{m(INVALID_RTC_PAIRING_LINK)}</p>
+      ) : (
+        <div>
+          <span className="mt-1 block text-2xs text-muted-foreground">
+            <T>Paste a full pairing URL here to fill both fields automatically.</T>
           </span>
-          <Input
-            value={savedBackendPairingCode}
-            onChange={(event) => setSavedBackendPairingCode(event.target.value)}
-            placeholder={gt`PAIRCODE`}
-            disabled={isAddingSavedBackend}
-            spellCheck={false}
-          />
-        </label>
-      </div>
-      <div>
-        <span className="mt-1 block text-2xs text-muted-foreground">
-          <T>Paste a full pairing URL here to fill both fields automatically.</T>
-        </span>
-      </div>
+        </div>
+      )}
     </div>
   );
   const renderRemoteModeBody = () => (

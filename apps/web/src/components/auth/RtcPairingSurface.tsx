@@ -1,0 +1,174 @@
+import type { RtcPairingLinkFragment } from "@t3tools/contracts";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useNavigate } from "@tanstack/react-router";
+import { T, useGT, Var } from "gt-react";
+import { useState } from "react";
+
+import { defaultDeviceLabel } from "../../connection/clientMetadata";
+import { connectRtcPairing } from "../../connection/onboarding";
+import { currentClientMetadata } from "../../connection/platform";
+import { m } from "../../i18n/messages";
+import type { RtcPairingHost, RtcPairingRequest } from "../../rtc/rtcPairingGate";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { INVALID_RTC_PAIRING_LINK } from "../settings/ConnectionsSettings.logic";
+import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+
+type Status = "confirm" | "pairing" | "paired" | "error";
+
+/** Pairs with an environment from an end-to-end encrypted (RTC) pairing link opened at /pair. */
+export function RtcPairingSurface({
+  request,
+  host,
+}: {
+  readonly request: RtcPairingRequest;
+  readonly host: RtcPairingHost;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const pair = useAtomCommand(connectRtcPairing, { reportFailure: false });
+  const [label, setLabel] = useState(() => defaultDeviceLabel(currentClientMetadata()));
+  const [status, setStatus] = useState<Status>("confirm");
+  const [errorMessage, setErrorMessage] = useState("");
+  const openApp = () => void navigate({ to: "/", replace: true });
+
+  if (request._tag === "Invalid") {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          title={gt`Pairing link not valid`}
+          description={m(INVALID_RTC_PAIRING_LINK)}
+        />
+        <div className="mt-6">
+          <Button size="sm" variant="outline" onClick={openApp}>
+            <T>Open app</T>
+          </Button>
+        </div>
+      </StandalonePage>
+    );
+  }
+
+  const ntfyHost = new URL(request.fragment.nt).host;
+
+  if (host === "signed-out") {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          title={gt`Sign in first`}
+          description={gt`This page is served by an environment this browser isn't signed in to, so it can't save another environment. Sign in to it first and open the link again, or paste the link into Add environment in the desktop app.`}
+        />
+      </StandalonePage>
+    );
+  }
+
+  const submit = async () => {
+    setStatus("pairing");
+    setErrorMessage("");
+    const trimmed = label.trim();
+    const result = await pair({
+      pairingLink: formatFragment(request.fragment),
+      ...(trimmed ? { label: trimmed } : {}),
+    });
+    if (result._tag === "Success") {
+      setStatus("paired");
+      return;
+    }
+    const error = squashAtomCommandFailure(result);
+    setErrorMessage(
+      error instanceof Error
+        ? (thrownErrorMessage(error, m) ?? error.message)
+        : gt`Pairing failed.`,
+    );
+    setStatus("error");
+  };
+
+  return (
+    <StandalonePage>
+      <StandalonePageHeader
+        title={
+          status === "paired"
+            ? gt`Environment paired`
+            : status === "error"
+              ? gt`Pairing failed`
+              : gt`Pair with an environment?`
+        }
+        description={
+          status === "paired"
+            ? gt`The environment is saved on this device and connects end-to-end encrypted.`
+            : status === "pairing"
+              ? gt`Pairing over an end-to-end encrypted connection. This can take up to half a minute.`
+              : gt`This link adds an environment to this device over an end-to-end encrypted connection. Continue only if you trust whoever sent it.`
+        }
+      />
+
+      <div className="mt-5 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
+        <T>
+          Signaling server:{" "}
+          <span className="font-mono text-foreground/80">
+            <Var>{ntfyHost}</Var>
+          </span>
+          . It passes messages along but can't read the connection.
+        </T>
+      </div>
+
+      {status === "confirm" || status === "error" ? (
+        <div className="mt-5 space-y-2">
+          <label className="text-sm font-medium" htmlFor="rtc-pairing-label">
+            <T>This device's name</T>
+          </label>
+          <Input
+            id="rtc-pairing-label"
+            autoComplete="off"
+            maxLength={80}
+            nativeInput
+            onChange={(event) => setLabel(event.currentTarget.value)}
+            spellCheck={false}
+            value={label}
+          />
+          <p className="text-xs text-muted-foreground">
+            <T>Shown in the environment's Sharing & access list.</T>
+          </p>
+        </div>
+      ) : null}
+
+      {status === "error" ? (
+        <Alert variant="error" className="mt-5">
+          <AlertDescription>
+            {errorMessage}{" "}
+            <T>If the environment already accepted this link, ask for a new one before retrying.</T>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        {status === "confirm" || status === "error" ? (
+          <>
+            <Button size="sm" onClick={() => void submit()}>
+              {status === "error"
+                ? gt`Try again`
+                : gt({ context: "verb, button that pairs this device with an environment" })`Pair`}
+            </Button>
+            <Button size="sm" variant="outline" onClick={openApp}>
+              <T>Cancel</T>
+            </Button>
+          </>
+        ) : status === "pairing" ? (
+          <Button disabled size="sm">
+            <T>Pairing...</T>
+          </Button>
+        ) : (
+          <Button size="sm" onClick={openApp}>
+            <T>Open app</T>
+          </Button>
+        )}
+      </div>
+    </StandalonePage>
+  );
+}
+
+function formatFragment(fragment: RtcPairingLinkFragment) {
+  return `#${new URLSearchParams({ ...fragment }).toString()}`;
+}

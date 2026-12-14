@@ -3370,10 +3370,16 @@
   "4f999b756625e3c9": ["Dostęp tego urządzenia do ", ["host"], " został odwołany"],
   "2c0262f6931c8c4d": ["T3 Code na ", ["host"], " nie otrzymał logowania tego urządzenia"],
   "133b5b6c6db541b9": ["T3 Code na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
+  "983f3e3a48d5ffc0": ["To urządzenie utraciło klucze do ", ["host"]],
+  "b9482ae29c02783b": ["Serwer sygnalizacyjny dla ", ["host"], " nie odpowiedział"],
+  "0bdc021cb93821d7": ["T3 Code na ", ["host"], " nie odpowiedział"],
+  "103cf48447a5ec1a": "Odpowiedzi z serwera sygnalizacyjnego nie przeszły weryfikacji",
+  "2fe6017700e0d11b": ["T3 Code na ", ["host"], " odrzucił połączenie"],
+  "5362a96a3ff2e4fa": ["To urządzenie nie mogło otworzyć bezpośredniego połączenia z ", ["host"]],
+  "d06779281ef7145f": ["Połączenie z ", ["host"], " nie przeszło kontroli bezpieczeństwa"],
   "0e7c41f9168ff3d4": "To urządzenie nie mogło przygotować połączenia",
   "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
   "51ae508ed80acee6": ["T3 Code na ", ["host"], " nie zaakceptował tego urządzenia"],
-  "0bdc021cb93821d7": ["T3 Code na ", ["host"], " nie odpowiedział"],
   "b3fb340aca1c3cf1": "Połącz to urządzenie z internetem. T3 Code połączy się ponownie samodzielnie.",
   "2cdb53a074eaf3e2": ["Zaktualizuj T3 Code na ", ["host"], "."],
   "1bac9f2b328d0f1a": [
@@ -3407,6 +3413,39 @@
     ["host"],
     " albo sparuj to urządzenie ponownie."
   ],
+  "9b8e06d50c2d3605": ["Sparuj to urządzenie ponownie nowym linkiem parowania z ", ["host"], "."],
+  "78d3783ca7064ddd": [
+    "Sprawdź, czy to urządzenie ma dostęp do serwera ntfy, przez który sygnalizuje ",
+    ["host"],
+    "."
+  ],
+  "908211dc25baaa25": "Spróbuj ponownie. Jeśli nadal się nie udaje, skopiuj diagnostykę.",
+  "f3b223e1dd2cd203": [
+    "Upewnij się, że T3 Code działa na ",
+    ["host"],
+    " i ma włączony dostęp szyfrowany end-to-end."
+  ],
+  "211521ab2e65ef78": [
+    "Jeśli dostęp tego urządzenia do ",
+    ["host"],
+    " został cofnięty, sparuj je ponownie nowym linkiem parowania."
+  ],
+  "6ff57ed68fe32528": [
+    "Odpowiedziało coś innego niż ",
+    ["host"],
+    ", a to urządzenie to zignorowało. Spróbuj ponownie; jeśli to się powtarza, serwer sygnalizacyjny może zmieniać wiadomości."
+  ],
+  "7ebefb00d66db23d": [
+    "Zaktualizuj T3 Code na tym urządzeniu i na ",
+    ["host"],
+    ", aby działały zgodne wersje."
+  ],
+  "c39d2aae158282fd": "Oba urządzenia potrzebują ścieżki sieciowej do siebie: tej samej sieci LAN, Tailscale lub publicznego IPv6.",
+  "6dd7045228d8fb85": [
+    "Spróbuj ponownie. Jeśli nadal się nie udaje, coś między tym urządzeniem a ",
+    ["host"],
+    " może przechwytywać połączenie."
+  ],
   "66be29976146fa46": "Uruchom ponownie T3 Code na tym urządzeniu.",
   "a06bdd94d9a766d7": [
     "Jeśli nadal się nie udaje, usuń ",
@@ -3428,8 +3467,8 @@
     "."
   ],
   "af6e26f55b8534f4": ["Upewnij się, że na ", ["host"], " działa T3 Code."],
-  "908211dc25baaa25": "Spróbuj ponownie. Jeśli nadal się nie udaje, skopiuj diagnostykę.",
   "d794ec1b0592d85a": "To urządzenie",
+  "5967d9fb45f1c6df": "Serwer sygnalizacyjny",
   "77cf0dd437e97fc8": ["T3 Code na ", ["host"]],
   "19525502f7f9d83d": "Przyczyna",
   "142615b813f083e3": "Status HTTP",
@@ -3484,6 +3523,9 @@
     ["host"],
     ", innej maszyny. Dodaj go zamiast tego jako osobne środowisko."
   ],
+  "5a7cbcbadc27f00c": "Link parowania szyfrowanego end-to-end jest nieprawidłowy.",
+  "cb9c12e00996bc81": "Ten link parowania dotyczy innego środowiska.",
+  "b9ceafd711259947": "To urządzenie nie mogło zapisać swoich kluczy szyfrowania end-to-end.",
   "9e0bfb0117e752dd": "Adres URL środowiska jest nieprawidłowy.",
   "78b74c9039fcde9a": "Edytować można tylko środowiska z zapisanym tokenem bearer.",
   "3aebd53b885b54da": "Zapisane poświadczenie bearer jest niedostępne.",
@@ -3513,8 +3555,15 @@
   "dbd54874f8c4c135": "Kolejność tras musi zawierać każdą zapisaną trasę dokładnie raz.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
   "da5aa1c1c5cb3638": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem SSH."],
+  "f3893d7897fdd757": [
+    "Profil połączenia ",
+    ["connectionId"],
+    " nie jest połączeniem szyfrowanym end-to-end."
+  ],
+  "be649ad42f1eb499": "To urządzenie nie mogło odczytać swoich kluczy szyfrowania end-to-end.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Zdalny link",
+  "5d2aad09bd7bf673": "Szyfrowane end-to-end",
   "8e52844c1ee827e5": ["Połączenie z ", ["host"], " nieoczekiwanie się nie powiodło."],
   "29896686c8f8f380": [["host"], " nie odpowiedział podczas konfigurowania połączenia."],
   "9d272cd97e977ff6": [["host"], " nie odpowiedział na kontrolę stanu połączenia."],
@@ -3592,6 +3641,7 @@
     ["timeoutMs"],
     " ms."
   ],
+  "73460876fff0f445": "Ta funkcja nie jest jeszcze dostępna przez połączenie szyfrowane end-to-end.",
   "62111f83eab9de94": [
     "Zdalny punkt końcowy środowiska zwrócił nieprawidłową odpowiedź z ",
     ["url"],
@@ -3613,6 +3663,27 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " wysłał niezgodną konfigurację serwera."],
   "e64a058cde21bcdc": "Zaktualizuj klienta i serwer do zgodnych wersji.",
+  "796957808d18cdd1": "To urządzenie utraciło klucze do tego środowiska. Sparuj je ponownie nowym linkiem parowania.",
+  "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
+  "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
+  "df3c58a6f5845669": ["Nie można połączyć się z serwerem sygnalizacyjnym dla ", ["host"], "."],
+  "9b9b20770837e94d": [
+    ["host"],
+    " nie odpowiedział na link parowania. Link mógł wygasnąć lub zostać już użyty."
+  ],
+  "5b45e7e86f2557ad": [
+    ["host"],
+    " nie odpowiedział. Może być offline albo dostęp tego urządzenia został cofnięty."
+  ],
+  "f2d73ef5339dd048": ["Odebrane odpowiedzi, które nie przeszły weryfikacji: ", ["count"], "."],
+  "3a5ecb99c87750a8": ["Nie można otworzyć bezpośredniego połączenia z ", ["host"], "."],
+  "dc3efbc60cefa2fe": [
+    "Certyfikat przedstawiony przez ",
+    ["host"],
+    " nie zgadza się z jego podpisaną odpowiedzią."
+  ],
+  "a11a4099b6f03ca8": "Ta przeglądarka nie potrafi podać certyfikatu połączenia, więc nie można go zweryfikować. Użyj aplikacji desktopowej lub przeglądarki opartej na Chromium.",
+  "8797980903924fdc": "Oferta połączenia jest za duża dla serwera sygnalizacyjnego.",
   "2682ac8c9cb59733": "Nie udało się przesłać. Dotknij, aby spróbować ponownie.",
   "e8e07f50232cd188": "0 bajtów",
   "355422b3b11276a5": [["size"], " KB"],
@@ -10460,6 +10531,32 @@
   "984c25ffcae69300": "Dodaj backend",
   "08570ee0982df89d": "Parowanie...",
   "3bbae7c96b6cbfc3": "Otwórz aplikację",
+  "5c9bc3c8ca7931a7": "Nieprawidłowy link parowania",
+  "6ca70ec0f4e93e33": "Najpierw się zaloguj",
+  "9e4284ebaa391475": "Tę stronę udostępnia środowisko, w którym ta przeglądarka nie jest zalogowana, więc nie może zapisać innego środowiska. Najpierw się w nim zaloguj i otwórz link ponownie albo wklej link w Dodaj środowisko w aplikacji desktopowej.",
+  "fd6eabcb3815f0f7": "Parowanie nie powiodło się.",
+  "50bf53918a606cf3": "Środowisko sparowane",
+  "fac0370598159b17": "Sparować ze środowiskiem?",
+  "a65fe5e19985fbb1": "Środowisko jest zapisane na tym urządzeniu i łączy się z szyfrowaniem end-to-end.",
+  "8382a9fb06eae5af": "Parowanie przez połączenie szyfrowane end-to-end. Może to potrwać do pół minuty.",
+  "d0574ce7948ce1c7": "Ten link dodaje środowisko do tego urządzenia przez połączenie szyfrowane end-to-end. Kontynuuj tylko, jeśli ufasz nadawcy.",
+  "54aa046892677e0e": "Spróbuj ponownie",
+  "cfc51a040cf86907": "Sparuj",
+  "11a298416a36ee50": [
+    "Serwer sygnalizacyjny: ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Przekazuje wiadomości, ale nie może odczytać połączenia."
+  ],
+  "cce5e012d609e7f7": "Nazwa tego urządzenia",
+  "1a08ae402bba75da": "Wyświetlana na liście Udostępnianie i dostęp środowiska.",
+  "47ae944bcaf9f3a6": "Jeśli środowisko już przyjęło ten link, poproś o nowy przed ponowną próbą.",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -11961,7 +12058,6 @@
   "99203222db28dd1c": "Ta kopia jest tylko do odczytu.",
   "be370e07948a1bd6": ["Otwórz na ", ["machine"]],
   "8b89c0dbe806dc05": ["Nie udało się przenieść na ", ["machine"]],
-  "54aa046892677e0e": "Spróbuj ponownie",
   "ad21c43bec138cbf": ["Nie udało się przenieść wątku na ", ["machine"]],
   "eb1ec0903b8ed338": "Ten komputer nie ma powiązanych komputerów.",
   "36b67972144524cb": "Powiąż jeden w Ustawieniach",
@@ -12990,6 +13086,11 @@
   "98d972592024c01a": "Nie udało się otworzyć linku",
   "66c2203e8ec53f5e": "Nie udało się dodać backendu",
   "54012076139dd46f": "Nie udało się dodać backendu.",
+  "730edb38c2411363": [
+    "Sparować ze środowiskiem przez połączenie szyfrowane end-to-end sygnalizowane przez ",
+    ["ntfyHost"],
+    "?"
+  ],
   "aed00530c8bb0c82": ["Dodać backend pod ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend dodany",
   "7a8dae29148e27a5": "Środowisko jest zapisane i połączy się ponownie przy uruchomieniu aplikacji.",
@@ -16909,6 +17010,18 @@
   "b8202934a70c3f04": "Sparuj inne środowisko z tym klientem.",
   "6376c778fad07067": "Wprowadź host backendu i kod parowania.",
   "b9ef8b708adba03c": "Użyj lokalnej konfiguracji SSH, agenta i tuneli dla backendu.",
+  "2a6c3fd365abfec2": [
+    "Parowanie szyfrowane end-to-end. Sygnalizacja przechodzi przez ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ", który nie może odczytać połączenia. Pliki, obrazy i podglądy nie są jeszcze przez nie dostępne."
+  ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Wklej tutaj pełny adres URL parowania, aby wypełnić oba pola automatycznie.",
   "5cb52026e1ff75f1": "Host SSH lub alias",
@@ -17748,6 +17861,7 @@
   "30da3cd3e5597bc9": "Co spróbować",
   "23f769dd2971059d": "Ponów teraz",
   "0d67a123a8dd869d": "Skopiuj diagnostykę",
+  "230e1850b16b1f7e": "Usuń z tego urządzenia…",
   "cc02b788b6488cf4": "Włącz dostęp do sieci, aby wykryć Tailscale.",
   "0c2a66276421595f": "Uruchom Tailscale, aby skonfigurować dostęp HTTPS przez MagicDNS.",
   "7435b85fbb6eabfe": ["Pobieranie aktualizacji ", ["version"]],
@@ -17756,6 +17870,7 @@
   "bc180ba81f137d59": "Dostępna aktualizacja",
   "9cbd84a5ede57a8d": "Wymagany jest host SSH lub alias.",
   "f3e39020b6a86231": "Port SSH musi mieścić się w zakresie od 1 do 65535.",
+  "8c8e7894072a2e4a": "Ten link parowania szyfrowanego end-to-end jest niekompletny lub uszkodzony. Skopiuj cały link ponownie.",
   "55db22de95835682": "Podaj host backendu.",
   "c6acf88eaa6bb6a3": "Podaj kod parowania.",
   "52d8d9d6e2c07f51": "Nie udało się połączyć z hostem SSH.",
@@ -18373,6 +18488,7 @@
     ["back"]
   ],
   "af62f47adc48f93d": "Publiczne",
+  "b2920325e069bcda": "Szyfrowane end-to-end",
   "49176210c2822002": "Wyłączona",
   "0fe287ef0e9482b7": "Wymagają aktualizacji",
   "b3f75956c0383b83": "Wygasło",
