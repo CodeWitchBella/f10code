@@ -1,9 +1,10 @@
 # Remote architecture
 
-Each connection joins a client to one environment over HTTP and WebSocket. Direct access, Tailscale,
-and SSH change how the client reaches the server; they do not introduce a different execution model.
-This fork has no hosted relay or tunnel (upstream's T3 Connect is removed), so every route is one
-the client reaches itself.
+Each connection joins a client to one environment over HTTP and WebSocket, or over a WebRTC data
+channel on the [end-to-end encrypted route](#end-to-end-encrypted-route). Direct access, Tailscale,
+SSH, and RTC change how the client reaches the server; they do not introduce a different execution
+model. This fork has no hosted relay or tunnel (upstream's T3 Connect is removed), so every route is
+one the client reaches itself.
 
 ## Identity is independent of the route
 
@@ -52,6 +53,39 @@ The hosted web app stores its connection catalog in the browser and connects dir
 environment without proxying traffic. A [hosted pairing URL](../../apps/web/src/hostedPairing.ts)
 puts the backend target in the query and the pairing secret in the URL fragment so the secret never
 reaches the hosted origin, then strips it from history.
+
+## End-to-end encrypted route
+
+An RTC route carries the app's `/ws` session over a WebRTC data channel signaled through an
+operator-hosted ntfy server. The wire format is
+[`packages/shared/src/rtc/protocol.ts`](../../packages/shared/src/rtc/protocol.ts) and the
+environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
+
+- **Only the environment and paired devices are trusted.** ntfy, a future TURN server, and the
+  network are not: every signaling body is signed and HPKE-sealed, the client checks the DTLS
+  certificate against the signed SDP, and logs carry failure categories only, never topics, codes,
+  tokens, or SDP. The hosted web app is not a supported client, because whoever serves the
+  JavaScript holds the keys.
+- **`kh` is mandatory.** The pairing code is 60 bits, so it is safe as an HPKE PSK only because the
+  client encrypts to keys it checked against `kh` from the link. Never accept a typed host and code
+  for RTC; that would need a PAKE.
+- **No HTTP descriptor.** Version compatibility travels as `srv` in the signed answer, and an
+  incompatible offer gets a signed, sealed refusal before any peer exists. Refusal reasons are open
+  strings so newer environments can add them.
+- **Spend the code last.** A pair offer reserves a peer slot and builds the peer and the sealed answer
+  before the pairing code is spent, so a failure leaves the link usable. Replay state is in memory
+  (a restart reopens the 60 s window); a full replay window refuses offers rather than evicting, and
+  a nonce is recorded only after its signature verifies.
+- **The topic prefix is part of the ntfy ACL.** Device mailboxes live under it, so the settings
+  service refuses to change it while any RTC device is live, on every update path.
+- **werift stays in [`RtcPeers`](../../apps/server/src/rtc/RtcPeers.ts)** so it can be replaced by
+  `node-datachannel`. It must keep `iceUseDefaultStunServer: false`, or it contacts a public STUN
+  server and stalls each answer.
+- **`/pair` must take an RTC link before cookie pairing.** The link's host is only the web app, so
+  cookie pairing would send the one-time code to the page's own server.
+  [`rtcPairingGate`](../../apps/web/src/rtc/rtcPairingGate.ts) strips it from the URL first, and the
+  shared pairing-URL parser ([`remote.ts`](../../packages/shared/src/remote.ts)) refuses RTC links
+  for every other pairing path (desktop app links, mobile scans).
 
 ## Desktop previews tunnel loopback
 
