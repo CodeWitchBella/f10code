@@ -147,7 +147,9 @@ export function RtcPairingSurface({
         {status === "confirm" || status === "error" ? (
           <>
             <Button size="sm" onClick={() => void submit()}>
-              {status === "error" ? gt`Try again` : gt`Pair`}
+              {status === "error"
+                ? gt`Try again`
+                : gt({ context: "verb, button that pairs this device with an environment" })`Pair`}
             </Button>
             <Button size="sm" variant="outline" onClick={openApp}>
               <T>Cancel</T>

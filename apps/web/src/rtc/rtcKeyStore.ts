@@ -54,7 +54,7 @@ const withStore = <A>(
     (database) => Effect.sync(() => database.close()),
   );
 
-export const make = RtcClientKeyStore.RtcClientKeyStore.of({
+const make = RtcClientKeyStore.RtcClientKeyStore.of({
   get: Effect.fn("web.RtcClientKeyStore.get")(function* (connectionId: string) {
     return yield* withStore(
       "get",

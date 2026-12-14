@@ -122,9 +122,8 @@ export function AddEnvironmentDialog({
   const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
-  const [rtcDeviceLabel, setRtcDeviceLabel] = useState(() =>
-    defaultDeviceLabel(currentClientMetadata()),
-  );
+  // Null until edited; the default is read only once an RTC link is pasted.
+  const [rtcDeviceLabel, setRtcDeviceLabel] = useState<string | null>(null);
   const rtcPairingLink = parseRtcPairingLink(savedBackendHost.trim());
   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState("");
@@ -168,7 +167,7 @@ export function AddEnvironmentDialog({
       setSavedBackendMode("remote");
       setSavedBackendHost(prefill?.host ?? "");
       setSavedBackendPairingCode("");
-      setRtcDeviceLabel(defaultDeviceLabel(currentClientMetadata()));
+      setRtcDeviceLabel(null);
       setSavedBackendSshHost("");
       setSavedBackendSshUsername("");
       setSavedBackendSshPort("");
@@ -254,7 +253,10 @@ export function AddEnvironmentDialog({
 
     const expected = routeTarget ?? prefill;
     const expectedEnvironment = expected ? { expectedEnvironmentId: expected.environmentId } : {};
-    const label = rtcDeviceLabel.trim();
+    const label =
+      remotePairingInput.kind === "rtc"
+        ? (rtcDeviceLabel ?? defaultDeviceLabel(currentClientMetadata())).trim()
+        : "";
     const result =
       remotePairingInput.kind === "rtc"
         ? await connectRtcPairing({
@@ -456,7 +458,7 @@ export function AddEnvironmentDialog({
           <T>This device's name</T>
         </span>
         <Input
-          value={rtcDeviceLabel}
+          value={rtcDeviceLabel ?? defaultDeviceLabel(currentClientMetadata())}
           onChange={(event) => setRtcDeviceLabel(event.target.value)}
           maxLength={80}
           disabled={isAddingSavedBackend}
