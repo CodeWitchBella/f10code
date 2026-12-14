@@ -73,7 +73,7 @@ export class RtcDialError extends Schema.TaggedError<RtcDialError>()("RtcDialErr
     "peer_failed",
     /** The DTLS peer's certificate is not the one the signed answer named. */
     "certificate_mismatch",
-    /** This platform cannot report the DTLS peer's certificate, so it can't be checked. */
+    /** The platform has `getRemoteCertificates` but it reported no certificate. */
     "certificate_unavailable",
     "unsupported",
     "offer_too_large",
@@ -155,13 +155,17 @@ const fingerprint = async (der: ArrayBuffer) => {
   return `sha-256 ${Array.from(hash, (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":")}`;
 };
 
-/** Browsers and werift already enforce the SDP fingerprint in DTLS; this keeps it from resting on that alone. */
+/**
+ * Browsers already enforce the signed SDP fingerprint in DTLS; where they can report the
+ * certificate, this keeps the connection from resting on that alone.
+ */
 const verifyCertificate = Effect.fn("RtcDialer.verifyCertificate")(function* (
   peer: RtcPeer,
   answerSdp: string,
 ) {
   const certificates = peer.remoteCertificates();
-  if (certificates === undefined || certificates.length === 0) {
+  if (certificates === "unsupported") return;
+  if (certificates.length === 0) {
     return yield* new RtcDialError({ reason: "certificate_unavailable" });
   }
   const live = yield* Effect.forEach(certificates, (der) => Effect.promise(() => fingerprint(der)));

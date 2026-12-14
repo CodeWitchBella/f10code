@@ -89,7 +89,7 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
 }
 
 /** A peer whose channel opens once an answer is applied, presenting `certificate`. */
-function makePeer(certificate = CERTIFICATE) {
+function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE) {
   const applied: Array<string> = [];
   const openListeners: Array<(event: unknown) => void> = [];
   const channel = {
@@ -110,7 +110,7 @@ function makePeer(certificate = CERTIFICATE) {
       channel.readyState = "open";
       for (const listener of openListeners) listener(undefined);
     },
-    remoteCertificates: () => [certificate],
+    remoteCertificates: () => (certificate === "unsupported" ? certificate : [certificate]),
     onFailed: () => {},
     close: () => {},
   };
@@ -269,7 +269,14 @@ describe("RtcDialer", () => {
     }),
   );
 
-  it.effect("refuses a channel whose DTLS certificate is not the signed one", () =>
+  it.effect.each([
+    { case: "is not the signed one", certificate: OTHER_CERTIFICATE, refused: true },
+    {
+      case: "cannot be read (Firefox, Safari)",
+      certificate: "unsupported" as const,
+      refused: false,
+    },
+  ])("a channel whose DTLS certificate $case", ({ certificate, refused }) =>
     Effect.gen(function* () {
       const { environment, client, pins } = yield* makeParties;
       const ntfy = makeNtfy((topic, frame) =>
@@ -282,14 +289,12 @@ describe("RtcDialer", () => {
           );
         }),
       );
-      const { layer: peers } = makePeer(OTHER_CERTIFICATE);
-      const error = yield* RtcDialer.dial({
-        environmentId: ENV,
-        pins,
-        keys: client,
-        query: "",
-      }).pipe(Effect.flip, Effect.provide([ntfy.layer, peers]));
-      expect(error.reason).toBe("certificate_mismatch");
+      const { layer: peers } = makePeer(certificate);
+      const dial = RtcDialer.dial({ environmentId: ENV, pins, keys: client, query: "" }).pipe(
+        Effect.provide([ntfy.layer, peers]),
+      );
+      if (refused) expect((yield* Effect.flip(dial)).reason).toBe("certificate_mismatch");
+      else yield* dial;
     }),
   );
 

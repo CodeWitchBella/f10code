@@ -10,10 +10,10 @@ export interface RtcPeer {
   readonly createOffer: () => Promise<string>;
   readonly acceptAnswer: (sdp: string) => Promise<void>;
   /**
-   * DER certificates the DTLS peer presented. Undefined when the platform cannot report them;
-   * the dialer then refuses the connection rather than skip the check.
+   * DER certificates the DTLS peer presented, or "unsupported" where the platform has no
+   * `getRemoteCertificates` (Firefox, Safari); their DTLS stack still enforces the SDP fingerprint.
    */
-  readonly remoteCertificates: () => ReadonlyArray<ArrayBuffer> | undefined;
+  readonly remoteCertificates: () => ReadonlyArray<ArrayBuffer> | "unsupported";
   /** Runs once when ICE or DTLS fails, or the connection closes. */
   readonly onFailed: (listener: () => void) => void;
   readonly close: () => void;
@@ -68,7 +68,11 @@ const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer =
       return pc.localDescription?.sdp ?? "";
     },
     acceptAnswer: (sdp) => pc.setRemoteDescription({ type: "answer", sdp }),
-    remoteCertificates: () => pc.sctp?.transport.getRemoteCertificates?.(),
+    remoteCertificates: () => {
+      const transport = pc.sctp?.transport;
+      if (transport === undefined) return [];
+      return transport.getRemoteCertificates?.() ?? "unsupported";
+    },
     onFailed: (listener) => {
       let fired = false;
       pc.addEventListener("connectionstatechange", () => {
