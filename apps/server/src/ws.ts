@@ -4758,6 +4758,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const rtcSignaling = yield* RtcSignaling.RtcSignaling;
     const sql = yield* SqlClient.SqlClient;
     // Untraced like the route it was: the HTTP request span already covers it.
     const serve = Effect.fnUntraced(
@@ -4880,6 +4881,7 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(Layer.succeed(RtcSignaling.RtcSignaling, rtcSignaling)),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
@@ -4956,9 +4958,7 @@ export const layer = Layer.unwrap(
       ),
       Layer.succeed(WsRpcRoute, route),
       // RTC data channels run this route, so signaling starts where the route exists.
-      Layer.effectDiscard(
-        Effect.flatMap(RtcSignaling.RtcSignaling, (rtc) => Effect.forkScoped(rtc.run(route))),
-      ),
+      Layer.effectDiscard(Effect.forkScoped(rtcSignaling.run(route))),
     );
   }),
 ).pipe(Layer.provide(NpmRelease.layer));

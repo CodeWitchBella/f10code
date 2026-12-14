@@ -44,7 +44,7 @@ export class RtcEnvironmentKeys extends Context.Service<
   }
 >()("t3/rtc/RtcEnvironmentKeys") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const lock = yield* Semaphore.make(1);
   let cached: RtcKeys | undefined;

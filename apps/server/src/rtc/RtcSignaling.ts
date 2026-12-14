@@ -199,7 +199,7 @@ export class RtcSignaling extends Context.Service<
   }
 >()("t3/rtc/RtcSignaling") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const secretResolver = yield* SecretResolver.SecretResolver;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
