@@ -1,11 +1,15 @@
 import Constants from "expo-constants";
 import { Observe } from "expo-observe";
 
-// Importing expo-observe installs its global JS error handler; reports leave only through the relay.
-const relayUrl: unknown = Constants.expoConfig?.extra?.relay?.url;
+// Importing expo-observe installs its global JS error handler. Reports go only to the endpoint a
+// build sets with T3CODE_MOBILE_OBSERVE_URL; app.config.ts points the others at `.invalid`.
+const endpointUrl: unknown = Constants.expoConfig?.extra?.eas?.observe?.endpointUrl;
 const appVariant: unknown = Constants.expoConfig?.extra?.appVariant;
 
-export const crashReportingAvailable = typeof relayUrl === "string" && relayUrl.trim() !== "";
+export const crashReportingAvailable =
+  typeof endpointUrl === "string" && /^https:\/\/[^/]+/.test(endpointUrl)
+    ? !endpointUrl.startsWith("https://observe.invalid")
+    : false;
 
 interface PromiseRejectionTracker {
   readonly enablePromiseRejectionTracker?: (options: {

@@ -37,10 +37,6 @@ catalog:
   "@alchemy.run/drizzle": 2.0.0-beta.85
   "@alchemy.run/planetscale": 2.0.0-beta.85
   "@alchemy.run/test": 2.0.0-beta.85
-  "@clerk/clerk-js": 6.50.1
-  "@clerk/expo": 4.18.1
-  "@clerk/react": 6.20.1
-  "@clerk/shared": 4.53.0
   # Must match the version alchemy depends on: the relay overrides its
   # Cloudflare retry policy through this package's Retry service.
   "@distilled.cloud/cloudflare": 1.0.0-rc.18
@@ -122,7 +118,6 @@ overrides:
   alchemy: "catalog:"
   expo-audio: 58.0.12
   expo-network: 58.0.5
-  "@clerk/expo-native-components": 1.0.0
   "@cursor/sdk": 1.5.5
   expo-sharing: 58.0.23
   expo-widgets: 58.0.29
@@ -167,13 +162,6 @@ overrides:
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-linux-x64-musl": "-"
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-arm64": "-"
   "@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-win32-x64": "-"
-  "@clerk/clerk-js": "catalog:"
-  "@clerk/clerk-js>@base-org/account": "-"
-  "@clerk/clerk-js>@coinbase/wallet-sdk": "-"
-  "@clerk/clerk-js>@wallet-standard/core": "-"
-  "@clerk/expo": "catalog:"
-  "@clerk/react": "catalog:"
-  "@clerk/shared": "catalog:"
   "@effect/atom-react": "catalog:"
   "@effect/platform-bun": "catalog:"
   "@effect/platform-node": "catalog:"
@@ -250,7 +238,6 @@ patchedDependencies:
   expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
   expo-video@58.0.14: patches/expo-video@58.0.14.patch
   expo-network@58.0.5: patches/expo-network@58.0.5.patch
-  "@clerk/expo-native-components@1.0.0": patches/@clerk__expo-native-components@1.0.0.patch
   "@effect/vitest@4.2.0": patches/@effect__vitest@4.2.0.patch
   expo-sharing@58.0.23: patches/expo-sharing@58.0.23.patch
   expo-widgets@58.0.29: patches/expo-widgets@58.0.29.patch
@@ -311,7 +298,7 @@ patchedDependencies:
   # The v2 SSE reader rescanned its whole buffer on every chunk, so one large OpenCode event
   # (tens of MB) blocked the server's event loop for seconds; it now scans only new text.
   "@opencode-ai/sdk@1.15.13": patches/@opencode-ai__sdk@1.15.13.patch
-  # clerk-ios needs iOS 17, and the generated app package must not declare a lower floor than its modules.
+  # Raises the generated app package to iOS 17, which clerk-ios needed; check a build before lowering it.
   nitro-ui-cli@0.4.0: patches/nitro-ui-cli@0.4.0.patch
   nitro-ui-renderer@0.4.0: patches/nitro-ui-renderer@0.4.0.patch
   nitro-ui-navigation@0.4.0: patches/nitro-ui-navigation@0.4.0.patch
@@ -395,11 +382,6 @@ minimumReleaseAgeExclude:
   - "@voidzero-dev/vite-plus-win32-arm64-msvc@1.9.0"
   - "@voidzero-dev/vite-plus-win32-x64-msvc@1.9.0"
   - vite-plus@1.9.0
-  - "@clerk/clerk-js@6.50.1"
-  - "@clerk/expo-native-components@1.0.0"
-  - "@clerk/expo@4.18.1"
-  - "@clerk/react@6.20.1"
-  - "@clerk/shared@4.53.0"
   - "@generaltranslation/api@0.7.0-samsara.4"
   - "@generaltranslation/auth@0.1.0-samsara.3"
   - "@generaltranslation/compiler@2.0.0-samsara.14"
