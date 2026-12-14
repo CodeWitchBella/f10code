@@ -1,3 +1,4 @@
+import { preparedHttpAvailable } from "@t3tools/client-runtime/connection";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -31,6 +32,11 @@ async function loadBackground(
   themeId: string,
   signal: AbortSignal,
 ): Promise<string | null> {
+  // A route without HTTP (RTC) cannot load the image, so mint none.
+  const connection = appAtomRegistry.get(
+    environmentSession.preparedConnectionValueAtom(environmentId),
+  );
+  if (connection._tag === "None" || !preparedHttpAvailable(connection.value)) return null;
   const minted = await executeAtomQuery(
     appAtomRegistry,
     assetEnvironment.createUrl({
@@ -39,10 +45,7 @@ async function loadBackground(
     }),
     { label: "theme background", reportFailure: false, refresh: true, signal },
   );
-  const connection = appAtomRegistry.get(
-    environmentSession.preparedConnectionValueAtom(environmentId),
-  );
-  if (minted._tag !== "Success" || connection._tag === "None") return null;
+  if (minted._tag !== "Success") return null;
   const url = resolveAssetUrl(connection.value.httpBaseUrl, minted.value.relativeUrl);
   if (url === null) return null;
   const response = await fetch(url, { signal });

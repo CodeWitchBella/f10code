@@ -7,7 +7,7 @@ import * as Redacted from "effect/Redacted";
 import type { HttpClient } from "effect/http";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
-import type { PreparedConnection } from "../connection/model.ts";
+import { type PreparedConnection, preparedHttpAvailable } from "../connection/model.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import { mintMediaTicket } from "./deviceHubAccess.ts";
 
@@ -32,7 +32,9 @@ export function createPreviewTunnelUrlReader<R, E>(input: {
         // Mid-reconnect, wait for the connection rather than refuse the page; the read times out.
         if (prepared === null) return Effect.never;
         // The proxy cannot send cookies, so only ticketed connections tunnel.
-        if (prepared.httpAuthorization === null) return Effect.succeed(null);
+        if (!preparedHttpAvailable(prepared) || prepared.httpAuthorization === null) {
+          return Effect.succeed(null);
+        }
         return mintMediaTicket(prepared).pipe(
           Effect.map((ticket) => {
             const url = new URL(

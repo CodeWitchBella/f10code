@@ -3013,7 +3013,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "73460876fff0f445": "Esto aún no está disponible en una conexión cifrada de extremo a extremo.",
+  "36f5693fa1d8470d": "Aún no disponible en conexiones cifradas de extremo a extremo.",
   "62111f83eab9de94": [
     "El endpoint del entorno remoto devolvió una respuesta no válida desde ",
     ["url"],
@@ -10389,6 +10389,7 @@
   "b155a9a21242207e": "Contexto de",
   "fe3b3460786d3529": "Subagente de",
   "06eaa31e4413f4f0": "Abrir el hilo principal",
+  "ff53f8c0bd086fe5": "Los mensajes anteriores aún no están disponibles en conexiones cifradas de extremo a extremo.",
   "54667f9a590bed16": "Cargar turnos anteriores",
   "95e434270986b514": "Cargando turnos anteriores…",
   "d4f75b155683fe16": "Cargando turnos omitidos…",
@@ -16604,6 +16605,7 @@
   "72dea87608e4858d": ["Actualizar a ", ["version"]],
   "8989a7161d9ee018": "Permite que otros dispositivos abran los servidores locales de esta máquina: pestañas del navegador cargadas en el dispositivo, Abrir en este dispositivo y reenvío de puertos. Desactivado: las pestañas del navegador se transmiten desde esta máquina.",
   "5eb790ca0f90e09a": "Permitir el túnel de vista previa",
+  "6f02e281d7707f6c": "Crear enlaces de vinculación y revocar clientes aún no está disponible en conexiones cifradas de extremo a extremo.",
   "a353886ba6693ab7": "Clientes autorizados",
   "320abbac2c297ca3": "¿Activar el acceso a la red?",
   "e3f8e8aa11137a18": "¿Desactivar el acceso a la red?",

@@ -100,6 +100,7 @@ import { authEnvironment } from "~/state/auth";
 import { environmentCatalog } from "~/connection/catalog";
 import {
   readEnvironmentScope,
+  useEnvironmentHttpUnavailable,
   useEnvironmentScope,
   useEnvironmentSessionState,
 } from "~/state/session";
@@ -430,6 +431,9 @@ function ConnectionsSettingsContent({
   );
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
+  // Pairing links and revocation are HTTP requests, which an RTC route does not carry.
+  const accessHttpUnavailable = useEnvironmentHttpUnavailable(accessEnvironmentId);
+  const canManageClients = canWriteAccess && !accessHttpUnavailable;
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
@@ -1133,7 +1137,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       revokingClientSessionId={revokingDesktopClientSessionId}
       onRevokePairingLink={handleRevokeDesktopPairingLink}
       onRevokeClientSession={requestRevokeClientSession}
-      canRevoke={canWriteAccess}
+      canRevoke={canManageClients}
     />
   );
   const renderAuthorizedClients = () => (
@@ -1386,6 +1390,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
+            {accessHttpUnavailable ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
+                {gt`Creating pairing links and revoking clients isn't available over end-to-end encrypted connections yet.`}
+              </p>
+            ) : null}
             {accessEnvironment ? (
               <details className="group px-3 sm:px-4">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -1433,7 +1442,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               }
               summary={summarizeAuthorizedClients(desktopClientSessions, desktopPairingLinks, m)}
               control={
-                canWriteAccess ? (
+                canManageClients ? (
                   <AuthorizedClientsHeaderAction
                     environmentId={accessEnvironmentId}
                     delegatableScopes={currentSessionScopes ?? []}

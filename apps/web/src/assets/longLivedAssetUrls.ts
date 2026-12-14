@@ -1,3 +1,4 @@
+import { connectionHttpUnavailable } from "@t3tools/client-runtime/connection";
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -5,6 +6,7 @@ import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
+  HTTP_UNAVAILABLE_ASSET_URL_STATE,
 } from "@t3tools/client-runtime/state/assets";
 import type { AssetCreateUrlResult, AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -74,11 +76,11 @@ export function useLongLivedAssetUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource,
 ): AssetUrlState {
-  const blocked = blockedAssetUrlState(
-    resource,
-    useFilesystemReadAccess(environmentId, useMessages()),
-  );
   const preparedConnection = usePreparedConnection(environmentId);
+  const fileAccess = useFilesystemReadAccess(environmentId, useMessages());
+  const blocked = connectionHttpUnavailable(preparedConnection)
+    ? HTTP_UNAVAILABLE_ASSET_URL_STATE
+    : blockedAssetUrlState(resource, fileAccess);
   const result = useAtomValue(
     blocked !== null || environmentId === null
       ? EMPTY_ASSET_URL_ATOM

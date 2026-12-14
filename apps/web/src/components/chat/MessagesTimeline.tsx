@@ -245,6 +245,8 @@ const CITED_HISTORY_LOADING: CitedHistory = { _tag: "loading" };
 
 export interface MessagesTimelineHistoryControls {
   readonly hasMoreHistory: boolean;
+  /** Older history exists but this route cannot page it (RTC); shown instead of a loader. */
+  readonly unavailable?: boolean;
   readonly loading: boolean;
   readonly error: string | null;
   readonly onLoadEarlier: (throughEntryId?: string, runId?: RunId | null) => void;
@@ -1828,6 +1830,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
 function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
   const gt = useGT();
   const messages = useMessages();
+  if (props.unavailable === true) {
+    return (
+      <div className="messages-timeline-row-frame">
+        <p
+          role="status"
+          className="chat-content-lane wrap-anywhere pb-2 text-center text-muted-foreground text-xs"
+        >
+          {gt`Older messages aren't available over end-to-end encrypted connections yet.`}
+        </p>
+      </div>
+    );
+  }
   if (!props.hasMoreHistory && props.error === null) {
     return null;
   }

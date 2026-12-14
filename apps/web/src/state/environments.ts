@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   connectionCatalogDisplayUrl,
   type EnvironmentPresentation as BaseEnvironmentPresentation,
+  preparedHttpAvailable,
 } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
@@ -93,9 +94,12 @@ export function usePrimaryEnvironment(): EnvironmentPresentation | null {
   return useEnvironment(usePrimaryEnvironmentId());
 }
 
+/** Null until connected, and on a route without HTTP (RTC), whose base URL reaches nothing. */
 export function useEnvironmentHttpBaseUrl(environmentId: EnvironmentId | null): string | null {
   const prepared = usePreparedConnection(environmentId);
-  return Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
+  return Option.isSome(prepared) && preparedHttpAvailable(prepared.value)
+    ? prepared.value.httpBaseUrl
+    : null;
 }
 
 export function useEnvironmentIdentities() {

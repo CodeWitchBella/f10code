@@ -1,3 +1,4 @@
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
@@ -36,7 +37,7 @@ import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { readEnvironmentScope } from "../state/session";
+import { readEnvironmentHttpUnavailable, readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -189,6 +190,12 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "preview.toggle": (event) => {
         claim(event);
         const threadRef = readRouteThreadRef();
+        if (threadRef && readEnvironmentHttpUnavailable(threadRef.environmentId)) {
+          toastManager.add(
+            stackedThreadToast({ type: "info", title: m(HTTP_UNAVAILABLE_MESSAGE) }),
+          );
+          return;
+        }
         if (!threadRef || (!canOperatePreview(threadRef.environmentId) && !readPreviewOpen())) {
           return;
         }

@@ -3027,7 +3027,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "73460876fff0f445": "Das ist über eine Ende-zu-Ende-verschlüsselte Verbindung noch nicht verfügbar.",
+  "36f5693fa1d8470d": "Über Ende-zu-Ende-verschlüsselte Verbindungen noch nicht verfügbar.",
   "62111f83eab9de94": [
     "Der Endpunkt der Remote-Umgebung hat eine ungültige Antwort von ",
     ["url"],
@@ -10444,6 +10444,7 @@
   "b155a9a21242207e": "Kontext aus",
   "fe3b3460786d3529": "Subagent von",
   "06eaa31e4413f4f0": "Übergeordneten Thread öffnen",
+  "ff53f8c0bd086fe5": "Ältere Nachrichten sind über Ende-zu-Ende-verschlüsselte Verbindungen noch nicht verfügbar.",
   "54667f9a590bed16": "Frühere Runden laden",
   "95e434270986b514": "Frühere Runden werden geladen…",
   "d4f75b155683fe16": "Übersprungene Runden werden geladen…",
@@ -16639,6 +16640,7 @@
   "72dea87608e4858d": ["Auf ", ["version"], " aktualisieren"],
   "8989a7161d9ee018": "Erlaubt anderen Geräten, die lokalen Server dieses Rechners zu öffnen: auf dem Gerät geladene Browser-Tabs, Auf diesem Gerät öffnen und Portweiterleitung. Aus: Browser-Tabs werden von diesem Rechner gestreamt.",
   "5eb790ca0f90e09a": "Vorschau-Tunnel erlauben",
+  "6f02e281d7707f6c": "Kopplungslinks erstellen und Clients widerrufen ist über Ende-zu-Ende-verschlüsselte Verbindungen noch nicht verfügbar.",
   "a353886ba6693ab7": "Autorisierte Clients",
   "320abbac2c297ca3": "Netzwerkzugriff aktivieren?",
   "e3f8e8aa11137a18": "Netzwerkzugriff deaktivieren?",

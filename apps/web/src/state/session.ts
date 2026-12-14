@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  connectionHttpUnavailable,
+  type PreparedConnection,
+} from "@t3tools/client-runtime/connection";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
+import {
   createEnvironmentSessionAtoms,
   sessionDeniesScope,
 } from "@t3tools/client-runtime/state/session";
@@ -13,6 +18,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentAtomList, environmentIdsKey } from "./environmentAtomList";
 
@@ -121,6 +127,26 @@ export function usePreparedConnection(environmentId: EnvironmentId | null) {
   );
 }
 
+/**
+ * True while the environment is connected over a route without HTTP (end-to-end encrypted RTC),
+ * so HTTP-only features label themselves instead of loading. Selects a boolean, so a route
+ * change re-renders only when this flips.
+ */
+export function useEnvironmentHttpUnavailable(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? EMPTY_PREPARED_CONNECTION_ATOM
+      : environmentSession.preparedConnectionValueAtom(environmentId),
+    connectionHttpUnavailable,
+  );
+}
+
+export function readEnvironmentHttpUnavailable(environmentId: EnvironmentId): boolean {
+  return connectionHttpUnavailable(
+    appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+  );
+}
+
 /** Each environment's prepared connection, in the order of the ids. */
 export const preparedConnectionsAtom = environmentAtomList(
   "web-prepared-connections",
@@ -131,6 +157,17 @@ export function readPreparedConnection(environmentId: EnvironmentId) {
   return Option.getOrNull(
     appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
   );
+}
+
+/**
+ * For a request to the environment's HTTP origin: null until connected, and throws the RTC
+ * label on a route without HTTP, for handlers that toast what they throw.
+ */
+export function readHttpPreparedConnection(
+  environmentId: EnvironmentId,
+): PreparedConnection | null {
+  if (readEnvironmentHttpUnavailable(environmentId)) throw new Error(m(HTTP_UNAVAILABLE_MESSAGE));
+  return readPreparedConnection(environmentId);
 }
 
 /** data survives SWR revalidation; isPending applies only before first resolve. */

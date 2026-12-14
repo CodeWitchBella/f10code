@@ -1,5 +1,6 @@
 import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import type * as Duration from "effect/Duration";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Socket from "effect/socket/Socket";
 
@@ -190,6 +191,13 @@ export interface PreparedSocketTransport {
 
 export function preparedHttpAvailable(prepared: Pick<PreparedConnection, "http">): boolean {
   return prepared.http !== "unavailable";
+}
+
+/** True only once a route is known to carry no HTTP; a missing connection is still connecting. */
+export function connectionHttpUnavailable(
+  connection: Option.Option<Pick<PreparedConnection, "http">>,
+): boolean {
+  return Option.isSome(connection) && !preparedHttpAvailable(connection.value);
 }
 
 export type SupervisorConnectionPhase =

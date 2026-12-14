@@ -1,3 +1,4 @@
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
 import { msg, type Msg } from "gt-react";
 import {
   AuthOrchestrationOperateScope,
@@ -37,7 +38,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentCatalog } from "../connection/catalog";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
-import { readEnvironmentScope, readPreparedConnection } from "../state/session";
+import {
+  readEnvironmentHttpUnavailable,
+  readEnvironmentScope,
+  readPreparedConnection,
+} from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
 import { m } from "../i18n/messages";
 
@@ -209,6 +214,9 @@ const failUpload = (job: UploadJob, reasonMessage: string | Msg, attachmentId?: 
 
 /** Uploads one composer attachment, writing the state its composer shows as it goes. */
 const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: UploadJob) {
+  if (readEnvironmentHttpUnavailable(job.environmentId)) {
+    return yield* failUpload(job, HTTP_UNAVAILABLE_MESSAGE);
+  }
   if (!canOperate(job.environmentId)) {
     return yield* failUpload(job, msg("This connection cannot upload attachments."));
   }

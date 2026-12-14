@@ -3,8 +3,12 @@ import { m } from "~/i18n/messages";
 import {
   ConnectionBlockedError,
   ConnectionTransientError,
+  preparedHttpAvailable,
 } from "@t3tools/client-runtime/connection";
-import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
+import {
+  EnvironmentRpcUnavailableError,
+  HTTP_UNAVAILABLE_MESSAGE,
+} from "@t3tools/client-runtime/rpc";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -223,6 +227,10 @@ export function useComposerContextImport(input: {
       const sourceConnection = readPreparedConnection(sourceEnvironmentId);
       if (!sourceConnection) {
         fail(m(msg("The environment it came from is not connected.")));
+        return;
+      }
+      if (!preparedHttpAvailable(sourceConnection)) {
+        fail(m(HTTP_UNAVAILABLE_MESSAGE));
         return;
       }
       const result = await createAssetUrl({

@@ -21,6 +21,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
+import { connectionHttpUnavailable, type PreparedConnection } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { request } from "../rpc/client.ts";
@@ -53,7 +54,8 @@ export type AssetUrlState =
   | { readonly _tag: "Loading" }
   | {
       readonly _tag: "Failure";
-      readonly reason?: "missing-file-access";
+      /** `http-unavailable`: the route carries no HTTP (RTC), so the asset cannot load. */
+      readonly reason?: "missing-file-access" | "http-unavailable";
     }
   | {
       readonly _tag: "Success";
@@ -64,6 +66,11 @@ export type AssetUrlState =
       readonly fileRevision?: string;
       readonly mcpAppDocumentProof?: string;
     };
+
+export const HTTP_UNAVAILABLE_ASSET_URL_STATE: AssetUrlState = {
+  _tag: "Failure",
+  reason: "http-unavailable",
+};
 
 export function blockedAssetUrlState(
   resource: AssetResource | null,
@@ -319,7 +326,7 @@ export function createProjectFaviconUrlAtomFamily(input: {
   }) => Atom.Atom<AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>>;
   readonly preparedConnection: (
     environmentId: EnvironmentId,
-  ) => Atom.Atom<Option.Option<{ readonly httpBaseUrl: string }>>;
+  ) => Atom.Atom<Option.Option<Pick<PreparedConnection, "httpBaseUrl" | "http">>>;
   readonly projectClones?: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<ProjectCloneSnapshot>>;
@@ -349,8 +356,10 @@ export function createProjectFaviconUrlAtomFamily(input: {
         )
       : query;
     const resolvedUrl = Atom.make((get): string | null => {
-      const result = get(request);
       const connection = get(input.preparedConnection(environmentId));
+      // Nothing can load the icon, so mint none; the image cache still shows a stored copy.
+      if (connectionHttpUnavailable(connection)) return null;
+      const result = get(request);
       const state = assetUrlStateFromResult(
         result,
         Option.isSome(connection) ? connection.value.httpBaseUrl : null,
@@ -362,8 +371,8 @@ export function createProjectFaviconUrlAtomFamily(input: {
 
     const target = { environmentId, cwd, faviconPath: path };
     const image = Atom.make((get) => {
-      get(request);
       const url = get(resolvedUrl);
+      if (!connectionHttpUnavailable(get(input.preparedConnection(environmentId)))) get(request);
       return Effect.promise((signal) => cache.resolve(target, url, signal));
     }).pipe(Atom.setIdleTTL(ASSET_URL_IDLE_TTL_MS));
 

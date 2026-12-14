@@ -143,7 +143,11 @@ import {
   fileAttachmentCapabilityBlockReason,
 } from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
+import {
+  readEnvironmentHttpUnavailable,
+  readEnvironmentScope,
+  readPreparedConnection,
+} from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
@@ -189,7 +193,8 @@ function liveAttachmentCapabilities(
   files: ReadonlyArray<ComposerFileAttachment>,
 ) {
   const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId) ?? null;
-  const supportsAttachmentUploads = config !== null;
+  const supportsAttachmentUploads =
+    config !== null && !readEnvironmentHttpUnavailable(environmentId);
   return {
     supportsAttachmentUploads,
     fileBlockReason: fileAttachmentCapabilityBlockReason({
@@ -1234,7 +1239,8 @@ export function useComposerSend(input: ComposerSendInput) {
     const turnUsesAttachmentUploads =
       composerFilesSnapshot.length > 0
         ? attachmentCapabilitiesBeforeUpload.supportsAttachmentUploads
-        : (readEnvironmentPresentation(environmentId)?.serverConfig ?? null) !== null;
+        : (readEnvironmentPresentation(environmentId)?.serverConfig ?? null) !== null &&
+          !readEnvironmentHttpUnavailable(environmentId);
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 

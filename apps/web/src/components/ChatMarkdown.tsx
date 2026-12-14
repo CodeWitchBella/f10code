@@ -177,6 +177,7 @@ import { environmentServerConfigsAtom, serverEnvironment } from "../state/server
 import { shellEnvironment } from "../state/shell";
 import { assetEnvironment } from "../state/assets";
 import {
+  readEnvironmentHttpUnavailable,
   readEnvironmentScope,
   readPreparedConnection,
   useEnvironmentScope,
@@ -710,7 +711,9 @@ function useChatMarkdownState(
       // Read the connection on click; reconnect replaces it, and subscriptions would refresh every markdown
       // context.
       httpBaseUrl:
-        environmentId === null ? undefined : readPreparedConnection(environmentId)?.httpBaseUrl,
+        environmentId === null || readEnvironmentHttpUnavailable(environmentId)
+          ? undefined
+          : readPreparedConnection(environmentId)?.httpBaseUrl,
       createAssetUrl,
       onOpenFile: threadRef
         ? (path) => useRightPanelStore.getState().openFile(threadRef, path)

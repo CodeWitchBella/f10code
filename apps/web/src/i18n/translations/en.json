@@ -2945,7 +2945,7 @@
     ["timeoutMs"],
     "ms."
   ],
-  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
+  "36f5693fa1d8470d": "Not available over end-to-end encrypted connections yet.",
   "62111f83eab9de94": [
     "Remote environment endpoint returned an invalid response from ",
     ["url"],
@@ -10245,6 +10245,7 @@
   "b155a9a21242207e": "Context from",
   "fe3b3460786d3529": "Subagent of",
   "06eaa31e4413f4f0": "Open parent thread",
+  "ff53f8c0bd086fe5": "Older messages aren't available over end-to-end encrypted connections yet.",
   "54667f9a590bed16": "Load earlier turns",
   "95e434270986b514": "Loading earlier turns…",
   "d4f75b155683fe16": "Loading skipped turns…",
@@ -16427,6 +16428,7 @@
   "72dea87608e4858d": ["Update to ", ["version"]],
   "8989a7161d9ee018": "Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.",
   "5eb790ca0f90e09a": "Allow the preview tunnel",
+  "6f02e281d7707f6c": "Creating pairing links and revoking clients isn't available over end-to-end encrypted connections yet.",
   "a353886ba6693ab7": "Authorized clients",
   "320abbac2c297ca3": "Enable network access?",
   "e3f8e8aa11137a18": "Disable network access?",

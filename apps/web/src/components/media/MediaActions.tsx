@@ -29,7 +29,7 @@ import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
-import { environmentSession, readPreparedConnection } from "../../state/session";
+import { environmentSession, readHttpPreparedConnection } from "../../state/session";
 import { m } from "../../i18n/messages";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -93,7 +93,7 @@ export function useMediaActions(source: MediaActionSource) {
       return source.src;
     }
     const { environmentId, resource } = source.asset;
-    const connection = readPreparedConnection(environmentId);
+    const connection = readHttpPreparedConnection(environmentId);
     if (!connection) throw new Error(m(msg("Reconnect to this environment and try again.")));
     const result = await createAssetUrl({ environmentId, input: { resource } });
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);

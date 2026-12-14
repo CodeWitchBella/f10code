@@ -29,6 +29,7 @@ import type * as RpcSession from "../rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
   createAssetEnvironmentAtoms,
+  createProjectFaviconUrlAtomFamily,
   makeRevisionedAssetUrlFamily,
 } from "./assets.ts";
 
@@ -402,5 +403,36 @@ describe("makeRevisionedAssetUrlFamily", () => {
 
     expect(requested).toEqual([resource]);
     expect(result._tag).toBe("Failure");
+  });
+});
+
+describe("assets on a route without HTTP", () => {
+  it("never mints or resolves a project icon URL over RTC, and does over HTTP", () => {
+    const registry = AtomRegistry.make();
+    const environmentId = EnvironmentId.make("environment-rtc");
+    let mints = 0;
+    const connection = Atom.make(
+      Option.some<Pick<PreparedConnection, "httpBaseUrl" | "http">>({
+        httpBaseUrl: "https://rtc.invalid/",
+        http: "unavailable",
+      }),
+    ).pipe(Atom.keepAlive);
+    const minted = Atom.readable(() => {
+      mints += 1;
+      return AsyncResult.success({ relativeUrl: "/api/assets/icon", expiresAt: 0 });
+    });
+    const iconUrl = createProjectFaviconUrlAtomFamily({
+      createUrl: () => minted,
+      preparedConnection: () => connection,
+    })({ environmentId, cwd: "/repo", faviconPath: null });
+    const unmount = registry.mount(iconUrl);
+
+    expect(registry.get(iconUrl)).toBeNull();
+    expect(mints).toBe(0);
+
+    registry.set(connection, Option.some({ httpBaseUrl: "https://desk.example/" }));
+    expect(registry.get(iconUrl)).toBe("https://desk.example/api/assets/icon");
+    expect(mints).toBe(1);
+    unmount();
   });
 });

@@ -2995,7 +2995,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "73460876fff0f445": "Isso ainda não está disponível em uma conexão criptografada de ponta a ponta.",
+  "36f5693fa1d8470d": "Ainda não disponível em conexões criptografadas de ponta a ponta.",
   "62111f83eab9de94": [
     "O endpoint do ambiente remoto retornou uma resposta inválida de ",
     ["url"],
@@ -10434,6 +10434,7 @@
   "b155a9a21242207e": "Contexto de",
   "fe3b3460786d3529": "Subagente de",
   "06eaa31e4413f4f0": "Abrir a thread principal",
+  "ff53f8c0bd086fe5": "Mensagens mais antigas ainda não estão disponíveis em conexões criptografadas de ponta a ponta.",
   "54667f9a590bed16": "Carregar turnos anteriores",
   "95e434270986b514": "Carregando turnos anteriores…",
   "d4f75b155683fe16": "Carregando turnos ignorados…",
@@ -16644,6 +16645,7 @@
   "72dea87608e4858d": ["Atualizar para ", ["version"]],
   "8989a7161d9ee018": "Permite que outros dispositivos abram os servidores locais desta máquina: abas do navegador carregadas no dispositivo, Abrir neste dispositivo e encaminhamento de portas. Desativado: as abas do navegador são transmitidas desta máquina.",
   "5eb790ca0f90e09a": "Permitir o túnel de pré-visualização",
+  "6f02e281d7707f6c": "Criar links de pareamento e revogar clientes ainda não está disponível em conexões criptografadas de ponta a ponta.",
   "a353886ba6693ab7": "Clientes autorizados",
   "320abbac2c297ca3": "Ativar o acesso à rede?",
   "e3f8e8aa11137a18": "Desativar o acesso à rede?",

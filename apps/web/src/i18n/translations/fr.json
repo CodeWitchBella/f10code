@@ -3022,7 +3022,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "73460876fff0f445": "Ce n’est pas encore disponible via une connexion chiffrée de bout en bout.",
+  "36f5693fa1d8470d": "Pas encore disponible sur les connexions chiffrées de bout en bout.",
   "62111f83eab9de94": [
     "Le point de terminaison distant de l’environnement a renvoyé une réponse non valide depuis ",
     ["url"],
@@ -10438,6 +10438,7 @@
   "b155a9a21242207e": "Contexte de",
   "fe3b3460786d3529": "Sous-agent de",
   "06eaa31e4413f4f0": "Ouvrir le fil parent",
+  "ff53f8c0bd086fe5": "Les messages plus anciens ne sont pas encore disponibles sur les connexions chiffrées de bout en bout.",
   "54667f9a590bed16": "Charger les tours précédents",
   "95e434270986b514": "Chargement des tours précédents…",
   "d4f75b155683fe16": "Chargement des tours ignorés…",
@@ -16666,6 +16667,7 @@
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
   "8989a7161d9ee018": "Permet à d’autres appareils d’ouvrir les serveurs locaux de cette machine : onglets de navigateur chargés sur l’appareil, Ouvrir sur cet appareil et redirection de ports. Désactivé : les onglets du navigateur sont diffusés depuis cette machine.",
   "5eb790ca0f90e09a": "Autoriser le tunnel d’aperçu",
+  "6f02e281d7707f6c": "La création de liens d’appairage et la révocation de clients ne sont pas encore disponibles sur les connexions chiffrées de bout en bout.",
   "a353886ba6693ab7": "Clients autorisés",
   "320abbac2c297ca3": "Activer l’accès réseau ?",
   "e3f8e8aa11137a18": "Désactiver l’accès réseau ?",

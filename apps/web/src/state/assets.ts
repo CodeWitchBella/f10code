@@ -1,3 +1,4 @@
+import { connectionHttpUnavailable } from "@t3tools/client-runtime/connection";
 import type { ProjectFaviconTarget } from "@t3tools/client-runtime/project-favicon-cache";
 import {
   createAssetEnvironmentAtoms,
@@ -20,7 +21,7 @@ const localMediaEnvironment = Atom.make((get) => {
   if (environmentId === null) return null;
   const connection = get(environmentSession.preparedConnectionValueAtom(environmentId));
   const config = get(environmentSession.initialConfigValueAtom(environmentId));
-  return connection._tag === "None" || config === null
+  return connection._tag === "None" || connectionHttpUnavailable(connection) || config === null
     ? null
     : { environmentId, httpBaseUrl: connection.value.httpBaseUrl };
 });

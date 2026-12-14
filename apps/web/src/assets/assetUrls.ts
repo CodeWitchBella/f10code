@@ -1,3 +1,4 @@
+import { connectionHttpUnavailable } from "@t3tools/client-runtime/connection";
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -5,6 +6,7 @@ import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
   EMPTY_ASSET_URL_ATOM,
+  HTTP_UNAVAILABLE_ASSET_URL_STATE,
   makeRevisionedAssetUrlFamily,
   resolveAssetUrl,
 } from "@t3tools/client-runtime/state/assets";
@@ -32,11 +34,11 @@ export function useAssetUrlState(
   resource: AssetResource | null,
   revision?: string | null,
 ): AssetUrlState {
-  const blocked = blockedAssetUrlState(
-    resource,
-    useFilesystemReadAccess(environmentId, useMessages()),
-  );
   const preparedConnection = usePreparedConnection(environmentId);
+  const fileAccess = useFilesystemReadAccess(environmentId, useMessages());
+  const blocked = connectionHttpUnavailable(preparedConnection)
+    ? HTTP_UNAVAILABLE_ASSET_URL_STATE
+    : blockedAssetUrlState(resource, fileAccess);
   const result = useAtomValue(
     blocked !== null || environmentId === null || resource === null
       ? EMPTY_ASSET_URL_ATOM
@@ -59,7 +61,10 @@ export function useAssetUrlRefresh(
   resource: AssetResource | null,
 ): () => Promise<string | null> {
   const connection = usePreparedConnection(environmentId);
-  const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
+  const httpBaseUrl =
+    connection._tag === "Some" && !connectionHttpUnavailable(connection)
+      ? connection.value.httpBaseUrl
+      : null;
   const refresh = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
     refresh: true,
@@ -77,17 +82,20 @@ export function useAssetUrls(
   resources: ReadonlyArray<AssetResource>,
 ): ReadonlyArray<string | null> {
   const preparedConnection = usePreparedConnection(environmentId);
+  const httpUnavailable = connectionHttpUnavailable(preparedConnection);
   const { canReadFiles } = useFilesystemReadAccess(environmentId);
-  const allowedResources = canReadFiles
-    ? resources
-    : resources.filter((resource) => !isFileResource(resource));
+  const allowedResources = httpUnavailable
+    ? []
+    : canReadFiles
+      ? resources
+      : resources.filter((resource) => !isFileResource(resource));
   const results = useAtomValue(
     assetEnvironment.createUrls({
       environmentId,
       resources: allowedResources,
     }),
   );
-  if (preparedConnection._tag === "None") return resources.map(() => null);
+  if (preparedConnection._tag === "None" || httpUnavailable) return resources.map(() => null);
   const urls: Array<string | null> = [];
   let resultIndex = 0;
   for (const resource of resources) {

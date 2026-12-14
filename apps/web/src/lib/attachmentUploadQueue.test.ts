@@ -79,6 +79,7 @@ vi.mock("../state/attachments", async () => {
 });
 
 vi.mock("../state/session", () => ({
+  readEnvironmentHttpUnavailable: () => false,
   readEnvironmentScope: mocks.readEnvironmentScope,
   readPreparedConnection: mocks.readPreparedConnection,
 }));

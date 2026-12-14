@@ -6,7 +6,7 @@ import { useGT } from "gt-react";
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import { m } from "~/i18n/messages";
 import { assetEnvironment } from "~/state/assets";
-import { readPreparedConnection, useEnvironmentScope } from "~/state/session";
+import { readHttpPreparedConnection, useEnvironmentScope } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
 import { downloadMedia } from "../media/mediaContent";
@@ -23,7 +23,7 @@ export function useFileDownload(environmentId: EnvironmentId | null) {
   return (cwd: string, filePath: string | Promise<string>) =>
     void (async () => {
       const path = await filePath;
-      const httpBaseUrl = readPreparedConnection(environmentId)?.httpBaseUrl;
+      const httpBaseUrl = readHttpPreparedConnection(environmentId)?.httpBaseUrl;
       if (!httpBaseUrl) throw new Error(gt`Reconnect to the environment and try again.`);
       const result = await createUrl({
         environmentId,

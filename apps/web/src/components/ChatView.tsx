@@ -313,7 +313,7 @@ import {
 } from "../state/query";
 import { filesystemEnvironment } from "../state/filesystem";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
-import { useEnvironmentScope } from "~/state/session";
+import { useEnvironmentHttpUnavailable, useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -452,7 +452,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { assetEnvironment } from "../state/assets";
 import {
   readEnvironmentScope,
-  readPreparedConnection,
+  readHttpPreparedConnection,
   usePreparedConnection,
 } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -729,6 +729,9 @@ export default function ChatView(props: ChatViewProps) {
   );
   const serverVisibleTurnItems = useQuietThreadVisibleTurnItems(routeThreadDetailRef);
   const serverThreadHistory = useThreadHistory(routeThreadDetailRef);
+  const threadHistoryHttpUnavailable = useEnvironmentHttpUnavailable(
+    routeThreadDetailRef?.environmentId ?? null,
+  );
   const hasDeferredTurnWork = serverVisibleTurnItems.some(
     (row) => row.item.deferredWork?.deferredTurn === true,
   );
@@ -741,6 +744,16 @@ export default function ChatView(props: ChatViewProps) {
         !hasDeferredTurnWork)
     ) {
       return undefined;
+    }
+    // Paging is HTTP-only; without it the auto-loader and gaps stay idle behind one notice.
+    if (threadHistoryHttpUnavailable) {
+      return {
+        hasMoreHistory: false,
+        unavailable: serverThreadHistory.hasMoreHistory || historyGaps.length > 0,
+        loading: false,
+        error: null,
+        onLoadEarlier: () => {},
+      };
     }
     return {
       hasMoreHistory: serverThreadHistory.hasMoreHistory,
@@ -1604,8 +1617,12 @@ export default function ChatView(props: ChatViewProps) {
   const supportsPullRequests = serverConfig !== null;
   const attachmentEnvironmentConfig = environmentById.get(environmentId)?.serverConfig ?? null;
   const attachmentUploadsCapabilityKnown = attachmentEnvironmentConfig !== null;
-  const supportsQuestionAttachments = attachmentEnvironmentConfig !== null;
-  const supportsAttachmentUploads = attachmentEnvironmentConfig !== null;
+  // Uploads go to the HTTP origin; over RTC images go inline in the turn instead.
+  const attachmentHttpUnavailable = useEnvironmentHttpUnavailable(environmentId);
+  const supportsQuestionAttachments =
+    attachmentEnvironmentConfig !== null && !attachmentHttpUnavailable;
+  const supportsAttachmentUploads =
+    attachmentEnvironmentConfig !== null && !attachmentHttpUnavailable;
   const maxFileAttachmentBytes = environmentFileAttachmentBytes(
     attachmentEnvironmentConfig,
     Option.getOrNull(usePreparedConnection(environmentId)),
@@ -1875,13 +1892,12 @@ export default function ChatView(props: ChatViewProps) {
     isServerThread && (activeRunPreparing || activeActivityRun?.status === "starting");
   const [setupQueueSendThreadKey, setSetupQueueSendThreadKey] = useState<string | null>(null);
   const downloadFileAttachment = async (attachment: ChatFileAttachment) => {
-    const connection = readPreparedConnection(environmentId);
-    if (!connection) {
-      toastManager.add({ type: "error", title: gt`The environment is not connected.` });
-      return;
-    }
-
     try {
+      const connection = readHttpPreparedConnection(environmentId);
+      if (!connection) {
+        toastManager.add({ type: "error", title: gt`The environment is not connected.` });
+        return;
+      }
       const url = await resolveFileAttachmentUrl({
         attachment,
         environmentId,
