@@ -1443,7 +1443,17 @@ const make = Effect.gen(function* () {
         Stream.mapEffect((event) =>
           event._tag === "Removed"
             ? seen
-              ? Effect.succeedSome(event.state)
+              ? // A daemon-reload removes every unit and loads it again; only a read tells them apart.
+                units.read(paths.unit).pipe(
+                  Effect.map((state) =>
+                    state !== undefined &&
+                    state.activeState !== "inactive" &&
+                    state.activeState !== "failed"
+                      ? Option.none()
+                      : Option.some(event.state ?? state),
+                  ),
+                  Effect.orElseSucceed(() => Option.some(event.state)),
+                )
               : Effect.succeedNone
             : event._tag === "Resync" && started
               ? units.read(paths.unit).pipe(
