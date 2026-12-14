@@ -6,6 +6,7 @@ import {
   EasDeviceHostConfig,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
+  RtcSignalingSettings,
   type ServerSettings,
   type SettingsSecretValue,
   SimlockDeviceHostConfig,
@@ -45,6 +46,7 @@ const textGeneratorSecretFields = secretSettingsFields(TextGeneratorConfig);
 const voiceSecretFields = secretSettingsFields(CloudSpeechCredentials);
 const easDeviceHostSecretFields = secretSettingsFields(EasDeviceHostConfig);
 const simlockDeviceHostSecretFields = secretSettingsFields(SimlockDeviceHostConfig);
+const rtcSignalingSecretFields = secretSettingsFields(RtcSignalingSettings);
 const encode = (value: string) => Buffer.from(value, "utf8").toString("base64url");
 
 export interface SettingsSecret {
@@ -248,6 +250,11 @@ function mapSecretFieldGroups(
       voiceSecretFields,
       (provider) => `voice-cloud-${provider}`,
     ) as ServerSettings["cloudSpeechCredentials"],
+    rtcSignaling: mapFields(
+      settings.rtcSignaling,
+      rtcSignalingSecretFields,
+      (field) => `rtc-signaling-${encode(field)}`,
+    ) as ServerSettings["rtcSignaling"],
     providerInstances,
     sourceControlHosts,
     usageLimitSources,
@@ -366,5 +373,6 @@ export function withoutRedirectedSecrets(
     simlockDeviceHosts: next.simlockDeviceHosts.map((host) =>
       rebound(host, simlockHosts.get(host.id), "agentToken", "gatewayUrl"),
     ),
+    rtcSignaling: rebound(next.rtcSignaling, current.rtcSignaling, "ntfyToken", "ntfyUrl"),
   };
 }

@@ -37,6 +37,7 @@ import {
 } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
+import { isAllowedNtfyUrl, RtcTopicPrefix } from "./rtc.ts";
 import {
   EnvironmentMachineKind,
   EnvironmentName,
@@ -1467,6 +1468,33 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
+/** Signaling for end-to-end encrypted remote access; checked when used, so a hand edit never blocks settings. */
+export const RtcSignalingSettings = Schema.Struct({
+  ntfyUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  ntfyToken: SettingsSecretValue.pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+    secretSetting,
+  ),
+  /** The `<prefix>` of the ntfy ACL `f10-in-<prefix>-*` for this environment's token. */
+  topicPrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Self-hosted web app that opens pairing links (`<webAppUrl>/pair#…`). */
+  webAppUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type RtcSignalingSettings = typeof RtcSignalingSettings.Type;
+
+const RtcSignalingSettingsPatch = Schema.Struct({
+  ntfyUrl: Schema.optionalKey(
+    TrimmedString.check(
+      Schema.makeFilter((url: string) => url === "" || isAllowedNtfyUrl(url), {
+        expected: "an https ntfy URL",
+      }),
+    ),
+  ),
+  ntfyToken: Schema.optionalKey(SettingsSecretValue),
+  topicPrefix: Schema.optionalKey(Schema.Union([Schema.Literal(""), RtcTopicPrefix])),
+  webAppUrl: Schema.optionalKey(TrimmedString),
+});
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1505,6 +1533,9 @@ export const ServerSettings = Schema.Struct({
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Experimental: end-to-end encrypted remote access over WebRTC, signaled through ntfy. */
+  rtcRemoteAccessEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  rtcSignaling: RtcSignalingSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
@@ -2259,6 +2290,8 @@ export const ServerSettingsPatch = Schema.Struct({
   requireConnectDeviceApproval: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
+  rtcRemoteAccessEnabled: Schema.optionalKey(Schema.Boolean),
+  rtcSignaling: Schema.optionalKey(RtcSignalingSettingsPatch),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
@@ -2440,7 +2473,13 @@ export function requiredScopesForServerSettingsPatch(
   let changesAccess = false;
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
-    if (key === "requireConnectDeviceApproval" || key === "enablePreviewTunnel") {
+    if (
+      key === "requireConnectDeviceApproval" ||
+      key === "enablePreviewTunnel" ||
+      // Who can reach this environment from outside, and through which signaling server.
+      key === "rtcRemoteAccessEnabled" ||
+      key === "rtcSignaling"
+    ) {
       changesAccess = true;
     } else if (
       key === "providers" ||

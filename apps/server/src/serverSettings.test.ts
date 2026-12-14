@@ -1136,8 +1136,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         readonly serverUrl: string;
         readonly hubUrl: string;
         readonly baseUrl: string;
+        readonly ntfyUrl: string;
         readonly secret: SettingsSecretValue;
       }) => ({
+        rtcSignaling: { ntfyUrl: input.ntfyUrl, ntfyToken: input.secret },
         providerInstances: {
           [openCode]: {
             driver: ProviderDriverKind.make("opencode"),
@@ -1165,19 +1167,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         serverUrl: "http://127.0.0.1:4096",
         hubUrl: "https://hub.test",
         baseUrl: "https://router.test/v1",
+        ntfyUrl: "https://ntfy.test",
       };
       const elsewhere = {
         serverUrl: "http://elsewhere.test:4096",
         hubUrl: "https://elsewhere.test",
         baseUrl: "https://elsewhere.test/v1",
+        ntfyUrl: "https://elsewhere.test",
       };
       const secrets = (settings: ServerSettings) => [
         (settings.providerInstances[openCode]?.config as { serverPassword?: unknown } | undefined)
           ?.serverPassword,
         settings.usageLimitSources[hub]?.managementKey,
         settings.textGenerators[router]?.apiKey,
+        settings.rtcSignaling.ntfyToken,
       ];
-      const kept = (secret: SettingsSecretValue) => [secret, secret, secret];
+      const kept = (secret: SettingsSecretValue) => [secret, secret, secret, secret];
       yield* decodeServerSettingsPatch({
         secretProviders: {
           personal: { kind: "one_password", label: "Personal", config: { account: "my" } },
@@ -1209,11 +1214,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           serverUrl: "http://127.0.0.1:4096/",
           hubUrl: "https://hub.test//",
           baseUrl: "https://router.test/v1/",
+          ntfyUrl: "https://ntfy.test/",
         },
         {
           serverUrl: "HTTP://127.0.0.1:4096",
           hubUrl: "https://HUB.test:443",
           baseUrl: "https://Router.test/v1//",
+          ntfyUrl: "https://NTFY.test:443",
         },
       ];
       const otherAddress = [
@@ -1221,21 +1228,25 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           serverUrl: "http://127.0.0.1:4097",
           hubUrl: "https://hub.test:8443",
           baseUrl: "https://router.test:8443/v1",
+          ntfyUrl: "https://ntfy.test:8443",
         },
         {
           serverUrl: "https://127.0.0.1:4096",
           hubUrl: "http://hub.test",
           baseUrl: "http://router.test/v1",
+          ntfyUrl: "http://ntfy.test",
         },
         {
           serverUrl: "http://127.0.0.1:4096/api",
           hubUrl: "https://hub.test/api/",
           baseUrl: "https://router.test/V1",
+          ntfyUrl: "https://ntfy.test/v1",
         },
         {
           serverUrl: "http://127.0.0.1:4096/?team=a",
           hubUrl: "https://hub.test?team=a",
           baseUrl: "https://router.test/v1/v1/",
+          ntfyUrl: "https://ntfy.test?team=a",
         },
       ];
       for (const [addresses, expected] of [
@@ -1345,6 +1356,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     Effect.sync(() => {
       // Shipped clients decode these as strings. Each must be covered by the older-client case above.
       assert.deepEqual(strictSecretReferencePaths(ServerSettings.ast), [
+        "rtcSignaling.ntfyToken",
         "cloudSpeechCredentials.openai",
         "cloudSpeechCredentials.xai",
         "cloudSpeechCredentials.openrouter",

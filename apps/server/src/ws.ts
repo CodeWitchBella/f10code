@@ -137,6 +137,7 @@ import {
   type PullRequestRef,
   WS_METHODS,
   WsRpcGroup,
+  RtcSignalingError,
 } from "@t3tools/contracts";
 import {
   HttpRouter,
@@ -4769,6 +4770,19 @@ export const layerWsRpc = (
               Stream.concat(Stream.make(latest), changes),
             ),
           ),
+        // This build has no RTC signaling yet: it reports itself off.
+        [WS_METHODS.rtcCreatePairingLink]: (_input) =>
+          Effect.fail(new RtcSignalingError({ reason: "not_enabled" })),
+        [WS_METHODS.rtcTestSignaling]: (_input) =>
+          Effect.fail(new RtcSignalingError({ reason: "not_enabled" })),
+        [WS_METHODS.rtcSubscribeStatus]: (_input) =>
+          Stream.make({
+            enabled: false,
+            configured: false,
+            subscription: "off" as const,
+            mailboxes: 0,
+            liveChannels: 0,
+          }),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
       const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =

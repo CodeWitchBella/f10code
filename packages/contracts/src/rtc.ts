@@ -1,0 +1,284 @@
+import * as Schema from "effect/Schema";
+
+import {
+  EnvironmentId,
+  ForwardCompatibleArray,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
+import { AuthGrantScopes } from "./auth.ts";
+
+// Wire shapes for end-to-end encrypted remote access: WebRTC signaled through a self-hosted ntfy.
+// Sealing, signing and the checks on open live in `@t3tools/shared/rtc`.
+
+/** ntfy refuses larger bodies with `message-size-limit: 4K`. */
+const NTFY_MAX_BODY_BYTES = 4_079;
+
+const base64Url = (length: number) =>
+  Schema.String.check(Schema.isPattern(new RegExp(`^[A-Za-z0-9_-]{${length}}$`)));
+
+/** Uncompressed P-384 point (97 bytes), base64url. Point validity is checked on import. */
+export const RtcPublicKey = base64Url(130);
+export type RtcPublicKey = typeof RtcPublicKey.Type;
+
+export const RtcPublicKeys = Schema.Struct({ sig: RtcPublicKey, kem: RtcPublicKey });
+export type RtcPublicKeys = typeof RtcPublicKeys.Type;
+
+/** `rtc1:` + base64url(SHA-256(label ‖ signing key)); stored as the session's proof key thumbprint. */
+export const RtcKeyId = Schema.String.check(Schema.isPattern(/^rtc1:[A-Za-z0-9_-]{43}$/));
+export type RtcKeyId = typeof RtcKeyId.Type;
+
+/** `kh`: SHA-256 over the environment id and both public keys, base64url. */
+export const RtcKeyHash = base64Url(43);
+export type RtcKeyHash = typeof RtcKeyHash.Type;
+
+/** 128 random bits, base64url: offer and answer nonces. */
+export const RtcNonce = base64Url(22);
+export type RtcNonce = typeof RtcNonce.Type;
+
+/** Chosen by the operator for the ntfy ACL `f10-in-<prefix>-*`; ntfy topics stay within 64 chars. */
+export const RtcTopicPrefix = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,32}$/));
+export type RtcTopicPrefix = typeof RtcTopicPrefix.Type;
+
+/** Full topic of a mailbox the environment reads: `f10-in-<prefix>-<128 random bits>`. */
+export const RtcMailboxTopic = Schema.String.check(
+  Schema.isPattern(/^f10-in-[A-Za-z0-9_-]{1,32}-[A-Za-z0-9_-]{22}$/),
+);
+export type RtcMailboxTopic = typeof RtcMailboxTopic.Type;
+
+/** A client's per-attempt reply topic. */
+export const RtcReplyTopic = Schema.String.check(Schema.isPattern(/^f10-reply-[A-Za-z0-9_-]{22}$/));
+export type RtcReplyTopic = typeof RtcReplyTopic.Type;
+
+/** `https:` anywhere, `http:` only to loopback; no credentials, query or fragment. */
+export function isAllowedNtfyUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  const loopback =
+    url.hostname === "localhost" || url.hostname === "[::1]" || /^127\./.test(url.hostname);
+  return (
+    (url.protocol === "https:" || (url.protocol === "http:" && loopback)) &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash
+  );
+}
+
+export const RtcNtfyUrl = Schema.String.check(
+  Schema.makeFilter(isAllowedNtfyUrl, { expected: "an https ntfy URL" }),
+);
+export type RtcNtfyUrl = typeof RtcNtfyUrl.Type;
+
+export const RtcKeyBundleRequest = Schema.Struct({ reply: RtcReplyTopic });
+export type RtcKeyBundleRequest = typeof RtcKeyBundleRequest.Type;
+
+export const RtcKeyBundle = Schema.Struct({
+  v: Schema.Literal(1),
+  env: EnvironmentId,
+  keys: RtcPublicKeys,
+});
+export type RtcKeyBundle = typeof RtcKeyBundle.Type;
+
+export const RtcMessageType = Schema.Literals(["pair-offer", "offer", "pair-answer", "answer"]);
+export type RtcMessageType = typeof RtcMessageType.Type;
+
+/** The environment's build, so a client can explain a refusal without an HTTP descriptor. */
+export const RtcServerInfo = Schema.Struct({
+  /** Orchestration protocol version. */
+  op: Schema.Int,
+  /** Server version. */
+  sv: TrimmedNonEmptyString,
+});
+export type RtcServerInfo = typeof RtcServerInfo.Type;
+
+/** Reserved for TURN; phase 1 never sends it. */
+export const RtcTurnCredentials = Schema.Struct({
+  urls: Schema.Array(TrimmedNonEmptyString),
+  username: TrimmedNonEmptyString,
+  credential: TrimmedNonEmptyString,
+  expiresAt: NonNegativeInt,
+});
+export type RtcTurnCredentials = typeof RtcTurnCredentials.Type;
+
+const Sdp = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(NTFY_MAX_BODY_BYTES));
+
+const payloadFields = {
+  v: Schema.Literal(1),
+  env: EnvironmentId,
+  kid: RtcKeyId,
+  /** Milliseconds since the epoch. */
+  iat: NonNegativeInt,
+  nonce: RtcNonce,
+};
+
+const offerFields = {
+  ...payloadFields,
+  sdp: Sdp,
+  reply: RtcReplyTopic,
+  /** The `/ws` query string the client would have sent; the environment keeps only names it knows. */
+  query: Schema.String.check(Schema.isMaxLength(1_024)),
+};
+
+/** Sealed in HPKE PSK mode with the pairing code; carries the client's new keys. */
+export const RtcPairOffer = Schema.Struct({
+  ...offerFields,
+  typ: Schema.Literal("pair-offer"),
+  keys: RtcPublicKeys,
+  label: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+});
+export type RtcPairOffer = typeof RtcPairOffer.Type;
+
+/** Reconnect: only `kid`; the environment checks it against the keys stored at pairing. */
+export const RtcOffer = Schema.Struct({ ...offerFields, typ: Schema.Literal("offer") });
+export type RtcOffer = typeof RtcOffer.Type;
+
+const answerFields = {
+  ...payloadFields,
+  /** The nonce of the offer this answers. */
+  re: RtcNonce,
+  srv: RtcServerInfo,
+};
+
+const acceptedAnswerFields = {
+  ...answerFields,
+  sdp: Sdp,
+  /** Reserved for mailbox rotation; phase-1 clients ignore it. */
+  next: Schema.optionalKey(RtcMailboxTopic),
+  turn: Schema.optionalKey(RtcTurnCredentials),
+};
+
+export const RtcPairAnswer = Schema.Struct({
+  ...acceptedAnswerFields,
+  typ: Schema.Literal("pair-answer"),
+  keys: RtcPublicKeys,
+  /** The device mailbox this client sends later offers to. */
+  mb: RtcMailboxTopic,
+});
+export type RtcPairAnswer = typeof RtcPairAnswer.Type;
+
+export const RtcAnswer = Schema.Struct({ ...acceptedAnswerFields, typ: Schema.Literal("answer") });
+export type RtcAnswer = typeof RtcAnswer.Type;
+
+export const RtcRefusalReason = Schema.Literals(["orchestration_protocol_incompatible"]);
+export type RtcRefusalReason = typeof RtcRefusalReason.Type;
+
+/** Signed and sealed like an answer, sent before any peer exists; a pairing refusal spends no code. */
+export const RtcAnswerRefusal = Schema.Struct({
+  ...answerFields,
+  typ: Schema.Literals(["pair-answer", "answer"]),
+  sdp: Schema.Literal(""),
+  error: RtcRefusalReason,
+});
+export type RtcAnswerRefusal = typeof RtcAnswerRefusal.Type;
+
+/** Decoded after the HPKE open, before the signature is trusted for anything. */
+export const RtcSignalingPayload = Schema.Union([
+  RtcPairOffer,
+  RtcOffer,
+  RtcPairAnswer,
+  RtcAnswer,
+  RtcAnswerRefusal,
+]);
+export type RtcSignalingPayload = typeof RtcSignalingPayload.Type;
+
+/** The fragment of `https://<web app>/pair#token=..&kh=..&nt=..&mb=..`. */
+export const RtcPairingLinkFragment = Schema.Struct({
+  token: TrimmedNonEmptyString,
+  kh: RtcKeyHash,
+  nt: RtcNtfyUrl,
+  mb: RtcMailboxTopic,
+});
+export type RtcPairingLinkFragment = typeof RtcPairingLinkFragment.Type;
+
+/** Public pins a client saves for an RTC environment. Its private keys stay in IndexedDB. */
+export const RtcEnvironmentPins = Schema.Struct({
+  nt: RtcNtfyUrl,
+  /** Device mailbox from the pair answer. */
+  mailbox: RtcMailboxTopic,
+  kh: RtcKeyHash,
+  keys: RtcPublicKeys,
+  clientKid: RtcKeyId,
+  turn: Schema.optionalKey(RtcTurnCredentials),
+});
+export type RtcEnvironmentPins = typeof RtcEnvironmentPins.Type;
+
+export const RtcCreatePairingLinkInput = Schema.Struct({
+  label: Schema.optionalKey(TrimmedNonEmptyString),
+  scopes: Schema.optionalKey(AuthGrantScopes),
+});
+export type RtcCreatePairingLinkInput = typeof RtcCreatePairingLinkInput.Type;
+
+export const RtcCreatePairingLinkResult = Schema.Struct({
+  pairingLinkId: TrimmedNonEmptyString,
+  url: TrimmedNonEmptyString,
+  expiresAt: Schema.DateTimeUtc,
+});
+export type RtcCreatePairingLinkResult = typeof RtcCreatePairingLinkResult.Type;
+
+export const RtcSignalingCheckId = Schema.Literals([
+  "reach",
+  "env-subscribe",
+  "anon-publish-mailbox",
+  "env-publish-reply",
+  "anon-read-reply",
+  "anon-read-mailbox-denied",
+  "anon-publish-reply-denied",
+  "body-limit",
+  "no-cache",
+]);
+export type RtcSignalingCheckId = typeof RtcSignalingCheckId.Type;
+
+export const RtcSignalingCheck = Schema.Struct({
+  id: RtcSignalingCheckId,
+  ok: Schema.Boolean,
+  httpStatus: Schema.optionalKey(Schema.Int),
+});
+export type RtcSignalingCheck = typeof RtcSignalingCheck.Type;
+
+export const RtcTestSignalingResult = Schema.Struct({
+  checks: ForwardCompatibleArray(RtcSignalingCheck),
+});
+export type RtcTestSignalingResult = typeof RtcTestSignalingResult.Type;
+
+export const RtcSignalingFailureCategory = Schema.Literals([
+  "unreachable",
+  "unauthorized",
+  "forbidden",
+  "protocol",
+]);
+export type RtcSignalingFailureCategory = typeof RtcSignalingFailureCategory.Type;
+
+export const RtcSignalingStatus = Schema.Struct({
+  enabled: Schema.Boolean,
+  configured: Schema.Boolean,
+  subscription: Schema.Literals(["off", "connecting", "live", "retrying"]),
+  lastFailure: Schema.optionalKey(
+    Schema.Struct({
+      category: RtcSignalingFailureCategory,
+      httpStatus: Schema.optionalKey(Schema.Int),
+    }),
+  ),
+  mailboxes: NonNegativeInt,
+  liveChannels: NonNegativeInt,
+});
+export type RtcSignalingStatus = typeof RtcSignalingStatus.Type;
+
+export class RtcSignalingError extends Schema.TaggedError<RtcSignalingError>()(
+  "RtcSignalingError",
+  {
+    reason: Schema.Literals([
+      "not_enabled",
+      "not_configured",
+      "web_app_url_missing",
+      "unavailable",
+      "pairing_link_failed",
+    ]),
+    category: Schema.optionalKey(RtcSignalingFailureCategory),
+    httpStatus: Schema.optionalKey(Schema.Int),
+  },
+) {
+  override get message() {
+    return `RTC signaling failed: ${this.reason}`;
+  }
+}

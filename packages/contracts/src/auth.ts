@@ -4,6 +4,7 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import {
   AuthSessionId,
   ForwardCompatibleArray,
+  ForwardCompatibleOptional,
   ClientSurface,
   ClientWebDeployment,
   TrimmedNonEmptyString,
@@ -399,6 +400,8 @@ export const AuthClientSession = Schema.Struct({
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtc),
   connected: Schema.Boolean,
   current: Schema.Boolean,
+  /** Set for a device paired over end-to-end encrypted WebRTC. Older servers omit it. */
+  transport: ForwardCompatibleOptional(Schema.Literal("rtc")),
 });
 export type AuthClientSession = typeof AuthClientSession.Type;
 
