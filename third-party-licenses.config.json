@@ -244,11 +244,13 @@
     {
       "name": "werift",
       "version": "0.29.4",
+      "license": "MIT AND BSD-3-Clause",
       "sourceUrl": "https://github.com/shinyoshiaki/werift-webrtc",
       "generatedNotice": {
         "licenseId": "MIT",
         "copyrights": ["Copyright (c) shinyoshiaki"]
-      }
+      },
+      "packageNoticeFiles": ["THIRD_PARTY_LICENSES_LIBWEBRTC.txt"]
     },
     {
       "name": "entities",
