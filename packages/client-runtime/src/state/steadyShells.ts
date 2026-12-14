@@ -1,10 +1,5 @@
 // oxlint-disable effecttsgo/global-timers -- The release timer runs in web and native clients, outside an Effect runtime.
-import type {
-  EnvironmentId,
-  OrchestrationV2ShellSnapshot,
-  ServerConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, OrchestrationV2ShellSnapshot, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -447,11 +442,11 @@ export function stepSteadyShells(
 
 /**
  * The connection can bring fresh rows soon. An enabled environment starts out connecting,
- * before its supervisor reports. `alwaysOn` false: only a connected socket counts.
+ * before its supervisor reports.
  */
-function activeConnection(connection: SupervisorConnectionState, alwaysOn: boolean): boolean {
-  if (connection === AVAILABLE_CONNECTION_STATE) return alwaysOn;
-  return connection.phase === "connected" || (connection.phase === "connecting" && alwaysOn);
+function activeConnection(connection: SupervisorConnectionState): boolean {
+  if (connection === AVAILABLE_CONNECTION_STATE) return true;
+  return connection.phase === "connected" || connection.phase === "connecting";
 }
 
 /**
@@ -498,16 +493,11 @@ export function createSteadyShellAtoms<E>(input: {
   readonly connectionStateAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<AsyncResult.AsyncResult<SupervisorConnectionState, E>>;
-  readonly serverConfigValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerConfig | null>;
   /** Counts returns of the app from the background. Without it, there are none. */
   readonly foregroundAtom?: Atom.Atom<number>;
   /** Whether a list shows the rows. Without it, one always does. */
   readonly onScreenAtom?: Atom.Atom<boolean>;
 }) {
-  // Config pushes arrive every few minutes; this value changes about once a day.
-  const alwaysOnAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => get(input.serverConfigValueAtom(environmentId))?.environment.alwaysOn),
-  );
   const now = () => {
     // oxlint-disable-next-line effecttsgo/global-date -- The release window is wall-clock time.
     return Date.now();
@@ -527,16 +517,14 @@ export function createSteadyShellAtoms<E>(input: {
         get(input.connectionStateAtom(environmentId)),
         () => AVAILABLE_CONNECTION_STATE,
       );
-      const alwaysOn = get(alwaysOnAtom(environmentId)) !== false;
       inputs.push({
         environmentId,
         snapshot,
         serverSequence: snapshot?.snapshotSequence ?? null,
         status: shell.status,
         generation: shell.generation,
-        // A machine that is often offline (`alwaysOn: false`) is not waited for until it connects.
-        active: activeConnection(connection, alwaysOn),
-        retryAt: alwaysOn ? retryingAt(connection) : null,
+        active: activeConnection(connection),
+        retryAt: retryingAt(connection),
         rowActions: get(input.rowActionsAtom(environmentId)),
         confirmedResumes: connection.confirmedResumes ?? 0,
       });

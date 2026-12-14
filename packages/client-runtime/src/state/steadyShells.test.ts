@@ -522,7 +522,6 @@ describe("createSteadyShellAtoms", () => {
       shellStateAtom: shellStates,
       rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
       connectionStateAtom: connections,
-      serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
     });
     const registry = AtomRegistry.make();
     const release = registry.mount(steady.snapshotAtom(A));
@@ -582,7 +581,6 @@ describe("createSteadyShellAtoms", () => {
       ),
       rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
       connectionStateAtom: connections,
-      serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
       foregroundAtom: foreground,
     });
     const registry = AtomRegistry.make();
@@ -628,7 +626,6 @@ describe("createSteadyShellAtoms", () => {
       shellStateAtom: shellStates,
       rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
       connectionStateAtom: connections,
-      serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
       foregroundAtom: foreground,
     });
     const registry = AtomRegistry.make();
