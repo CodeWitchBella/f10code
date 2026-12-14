@@ -1,10 +1,15 @@
-import { DesktopSshEnvironmentTargetSchema, EnvironmentId } from "@t3tools/contracts";
+import {
+  DesktopSshEnvironmentTargetSchema,
+  EnvironmentId,
+  RtcEnvironmentPins,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
   BearerConnectionTarget,
   PrimaryConnectionTarget,
+  RtcConnectionTarget,
   SshConnectionTarget,
   type ConnectionTarget,
 } from "./model.ts";
@@ -38,7 +43,20 @@ export class SshConnectionProfile extends Schema.TaggedClass<SshConnectionProfil
   },
 ) {}
 
-export const ConnectionProfile = Schema.Union([BearerConnectionProfile, SshConnectionProfile]);
+/** Public pins only; this device's private keys live in `RtcClientKeyStore`. */
+export class RtcConnectionProfile extends Schema.TaggedClass<RtcConnectionProfile>()(
+  "RtcConnectionProfile",
+  {
+    ...ConnectionProfileBase,
+    rtc: RtcEnvironmentPins,
+  },
+) {}
+
+export const ConnectionProfile = Schema.Union([
+  BearerConnectionProfile,
+  SshConnectionProfile,
+  RtcConnectionProfile,
+]);
 export type ConnectionProfile = typeof ConnectionProfile.Type;
 
 export interface ConnectionRoute {
@@ -104,9 +122,19 @@ export class SshConnectionRegistration extends Schema.TaggedClass<SshConnectionR
   },
 ) {}
 
+/** No credential: the route authenticates with this device's RTC keys. */
+export class RtcConnectionRegistration extends Schema.TaggedClass<RtcConnectionRegistration>()(
+  "RtcConnectionRegistration",
+  {
+    target: RtcConnectionTarget,
+    profile: RtcConnectionProfile,
+  },
+) {}
+
 export const ConnectionRegistration = Schema.Union([
   BearerConnectionRegistration,
   SshConnectionRegistration,
+  RtcConnectionRegistration,
 ]);
 export type ConnectionRegistration = typeof ConnectionRegistration.Type;
 
@@ -134,10 +162,16 @@ export function connectionRegistrationCatalogEntry(
       };
     case "BearerConnectionRegistration":
     case "SshConnectionRegistration":
+    case "RtcConnectionRegistration":
       return {
         target: registration.target,
         profile: Option.some(registration.profile),
         enabled: true,
       };
   }
+}
+
+/** One RTC route per environment: pairing again replaces it. */
+export function rtcConnectionId(environmentId: EnvironmentId): string {
+  return `rtc:${environmentId}`;
 }

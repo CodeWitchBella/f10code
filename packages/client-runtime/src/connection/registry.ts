@@ -38,6 +38,7 @@ import type {
 } from "./model.ts";
 import { ConnectionBlockedError } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
+import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -238,6 +239,7 @@ export const make = Effect.gen(function* () {
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const rtcKeys = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
@@ -245,7 +247,9 @@ export const make = Effect.gen(function* () {
     target: ConnectionTarget,
   ) {
     const profile: Option.Option<ConnectionProfile> =
-      target._tag === "BearerConnectionTarget" || target._tag === "SshConnectionTarget"
+      target._tag === "BearerConnectionTarget" ||
+      target._tag === "SshConnectionTarget" ||
+      target._tag === "RtcConnectionTarget"
         ? yield* profiles.get(target.connectionId)
         : Option.none();
     return { target, profile } satisfies ConnectionRoute;
@@ -945,12 +949,26 @@ export const make = Effect.gen(function* () {
       if (profile !== null && isSshConnectionProfile(profile)) {
         yield* disconnectSsh(environmentId, profile);
       }
+      yield* forgetRtcKeys(environmentId, route);
     }
   });
 
   const remove = Effect.fn("EnvironmentRegistry.remove")(function* (environmentId: EnvironmentId) {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
   });
+
+  /** The session they unlock stays on the host until revoked in its Sharing & access. */
+  const forgetRtcKeys = (environmentId: EnvironmentId, route: ConnectionRoute) =>
+    route.target._tag !== "RtcConnectionTarget" || Option.isNone(rtcKeys)
+      ? Effect.void
+      : rtcKeys.value.remove(route.target.connectionId).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not delete the RTC keys of a removed route.", {
+              environmentId,
+              error,
+            }),
+          ),
+        );
 
   const disconnectSsh = (environmentId: EnvironmentId, profile: SshConnectionProfile) =>
     ssh.disconnect(profile.target).pipe(
@@ -1053,6 +1071,7 @@ export const make = Effect.gen(function* () {
         if (profile !== null && isSshConnectionProfile(profile)) {
           yield* disconnectSsh(environmentId, profile);
         }
+        yield* forgetRtcKeys(environmentId, route);
       }),
     );
   });

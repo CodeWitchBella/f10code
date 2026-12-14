@@ -17,12 +17,13 @@ import {
   type ConnectionTarget,
   type PreparedConnection,
   PrimaryConnectionTarget,
+  RtcConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-export type ConnectionRouteKind = "loopback" | "lan" | "tailnet" | "vpn" | "public" | "ssh";
+export type ConnectionRouteKind = "loopback" | "lan" | "tailnet" | "vpn" | "public" | "ssh" | "rtc";
 
 export function connectionRouteId(target: ConnectionTarget): string {
   switch (target._tag) {
@@ -30,6 +31,7 @@ export function connectionRouteId(target: ConnectionTarget): string {
       return "primary";
     case "BearerConnectionTarget":
     case "SshConnectionTarget":
+    case "RtcConnectionTarget":
       return target.connectionId;
   }
 }
@@ -70,6 +72,8 @@ function targetWithLabel(target: ConnectionTarget, label: string): ConnectionTar
       return new BearerConnectionTarget({ ...target, label });
     case "SshConnectionTarget":
       return new SshConnectionTarget({ ...target, label });
+    case "RtcConnectionTarget":
+      return new RtcConnectionTarget({ ...target, label });
   }
 }
 
@@ -117,6 +121,8 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
   switch (route.target._tag) {
     case "SshConnectionTarget":
       return "ssh";
+    case "RtcConnectionTarget":
+      return "rtc";
     case "PrimaryConnectionTarget":
     case "BearerConnectionTarget": {
       const hostname = routeHostname(route);
@@ -179,6 +185,8 @@ const ROUTE_KIND_RANK: Record<ConnectionRouteKind, number> = {
   vpn: 2,
   public: 3,
   ssh: 4,
+  // Slowest to dial (ntfy round trip, ICE) and RPC-only, so tried after every other route.
+  rtc: 5,
 };
 
 export function insertRoute(
@@ -224,6 +232,9 @@ function routeAddressKey(route: ConnectionRoute): string | null {
       return `bearer:${profile.httpBaseUrl.replace(/\/+$/, "")}`;
     case "SshConnectionProfile":
       return `ssh:${sshTargetKey(profile.target)}`;
+    // The pinned keys are the environment's identity; pairing again with them replaces the route.
+    case "RtcConnectionProfile":
+      return `rtc:${profile.rtc.kh}`;
     default:
       return null;
   }
@@ -252,6 +263,8 @@ export function connectionRouteLabelText(route: ConnectionRoute, resolve: M = mF
     }
     case "public":
       return routeHostname(route) ?? resolve(msg("Remote link"));
+    case "rtc":
+      return resolve(msg("End-to-end encrypted"));
   }
 }
 

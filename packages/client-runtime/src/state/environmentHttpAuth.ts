@@ -21,6 +21,7 @@ import {
   makeEnvironmentHttpApiUrlBuilder,
   RemoteEnvironmentAuthFetchError,
   RemoteEnvironmentAuthTimeoutError,
+  RemoteEnvironmentHttpUnavailableError,
   type RemoteEnvironmentRequestError,
 } from "../rpc/http.ts";
 
@@ -153,7 +154,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
 >(input: {
   readonly prepared: Pick<
     PreparedConnection,
-    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target"
+    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target" | "http"
   >;
   readonly signer: Option.Option<DpopSigner.DpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<
@@ -181,6 +182,9 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
   RemoteEnvironmentRequestError,
   Effect.Services<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>> | R
 > {
+  if (input.prepared.http === "unavailable") {
+    return yield* new RemoteEnvironmentHttpUnavailableError();
+  }
   const supervisor = yield* Effect.serviceOption(EnvironmentSupervisor.EnvironmentSupervisor);
   const registry = yield* Effect.serviceOption(EnvironmentRegistry.EnvironmentRegistry);
   const reportHttpOriginTransportFailure = (failedOrigin: string) => {

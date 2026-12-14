@@ -1,0 +1,396 @@
+import {
+  EnvironmentId,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  type RtcEnvironmentPins,
+  type RtcMailboxTopic,
+  type RtcPairingLinkFragment,
+} from "@t3tools/contracts";
+import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import {
+  decodeBundleRequest,
+  decodeFrameBody,
+  encodeBundle,
+  generateRtcKeys,
+  keyBundleHash,
+  openVerified,
+  randomId,
+  type RtcKeys,
+  sealMessage,
+} from "@t3tools/shared/rtc/protocol";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Fiber from "effect/Fiber";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as References from "effect/References";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as RtcDialer from "./dialer.ts";
+import { rtcDialConnectionError } from "./failures.ts";
+import { type RtcPeer, RtcPeerFactory } from "./peer.ts";
+
+const ENV = EnvironmentId.make("environment-rtc");
+const NTFY_URL = "https://ntfy.test";
+const DEVICE_MAILBOX: RtcMailboxTopic = `f10-in-test-${"D".repeat(22)}`;
+const PAIRING_MAILBOX: RtcMailboxTopic = `f10-in-test-${"P".repeat(22)}`;
+const CODE = "ABCDEFGHJKMN";
+const SERVER = { op: ORCHESTRATION_PROTOCOL_VERSION, sv: "1.0.0" };
+const CERTIFICATE = new Uint8Array([48, 1, 2, 3]).buffer;
+const OTHER_CERTIFICATE = new Uint8Array([48, 9, 9, 9]).buffer;
+
+const fingerprint = async (der: ArrayBuffer) => {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", der));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":");
+};
+
+const answerSdp = (marker: string) =>
+  Effect.promise(
+    async () => `v=0\r\na=fingerprint:sha-256 ${await fingerprint(CERTIFICATE)}\r\na=${marker}\r\n`,
+  );
+
+/** ntfy over an in-memory HttpClient; `respond` plays the environment on each publish. */
+function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<void>) {
+  const subscribers = new Map<string, Array<ReadableStreamDefaultController<Uint8Array>>>();
+  const encoder = new TextEncoder();
+  let id = 0;
+  const line = (event: object) => encoder.encode(`${JSON.stringify(event)}\n`);
+  const deliver = (topic: string, frame: Uint8Array) =>
+    Effect.sync(() => {
+      const message = Base64Url.encode(frame);
+      for (const controller of subscribers.get(topic) ?? []) {
+        controller.enqueue(line({ id: String(++id), event: "message", topic, message }));
+      }
+    });
+  const client = HttpClient.make((request, url) =>
+    Effect.gen(function* () {
+      if (request.method === "POST") {
+        const body =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        yield* respond(url.pathname.slice(1), Option.getOrThrow(decodeFrameBody(body)));
+        return HttpClientResponse.fromWeb(request, new Response("{}"));
+      }
+      const topics = url.pathname.split("/")[1]!.split(",");
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(line({ id: "open", event: "open" }));
+          for (const topic of topics) {
+            subscribers.set(topic, [...(subscribers.get(topic) ?? []), controller]);
+          }
+        },
+      });
+      return HttpClientResponse.fromWeb(request, new Response(stream));
+    }),
+  );
+  return { layer: Layer.succeed(HttpClient.HttpClient, client), deliver };
+}
+
+/** A peer whose channel opens once an answer is applied, presenting `certificate`. */
+function makePeer(certificate = CERTIFICATE) {
+  const applied: Array<string> = [];
+  const openListeners: Array<(event: unknown) => void> = [];
+  const channel = {
+    readyState: "connecting",
+    bufferedAmount: 0,
+    bufferedAmountLowThreshold: 0,
+    send: () => {},
+    close: () => {},
+    addEventListener: (type: string, listener: (event: unknown) => void) => {
+      if (type === "open") openListeners.push(listener);
+    },
+  };
+  const peer: RtcPeer = {
+    channel: channel as DataChannelLike,
+    createOffer: async () => "v=0\r\n",
+    acceptAnswer: async (sdp) => {
+      applied.push(sdp);
+      channel.readyState = "open";
+      for (const listener of openListeners) listener(undefined);
+    },
+    remoteCertificates: () => [certificate],
+    onFailed: () => {},
+    close: () => {},
+  };
+  return { peer, applied, layer: Layer.succeed(RtcPeerFactory, { create: () => peer }) };
+}
+
+/** Counts replies the dialer ignored, so a test can close the reply window after them. */
+const ignoredReplies = Effect.gen(function* () {
+  const ignored = yield* Queue.unbounded<void>();
+  const layer = Logger.layer(
+    [
+      Logger.make(({ message }) => {
+        if (String(message).includes("failed verification")) Queue.offerUnsafe(ignored, undefined);
+      }),
+    ],
+    { mergeWithExisting: false },
+  );
+  return { ignored, layer };
+});
+
+const makeParties = Effect.gen(function* () {
+  const environment = yield* generateRtcKeys();
+  const client = yield* generateRtcKeys();
+  const attacker = yield* generateRtcKeys();
+  const pins: RtcEnvironmentPins = {
+    nt: NTFY_URL,
+    mailbox: DEVICE_MAILBOX,
+    kh: yield* keyBundleHash(ENV, environment.publicKeys),
+    keys: environment.publicKeys,
+    clientKid: client.kid,
+  };
+  return { environment, client, attacker, pins };
+});
+
+const openOffer = (frame: Uint8Array, environment: RtcKeys, client: RtcKeys) =>
+  openVerified({
+    frame,
+    environmentId: ENV,
+    typ: "offer",
+    recipient: environment.kem,
+    signer: client.publicKeys,
+  }).pipe(Effect.orDie);
+
+const sealAnswer = (
+  sender: RtcKeys,
+  client: RtcKeys,
+  fields: {
+    readonly re: string;
+    readonly sdp: string;
+    readonly error?: string;
+    readonly op?: number;
+  },
+) =>
+  sealMessage({
+    payload:
+      fields.error === undefined
+        ? {
+            v: 1,
+            typ: "answer",
+            env: ENV,
+            kid: sender.kid,
+            iat: 0,
+            nonce: randomId(),
+            re: fields.re,
+            sdp: fields.sdp,
+            srv: SERVER,
+          }
+        : {
+            v: 1,
+            typ: "answer",
+            env: ENV,
+            kid: sender.kid,
+            iat: 0,
+            nonce: randomId(),
+            re: fields.re,
+            sdp: "",
+            error: fields.error,
+            srv: { ...SERVER, op: fields.op ?? SERVER.op },
+          },
+    sender,
+    recipient: client.publicKeys,
+  }).pipe(Effect.orDie);
+
+describe("RtcDialer", () => {
+  it.effect("ignores forged answers and reports them when the reply window closes", () =>
+    Effect.gen(function* () {
+      const { environment, client, attacker, pins } = yield* makeParties;
+      const { ignored, layer: logs } = yield* ignoredReplies;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          const offer = yield* openOffer(frame, environment, client);
+          // Signed by another key, and bytes that are not a sealed frame at all.
+          const forged = yield* sealAnswer(attacker, client, {
+            re: offer.nonce,
+            sdp: yield* answerSdp("forged"),
+          });
+          yield* ntfy.deliver(offer.reply, forged);
+          yield* ntfy.deliver(offer.reply, new Uint8Array([1, 2, 3, 4]));
+        }),
+      );
+      const { layer: peers } = makePeer();
+      const dialing = yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+      }).pipe(
+        Effect.flip,
+        Effect.provide([ntfy.layer, peers, logs]),
+        Effect.provideService(References.MinimumLogLevel, "Debug"),
+        Effect.forkChild,
+      );
+      yield* Queue.take(ignored);
+      yield* Queue.take(ignored);
+      yield* TestClock.adjust("15 seconds");
+      const error = yield* Fiber.join(dialing);
+      expect(error).toMatchObject({ reason: "unverified_answers", rejected: 2, stale: false });
+      expect(rtcDialConnectionError(error, "desk")).toMatchObject({
+        _tag: "ConnectionTransientError",
+        failureCause: "rtc_unverified_answers",
+        hop: "signaling",
+      });
+    }),
+  );
+
+  it.effect("applies only the answer to its own offer", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          const offer = yield* openOffer(frame, environment, client);
+          // A genuine answer to an earlier offer, replayed into this dial.
+          const replayed = yield* sealAnswer(environment, client, {
+            re: randomId(),
+            sdp: yield* answerSdp("replayed"),
+          });
+          const current = yield* sealAnswer(environment, client, {
+            re: offer.nonce,
+            sdp: yield* answerSdp("current"),
+          });
+          yield* ntfy.deliver(offer.reply, replayed);
+          yield* ntfy.deliver(offer.reply, current);
+        }),
+      );
+      const { peer, applied, layer: peers } = makePeer();
+      const opened = yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+      }).pipe(Effect.provide([ntfy.layer, peers]));
+      expect(opened).toBe(peer);
+      expect(applied).toEqual([yield* answerSdp("current")]);
+    }),
+  );
+
+  it.effect("refuses a channel whose DTLS certificate is not the signed one", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          const offer = yield* openOffer(frame, environment, client);
+          yield* ntfy.deliver(
+            offer.reply,
+            yield* sealAnswer(environment, client, { re: offer.nonce, sdp: yield* answerSdp("a") }),
+          );
+        }),
+      );
+      const { layer: peers } = makePeer(OTHER_CERTIFICATE);
+      const error = yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+      }).pipe(Effect.flip, Effect.provide([ntfy.layer, peers]));
+      expect(error.reason).toBe("certificate_mismatch");
+    }),
+  );
+
+  it.effect("surfaces a signed refusal as a typed incompatibility", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          const offer = yield* openOffer(frame, environment, client);
+          const refusal = yield* sealAnswer(environment, client, {
+            re: offer.nonce,
+            sdp: "",
+            error: "orchestration_protocol_incompatible",
+            op: ORCHESTRATION_PROTOCOL_VERSION + 1,
+          });
+          yield* ntfy.deliver(offer.reply, refusal);
+        }),
+      );
+      const { applied, layer: peers } = makePeer();
+      const error = yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+      }).pipe(Effect.flip, Effect.provide([ntfy.layer, peers]));
+      expect(error).toMatchObject({
+        reason: "refused",
+        refusal: "orchestration_protocol_incompatible",
+      });
+      expect(applied).toEqual([]);
+      expect(rtcDialConnectionError(error, "desk")).toMatchObject({
+        _tag: "ConnectionBlockedError",
+        reason: "unsupported",
+        failureCause: "rtc_refused",
+      });
+    }),
+  );
+
+  it.effect("pairs only with keys that match the link's hash", () =>
+    Effect.gen(function* () {
+      const { environment, attacker } = yield* makeParties;
+      const fragment: RtcPairingLinkFragment = {
+        token: CODE,
+        kh: yield* keyBundleHash(ENV, environment.publicKeys),
+        nt: NTFY_URL,
+        mb: PAIRING_MAILBOX,
+      };
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== PAIRING_MAILBOX) return;
+          const request = decodeBundleRequest(frame);
+          if (Option.isSome(request)) {
+            // A hostile ntfy answers first with its own keys.
+            for (const keys of [attacker.publicKeys, environment.publicKeys]) {
+              yield* ntfy.deliver(request.value.reply, encodeBundle({ v: 1, env: ENV, keys }));
+            }
+            return;
+          }
+          const offer = yield* openVerified({
+            frame,
+            environmentId: ENV,
+            typ: "pair-offer",
+            recipient: environment.kem,
+            pairingCode: CODE,
+          }).pipe(Effect.orDie);
+          const answer = yield* sealMessage({
+            payload: {
+              v: 1,
+              typ: "pair-answer",
+              env: ENV,
+              kid: environment.kid,
+              iat: 0,
+              nonce: randomId(),
+              re: offer.nonce,
+              sdp: yield* answerSdp("paired"),
+              keys: environment.publicKeys,
+              mb: DEVICE_MAILBOX,
+              srv: SERVER,
+            },
+            sender: environment,
+            recipient: offer.keys,
+            pairingCode: CODE,
+          }).pipe(Effect.orDie);
+          yield* ntfy.deliver(offer.reply, answer);
+        }),
+      );
+      const { layer: peers } = makePeer();
+      const pairing = yield* Effect.gen(function* () {
+        const bundle = yield* RtcDialer.fetchKeyBundle(fragment);
+        const keys = yield* RtcDialer.generateKeys;
+        return yield* RtcDialer.pair({ fragment, bundle, keys, query: "", label: "Laptop" });
+      }).pipe(Effect.provide([ntfy.layer, peers]));
+      expect(pairing.environmentId).toBe(ENV);
+      expect(pairing.pins).toEqual({
+        nt: NTFY_URL,
+        mailbox: DEVICE_MAILBOX,
+        kh: fragment.kh,
+        keys: environment.publicKeys,
+        clientKid: pairing.keys.kid,
+      });
+    }),
+  );
+});

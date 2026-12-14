@@ -16,7 +16,7 @@ import type {
   ConnectionAttemptStage,
   PreparedConnection,
 } from "./model.ts";
-import { ConnectionTransientError } from "./model.ts";
+import { ConnectionTransientError, preparedHttpAvailable } from "./model.ts";
 import { isHostCredentialRefusal, mapRemoteEnvironmentError } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
@@ -255,15 +255,17 @@ export const make = Effect.gen(function* () {
   };
 
   const checkHost = (prepared: PreparedConnection) =>
-    checkDescriptor(
-      prepared.httpBaseUrl,
-      prepared.environmentId,
-      prepared.httpBaseUrl.startsWith("https:"),
-    ).pipe(
-      Effect.withSpan("ConnectionDriver.checkHost", {
-        attributes: { "connection.target.kind": prepared.target._tag },
-      }),
-    );
+    !preparedHttpAvailable(prepared)
+      ? Effect.succeed<RouteCheck>("unchecked")
+      : checkDescriptor(
+          prepared.httpBaseUrl,
+          prepared.environmentId,
+          prepared.httpBaseUrl.startsWith("https:"),
+        ).pipe(
+          Effect.withSpan("ConnectionDriver.checkHost", {
+            attributes: { "connection.target.kind": prepared.target._tag },
+          }),
+        );
 
   const probeDirectBearerHandshakeFailure = (
     prepared: PreparedConnection,

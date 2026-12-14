@@ -48,6 +48,8 @@ const ROUTE_ICONS: Record<ConnectionRouteKind, AppSymbolName> = {
   vpn: { ios: "lock.shield", android: "lock" },
   public: "globe",
   ssh: "terminal",
+  // RTC routes are not supported on mobile yet; only web and desktop pair them.
+  rtc: { ios: "lock.shield", android: "lock" },
 };
 
 export function EnvironmentRoutesSection({

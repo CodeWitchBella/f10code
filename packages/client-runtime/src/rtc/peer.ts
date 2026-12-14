@@ -1,0 +1,104 @@
+import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import * as Context from "effect/Context";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+
+/** One client peer per dial: it offers, with one reliable, ordered channel. */
+export interface RtcPeer {
+  readonly channel: DataChannelLike;
+  /** Sets the local offer and returns its SDP once ICE gathering completes. */
+  readonly createOffer: () => Promise<string>;
+  readonly acceptAnswer: (sdp: string) => Promise<void>;
+  /**
+   * DER certificates the DTLS peer presented. Undefined when the platform cannot report them;
+   * the dialer then refuses the connection rather than skip the check.
+   */
+  readonly remoteCertificates: () => ReadonlyArray<ArrayBuffer> | undefined;
+  /** Runs once when ICE or DTLS fails, or the connection closes. */
+  readonly onFailed: (listener: () => void) => void;
+  readonly close: () => void;
+}
+
+export class RtcPeerFactory extends Context.Service<
+  RtcPeerFactory,
+  { readonly create: () => RtcPeer }
+>()("@t3tools/client-runtime/rtc/peer/RtcPeerFactory") {}
+
+// Structural slices of the W3C API, so this module compiles without DOM types (React Native).
+interface DtlsTransportLike {
+  getRemoteCertificates?: () => ReadonlyArray<ArrayBuffer>;
+}
+interface PeerConnectionLike {
+  readonly localDescription: { readonly sdp: string } | null;
+  readonly iceGatheringState: string;
+  readonly connectionState: string;
+  readonly sctp: { readonly transport: DtlsTransportLike } | null;
+  createDataChannel(label: string, init: { readonly ordered: boolean }): DataChannelLike;
+  createOffer(): Promise<{ readonly type: string; readonly sdp?: string }>;
+  setLocalDescription(description: { readonly type: string; readonly sdp?: string }): Promise<void>;
+  setRemoteDescription(description: {
+    readonly type: "answer";
+    readonly sdp: string;
+  }): Promise<void>;
+  addEventListener(
+    type: "icegatheringstatechange" | "connectionstatechange",
+    listener: () => void,
+  ): void;
+  close(): void;
+}
+type PeerConnectionConstructor = new (config: {
+  readonly iceServers: ReadonlyArray<never>;
+}) => PeerConnectionLike;
+
+/** Wraps the W3C `RTCPeerConnection`. No STUN or TURN in phase 1: host candidates only. */
+const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer => {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const channel = pc.createDataChannel("rpc", { ordered: true });
+  return {
+    channel,
+    createOffer: async () => {
+      await pc.setLocalDescription(await pc.createOffer());
+      if (pc.iceGatheringState !== "complete") {
+        await new Promise<void>((resolve) => {
+          pc.addEventListener("icegatheringstatechange", () => {
+            if (pc.iceGatheringState === "complete") resolve();
+          });
+        });
+      }
+      return pc.localDescription?.sdp ?? "";
+    },
+    acceptAnswer: (sdp) => pc.setRemoteDescription({ type: "answer", sdp }),
+    remoteCertificates: () => pc.sctp?.transport.getRemoteCertificates?.(),
+    onFailed: (listener) => {
+      let fired = false;
+      pc.addEventListener("connectionstatechange", () => {
+        if (fired || (pc.connectionState !== "failed" && pc.connectionState !== "closed")) return;
+        fired = true;
+        listener();
+      });
+    },
+    close: () => pc.close(),
+  };
+};
+
+/**
+ * The platform's `RTCPeerConnection`, when it has one (browsers and Electron renderers).
+ *
+ * @public
+ */
+export const w3cPeerConnection = (): Option.Option<PeerConnectionConstructor> =>
+  Option.fromNullishOr(
+    (globalThis as unknown as { readonly RTCPeerConnection?: PeerConnectionConstructor })
+      .RTCPeerConnection,
+  );
+
+/**
+ * Provide only where `w3cPeerConnection()` is some; without it RTC routes report unsupported.
+ *
+ * @public
+ */
+export const layerW3c = (RTCPeerConnection: PeerConnectionConstructor) =>
+  Layer.succeed(
+    RtcPeerFactory,
+    RtcPeerFactory.of({ create: () => makeW3cRtcPeer(RTCPeerConnection) }),
+  );

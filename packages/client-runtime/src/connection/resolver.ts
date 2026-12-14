@@ -22,6 +22,7 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
+  RtcConnectionProfile,
   SshConnectionProfile,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
@@ -40,6 +41,7 @@ import type {
   ConnectionTarget,
   PreparedConnection,
   PrimaryConnectionTarget,
+  RtcConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
@@ -50,6 +52,10 @@ import {
 } from "./compatibility.ts";
 import { credentialConnectionId } from "./routes.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
+import { makeRtcWebSocket, RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
+import { rtcKeysMissingError, rtcUnsupportedError } from "../rtc/failures.ts";
+import * as RtcClientKeyStore from "../rtc/keyStore.ts";
+import { RtcPeerFactory } from "../rtc/peer.ts";
 
 export class ConnectionResolver extends Context.Service<
   ConnectionResolver,
@@ -73,6 +79,13 @@ export class ConnectionResolver extends Context.Service<
 
 const isBearerProfile = Schema.is(BearerConnectionProfile);
 const isSshProfile = Schema.is(SshConnectionProfile);
+const isRtcProfile = Schema.is(RtcConnectionProfile);
+
+/**
+ * An RTC route carries only the RPC socket. Its HTTP base URL is a reserved name that resolves
+ * nowhere, so anything that skips `preparedHttpAvailable` fails instead of reaching a real host.
+ */
+const RTC_HTTP_BASE_URL = "https://rtc.invalid/";
 const isBearerCredential = Schema.is(BearerConnectionCredential);
 
 function primarySocketUrl(
@@ -247,11 +260,90 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
   });
 });
 
+const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(function* () {
+  const keyStore = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
+  const peers = yield* Effect.serviceOption(RtcPeerFactory);
+  const presentation = yield* ClientCapabilities.ClientPresentation;
+  const httpClient = yield* HttpClient.HttpClient;
+
+  return Effect.fn("clientRuntime.connection.broker.rtc")(function* (
+    entry: ConnectionCatalogEntry & { readonly target: RtcConnectionTarget },
+  ) {
+    const target = entry.target;
+    const profile = yield* Effect.fromOption(entry.profile, () =>
+      profileMissingError(target.connectionId),
+    );
+    if (!isRtcProfile(profile)) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        ...translatableDetail(
+          msg`Connection profile ${{ connectionId: target.connectionId }} is not an end-to-end encrypted connection.`,
+        ),
+      });
+    }
+    if (profile.environmentId !== target.environmentId) {
+      return yield* environmentMismatchError({
+        expected: target.environmentId,
+        actual: profile.environmentId,
+      });
+    }
+    if (Option.isNone(keyStore) || Option.isNone(peers)) return yield* rtcUnsupportedError();
+    const keys = yield* keyStore.value.get(target.connectionId).pipe(
+      Effect.tapError((error) => Effect.logWarning("Could not read RTC keys.", { error })),
+      Effect.mapError(
+        () =>
+          new ConnectionBlockedError({
+            reason: "configuration",
+            ...translatableDetail(
+              msg("This device could not read its end-to-end encryption keys."),
+            ),
+            hop: "device",
+          }),
+      ),
+    );
+    // Keys that are gone, or not the ones this environment paired, can't be recovered.
+    if (Option.isNone(keys) || keys.value.kid !== profile.rtc.clientKid) {
+      return yield* rtcKeysMissingError();
+    }
+    const context = Context.make(RtcPeerFactory, peers.value).pipe(
+      Context.add(HttpClient.HttpClient, httpClient),
+    );
+    const socketUrl = new URL("/ws", RTC_HTTP_BASE_URL.replace(/^https:/, "wss:"));
+    appendClientConnectionParams(
+      socketUrl,
+      presentation.metadata,
+      undefined,
+      yield* readClientOwnerParams,
+    );
+    const pins = profile.rtc;
+    return {
+      environmentId: target.environmentId,
+      label: target.label,
+      httpBaseUrl: RTC_HTTP_BASE_URL,
+      socketUrl: socketUrl.toString(),
+      httpAuthorization: null,
+      http: "unavailable",
+      socketTransport: {
+        webSocketConstructor: (url) =>
+          makeRtcWebSocket(context, {
+            environmentId: target.environmentId,
+            pins,
+            keys: keys.value,
+            query: new URL(url).search.replace(/^\?/, ""),
+          }),
+        openTimeout: RTC_SOCKET_OPEN_TIMEOUT,
+      },
+      target,
+    } satisfies PreparedConnection;
+  });
+});
+
 /** @public */
 export const make = Effect.gen(function* () {
   const primary = yield* makePrimaryBroker();
   const bearer = yield* makeBearerBroker();
   const ssh = yield* makeSshBroker();
+  const rtc = yield* makeRtcBroker();
   const httpClient = yield* HttpClient.HttpClient;
 
   const authorize = Effect.fn("clientRuntime.connection.broker.authorize")(function* (
@@ -272,8 +364,13 @@ export const make = Effect.gen(function* () {
           return bearer({ ...entry, target });
         case "SshConnectionTarget":
           return ssh({ ...entry, target });
+        case "RtcConnectionTarget":
+          return rtc({ ...entry, target });
       }
     })();
+    // The answer's signed `srv` checks compatibility instead: there is no HTTP to ask.
+    if (target._tag === "RtcConnectionTarget")
+      return { prepared: authorized, descriptor: undefined };
     const { descriptor: authorizedDescriptor, ...prepared } = authorized;
     const descriptor =
       authorizedDescriptor ??
@@ -296,6 +393,12 @@ export const make = Effect.gen(function* () {
     entry: ConnectionCatalogEntry,
   ) {
     const { prepared, descriptor } = yield* authorize(entry);
+    if (descriptor === undefined) {
+      return {
+        ...prepared,
+        socketUrl: appendOrchestrationProtocol(prepared.socketUrl, { http: false }),
+      };
+    }
     const compatibilityError = orchestrationProtocolCompatibilityError(descriptor);
     if (compatibilityError !== null) {
       return yield* compatibilityError;
@@ -307,7 +410,16 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  return ConnectionResolver.of({ prepare, prepareForUpdate: authorize });
+  // Updating an outdated host runs over HTTP, which an RTC route does not carry.
+  const prepareForUpdate = Effect.fn("clientRuntime.connection.broker.prepareForUpdate")(function* (
+    entry: ConnectionCatalogEntry,
+  ) {
+    const { prepared, descriptor } = yield* authorize(entry);
+    if (descriptor === undefined) return yield* rtcUnsupportedError();
+    return { prepared, descriptor };
+  });
+
+  return ConnectionResolver.of({ prepare, prepareForUpdate });
 });
 
 export const layer = Layer.effect(ConnectionResolver, make);

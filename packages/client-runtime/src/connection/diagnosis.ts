@@ -77,12 +77,28 @@ function headline(
       return resolve(msg`T3 Code on ${{ host }} did not receive this device's sign-in`);
     case "dpop_proof_rejected":
       return resolve(msg`T3 Code on ${{ host }} rejected this device's sign-in proof`);
+    case "rtc_keys_missing":
+      return resolve(msg`This device lost its keys for ${{ host }}`);
+    case "rtc_signaling_unavailable":
+      return resolve(msg`The signaling server for ${{ host }} did not answer`);
+    case "rtc_no_answer":
+      return resolve(msg`T3 Code on ${{ host }} did not answer`);
+    case "rtc_unverified_answers":
+      return resolve(msg("Answers from the signaling server failed verification"));
+    case "rtc_refused":
+      return resolve(msg`T3 Code on ${{ host }} refused the connection`);
+    case "rtc_peer_failed":
+      return resolve(msg`This device could not open a direct connection to ${{ host }}`);
+    case "rtc_certificate_mismatch":
+      return resolve(msg`The connection to ${{ host }} failed its security check`);
     case null:
       break;
   }
   switch (located.hop) {
     case "device":
       return resolve(msg("This device could not prepare the connection"));
+    case "signaling":
+      return resolve(msg`The signaling server for ${{ host }} did not answer`);
     case "server":
       if (failure?.reason === "permission") {
         return resolve(msg`This device does not have permission to access ${{ host }}`);
@@ -134,10 +150,55 @@ function steps(
           msg`Retry. If it keeps failing, check any proxy between this device and ${{ host }}, or pair this device again.`,
         ),
       ];
+    case "rtc_keys_missing":
+      return [resolve(msg`Pair this device again with a new pairing link from ${{ host }}.`)];
+    case "rtc_signaling_unavailable":
+      return [
+        resolve(msg`Check that this device can reach the ntfy server ${{ host }} signals through.`),
+        resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
+      ];
+    case "rtc_no_answer":
+      return [
+        resolve(
+          msg`Make sure T3 Code is running on ${{ host }} with end-to-end encrypted access turned on.`,
+        ),
+        resolve(
+          msg`If this device's access to ${{ host }} was revoked, pair it again with a new pairing link.`,
+        ),
+      ];
+    case "rtc_unverified_answers":
+      return [
+        resolve(
+          msg`Something other than ${{ host }} answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages.`,
+        ),
+      ];
+    case "rtc_refused":
+      return [
+        resolve(
+          msg`Update T3 Code on this device and on ${{ host }} so they run compatible releases.`,
+        ),
+      ];
+    case "rtc_peer_failed":
+      return [
+        resolve(
+          msg(
+            "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+          ),
+        ),
+        resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
+      ];
+    case "rtc_certificate_mismatch":
+      return [
+        resolve(
+          msg`Retry. If it keeps failing, something between this device and ${{ host }} may be intercepting the connection.`,
+        ),
+      ];
     case null:
       break;
   }
   switch (located.hop) {
+    case "signaling":
+      return [resolve(msg("Retry. If it keeps failing, copy the diagnostics."))];
     case "device":
       return [
         resolve(msg("Restart T3 Code on this device.")),
@@ -165,11 +226,15 @@ function steps(
 }
 
 const HOP_ORDER: ReadonlyArray<ConnectionHop> = ["device", "server"];
+/** RTC routes reach the server through a signaling server first. */
+const RTC_HOP_ORDER: ReadonlyArray<ConnectionHop> = ["device", "signaling", "server"];
 
 function hopLabel(hop: ConnectionHop, host: string, resolve: M): string {
   switch (hop) {
     case "device":
       return resolve(msg("This device"));
+    case "signaling":
+      return resolve(msg("Signaling server"));
     case "server":
       return resolve(msg`T3 Code on ${{ host }}`);
   }
@@ -187,8 +252,12 @@ export function presentConnectionDiagnosis(
   if (located === null) return null;
   const host = input.hostLabel;
   const failure = input.state.lastFailure;
-  const failedIndex = HOP_ORDER.indexOf(located.hop);
-  const hops = HOP_ORDER.map((hop, index): ConnectionDiagnosisHop => ({
+  const hopOrder =
+    located.hop === "signaling" || located.cause?.startsWith("rtc_") === true
+      ? RTC_HOP_ORDER
+      : HOP_ORDER;
+  const failedIndex = hopOrder.indexOf(located.hop);
+  const hops = hopOrder.map((hop, index): ConnectionDiagnosisHop => ({
     hop,
     label: hopLabel(hop, host, resolve),
     result:

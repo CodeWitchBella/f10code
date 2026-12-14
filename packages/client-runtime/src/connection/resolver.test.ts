@@ -15,6 +15,8 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
   BearerConnectionCredential,
   type ConnectionCatalogEntry,
+  RtcConnectionProfile,
+  rtcConnectionId,
   SshConnectionProfile,
   type ConnectionCredential,
   type ConnectionProfile,
@@ -23,10 +25,14 @@ import * as ConnectionCredentialStore from "./credentialStore.ts";
 import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
+  RtcConnectionTarget,
   SshConnectionTarget,
   type ConnectionTarget,
 } from "./model.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
+import { generateRtcKeys, type RtcKeys } from "@t3tools/shared/rtc/protocol";
+import * as RtcClientKeyStore from "../rtc/keyStore.ts";
+import { RtcPeerFactory } from "../rtc/peer.ts";
 import * as RpcHttp from "../rpc/http.ts";
 import {
   PullRequestRoutingPermissions,
@@ -57,6 +63,9 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly primaryBearerToken?: string;
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
   readonly descriptorProtocolVersion?: number | null | undefined;
+  readonly rtcKeys?: ReadonlyArray<readonly [string, RtcKeys]>;
+  /** Every HTTP request the resolver sends. */
+  readonly requests?: Array<string>;
 }) => {
   const profiles = new Map(
     (options?.profiles ?? []).map((profile) => [profile.connectionId, profile]),
@@ -111,8 +120,9 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   });
 
   const layerDependencies = Layer.mergeAll(
-    RpcHttp.layerRemoteHttpClient((() =>
-      Promise.resolve(
+    RpcHttp.layerRemoteHttpClient(((input: RequestInfo | URL) => {
+      options?.requests?.push(String(input));
+      return Promise.resolve(
         Response.json({
           environmentId: ENVIRONMENT_ID,
           label: "Compatible environment",
@@ -125,7 +135,14 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
               : { orchestrationProtocolVersion: options.descriptorProtocolVersion }),
           capabilities: { repositoryIdentity: true },
         }),
-      )) satisfies typeof fetch),
+      );
+    }) satisfies typeof fetch),
+    RtcClientKeyStore.layerMemory(options?.rtcKeys ?? []),
+    Layer.succeed(RtcPeerFactory, {
+      create: () => {
+        throw new Error("unused");
+      },
+    }),
     Layer.succeed(
       ConnectionProfileStore.ConnectionProfileStore,
       options?.profileStore ?? profileStore,
@@ -151,6 +168,55 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
 });
 
 describe("ConnectionResolver", () => {
+  it.effect("prepares an RTC route without HTTP, and blocks it once its keys are gone", () =>
+    Effect.gen(function* () {
+      const keys = yield* generateRtcKeys();
+      const connectionId = rtcConnectionId(ENVIRONMENT_ID);
+      const target = new RtcConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId,
+      });
+      const profile = new RtcConnectionProfile({
+        connectionId,
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        rtc: {
+          nt: "https://ntfy.example.test",
+          mailbox: `f10-in-test-${"M".repeat(22)}`,
+          kh: "K".repeat(43),
+          keys: keys.publicKeys,
+          clientKid: keys.kid,
+        },
+      });
+      const entry = catalogEntry(target, Option.some(profile));
+      const requests: Array<string> = [];
+      const paired = yield* ConnectionResolver.ConnectionResolver.pipe(
+        Effect.provide(yield* makeDependencies({ rtcKeys: [[connectionId, keys]], requests })),
+      );
+
+      const prepared = yield* paired.prepare(entry);
+
+      expect(requests).toEqual([]);
+      expect(prepared).toMatchObject({ http: "unavailable", httpAuthorization: null, target });
+      expect(prepared.descriptor).toBeUndefined();
+      expect(prepared.socketTransport).toBeDefined();
+      // Capabilities that move data to HTTP are not offered on a route without it.
+      expect(new URL(prepared.socketUrl).searchParams.get("clientCapabilities")).toBe(
+        "settingsSecretReferences",
+      );
+
+      const lost = yield* ConnectionResolver.ConnectionResolver.pipe(
+        Effect.provide(yield* makeDependencies()),
+      );
+      expect(yield* Effect.flip(lost.prepare(entry))).toMatchObject({
+        _tag: "ConnectionBlockedError",
+        reason: "authentication",
+        failureCause: "rtc_keys_missing",
+      });
+    }),
+  );
+
   it.effect("blocks an old host during discovery before opening orchestration RPC", () =>
     Effect.gen(function* () {
       const layerBroker = yield* makeDependencies({ descriptorProtocolVersion: null });

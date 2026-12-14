@@ -8,11 +8,15 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   BearerConnectionRegistration,
+  RtcConnectionProfile,
+  RtcConnectionRegistration,
+  rtcConnectionId,
   SshConnectionProfile,
 } from "../connection/catalog.ts";
 import {
   BearerConnectionTarget,
   PrimaryConnectionTarget,
+  RtcConnectionTarget,
   SshConnectionTarget,
 } from "../connection/model.ts";
 import { makePullRequestRoutingPermissions } from "../connection/pullRequestRoutingPermissions.ts";
@@ -31,6 +35,7 @@ const decodeConnectionCatalogDocument = Schema.decodeUnknownEffect(ConnectionCat
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const decodeCatalogDocument = Schema.decodeUnknownSync(ConnectionCatalogDocument);
+const encodeCatalogDocument = Schema.encodeSync(ConnectionCatalogDocument);
 const encodeBearerTarget = Schema.encodeSync(BearerConnectionTarget);
 const encodeBearerProfile = Schema.encodeSync(BearerConnectionProfile);
 
@@ -186,6 +191,48 @@ describe("ConnectionCatalogDocument", () => {
 
     expect(decoded.disabledEnvironmentIds).toEqual([]);
     expect(decoded.pinnedEnvironmentIds).toEqual([]);
+  });
+
+  it("saves an RTC route's pins without a credential, beside the environment's other routes", () => {
+    const connectionId = rtcConnectionId(ENVIRONMENT_ID);
+    const target = new RtcConnectionTarget({
+      environmentId: ENVIRONMENT_ID,
+      label: "Remote",
+      connectionId,
+    });
+    const profile = new RtcConnectionProfile({
+      connectionId,
+      environmentId: ENVIRONMENT_ID,
+      label: "Remote",
+      rtc: {
+        nt: "https://ntfy.example.test",
+        mailbox: `f10-in-test-${"M".repeat(22)}`,
+        kh: "K".repeat(43),
+        keys: { sig: "S".repeat(130), kem: "E".repeat(130) },
+        clientKid: `rtc1:${"C".repeat(43)}`,
+      },
+    });
+    const bearer = registerConnectionInCatalog(
+      EMPTY_CONNECTION_CATALOG_DOCUMENT,
+      new BearerConnectionRegistration({
+        target: BEARER_TARGET,
+        profile: BEARER_PROFILE,
+        credential: BEARER_CREDENTIAL,
+      }),
+    );
+    const document = registerConnectionInCatalog(
+      bearer,
+      new RtcConnectionRegistration({ target, profile }),
+      [BEARER_TARGET, target],
+    );
+
+    const decoded = decodeCatalogDocument(encodeCatalogDocument(document));
+    expect(decoded).toEqual(document);
+    expect(decoded.profiles).toEqual([BEARER_PROFILE, profile]);
+    expect(decoded.credentials).toEqual(bearer.credentials);
+    expect(setRoutesInCatalog(decoded, ENVIRONMENT_ID, [BEARER_TARGET]).profiles).toEqual([
+      BEARER_PROFILE,
+    ]);
   });
 
   it("drops T3 Connect records left by an older version", () => {
