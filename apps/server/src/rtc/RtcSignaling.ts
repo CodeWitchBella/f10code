@@ -370,13 +370,21 @@ const make = Effect.gen(function* () {
    * The caller has reserved a slot under `reservation`; it is released on every path. Everything
    * lives in one scope: when the route ends (socket closed, session revoked) the peer closes.
    */
-  const connectPeer = Effect.fn("RtcSignaling.connectPeer")(function* (input: {
+  const connectPeer = Effect.fn("RtcSignaling.connectPeer")(function* <Admitted>(input: {
     readonly context: Active;
     readonly route: WsRpcRoute["Service"];
     readonly offer: RtcPairOffer | RtcOffer;
     readonly reservation: string;
+    /** Runs before any peer exists, so an offer it refuses builds none. */
+    readonly admit: Effect.Effect<
+      Admitted,
+      EnvironmentAuth.ServerAuthRtcSessionUnavailableError | EnvironmentAuth.ServerAuthInternalError
+    >;
     /** Runs once the answer SDP exists, so nothing is granted for an offer werift rejects. */
-    readonly authorize: (answerSdp: string) => Effect.Effect<
+    readonly authorize: (
+      answerSdp: string,
+      admitted: Admitted,
+    ) => Effect.Effect<
       {
         readonly session: EnvironmentAuth.AuthenticatedSession;
         readonly frame: Uint8Array;
@@ -397,8 +405,9 @@ const make = Effect.gen(function* () {
       pending = false;
     });
     yield* Effect.gen(function* () {
+      const admitted = yield* input.admit;
       const peer = yield* peers.answer(input.offer.sdp);
-      const authorized = yield* input.authorize(peer.answerSdp);
+      const authorized = yield* input.authorize(peer.answerSdp, admitted);
       const { sessionId } = authorized.session;
       if (sessionId !== reservation) {
         releaseChannel(reservation);
@@ -496,7 +505,10 @@ const make = Effect.gen(function* () {
           return { session: paired.session, frame: answer, undo };
         }),
       );
-    yield* FiberSet.run(channels, connectPeer({ context, route, offer, reservation, authorize }));
+    yield* FiberSet.run(
+      channels,
+      connectPeer({ context, route, offer, reservation, admit: Effect.void, authorize }),
+    );
   });
 
   const handleOffer = Effect.fn("RtcSignaling.handleOffer")(function* (
@@ -525,8 +537,12 @@ const make = Effect.gen(function* () {
       );
     }
     if (!reserveChannel(device.sessionId)) return yield* drop("busy");
-    const authorize = Effect.fn("RtcSignaling.resumeDevice")(function* (sdp: string) {
-      const session = yield* auth.resumeRtcSession({ kid: device.kid, keys: device.keys });
+    // Resumed before the peer is built, so a revoked device's offer builds none.
+    const admit = auth.resumeRtcSession({ kid: device.kid, keys: device.keys });
+    const authorize = Effect.fn("RtcSignaling.answerDevice")(function* (
+      sdp: string,
+      session: EnvironmentAuth.AuthenticatedSession,
+    ) {
       const fields = yield* answerFields(context, offer);
       const answer = yield* sealMessage({
         payload: { ...fields, typ: "answer", sdp },
@@ -537,7 +553,7 @@ const make = Effect.gen(function* () {
     });
     yield* FiberSet.run(
       channels,
-      connectPeer({ context, route, offer, reservation: device.sessionId, authorize }),
+      connectPeer({ context, route, offer, reservation: device.sessionId, admit, authorize }),
     );
   });
 
