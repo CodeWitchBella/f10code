@@ -1,0 +1,86 @@
+# End-to-end encrypted remote access
+
+**Experimental.** Connect a device to your computer over a WebRTC connection that is encrypted from end to end. The device and the computer find each other through an [ntfy](https://ntfy.sh) server you host yourself, but they only pass it sealed, signed messages: ntfy can't read them, change them, or pair a device. Once connected, the app's traffic goes directly between the two, never through ntfy.
+
+Use it when you want remote access without trusting the network or a relay in between. For a LAN or Tailscale with ordinary pairing, see [Remote access](./remote-access.md).
+
+## What works today
+
+- **Clients**: the desktop app, and the web app when you host it yourself. Not `app.t3.codes`, and not the mobile apps yet.
+- **Browsers**: Chromium-based browsers also check the computer's certificate against its signed answer. Firefox and Safari rely on the browser's own certificate check.
+- **Features**: threads, chat, settings, and everything else that runs over the app's live connection. Features that load files over HTTP aren't available yet: images and attachments, file previews and reads, HTML renders, browser previews and port forwarding, voice input, pull request diffs, and loading older messages in a long thread. The app labels each of them on such a connection.
+- **Networks**: there is no STUN or TURN yet. It works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. It does not work when both sides are behind their own NAT; that needs TURN, which comes later.
+
+## Host an ntfy server
+
+You need ntfy 2.38 or later, reachable over HTTPS (plain HTTP is accepted only on `localhost`). Put it behind a TLS reverse proxy and use this `server.yml`:
+
+```yaml
+auth-default-access: deny-all
+cache-duration: 0
+attachment-cache-dir: "" # no attachments
+enable-login: false
+enable-signup: false
+message-size-limit: 4K
+behind-proxy: true # set proxy-forwarded-header to what your proxy sends
+visitor-request-limit-burst: 30
+visitor-request-limit-replenish: 10s
+visitor-message-daily-limit: 500
+visitor-subscription-limit: 30
+visitor-topic-creation-limit-burst: 500
+```
+
+These are starting points. What the limits mean in practice:
+
+- **`visitor-subscription-limit`** counts open connections per IP address, not topics. Your computer keeps one connection for all its mailboxes, and each device opens one briefly while it connects.
+- **`visitor-topic-creation-limit-burst`** caps how many new topics one IP address can create; it refills at one per minute. Every connection attempt creates a new reply topic, and your computer creates one mailbox per paired device and per open pairing link. ntfy's default of 100 is easy to use up when a device reconnects often or you pair many devices, and then connections fail until it refills. Set it above the number of devices you expect.
+- **The request limits are per IP address.** When your computer and a device are behind the same public address (the same home network, for example), they share one budget. **Test** in Settings sends several requests, so running it a few times in a row can hit the limit: the app then says ntfy's rate limit was hit; wait a minute and try again.
+- **Proxy header size.** Your computer's subscription lists every mailbox in one URL, about 40 to 70 characters per paired device and open pairing link. With nginx's default 8 KB header buffer, that limit is reached somewhere between 120 and 200 of them; raise `large_client_header_buffers` if you pair more.
+
+Then let anyone post to mailboxes and read their own reply topics, and give each computer its own user and token:
+
+```sh
+ntfy access everyone 'f10-in-*' write-only
+ntfy access everyone 'f10-reply-*' read-only
+ntfy user add --role=user env-<name>
+ntfy access env-<name> 'f10-in-<prefix>-*' read-only
+ntfy access env-<name> 'f10-reply-*' write-only
+ntfy token add env-<name>
+```
+
+`<prefix>` is the computer's topic prefix. Settings shows these commands with that computer's prefix filled in, so you can copy them from there.
+
+## Turn it on
+
+On the computer you want to reach, open **Settings → Environments**, select it, and find **End-to-end encrypted remote access**:
+
+1. Turn it on.
+2. Enter the ntfy URL and the token from `ntfy token add`. Keep the suggested topic prefix unless you already set up ntfy with another one.
+3. Enter the web app URL: the address of your self-hosted web app that opens pairing links. It must be HTTPS (or `localhost`).
+4. Choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or an anonymous user that can read mailboxes.
+
+Changing these settings needs access-management permission on that computer. Turning it off closes every encrypted connection to it right away.
+
+## Pair a device
+
+1. On the computer, open **Settings → Sharing & access** and choose **Pair a device (encrypted)**. Pick its access, then copy the link or show its QR code. On a headless server, run `f10 pair --rtc`.
+2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
+3. Check the device name and confirm. Pairing can take up to half a minute.
+
+Treat the link like a password until it's used: anyone who has it can pair. It works once and expires like other pairing links. Typing a host and code is not supported for encrypted pairing; use the link or QR code.
+
+A paired device stays paired as long as it connects at least once every 30 days. Its keys live in that app or browser: clearing the browser's site data, or opening the desktop app from a different frontend, means pairing again.
+
+## Manage devices
+
+Encrypted devices appear in **Settings → Sharing & access** with an **End-to-end encrypted** badge. Revoking one ends its connection immediately.
+
+The topic prefix can't change while any encrypted device is paired, because their mailboxes depend on it. Revoke them first, change the prefix and ntfy permissions, then pair them again.
+
+## Troubleshooting
+
+- **"… did not answer"**: the computer is off, its signaling is not live (check the status line in Settings), the device was revoked, or the pairing link expired or was already used.
+- **"Received … answers that failed verification"**: something else answered in the device's name, or the device's clock is far off. Check the time on both machines.
+- **"Could not open a direct connection"**: ntfy worked but the two can't reach each other directly. Check that they share a LAN, a tailnet, or a reachable public address.
+- **"The signaling server … could not be reached"**: check the ntfy URL from the device, including its TLS certificate.
+- **"This client is not supported by this server" or "requires a newer server"**: the app and the computer run incompatible versions. Update the side the message names.
