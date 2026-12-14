@@ -341,3 +341,18 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("RTC web app URL", () => {
+  it.each([
+    ["https://f10.example", true],
+    ["http://localhost:5173", true],
+    ["http://127.0.0.1:5173", true],
+    ["", true],
+    ["http://f10.example", false],
+    ["https://user:pw@f10.example", false],
+  ])("%s is accepted: %s", (webAppUrl, accepted) => {
+    const decode = () => decodeServerSettingsPatch({ rtcSignaling: { webAppUrl } });
+    if (accepted) expect(decode().rtcSignaling?.webAppUrl).toBe(webAppUrl);
+    else expect(decode).toThrow();
+  });
+});

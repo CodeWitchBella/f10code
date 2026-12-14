@@ -51,7 +51,7 @@ export const RtcReplyTopic = Schema.String.check(Schema.isPattern(/^f10-reply-[A
 export type RtcReplyTopic = typeof RtcReplyTopic.Type;
 
 /** `https:` anywhere, `http:` only to loopback; no credentials, query or fragment. */
-export function isAllowedNtfyUrl(value: string): boolean {
+export function isAllowedRtcServiceUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
   const loopback =
@@ -64,6 +64,9 @@ export function isAllowedNtfyUrl(value: string): boolean {
     !url.hash
   );
 }
+
+/** The ntfy server and the self-hosted web app follow the same rule. */
+export const isAllowedNtfyUrl = isAllowedRtcServiceUrl;
 
 export const RtcNtfyUrl = Schema.String.check(
   Schema.makeFilter(isAllowedNtfyUrl, { expected: "an https ntfy URL" }),
@@ -160,8 +163,12 @@ export type RtcPairAnswer = typeof RtcPairAnswer.Type;
 export const RtcAnswer = Schema.Struct({ ...acceptedAnswerFields, typ: Schema.Literal("answer") });
 export type RtcAnswer = typeof RtcAnswer.Type;
 
-export const RtcRefusalReason = Schema.Literals(["orchestration_protocol_incompatible"]);
-export type RtcRefusalReason = typeof RtcRefusalReason.Type;
+/** Reasons this build sends. Clients accept any string and show an unknown one as is. */
+export const RtcKnownRefusalReason = Schema.Literals(["orchestration_protocol_incompatible"]);
+export type RtcKnownRefusalReason = typeof RtcKnownRefusalReason.Type;
+// `string & {}` keeps the known values in editor completions.
+export type RtcRefusalReason = RtcKnownRefusalReason | (string & {});
+export const RtcRefusalReason: Schema.Codec<RtcRefusalReason> = Schema.String;
 
 /** Signed and sealed like an answer, sent before any peer exists; a pairing refusal spends no code. */
 export const RtcAnswerRefusal = Schema.Struct({
