@@ -27,13 +27,22 @@ export function suggestRtcWebAppUrl(candidates: ReadonlyArray<string | null | un
   return null;
 }
 
-/** The ntfy CLI commands that give this environment's token exactly the access it needs. */
+/** ntfy derives a tier's request limits from its message limit: a burst of 1,000, one per ~2 s. */
+const NTFY_ENVIRONMENT_TIER = "f10-environment";
+
+/**
+ * The ntfy CLI commands that give this environment's token exactly the access it needs. The tier
+ * makes ntfy count the environment's requests against its user instead of its IP address, with
+ * higher limits, so devices on the same network can't use up the budget it answers from.
+ */
 export function ntfySetupCommands(topicPrefix: string): string {
   const user = `f10-${topicPrefix}`;
   return [
     "ntfy access everyone 'f10-in-*' write-only",
     "ntfy access everyone 'f10-reply-*' read-only",
+    `ntfy tier add --ignore-exists --name="F10 environment" --message-limit=20000 --reservation-limit=0 ${NTFY_ENVIRONMENT_TIER}`,
     `ntfy user add --role=user ${user}`,
+    `ntfy user change-tier ${user} ${NTFY_ENVIRONMENT_TIER}`,
     `ntfy access ${user} 'f10-in-${topicPrefix}-*' read-only`,
     `ntfy access ${user} 'f10-reply-*' write-only`,
     `ntfy token add ${user}`,

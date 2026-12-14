@@ -18873,6 +18873,7 @@
   "8cf42451fb30da7e": "Experimental",
   "a4303b4798e08d65": "Configuración del servidor ntfy",
   "0ac3beb950810c64": "Ejecuta estos comandos en el servidor ntfy y pega arriba el token que muestre. Su server.yml debe denegar el acceso por defecto, no guardar caché y desactivar los adjuntos.",
+  "4c294187887352d2": "El nivel da a este entorno sus propios límites de solicitudes, más altos, para que los dispositivos de la misma red no puedan agotar el presupuesto con el que responde.",
   "f7c3ae7a79ede728": "Probar",
   "9ce6a3bc2c159736": "Emparejar un dispositivo…",
   "7df42b68a7c35187": ["Reconectando: ", ["error"]],

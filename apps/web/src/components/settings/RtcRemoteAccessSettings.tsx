@@ -628,6 +628,12 @@ export function RtcRemoteAccessSettings({
               must deny access by default, keep no cache and turn attachments off.
             </T>
           </p>
+          <p className="text-xs text-muted-foreground">
+            <T>
+              The tier gives this environment its own, higher request limits, so devices on the same
+              network can't use up the budget it answers from.
+            </T>
+          </p>
           <div className="relative">
             <pre className="overflow-x-auto rounded-lg border border-border/60 bg-muted/30 p-2.5 pr-20 font-mono text-2xs text-foreground">
               {commands}

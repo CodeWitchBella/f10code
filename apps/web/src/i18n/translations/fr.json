@@ -18941,6 +18941,7 @@
   "8cf42451fb30da7e": "Expérimental",
   "a4303b4798e08d65": "Configuration du serveur ntfy",
   "0ac3beb950810c64": "Exécutez ces commandes sur le serveur ntfy, puis collez ci-dessus le jeton affiché. Son server.yml doit refuser l’accès par défaut, ne garder aucun cache et désactiver les pièces jointes.",
+  "4c294187887352d2": "Le palier donne à cet environnement ses propres limites de requêtes, plus élevées, afin que les appareils du même réseau ne puissent pas épuiser le budget avec lequel il répond.",
   "f7c3ae7a79ede728": "Tester",
   "9ce6a3bc2c159736": "Appairer un appareil…",
   "7df42b68a7c35187": ["Reconnexion : ", ["error"]],

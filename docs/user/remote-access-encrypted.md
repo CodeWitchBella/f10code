@@ -33,22 +33,24 @@ visitor-topic-creation-limit-burst: 500
 These are starting points. What the limits mean in practice:
 
 - **`visitor-subscription-limit`** counts open connections per IP address, not topics. Your computer keeps one connection for all its mailboxes, and each device opens one briefly while it connects.
-- **`visitor-topic-creation-limit-burst`** caps how many new topics one IP address can create; it refills at one per minute. Every connection attempt creates a new reply topic, and your computer creates one mailbox per paired device and per open pairing link. ntfy's default of 100 is easy to use up when a device reconnects often or you pair many devices, and then connections fail until it refills. Set it above the number of devices you expect.
-- **The request limits are per IP address.** When your computer and a device are behind the same public address (the same home network, for example), they share one budget. **Test** in Settings sends several requests, so running it a few times in a row can hit the limit: the app then says ntfy's rate limit was hit; wait a minute and try again.
+- **`visitor-topic-creation-limit-burst`** caps how many new topics one IP address can create; it refills at one per minute. Every connection attempt creates a new reply topic. ntfy's default of 100 is easy to use up when a device reconnects often, and then connections fail until it refills.
+- **The request limits are per IP address** for devices. Your computer's user gets its own tier (below), so its requests count against that user, not its address, with higher limits: devices on the same network, or someone posting junk to a pairing mailbox, can't use up the budget it answers from. **Test** in Settings sends several requests, so running it a few times in a row can still hit a limit: the app then says ntfy's rate limit was hit; wait a minute and try again.
 - **Proxy header size.** Your computer's subscription lists every mailbox in one URL, about 40 to 70 characters per paired device and open pairing link. With nginx's default 8 KB header buffer, that limit is reached somewhere between 120 and 200 of them; raise `large_client_header_buffers` if you pair more.
 
-Then let anyone post to mailboxes and read their own reply topics, and give each computer its own user and token:
+Then let anyone post to mailboxes and read their own reply topics, and give each computer its own user, on the environment tier, and token:
 
 ```sh
 ntfy access everyone 'f10-in-*' write-only
 ntfy access everyone 'f10-reply-*' read-only
+ntfy tier add --ignore-exists --name="F10 environment" --message-limit=20000 --reservation-limit=0 f10-environment
 ntfy user add --role=user env-<name>
+ntfy user change-tier env-<name> f10-environment
 ntfy access env-<name> 'f10-in-<prefix>-*' read-only
 ntfy access env-<name> 'f10-reply-*' write-only
 ntfy token add env-<name>
 ```
 
-`<prefix>` is the computer's topic prefix. **ntfy server setup** in that computer's settings shows these commands with its prefix filled in, so you can copy them from there.
+ntfy derives a tier's request limits from its message limit: with 20,000 messages a day, the computer can send 1,000 requests at once and gets one more about every 2 seconds, against 30 and one every 10 seconds for everyone else. `<prefix>` is the computer's topic prefix. **ntfy server setup** in that computer's settings shows these commands with its prefix filled in, so you can copy them from there.
 
 ## Turn it on
 

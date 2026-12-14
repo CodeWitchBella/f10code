@@ -18668,6 +18668,7 @@
   "8cf42451fb30da7e": "Experimental",
   "a4303b4798e08d65": "ntfy server setup",
   "0ac3beb950810c64": "Run these on the ntfy server, then paste the token it prints above. Its server.yml must deny access by default, keep no cache and turn attachments off.",
+  "4c294187887352d2": "The tier gives this environment its own, higher request limits, so devices on the same network can't use up the budget it answers from.",
   "f7c3ae7a79ede728": "Test",
   "9ce6a3bc2c159736": "Pair a device…",
   "7df42b68a7c35187": ["Reconnecting: ", ["error"]],

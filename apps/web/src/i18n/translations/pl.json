@@ -20285,6 +20285,7 @@
   "8cf42451fb30da7e": "Eksperymentalne",
   "a4303b4798e08d65": "Konfiguracja serwera ntfy",
   "0ac3beb950810c64": "Uruchom te polecenia na serwerze ntfy, a potem wklej powyżej wyświetlony token. Jego server.yml musi domyślnie odmawiać dostępu, nie przechowywać pamięci podręcznej i wyłączać załączniki.",
+  "4c294187887352d2": "Poziom daje temu środowisku własne, wyższe limity żądań, więc urządzenia w tej samej sieci nie mogą wyczerpać budżetu, z którego odpowiada.",
   "f7c3ae7a79ede728": "Testuj",
   "9ce6a3bc2c159736": "Sparuj urządzenie…",
   "7df42b68a7c35187": ["Ponowne łączenie: ", ["error"]],
