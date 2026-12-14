@@ -50,7 +50,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
-import type * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
+import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
 import type * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -1771,9 +1771,6 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
   return isMcpClientAccess(level) ? level : undefined;
 };
 
-/** Sessions and links T3 Connect minted. F10 has no Connect, so startup revokes any left over. */
-const RETIRED_CONNECT_SUBJECT = "cloud-connect";
-
 interface PairedClientStores {
   readonly sessions: SessionStore.SessionStore["Service"];
   readonly pairingLinks: PairingGrantStore.PairingGrantStore["Service"];
@@ -1804,11 +1801,12 @@ const revokePairedClients = Effect.fn("EnvironmentAuth.revokePairedClients")(fun
 const revokeDisallowedPairedClients = Effect.fn("EnvironmentAuth.revokeDisallowedPairedClients")(
   function* (policy: ManagedPolicy.ManagedPolicy["Service"], stores: PairedClientStores) {
     const connect = yield* revokePairedClients(stores, {
-      session: (session) => session.subject === RETIRED_CONNECT_SUBJECT,
-      link: (link) => link.subject === RETIRED_CONNECT_SUBJECT,
+      session: (session) => session.subject === AuthPairingLinks.RETIRED_CONNECT_SUBJECT,
+      link: (link) => link.subject === AuthPairingLinks.RETIRED_CONNECT_SUBJECT,
     }).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("Could not revoke clients left over from T3 Connect.", cause).pipe(
+      // Authentication refuses Connect's subject anyway; interrupts and defects still propagate.
+      Effect.catch((error) =>
+        Effect.logWarning("Could not revoke clients left over from T3 Connect.", error).pipe(
           Effect.as({ sessions: 0, pairingLinks: 0 }),
         ),
       ),

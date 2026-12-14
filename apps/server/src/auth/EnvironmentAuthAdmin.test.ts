@@ -122,6 +122,25 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 
+    it.effect("never authenticates a T3 Connect session or link the sweep left behind", () =>
+      Effect.gen(function* () {
+        const sessions = yield* SessionStore.SessionStore;
+        const pairingLinks = yield* PairingGrantStore.PairingGrantStore;
+        const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const phone = yield* sessions.issue({ subject: "one-time-token" });
+        const connect = yield* sessions.issue({ subject: "cloud-connect" });
+        const link = yield* environmentAuth.createPairingLink({ subject: "cloud-connect" });
+
+        yield* sessions.verify(phone.token);
+        expect(yield* Effect.flip(sessions.verify(connect.token))).toMatchObject({
+          _tag: "UnknownSessionTokenError",
+        });
+        expect((yield* Effect.flip(pairingLinks.consume(link.credential)))._tag).toBe(
+          "UnavailableBootstrapCredentialError",
+        );
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
     it.effect("creates, lists, and revokes client pairing links", () =>
       Effect.gen(function* () {
         const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;

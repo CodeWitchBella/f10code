@@ -22,6 +22,8 @@ import {
  */
 export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
 export const PEER_LINK_PAIRING_SUBJECT_PREFIX = `${MCP_APPROVAL_SUBJECT_PREFIX}peer-link:`;
+/** Sessions and links T3 Connect minted. F10 has no Connect, so they never authenticate. */
+export const RETIRED_CONNECT_SUBJECT = "cloud-connect";
 
 export const AuthPairingLinkRecord = Schema.Struct({
   id: Schema.String,
@@ -259,6 +261,7 @@ export const make = Effect.gen(function* () {
           AND revoked_at IS NULL
           AND consumed_at IS NULL
           AND expires_at > ${now}
+          AND subject <> ${RETIRED_CONNECT_SUBJECT}
           AND (
             subject NOT LIKE ${`${MCP_APPROVAL_SUBJECT_PREFIX}%`}
             OR subject = ${allowedSubject ?? null}
