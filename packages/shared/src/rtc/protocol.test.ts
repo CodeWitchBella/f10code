@@ -1,0 +1,365 @@
+import { assert, describe, it } from "@effect/vitest";
+import { EnvironmentId, type RtcPublicKeys } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
+
+import {
+  encodeBundle,
+  generateRtcKeys,
+  keyBundleHash,
+  keyId,
+  makeReplayWindow,
+  messageInfo,
+  openVerified,
+  pairingPsk,
+  randomId,
+  type RtcKeys,
+  sealMessage,
+  verifyBundle,
+} from "./protocol.ts";
+
+// Derived independently with node:crypto; they lock the wire format across versions.
+const VECTOR = {
+  env: EnvironmentId.make("6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b"),
+  keys: {
+    sig: "BN63uMsgbCbRS1HUULhxdSUgMyyG5OYGSvBXg7GZR0S_QRSmsagpTOpa_MBN8Mm_YK9ialsrmD7zyFwOCWlLCmV7iIoI7dP1SIHIX5k7a5Fg-PEeHzXb-hXht4JgDa8JlA",
+    kem: "BD_dG4-bNu8ozCz4A9eFE_lK2aTcyTfL73OeHODuQVuk9wMQKk2cWdX-EMiAkIeA2IrE6HXLPnAl4Id2evUCKkiR85CVgm5-vwJVKilll0cuDikI1AE7t_exDQpH4RrnaQ",
+  },
+  kid: "rtc1:6ZNf0itB_djHj-ucBm1y7UPvO2QjwcskGsCZJbUROLM",
+  kh: "dApuQuvSqwUxPuy5otcAhei-wlzRe7xF1tQ-PqK1T80",
+  psk: "d8ac0ea214ff87756f843e7c8ad282efe894b90cc7f24702efa47e65000b13ed553e05a2aa6a377a642de1a8b8915832",
+};
+
+const ENV = VECTOR.env;
+const CODE = "23456789ABCD";
+const NOW = 1_800_000_000_000;
+const SDP = "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n";
+const hex = (buffer: ArrayBuffer) => Buffer.from(buffer).toString("hex");
+
+const base = (sender: RtcKeys, iat = NOW) => ({
+  v: 1 as const,
+  env: ENV,
+  kid: sender.kid,
+  iat,
+  nonce: randomId(),
+});
+const offer = (client: RtcKeys, iat?: number) => ({
+  ...base(client, iat),
+  typ: "offer" as const,
+  sdp: SDP,
+  reply: `f10-reply-${randomId()}`,
+  query: "",
+});
+const pairOffer = (client: RtcKeys, keys: RtcPublicKeys = client.publicKeys) => ({
+  ...offer(client),
+  typ: "pair-offer" as const,
+  keys,
+});
+const srv = { op: 3, sv: "0.0.1" };
+const answer = (env: RtcKeys) => ({
+  ...base(env),
+  typ: "answer" as const,
+  re: randomId(),
+  sdp: SDP,
+  srv,
+});
+const pairAnswer = (env: RtcKeys, keys: RtcPublicKeys = env.publicKeys) => ({
+  ...answer(env),
+  typ: "pair-answer" as const,
+  keys,
+  mb: `f10-in-test-${randomId()}`,
+});
+
+const parties = Effect.gen(function* () {
+  yield* TestClock.setTime(NOW);
+  return {
+    env: yield* generateRtcKeys(),
+    client: yield* generateRtcKeys(),
+    other: yield* generateRtcKeys(),
+  };
+});
+
+const reasonOf = <A, R>(effect: Effect.Effect<A, { readonly reason: string }, R>) =>
+  effect.pipe(Effect.match({ onFailure: (error) => error.reason, onSuccess: () => "opened" }));
+
+describe("rtc protocol", () => {
+  it.effect("derives kid, kh, info and the pairing PSK exactly", () =>
+    Effect.gen(function* () {
+      assert.strictEqual(yield* keyId(VECTOR.keys.sig), VECTOR.kid);
+      assert.strictEqual(yield* keyBundleHash(ENV, VECTOR.keys), VECTOR.kh);
+      assert.strictEqual(
+        new TextDecoder().decode(messageInfo(ENV, "pair-answer")),
+        `f10-rtc/v1\0${ENV}\0pair-answer\0e2c`,
+      );
+      assert.strictEqual(
+        new TextDecoder().decode(messageInfo(ENV, "offer")),
+        `f10-rtc/v1\0${ENV}\0offer\0c2e`,
+      );
+      const psk = yield* pairingPsk(CODE);
+      assert.strictEqual(hex(psk.key), VECTOR.psk);
+      assert.strictEqual(new TextDecoder().decode(psk.id), "f10-pairing/v1");
+    }),
+  );
+
+  it.effect("round-trips every message type in PSK and base mode", () =>
+    Effect.gen(function* () {
+      const { env, client } = yield* parties;
+      const pairOfferPayload = pairOffer(client);
+      const openedPairOffer = yield* openVerified({
+        frame: yield* sealMessage({
+          payload: pairOfferPayload,
+          sender: client,
+          recipientKem: env.publicKeys.kem,
+          pairingCode: CODE,
+        }),
+        environmentId: ENV,
+        typ: "pair-offer",
+        recipient: env.kem,
+        pairingCode: CODE,
+      });
+      assert.deepStrictEqual(openedPairOffer, pairOfferPayload);
+
+      const pairAnswerPayload = pairAnswer(env);
+      const openedPairAnswer = yield* openVerified({
+        frame: yield* sealMessage({
+          payload: pairAnswerPayload,
+          sender: env,
+          recipientKem: client.publicKeys.kem,
+          pairingCode: CODE,
+        }),
+        environmentId: ENV,
+        typ: "pair-answer",
+        recipient: client.kem,
+        pairingCode: CODE,
+        signer: env.publicKeys,
+      });
+      assert.deepStrictEqual(openedPairAnswer, pairAnswerPayload);
+
+      const offerPayload = offer(client);
+      const openedOffer = yield* openVerified({
+        frame: yield* sealMessage({
+          payload: offerPayload,
+          sender: client,
+          recipientKem: env.publicKeys.kem,
+        }),
+        environmentId: ENV,
+        typ: "offer",
+        recipient: env.kem,
+        signer: client.publicKeys,
+      });
+      assert.deepStrictEqual(openedOffer, offerPayload);
+
+      const refusal = {
+        ...base(env),
+        typ: "answer" as const,
+        re: randomId(),
+        sdp: "" as const,
+        srv,
+        error: "orchestration_protocol_incompatible" as const,
+      };
+      for (const payload of [answer(env), refusal]) {
+        const opened = yield* openVerified({
+          frame: yield* sealMessage({ payload, sender: env, recipientKem: client.publicKeys.kem }),
+          environmentId: ENV,
+          typ: "answer",
+          recipient: client.kem,
+          signer: env.publicKeys,
+        });
+        assert.deepStrictEqual(opened, payload);
+      }
+    }),
+  );
+
+  it.effect("fails each check on open with its reason", () =>
+    Effect.gen(function* () {
+      const { env, client, other } = yield* parties;
+      const sealedOffer = yield* sealMessage({
+        payload: offer(client),
+        sender: client,
+        recipientKem: env.publicKeys.kem,
+      });
+      const openOffer = (overrides: {
+        readonly frame?: Uint8Array;
+        readonly environmentId?: string;
+        readonly recipient?: CryptoKeyPair;
+        readonly signer?: RtcPublicKeys;
+      }) =>
+        reasonOf(
+          openVerified({
+            frame: sealedOffer,
+            environmentId: ENV,
+            typ: "offer",
+            recipient: env.kem,
+            signer: client.publicKeys,
+            ...overrides,
+          }),
+        );
+      const tampered = (index: number) => {
+        const frame = sealedOffer.slice();
+        frame[index]! ^= 1;
+        return frame;
+      };
+      const sealOffer = (sender: RtcKeys, iat?: number) =>
+        sealMessage({ payload: offer(sender, iat), sender, recipientKem: env.publicKeys.kem });
+      const pairOfferFrame = yield* sealMessage({
+        payload: pairOffer(client),
+        sender: client,
+        recipientKem: env.publicKeys.kem,
+        pairingCode: CODE,
+      });
+      const openPairOffer = (frame: Uint8Array, pairingCode: string) =>
+        reasonOf(
+          openVerified({
+            frame,
+            environmentId: ENV,
+            typ: "pair-offer",
+            recipient: env.kem,
+            pairingCode,
+          }),
+        );
+      const openPairAnswer = (frame: Uint8Array) =>
+        reasonOf(
+          openVerified({
+            frame,
+            environmentId: ENV,
+            typ: "pair-answer",
+            recipient: client.kem,
+            pairingCode: CODE,
+            signer: env.publicKeys,
+          }),
+        );
+
+      const rows: ReadonlyArray<readonly [string, Effect.Effect<string>, string]> = [
+        ["opens as sent", openOffer({}), "opened"],
+        ["other environment", openOffer({ environmentId: "other" }), "unopened"],
+        ["other recipient key", openOffer({ recipient: other.kem }), "unopened"],
+        ["tampered ciphertext", openOffer({ frame: tampered(sealedOffer.length - 1) }), "unopened"],
+        ["tampered enc", openOffer({ frame: tampered(5) }), "unopened"],
+        ["truncated", openOffer({ frame: sealedOffer.slice(0, 150) }), "unopened"],
+        [
+          "answer direction opened as an offer",
+          reasonOf(
+            openVerified({
+              frame: yield* sealMessage({
+                payload: answer(client),
+                sender: client,
+                recipientKem: env.publicKeys.kem,
+              }),
+              environmentId: ENV,
+              typ: "offer",
+              recipient: env.kem,
+              signer: client.publicKeys,
+            }),
+          ),
+          "unopened",
+        ],
+        ["offer opened as a pair-offer", openPairOffer(sealedOffer, CODE), "unopened"],
+        [
+          "pair-offer with the wrong code",
+          openPairOffer(pairOfferFrame, "ZZZZZZZZZZZZ"),
+          "unopened",
+        ],
+        ["pair-offer with the right code", openPairOffer(pairOfferFrame, CODE), "opened"],
+        [
+          "pair-offer opened without PSK",
+          reasonOf(
+            openVerified({
+              frame: pairOfferFrame,
+              environmentId: ENV,
+              typ: "offer",
+              recipient: env.kem,
+              signer: client.publicKeys,
+            }),
+          ),
+          "unopened",
+        ],
+        [
+          "kid of another device",
+          openOffer({ frame: yield* sealOffer(other), signer: client.publicKeys }),
+          "kid",
+        ],
+        [
+          "pair-offer whose kid is not its keys'",
+          openPairOffer(
+            yield* sealMessage({
+              payload: pairOffer(client, other.publicKeys),
+              sender: client,
+              recipientKem: env.publicKeys.kem,
+              pairingCode: CODE,
+            }),
+            CODE,
+          ),
+          "kid",
+        ],
+        [
+          "pair-offer whose keys are not the signer's",
+          openPairOffer(
+            yield* sealMessage({
+              payload: { ...pairOffer(client, other.publicKeys), kid: other.kid },
+              sender: { ...client, kid: other.kid },
+              recipientKem: env.publicKeys.kem,
+              pairingCode: CODE,
+            }),
+            CODE,
+          ),
+          "signature",
+        ],
+        [
+          "kid claims the device but another key signed",
+          openOffer({ frame: yield* sealOffer({ ...other, kid: client.kid }) }),
+          "signature",
+        ],
+        ["iat 61 s old", openOffer({ frame: yield* sealOffer(client, NOW - 61_000) }), "stale"],
+        ["iat 61 s ahead", openOffer({ frame: yield* sealOffer(client, NOW + 61_000) }), "stale"],
+        ["iat 60 s old", openOffer({ frame: yield* sealOffer(client, NOW - 60_000) }), "opened"],
+        [
+          "pair-answer carrying other keys",
+          openPairAnswer(
+            yield* sealMessage({
+              payload: pairAnswer(env, other.publicKeys),
+              sender: env,
+              recipientKem: client.publicKeys.kem,
+              pairingCode: CODE,
+            }),
+          ),
+          "keys",
+        ],
+      ];
+      for (const [name, effect, expected] of rows) {
+        assert.strictEqual(yield* effect, expected, name);
+      }
+    }),
+  );
+
+  it.effect("accepts only a bundle that hashes to kh", () =>
+    Effect.gen(function* () {
+      const { env, other } = yield* parties;
+      const kh = yield* keyBundleHash(ENV, env.publicKeys);
+      const bundle = { v: 1 as const, env: ENV, keys: env.publicKeys };
+      assert.deepStrictEqual(yield* verifyBundle(encodeBundle(bundle), kh), bundle);
+      const swapped = encodeBundle({
+        ...bundle,
+        keys: { ...env.publicKeys, kem: other.publicKeys.kem },
+      });
+      assert.strictEqual(yield* reasonOf(verifyBundle(swapped, kh)), "keys");
+      const otherEnv = encodeBundle({ ...bundle, env: EnvironmentId.make("other") });
+      assert.strictEqual(yield* reasonOf(verifyBundle(otherEnv, kh)), "keys");
+    }),
+  );
+
+  it.effect("refuses replays and fails closed when the window is full", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const window = makeReplayWindow({ capacity: 2 });
+      const first = { nonce: randomId(), iat: NOW };
+      assert.strictEqual(yield* reasonOf(window.accept(first)), "opened");
+      assert.strictEqual(yield* reasonOf(window.accept(first)), "replay");
+      assert.strictEqual(yield* reasonOf(window.accept({ nonce: randomId(), iat: NOW })), "opened");
+      const third = { nonce: randomId(), iat: NOW };
+      assert.strictEqual(yield* reasonOf(window.accept(third)), "replay_window_full");
+      // Once the first two would be stale anyway, they make room.
+      yield* TestClock.adjust("61 seconds");
+      assert.strictEqual(yield* reasonOf(window.accept({ ...third, iat: NOW + 61_000 })), "opened");
+    }),
+  );
+});
