@@ -7167,13 +7167,13 @@
   "4f999b756625e3c9": ["Den här enhetens åtkomst till ", ["host"], " har återkallats"],
   "2c0262f6931c8c4d": ["T3 Code på ", ["host"], " tog inte emot den här enhetens inloggning"],
   "133b5b6c6db541b9": ["T3 Code på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
-  "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
-  "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "983f3e3a48d5ffc0": ["Den här enheten har tappat sina nycklar för ", ["host"]],
+  "b9482ae29c02783b": ["Signaleringsservern för ", ["host"], " svarade inte"],
   "0bdc021cb93821d7": ["T3 Code på ", ["host"], " svarade inte"],
-  "103cf48447a5ec1a": "Answers from the signaling server failed verification",
-  "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
-  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
-  "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
+  "103cf48447a5ec1a": "Svar från signaleringsservern klarade inte verifieringen",
+  "2fe6017700e0d11b": ["T3 Code på ", ["host"], " avvisade anslutningen"],
+  "5362a96a3ff2e4fa": ["Den här enheten kunde inte öppna en direkt anslutning till ", ["host"]],
+  "d06779281ef7145f": ["Anslutningen till ", ["host"], " klarade inte säkerhetskontrollen"],
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
   "51ae508ed80acee6": ["T3 Code på ", ["host"], " godtog inte den här enheten"],
@@ -7210,38 +7210,42 @@
     ["host"],
     ", eller parkoppla den här enheten igen."
   ],
-  "9b8e06d50c2d3605": ["Pair this device again with a new pairing link from ", ["host"], "."],
-  "78d3783ca7064ddd": [
-    "Check that this device can reach the ntfy server ",
+  "9b8e06d50c2d3605": [
+    "Parkoppla den här enheten igen med en ny parkopplingslänk från ",
     ["host"],
-    " signals through."
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Kontrollera att den här enheten når ntfy-servern som ",
+    ["host"],
+    " signalerar via."
   ],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
   "f3b223e1dd2cd203": [
-    "Make sure T3 Code is running on ",
+    "Se till att T3 Code körs på ",
     ["host"],
-    " with end-to-end encrypted access turned on."
+    " med end-to-end-krypterad åtkomst påslagen."
   ],
   "211521ab2e65ef78": [
-    "If this device's access to ",
+    "Om den här enhetens åtkomst till ",
     ["host"],
-    " was revoked, pair it again with a new pairing link."
+    " har återkallats, parkoppla den igen med en ny parkopplingslänk."
   ],
   "6ff57ed68fe32528": [
-    "Something other than ",
+    "Något annat än ",
     ["host"],
-    " answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages."
+    " svarade, och den här enheten ignorerade det. Försök igen; om det fortsätter kan signaleringsservern ändra meddelanden."
   ],
   "7ebefb00d66db23d": [
-    "Update T3 Code on this device and on ",
+    "Uppdatera T3 Code på den här enheten och på ",
     ["host"],
-    " so they run compatible releases."
+    " så att de kör kompatibla versioner."
   ],
-  "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+  "c39d2aae158282fd": "Båda enheterna behöver en nätverksväg till varandra: samma LAN, Tailscale eller publik IPv6.",
   "6dd7045228d8fb85": [
-    "Retry. If it keeps failing, something between this device and ",
+    "Försök igen. Om det fortsätter att misslyckas kan något mellan den här enheten och ",
     ["host"],
-    " may be intercepting the connection."
+    " avlyssna anslutningen."
   ],
   "66be29976146fa46": "Starta om T3 Code på den här enheten.",
   "a06bdd94d9a766d7": [
@@ -7264,7 +7268,7 @@
     "."
   ],
   "af6e26f55b8534f4": ["Se till att T3 Code körs på ", ["host"], "."],
-  "5967d9fb45f1c6df": "Signaling server",
+  "5967d9fb45f1c6df": "Signaleringsserver",
   "77cf0dd437e97fc8": ["T3 Code på ", ["host"]],
   "19525502f7f9d83d": "Orsak",
   "142615b813f083e3": "HTTP-status",
@@ -7321,9 +7325,9 @@
     ["host"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
   ],
-  "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
-  "cb9c12e00996bc81": "That pairing link is for a different environment.",
-  "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
+  "5a7cbcbadc27f00c": "Den end-to-end-krypterade parkopplingslänken är ogiltig.",
+  "cb9c12e00996bc81": "Den parkopplingslänken gäller en annan miljö.",
+  "b9ceafd711259947": "Den här enheten kunde inte spara sina nycklar för end-to-end-kryptering.",
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
@@ -7352,14 +7356,14 @@
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
   "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
   "f3893d7897fdd757": [
-    "Connection profile ",
+    "Anslutningsprofilen ",
     ["connectionId"],
-    " is not an end-to-end encrypted connection."
+    " är ingen end-to-end-krypterad anslutning."
   ],
-  "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
+  "be649ad42f1eb499": "Den här enheten kunde inte läsa sina nycklar för end-to-end-kryptering.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Fjärrlänk",
-  "5d2aad09bd7bf673": "End-to-end encrypted",
+  "5d2aad09bd7bf673": "End-to-end-krypterad",
   "8e52844c1ee827e5": ["Anslutningen till ", ["host"], " misslyckades oväntat."],
   "29896686c8f8f380": [["host"], " svarade inte när anslutningen konfigurerades."],
   "9d272cd97e977ff6": [["host"], " svarade inte på en hälsokontroll av anslutningen."],
@@ -7431,7 +7435,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
+  "73460876fff0f445": "Det här är inte tillgängligt över en end-to-end-krypterad anslutning ännu.",
   "62111f83eab9de94": ["Fjärrmiljöns slutpunkt returnerade ett ogiltigt svar från ", ["url"], "."],
   "35348754fe18ee78": ["Kunde inte hämta fjärrmiljöns slutpunkt ", ["url"], " (", ["cause"], ")."],
   "699cbc0e36dd2d82": [["host"], " kunde inte upprätta en WebSocket-anslutning."],
@@ -7443,27 +7447,23 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " skickade en inkompatibel serverkonfiguration."],
   "e64a058cde21bcdc": "Uppdatera klienten och servern till kompatibla versioner.",
-  "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
-  "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
-  "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
+  "796957808d18cdd1": "Den här enheten har tappat sina nycklar för den här miljön. Parkoppla den igen med en ny parkopplingslänk.",
+  "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
+  "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
+  "df3c58a6f5845669": ["Det gick inte att nå signaleringsservern för ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
-    " did not answer the pairing link. The link may have expired or been used."
+    " svarade inte på parkopplingslänken. Länken kan ha gått ut eller redan använts."
   ],
   "5b45e7e86f2557ad": [
     ["host"],
-    " did not answer. It may be offline, or this device's access was revoked."
+    " svarade inte. Den kan vara offline, eller så har den här enhetens åtkomst återkallats."
   ],
-  "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
-  "dc3efbc60cefa2fe": [
-    "The certificate ",
-    ["host"],
-    " presented does not match its signed answer."
-  ],
-  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
-  "8797980903924fdc": "The connection offer is too large for the signaling server.",
+  "f2d73ef5339dd048": ["Tog emot ", ["count"], " svar som inte klarade verifieringen."],
+  "3a5ecb99c87750a8": ["Det gick inte att öppna en direkt anslutning till ", ["host"], "."],
+  "dc3efbc60cefa2fe": ["Certifikatet som ", ["host"], " visade matchar inte dess signerade svar."],
+  "a11a4099b6f03ca8": "Den här webbläsaren kan inte rapportera anslutningens certifikat, så det kan inte verifieras. Använd skrivbordsappen eller en Chromium-baserad webbläsare.",
+  "8797980903924fdc": "Anslutningserbjudandet är för stort för signaleringsservern.",
   "2682ac8c9cb59733": "Uppladdningen misslyckades. Tryck för att försöka igen.",
   "e8e07f50232cd188": "0 byte",
   "355422b3b11276a5": [["size"], " kB"],

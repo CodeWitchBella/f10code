@@ -2735,13 +2735,13 @@
     ["host"],
     " a rejeté la preuve de connexion de cet appareil"
   ],
-  "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
-  "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "983f3e3a48d5ffc0": ["Cet appareil a perdu ses clés pour ", ["host"]],
+  "b9482ae29c02783b": ["Le serveur de signalisation de ", ["host"], " n’a pas répondu"],
   "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
-  "103cf48447a5ec1a": "Answers from the signaling server failed verification",
-  "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
-  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
-  "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
+  "103cf48447a5ec1a": "Des réponses du serveur de signalisation ont échoué à la vérification",
+  "2fe6017700e0d11b": ["T3 Code sur ", ["host"], " a refusé la connexion"],
+  "5362a96a3ff2e4fa": ["Cet appareil n’a pas pu ouvrir de connexion directe vers ", ["host"]],
+  "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
   "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
@@ -2778,38 +2778,42 @@
     ["host"],
     ", ou appairez cet appareil à nouveau."
   ],
-  "9b8e06d50c2d3605": ["Pair this device again with a new pairing link from ", ["host"], "."],
-  "78d3783ca7064ddd": [
-    "Check that this device can reach the ntfy server ",
+  "9b8e06d50c2d3605": [
+    "Appairez de nouveau cet appareil avec un nouveau lien d’appairage de ",
     ["host"],
-    " signals through."
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Vérifiez que cet appareil peut joindre le serveur ntfy par lequel ",
+    ["host"],
+    " signale."
   ],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
   "f3b223e1dd2cd203": [
-    "Make sure T3 Code is running on ",
+    "Vérifiez que T3 Code tourne sur ",
     ["host"],
-    " with end-to-end encrypted access turned on."
+    " avec l’accès chiffré de bout en bout activé."
   ],
   "211521ab2e65ef78": [
-    "If this device's access to ",
+    "Si l’accès de cet appareil à ",
     ["host"],
-    " was revoked, pair it again with a new pairing link."
+    " a été révoqué, appairez-le de nouveau avec un nouveau lien d’appairage."
   ],
   "6ff57ed68fe32528": [
-    "Something other than ",
+    "Autre chose que ",
     ["host"],
-    " answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages."
+    " a répondu, et cet appareil l’a ignoré. Réessayez ; si cela se reproduit, le serveur de signalisation modifie peut-être les messages."
   ],
   "7ebefb00d66db23d": [
-    "Update T3 Code on this device and on ",
+    "Mettez à jour T3 Code sur cet appareil et sur ",
     ["host"],
-    " so they run compatible releases."
+    " pour qu’ils utilisent des versions compatibles."
   ],
-  "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+  "c39d2aae158282fd": "Les deux appareils doivent pouvoir se joindre par le réseau : même LAN, Tailscale ou IPv6 publique.",
   "6dd7045228d8fb85": [
-    "Retry. If it keeps failing, something between this device and ",
+    "Réessayez. Si l’échec persiste, quelque chose entre cet appareil et ",
     ["host"],
-    " may be intercepting the connection."
+    " intercepte peut-être la connexion."
   ],
   "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
   "a06bdd94d9a766d7": [
@@ -2833,7 +2837,7 @@
   ],
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
   "d794ec1b0592d85a": "Cet appareil",
-  "5967d9fb45f1c6df": "Signaling server",
+  "5967d9fb45f1c6df": "Serveur de signalisation",
   "77cf0dd437e97fc8": ["T3 Code sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
@@ -2890,9 +2894,9 @@
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
-  "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
-  "cb9c12e00996bc81": "That pairing link is for a different environment.",
-  "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
+  "5a7cbcbadc27f00c": "Le lien d’appairage chiffré de bout en bout n’est pas valide.",
+  "cb9c12e00996bc81": "Ce lien d’appairage concerne un autre environnement.",
+  "b9ceafd711259947": "Cet appareil n’a pas pu enregistrer ses clés de chiffrement de bout en bout.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
@@ -2931,14 +2935,14 @@
     " n’est pas une connexion SSH."
   ],
   "f3893d7897fdd757": [
-    "Connection profile ",
+    "Le profil de connexion ",
     ["connectionId"],
-    " is not an end-to-end encrypted connection."
+    " n’est pas une connexion chiffrée de bout en bout."
   ],
-  "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
+  "be649ad42f1eb499": "Cet appareil n’a pas pu lire ses clés de chiffrement de bout en bout.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",
-  "5d2aad09bd7bf673": "End-to-end encrypted",
+  "5d2aad09bd7bf673": "Chiffré de bout en bout",
   "8e52844c1ee827e5": ["La connexion à ", ["host"], " a échoué de manière inattendue."],
   "29896686c8f8f380": [["host"], " n’a pas répondu pendant la configuration de la connexion."],
   "9d272cd97e977ff6": [["host"], " n’a pas répondu à une vérification de l’état de la connexion."],
@@ -3016,7 +3020,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
+  "73460876fff0f445": "Ce n’est pas encore disponible via une connexion chiffrée de bout en bout.",
   "62111f83eab9de94": [
     "Le point de terminaison distant de l’environnement a renvoyé une réponse non valide depuis ",
     ["url"],
@@ -3038,27 +3042,27 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " a envoyé une configuration de serveur incompatible."],
   "e64a058cde21bcdc": "Mettez à jour le client et le serveur vers des versions compatibles.",
-  "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
-  "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
-  "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
+  "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
+  "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
+  "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
+  "df3c58a6f5845669": ["Impossible de joindre le serveur de signalisation de ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
-    " did not answer the pairing link. The link may have expired or been used."
+    " n’a pas répondu au lien d’appairage. Le lien a peut-être expiré ou déjà été utilisé."
   ],
   "5b45e7e86f2557ad": [
     ["host"],
-    " did not answer. It may be offline, or this device's access was revoked."
+    " n’a pas répondu. Il est peut-être hors ligne, ou l’accès de cet appareil a été révoqué."
   ],
-  "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
+  "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
+  "3a5ecb99c87750a8": ["Impossible d’ouvrir une connexion directe vers ", ["host"], "."],
   "dc3efbc60cefa2fe": [
-    "The certificate ",
+    "Le certificat présenté par ",
     ["host"],
-    " presented does not match its signed answer."
+    " ne correspond pas à sa réponse signée."
   ],
-  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
-  "8797980903924fdc": "The connection offer is too large for the signaling server.",
+  "a11a4099b6f03ca8": "Ce navigateur ne peut pas indiquer le certificat de la connexion, qui ne peut donc pas être vérifié. Utilisez l’app de bureau ou un navigateur basé sur Chromium.",
+  "8797980903924fdc": "L’offre de connexion est trop volumineuse pour le serveur de signalisation.",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
   "e8e07f50232cd188": "0 octet",
   "355422b3b11276a5": [["size"], " Ko"],
@@ -9630,20 +9634,19 @@
   "984c25ffcae69300": "Ajouter le backend",
   "08570ee0982df89d": "Appairage...",
   "3bbae7c96b6cbfc3": "Ouvrir l’app",
-  "5c9bc3c8ca7931a7": "Pairing link not valid",
-  "6ca70ec0f4e93e33": "Sign in first",
-  "9e4284ebaa391475": "This page is served by an environment this browser isn't signed in to, so it can't save another environment. Sign in to it first and open the link again, or paste the link into Add environment in the desktop app.",
-  "fd6eabcb3815f0f7": "Pairing failed.",
-  "50bf53918a606cf3": "Environment paired",
-  "fac0370598159b17": "Pair with an environment?",
-  "a65fe5e19985fbb1": "The environment is saved on this device and connects end-to-end encrypted.",
-  "8382a9fb06eae5af": "Pairing over an end-to-end encrypted connection. This can take up to half a minute.",
-  "d0574ce7948ce1c7": "This link adds an environment to this device over an end-to-end encrypted connection. Continue only if you trust whoever sent it.",
+  "5c9bc3c8ca7931a7": "Lien d’appairage non valide",
+  "6ca70ec0f4e93e33": "Connectez-vous d’abord",
+  "9e4284ebaa391475": "Cette page est servie par un environnement auquel ce navigateur n’est pas connecté ; il ne peut donc pas enregistrer un autre environnement. Connectez-vous-y d’abord puis rouvrez le lien, ou collez le lien dans Ajouter un environnement dans l’app de bureau.",
+  "fd6eabcb3815f0f7": "Échec de l’appairage.",
+  "50bf53918a606cf3": "Environnement appairé",
+  "fac0370598159b17": "Appairer avec un environnement ?",
+  "a65fe5e19985fbb1": "L’environnement est enregistré sur cet appareil et se connecte avec un chiffrement de bout en bout.",
+  "8382a9fb06eae5af": "Appairage via une connexion chiffrée de bout en bout. Cela peut prendre jusqu’à une demi-minute.",
+  "d0574ce7948ce1c7": "Ce lien ajoute un environnement à cet appareil via une connexion chiffrée de bout en bout. Ne continuez que si vous faites confiance à la personne qui l’a envoyé.",
   "54aa046892677e0e": "Réessayer",
-  "23a96c11e07eb8af": "Pair",
+  "cfc51a040cf86907": "Appairer",
   "11a298416a36ee50": [
-    "Signaling server:",
-    " ",
+    "Serveur de signalisation : ",
     {
       "t": "span",
       "i": 1,
@@ -9652,11 +9655,11 @@
         "v": "v"
       }
     },
-    ". It passes messages along but can't read the connection."
+    ". Il relaie les messages mais ne peut pas lire la connexion."
   ],
-  "cce5e012d609e7f7": "This device's name",
-  "1a08ae402bba75da": "Shown in the environment's Sharing & access list.",
-  "47ae944bcaf9f3a6": "If the environment already accepted this link, ask for a new one before retrying.",
+  "cce5e012d609e7f7": "Nom de cet appareil",
+  "1a08ae402bba75da": "Affiché dans la liste Partage et accès de l’environnement.",
+  "47ae944bcaf9f3a6": "Si l’environnement a déjà accepté ce lien, demandez-en un nouveau avant de réessayer.",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -15726,8 +15729,7 @@
   "6376c778fad07067": "Saisissez un hôte de backend et un code d’appairage.",
   "b9ef8b708adba03c": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
   "2a6c3fd365abfec2": [
-    "End-to-end encrypted pairing. Signaling goes through",
-    " ",
+    "Appairage chiffré de bout en bout. La signalisation passe par ",
     {
       "t": "span",
       "i": 1,
@@ -15736,7 +15738,7 @@
         "v": "v"
       }
     },
-    ", which can't read the connection. Files, images, and previews are not available over it yet."
+    ", qui ne peut pas lire la connexion. Les fichiers, images et aperçus ne sont pas encore disponibles par ce biais."
   ],
   "e147ee6a5a38e6cd": "Hôte",
   "5e11277c0af743da": "Collez ici une URL d’appairage complète pour remplir automatiquement les deux champs.",
@@ -16545,7 +16547,7 @@
   "30da3cd3e5597bc9": "À essayer",
   "23f769dd2971059d": "Réessayer maintenant",
   "0d67a123a8dd869d": "Copier les diagnostics",
-  "230e1850b16b1f7e": "Remove from this device…",
+  "230e1850b16b1f7e": "Retirer de cet appareil…",
   "cc02b788b6488cf4": "Activez l’accès réseau pour détecter Tailscale.",
   "0c2a66276421595f": "Démarrez Tailscale pour configurer l’accès HTTPS via MagicDNS.",
   "7435b85fbb6eabfe": ["Téléchargement de la mise à jour ", ["version"]],
@@ -16554,7 +16556,7 @@
   "bc180ba81f137d59": "Mise à jour disponible",
   "9cbd84a5ede57a8d": "L’hôte ou l’alias SSH est obligatoire.",
   "f3e39020b6a86231": "Le port SSH doit être compris entre 1 et 65535.",
-  "8c8e7894072a2e4a": "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
+  "8c8e7894072a2e4a": "Ce lien d’appairage chiffré de bout en bout est incomplet ou endommagé. Copiez de nouveau le lien entier.",
   "55db22de95835682": "Saisissez un hôte de backend.",
   "c6acf88eaa6bb6a3": "Saisissez un code d’appairage.",
   "52d8d9d6e2c07f51": "Échec de la connexion à l’hôte SSH.",
@@ -17161,7 +17163,7 @@
     ["back"]
   ],
   "af62f47adc48f93d": "Publique",
-  "b2920325e069bcda": "End-to-end encrypted",
+  "b2920325e069bcda": "Chiffré de bout en bout",
   "49176210c2822002": "Désactivés",
   "0fe287ef0e9482b7": "Mise à jour requise",
   "b3f75956c0383b83": "Expirée",

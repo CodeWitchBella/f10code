@@ -2357,13 +2357,13 @@
   "4f999b756625e3c9": ["此设备对 ", ["host"], " 的访问权限已被撤销"],
   "2c0262f6931c8c4d": [["host"], " 上的 T3 Code 未收到此设备的登录信息"],
   "133b5b6c6db541b9": [["host"], " 上的 T3 Code 拒绝了此设备的登录证明"],
-  "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
-  "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "983f3e3a48d5ffc0": ["此设备丢失了 ", ["host"], " 的密钥"],
+  "b9482ae29c02783b": [["host"], " 的信令服务器没有响应"],
   "0bdc021cb93821d7": [["host"], " 上的 T3 Code 没有响应"],
-  "103cf48447a5ec1a": "Answers from the signaling server failed verification",
-  "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
-  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
-  "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
+  "103cf48447a5ec1a": "来自信令服务器的应答未通过验证",
+  "2fe6017700e0d11b": [["host"], " 上的 T3 Code 拒绝了连接"],
+  "5362a96a3ff2e4fa": ["此设备无法与 ", ["host"], " 建立直接连接"],
+  "d06779281ef7145f": ["与 ", ["host"], " 的连接未通过安全检查"],
   "0e7c41f9168ff3d4": "此设备无法准备连接",
   "99764ff16fb386f2": ["此设备没有访问 ", ["host"], " 的权限"],
   "51ae508ed80acee6": [["host"], " 上的 T3 Code 未接受此设备"],
@@ -2396,39 +2396,19 @@
     ["host"],
     " 之间的代理，或重新配对此设备。"
   ],
-  "9b8e06d50c2d3605": ["Pair this device again with a new pairing link from ", ["host"], "."],
-  "78d3783ca7064ddd": [
-    "Check that this device can reach the ntfy server ",
-    ["host"],
-    " signals through."
-  ],
+  "9b8e06d50c2d3605": ["请使用 ", ["host"], " 的新配对链接重新配对此设备。"],
+  "78d3783ca7064ddd": ["请检查此设备能否访问 ", ["host"], " 用于信令的 ntfy 服务器。"],
   "908211dc25baaa25": "请重试。如果仍然失败，请复制诊断信息。",
-  "f3b223e1dd2cd203": [
-    "Make sure T3 Code is running on ",
-    ["host"],
-    " with end-to-end encrypted access turned on."
-  ],
-  "211521ab2e65ef78": [
-    "If this device's access to ",
-    ["host"],
-    " was revoked, pair it again with a new pairing link."
-  ],
+  "f3b223e1dd2cd203": ["请确认 ", ["host"], " 上正在运行 T3 Code，并已开启端到端加密访问。"],
+  "211521ab2e65ef78": ["如果此设备对 ", ["host"], " 的访问已被撤销，请使用新的配对链接重新配对。"],
   "6ff57ed68fe32528": [
-    "Something other than ",
+    "有不是 ",
     ["host"],
-    " answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages."
+    " 的一方作出了应答，此设备已忽略。请重试；如果反复出现，信令服务器可能在篡改消息。"
   ],
-  "7ebefb00d66db23d": [
-    "Update T3 Code on this device and on ",
-    ["host"],
-    " so they run compatible releases."
-  ],
-  "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
-  "6dd7045228d8fb85": [
-    "Retry. If it keeps failing, something between this device and ",
-    ["host"],
-    " may be intercepting the connection."
-  ],
+  "7ebefb00d66db23d": ["请更新此设备和 ", ["host"], " 上的 T3 Code，使两者运行兼容的版本。"],
+  "c39d2aae158282fd": "两台设备之间需要有网络路径：同一局域网、Tailscale 或公网 IPv6。",
+  "6dd7045228d8fb85": ["请重试。如果仍然失败，此设备与 ", ["host"], " 之间可能有东西在拦截连接。"],
   "66be29976146fa46": "请在此设备上重启 T3 Code。",
   "a06bdd94d9a766d7": ["如果仍然失败，请从此设备移除 ", ["host"], "，然后重新添加。"],
   "be9c037310085460": [
@@ -2447,7 +2427,7 @@
   ],
   "af6e26f55b8534f4": ["请确认 ", ["host"], " 上的 T3 Code 正在运行。"],
   "d794ec1b0592d85a": "此设备",
-  "5967d9fb45f1c6df": "Signaling server",
+  "5967d9fb45f1c6df": "信令服务器",
   "77cf0dd437e97fc8": [["host"], " 上的 T3 Code"],
   "19525502f7f9d83d": "原因",
   "142615b813f083e3": "HTTP 状态",
@@ -2483,9 +2463,9 @@
   "c8b5aa11f271a13f": [["host"], " 上的 T3 Code 太忙，未能响应。"],
   "8abbb805af80b2a5": "配对信息无效。",
   "f0d1a3ad1f6a872f": ["该地址指向另一台机器 ", ["host"], "。请将其添加为独立环境。"],
-  "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
-  "cb9c12e00996bc81": "That pairing link is for a different environment.",
-  "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
+  "5a7cbcbadc27f00c": "端到端加密配对链接无效。",
+  "cb9c12e00996bc81": "该配对链接属于另一个环境。",
+  "b9ceafd711259947": "此设备无法保存其端到端加密密钥。",
   "9e0bfb0117e752dd": "环境 URL 无效。",
   "78b74c9039fcde9a": "只能编辑已保存的 bearer 环境。",
   "3aebd53b885b54da": "已保存的 bearer 凭据不可用。",
@@ -2507,15 +2487,11 @@
   "dbd54874f8c4c135": "路由顺序必须包含每条已保存的路由，且不能重复。",
   "35ae3cbd471897be": ["连接配置 ", ["connectionId"], " 不是 Bearer 连接。"],
   "da5aa1c1c5cb3638": ["连接配置 ", ["connectionId"], " 不是 SSH 连接。"],
-  "f3893d7897fdd757": [
-    "Connection profile ",
-    ["connectionId"],
-    " is not an end-to-end encrypted connection."
-  ],
-  "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
+  "f3893d7897fdd757": ["连接配置 ", ["connectionId"], " 不是端到端加密连接。"],
+  "be649ad42f1eb499": "此设备无法读取其端到端加密密钥。",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "远程连接",
-  "5d2aad09bd7bf673": "End-to-end encrypted",
+  "5d2aad09bd7bf673": "端到端加密",
   "8e52844c1ee827e5": [["host"], " 连接意外失败。"],
   "29896686c8f8f380": [["host"], " 在连接设置期间无响应。"],
   "9d272cd97e977ff6": [["host"], " 未响应连接健康检查。"],
@@ -2570,7 +2546,7 @@
   "849d98121b8e81c5": [["host"], " 未连接。"],
   "0521142bfed308ba": ["远程环境端点 ", ["url"], " 返回了未声明的状态 ", ["status"], "。"],
   "9457c6afcbccb4fb": ["远程环境端点 ", ["url"], " 在 ", ["timeoutMs"], " 毫秒后超时。"],
-  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
+  "73460876fff0f445": "端到端加密连接暂不支持此功能。",
   "62111f83eab9de94": ["远程环境端点从 ", ["url"], " 返回了无效响应。"],
   "35348754fe18ee78": ["无法获取远程环境端点 ", ["url"], "（", ["cause"], "）。"],
   "699cbc0e36dd2d82": [["host"], " 无法建立 WebSocket 连接。"],
@@ -2579,27 +2555,17 @@
   "7998b80e7bd5c098": [["host"], " 发送了此客户端无法读取的服务器配置更新。"],
   "0c2ec130fcde3ee4": [["host"], " 发送了不兼容的服务器配置。"],
   "e64a058cde21bcdc": "请将客户端和服务器更新到兼容的版本。",
-  "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
-  "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
-  "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
-  "9b9b20770837e94d": [
-    ["host"],
-    " did not answer the pairing link. The link may have expired or been used."
-  ],
-  "5b45e7e86f2557ad": [
-    ["host"],
-    " did not answer. It may be offline, or this device's access was revoked."
-  ],
-  "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
-  "dc3efbc60cefa2fe": [
-    "The certificate ",
-    ["host"],
-    " presented does not match its signed answer."
-  ],
-  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
-  "8797980903924fdc": "The connection offer is too large for the signaling server.",
+  "796957808d18cdd1": "此设备丢失了此环境的密钥。请使用新的配对链接重新配对。",
+  "54cffba0bfe1bb20": "此应用无法建立端到端加密连接。",
+  "fea14004c9ea4a1c": [["host"], " 拒绝了连接：", ["reason"]],
+  "df3c58a6f5845669": ["无法访问 ", ["host"], " 的信令服务器。"],
+  "9b9b20770837e94d": [["host"], " 没有响应配对链接。链接可能已过期或已被使用。"],
+  "5b45e7e86f2557ad": [["host"], " 没有响应。它可能已离线，或此设备的访问已被撤销。"],
+  "f2d73ef5339dd048": ["收到 ", ["count"], " 个未通过验证的应答。"],
+  "3a5ecb99c87750a8": ["无法与 ", ["host"], " 建立直接连接。"],
+  "dc3efbc60cefa2fe": [["host"], " 出示的证书与其签名应答不匹配。"],
+  "a11a4099b6f03ca8": "此浏览器无法报告连接的证书，因此无法验证。请使用桌面应用或基于 Chromium 的浏览器。",
+  "8797980903924fdc": "连接请求对信令服务器来说太大。",
   "2682ac8c9cb59733": "上传失败。点按以重试。",
   "e8e07f50232cd188": "0 字节",
   "355422b3b11276a5": [["size"], " KB"],
@@ -8781,20 +8747,19 @@
   "984c25ffcae69300": "添加后端",
   "08570ee0982df89d": "正在配对…",
   "3bbae7c96b6cbfc3": "打开应用",
-  "5c9bc3c8ca7931a7": "Pairing link not valid",
-  "6ca70ec0f4e93e33": "Sign in first",
-  "9e4284ebaa391475": "This page is served by an environment this browser isn't signed in to, so it can't save another environment. Sign in to it first and open the link again, or paste the link into Add environment in the desktop app.",
-  "fd6eabcb3815f0f7": "Pairing failed.",
-  "50bf53918a606cf3": "Environment paired",
-  "fac0370598159b17": "Pair with an environment?",
-  "a65fe5e19985fbb1": "The environment is saved on this device and connects end-to-end encrypted.",
-  "8382a9fb06eae5af": "Pairing over an end-to-end encrypted connection. This can take up to half a minute.",
-  "d0574ce7948ce1c7": "This link adds an environment to this device over an end-to-end encrypted connection. Continue only if you trust whoever sent it.",
+  "5c9bc3c8ca7931a7": "配对链接无效",
+  "6ca70ec0f4e93e33": "请先登录",
+  "9e4284ebaa391475": "此页面由一个此浏览器尚未登录的环境提供，因此无法保存其他环境。请先登录该环境再重新打开链接，或在桌面应用的“添加环境”中粘贴链接。",
+  "fd6eabcb3815f0f7": "配对失败。",
+  "50bf53918a606cf3": "环境已配对",
+  "fac0370598159b17": "要与环境配对吗？",
+  "a65fe5e19985fbb1": "环境已保存在此设备上，并通过端到端加密连接。",
+  "8382a9fb06eae5af": "正在通过端到端加密连接配对。最多可能需要半分钟。",
+  "d0574ce7948ce1c7": "此链接会通过端到端加密连接为此设备添加一个环境。仅在信任发送者时继续。",
   "54aa046892677e0e": "重试",
-  "23a96c11e07eb8af": "Pair",
+  "cfc51a040cf86907": "配对",
   "11a298416a36ee50": [
-    "Signaling server:",
-    " ",
+    "信令服务器：",
     {
       "t": "span",
       "i": 1,
@@ -8803,11 +8768,11 @@
         "v": "v"
       }
     },
-    ". It passes messages along but can't read the connection."
+    "。它只转发消息，无法读取连接内容。"
   ],
-  "cce5e012d609e7f7": "This device's name",
-  "1a08ae402bba75da": "Shown in the environment's Sharing & access list.",
-  "47ae944bcaf9f3a6": "If the environment already accepted this link, ask for a new one before retrying.",
+  "cce5e012d609e7f7": "此设备的名称",
+  "1a08ae402bba75da": "显示在环境的“共享与访问”列表中。",
+  "47ae944bcaf9f3a6": "如果环境已接受此链接，请在重试前索取新链接。",
   "4ece402ab42212cd": [["seconds"], " 秒"],
   "8e4c1631604e90ae": [["minutes"], " 分 ", ["seconds"], " 秒"],
   "bd43ef78050fc7b2": [["hours"], " 小时 ", ["minutes"], " 分钟"],
@@ -14506,8 +14471,7 @@
   "6376c778fad07067": "输入后端主机和配对码。",
   "b9ef8b708adba03c": "使用本地 SSH 配置、认证代理和隧道连接后端。",
   "2a6c3fd365abfec2": [
-    "End-to-end encrypted pairing. Signaling goes through",
-    " ",
+    "端到端加密配对。信令经过 ",
     {
       "t": "span",
       "i": 1,
@@ -14516,7 +14480,7 @@
         "v": "v"
       }
     },
-    ", which can't read the connection. Files, images, and previews are not available over it yet."
+    "，它无法读取连接内容。此连接暂不支持文件、图片和预览。"
   ],
   "e147ee6a5a38e6cd": "主机",
   "5e11277c0af743da": "在这里粘贴完整的配对 URL，即可自动填写两个字段。",
@@ -15303,7 +15267,7 @@
   "30da3cd3e5597bc9": "可以尝试",
   "23f769dd2971059d": "立即重试",
   "0d67a123a8dd869d": "复制诊断信息",
-  "230e1850b16b1f7e": "Remove from this device…",
+  "230e1850b16b1f7e": "从此设备移除…",
   "cc02b788b6488cf4": "开启网络访问后即可检测 Tailscale。",
   "0c2a66276421595f": "启动 Tailscale，通过 MagicDNS 设置 HTTPS 访问。",
   "7435b85fbb6eabfe": ["正在下载更新 ", ["version"]],
@@ -15312,7 +15276,7 @@
   "bc180ba81f137d59": "有可用更新",
   "9cbd84a5ede57a8d": "请输入 SSH 主机或别名。",
   "f3e39020b6a86231": "SSH 端口必须在 1 到 65535 之间。",
-  "8c8e7894072a2e4a": "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
+  "8c8e7894072a2e4a": "此端到端加密配对链接不完整或已损坏。请重新复制完整链接。",
   "55db22de95835682": "请输入后端主机。",
   "c6acf88eaa6bb6a3": "请输入配对码。",
   "52d8d9d6e2c07f51": "无法连接 SSH 主机。",
@@ -15876,7 +15840,7 @@
     ["back"]
   ],
   "af62f47adc48f93d": "公网",
-  "b2920325e069bcda": "End-to-end encrypted",
+  "b2920325e069bcda": "端到端加密",
   "49176210c2822002": "已关闭",
   "0fe287ef0e9482b7": "需要更新",
   "b3f75956c0383b83": "已过期",

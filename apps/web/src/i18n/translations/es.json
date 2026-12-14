@@ -2730,13 +2730,13 @@
     ["host"],
     " rechazó la prueba de inicio de sesión de este dispositivo"
   ],
-  "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
-  "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "983f3e3a48d5ffc0": ["Este dispositivo perdió sus claves para ", ["host"]],
+  "b9482ae29c02783b": ["El servidor de señalización de ", ["host"], " no respondió"],
   "0bdc021cb93821d7": ["T3 Code en ", ["host"], " no respondió"],
-  "103cf48447a5ec1a": "Answers from the signaling server failed verification",
-  "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
-  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
-  "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
+  "103cf48447a5ec1a": "Las respuestas del servidor de señalización no superaron la verificación",
+  "2fe6017700e0d11b": ["T3 Code en ", ["host"], " rechazó la conexión"],
+  "5362a96a3ff2e4fa": ["Este dispositivo no pudo abrir una conexión directa con ", ["host"]],
+  "d06779281ef7145f": ["La conexión con ", ["host"], " no superó la comprobación de seguridad"],
   "0e7c41f9168ff3d4": "Este dispositivo no pudo preparar la conexión",
   "99764ff16fb386f2": ["Este dispositivo no tiene permiso para acceder a ", ["host"]],
   "51ae508ed80acee6": ["T3 Code en ", ["host"], " no aceptó este dispositivo"],
@@ -2773,38 +2773,42 @@
     ["host"],
     ", o empareja este dispositivo de nuevo."
   ],
-  "9b8e06d50c2d3605": ["Pair this device again with a new pairing link from ", ["host"], "."],
-  "78d3783ca7064ddd": [
-    "Check that this device can reach the ntfy server ",
+  "9b8e06d50c2d3605": [
+    "Vuelve a emparejar este dispositivo con un nuevo enlace de emparejamiento de ",
     ["host"],
-    " signals through."
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Comprueba que este dispositivo llega al servidor ntfy por el que señaliza ",
+    ["host"],
+    "."
   ],
   "908211dc25baaa25": "Vuelve a intentarlo. Si sigue fallando, copia el diagnóstico.",
   "f3b223e1dd2cd203": [
-    "Make sure T3 Code is running on ",
+    "Asegúrate de que T3 Code se está ejecutando en ",
     ["host"],
-    " with end-to-end encrypted access turned on."
+    " con el acceso cifrado de extremo a extremo activado."
   ],
   "211521ab2e65ef78": [
-    "If this device's access to ",
+    "Si se revocó el acceso de este dispositivo a ",
     ["host"],
-    " was revoked, pair it again with a new pairing link."
+    ", vuelve a emparejarlo con un nuevo enlace de emparejamiento."
   ],
   "6ff57ed68fe32528": [
-    "Something other than ",
+    "Respondió algo distinto de ",
     ["host"],
-    " answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages."
+    " y este dispositivo lo ignoró. Vuelve a intentarlo; si sigue pasando, el servidor de señalización podría estar alterando los mensajes."
   ],
   "7ebefb00d66db23d": [
-    "Update T3 Code on this device and on ",
+    "Actualiza T3 Code en este dispositivo y en ",
     ["host"],
-    " so they run compatible releases."
+    " para que usen versiones compatibles."
   ],
-  "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+  "c39d2aae158282fd": "Ambos dispositivos necesitan una ruta de red entre sí: la misma LAN, Tailscale o IPv6 pública.",
   "6dd7045228d8fb85": [
-    "Retry. If it keeps failing, something between this device and ",
+    "Vuelve a intentarlo. Si sigue fallando, algo entre este dispositivo y ",
     ["host"],
-    " may be intercepting the connection."
+    " podría estar interceptando la conexión."
   ],
   "66be29976146fa46": "Reinicia T3 Code en este dispositivo.",
   "a06bdd94d9a766d7": [
@@ -2828,7 +2832,7 @@
   ],
   "af6e26f55b8534f4": ["Asegúrate de que T3 Code se está ejecutando en ", ["host"], "."],
   "d794ec1b0592d85a": "Este dispositivo",
-  "5967d9fb45f1c6df": "Signaling server",
+  "5967d9fb45f1c6df": "Servidor de señalización",
   "77cf0dd437e97fc8": ["T3 Code en ", ["host"]],
   "19525502f7f9d83d": "Causa",
   "142615b813f083e3": "Estado HTTP",
@@ -2881,9 +2885,9 @@
     ["host"],
     ", otra máquina. Añádela como un entorno propio."
   ],
-  "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
-  "cb9c12e00996bc81": "That pairing link is for a different environment.",
-  "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
+  "5a7cbcbadc27f00c": "El enlace de emparejamiento cifrado de extremo a extremo no es válido.",
+  "cb9c12e00996bc81": "Ese enlace de emparejamiento es de otro entorno.",
+  "b9ceafd711259947": "Este dispositivo no pudo guardar sus claves de cifrado de extremo a extremo.",
   "9e0bfb0117e752dd": "La URL del entorno no es válida.",
   "78b74c9039fcde9a": "Solo se pueden editar los entornos bearer guardados.",
   "3aebd53b885b54da": "La credencial bearer guardada no está disponible.",
@@ -2914,14 +2918,14 @@
   "35ae3cbd471897be": ["El perfil de conexión ", ["connectionId"], " no es una conexión bearer."],
   "da5aa1c1c5cb3638": ["El perfil de conexión ", ["connectionId"], " no es una conexión SSH."],
   "f3893d7897fdd757": [
-    "Connection profile ",
+    "El perfil de conexión ",
     ["connectionId"],
-    " is not an end-to-end encrypted connection."
+    " no es una conexión cifrada de extremo a extremo."
   ],
-  "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
+  "be649ad42f1eb499": "Este dispositivo no pudo leer sus claves de cifrado de extremo a extremo.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Enlace remoto",
-  "5d2aad09bd7bf673": "End-to-end encrypted",
+  "5d2aad09bd7bf673": "Cifrado de extremo a extremo",
   "8e52844c1ee827e5": ["La conexión con ", ["host"], " falló de forma inesperada."],
   "29896686c8f8f380": [["host"], " no respondió durante la configuración de la conexión."],
   "9d272cd97e977ff6": [["host"], " no respondió a una comprobación de estado de la conexión."],
@@ -3007,7 +3011,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
+  "73460876fff0f445": "Esto aún no está disponible en una conexión cifrada de extremo a extremo.",
   "62111f83eab9de94": [
     "El endpoint del entorno remoto devolvió una respuesta no válida desde ",
     ["url"],
@@ -3029,27 +3033,31 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " envió una configuración del servidor incompatible."],
   "e64a058cde21bcdc": "Actualiza el cliente y el servidor a versiones compatibles.",
-  "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
-  "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
-  "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
+  "796957808d18cdd1": "Este dispositivo perdió sus claves para este entorno. Vuelve a emparejarlo con un nuevo enlace de emparejamiento.",
+  "54cffba0bfe1bb20": "Esta app no puede abrir conexiones cifradas de extremo a extremo.",
+  "fea14004c9ea4a1c": [["host"], " rechazó la conexión: ", ["reason"]],
+  "df3c58a6f5845669": ["No se pudo contactar con el servidor de señalización de ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
-    " did not answer the pairing link. The link may have expired or been used."
+    " no respondió al enlace de emparejamiento. Puede que el enlace haya caducado o ya se haya usado."
   ],
   "5b45e7e86f2557ad": [
     ["host"],
-    " did not answer. It may be offline, or this device's access was revoked."
+    " no respondió. Puede que esté sin conexión o que se haya revocado el acceso de este dispositivo."
   ],
-  "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
+  "f2d73ef5339dd048": [
+    "Se recibieron ",
+    ["count"],
+    " respuestas que no superaron la verificación."
+  ],
+  "3a5ecb99c87750a8": ["No se pudo abrir una conexión directa con ", ["host"], "."],
   "dc3efbc60cefa2fe": [
-    "The certificate ",
+    "El certificado que presentó ",
     ["host"],
-    " presented does not match its signed answer."
+    " no coincide con su respuesta firmada."
   ],
-  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
-  "8797980903924fdc": "The connection offer is too large for the signaling server.",
+  "a11a4099b6f03ca8": "Este navegador no puede informar del certificado de la conexión, así que no se puede verificar. Usa la app de escritorio o un navegador basado en Chromium.",
+  "8797980903924fdc": "La oferta de conexión es demasiado grande para el servidor de señalización.",
   "2682ac8c9cb59733": "Error al subir. Toca para reintentar.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -9586,20 +9594,19 @@
   "984c25ffcae69300": "Añadir backend",
   "08570ee0982df89d": "Emparejando...",
   "3bbae7c96b6cbfc3": "Abrir app",
-  "5c9bc3c8ca7931a7": "Pairing link not valid",
-  "6ca70ec0f4e93e33": "Sign in first",
-  "9e4284ebaa391475": "This page is served by an environment this browser isn't signed in to, so it can't save another environment. Sign in to it first and open the link again, or paste the link into Add environment in the desktop app.",
-  "fd6eabcb3815f0f7": "Pairing failed.",
-  "50bf53918a606cf3": "Environment paired",
-  "fac0370598159b17": "Pair with an environment?",
-  "a65fe5e19985fbb1": "The environment is saved on this device and connects end-to-end encrypted.",
-  "8382a9fb06eae5af": "Pairing over an end-to-end encrypted connection. This can take up to half a minute.",
-  "d0574ce7948ce1c7": "This link adds an environment to this device over an end-to-end encrypted connection. Continue only if you trust whoever sent it.",
+  "5c9bc3c8ca7931a7": "Enlace de emparejamiento no válido",
+  "6ca70ec0f4e93e33": "Inicia sesión primero",
+  "9e4284ebaa391475": "Esta página la sirve un entorno en el que este navegador no ha iniciado sesión, así que no puede guardar otro entorno. Inicia sesión en él primero y vuelve a abrir el enlace, o pega el enlace en Añadir entorno en la app de escritorio.",
+  "fd6eabcb3815f0f7": "Falló el emparejamiento.",
+  "50bf53918a606cf3": "Entorno emparejado",
+  "fac0370598159b17": "¿Emparejar con un entorno?",
+  "a65fe5e19985fbb1": "El entorno está guardado en este dispositivo y se conecta con cifrado de extremo a extremo.",
+  "8382a9fb06eae5af": "Emparejando mediante una conexión cifrada de extremo a extremo. Puede tardar hasta medio minuto.",
+  "d0574ce7948ce1c7": "Este enlace añade un entorno a este dispositivo mediante una conexión cifrada de extremo a extremo. Continúa solo si confías en quien te lo envió.",
   "54aa046892677e0e": "Volver a intentar",
-  "23a96c11e07eb8af": "Pair",
+  "cfc51a040cf86907": "Emparejar",
   "11a298416a36ee50": [
-    "Signaling server:",
-    " ",
+    "Servidor de señalización: ",
     {
       "t": "span",
       "i": 1,
@@ -9608,11 +9615,11 @@
         "v": "v"
       }
     },
-    ". It passes messages along but can't read the connection."
+    ". Transmite los mensajes, pero no puede leer la conexión."
   ],
-  "cce5e012d609e7f7": "This device's name",
-  "1a08ae402bba75da": "Shown in the environment's Sharing & access list.",
-  "47ae944bcaf9f3a6": "If the environment already accepted this link, ask for a new one before retrying.",
+  "cce5e012d609e7f7": "Nombre de este dispositivo",
+  "1a08ae402bba75da": "Se muestra en la lista Compartir y acceso del entorno.",
+  "47ae944bcaf9f3a6": "Si el entorno ya aceptó este enlace, pide uno nuevo antes de reintentar.",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -15668,8 +15675,7 @@
   "6376c778fad07067": "Introduce un host de backend y un código de emparejamiento.",
   "b9ef8b708adba03c": "Usa la configuración SSH local, el agente y los túneles para el backend.",
   "2a6c3fd365abfec2": [
-    "End-to-end encrypted pairing. Signaling goes through",
-    " ",
+    "Emparejamiento cifrado de extremo a extremo. La señalización pasa por ",
     {
       "t": "span",
       "i": 1,
@@ -15678,7 +15684,7 @@
         "v": "v"
       }
     },
-    ", which can't read the connection. Files, images, and previews are not available over it yet."
+    ", que no puede leer la conexión. Los archivos, imágenes y vistas previas aún no están disponibles por esta vía."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Pega aquí una URL de emparejamiento completa para rellenar ambos campos automáticamente.",
@@ -16479,7 +16485,7 @@
   "30da3cd3e5597bc9": "Qué probar",
   "23f769dd2971059d": "Reintentar ahora",
   "0d67a123a8dd869d": "Copiar diagnóstico",
-  "230e1850b16b1f7e": "Remove from this device…",
+  "230e1850b16b1f7e": "Quitar de este dispositivo…",
   "cc02b788b6488cf4": "Activa el acceso a la red para detectar Tailscale.",
   "0c2a66276421595f": "Inicia Tailscale para configurar el acceso HTTPS mediante MagicDNS.",
   "7435b85fbb6eabfe": ["Descargando la actualización ", ["version"]],
@@ -16488,7 +16494,7 @@
   "bc180ba81f137d59": "Actualización disponible",
   "9cbd84a5ede57a8d": "El host o alias SSH es obligatorio.",
   "f3e39020b6a86231": "El puerto SSH debe estar entre 1 y 65535.",
-  "8c8e7894072a2e4a": "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
+  "8c8e7894072a2e4a": "Este enlace de emparejamiento cifrado de extremo a extremo está incompleto o dañado. Copia el enlace completo de nuevo.",
   "55db22de95835682": "Introduce un host de backend.",
   "c6acf88eaa6bb6a3": "Introduce un código de emparejamiento.",
   "52d8d9d6e2c07f51": "No se pudo conectar con el host SSH.",
@@ -17087,7 +17093,7 @@
     ["back"]
   ],
   "af62f47adc48f93d": "Pública",
-  "b2920325e069bcda": "End-to-end encrypted",
+  "b2920325e069bcda": "Cifrado de extremo a extremo",
   "49176210c2822002": "Apagados",
   "0fe287ef0e9482b7": "Necesitan actualización",
   "b3f75956c0383b83": "Caducado",

@@ -6774,13 +6774,13 @@
   "4f999b756625e3c9": ["このデバイスの ", ["host"], " へのアクセスが取り消されました"],
   "2c0262f6931c8c4d": [["host"], " の T3 Code がこのデバイスのサインインを受け取れませんでした"],
   "133b5b6c6db541b9": [["host"], " の T3 Code がこのデバイスのサインイン証明を拒否しました"],
-  "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
-  "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "983f3e3a48d5ffc0": ["このデバイスは ", ["host"], " の鍵を失いました"],
+  "b9482ae29c02783b": [["host"], " のシグナリングサーバーが応答しませんでした"],
   "0bdc021cb93821d7": [["host"], " の T3 Code が応答しませんでした"],
-  "103cf48447a5ec1a": "Answers from the signaling server failed verification",
-  "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
-  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
-  "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
+  "103cf48447a5ec1a": "シグナリングサーバーからの応答が検証に失敗しました",
+  "2fe6017700e0d11b": [["host"], " の T3 Code が接続を拒否しました"],
+  "5362a96a3ff2e4fa": ["このデバイスは ", ["host"], " への直接接続を開けませんでした"],
+  "d06779281ef7145f": [["host"], " への接続がセキュリティチェックに失敗しました"],
   "0e7c41f9168ff3d4": "このデバイスは接続を準備できませんでした",
   "99764ff16fb386f2": ["このデバイスには ", ["host"], " にアクセスする権限がありません"],
   "51ae508ed80acee6": [["host"], " の T3 Code がこのデバイスを受け付けませんでした"],
@@ -6816,38 +6816,38 @@
     ["host"],
     " の間にあるプロキシを確認するか、このデバイスをもう一度ペアリングしてください。"
   ],
-  "9b8e06d50c2d3605": ["Pair this device again with a new pairing link from ", ["host"], "."],
-  "78d3783ca7064ddd": [
-    "Check that this device can reach the ntfy server ",
+  "9b8e06d50c2d3605": [
     ["host"],
-    " signals through."
+    " の新しいペアリングリンクで、このデバイスをもう一度ペアリングしてください。"
+  ],
+  "78d3783ca7064ddd": [
+    ["host"],
+    " がシグナリングに使う ntfy サーバーにこのデバイスから接続できるか確認してください。"
   ],
   "908211dc25baaa25": "再試行してください。失敗が続く場合は、診断情報をコピーしてください。",
   "f3b223e1dd2cd203": [
-    "Make sure T3 Code is running on ",
     ["host"],
-    " with end-to-end encrypted access turned on."
+    " で T3 Code が実行中で、エンドツーエンド暗号化アクセスがオンになっていることを確認してください。"
   ],
   "211521ab2e65ef78": [
-    "If this device's access to ",
+    "このデバイスの ",
     ["host"],
-    " was revoked, pair it again with a new pairing link."
+    " へのアクセスが取り消された場合は、新しいペアリングリンクでもう一度ペアリングしてください。"
   ],
   "6ff57ed68fe32528": [
-    "Something other than ",
     ["host"],
-    " answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages."
+    " 以外の何かが応答したため、このデバイスは無視しました。再試行してください。繰り返し起きる場合、シグナリングサーバーがメッセージを改ざんしている可能性があります。"
   ],
   "7ebefb00d66db23d": [
-    "Update T3 Code on this device and on ",
+    "このデバイスと ",
     ["host"],
-    " so they run compatible releases."
+    " の T3 Code を更新し、互換性のあるリリースにそろえてください。"
   ],
-  "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+  "c39d2aae158282fd": "両方のデバイスに互いへのネットワーク経路が必要です: 同じ LAN、Tailscale、またはパブリック IPv6。",
   "6dd7045228d8fb85": [
-    "Retry. If it keeps failing, something between this device and ",
+    "再試行してください。失敗が続く場合、このデバイスと ",
     ["host"],
-    " may be intercepting the connection."
+    " の間で何かが接続を傍受している可能性があります。"
   ],
   "66be29976146fa46": "このデバイスで T3 Code を再起動してください。",
   "a06bdd94d9a766d7": [
@@ -6870,7 +6870,7 @@
     " の新しいペアリングリンクでもう一度ペアリングしてください。"
   ],
   "af6e26f55b8534f4": [["host"], " で T3 Code が実行中であることを確認してください。"],
-  "5967d9fb45f1c6df": "Signaling server",
+  "5967d9fb45f1c6df": "シグナリングサーバー",
   "77cf0dd437e97fc8": [["host"], " の T3 Code"],
   "19525502f7f9d83d": "原因",
   "142615b813f083e3": "HTTP ステータス",
@@ -6910,9 +6910,9 @@
     ["host"],
     " につながります。代わりに独立した環境として追加してください。"
   ],
-  "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
-  "cb9c12e00996bc81": "That pairing link is for a different environment.",
-  "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
+  "5a7cbcbadc27f00c": "エンドツーエンド暗号化のペアリングリンクが無効です。",
+  "cb9c12e00996bc81": "そのペアリングリンクは別の環境のものです。",
+  "b9ceafd711259947": "このデバイスはエンドツーエンド暗号化の鍵を保存できませんでした。",
   "9e0bfb0117e752dd": "環境の URL が無効です。",
   "78b74c9039fcde9a": "編集できるのは保存済みのベアラー環境のみです。",
   "3aebd53b885b54da": "保存済みのベアラー資格情報は利用できません。",
@@ -6937,14 +6937,14 @@
   "35ae3cbd471897be": ["接続プロファイル ", ["connectionId"], " はベアラー接続ではありません。"],
   "da5aa1c1c5cb3638": ["接続プロファイル ", ["connectionId"], " は SSH 接続ではありません。"],
   "f3893d7897fdd757": [
-    "Connection profile ",
+    "接続プロファイル ",
     ["connectionId"],
-    " is not an end-to-end encrypted connection."
+    " はエンドツーエンド暗号化接続ではありません。"
   ],
-  "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
+  "be649ad42f1eb499": "このデバイスはエンドツーエンド暗号化の鍵を読み取れませんでした。",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "リモートリンク",
-  "5d2aad09bd7bf673": "End-to-end encrypted",
+  "5d2aad09bd7bf673": "エンドツーエンド暗号化",
   "8e52844c1ee827e5": [["host"], " への接続が予期せず失敗しました。"],
   "29896686c8f8f380": [["host"], " は接続のセットアップ中に応答しませんでした。"],
   "9d272cd97e977ff6": [["host"], " は接続のヘルスチェックに応答しませんでした。"],
@@ -7028,7 +7028,7 @@
     ["timeoutMs"],
     "ms 後にタイムアウトしました。"
   ],
-  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
+  "73460876fff0f445": "これはエンドツーエンド暗号化接続ではまだ利用できません。",
   "62111f83eab9de94": [
     "リモート環境のエンドポイントが ",
     ["url"],
@@ -7050,27 +7050,23 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " から互換性のないサーバー設定が送信されました。"],
   "e64a058cde21bcdc": "クライアントとサーバーを互換性のあるバージョンに更新してください。",
-  "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
-  "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
-  "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
+  "796957808d18cdd1": "このデバイスはこの環境の鍵を失いました。新しいペアリングリンクでもう一度ペアリングしてください。",
+  "54cffba0bfe1bb20": "このアプリはエンドツーエンド暗号化接続を開けません。",
+  "fea14004c9ea4a1c": [["host"], " が接続を拒否しました: ", ["reason"]],
+  "df3c58a6f5845669": [["host"], " のシグナリングサーバーに接続できませんでした。"],
   "9b9b20770837e94d": [
     ["host"],
-    " did not answer the pairing link. The link may have expired or been used."
+    " がペアリングリンクに応答しませんでした。リンクの有効期限が切れたか、すでに使用された可能性があります。"
   ],
   "5b45e7e86f2557ad": [
     ["host"],
-    " did not answer. It may be offline, or this device's access was revoked."
+    " が応答しませんでした。オフラインか、このデバイスのアクセスが取り消された可能性があります。"
   ],
-  "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
-  "dc3efbc60cefa2fe": [
-    "The certificate ",
-    ["host"],
-    " presented does not match its signed answer."
-  ],
-  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
-  "8797980903924fdc": "The connection offer is too large for the signaling server.",
+  "f2d73ef5339dd048": ["検証に失敗した応答を ", ["count"], " 件受信しました。"],
+  "3a5ecb99c87750a8": [["host"], " への直接接続を開けませんでした。"],
+  "dc3efbc60cefa2fe": [["host"], " が提示した証明書が署名済みの応答と一致しません。"],
+  "a11a4099b6f03ca8": "このブラウザーは接続の証明書を報告できないため、検証できません。デスクトップアプリまたは Chromium ベースのブラウザーを使ってください。",
+  "8797980903924fdc": "接続オファーがシグナリングサーバーには大きすぎます。",
   "2682ac8c9cb59733": "アップロードに失敗しました。タップして再試行してください。",
   "e8e07f50232cd188": "0 バイト",
   "355422b3b11276a5": [["size"], " KB"],

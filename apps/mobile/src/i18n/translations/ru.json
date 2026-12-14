@@ -7946,13 +7946,13 @@
   "4f999b756625e3c9": ["Доступ этого устройства к ", ["host"], " был отозван"],
   "2c0262f6931c8c4d": ["T3 Code на ", ["host"], " не получил данные входа этого устройства"],
   "133b5b6c6db541b9": ["T3 Code на ", ["host"], " отклонил подтверждение входа этого устройства"],
-  "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
-  "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "983f3e3a48d5ffc0": ["Это устройство потеряло ключи для ", ["host"]],
+  "b9482ae29c02783b": ["Сервер сигнализации для ", ["host"], " не ответил"],
   "0bdc021cb93821d7": ["T3 Code на ", ["host"], " не ответил"],
-  "103cf48447a5ec1a": "Answers from the signaling server failed verification",
-  "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
-  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
-  "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
+  "103cf48447a5ec1a": "Ответы от сервера сигнализации не прошли проверку",
+  "2fe6017700e0d11b": ["T3 Code на ", ["host"], " отклонил подключение"],
+  "5362a96a3ff2e4fa": ["Этому устройству не удалось открыть прямое подключение к ", ["host"]],
+  "d06779281ef7145f": ["Подключение к ", ["host"], " не прошло проверку безопасности"],
   "0e7c41f9168ff3d4": "Этому устройству не удалось подготовить подключение",
   "99764ff16fb386f2": ["У этого устройства нет прав доступа к ", ["host"]],
   "51ae508ed80acee6": ["T3 Code на ", ["host"], " не принял это устройство"],
@@ -7989,38 +7989,42 @@
     ["host"],
     " или выполните сопряжение этого устройства заново."
   ],
-  "9b8e06d50c2d3605": ["Pair this device again with a new pairing link from ", ["host"], "."],
-  "78d3783ca7064ddd": [
-    "Check that this device can reach the ntfy server ",
+  "9b8e06d50c2d3605": [
+    "Выполните сопряжение этого устройства заново по новой ссылке для сопряжения от ",
     ["host"],
-    " signals through."
+    "."
+  ],
+  "78d3783ca7064ddd": [
+    "Проверьте, что это устройство может связаться с сервером ntfy, через который ",
+    ["host"],
+    " передаёт сигнализацию."
   ],
   "908211dc25baaa25": "Повторите попытку. Если ошибка повторяется, скопируйте диагностику.",
   "f3b223e1dd2cd203": [
-    "Make sure T3 Code is running on ",
+    "Убедитесь, что T3 Code запущен на ",
     ["host"],
-    " with end-to-end encrypted access turned on."
+    " и сквозное шифрование доступа включено."
   ],
   "211521ab2e65ef78": [
-    "If this device's access to ",
+    "Если доступ этого устройства к ",
     ["host"],
-    " was revoked, pair it again with a new pairing link."
+    " был отозван, выполните сопряжение заново по новой ссылке."
   ],
   "6ff57ed68fe32528": [
-    "Something other than ",
+    "Ответил кто-то, кроме ",
     ["host"],
-    " answered, and this device ignored it. Retry; if it keeps happening, the signaling server may be altering messages."
+    ", и это устройство проигнорировало ответ. Повторите попытку; если это повторяется, сервер сигнализации может изменять сообщения."
   ],
   "7ebefb00d66db23d": [
-    "Update T3 Code on this device and on ",
+    "Обновите T3 Code на этом устройстве и на ",
     ["host"],
-    " so they run compatible releases."
+    ", чтобы версии были совместимы."
   ],
-  "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+  "c39d2aae158282fd": "Обоим устройствам нужен сетевой путь друг к другу: одна LAN, Tailscale или публичный IPv6.",
   "6dd7045228d8fb85": [
-    "Retry. If it keeps failing, something between this device and ",
+    "Повторите попытку. Если ошибка не исчезает, что-то между этим устройством и ",
     ["host"],
-    " may be intercepting the connection."
+    " может перехватывать подключение."
   ],
   "66be29976146fa46": "Перезапустите T3 Code на этом устройстве.",
   "a06bdd94d9a766d7": [
@@ -8043,7 +8047,7 @@
     "."
   ],
   "af6e26f55b8534f4": ["Убедитесь, что на ", ["host"], " запущен T3 Code."],
-  "5967d9fb45f1c6df": "Signaling server",
+  "5967d9fb45f1c6df": "Сервер сигнализации",
   "77cf0dd437e97fc8": ["T3 Code на ", ["host"]],
   "19525502f7f9d83d": "Причина",
   "142615b813f083e3": "Статус HTTP",
@@ -8098,9 +8102,9 @@
     ["host"],
     ", другому компьютеру. Добавьте его как отдельное окружение."
   ],
-  "5a7cbcbadc27f00c": "The end-to-end encrypted pairing link is invalid.",
-  "cb9c12e00996bc81": "That pairing link is for a different environment.",
-  "b9ceafd711259947": "This device could not store its end-to-end encryption keys.",
+  "5a7cbcbadc27f00c": "Ссылка для сквозного зашифрованного сопряжения недействительна.",
+  "cb9c12e00996bc81": "Эта ссылка для сопряжения относится к другому окружению.",
+  "b9ceafd711259947": "Этому устройству не удалось сохранить ключи сквозного шифрования.",
   "9e0bfb0117e752dd": "URL окружения недействителен.",
   "78b74c9039fcde9a": "Изменять можно только сохранённые окружения с bearer-токеном.",
   "3aebd53b885b54da": "Сохранённые bearer-учётные данные недоступны.",
@@ -8129,14 +8133,14 @@
   ],
   "da5aa1c1c5cb3638": ["Профиль подключения ", ["connectionId"], " не является SSH-подключением."],
   "f3893d7897fdd757": [
-    "Connection profile ",
+    "Профиль подключения ",
     ["connectionId"],
-    " is not an end-to-end encrypted connection."
+    " не является сквозным зашифрованным подключением."
   ],
-  "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
+  "be649ad42f1eb499": "Этому устройству не удалось прочитать ключи сквозного шифрования.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Удалённая ссылка",
-  "5d2aad09bd7bf673": "End-to-end encrypted",
+  "5d2aad09bd7bf673": "Сквозное шифрование",
   "8e52844c1ee827e5": ["Неожиданная ошибка подключения к ", ["host"], "."],
   "29896686c8f8f380": [["host"], " не ответил во время настройки подключения."],
   "9d272cd97e977ff6": [["host"], " не ответил на проверку состояния подключения."],
@@ -8208,7 +8212,7 @@
     ["timeoutMs"],
     " мс."
   ],
-  "73460876fff0f445": "This is not available over an end-to-end encrypted connection yet.",
+  "73460876fff0f445": "Это пока недоступно через сквозное зашифрованное подключение.",
   "62111f83eab9de94": [
     "Конечная точка удалённого окружения вернула недопустимый ответ от ",
     ["url"],
@@ -8230,27 +8234,27 @@
   ],
   "0c2ec130fcde3ee4": [["host"], " отправил несовместимую конфигурацию сервера."],
   "e64a058cde21bcdc": "Обновите клиент и сервер до совместимых версий.",
-  "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
-  "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
-  "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
-  "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
+  "796957808d18cdd1": "Это устройство потеряло ключи для этого окружения. Выполните сопряжение заново по новой ссылке.",
+  "54cffba0bfe1bb20": "Это приложение не может открывать сквозные зашифрованные подключения.",
+  "fea14004c9ea4a1c": [["host"], " отклонил подключение: ", ["reason"]],
+  "df3c58a6f5845669": ["Не удалось связаться с сервером сигнализации для ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
-    " did not answer the pairing link. The link may have expired or been used."
+    " не ответил на ссылку для сопряжения. Возможно, срок действия ссылки истёк или она уже использована."
   ],
   "5b45e7e86f2557ad": [
     ["host"],
-    " did not answer. It may be offline, or this device's access was revoked."
+    " не ответил. Возможно, он не в сети, или доступ этого устройства отозван."
   ],
-  "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
+  "f2d73ef5339dd048": ["Получено ответов, не прошедших проверку: ", ["count"], "."],
+  "3a5ecb99c87750a8": ["Не удалось открыть прямое подключение к ", ["host"], "."],
   "dc3efbc60cefa2fe": [
-    "The certificate ",
+    "Сертификат, предъявленный ",
     ["host"],
-    " presented does not match its signed answer."
+    ", не совпадает с его подписанным ответом."
   ],
-  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
-  "8797980903924fdc": "The connection offer is too large for the signaling server.",
+  "a11a4099b6f03ca8": "Этот браузер не сообщает сертификат подключения, поэтому его нельзя проверить. Используйте настольное приложение или браузер на основе Chromium.",
+  "8797980903924fdc": "Предложение подключения слишком велико для сервера сигнализации.",
   "2682ac8c9cb59733": "Ошибка загрузки. Нажмите, чтобы повторить.",
   "e8e07f50232cd188": "0 байт",
   "355422b3b11276a5": [["size"], " КБ"],
