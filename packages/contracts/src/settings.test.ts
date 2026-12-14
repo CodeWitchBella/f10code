@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
+import { isAllowedRtcServiceUrl } from "./rtc.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -350,9 +351,17 @@ describe("RTC web app URL", () => {
     ["", true],
     ["http://f10.example", false],
     ["https://user:pw@f10.example", false],
+    ["http://127.evil.example/", false],
+    ["http://127.0.0.1.nip.io:8080/", false],
+    ["http://localhost.evil.example/", false],
   ])("%s is accepted: %s", (webAppUrl, accepted) => {
     const decode = () => decodeServerSettingsPatch({ rtcSignaling: { webAppUrl } });
     if (accepted) expect(decode().rtcSignaling?.webAppUrl).toBe(webAppUrl);
     else expect(decode).toThrow();
   });
+
+  it.each(["http://127.1:5173", "http://0x7f000001/", "http://[::1]:5173"])(
+    "%s is loopback",
+    (url) => expect(isAllowedRtcServiceUrl(url)).toBe(true),
+  );
 });
