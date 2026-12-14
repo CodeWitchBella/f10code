@@ -576,14 +576,21 @@ const make = Effect.gen(function* () {
       configured: true,
       subscription: "connecting",
     }));
+    const keysFailed = (subscription: "retrying" | "stopped") =>
+      updateStatus((current) => ({
+        ...current,
+        subscription,
+        lastFailure: { category: "keys_unavailable" },
+      }));
     const keys = yield* environmentKeys.get.pipe(
       Effect.tapError((error) =>
         Effect.andThen(
-          updateStatus((current) => ({ ...current, subscription: "retrying" })),
+          keysFailed("retrying"),
           Effect.logError("RTC signaling could not load its keys", error),
         ),
       ),
       Effect.retry({ schedule: Schedule.spaced(KEYS_RETRY_DELAY), times: KEYS_RETRY_TIMES }),
+      Effect.tapError(() => keysFailed("stopped")),
     );
     const environmentId = yield* environmentIdentity.getEnvironmentId;
     const context: Active = {
