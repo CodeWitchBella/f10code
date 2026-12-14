@@ -294,6 +294,7 @@ import * as DefectReporter from "./observability/DefectReporter.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import { ensureRtcTopicPrefixChangeAllowed } from "./auth/rtcTopicPrefixLock.ts";
 import { requiredScopeForDeviceList, rpcAuthorizationError } from "./auth/RpcAuthorization.ts";
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import { RpcInstrumentation, rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
@@ -3747,6 +3748,11 @@ export const layerWsRpc = (
                 )
               : undefined;
             const nextPatch = { ...patch, ...(deviceHosts ? { deviceHosts } : {}) };
+            yield* ensureRtcTopicPrefixChangeAllowed({
+              patch,
+              currentTopicPrefix: (yield* serverSettings.getSettings).rtcSignaling.topicPrefix,
+              settingsPath: config.settingsPath,
+            }).pipe(Effect.provideService(EnvironmentAuth.EnvironmentAuth, serverAuth));
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);

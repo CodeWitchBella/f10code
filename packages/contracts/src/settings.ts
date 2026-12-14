@@ -2179,6 +2179,9 @@ export const ServerSettingsOperation = Schema.Literals([
   "prepare-directory",
   "write-managed-setting",
   "use-disallowed-provider",
+  /** The ntfy ACL binds paired RTC devices' mailboxes to the topic prefix. */
+  "change-rtc-topic-prefix",
+  "check-rtc-devices",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
@@ -2204,6 +2207,9 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   override get message(): string {
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
+    }
+    if (this.operation === "change-rtc-topic-prefix") {
+      return "Revoke paired RTC devices before changing the topic prefix.";
     }
     if (this.operation === "use-disallowed-provider") {
       return disallowedProviderMessage(
