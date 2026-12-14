@@ -1593,49 +1593,64 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
 /** Sessions and links T3 Connect minted. F10 has no Connect, so startup revokes any left over. */
 const RETIRED_CONNECT_SUBJECT = "cloud-connect";
 
+interface PairedClientStores {
+  readonly sessions: SessionStore.SessionStore["Service"];
+  readonly pairingLinks: PairingGrantStore.PairingGrantStore["Service"];
+}
+
+const revokePairedClients = Effect.fn("EnvironmentAuth.revokePairedClients")(function* (
+  stores: PairedClientStores,
+  matches: {
+    readonly session: (session: AuthClientSession) => boolean;
+    readonly link: (link: AuthPairingLink) => boolean;
+  },
+) {
+  const sessions = (yield* stores.sessions.listActive()).filter(matches.session);
+  const links = (yield* stores.pairingLinks.listActive()).filter(matches.link);
+  yield* Effect.forEach(sessions, (session) => stores.sessions.revoke(session.sessionId), {
+    discard: true,
+  });
+  yield* Effect.forEach(links, (link) => stores.pairingLinks.revoke(link.id), { discard: true });
+  return { sessions: sessions.length, pairingLinks: links.length };
+});
+
 /**
  * Revokes sessions and unused links from pairing the policy no longer allows, so a policy rolled
  * out to a machine that already had phones paired takes effect on the next start. Leftover
- * T3 Connect sessions and links always go.
+ * T3 Connect sessions and links also go, but a failure there only logs: it must not keep the
+ * server from starting.
  */
 const revokeDisallowedPairedClients = Effect.fn("EnvironmentAuth.revokeDisallowedPairedClients")(
-  function* (
-    policy: ManagedPolicy.ManagedPolicy["Service"],
-    stores: {
-      readonly sessions: SessionStore.SessionStore["Service"];
-      readonly pairingLinks: PairingGrantStore.PairingGrantStore["Service"];
-    },
-  ) {
-    const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
-    const disallowed = new Set<string>([RETIRED_CONNECT_SUBJECT]);
-    if (!remoteAllowed) disallowed.add("one-time-token");
-    const sessions = (yield* stores.sessions.listActive()).filter(
-      (session) =>
-        disallowed.has(session.subject) ||
+  function* (policy: ManagedPolicy.ManagedPolicy["Service"], stores: PairedClientStores) {
+    const connect = yield* revokePairedClients(stores, {
+      session: (session) => session.subject === RETIRED_CONNECT_SUBJECT,
+      link: (link) => link.subject === RETIRED_CONNECT_SUBJECT,
+    }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not revoke clients left over from T3 Connect.", cause).pipe(
+          Effect.as({ sessions: 0, pairingLinks: 0 }),
+        ),
+      ),
+    );
+    if (connect.sessions > 0 || connect.pairingLinks > 0) {
+      yield* Effect.logInfo("Revoked clients left over from T3 Connect.", connect);
+    }
+
+    if (ManagedLimits.allowsRemoteClients(policy)) return;
+    const revoked = yield* revokePairedClients(stores, {
+      session: (session) =>
+        session.subject === "one-time-token" ||
         // The startup link also pairs browsers on this machine; only a device elsewhere goes.
-        (!remoteAllowed &&
-          session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT &&
+        (session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT &&
           session.client.ipAddress !== undefined &&
           !isLocalLoopbackHost(session.client.ipAddress)),
-    );
-    const links = (yield* stores.pairingLinks.listActive()).filter(
-      (link) =>
-        disallowed.has(link.subject) ||
+      link: (link) =>
+        link.subject === "one-time-token" ||
         // Approval codes let an agent elsewhere sign in, as plain codes do.
-        (!remoteAllowed && link.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX)),
-    );
-    yield* Effect.forEach(sessions, (session) => stores.sessions.revoke(session.sessionId), {
-      discard: true,
+        link.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX),
     });
-    yield* Effect.forEach(links, (link) => stores.pairingLinks.revoke(link.id), { discard: true });
-    if (sessions.length > 0 || links.length > 0) {
-      yield* Effect.logInfo(
-        "Revoked clients the managed policy or the removal of T3 Connect no longer allows.",
-        {
-          sessions: sessions.length,
-          pairingLinks: links.length,
-        },
-      );
+    if (revoked.sessions > 0 || revoked.pairingLinks > 0) {
+      yield* Effect.logInfo("Revoked clients the managed policy no longer allows.", revoked);
     }
   },
 );
