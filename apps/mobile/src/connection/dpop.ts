@@ -9,9 +9,9 @@ import * as Schema from "effect/Schema";
 import * as ExpoCrypto from "expo-crypto";
 import { msg } from "gt-react-native";
 
-import { m } from "../../i18n/messages";
+import { m } from "../i18n/messages";
 import * as SecureStore from "expo-secure-store";
-import { DpopProof } from "@t3tools/client-runtime/relay";
+import * as DpopProof from "@t3tools/client-runtime/dpop-signer";
 import { DpopPublicJwk } from "@t3tools/shared/dpopCommon";
 import * as Layer from "effect/Layer";
 
@@ -76,6 +76,7 @@ export interface DpopProofKeyPair {
   readonly publicJwk: DpopPublicJwk;
 }
 
+// Named for T3 Connect, which stored the key first; direct DPoP sessions are bound to it.
 const DPOP_PROOF_KEY_STORAGE_KEY = "t3code.cloud.dpop-proof-key";
 
 interface NativeDpopKeys {

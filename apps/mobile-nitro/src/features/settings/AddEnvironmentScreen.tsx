@@ -1,5 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
-import { hasRelayRoute } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import { msg } from "gt-i18n";
@@ -11,11 +9,8 @@ import { Text, TextInput, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
-import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
-import { connectPairingUrl, environmentPresentations } from "../../state/environments.ts";
+import { connectPairingUrl } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { Button } from "../../ui/Button.tsx";
-import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -23,9 +18,7 @@ import { cameraPermission, QrScanner, requestCameraPermission } from "../../ui/Q
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
-import { CloudEnvironmentRows } from "./EnvironmentRows.tsx";
 import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 const SCAN_CARD_HEIGHT = 250;
 const SCAN_RETICLE_SIZE = 150;
@@ -59,12 +52,8 @@ export function AddEnvironmentScreen() {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cameraGranted, setCameraGranted] = useState(() => cameraPermission() === "granted");
-  const signedIn = useAtomValue(cloudAccountAtom) !== null;
-  const loaded = useAtomValue(cloudAccountLoadedAtom);
-  const showSignIn = !signedIn && params?.mode !== "direct";
-  const signInFirst = showSignIn && !linkedPairingUrl;
-  // Wait for a tap when sign-in comes first, and park the camera after a good scan.
-  const [scannerPaused, setScannerPaused] = useState(signInFirst);
+  // Park the camera after a good scan.
+  const [scannerPaused, setScannerPaused] = useState(false);
   const connectDisabled = connecting || host.trim() === "";
 
   const fill = (next: { readonly host: string; readonly code: string }) => {
@@ -146,28 +135,6 @@ export function AddEnvironmentScreen() {
   const overlay = light ? "rgba(0, 0, 0, 0.7)" : "rgba(255, 255, 255, 0.8)";
 
   const scanHint = m(msg`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`);
-  const signIn = showSignIn ? (
-    <View key="sign-in" layout={{ gap: 8 }}>
-      <Button
-        fullWidth
-        tone="primary"
-        label={m(msg`Sign in to ${{ product: "T3 Connect" }}`)}
-        disabled={!loaded}
-        onPress={openAccount}
-      />
-      <Text
-        fontSize={14}
-        lineHeight={20}
-        color={theme.secondary}
-        numberOfLines={0}
-        textAlign="center"
-        layout={{ paddingLeft: 8, paddingRight: 8 }}
-      >
-        {m(msg("Connect to all your computers automatically."))}
-      </Text>
-    </View>
-  ) : null;
-
   return (
     <View layout={{ flex: 1 }}>
       <NavigationBar
@@ -187,72 +154,59 @@ export function AddEnvironmentScreen() {
       />
       <ScrollPage
         gap={26}
-        paddingTop={signInFirst ? 16 : 4}
+        paddingTop={4}
         paddingBottom={24}
         paddingHorizontal={16}
         background={theme.screen}
       >
-        {signInFirst ? signIn : null}
-        {signInFirst && !cameraActive ? (
-          <GroupedSection key="scan">
-            <GroupedRow
-              icon="qrcode.viewfinder"
-              title={m(msg("Scan QR code"))}
-              subtitle={scanHint}
-              onPress={() => void scanPress()}
-              chevron
+        <Pressable
+          key="scan"
+          onPress={cameraActive ? () => undefined : () => void scanPress()}
+          layout={{ height: SCAN_CARD_HEIGHT, overflow: "hidden" }}
+          style={{ background: light ? "#e4e4e7" : "#1a1a1a", cornerRadius: 26 }}
+        >
+          {cameraActive ? (
+            <QrScanner
+              active
+              onScan={onScan}
+              layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
             />
-          </GroupedSection>
-        ) : (
-          <Pressable
-            key="scan"
-            onPress={cameraActive ? () => undefined : () => void scanPress()}
-            layout={{ height: SCAN_CARD_HEIGHT, overflow: "hidden" }}
-            style={{ background: light ? "#e4e4e7" : "#1a1a1a", cornerRadius: 26 }}
+          ) : null}
+          <View
+            layout={{
+              position: "absolute",
+              top: SCAN_RETICLE_TOP,
+              left: 0,
+              right: 0,
+              alignItems: "center",
+              gap: 14,
+            }}
           >
-            {cameraActive ? (
-              <QrScanner
-                active
-                onScan={onScan}
-                layout={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-              />
-            ) : null}
             <View
               layout={{
-                position: "absolute",
-                top: SCAN_RETICLE_TOP,
-                left: 0,
-                right: 0,
+                width: SCAN_RETICLE_SIZE,
+                height: SCAN_RETICLE_SIZE,
                 alignItems: "center",
-                gap: 14,
+                justifyContent: "center",
+                gap: 8,
+                borderWidth: 3,
               }}
+              style={{ borderColor: overlay, cornerRadius: SCAN_RETICLE_RADIUS }}
             >
-              <View
-                layout={{
-                  width: SCAN_RETICLE_SIZE,
-                  height: SCAN_RETICLE_SIZE,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  borderWidth: 3,
-                }}
-                style={{ borderColor: overlay, cornerRadius: SCAN_RETICLE_RADIUS }}
-              >
-                {cameraActive ? null : (
-                  <>
-                    <Icon name="qrcode.viewfinder" size={44} color={overlay} />
-                    <Text fontSize={14} fontWeight="medium" color={overlay}>
-                      {m(msg("Tap to scan"))}
-                    </Text>
-                  </>
-                )}
-              </View>
-              <Text fontSize={14} color={overlay} numberOfLines={0}>
-                {scanHint}
-              </Text>
+              {cameraActive ? null : (
+                <>
+                  <Icon name="qrcode.viewfinder" size={44} color={overlay} />
+                  <Text fontSize={14} fontWeight="medium" color={overlay}>
+                    {m(msg("Tap to scan"))}
+                  </Text>
+                </>
+              )}
             </View>
-          </Pressable>
-        )}
+            <Text fontSize={14} color={overlay} numberOfLines={0}>
+              {scanHint}
+            </Text>
+          </View>
+        </Pressable>
 
         <View key="enter" layout={{ gap: 8 }}>
           <Text
@@ -305,9 +259,6 @@ export function AddEnvironmentScreen() {
               )}
           </Text>
         </View>
-
-        {signedIn ? <T3ConnectSection key="connect" /> : null}
-        {!signInFirst ? signIn : null}
       </ScrollPage>
     </View>
   );
@@ -340,23 +291,6 @@ function PairingInputRow(props: {
         onTextChanged={(change) => props.onChange(change.text)}
         layout={{ flex: 1, height: 48 }}
       />
-    </View>
-  );
-}
-
-function T3ConnectSection() {
-  const theme = useTheme();
-  const m = useMessages();
-  const presentations = useAtomValue(environmentPresentations.presentationsAtom);
-  const cloud = [...presentations.values()].filter((presentation) =>
-    hasRelayRoute(presentation.entry),
-  );
-  return (
-    <View layout={{ gap: 8 }}>
-      <Text fontSize={14} fontWeight="medium" color={theme.secondary} layout={{ paddingLeft: 16 }}>
-        {m(msg("Or use the managed relay"))}
-      </Text>
-      <CloudEnvironmentRows connected={cloud} showHeader={false} />
     </View>
   );
 }

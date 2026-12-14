@@ -5,32 +5,22 @@ import {
   type ConnectionDiagnosis,
   type EnvironmentConnectionPhase,
   type EnvironmentPresentation,
-  hasRelayRoute,
   hasSavedBearerRoute,
   hostFreezeNotice,
-  orchestrationProtocolCompatibilityError,
 } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { Discovery, relayOfflineReasonMessage } from "@t3tools/client-runtime/relay";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
   type EnvironmentMachineKind,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
-import * as Option from "effect/Option";
-import { msg, type Msg } from "gt-i18n";
+import { msg } from "gt-i18n";
 import { useState } from "react";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 
-import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
-import { copyText, openUrl } from "../../platform/native.ts";
-import {
-  availableRelayEnvironmentsAtom,
-  cloudAccountAtom,
-  connectRelayEnvironment,
-  relayEnvironmentDiscovery,
-} from "../../state/cloud.ts";
+import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { copyText } from "../../platform/native.ts";
 import {
   environmentCatalog,
   environmentPresentations,
@@ -48,7 +38,6 @@ import {
   environmentStatusText,
   phaseColor,
 } from "./environmentStatus.ts";
-import { openAccount } from "./T3ConnectProfilePage.tsx";
 
 export const MACHINE_SYMBOLS: Record<EnvironmentMachineKind, string> = {
   server: "server.rack",
@@ -93,12 +82,6 @@ export function setEnvironmentPinned(environmentId: EnvironmentId, pinned: boole
   void runAtomCommand(appAtomRegistry, environmentCatalog.setPinned, { environmentId, pinned });
 }
 
-const RELAY_REMOVAL_ACCOUNT_NOTE: Record<Discovery.RelayEnvironmentRegistration, string | Msg> = {
-  registered: msg`It stays on your ${{ connect: "T3 Connect" }} account and keeps its host space. Deregister it under ${{ account: "T3 Account" }} → ${{ connect: "T3 Connect" }} to free it.`,
-  unregistered: msg`It's no longer on your ${{ connect: "T3 Connect" }} account.`,
-  unknown: msg`This doesn't change your ${{ connect: "T3 Connect" }} account. To deregister it there, use ${{ account: "T3 Account" }} → ${{ connect: "T3 Connect" }}.`,
-};
-
 /** apps/mobile's onRemoveEnvironmentPress: confirms, and resolves whether it removed. */
 export async function removeEnvironment(environmentId: EnvironmentId): Promise<boolean> {
   const presentation = appAtomRegistry.get(
@@ -106,41 +89,17 @@ export async function removeEnvironment(environmentId: EnvironmentId): Promise<b
   );
   if (presentation === null) return false;
   const name = presentation.entry.target.label;
-  let removeIndex = 1;
-  let choice: number;
-  if (hasRelayRoute(presentation.entry)) {
-    const registration = Discovery.relayEnvironmentRegistration(
-      appAtomRegistry.get(relayEnvironmentDiscovery.stateValueAtom),
-      environmentId,
-    );
-    const withAccount = registration !== "unregistered";
-    removeIndex = withAccount ? 2 : 1;
-    choice = await showAlert(
-      mNow(msg("Remove from this device?")),
-      `${mNow(msg`Forget ${{ name }} and its cached threads on this device.`)}\n\n${mNow(RELAY_REMOVAL_ACCOUNT_NOTE[registration])}`,
-      [
-        { title: mNow(msg("Cancel")), style: "cancel" },
-        ...(withAccount ? [{ title: mNow(msg`Open ${{ account: "T3 Account" }}`) }] : []),
-        { title: mNow(msg("Remove")), style: "destructive" },
-      ],
-    );
-    if (withAccount && choice === 1) {
-      openAccount();
-      return false;
-    }
-  } else {
-    choice = await showAlert(
-      mNow(msg("Remove from this device?")),
-      mNow(
-        msg`Forget ${{ name }} and its cached threads on this device. Switch it off instead to keep it saved.`,
-      ),
-      [
-        { title: mNow(msg("Cancel")), style: "cancel" },
-        { title: mNow(msg("Remove")), style: "destructive" },
-      ],
-    );
-  }
-  if (choice !== removeIndex) return false;
+  const choice = await showAlert(
+    mNow(msg("Remove from this device?")),
+    mNow(
+      msg`Forget ${{ name }} and its cached threads on this device. Switch it off instead to keep it saved.`,
+    ),
+    [
+      { title: mNow(msg("Cancel")), style: "cancel" },
+      { title: mNow(msg("Remove")), style: "destructive" },
+    ],
+  );
+  if (choice !== 1) return false;
   const result = await runAtomCommand(appAtomRegistry, environmentCatalog.remove, environmentId);
   return result._tag === "Success";
 }
@@ -190,14 +149,6 @@ export function ConnectionDiagnosisDetails(props: {
         tone="secondary"
         onPress={() => copyText(connectionDiagnosisText(props.hostLabel, diagnosis))}
       />
-      {diagnosis.moreInfoUrl ? (
-        <PillButton
-          icon="safari"
-          title={m(msg("More info"))}
-          tone="secondary"
-          onPress={() => openUrl(diagnosis.moreInfoUrl!)}
-        />
-      ) : null}
     </View>
   );
 }
@@ -327,7 +278,6 @@ export function ConnectionEnvironmentRow(props: {
   const environmentId = entry.target.environmentId;
   const label = entry.target.label;
   const displayUrl = connectionCatalogDisplayUrl(entry) ?? "";
-  const relay = hasRelayRoute(entry);
   const [urlInput, setUrlInput] = useState(displayUrl);
   const status = useConnectionStatus(presentation);
   const connection = presentation.connection;
@@ -388,7 +338,7 @@ export function ConnectionEnvironmentRow(props: {
               {label}
             </Text>
           </View>
-          {!relay && displayUrl.trim() !== "" ? (
+          {displayUrl.trim() !== "" ? (
             <Text fontSize={12} color={theme.secondary} numberOfLines={1} iosRenderer="core-text">
               {displayUrl}
             </Text>
@@ -469,40 +419,30 @@ export function ConnectionEnvironmentRow(props: {
               onPress={() => copyText(traceId)}
             />
           )}
-          {relay ? (
-            <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-              {m(
-                msg`Managed by ${{ product: "T3 Connect" }}. Tunnel details update automatically.`,
-              )}
-            </Text>
-          ) : (
-            <FormField
-              label="URL"
-              placeholder="192.168.1.100:8080"
-              defaultValue={displayUrl}
-              onChange={setUrlInput}
-            />
-          )}
+          <FormField
+            label="URL"
+            placeholder="192.168.1.100:8080"
+            defaultValue={displayUrl}
+            onChange={setUrlInput}
+          />
           <View layout={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-            {relay ? null : (
-              <Pressable
-                onPress={() => void save()}
-                layout={{
-                  flex: 1,
-                  minHeight: 42,
-                  flexDirection: "row",
-                  gap: 6,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-                style={{ background: theme.primary, cornerRadius: 14 }}
-              >
-                <Icon name="checkmark" size={13} color={theme.primaryForeground} />
-                <Text fontSize={12} fontWeight="bold" color={theme.primaryForeground}>
-                  {m(msg("Save")).toLocaleUpperCase()}
-                </Text>
-              </Pressable>
-            )}
+            <Pressable
+              onPress={() => void save()}
+              layout={{
+                flex: 1,
+                minHeight: 42,
+                flexDirection: "row",
+                gap: 6,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+              style={{ background: theme.primary, cornerRadius: 14 }}
+            >
+              <Icon name="checkmark" size={13} color={theme.primaryForeground} />
+              <Text fontSize={12} fontWeight="bold" color={theme.primaryForeground}>
+                {m(msg("Save")).toLocaleUpperCase()}
+              </Text>
+            </Pressable>
             <SquareButton
               icon="arrow.clockwise"
               tone="neutral"
@@ -520,313 +460,6 @@ export function ConnectionEnvironmentRow(props: {
             />
           </View>
         </View>
-      ) : null}
-    </View>
-  );
-}
-
-function CloudRowShell(props: {
-  readonly label: string;
-  readonly machine: EnvironmentMachineKind;
-  readonly phase: EnvironmentConnectionPhase;
-  readonly statusText: string;
-  readonly failed: boolean;
-  readonly traceId: string | null;
-  readonly value: boolean;
-  readonly disabled: boolean;
-  readonly onValueChange: (enabled: boolean) => void;
-  readonly pinned?: boolean;
-  readonly onTogglePinned?: () => void;
-  readonly onOpen?: () => void;
-  readonly opensDetails?: boolean;
-}) {
-  const theme = useTheme();
-  const m = useMessages();
-  const [expanded, setExpanded] = useState(false);
-  const open = props.onOpen;
-  return (
-    <View
-      layout={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingLeft: 16,
-        paddingRight: 16,
-        paddingTop: 14,
-        paddingBottom: 14,
-      }}
-      style={{ background: theme.groupedCard }}
-    >
-      <Pressable
-        onPress={open ?? (() => setExpanded((value) => !value))}
-        layout={{ flex: 1, gap: 2 }}
-      >
-        <View layout={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <StatusDot phase={props.phase} size={7} />
-          <Icon name={MACHINE_SYMBOLS[props.machine]} size={14} color={theme.secondary} />
-          <Text
-            fontSize={16}
-            fontWeight="bold"
-            color={theme.foreground}
-            numberOfLines={1}
-            iosRenderer="core-text"
-            layout={{ flexShrink: 1 }}
-          >
-            {props.label}
-          </Text>
-        </View>
-        <Text
-          fontSize={12}
-          color={props.failed ? theme.danger : theme.secondary}
-          {...(expanded ? { numberOfLines: 0 } : { numberOfLines: 1 })}
-        >
-          {props.traceId === null
-            ? props.statusText
-            : `${props.statusText} ${m(msg("Trace ID:"))} ${props.traceId}`}
-        </Text>
-      </Pressable>
-      {props.onTogglePinned === undefined ? null : (
-        <Pressable
-          onPress={props.onTogglePinned}
-          layout={{ minWidth: 40, minHeight: 40, alignItems: "center", justifyContent: "center" }}
-        >
-          <Icon
-            name="pin"
-            size={15}
-            color={props.pinned === true ? theme.foreground : theme.iconMuted}
-            opacity={props.pinned === true ? 1 : 0.45}
-          />
-        </Pressable>
-      )}
-      {props.opensDetails ? (
-        <View layout={{ width: 1, height: 24 }} style={{ background: theme.borderSubtle }} />
-      ) : null}
-      <Switch value={props.value} disabled={props.disabled} onChange={props.onValueChange} />
-    </View>
-  );
-}
-
-function ConnectedCloudRow(props: {
-  readonly presentation: EnvironmentPresentation;
-  readonly onOpen?: (environmentId: EnvironmentId) => void;
-}) {
-  const m = useMessages();
-  const { presentation } = props;
-  const environmentId = presentation.entry.target.environmentId;
-  const status = useConnectionStatus(presentation);
-  const connection = presentation.connection;
-  const live = status.enabled || status.unsupported;
-  const awaitingApproval = status.enabled && connection.awaitingApproval === true;
-  const statusText = !live
-    ? m(msg({ context: "environment is switched off" })`Off`)
-    : status.diagnosis !== null
-      ? status.diagnosis.headline
-      : environmentStatusText(
-          {
-            ...connection,
-            ...(awaitingApproval ? { awaitingApproval: true as const } : {}),
-          },
-          m,
-        );
-  const open = props.onOpen;
-  return (
-    <CloudRowShell
-      label={presentation.entry.target.label}
-      machine={resolveEnvironmentMachineKind(presentation.serverConfig)}
-      phase={live ? connection.phase : "available"}
-      statusText={statusText}
-      failed={
-        live && connection.error !== null && connection.phase !== "unsupported" && !awaitingApproval
-      }
-      traceId={status.enabled ? connection.traceId : null}
-      value={status.enabled}
-      disabled={status.unsupported && !status.canRetry}
-      onValueChange={(enabled) => setEnvironmentEnabled(environmentId, enabled)}
-      pinned={presentation.entry.pinned === true}
-      onTogglePinned={() => setEnvironmentPinned(environmentId, presentation.entry.pinned !== true)}
-      {...(open === undefined ? {} : { onOpen: () => open(environmentId), opensDetails: true })}
-    />
-  );
-}
-
-type AvailableRelay = Discovery.RelayDiscoveredEnvironment;
-
-/** apps/mobile's availableCloudEnvironmentPresentation, for a linked machine not on this device. */
-function availablePresentation(
-  entry: AvailableRelay,
-  resolve: MessageResolver,
-): {
-  readonly phase: EnvironmentConnectionPhase;
-  readonly statusText: string;
-  readonly error: string | null;
-  readonly traceId: string | null;
-} {
-  const status = Option.getOrNull(entry.status);
-  const compatibility =
-    status?.descriptor === undefined
-      ? null
-      : orchestrationProtocolCompatibilityError(status.descriptor);
-  if (compatibility !== null) {
-    const message = errorDisplayMessage(compatibility, resolve) ?? compatibility.message;
-    return { phase: "unsupported", statusText: message, error: message, traceId: null };
-  }
-  if (status?.status === "online") {
-    return {
-      phase: "available",
-      statusText: resolve(msg("Available · Relay online")),
-      error: null,
-      traceId: null,
-    };
-  }
-  if (status?.status === "offline") {
-    const error =
-      relayOfflineReasonMessage(status, resolve) ??
-      status.error ??
-      resolve(msg("Relay is offline."));
-    return { phase: "error", statusText: error, error, traceId: status.traceId ?? null };
-  }
-  const failure = Option.getOrNull(entry.error);
-  if (failure !== null) {
-    const error = errorDisplayMessage(failure, resolve) ?? failure.message;
-    return { phase: "error", statusText: error, error, traceId: failure.traceId ?? null };
-  }
-  return {
-    phase: "available",
-    statusText:
-      entry.availability === "checking"
-        ? resolve(msg("Available · Checking relay status..."))
-        : resolve(msg("Available · Relay status unknown")),
-    error: null,
-    traceId: null,
-  };
-}
-
-function AvailableCloudRow(props: { readonly entry: AvailableRelay }) {
-  const m = useMessages();
-  const { entry } = props;
-  const presented = availablePresentation(entry, m);
-  const status = Option.getOrNull(entry.status);
-  return (
-    <CloudRowShell
-      label={entry.environment.label}
-      machine={resolveEnvironmentMachineKind(
-        status?.descriptor === undefined ? null : { environment: status.descriptor },
-      )}
-      phase={presented.phase}
-      statusText={presented.statusText}
-      failed={presented.error !== null && presented.phase !== "unsupported"}
-      traceId={presented.traceId}
-      value={false}
-      disabled={presented.phase === "unsupported"}
-      onValueChange={(enabled) => {
-        if (!enabled) return;
-        void connectRelayEnvironment(
-          entry.environment.environmentId,
-          entry.environment.label,
-        ).catch(
-          (error: unknown) =>
-            void showAlert(
-              mNow(msg("Could not connect")),
-              error instanceof Error ? error.message : String(error),
-            ),
-        );
-      }}
-    />
-  );
-}
-
-function Card(props: { readonly children: React.ReactNode; readonly padding?: number }) {
-  const theme = useTheme();
-  return (
-    <View
-      layout={{ overflow: "hidden", gap: 12, padding: props.padding ?? 0 }}
-      style={{ background: theme.groupedCard, cornerRadius: 24 }}
-    >
-      {props.children}
-    </View>
-  );
-}
-
-/**
- * apps/mobile's CloudEnvironmentRows: this device's T3 Connect environments, and (signed in) the
- * account's other linked machines, each switched on to add it here.
- */
-export function CloudEnvironmentRows(props: {
-  readonly connected: ReadonlyArray<EnvironmentPresentation>;
-  readonly onOpenEnvironment?: (environmentId: EnvironmentId) => void;
-  readonly showHeader?: boolean;
-}) {
-  const theme = useTheme();
-  const m = useMessages();
-  const account = useAtomValue(cloudAccountAtom);
-  const available = useAtomValue(availableRelayEnvironmentsAtom);
-  const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
-  const signedIn = account !== null;
-  if (!signedIn && props.connected.length === 0) return null;
-  const shown = signedIn ? available : [];
-  const discoveryError = signedIn ? Option.getOrNull(discovery.error) : null;
-  const hasRows = props.connected.length > 0 || shown.length > 0;
-  const showHeader = props.showHeader ?? true;
-  return (
-    <View layout={{ gap: 12, paddingTop: showHeader ? 20 : 0 }}>
-      {showHeader ? (
-        <Text fontSize={14} fontWeight="bold" color={theme.secondary} layout={{ paddingLeft: 4 }}>
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
-          T3 CONNECT
-        </Text>
-      ) : null}
-      {hasRows ? (
-        <Card>
-          {props.connected.map((presentation) => (
-            <ConnectedCloudRow
-              key={presentation.entry.target.environmentId}
-              presentation={presentation}
-              {...(props.onOpenEnvironment === undefined
-                ? {}
-                : { onOpen: props.onOpenEnvironment })}
-            />
-          ))}
-          {shown.map((entry) => (
-            <AvailableCloudRow key={entry.environment.environmentId} entry={entry} />
-          ))}
-        </Card>
-      ) : discovery.refreshing ? (
-        <Card padding={24}>
-          <Text fontSize={14} color={theme.secondary} layout={{ alignSelf: "center" }}>
-            {m(msg("Loading linked cloud environments."))}
-          </Text>
-        </Card>
-      ) : discoveryError !== null ? null : (
-        <Card padding={20}>
-          <Text fontSize={14} color={theme.secondary}>
-            {m(msg("No additional linked cloud environments."))}
-          </Text>
-        </Card>
-      )}
-      {discoveryError !== null && !discovery.refreshing ? (
-        <Card padding={20}>
-          <Text fontSize={16} fontWeight="bold" color={theme.foreground}>
-            {m(msg`Could not load ${{ product: "T3 Connect" }} environments`)}
-          </Text>
-          <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-            {errorDisplayMessage(discoveryError, m) ?? discoveryError.message}
-          </Text>
-          {discoveryError.traceId ? (
-            <PillButton
-              icon="doc.on.doc"
-              title={m(msg("Copy trace ID"))}
-              tone="secondary"
-              onPress={() => copyText(discoveryError.traceId!)}
-            />
-          ) : null}
-          <PillButton
-            title={m(msg("Try again"))}
-            tone="secondary"
-            onPress={() =>
-              void runAtomCommand(appAtomRegistry, relayEnvironmentDiscovery.refresh, undefined)
-            }
-          />
-        </Card>
       ) : null}
     </View>
   );

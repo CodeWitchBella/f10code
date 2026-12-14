@@ -10,9 +10,6 @@ const { enqueueNewChat } = vi.hoisted(() => ({
 
 vi.mock("../platform/native.ts", () => ({ randomUUID: () => "thread" }));
 vi.mock("../features/modelPicker/modelOptions.ts", () => ({}));
-vi.mock("../features/notifications/pushRegistration.ts", () => ({
-  armLiveActivityForLocalWork: () => {},
-}));
 vi.mock("../i18n/messages.ts", () => ({ m: String }));
 vi.mock("./preferences.ts", () => ({
   readPreferences: () => ({ useLastProjectForNewThreads: false, lastThreadProject: null }),

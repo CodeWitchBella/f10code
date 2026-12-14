@@ -1,4 +1,5 @@
 import { Connection } from "@t3tools/client-runtime/connection";
+import * as DpopSigner from "@t3tools/client-runtime/dpop-signer";
 import { layerRemoteHttpClient } from "@t3tools/client-runtime/rpc";
 import { PullRequestDiffLoader } from "@t3tools/client-runtime/state/pull-requests";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
@@ -6,19 +7,19 @@ import {
   BoundedThreadSnapshotLoader,
   ThreadHistoryController,
 } from "@t3tools/client-runtime/state/threads";
+import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { Atom } from "effect/reactivity";
 import { Platform } from "nitro-ui-core";
 
-import { RELAY_URL } from "../cloud/config.ts";
 import * as Crypto from "../platform/crypto.ts";
 import { platformFetch } from "../platform/globals.ts";
 import { t3Platform } from "../platform/native.ts";
 import { markStartupPhase, startupTraceIsActive } from "../platform/startupTrace.ts";
 import * as NitroWebSocket from "../platform/webSocket.ts";
 import * as BackgroundActivity from "./backgroundActivity.ts";
+import { makeLoadOrCreateProofKey } from "./dpop.ts";
 import * as ConnectionPlatform from "./platform.ts";
-import * as Relay from "./relay.ts";
 import * as ConnectionStorage from "./storage.ts";
 
 const tracedConnectionRequests = new Map([
@@ -29,8 +30,6 @@ const tracedConnectionRequests = new Map([
   ["/api/orchestration/shell", "HTTP shell snapshot"],
 ]);
 
-const relayOrigin = new URL(RELAY_URL).origin;
-const relayConnectPath = /^\/v1\/environments\/[^/]+\/connect$/;
 let tracedRequestCount = 0;
 
 function makePrefetchedResponse(
@@ -82,14 +81,7 @@ const traceStartupFetch: typeof platformFetch = (input, init) => {
   const endpoint = URL.parse(url);
   if (endpoint === null) return platformFetch(input, init);
   const path = endpoint.pathname;
-  const request =
-    endpoint.origin === relayOrigin
-      ? path === "/v1/client/dpop-token"
-        ? "T3 Connect DPoP token"
-        : relayConnectPath.test(path)
-          ? "T3 Connect environment route"
-          : undefined
-      : tracedConnectionRequests.get(path);
+  const request = tracedConnectionRequests.get(path);
   if (request === undefined) return platformFetch(input, init);
   const requestId = ++tracedRequestCount;
   markStartupPhase(`${request} requested #${requestId}`);
@@ -145,7 +137,11 @@ const layerHost = Layer.mergeAll(
   ConnectionPlatform.layer,
 );
 
-const layerHostWithRelay = Relay.layer.pipe(Layer.provideMerge(layerHost));
+// The Keychain-backed key reports as "expo-secure-store", the only native store the contract names.
+const layerDpopSigner = DpopSigner.layerSigner({
+  keyStore: "expo-secure-store",
+  loadOrCreateKey: Effect.suspend(() => makeLoadOrCreateProofKey(t3Platform())),
+});
 
 export const serverConfigOptions = {
   omitKeybindings: true,
@@ -175,10 +171,12 @@ const layerConnection = Layer.mergeAll(
       onInitialConfig: () => markStartupPhase("Initial server config decoded"),
     }),
   ),
-  Layer.provideMerge(Layer.mergeAll(layerHostWithRelay, BackgroundActivity.layerObserver)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      layerDpopSigner.pipe(Layer.provideMerge(layerHost)),
+      BackgroundActivity.layerObserver,
+    ),
+  ),
 );
 
 export const connectionAtomRuntime = Atom.runtime(layerConnection);
-
-/** The relay client alone, for account queries (T3 Connect's registered servers). */
-export const relayAtomRuntime = Atom.runtime(layerHostWithRelay.pipe(Layer.orDie));
