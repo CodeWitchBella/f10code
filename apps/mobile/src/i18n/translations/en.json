@@ -7128,6 +7128,7 @@
   "133b5b6c6db541b9": ["T3 Code on ", ["host"], " rejected this device's sign-in proof"],
   "983f3e3a48d5ffc0": ["This device lost its keys for ", ["host"]],
   "b9482ae29c02783b": ["The signaling server for ", ["host"], " did not answer"],
+  "793a454fe739c96f": ["ntfy rate limit hit while reaching ", ["host"]],
   "0bdc021cb93821d7": ["T3 Code on ", ["host"], " did not answer"],
   "103cf48447a5ec1a": "Answers from the signaling server failed verification",
   "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
@@ -7176,6 +7177,7 @@
     " signals through."
   ],
   "908211dc25baaa25": "Retry. If it keeps failing, copy the diagnostics.",
+  "352c28176f9da031": "Wait a minute, then retry.",
   "f3b223e1dd2cd203": [
     "Make sure T3 Code is running on ",
     ["host"],
@@ -7400,6 +7402,7 @@
   "796957808d18cdd1": "This device lost its keys for this environment. Pair it again with a new pairing link.",
   "54cffba0bfe1bb20": "This app cannot open end-to-end encrypted connections.",
   "fea14004c9ea4a1c": [["host"], " refused the connection: ", ["reason"]],
+  "4354fa05d8cdbe4f": "ntfy rate limit hit, wait a minute.",
   "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
   "9b9b20770837e94d": [
     ["host"],
@@ -7416,7 +7419,7 @@
     ["host"],
     " presented does not match its signed answer."
   ],
-  "a11a4099b6f03ca8": "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
+  "2e5ce60e94b0f4e9": "The connection's certificate could not be read, so it cannot be verified. Retry; if it keeps failing, update this browser or use the desktop app.",
   "8797980903924fdc": "The connection offer is too large for the signaling server.",
   "2682ac8c9cb59733": "Upload failed. Tap to retry.",
   "e8e07f50232cd188": "0 bytes",

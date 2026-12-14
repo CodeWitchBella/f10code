@@ -7239,6 +7239,7 @@
   ],
   "983f3e3a48d5ffc0": ["Cet appareil a perdu ses clés pour ", ["host"]],
   "b9482ae29c02783b": ["Le serveur de signalisation de ", ["host"], " n’a pas répondu"],
+  "793a454fe739c96f": ["Limite de débit ntfy atteinte en joignant ", ["host"]],
   "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
   "103cf48447a5ec1a": "Des réponses du serveur de signalisation ont échoué à la vérification",
   "2fe6017700e0d11b": ["T3 Code sur ", ["host"], " a refusé la connexion"],
@@ -7291,6 +7292,7 @@
     " signale."
   ],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
+  "352c28176f9da031": "Attendez une minute, puis réessayez.",
   "f3b223e1dd2cd203": [
     "Vérifiez que T3 Code tourne sur ",
     ["host"],
@@ -7542,6 +7544,7 @@
   "796957808d18cdd1": "Cet appareil a perdu ses clés pour cet environnement. Appairez-le de nouveau avec un nouveau lien d’appairage.",
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
+  "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
   "df3c58a6f5845669": ["Impossible de joindre le serveur de signalisation de ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
@@ -7558,7 +7561,7 @@
     ["host"],
     " ne correspond pas à sa réponse signée."
   ],
-  "a11a4099b6f03ca8": "Ce navigateur ne peut pas indiquer le certificat de la connexion, qui ne peut donc pas être vérifié. Utilisez l’app de bureau ou un navigateur basé sur Chromium.",
+  "2e5ce60e94b0f4e9": "Le certificat de la connexion n’a pas pu être lu, il ne peut donc pas être vérifié. Réessayez ; si l’échec persiste, mettez à jour ce navigateur ou utilisez l’application de bureau.",
   "8797980903924fdc": "L’offre de connexion est trop volumineuse pour le serveur de signalisation.",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
   "e8e07f50232cd188": "0 octet",

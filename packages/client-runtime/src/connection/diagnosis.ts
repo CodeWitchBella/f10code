@@ -81,6 +81,8 @@ function headline(
       return resolve(msg`This device lost its keys for ${{ host }}`);
     case "rtc_signaling_unavailable":
       return resolve(msg`The signaling server for ${{ host }} did not answer`);
+    case "rtc_signaling_rate_limited":
+      return resolve(msg`ntfy rate limit hit while reaching ${{ host }}`);
     case "rtc_no_answer":
       return resolve(msg`T3 Code on ${{ host }} did not answer`);
     case "rtc_unverified_answers":
@@ -157,6 +159,8 @@ function steps(
         resolve(msg`Check that this device can reach the ntfy server ${{ host }} signals through.`),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
+    case "rtc_signaling_rate_limited":
+      return [resolve(msg("Wait a minute, then retry."))];
     case "rtc_no_answer":
       return [
         resolve(

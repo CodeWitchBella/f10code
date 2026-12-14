@@ -7205,6 +7205,7 @@
   "133b5b6c6db541b9": ["O T3 Code em ", ["host"], " rejeitou a prova de login deste dispositivo"],
   "983f3e3a48d5ffc0": ["Este dispositivo perdeu as chaves de ", ["host"]],
   "b9482ae29c02783b": ["O servidor de sinalização de ", ["host"], " não respondeu"],
+  "793a454fe739c96f": ["Limite de taxa do ntfy atingido ao acessar ", ["host"]],
   "0bdc021cb93821d7": ["O T3 Code em ", ["host"], " não respondeu"],
   "103cf48447a5ec1a": "Respostas do servidor de sinalização falharam na verificação",
   "2fe6017700e0d11b": ["O T3 Code em ", ["host"], " recusou a conexão"],
@@ -7257,6 +7258,7 @@
     " faz a sinalização."
   ],
   "908211dc25baaa25": "Tente novamente. Se continuar falhando, copie o diagnóstico.",
+  "352c28176f9da031": "Aguarde um minuto e tente novamente.",
   "f3b223e1dd2cd203": [
     "Confira se o T3 Code está em execução em ",
     ["host"],
@@ -7500,6 +7502,7 @@
   "796957808d18cdd1": "Este dispositivo perdeu as chaves deste ambiente. Pareie-o de novo com um novo link de pareamento.",
   "54cffba0bfe1bb20": "Este app não consegue abrir conexões criptografadas de ponta a ponta.",
   "fea14004c9ea4a1c": [["host"], " recusou a conexão: ", ["reason"]],
+  "4354fa05d8cdbe4f": "Limite de taxa do ntfy atingido, aguarde um minuto.",
   "df3c58a6f5845669": ["Não foi possível acessar o servidor de sinalização de ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
@@ -7516,7 +7519,7 @@
     ["host"],
     " não corresponde à sua resposta assinada."
   ],
-  "a11a4099b6f03ca8": "Este navegador não informa o certificado da conexão, então ele não pode ser verificado. Use o app para desktop ou um navegador baseado em Chromium.",
+  "2e5ce60e94b0f4e9": "Não foi possível ler o certificado da conexão, então ele não pode ser verificado. Tente novamente; se continuar falhando, atualize este navegador ou use o aplicativo para desktop.",
   "8797980903924fdc": "A oferta de conexão é grande demais para o servidor de sinalização.",
   "2682ac8c9cb59733": "Falha no envio. Toque para tentar novamente.",
   "e8e07f50232cd188": "0 bytes",

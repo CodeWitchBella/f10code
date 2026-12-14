@@ -7962,6 +7962,7 @@
   "133b5b6c6db541b9": ["T3 Code na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
   "983f3e3a48d5ffc0": ["To urządzenie utraciło klucze do ", ["host"]],
   "b9482ae29c02783b": ["Serwer sygnalizacyjny dla ", ["host"], " nie odpowiedział"],
+  "793a454fe739c96f": ["Osiągnięto limit zapytań ntfy przy łączeniu z ", ["host"]],
   "0bdc021cb93821d7": ["T3 Code na ", ["host"], " nie odpowiedział"],
   "103cf48447a5ec1a": "Odpowiedzi z serwera sygnalizacyjnego nie przeszły weryfikacji",
   "2fe6017700e0d11b": ["T3 Code na ", ["host"], " odrzucił połączenie"],
@@ -8010,6 +8011,7 @@
     "."
   ],
   "908211dc25baaa25": "Spróbuj ponownie. Jeśli problem się powtarza, skopiuj diagnostykę.",
+  "352c28176f9da031": "Odczekaj minutę i spróbuj ponownie.",
   "f3b223e1dd2cd203": [
     "Upewnij się, że T3 Code działa na ",
     ["host"],
@@ -8259,6 +8261,7 @@
   "796957808d18cdd1": "To urządzenie utraciło klucze do tego środowiska. Sparuj je ponownie nowym linkiem parowania.",
   "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
   "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
+  "4354fa05d8cdbe4f": "Osiągnięto limit zapytań ntfy, odczekaj minutę.",
   "df3c58a6f5845669": ["Nie można połączyć się z serwerem sygnalizacyjnym dla ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
@@ -8275,7 +8278,7 @@
     ["host"],
     " nie zgadza się z jego podpisaną odpowiedzią."
   ],
-  "a11a4099b6f03ca8": "Ta przeglądarka nie potrafi podać certyfikatu połączenia, więc nie można go zweryfikować. Użyj aplikacji desktopowej lub przeglądarki opartej na Chromium.",
+  "2e5ce60e94b0f4e9": "Nie udało się odczytać certyfikatu połączenia, więc nie można go zweryfikować. Spróbuj ponownie; jeśli błąd się powtarza, zaktualizuj tę przeglądarkę lub użyj aplikacji desktopowej.",
   "8797980903924fdc": "Oferta połączenia jest za duża dla serwera sygnalizacyjnego.",
   "2682ac8c9cb59733": "Nie udało się wysłać. Dotknij, aby spróbować ponownie.",
   "e8e07f50232cd188": "0 bajtów",

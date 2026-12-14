@@ -7200,6 +7200,7 @@
   ],
   "983f3e3a48d5ffc0": ["Dieses Gerät hat seine Schlüssel für ", ["host"], " verloren"],
   "b9482ae29c02783b": ["Der Signalisierungsserver für ", ["host"], " hat nicht geantwortet"],
+  "793a454fe739c96f": ["ntfy-Ratenlimit erreicht beim Verbinden mit ", ["host"]],
   "0bdc021cb93821d7": ["T3 Code auf ", ["host"], " hat nicht geantwortet"],
   "103cf48447a5ec1a": "Antworten vom Signalisierungsserver haben die Prüfung nicht bestanden",
   "2fe6017700e0d11b": ["T3 Code auf ", ["host"], " hat die Verbindung abgelehnt"],
@@ -7256,6 +7257,7 @@
     " signalisiert."
   ],
   "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
+  "352c28176f9da031": "Warte eine Minute und versuche es dann erneut.",
   "f3b223e1dd2cd203": [
     "Stelle sicher, dass T3 Code auf ",
     ["host"],
@@ -7502,6 +7504,7 @@
   "796957808d18cdd1": "Dieses Gerät hat seine Schlüssel für diese Umgebung verloren. Kopple es erneut mit einem neuen Kopplungslink.",
   "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
   "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
+  "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
   "df3c58a6f5845669": ["Der Signalisierungsserver für ", ["host"], " ist nicht erreichbar."],
   "9b9b20770837e94d": [
     ["host"],
@@ -7518,7 +7521,7 @@
     ["host"],
     " passt nicht zu seiner signierten Antwort."
   ],
-  "a11a4099b6f03ca8": "Dieser Browser kann das Zertifikat der Verbindung nicht melden, daher lässt es sich nicht prüfen. Nutze die Desktop-App oder einen Chromium-basierten Browser.",
+  "2e5ce60e94b0f4e9": "Das Zertifikat der Verbindung ließ sich nicht lesen und daher nicht prüfen. Versuche es erneut; schlägt es weiter fehl, aktualisiere diesen Browser oder nutze die Desktop-App.",
   "8797980903924fdc": "Das Verbindungsangebot ist zu groß für den Signalisierungsserver.",
   "2682ac8c9cb59733": "Upload fehlgeschlagen. Zum Wiederholen tippen.",
   "e8e07f50232cd188": "0 Byte",

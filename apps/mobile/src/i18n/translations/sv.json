@@ -7169,6 +7169,7 @@
   "133b5b6c6db541b9": ["T3 Code på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
   "983f3e3a48d5ffc0": ["Den här enheten har tappat sina nycklar för ", ["host"]],
   "b9482ae29c02783b": ["Signaleringsservern för ", ["host"], " svarade inte"],
+  "793a454fe739c96f": ["ntfy:s hastighetsgräns nåddes vid anslutning till ", ["host"]],
   "0bdc021cb93821d7": ["T3 Code på ", ["host"], " svarade inte"],
   "103cf48447a5ec1a": "Svar från signaleringsservern klarade inte verifieringen",
   "2fe6017700e0d11b": ["T3 Code på ", ["host"], " avvisade anslutningen"],
@@ -7221,6 +7222,7 @@
     " signalerar via."
   ],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
+  "352c28176f9da031": "Vänta en minut och försök sedan igen.",
   "f3b223e1dd2cd203": [
     "Se till att T3 Code körs på ",
     ["host"],
@@ -7450,6 +7452,7 @@
   "796957808d18cdd1": "Den här enheten har tappat sina nycklar för den här miljön. Parkoppla den igen med en ny parkopplingslänk.",
   "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
   "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
+  "4354fa05d8cdbe4f": "ntfy:s hastighetsgräns nåddes, vänta en minut.",
   "df3c58a6f5845669": ["Det gick inte att nå signaleringsservern för ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
@@ -7462,7 +7465,7 @@
   "f2d73ef5339dd048": ["Tog emot ", ["count"], " svar som inte klarade verifieringen."],
   "3a5ecb99c87750a8": ["Det gick inte att öppna en direkt anslutning till ", ["host"], "."],
   "dc3efbc60cefa2fe": ["Certifikatet som ", ["host"], " visade matchar inte dess signerade svar."],
-  "a11a4099b6f03ca8": "Den här webbläsaren kan inte rapportera anslutningens certifikat, så det kan inte verifieras. Använd skrivbordsappen eller en Chromium-baserad webbläsare.",
+  "2e5ce60e94b0f4e9": "Anslutningens certifikat kunde inte läsas, så det går inte att verifiera. Försök igen; om det fortsätter att misslyckas, uppdatera webbläsaren eller använd skrivbordsappen.",
   "8797980903924fdc": "Anslutningserbjudandet är för stort för signaleringsservern.",
   "2682ac8c9cb59733": "Uppladdningen misslyckades. Tryck för att försöka igen.",
   "e8e07f50232cd188": "0 byte",

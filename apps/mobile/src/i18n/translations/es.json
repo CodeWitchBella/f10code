@@ -7222,6 +7222,7 @@
   ],
   "983f3e3a48d5ffc0": ["Este dispositivo perdió sus claves para ", ["host"]],
   "b9482ae29c02783b": ["El servidor de señalización de ", ["host"], " no respondió"],
+  "793a454fe739c96f": ["Límite de frecuencia de ntfy alcanzado al conectar con ", ["host"]],
   "0bdc021cb93821d7": ["T3 Code en ", ["host"], " no respondió"],
   "103cf48447a5ec1a": "Las respuestas del servidor de señalización no superaron la verificación",
   "2fe6017700e0d11b": ["T3 Code en ", ["host"], " rechazó la conexión"],
@@ -7274,6 +7275,7 @@
     "."
   ],
   "908211dc25baaa25": "Vuelve a intentarlo. Si sigue fallando, copia el diagnóstico.",
+  "352c28176f9da031": "Espera un minuto y vuelve a intentarlo.",
   "f3b223e1dd2cd203": [
     "Asegúrate de que T3 Code se está ejecutando en ",
     ["host"],
@@ -7521,6 +7523,7 @@
   "796957808d18cdd1": "Este dispositivo perdió sus claves para este entorno. Vuelve a emparejarlo con un nuevo enlace de emparejamiento.",
   "54cffba0bfe1bb20": "Esta app no puede abrir conexiones cifradas de extremo a extremo.",
   "fea14004c9ea4a1c": [["host"], " rechazó la conexión: ", ["reason"]],
+  "4354fa05d8cdbe4f": "Límite de frecuencia de ntfy alcanzado, espera un minuto.",
   "df3c58a6f5845669": ["No se pudo contactar con el servidor de señalización de ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
@@ -7541,7 +7544,7 @@
     ["host"],
     " no coincide con su respuesta firmada."
   ],
-  "a11a4099b6f03ca8": "Este navegador no puede informar del certificado de la conexión, así que no se puede verificar. Usa la app de escritorio o un navegador basado en Chromium.",
+  "2e5ce60e94b0f4e9": "No se pudo leer el certificado de la conexión, así que no se puede verificar. Reintenta; si sigue fallando, actualiza este navegador o usa la aplicación de escritorio.",
   "8797980903924fdc": "La oferta de conexión es demasiado grande para el servidor de señalización.",
   "2682ac8c9cb59733": "Error al subir. Toca para reintentar.",
   "e8e07f50232cd188": "0 bytes",

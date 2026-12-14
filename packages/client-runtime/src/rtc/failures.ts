@@ -57,6 +57,15 @@ function refusalError(error: RtcDialError, host: string): ConnectionBlockedError
 export function rtcDialConnectionError(error: RtcDialError, host: string): ConnectionAttemptError {
   switch (error.reason) {
     case "signaling_unavailable":
+      if (error.category === "rate_limited") {
+        return new ConnectionTransientError({
+          reason: "network",
+          ...translatableDetail(msg("ntfy rate limit hit, wait a minute.")),
+          hop: "signaling",
+          failureCause: "rtc_signaling_rate_limited",
+          ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),
+        });
+      }
       return new ConnectionTransientError({
         reason: "network",
         ...translatableDetail(msg`The signaling server for ${{ host }} could not be reached.`),
@@ -107,7 +116,7 @@ export function rtcDialConnectionError(error: RtcDialError, host: string): Conne
         reason: "unsupported",
         ...translatableDetail(
           msg(
-            "This browser cannot report the connection's certificate, so it cannot be verified. Use the desktop app or a Chromium-based browser.",
+            "The connection's certificate could not be read, so it cannot be verified. Retry; if it keeps failing, update this browser or use the desktop app.",
           ),
         ),
         hop: "device",

@@ -93,6 +93,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "dpop_proof_rejected",
   "rtc_keys_missing",
   "rtc_signaling_unavailable",
+  "rtc_signaling_rate_limited",
   "rtc_no_answer",
   "rtc_unverified_answers",
   "rtc_refused",
