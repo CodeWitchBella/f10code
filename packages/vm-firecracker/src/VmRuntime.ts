@@ -100,6 +100,13 @@ export interface VmCommand {
 
 export type VmSignal = "SIGTERM" | "SIGKILL" | "SIGINT" | "SIGHUP";
 
+export interface VmExit {
+  readonly code: number;
+  /** The guest's signal number. */
+  readonly signal: number | undefined;
+  readonly lost?: true;
+}
+
 /** A guest process with stdio pipes. Closing its scope ends the guest process's whole session. */
 export interface VmProcess {
   readonly stdin: Sink.Sink<void, Uint8Array, never, VmCommandError>;
@@ -108,6 +115,8 @@ export interface VmProcess {
   readonly stderr: Stream.Stream<Uint8Array, VmCommandError>;
   /** The guest command's exit code; 255 when the connection failed or a signal ended it. */
   readonly exitCode: Effect.Effect<number, VmCommandError>;
+  /** How it ended: also the signal that ended it, or `lost` when its VM or connection went first. */
+  readonly exit: Effect.Effect<VmExit, VmCommandError>;
   /** Signals every process in the guest command's session. */
   readonly kill: (signal?: VmSignal) => Effect.Effect<void, VmCommandError>;
 }

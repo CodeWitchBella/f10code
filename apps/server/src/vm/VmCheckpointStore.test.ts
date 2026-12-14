@@ -53,6 +53,7 @@ const hostGuest = (runner: ProcessRunner.ProcessRunner["Service"], workspace: st
               ),
               stderr: Stream.make(encoder.encode(result.stderr)),
               exitCode: Effect.succeed(Number(result.code ?? 255)),
+              exit: Effect.succeed({ code: Number(result.code ?? 255), signal: undefined }),
               kill: () => Effect.void,
             };
           }),

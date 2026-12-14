@@ -196,6 +196,8 @@ export interface GuestExit {
   /** 255 when a signal ended the process or the connection dropped first. */
   readonly code: number;
   readonly signal: number | undefined;
+  /** The connection dropped, or its VM stopped, before the process exited. */
+  readonly lost?: true;
 }
 
 export interface GuestAgentProcess {
@@ -291,7 +293,7 @@ export const open = Effect.fn("GuestAgent.open")(function* (
           // A dropped connection ends the output; anything else is the caller's error.
           error.reason === "closed" ? Queue.end(stdout) : Queue.fail(stdout, error),
           error.reason === "closed" ? Queue.end(stderr) : Queue.fail(stderr, error),
-          Deferred.succeed(exit, { code: 255, signal: undefined }),
+          Deferred.succeed(exit, { code: 255, signal: undefined, lost: true }),
         ]),
     }),
     Effect.ensuring(Deferred.succeed(session, undefined)),
@@ -375,7 +377,7 @@ export const openDetachable = Effect.fn("GuestAgent.openDetachable")(function* (
             ]),
       ),
     );
-  const lost = { code: 255, signal: undefined } satisfies GuestExit;
+  const lost = { code: 255, signal: undefined, lost: true } satisfies GuestExit;
   const detach = Effect.suspend(() => {
     const closing = current;
     current = undefined;

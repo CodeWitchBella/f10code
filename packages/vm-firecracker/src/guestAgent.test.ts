@@ -233,7 +233,7 @@ describe.skipIf(agentBinary === undefined)("guest agent", () => {
       assert.strictEqual(yield* lockFree, "free\n");
       const refused = yield* abandoned.reattach(target).pipe(Effect.flip);
       assert.strictEqual(refused.reason, "refused");
-      assert.deepStrictEqual(yield* abandoned.exit, { code: 255, signal: undefined });
+      assert.deepStrictEqual(yield* abandoned.exit, { code: 255, signal: undefined, lost: true });
 
       yield* Effect.scoped(holdLock);
       assert.strictEqual(yield* lockFree, "free\n");

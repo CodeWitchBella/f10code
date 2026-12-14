@@ -4,6 +4,7 @@
  * environment, and the host reads its state from a transcript mirror pulled out of the guest.
  */
 import * as NodeEvents from "node:events";
+import * as NodeOS from "node:os";
 import * as NodeStream from "node:stream";
 import type {
   Settings as ClaudeSdkSettings,
@@ -270,6 +271,12 @@ export const syncClaudeVmMirror = Effect.fn("ClaudeVm.syncMirror")(
 
 type Listener = Parameters<NodeEvents.EventEmitter["on"]>[1];
 
+// Guest and host are both Linux, so their signal numbers agree.
+const signalName = (signal: number) =>
+  (Object.entries(NodeOS.constants.signals) as ReadonlyArray<[NodeJS.Signals, number]>).find(
+    ([, number]) => number === signal,
+  )?.[0];
+
 const vmSignal = (signal: NodeJS.Signals): VmSignal =>
   signal === "SIGKILL" || signal === "SIGINT" || signal === "SIGHUP" ? signal : "SIGTERM";
 
@@ -285,6 +292,8 @@ export function spawnClaudeInVm(input: {
   readonly execution: Pick<ClaudeVmExecution, "threadId" | "guestAuth">;
   readonly onStderr: (text: string) => void;
   readonly onStderrClose: () => void;
+  /** The guest CLI ended with its VM, which stopped before the CLI exited. */
+  readonly onVmStopped: () => void;
   readonly runFork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>;
 }): ClaudeSpawnedProcess {
   const stdin = new NodeStream.PassThrough();
@@ -325,7 +334,7 @@ export function spawnClaudeInVm(input: {
         Stream.runForEach((chunk) => Effect.sync(() => stdout.write(chunk))),
         Effect.ignore,
       );
-      return yield* guest.exitCode;
+      return yield* guest.exit;
     }),
   ).pipe(
     Effect.onExit((exit) =>
@@ -333,8 +342,16 @@ export function spawnClaudeInVm(input: {
         kill = undefined;
         stdout.end();
         if (Exit.isSuccess(exit)) {
-          exitCode = exit.value;
-          events.emit("exit", exit.value, null);
+          const { code, signal, lost } = exit.value;
+          if (lost) input.onVmStopped();
+          const name = signal === undefined ? undefined : signalName(signal);
+          if (name !== undefined) {
+            signalCode = name;
+            events.emit("exit", null, name);
+            return;
+          }
+          exitCode = code;
+          events.emit("exit", code, null);
           return;
         }
         if (Exit.hasInterrupts(exit)) {
