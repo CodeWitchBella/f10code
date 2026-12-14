@@ -1,0 +1,163 @@
+// Presents a reliable, ordered RTCDataChannel as the WebSocket shape Effect's
+// `Socket.fromWebSocket` reads, so the `/ws` RPC protocol runs unchanged over WebRTC.
+import * as Schema from "effect/Schema";
+
+/** The W3C surface shared by browser and werift data channels (and node-datachannel's polyfill). */
+export interface DataChannelLike {
+  readonly readyState: string;
+  readonly bufferedAmount: number;
+  bufferedAmountLowThreshold: number;
+  send(data: string): void;
+  close(): void;
+  addEventListener(
+    type: "open" | "message" | "close" | "error" | "bufferedamountlow",
+    listener: (event: unknown) => void,
+  ): void;
+}
+
+export class DataChannelSocketError extends Schema.TaggedError<DataChannelSocketError>()(
+  "DataChannelSocketError",
+  { reason: Schema.Literals(["not_open", "binary_unsupported"]) },
+) {
+  override get message() {
+    return `data channel socket: ${this.reason}`;
+  }
+}
+
+// SCTP messages above ~256 KiB are not portable, so frames travel as parts well below that. The
+// prefix marks every part but the last; no JSON frame starts with it.
+const PART_PREFIX = "\u001f";
+const PART_CHARS = 16 * 1024; // ≤ 48 KiB of UTF-8
+const HIGH_WATER_BYTES = 1024 * 1024;
+const LOW_WATER_BYTES = 256 * 1024;
+
+const CONNECTING = 0;
+const OPEN = 1;
+const CLOSED = 3;
+
+function withProps<T extends object>(event: Event, props: T): Event & T {
+  for (const [key, value] of Object.entries(props)) {
+    Object.defineProperty(event, key, { value, enumerable: true });
+  }
+  return event as Event & T;
+}
+
+const messageData = (event: unknown): unknown =>
+  typeof event === "object" && event !== null && "data" in event ? event.data : undefined;
+
+/** Splits a frame into channel messages, never between the halves of a surrogate pair. */
+function splitFrame(data: string): Array<string> {
+  const parts: Array<string> = [];
+  let start = 0;
+  while (data.length - start > PART_CHARS) {
+    let cut = start + PART_CHARS;
+    const code = data.charCodeAt(cut - 1);
+    if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+    parts.push(PART_PREFIX + data.slice(start, cut));
+    start = cut;
+  }
+  parts.push(data.slice(start));
+  return parts;
+}
+
+/**
+ * CONNECTING until a channel is attached and open. A dialer can create it before signaling
+ * finishes and either `attach` the channel or `fail` with a typed cause, which the `error` event
+ * carries as `error` and `failure` keeps.
+ */
+export class DataChannelWebSocket extends EventTarget {
+  readyState = CONNECTING;
+  binaryType = "arraybuffer";
+  failure: unknown = undefined;
+  private channel: DataChannelLike | undefined;
+  private readonly queue: Array<string> = [];
+  private pending = "";
+  private readonly onClose: (() => void) | undefined;
+
+  constructor(channel?: DataChannelLike, options?: { readonly onClose?: () => void }) {
+    super();
+    this.onClose = options?.onClose;
+    if (channel !== undefined) this.attach(channel);
+  }
+
+  attach(channel: DataChannelLike) {
+    if (this.readyState === CLOSED || this.channel !== undefined) {
+      channel.close();
+      return;
+    }
+    this.channel = channel;
+    channel.bufferedAmountLowThreshold = LOW_WATER_BYTES;
+    channel.addEventListener("bufferedamountlow", () => this.flush());
+    channel.addEventListener("message", (event) => {
+      const data = messageData(event);
+      if (typeof data !== "string") return;
+      if (data.startsWith(PART_PREFIX)) {
+        this.pending += data.slice(PART_PREFIX.length);
+        return;
+      }
+      const whole = this.pending === "" ? data : this.pending + data;
+      this.pending = "";
+      this.dispatchEvent(withProps(new Event("message"), { data: whole }));
+    });
+    channel.addEventListener("close", () => this.finish(1006, "data channel closed"));
+    channel.addEventListener("error", (event) => {
+      this.dispatchEvent(withProps(new Event("error"), { error: event }));
+    });
+    const open = () => {
+      if (this.readyState !== CONNECTING) return;
+      this.readyState = OPEN;
+      this.dispatchEvent(new Event("open"));
+      this.flush();
+    };
+    if (channel.readyState === "open") open();
+    else channel.addEventListener("open", open);
+  }
+
+  /** Ends a socket whose channel never came up. */
+  fail(cause: unknown, reason = "data channel failed") {
+    if (this.readyState === CLOSED) return;
+    this.failure = cause;
+    this.dispatchEvent(withProps(new Event("error"), { error: cause }));
+    this.close(1006, reason);
+  }
+
+  send(data: string | Uint8Array) {
+    if (this.readyState === CONNECTING) throw new DataChannelSocketError({ reason: "not_open" });
+    if (this.readyState !== OPEN) return;
+    if (typeof data !== "string") {
+      throw new DataChannelSocketError({ reason: "binary_unsupported" });
+    }
+    this.queue.push(...splitFrame(data));
+    this.flush();
+  }
+
+  private flush() {
+    const channel = this.channel;
+    if (channel === undefined || channel.readyState !== "open") return;
+    while (this.queue.length > 0 && channel.bufferedAmount < HIGH_WATER_BYTES) {
+      channel.send(this.queue.shift()!);
+    }
+  }
+
+  /** Bytes in the channel plus characters still queued here. */
+  get bufferedAmount() {
+    return (
+      (this.channel?.bufferedAmount ?? 0) +
+      this.queue.reduce((total, part) => total + part.length, 0)
+    );
+  }
+
+  close(code = 1000, reason = "") {
+    if (this.readyState === CLOSED) return;
+    this.channel?.close();
+    this.finish(code, reason);
+  }
+
+  private finish(code: number, reason: string) {
+    if (this.readyState === CLOSED) return;
+    this.readyState = CLOSED;
+    this.queue.length = 0;
+    this.dispatchEvent(withProps(new Event("close"), { code, reason, wasClean: code === 1000 }));
+    this.onClose?.();
+  }
+}
