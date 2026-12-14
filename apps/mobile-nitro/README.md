@@ -103,7 +103,7 @@ Release builds compile part of the JavaScript into the binary, so they are not s
   `callAndForget`, not as closures. Don't name a spec parameter after a C++ keyword such as
   `template`.
 - `patches/nitro-ui-cli@0.4.0.patch` raises the iOS 16 that the CLI writes into its generated app
-  package to iOS 17. clerk-ios needed that and is gone; check a build before lowering it.
+  package to iOS 17. Check a build before lowering it.
 - `patches/nitro-ui-renderer@0.4.0.patch` makes `List` re-measure a cell whose
   content changed height (flow layout keeps a cell's first size otherwise) and exports
   `RootLayoutContext`. Layout only runs after a React commit, so a native view whose height
