@@ -17,7 +17,7 @@ export interface DataChannelLike {
 
 export class DataChannelSocketError extends Schema.TaggedError<DataChannelSocketError>()(
   "DataChannelSocketError",
-  { reason: Schema.Literals(["not_open", "binary_unsupported"]) },
+  { reason: Schema.Literals(["not_open", "binary_unsupported", "oversized"]) },
 ) {
   override get message() {
     return `data channel socket: ${this.reason}`;
@@ -30,6 +30,8 @@ const PART_PREFIX = "\u001f";
 const PART_CHARS = 16 * 1024; // ≤ 48 KiB of UTF-8
 const HIGH_WATER_BYTES = 1024 * 1024;
 const LOW_WATER_BYTES = 256 * 1024;
+/** `/ws` takes ws's default `maxPayload` (100 MiB); a peer can't make a reassembled frame bigger. */
+const MAX_FRAME_CHARS = 100 * 1024 * 1024;
 
 const CONNECTING = 0;
 const OPEN = 1;
@@ -91,6 +93,11 @@ export class DataChannelWebSocket extends EventTarget {
     channel.addEventListener("message", (event) => {
       const data = messageData(event);
       if (typeof data !== "string") return;
+      if (this.pending.length + data.length > MAX_FRAME_CHARS) {
+        this.pending = "";
+        this.fail(new DataChannelSocketError({ reason: "oversized" }), "message too big");
+        return;
+      }
       if (data.startsWith(PART_PREFIX)) {
         this.pending += data.slice(PART_PREFIX.length);
         return;
