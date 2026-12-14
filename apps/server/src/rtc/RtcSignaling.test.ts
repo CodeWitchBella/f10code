@@ -44,12 +44,14 @@ import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { layer as layerEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
-import { RtcPeers } from "./RtcPeers.ts";
+import { RtcPeerError, RtcPeers } from "./RtcPeers.ts";
 import * as RtcSignaling from "./RtcSignaling.ts";
 
 const NTFY_URL = "https://ntfy.test";
 const COMPATIBLE_QUERY = `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
 const ANONYMOUS = { baseUrl: NTFY_URL };
+const REJECTED_SDP = "v=0\r\nrejected";
+const UNANSWERED_SDP = "v=0\r\nunanswered";
 
 const RTC_SETTINGS = {
   rtcRemoteAccessEnabled: true,
@@ -67,6 +69,8 @@ const makeFakeNtfy = () => {
   let nextId = 0;
   let requests = 0;
   let rateLimited = false;
+  const failingTopics = new Set<string>();
+  let heldOpen: { requested: () => void; released: Promise<void> } | undefined;
   const encoder = new TextEncoder();
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
@@ -76,6 +80,9 @@ const makeFakeNtfy = () => {
       const url = new URL(request.url);
       if (request.method === "POST") {
         const topic = url.pathname.slice(1);
+        if (failingTopics.has(topic)) {
+          return HttpClientResponse.fromWeb(request, new Response("", { status: 500 }));
+        }
         const message =
           request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
         const line = `${JSON.stringify({ id: `m${++nextId}`, event: "message", topic, message })}\n`;
@@ -91,10 +98,16 @@ const makeFakeNtfy = () => {
           .split(","),
       );
       let subscriber: { topics: Set<string>; push: (line: string) => void } | undefined;
+      const hold = heldOpen;
+      heldOpen = undefined;
       const body = new ReadableStream<Uint8Array>({
-        start(controller) {
+        async start(controller) {
           subscriber = { topics, push: (line) => controller.enqueue(encoder.encode(line)) };
           subscribers.add(subscriber);
+          if (hold) {
+            hold.requested();
+            await hold.released;
+          }
           controller.enqueue(
             encoder.encode(`${JSON.stringify({ id: `o${++nextId}`, event: "open" })}\n`),
           );
@@ -112,6 +125,14 @@ const makeFakeNtfy = () => {
     requests: () => requests,
     rateLimit: () => {
       rateLimited = true;
+    },
+    failPublishesTo: (topic: string) => failingTopics.add(topic),
+    /** The next subscription opens only once `release` is called. */
+    holdNextOpen: () => {
+      const { promise: requested, resolve: onRequested } = Promise.withResolvers<void>();
+      const { promise: released, resolve: release } = Promise.withResolvers<void>();
+      heldOpen = { requested: onRequested, released };
+      return { requested: Effect.promise(() => requested), release: Effect.sync(release) };
     },
   };
 };
@@ -140,8 +161,13 @@ const makeHarness = Effect.gen(function* () {
   const routeEnds = yield* Deferred.make<void>();
 
   const peers = Layer.succeed(RtcPeers, {
-    answer: () =>
+    answer: (sdp: string) =>
       Effect.gen(function* () {
+        if (sdp === REJECTED_SDP) {
+          return yield* new RtcPeerError({ stage: "answer", reason: "failed" });
+        }
+        // A client that never connects keeps its peer pending.
+        if (sdp === UNANSWERED_SDP) return { answerSdp: "v=0\r\nanswer", channel: Effect.never };
         const channel = new FakeChannel();
         yield* Effect.addFinalizer(() => Queue.offer(peersClosed, channel));
         return { answerSdp: "v=0\r\nanswer", channel: Effect.succeed(channel) };
@@ -241,6 +267,7 @@ const pairOffer = Effect.fn("test.pairOffer")(function* (input: {
   readonly iat?: number;
   readonly nonce?: string;
   readonly query?: string;
+  readonly sdp?: string;
 }) {
   return yield* sealMessage({
     payload: {
@@ -250,7 +277,7 @@ const pairOffer = Effect.fn("test.pairOffer")(function* (input: {
       kid: input.client.kid,
       iat: input.iat ?? (yield* Clock.currentTimeMillis),
       nonce: input.nonce ?? randomId(),
-      sdp: "v=0\r\noffer",
+      sdp: input.sdp ?? "v=0\r\noffer",
       reply: input.reply as never,
       query: input.query ?? COMPATIBLE_QUERY,
       keys: input.client.publicKeys,
@@ -271,6 +298,48 @@ const environmentKeys = Effect.fn("test.environmentKeys")(function* (link: RtcPa
 const unspentLinks = Effect.flatMap(EnvironmentAuth.EnvironmentAuth, (auth) =>
   Effect.map(auth.listRtcPairingLinks(), (links) => links.length),
 );
+
+/** Pairs a new device over a fresh link and returns what it needs to reconnect. */
+const pairDevice = Effect.fn("test.pairDevice")(function* (harness: Harness) {
+  const link = yield* newLink();
+  const environment = yield* environmentKeys(link);
+  const client = yield* generateRtcKeys();
+  const answerFrame = yield* exchange(link.mb, (reply) =>
+    pairOffer({ link, client, environment, reply }),
+  );
+  const answer = yield* openVerified({
+    frame: answerFrame,
+    environmentId: environment.env,
+    typ: "pair-answer",
+    recipient: client.kem,
+    pairingCode: link.token,
+    signer: environment.keys,
+  });
+  yield* Queue.take(harness.served);
+  return { client, environment, mb: (answer as { readonly mb: string }).mb };
+});
+
+const offer = Effect.fn("test.offer")(function* (
+  device: Effect.Success<ReturnType<typeof pairDevice>>,
+  reply: string,
+  sdp = "v=0\r\noffer",
+) {
+  return yield* sealMessage({
+    payload: {
+      v: 1,
+      typ: "offer",
+      env: device.environment.env,
+      kid: device.client.kid,
+      iat: yield* Clock.currentTimeMillis,
+      nonce: randomId(),
+      sdp,
+      reply: reply as never,
+      query: COMPATIBLE_QUERY,
+    },
+    sender: device.client,
+    recipient: device.environment.keys,
+  });
+});
 
 describe("RtcSignaling", () => {
   it.live(
@@ -436,6 +505,64 @@ describe("RtcSignaling", () => {
         const refused = yield* Effect.flip(signaling.createPairingLink({}));
         assert.strictEqual(refused.reason, "not_enabled");
       }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.live("spends a pairing code only for an answer it can send", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        yield* start(harness);
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const link = yield* newLink();
+        const environment = yield* environmentKeys(link);
+        const client = yield* generateRtcKeys();
+        const send = (frame: Uint8Array) => publish(ANONYMOUS, link.mb, frame);
+
+        const reply = newReplyTopic();
+        yield* send(yield* pairOffer({ link, client, environment, reply, sdp: REJECTED_SDP }));
+        yield* harness.awaitDrop("peer answer failed");
+        assert.strictEqual(yield* unspentLinks, 1);
+
+        // Past the spend, a failure takes the new device back out.
+        const unreachable = newReplyTopic();
+        harness.ntfy.failPublishesTo(unreachable);
+        yield* send(yield* pairOffer({ link, client, environment, reply: unreachable }));
+        yield* harness.awaitDrop("answer publish protocol");
+        assert.strictEqual(yield* unspentLinks, 0);
+        assert.strictEqual((yield* auth.listRtcDevices()).length, 0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.live("a pairing holds its pending slot while it waits for the device mailbox", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        yield* start(harness);
+        const devices = [];
+        for (let index = 0; index < 4; index++) devices.push(yield* pairDevice(harness));
+        // Pairing channels end; reconnects that never connect fill all but one pending slot.
+        yield* Deferred.succeed(harness.routeEnds, undefined);
+        for (let index = 0; index < 15; index++) {
+          const device = devices[index % 4]!;
+          yield* exchange(device.mb, (reply) => offer(device, reply, UNANSWERED_SDP));
+        }
+
+        const link = yield* newLink();
+        const environment = yield* environmentKeys(link);
+        const client = yield* generateRtcKeys();
+        const reply = newReplyTopic();
+        const replies = yield* subscribe(ANONYMOUS, [reply]);
+        const held = harness.ntfy.holdNextOpen();
+        yield* publish(ANONYMOUS, link.mb, yield* pairOffer({ link, client, environment, reply }));
+        yield* held.requested;
+        yield* publish(ANONYMOUS, devices[3]!.mb, yield* offer(devices[3]!, newReplyTopic()));
+        yield* harness.awaitDrop("busy");
+        yield* held.release;
+        const answer = yield* Stream.runHead(replies).pipe(Effect.timeoutOption("5 seconds"));
+        assert.ok(Option.isSome(Option.flatten(answer)));
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
     }),
   );
 

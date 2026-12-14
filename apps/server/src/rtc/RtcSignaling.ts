@@ -349,32 +349,47 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const reserveChannel = (sessionId: string) => {
+  /** Takes a pending-peer slot and one of `key`'s channels, or nothing when either is full. */
+  const reserveChannel = (key: string) => {
     if (pendingPeers >= MAX_PENDING_PEERS) return false;
-    const count = channelsPerSession.get(sessionId) ?? 0;
+    const count = channelsPerSession.get(key) ?? 0;
     if (count >= MAX_CHANNELS_PER_SESSION) return false;
     pendingPeers += 1;
-    channelsPerSession.set(sessionId, count + 1);
+    channelsPerSession.set(key, count + 1);
     return true;
   };
 
-  const releaseChannel = (sessionId: string) => {
-    const count = (channelsPerSession.get(sessionId) ?? 1) - 1;
-    if (count <= 0) channelsPerSession.delete(sessionId);
-    else channelsPerSession.set(sessionId, count);
+  const releaseChannel = (key: string) => {
+    const count = (channelsPerSession.get(key) ?? 1) - 1;
+    if (count <= 0) channelsPerSession.delete(key);
+    else channelsPerSession.set(key, count);
   };
 
   /**
-   * Answers, publishes the sealed answer, waits for the channel and runs `/ws` on it. Everything
+   * Answers, authorizes, publishes the sealed answer, waits for the channel and runs `/ws` on it.
+   * The caller has reserved a slot under `reservation`; it is released on every path. Everything
    * lives in one scope: when the route ends (socket closed, session revoked) the peer closes.
    */
   const connectPeer = Effect.fn("RtcSignaling.connectPeer")(function* (input: {
     readonly context: Active;
     readonly route: WsRpcRoute["Service"];
     readonly offer: RtcPairOffer | RtcOffer;
-    readonly session: EnvironmentAuth.AuthenticatedSession;
-    readonly seal: (answerSdp: string) => Effect.Effect<Uint8Array, RtcMessageError>;
+    readonly reservation: string;
+    /** Runs once the answer SDP exists, so nothing is granted for an offer werift rejects. */
+    readonly authorize: (answerSdp: string) => Effect.Effect<
+      {
+        readonly session: EnvironmentAuth.AuthenticatedSession;
+        readonly frame: Uint8Array;
+        /** Takes back what `authorize` granted when its answer is never sent. */
+        readonly undo: Effect.Effect<void>;
+      },
+      | RtcMessageError
+      | EnvironmentAuth.ServerAuthRtcPairingRefusedError
+      | EnvironmentAuth.ServerAuthRtcSessionUnavailableError
+      | EnvironmentAuth.ServerAuthInternalError
+    >;
   }) {
+    let reservation = input.reservation;
     let pending = true;
     let live = false;
     const settle = Effect.sync(() => {
@@ -383,8 +398,16 @@ const make = Effect.gen(function* () {
     });
     yield* Effect.gen(function* () {
       const peer = yield* peers.answer(input.offer.sdp);
-      const frame = yield* input.seal(peer.answerSdp);
-      yield* withHttp(publish(input.context.config.ntfy, input.offer.reply, frame));
+      const authorized = yield* input.authorize(peer.answerSdp);
+      const { sessionId } = authorized.session;
+      if (sessionId !== reservation) {
+        releaseChannel(reservation);
+        channelsPerSession.set(sessionId, (channelsPerSession.get(sessionId) ?? 0) + 1);
+        reservation = sessionId;
+      }
+      yield* withHttp(publish(input.context.config.ntfy, input.offer.reply, authorized.frame)).pipe(
+        Effect.onError(() => authorized.undo),
+      );
       const channel = yield* peer.channel;
       yield* settle;
       live = true;
@@ -394,7 +417,7 @@ const make = Effect.gen(function* () {
       yield* Effect.addFinalizer(() => Effect.sync(() => socket.close()));
       yield* input.route.serve(
         rtcWsRequest(input.offer.query, socket),
-        Effect.succeed(input.session),
+        Effect.succeed(authorized.session),
       );
     }).pipe(
       Effect.scoped,
@@ -402,11 +425,14 @@ const make = Effect.gen(function* () {
         RtcPeerError: (error) => drop(`peer ${error.stage} ${error.reason}`),
         RtcMessageError: (error) => drop(`answer ${error.reason}`),
         NtfyMailboxError: (error) => drop(`answer publish ${error.category}`),
+        ServerAuthRtcPairingRefusedError: (error) => drop(`pairing ${error.reason}`),
+        ServerAuthRtcSessionUnavailableError: (error) => drop(`session ${error.reason}`),
       }),
+      Effect.catch((error) => Effect.logWarning("RTC signaling could not answer an offer", error)),
       Effect.ensuring(
         Effect.gen(function* () {
           yield* settle;
-          releaseChannel(input.session.sessionId);
+          releaseChannel(reservation);
           if (live) {
             liveChannels -= 1;
             yield* setCounts;
@@ -440,35 +466,37 @@ const make = Effect.gen(function* () {
         "orchestration_protocol_incompatible",
       );
     }
-    // Checked before the code is spent, so a busy environment leaves the link usable.
-    if (pendingPeers >= MAX_PENDING_PEERS) return yield* drop("busy");
-    const paired = yield* auth.pairRtcDevice({
-      credential: code,
-      keys: offer.keys,
-      ...(offer.label === undefined ? {} : { label: offer.label }),
-    });
-    const mb = mailboxTopic(context.config.topicPrefix, paired.mailboxId);
-    // The client reconnects there right after pairing; ntfy keeps nothing for later subscribers.
-    if (Option.isNone(yield* awaitMailboxOpen(mb))) yield* drop("device mailbox not open yet");
-    if (!reserveChannel(paired.session.sessionId)) return yield* drop("busy");
-    yield* FiberSet.run(
-      channels,
-      connectPeer({
-        context,
-        route,
-        offer,
-        session: paired.session,
-        seal: (sdp) =>
-          Effect.flatMap(answerFields(context, offer), (fields) =>
-            sealMessage({
+    // Held from before the code is spent: a busy environment leaves the link usable.
+    const reservation = `pairing:${randomId()}`;
+    if (!reserveChannel(reservation)) return yield* drop("busy");
+    const authorize = (sdp: string) =>
+      Effect.uninterruptibleMask((restore) =>
+        Effect.gen(function* () {
+          const paired = yield* auth.pairRtcDevice({
+            credential: code,
+            keys: offer.keys,
+            ...(offer.label === undefined ? {} : { label: offer.label }),
+          });
+          const undo = auth.revokeSession(paired.session.sessionId).pipe(Effect.ignore);
+          const mb = mailboxTopic(context.config.topicPrefix, paired.mailboxId);
+          const sealed = Effect.gen(function* () {
+            // The client reconnects there right after pairing; ntfy keeps nothing for later subscribers.
+            if (Option.isNone(yield* awaitMailboxOpen(mb))) {
+              yield* drop("device mailbox not open yet");
+            }
+            const fields = yield* answerFields(context, offer);
+            return yield* sealMessage({
               payload: { ...fields, typ: "pair-answer", sdp, keys: context.keys.publicKeys, mb },
               sender: context.keys,
               recipient: offer.keys,
               pairingCode: code,
-            }),
-          ),
-      }),
-    );
+            });
+          });
+          const answer = yield* restore(sealed).pipe(Effect.onError(() => undo));
+          return { session: paired.session, frame: answer, undo };
+        }),
+      );
+    yield* FiberSet.run(channels, connectPeer({ context, route, offer, reservation, authorize }));
   });
 
   const handleOffer = Effect.fn("RtcSignaling.handleOffer")(function* (
@@ -496,25 +524,20 @@ const make = Effect.gen(function* () {
         "orchestration_protocol_incompatible",
       );
     }
-    if (pendingPeers >= MAX_PENDING_PEERS) return yield* drop("busy");
-    const session = yield* auth.resumeRtcSession({ kid: device.kid, keys: device.keys });
-    if (!reserveChannel(session.sessionId)) return yield* drop("busy");
+    if (!reserveChannel(device.sessionId)) return yield* drop("busy");
+    const authorize = Effect.fn("RtcSignaling.resumeDevice")(function* (sdp: string) {
+      const session = yield* auth.resumeRtcSession({ kid: device.kid, keys: device.keys });
+      const fields = yield* answerFields(context, offer);
+      const answer = yield* sealMessage({
+        payload: { ...fields, typ: "answer", sdp },
+        sender: context.keys,
+        recipient: device.keys,
+      });
+      return { session, frame: answer, undo: Effect.void };
+    });
     yield* FiberSet.run(
       channels,
-      connectPeer({
-        context,
-        route,
-        offer,
-        session,
-        seal: (sdp) =>
-          Effect.flatMap(answerFields(context, offer), (fields) =>
-            sealMessage({
-              payload: { ...fields, typ: "answer", sdp },
-              sender: context.keys,
-              recipient: device.keys,
-            }),
-          ),
-      }),
+      connectPeer({ context, route, offer, reservation: device.sessionId, authorize }),
     );
   });
 
@@ -554,8 +577,6 @@ const make = Effect.gen(function* () {
         Effect.catchTags({
           RtcMessageError: (error) => drop(error.reason),
           NtfyMailboxError: (error) => drop(`publish ${error.category}`),
-          ServerAuthRtcPairingRefusedError: (error) => drop(`pairing ${error.reason}`),
-          ServerAuthRtcSessionUnavailableError: (error) => drop(`session ${error.reason}`),
         }),
         Effect.catchCause((cause) =>
           Effect.logWarning("RTC signaling could not handle a message", cause),
