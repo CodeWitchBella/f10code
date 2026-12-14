@@ -16,6 +16,7 @@ import {
   type RtcKeys,
   sealMessage,
   verifyBundle,
+  type VerifiedRtcPublicKeys,
 } from "./protocol.ts";
 
 // Derived independently with node:crypto; they lock the wire format across versions.
@@ -79,6 +80,16 @@ const parties = Effect.gen(function* () {
   };
 });
 
+const verifiedKeys = (keys: RtcKeys) =>
+  Effect.gen(function* () {
+    const bundle = { v: 1 as const, env: ENV, keys: keys.publicKeys };
+    const verified = yield* verifyBundle(
+      encodeBundle(bundle),
+      yield* keyBundleHash(ENV, bundle.keys),
+    );
+    return verified.keys;
+  });
+
 const reasonOf = <A, R>(effect: Effect.Effect<A, { readonly reason: string }, R>) =>
   effect.pipe(Effect.match({ onFailure: (error) => error.reason, onSuccess: () => "opened" }));
 
@@ -109,7 +120,7 @@ describe("rtc protocol", () => {
         frame: yield* sealMessage({
           payload: pairOfferPayload,
           sender: client,
-          recipientKem: env.publicKeys.kem,
+          recipient: yield* verifiedKeys(env),
           pairingCode: CODE,
         }),
         environmentId: ENV,
@@ -124,7 +135,7 @@ describe("rtc protocol", () => {
         frame: yield* sealMessage({
           payload: pairAnswerPayload,
           sender: env,
-          recipientKem: client.publicKeys.kem,
+          recipient: openedPairOffer.keys,
           pairingCode: CODE,
         }),
         environmentId: ENV,
@@ -140,7 +151,7 @@ describe("rtc protocol", () => {
         frame: yield* sealMessage({
           payload: offerPayload,
           sender: client,
-          recipientKem: env.publicKeys.kem,
+          recipient: env.publicKeys,
         }),
         environmentId: ENV,
         typ: "offer",
@@ -159,7 +170,7 @@ describe("rtc protocol", () => {
       };
       for (const payload of [answer(env), refusal]) {
         const opened = yield* openVerified({
-          frame: yield* sealMessage({ payload, sender: env, recipientKem: client.publicKeys.kem }),
+          frame: yield* sealMessage({ payload, sender: env, recipient: client.publicKeys }),
           environmentId: ENV,
           typ: "answer",
           recipient: client.kem,
@@ -173,10 +184,12 @@ describe("rtc protocol", () => {
   it.effect("fails each check on open with its reason", () =>
     Effect.gen(function* () {
       const { env, client, other } = yield* parties;
+      const envVerified: VerifiedRtcPublicKeys = yield* verifiedKeys(env);
+      const clientVerified: VerifiedRtcPublicKeys = yield* verifiedKeys(client);
       const sealedOffer = yield* sealMessage({
         payload: offer(client),
         sender: client,
-        recipientKem: env.publicKeys.kem,
+        recipient: env.publicKeys,
       });
       const openOffer = (overrides: {
         readonly frame?: Uint8Array;
@@ -200,11 +213,11 @@ describe("rtc protocol", () => {
         return frame;
       };
       const sealOffer = (sender: RtcKeys, iat?: number) =>
-        sealMessage({ payload: offer(sender, iat), sender, recipientKem: env.publicKeys.kem });
+        sealMessage({ payload: offer(sender, iat), sender, recipient: env.publicKeys });
       const pairOfferFrame = yield* sealMessage({
         payload: pairOffer(client),
         sender: client,
-        recipientKem: env.publicKeys.kem,
+        recipient: envVerified,
         pairingCode: CODE,
       });
       const openPairOffer = (frame: Uint8Array, pairingCode: string) =>
@@ -243,7 +256,7 @@ describe("rtc protocol", () => {
               frame: yield* sealMessage({
                 payload: answer(client),
                 sender: client,
-                recipientKem: env.publicKeys.kem,
+                recipient: env.publicKeys,
               }),
               environmentId: ENV,
               typ: "offer",
@@ -273,10 +286,48 @@ describe("rtc protocol", () => {
           ),
           "unopened",
         ],
+        ["oversized frame", openOffer({ frame: new Uint8Array(4_000) }), "oversized"],
         [
-          "kid of another device",
+          "another device signed (checked before decoding)",
           openOffer({ frame: yield* sealOffer(other), signer: client.publicKeys }),
+          "signature",
+        ],
+        [
+          "signed by the device under another kid",
+          openOffer({
+            frame: yield* sealMessage({
+              payload: { ...offer(client), kid: other.kid },
+              sender: { ...client, kid: other.kid },
+              recipient: env.publicKeys,
+            }),
+          }),
           "kid",
+        ],
+        [
+          "offer opened with a pairing code",
+          reasonOf(
+            openVerified({
+              frame: sealedOffer,
+              environmentId: ENV,
+              typ: "offer",
+              recipient: env.kem,
+              signer: client.publicKeys,
+              ...({ pairingCode: CODE } as {}),
+            }),
+          ),
+          "malformed",
+        ],
+        [
+          "pair-offer sealed without a pairing code",
+          reasonOf(
+            sealMessage({
+              payload: pairOffer(client),
+              sender: client,
+              recipient: envVerified,
+              ...({} as { pairingCode: string }),
+            }),
+          ),
+          "malformed",
         ],
         [
           "pair-offer whose kid is not its keys'",
@@ -284,7 +335,7 @@ describe("rtc protocol", () => {
             yield* sealMessage({
               payload: pairOffer(client, other.publicKeys),
               sender: client,
-              recipientKem: env.publicKeys.kem,
+              recipient: envVerified,
               pairingCode: CODE,
             }),
             CODE,
@@ -297,7 +348,7 @@ describe("rtc protocol", () => {
             yield* sealMessage({
               payload: { ...pairOffer(client, other.publicKeys), kid: other.kid },
               sender: { ...client, kid: other.kid },
-              recipientKem: env.publicKeys.kem,
+              recipient: envVerified,
               pairingCode: CODE,
             }),
             CODE,
@@ -318,7 +369,7 @@ describe("rtc protocol", () => {
             yield* sealMessage({
               payload: pairAnswer(env, other.publicKeys),
               sender: env,
-              recipientKem: client.publicKeys.kem,
+              recipient: clientVerified,
               pairingCode: CODE,
             }),
           ),
@@ -336,7 +387,7 @@ describe("rtc protocol", () => {
       const { env, other } = yield* parties;
       const kh = yield* keyBundleHash(ENV, env.publicKeys);
       const bundle = { v: 1 as const, env: ENV, keys: env.publicKeys };
-      assert.deepStrictEqual(yield* verifyBundle(encodeBundle(bundle), kh), bundle);
+      assert.deepStrictEqual<unknown>(yield* verifyBundle(encodeBundle(bundle), kh), bundle);
       const swapped = encodeBundle({
         ...bundle,
         keys: { ...env.publicKeys, kem: other.publicKeys.kem },
@@ -360,6 +411,9 @@ describe("rtc protocol", () => {
       // Once the first two would be stale anyway, they make room.
       yield* TestClock.adjust("61 seconds");
       assert.strictEqual(yield* reasonOf(window.accept({ ...third, iat: NOW + 61_000 })), "opened");
+      // An expired nonce seen again is recorded afresh, so it can't be replayed after that.
+      assert.strictEqual(yield* reasonOf(window.accept({ ...first, iat: NOW + 61_000 })), "opened");
+      assert.strictEqual(yield* reasonOf(window.accept({ ...first, iat: NOW + 61_000 })), "replay");
     }),
   );
 });

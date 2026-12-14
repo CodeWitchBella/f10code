@@ -51,6 +51,8 @@ export class NtfyMailboxError extends Schema.TaggedError<NtfyMailboxError>()("Nt
 const KEEPALIVE_TIMEOUT = Duration.seconds(100);
 const OPEN_TIMEOUT = Duration.seconds(15);
 const PUBLISH_TIMEOUT = Duration.seconds(10);
+/** Far above any event a 4K body makes; an untrusted server must not grow a line without end. */
+const MAX_LINE_CHARS = 16 * 1024;
 
 const isTopic = Schema.is(Schema.Union([RtcMailboxTopic, RtcReplyTopic]));
 
@@ -102,6 +104,26 @@ const execute = <R>(
       (response) => Effect.fail(failure(operation, categoryOf(response.status), response.status)),
     ),
   );
+
+/** Fails a text stream once a line outgrows `MAX_LINE_CHARS`, before it is buffered whole. */
+const splitBoundedLines = <E, R>(
+  text: Stream.Stream<string, E, R>,
+): Stream.Stream<string, E | NtfyMailboxError, R> =>
+  Stream.suspend(() => {
+    let partial = 0;
+    const tooLong = failure("subscribe", "protocol");
+    return text.pipe(
+      Stream.mapEffect((chunk) => {
+        const lastBreak = chunk.lastIndexOf("\n");
+        partial = lastBreak === -1 ? partial + chunk.length : chunk.length - lastBreak - 1;
+        return partial > MAX_LINE_CHARS ? Effect.fail(tooLong) : Effect.succeed(chunk);
+      }),
+      Stream.splitLines,
+      Stream.mapEffect((line) =>
+        line.length > MAX_LINE_CHARS ? Effect.fail(tooLong) : Effect.succeed(line),
+      ),
+    );
+  });
 
 const checkTopics = (operation: NtfyMailboxError["operation"], topics: ReadonlyArray<string>) =>
   topics.length > 0 && topics.every(isTopic)
@@ -156,7 +178,7 @@ export const subscribe = Effect.fn("NtfyMailbox.subscribe")(function* (
     const events = response.stream.pipe(
       Stream.mapError(() => dropped),
       Stream.decodeText,
-      Stream.splitLines,
+      splitBoundedLines,
       // Any line, keepalives included, proves the connection is alive.
       Stream.timeout(KEEPALIVE_TIMEOUT),
       Stream.filterMap(Filter.fromPredicateOption(decodeNtfyEvent)),
@@ -173,10 +195,14 @@ export const subscribe = Effect.fn("NtfyMailbox.subscribe")(function* (
       orElse: () => Effect.fail(failure("subscribe", "unreachable")),
     }),
   );
+  const subscribed = new Set(topics);
   return rest.pipe(
     Stream.filterMap(
       Filter.fromPredicateOption((event): Option.Option<NtfyFrame> =>
-        event.event === "message" && event.topic !== undefined && event.message !== undefined
+        event.event === "message" &&
+        event.topic !== undefined &&
+        subscribed.has(event.topic) &&
+        event.message !== undefined
           ? Option.map(decodeFrameBody(event.message), (frame) => ({
               topic: event.topic!,
               id: event.id,
