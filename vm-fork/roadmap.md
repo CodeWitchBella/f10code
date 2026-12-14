@@ -46,6 +46,9 @@ commit records how.
 - **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest
   (`ClaudeVm.ts`), and their commands (`npx`, `uvx`, `docker`, …) aren't in the sandbox, so they
   don't start there. Likely fixable by running them in the sandbox.
+- **A public URL setting for guest links.** Guest links need a public hostname, which T3 Connect
+  provided and this fork dropped. A server setting for this server's public URL
+  would feed the existing `GuestShareHost` reference (`GuestShareService.ts`).
 
 ## To look at later
 
