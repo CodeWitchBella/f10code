@@ -63,7 +63,7 @@ Changing these settings needs access-management permission on that computer. Tur
 
 ## Pair a device
 
-1. On the computer, open **Settings → Sharing & access** and choose **Pair a device (encrypted)**. Pick its access, then copy the link or show its QR code. On a headless server, run `f10 pair --rtc`.
+1. On the computer, open **Settings → Sharing & access** and choose **Pair a device (encrypted)**. Pick its access, then copy the link or show its QR code. On a headless server, run `t3 pair --rtc`.
 2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute.
 
