@@ -580,7 +580,8 @@ const mintRtcPairingLink = Effect.fn("pair.mintRtcPairingLink")(function* (input
     const issued = yield* environmentAuth.createPairingLink({
       scopes: input.scopes,
       subject: "one-time-token",
-      label: Option.getOrElse(input.label, () => "t3 pair --rtc"),
+      // Unlabelled, the device's offered label names it when it pairs.
+      ...(Option.isSome(input.label) ? { label: input.label.value } : {}),
       ...(Option.isSome(input.ttl) ? { ttl: input.ttl.value } : {}),
     });
     const link = (yield* environmentAuth.listRtcPairingLinks()).find(
