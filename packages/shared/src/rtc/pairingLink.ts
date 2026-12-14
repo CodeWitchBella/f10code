@@ -1,6 +1,6 @@
 // `https://<web app>/pair#token=..&kh=..&nt=..&mb=..`: everything is in the fragment, so the web
 // app's server never sees it. The parser ignores the origin: desktop accepts a pasted link from any.
-import { isAllowedNtfyUrl, RtcPairingLinkFragment } from "@t3tools/contracts";
+import { isAllowedRtcServiceUrl, RtcPairingLinkFragment } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -45,7 +45,7 @@ export const formatRtcPairingLink = (
   fragment: RtcPairingLinkFragment,
 ): Option.Option<string> => {
   if (
-    !isAllowedNtfyUrl(webAppUrl) ||
+    !isAllowedRtcServiceUrl(webAppUrl) ||
     Option.isNone(decodeFragment(fragment)) ||
     Option.isNone(canonicalPairingCode(fragment.token))
   ) {
