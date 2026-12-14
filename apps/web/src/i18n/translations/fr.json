@@ -12115,6 +12115,11 @@
   "98d972592024c01a": "Impossible d’ouvrir le lien",
   "66c2203e8ec53f5e": "Impossible d’ajouter le backend",
   "54012076139dd46f": "Échec de l’ajout du backend.",
+  "730edb38c2411363": [
+    "Appairer avec un environnement via une connexion chiffrée de bout en bout, signalée par ",
+    ["ntfyHost"],
+    " ?"
+  ],
   "aed00530c8bb0c82": ["Ajouter le backend à l’adresse ", ["origin"], " ?"],
   "f27e279e67a9c931": "Backend ajouté",
   "7a8dae29148e27a5": "L’environnement est enregistré et se reconnectera au démarrage de l’app.",

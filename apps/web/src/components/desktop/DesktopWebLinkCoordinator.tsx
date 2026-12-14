@@ -9,6 +9,7 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
@@ -19,7 +20,10 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPreview";
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { connectPairing } from "../../connection/onboarding";
+import { defaultDeviceLabel } from "../../connection/clientMetadata";
+import { connectPairing, connectRtcPairing } from "../../connection/onboarding";
+import { currentClientMetadata } from "../../connection/platform";
+import { INVALID_RTC_PAIRING_LINK } from "../settings/ConnectionsSettings.logic";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
@@ -96,6 +100,9 @@ export function DesktopWebLinkCoordinator() {
     refresh: true,
   });
   const connectPairingEnvironment = useAtomCommand(connectPairing, { reportFailure: false });
+  const connectRtcPairingEnvironment = useAtomCommand(connectRtcPairing, {
+    reportFailure: false,
+  });
   const httpBaseUrl = useEnvironmentHttpBaseUrl(primaryEnvironment?.environmentId ?? null);
   const queueRef = useRef(Promise.resolve());
   const pairedUrlsRef = useRef(new Set<string>());
@@ -128,6 +135,33 @@ export function DesktopWebLinkCoordinator() {
   const pairFromLink = async (pairingUrl: string) => {
     // A repeated click would only ask again and then fail on the spent one-time token.
     if (pairedUrlsRef.current.has(pairingUrl)) return;
+    const rtcLink = parseRtcPairingLink(pairingUrl);
+    if (rtcLink._tag === "Invalid") {
+      reportPairingFailure(new Error(m(INVALID_RTC_PAIRING_LINK)));
+      return;
+    }
+    if (rtcLink._tag === "Valid") {
+      const ntfyHost = new URL(rtcLink.fragment.nt).host;
+      const confirmedRtc =
+        (await requestConfirmDialog(
+          gt`Pair with an environment over an end-to-end encrypted connection signaled through ${{ ntfyHost }}?`,
+        )) ?? false;
+      if (!confirmedRtc) return;
+      const label = defaultDeviceLabel(currentClientMetadata());
+      const rtcResult = await connectRtcPairingEnvironment({
+        pairingLink: pairingUrl,
+        ...(label ? { label } : {}),
+      });
+      if (rtcResult._tag === "Failure") {
+        if (!isAtomCommandInterrupted(rtcResult)) {
+          reportPairingFailure(squashAtomCommandFailure(rtcResult));
+        }
+        return;
+      }
+      pairedUrlsRef.current.add(pairingUrl);
+      toastManager.add({ type: "success", title: gt`Environment paired` });
+      return;
+    }
     // The origin keeps the scheme visible, so a plain HTTP backend is not mistaken for HTTPS.
     let origin: string;
     try {

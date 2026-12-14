@@ -12140,6 +12140,11 @@
   "98d972592024c01a": "Der Link konnte nicht geöffnet werden",
   "66c2203e8ec53f5e": "Backend konnte nicht hinzugefügt werden",
   "54012076139dd46f": "Backend konnte nicht hinzugefügt werden.",
+  "730edb38c2411363": [
+    "Mit einer Umgebung über eine Ende-zu-Ende-verschlüsselte Verbindung koppeln, signalisiert über ",
+    ["ntfyHost"],
+    "?"
+  ],
   "aed00530c8bb0c82": ["Das Backend unter ", ["origin"], " hinzufügen?"],
   "f27e279e67a9c931": "Backend hinzugefügt",
   "7a8dae29148e27a5": "Die Umgebung ist gespeichert und verbindet sich beim App-Start neu.",

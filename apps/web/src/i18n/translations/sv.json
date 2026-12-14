@@ -12000,6 +12000,11 @@
   "98d972592024c01a": "Kunde inte öppna länken",
   "66c2203e8ec53f5e": "Kunde inte lägga till backend",
   "54012076139dd46f": "Det gick inte att lägga till backend.",
+  "730edb38c2411363": [
+    "Parkoppla med en miljö över en end-to-end-krypterad anslutning som signaleras via ",
+    ["ntfyHost"],
+    "?"
+  ],
   "aed00530c8bb0c82": ["Lägga till backenden på ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend tillagd",
   "7a8dae29148e27a5": "Miljön är sparad och återansluter när appen startar.",

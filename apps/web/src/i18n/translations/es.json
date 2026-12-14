@@ -12053,6 +12053,11 @@
   "98d972592024c01a": "No se pudo abrir el enlace",
   "66c2203e8ec53f5e": "No se pudo añadir el backend",
   "54012076139dd46f": "No se pudo añadir el backend.",
+  "730edb38c2411363": [
+    "¿Emparejar con un entorno mediante una conexión cifrada de extremo a extremo señalizada a través de ",
+    ["ntfyHost"],
+    "?"
+  ],
   "aed00530c8bb0c82": ["¿Añadir el backend en ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend añadido",
   "7a8dae29148e27a5": "El entorno está guardado y se volverá a conectar al iniciar la app.",

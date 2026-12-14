@@ -11876,6 +11876,11 @@
   "98d972592024c01a": "Could not open the link",
   "66c2203e8ec53f5e": "Could not add backend",
   "54012076139dd46f": "Failed to add backend.",
+  "730edb38c2411363": [
+    "Pair with an environment over an end-to-end encrypted connection signaled through ",
+    ["ntfyHost"],
+    "?"
+  ],
   "aed00530c8bb0c82": ["Add the backend at ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend added",
   "7a8dae29148e27a5": "The environment is saved and will reconnect on app startup.",

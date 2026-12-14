@@ -13086,6 +13086,11 @@
   "98d972592024c01a": "Nie udało się otworzyć linku",
   "66c2203e8ec53f5e": "Nie udało się dodać backendu",
   "54012076139dd46f": "Nie udało się dodać backendu.",
+  "730edb38c2411363": [
+    "Sparować ze środowiskiem przez połączenie szyfrowane end-to-end sygnalizowane przez ",
+    ["ntfyHost"],
+    "?"
+  ],
   "aed00530c8bb0c82": ["Dodać backend pod ", ["origin"], "?"],
   "f27e279e67a9c931": "Backend dodany",
   "7a8dae29148e27a5": "Środowisko jest zapisane i połączy się ponownie przy uruchomieniu aplikacji.",
