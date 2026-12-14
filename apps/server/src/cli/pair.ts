@@ -604,7 +604,7 @@ const mintRtcPairingLink = Effect.fn("pair.mintRtcPairingLink")(function* (input
     Effect.provide(
       RtcEnvironmentKeys.layer.pipe(
         Layer.provideMerge(EnvironmentAuth.layerRuntime),
-        Layer.provide(ServerConfig.layer(input.config)),
+        Layer.provideMerge(ServerConfig.layer(input.config)),
         Layer.provide(Layer.succeed(References.MinimumLogLevel, input.config.logLevel)),
       ),
     ),
