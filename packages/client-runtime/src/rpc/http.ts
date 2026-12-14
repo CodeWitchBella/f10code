@@ -75,6 +75,23 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
   }
 }
 
+/**
+ * The route carries only the RPC socket (an end-to-end encrypted RTC channel), so nothing is sent.
+ * UIs label the feature as unavailable on this connection rather than report a failure.
+ */
+export class RemoteEnvironmentHttpUnavailableError extends Schema.TaggedError<RemoteEnvironmentHttpUnavailableError>()(
+  "RemoteEnvironmentHttpUnavailableError",
+  {},
+) {
+  override get message(): string {
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("This is not available over an end-to-end encrypted connection yet.")];
+  }
+}
+
 const isRemoteEnvironmentAuthTimeoutError = Schema.is(RemoteEnvironmentAuthTimeoutError);
 
 export type RemoteEnvironmentRequestError =
@@ -87,7 +104,8 @@ export type RemoteEnvironmentRequestError =
   | RemoteEnvironmentAuthFetchError
   | RemoteEnvironmentAuthInvalidJsonError
   | RemoteEnvironmentAuthUndeclaredStatusError
-  | RemoteEnvironmentAuthTimeoutError;
+  | RemoteEnvironmentAuthTimeoutError
+  | RemoteEnvironmentHttpUnavailableError;
 
 export const layerRemoteHttpClient = (
   fetchFn: typeof globalThis.fetch,

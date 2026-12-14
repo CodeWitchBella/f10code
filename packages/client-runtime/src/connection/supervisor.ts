@@ -30,9 +30,11 @@ import {
   type NetworkStatus,
   NO_REFUSED_ROUTES,
   type PreparedConnection,
+  preparedHttpAvailable,
   type SupervisorConnectionState,
 } from "./model.ts";
 import * as RpcSession from "../rpc/session.ts";
+import { RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -57,6 +59,8 @@ const SESSION_LOSS_RETRY_DELAY_MS = 250;
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
 const establishmentTimeout = Duration.fromInputUnsafe(CONNECTION_ESTABLISHMENT_TIMEOUT);
 const synchronizationTimeout = Duration.fromInputUnsafe("75 seconds");
+/** An RTC dial reports its own failure within its socket open timeout; leave it room to. */
+const rtcEstablishmentTimeout = Duration.sum(RTC_SOCKET_OPEN_TIMEOUT, establishmentTimeout);
 const CONNECTION_PROBE_TIMEOUT = "15 seconds";
 const QUICK_CONNECTION_PROBE_TIMEOUT = "3 seconds";
 // After a long suspension pooled connections are often dead too, so the host
@@ -645,6 +649,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
   const checkHttpOriginForLease = Effect.fnUntraced(function* (lease: ConnectedLease) {
     if (lease.prepared.target._tag === "PrimaryConnectionTarget") return;
+    // No HTTP origin to check; a dropped channel ends the session instead.
+    if (!preparedHttpAvailable(lease.prepared)) return;
     if (!(yield* isLiveLease(lease))) return;
     const now = yield* Clock.monotonicTimeNanos;
     const last = yield* Ref.get(lastHttpOriginCheck);
@@ -1046,6 +1052,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Effect.as("alive" as const),
     );
     const hostAnswersWhileSilent = Effect.gen(function* () {
+      // Without HTTP there is no fresh request to ask; the probe timeout decides instead.
+      if (!preparedHttpAvailable(lease.prepared)) return yield* Effect.never;
       // A radio still waking up or a stale pooled connection can fail one check.
       while ((yield* driver.checkHost(lease.prepared)) !== "answered") {
         yield* Effect.sleep(SILENT_SOCKET_RECHECK_EVERY);
@@ -1319,7 +1327,14 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // a route that fails late does not eat the next route's time.
       Effect.gen(function* () {
         const routes = connectionRoutes(yield* Ref.get(currentEntry));
-        const setup = Duration.toNanosUnsafe(Duration.times(establishmentTimeout, routes.length));
+        const setup = routes.reduce(
+          (total, route) =>
+            total +
+            Duration.toNanosUnsafe(
+              connectionRouteKind(route) === "rtc" ? rtcEstablishmentTimeout : establishmentTimeout,
+            ),
+          0n,
+        );
         // The desktop bounds SSH preparation, which may download a server
         // release, so for SSH-only entries the clock stops while preparing.
         const pausesWhilePreparing = routes.every((route) => connectionRouteKind(route) === "ssh");

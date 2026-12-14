@@ -12,10 +12,18 @@ import * as Schema from "effect/Schema";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as HttpClient from "effect/http/HttpClient";
 
+import type { RtcEnvironmentPins } from "@t3tools/contracts";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
+  appendClientConnectionParams,
   bootstrapRemoteBearerSession,
   exchangeRemoteDpopAccessToken,
+  readClientOwnerParams,
 } from "../authorization/remote.ts";
+import { fetchKeyBundle, generateKeys, pair, type RtcDialError } from "../rtc/dialer.ts";
+import { rtcDialConnectionError, rtcUnsupportedError } from "../rtc/failures.ts";
+import * as RtcClientKeyStore from "../rtc/keyStore.ts";
+import { RtcPeerFactory } from "../rtc/peer.ts";
 import {
   deriveWsBaseUrl,
   environmentEndpointUrl,
@@ -31,6 +39,9 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   DpopConnectionCredential,
+  RtcConnectionProfile,
+  RtcConnectionRegistration,
+  rtcConnectionId,
   SshConnectionProfile,
   SshConnectionRegistration,
 } from "./catalog.ts";
@@ -39,12 +50,16 @@ import { mapRemoteDpopEnvironmentError, mapRemoteEnvironmentError } from "./erro
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
+  RtcConnectionTarget,
   SshConnectionTarget,
   type ConnectionAttemptError,
 } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
-import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
+import {
+  appendOrchestrationProtocol,
+  orchestrationProtocolCompatibilityError,
+} from "./compatibility.ts";
 import { connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
 
 export interface PairingConnectionInput {
@@ -60,6 +75,18 @@ export interface SshConnectionInput {
   readonly expectedEnvironmentId?: EnvironmentId;
 }
 
+export interface RtcPairingInput {
+  /** A pasted link, a `/pair` URL, or its bare fragment. */
+  readonly pairingLink: string;
+  /** This device's name in the environment's Sharing & access list. */
+  readonly label?: string;
+  /**
+   * Pairs an environment already saved over other routes, adding RTC as its last route. Without
+   * it, a link for a saved environment is refused unless that environment's RTC keys match.
+   */
+  readonly expectedEnvironmentId?: EnvironmentId;
+}
+
 export interface BearerConnectionUpdateInput {
   readonly environmentId: EnvironmentId;
   readonly httpBaseUrl: string;
@@ -70,6 +97,16 @@ export class ConnectionOnboarding extends Context.Service<
   {
     readonly registerPairing: (
       input: PairingConnectionInput,
+    ) => Effect.Effect<
+      EnvironmentId,
+      ConnectionAttemptError | Persistence.ConnectionPersistenceError
+    >;
+    /**
+     * Pairs over end-to-end encrypted signaling from an RTC pairing link. Fails `unsupported` on
+     * platforms without `RtcPeerFactory` and `RtcClientKeyStore`.
+     */
+    readonly registerRtcPairing: (
+      input: RtcPairingInput,
     ) => Effect.Effect<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
@@ -221,6 +258,95 @@ const registerPairingConnection = Effect.fn(
     .setEnabled(registration.target.environmentId, true)
     .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
   return registration.target.environmentId;
+});
+
+const registerRtcPairingConnection = Effect.fn(
+  "clientRuntime.connection.onboarding.registerRtcPairing",
+)(function* (input: RtcPairingInput) {
+  const parsed = parseRtcPairingLink(input.pairingLink);
+  if (parsed._tag !== "Valid") {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(msg("The end-to-end encrypted pairing link is invalid.")),
+    });
+  }
+  const fragment = parsed.fragment;
+  const keyStore = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
+  const peers = yield* Effect.serviceOption(RtcPeerFactory);
+  if (Option.isNone(keyStore) || Option.isNone(peers)) return yield* rtcUnsupportedError();
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const presentation = yield* ClientCapabilities.ClientPresentation;
+  // Ntfy answers for whoever holds the link, so label errors with the link's host, not a name.
+  const host = new URL(fragment.nt).host;
+  const dialFailure = (error: RtcDialError) => rtcDialConnectionError(error, host);
+
+  const bundle = yield* fetchKeyBundle(fragment).pipe(Effect.mapError(dialFailure));
+  const environmentId = bundle.env;
+  if (input.expectedEnvironmentId !== undefined && environmentId !== input.expectedEnvironmentId) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      ...translatableDetail(msg("That pairing link is for a different environment.")),
+    });
+  }
+  const keys = yield* generateKeys.pipe(Effect.mapError(dialFailure));
+  const connectionId = rtcConnectionId(environmentId);
+  const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+  // The server reports its name once connected; until then the saved one, or its id.
+  const label = saved?.target.label ?? environmentId;
+  const target = new RtcConnectionTarget({ environmentId, label, connectionId });
+  const profileFor = (pins: RtcEnvironmentPins) =>
+    new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins });
+  const knownAddressOnly = input.expectedEnvironmentId === undefined;
+  // Checked before the code is spent. The key hash pins the environment, so the pairing mailbox
+  // stands in for the device mailbox the answer will name.
+  if (knownAddressOnly) {
+    yield* registry.assertKnownAddress({
+      target,
+      profile: Option.some(
+        profileFor({
+          nt: fragment.nt,
+          mailbox: fragment.mb,
+          kh: fragment.kh,
+          keys: bundle.keys,
+          clientKid: keys.kid,
+        }),
+      ),
+    });
+  }
+  const socketUrl = new URL("wss://rtc.invalid/ws");
+  appendClientConnectionParams(
+    socketUrl,
+    presentation.metadata,
+    undefined,
+    yield* readClientOwnerParams,
+  );
+  const pairing = yield* pair({
+    fragment,
+    bundle,
+    keys,
+    query: new URL(appendOrchestrationProtocol(socketUrl.toString(), { http: false })).search.slice(
+      1,
+    ),
+    label: input.label,
+  }).pipe(Effect.provideService(RtcPeerFactory, peers.value), Effect.mapError(dialFailure));
+  yield* keyStore.value.put(connectionId, pairing.keys).pipe(
+    Effect.tapError((error) => Effect.logWarning("Could not store RTC keys.", { error })),
+    Effect.mapError(
+      () =>
+        new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(msg("This device could not store its end-to-end encryption keys.")),
+          hop: "device",
+        }),
+    ),
+  );
+  const registration = new RtcConnectionRegistration({ target, profile: profileFor(pairing.pins) });
+  if (!(yield* registry.register(registration, { knownAddressOnly }))) return environmentId;
+  yield* registry.setCompatibility(environmentId, null);
+  yield* registry
+    .setEnabled(environmentId, true)
+    .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
+  return environmentId;
 });
 
 const REACHABILITY_TIMEOUT_MS = 6_000;
@@ -410,6 +536,14 @@ export const make = Effect.gen(function* () {
     registerPairing: Effect.fnUntraced(
       function* (input) {
         return yield* registerPairingConnection(input);
+      },
+      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
+      Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+    ),
+    registerRtcPairing: Effect.fnUntraced(
+      function* (input) {
+        return yield* registerRtcPairingConnection(input);
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),

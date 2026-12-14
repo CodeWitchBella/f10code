@@ -1,5 +1,7 @@
 import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import type * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
+import type * as Socket from "effect/socket/Socket";
 
 import { MarkedText } from "../errors/translatable.ts";
 
@@ -33,16 +35,27 @@ export class SshConnectionTarget extends Schema.TaggedClass<SshConnectionTarget>
   },
 ) {}
 
+/** End-to-end encrypted: a WebRTC data channel signaled through the environment's ntfy server. */
+export class RtcConnectionTarget extends Schema.TaggedClass<RtcConnectionTarget>()(
+  "RtcConnectionTarget",
+  {
+    ...ConnectionTargetBase,
+    connectionId: Schema.String,
+  },
+) {}
+
 export const ConnectionTarget = Schema.Union([
   PrimaryConnectionTarget,
   BearerConnectionTarget,
   SshConnectionTarget,
+  RtcConnectionTarget,
 ]);
 export type ConnectionTarget = typeof ConnectionTarget.Type;
 
 export const PersistedConnectionTarget = Schema.Union([
   BearerConnectionTarget,
   SshConnectionTarget,
+  RtcConnectionTarget,
 ]);
 export type PersistedConnectionTarget = typeof PersistedConnectionTarget.Type;
 
@@ -65,8 +78,11 @@ export const ConnectionBlockedReason = Schema.Literals([
 ]);
 export type ConnectionBlockedReason = typeof ConnectionBlockedReason.Type;
 
-/** A part of the path to an environment: this device or T3 Code on the host. */
-export const ConnectionHop = Schema.Literals(["device", "server"]);
+/**
+ * A part of the path to an environment: this device, the ntfy server that signals an RTC route,
+ * or T3 Code on the host.
+ */
+export const ConnectionHop = Schema.Literals(["device", "signaling", "server"]);
 export type ConnectionHop = typeof ConnectionHop.Type;
 
 export const ConnectionFailureCause = Schema.Literals([
@@ -75,6 +91,13 @@ export const ConnectionFailureCause = Schema.Literals([
   "session_revoked",
   "missing_credential",
   "dpop_proof_rejected",
+  "rtc_keys_missing",
+  "rtc_signaling_unavailable",
+  "rtc_no_answer",
+  "rtc_unverified_answers",
+  "rtc_refused",
+  "rtc_peer_failed",
+  "rtc_certificate_mismatch",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 
@@ -149,6 +172,23 @@ export interface PreparedConnection {
   readonly target: ConnectionTarget;
   /** What the server said about itself while this connection was prepared. */
   readonly descriptor?: ExecutionEnvironmentDescriptor;
+  /** A socket that is not a WebSocket to `socketUrl`, such as an RTC data channel. */
+  readonly socketTransport?: PreparedSocketTransport;
+  /**
+   * "unavailable" on routes that carry only the RPC socket (RTC): HTTP requests fail at once
+   * with `RemoteEnvironmentHttpUnavailableError` and `httpBaseUrl` reaches nothing.
+   */
+  readonly http?: "unavailable";
+}
+
+export interface PreparedSocketTransport {
+  /** Builds the socket for the session; the URL's query is what the server would have read. */
+  readonly webSocketConstructor: Socket.WebSocketConstructor["Service"];
+  readonly openTimeout: Duration.Input;
+}
+
+export function preparedHttpAvailable(prepared: Pick<PreparedConnection, "http">): boolean {
+  return prepared.http !== "unavailable";
 }
 
 export type SupervisorConnectionPhase =

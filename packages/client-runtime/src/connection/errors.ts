@@ -167,6 +167,11 @@ export function mapRemoteEnvironmentError(
         traceId: error.traceId,
         hop: "server",
       });
+    case "RemoteEnvironmentHttpUnavailableError":
+      return new ConnectionBlockedError({
+        reason: "unsupported",
+        ...detailFromError(error),
+      });
     case "RemoteEnvironmentAuthInvalidJsonError":
     case "RemoteEnvironmentAuthUndeclaredStatusError":
       return new ConnectionTransientError({

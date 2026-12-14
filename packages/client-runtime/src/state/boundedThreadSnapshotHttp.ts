@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import { HttpClient } from "effect/http";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
-import type { PreparedConnection } from "../connection/model.ts";
+import { type PreparedConnection, preparedHttpAvailable } from "../connection/model.ts";
 import * as DpopSigner from "../dpopSigner.ts";
 import {
   executeAuthenticatedEnvironmentHttpRequest,
@@ -82,6 +82,11 @@ export const layer: Layer.Layer<
         threadId: ThreadId,
         options?: ThreadSnapshotLoader.ThreadSnapshotLoadOptions,
       ) {
+        if (!preparedHttpAvailable(prepared)) {
+          return Effect.succeed({
+            _tag: "unavailable",
+          } satisfies ThreadSnapshotLoader.ThreadSnapshotLoadResult);
+        }
         return fetchEnvironmentBoundedThreadSnapshot({
           prepared,
           threadId,

@@ -27,7 +27,11 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import { observeServerTime } from "../clock.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
-import { connectionProjectionPhase, type PreparedConnection } from "../connection/model.ts";
+import {
+  connectionProjectionPhase,
+  type PreparedConnection,
+  preparedHttpAvailable,
+} from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ConnectionWakeups from "../connection/wakeups.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
@@ -897,7 +901,7 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
 
   // When the supervisor exposes an opening socket and the descriptor names the shell flags, the
   // socket pipelines the shell subscription alongside initial config. Otherwise the subscription
-  // first loads the snapshot over HTTP.
+  // first loads the snapshot over HTTP, unless the route has none (RTC): then the socket sends it.
   const canPipelineDirectSocket = (prepared: PreparedConnection | null) =>
     supervisor.openingSession !== undefined &&
     prepared !== null &&
@@ -1096,7 +1100,9 @@ export const makeEnvironmentShellState = Effect.fn("EnvironmentShellState.make")
               }),
             ),
           );
-          loaded = yield* loadOverHttp(prepared, identity, session);
+          if (preparedHttpAvailable(prepared)) {
+            loaded = yield* loadOverHttp(prepared, identity, session);
+          }
         }
 
         const current = yield* SubscriptionRef.get(state);

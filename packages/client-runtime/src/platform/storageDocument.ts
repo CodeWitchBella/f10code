@@ -115,6 +115,7 @@ function connectionIdOf(target: ConnectionTarget): string | null {
       return null;
     case "BearerConnectionTarget":
     case "SshConnectionTarget":
+    case "RtcConnectionTarget":
       return target.connectionId;
   }
 }
@@ -191,10 +192,13 @@ export function registerConnectionInCatalog(
       (value) => value.connectionId,
       registration.profile,
     ),
-    credentials: replaceCatalogValue(next.credentials, (value) => value.connectionId, {
-      connectionId: registration.target.connectionId,
-      credential: registration.credential,
-    }),
+    credentials:
+      "credential" in registration
+        ? replaceCatalogValue(next.credentials, (value) => value.connectionId, {
+            connectionId: registration.target.connectionId,
+            credential: registration.credential,
+          })
+        : next.credentials,
   };
 }
 

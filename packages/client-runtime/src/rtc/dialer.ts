@@ -1,0 +1,470 @@
+// Dials an environment over WebRTC, signaled through its untrusted ntfy server. Every frame the
+// client acts on is checked first (`@t3tools/shared/rtc/protocol`); frames that fail are ignored
+// rather than fatal, so injected junk can't abort a dial, and are reported when the dial times out.
+import {
+  type EnvironmentId,
+  type RtcEnvironmentPins,
+  type RtcAnswer,
+  type RtcAnswerRefusal,
+  type RtcMailboxTopic,
+  type RtcPairAnswer,
+  type RtcPairingLinkFragment,
+  type RtcPublicKeys,
+  RtcServerInfo,
+  RtcSignalingFailureCategory,
+} from "@t3tools/contracts";
+import { DataChannelWebSocket, type DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import {
+  type NtfyFrame,
+  type NtfyMailboxConfig,
+  type NtfyMailboxError,
+  publish,
+  subscribe,
+} from "@t3tools/shared/rtc/ntfyMailbox";
+import {
+  encodeBundleRequest,
+  generateRtcKeys,
+  newReplyTopic,
+  openVerified,
+  randomId,
+  RtcMessageError,
+  type RtcKeys,
+  sealMessage,
+  type VerifiedRtcPublicKeys,
+  verifyBundle,
+} from "@t3tools/shared/rtc/protocol";
+import { filterCandidates, sdpFingerprints } from "@t3tools/shared/rtc/sdp";
+import * as Clock from "effect/Clock";
+import type * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Filter from "effect/Filter";
+import type { HttpClient } from "effect/http";
+import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import type * as Socket from "effect/socket/Socket";
+import * as Stream from "effect/Stream";
+
+import { type RtcPeer, RtcPeerFactory } from "./peer.ts";
+
+/** Spec: a client waits this long for a valid reply before reporting what it saw. */
+const REPLY_TIMEOUT = Duration.seconds(15);
+/** ICE, DTLS and the channel opening, after the answer is applied. */
+const CONNECT_TIMEOUT = Duration.seconds(15);
+/** The environment may learn of a pairing link late (another process made it), so ask again. */
+const BUNDLE_REQUEST_INTERVAL = Duration.seconds(4);
+/**
+ * Long enough for the dial to fail with its own reason first: ntfy's open (≤ 15 s), the publish
+ * (≤ 10 s), the reply window and the connect window.
+ */
+export const RTC_SOCKET_OPEN_TIMEOUT = Duration.seconds(60);
+
+export class RtcDialError extends Schema.TaggedError<RtcDialError>()("RtcDialError", {
+  reason: Schema.Literals([
+    "signaling_unavailable",
+    /** Nothing arrived on the reply topic in time. */
+    "no_answer",
+    /** Only frames that failed verification arrived in time. */
+    "unverified_answers",
+    /** The environment signed a refusal; `refusal` says why. */
+    "refused",
+    "peer_failed",
+    /** The DTLS peer's certificate is not the one the signed answer named. */
+    "certificate_mismatch",
+    /** This platform cannot report the DTLS peer's certificate, so it can't be checked. */
+    "certificate_unavailable",
+    "unsupported",
+    "offer_too_large",
+  ]),
+  stage: Schema.optionalKey(Schema.Literals(["bundle", "answer"])),
+  rejected: Schema.optionalKey(Schema.Int),
+  /** Every rejected frame failed only on its timestamp: one of the clocks is off. */
+  stale: Schema.optionalKey(Schema.Boolean),
+  refusal: Schema.optionalKey(Schema.String),
+  srv: Schema.optionalKey(RtcServerInfo),
+  category: Schema.optionalKey(RtcSignalingFailureCategory),
+  httpStatus: Schema.optionalKey(Schema.Int),
+}) {
+  override get message() {
+    return `RTC dial failed: ${this.reason}`;
+  }
+}
+
+const isRtcMessageError = Schema.is(RtcMessageError);
+
+const signalingError = (error: NtfyMailboxError) =>
+  new RtcDialError({
+    reason: "signaling_unavailable",
+    category: error.category,
+    ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),
+  });
+
+const offerError = (error: RtcMessageError | NtfyMailboxError) =>
+  error._tag === "NtfyMailboxError"
+    ? signalingError(error)
+    : // Oversized after candidate filtering, or a payload the schema refused (a long query).
+      new RtcDialError({ reason: "offer_too_large" });
+
+const peerFailed = () => new RtcDialError({ reason: "peer_failed" });
+
+const tryPeer = <A>(run: () => Promise<A>) => Effect.tryPromise({ try: run, catch: peerFailed });
+
+/**
+ * The first frame `accept` takes within the reply window. Frames it rejects with an
+ * `RtcMessageError` are counted and skipped; any other failure ends the wait.
+ */
+const firstAccepted = Effect.fn("RtcDialer.firstAccepted")(function* <A, E>(
+  frames: Stream.Stream<NtfyFrame, NtfyMailboxError>,
+  accept: (frame: Uint8Array) => Effect.Effect<A, RtcMessageError | E>,
+  stage: "bundle" | "answer",
+) {
+  let rejected = 0;
+  let stale = true;
+  const found = yield* frames.pipe(
+    Stream.mapError(signalingError),
+    Stream.mapEffect((frame) =>
+      accept(frame.frame).pipe(
+        Effect.asSome,
+        Effect.catchIf(isRtcMessageError, (error) => {
+          rejected += 1;
+          if (error.reason !== "stale") stale = false;
+          return Effect.logDebug("Ignored an RTC reply that failed verification.", {
+            stage,
+            reason: error.reason,
+          }).pipe(Effect.as(Option.none<A>()));
+        }),
+      ),
+    ),
+    Stream.filterMap(Filter.fromPredicateOption((accepted: Option.Option<A>) => accepted)),
+    Stream.runHead,
+    Effect.timeoutOption(REPLY_TIMEOUT),
+  );
+  const value = Option.flatten(found);
+  if (Option.isSome(value)) return value.value;
+  return yield* new RtcDialError(
+    rejected === 0
+      ? { reason: "no_answer", stage }
+      : { reason: "unverified_answers", stage, rejected, stale },
+  );
+});
+
+const fingerprint = async (der: ArrayBuffer) => {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", der));
+  return `sha-256 ${Array.from(hash, (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join(":")}`;
+};
+
+/** Browsers and werift already enforce the SDP fingerprint in DTLS; this keeps it from resting on that alone. */
+const verifyCertificate = Effect.fn("RtcDialer.verifyCertificate")(function* (
+  peer: RtcPeer,
+  answerSdp: string,
+) {
+  const certificates = peer.remoteCertificates();
+  if (certificates === undefined || certificates.length === 0) {
+    return yield* new RtcDialError({ reason: "certificate_unavailable" });
+  }
+  const live = yield* Effect.forEach(certificates, (der) => Effect.promise(() => fingerprint(der)));
+  const signed = sdpFingerprints(answerSdp);
+  if (!live.every((value) => signed.includes(value))) {
+    return yield* new RtcDialError({ reason: "certificate_mismatch" });
+  }
+});
+
+const awaitOpen = (peer: RtcPeer) =>
+  Effect.callback<void, RtcDialError>((resume) => {
+    const { channel } = peer;
+    if (channel.readyState === "open") return resume(Effect.void);
+    channel.addEventListener("open", () => resume(Effect.void));
+    channel.addEventListener("close", () => resume(Effect.fail(peerFailed())));
+    peer.onFailed(() => resume(Effect.fail(peerFailed())));
+  }).pipe(
+    Effect.timeoutOrElse({ duration: CONNECT_TIMEOUT, orElse: () => Effect.fail(peerFailed()) }),
+  );
+
+/**
+ * Holds channel messages until something listens for them, so nothing the environment sends
+ * between the channel opening and the socket attaching (after the certificate check) is lost.
+ */
+const holdMessages = (channel: DataChannelLike): DataChannelLike => {
+  let held: Array<unknown> | undefined = [];
+  channel.addEventListener("message", (event) => held?.push(event));
+  return {
+    get readyState() {
+      return channel.readyState;
+    },
+    get bufferedAmount() {
+      return channel.bufferedAmount;
+    },
+    get bufferedAmountLowThreshold() {
+      return channel.bufferedAmountLowThreshold;
+    },
+    set bufferedAmountLowThreshold(value) {
+      channel.bufferedAmountLowThreshold = value;
+    },
+    send: (data) => channel.send(data),
+    close: () => channel.close(),
+    addEventListener: (type, listener) => {
+      channel.addEventListener(type, listener);
+      if (type !== "message" || held === undefined) return;
+      const replay = held;
+      held = undefined;
+      for (const event of replay) listener(event);
+    },
+  };
+};
+
+type ExchangeMode =
+  | {
+      readonly _tag: "pair";
+      readonly pairingCode: string;
+      readonly recipient: VerifiedRtcPublicKeys;
+      readonly label?: string | undefined;
+    }
+  | { readonly _tag: "reconnect"; readonly recipient: RtcPublicKeys };
+
+const openAnswer = (
+  mode: ExchangeMode,
+  frame: Uint8Array,
+  environmentId: EnvironmentId,
+  keys: RtcKeys,
+): Effect.Effect<RtcPairAnswer | RtcAnswer | RtcAnswerRefusal, RtcMessageError> =>
+  mode._tag === "pair"
+    ? openVerified({
+        frame,
+        environmentId,
+        typ: "pair-answer",
+        recipient: keys.kem,
+        pairingCode: mode.pairingCode,
+        signer: mode.recipient,
+      })
+    : openVerified({
+        frame,
+        environmentId,
+        typ: "answer",
+        recipient: keys.kem,
+        signer: mode.recipient,
+      });
+
+/** One offer, one verified answer, then a verified, open channel. The caller owns the peer. */
+const exchange = Effect.fn("RtcDialer.exchange")(function* (input: {
+  readonly environmentId: EnvironmentId;
+  readonly ntfy: NtfyMailboxConfig;
+  readonly mailbox: RtcMailboxTopic;
+  readonly keys: RtcKeys;
+  readonly query: string;
+  readonly mode: ExchangeMode;
+  readonly peer: RtcPeer;
+}) {
+  const { environmentId, keys, mode, peer } = input;
+  const sdp = filterCandidates(yield* tryPeer(() => peer.createOffer()));
+  const reply = newReplyTopic();
+  const answer = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const frames = yield* subscribe(input.ntfy, [reply]).pipe(Effect.mapError(signalingError));
+      const nonce = randomId();
+      const base = {
+        v: 1 as const,
+        env: environmentId,
+        kid: keys.kid,
+        iat: yield* Clock.currentTimeMillis,
+        nonce,
+        sdp,
+        reply,
+        query: input.query,
+      };
+      const frame = yield* (
+        mode._tag === "pair"
+          ? sealMessage({
+              payload: {
+                ...base,
+                typ: "pair-offer",
+                keys: keys.publicKeys,
+                ...(mode.label === undefined ? {} : { label: mode.label }),
+              },
+              sender: keys,
+              recipient: mode.recipient,
+              pairingCode: mode.pairingCode,
+            })
+          : sealMessage({
+              payload: { ...base, typ: "offer" },
+              sender: keys,
+              recipient: mode.recipient,
+            })
+      ).pipe(Effect.mapError(offerError));
+      yield* publish(input.ntfy, input.mailbox, frame).pipe(Effect.mapError(offerError));
+      return yield* firstAccepted(
+        frames,
+        Effect.fnUntraced(function* (frame) {
+          const payload = yield* openAnswer(mode, frame, environmentId, keys);
+          // A signed answer to an earlier offer: replayed, not for this dial.
+          if (payload.re !== nonce) return yield* new RtcMessageError({ reason: "replay" });
+          if ("error" in payload) {
+            return yield* new RtcDialError({
+              reason: "refused",
+              refusal: payload.error,
+              srv: payload.srv,
+            });
+          }
+          return payload;
+        }),
+        "answer",
+      );
+    }),
+  );
+  yield* tryPeer(() => peer.acceptAnswer(answer.sdp));
+  yield* awaitOpen(peer);
+  yield* verifyCertificate(peer, answer.sdp);
+  return answer;
+});
+
+const createPeer = Effect.gen(function* () {
+  const factory = yield* RtcPeerFactory;
+  return yield* Effect.try({ try: () => factory.create(), catch: peerFailed });
+});
+
+/** Runs `use` with a fresh peer, closing it when `use` fails or is interrupted. */
+const withPeer = <A, E, R>(use: (peer: RtcPeer) => Effect.Effect<A, E, R>) =>
+  Effect.flatMap(createPeer, (peer) =>
+    use(peer).pipe(Effect.onError(() => Effect.sync(peer.close))),
+  );
+
+export interface RtcDialInput {
+  readonly environmentId: EnvironmentId;
+  readonly pins: RtcEnvironmentPins;
+  readonly keys: RtcKeys;
+  /** The `/ws` query string, without `?`. */
+  readonly query: string;
+}
+
+/** Reconnects to a paired environment through its device mailbox; the caller closes the peer. */
+export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) {
+  return yield* withPeer((peer) =>
+    exchange({
+      environmentId: input.environmentId,
+      ntfy: { baseUrl: input.pins.nt },
+      mailbox: input.pins.mailbox,
+      keys: input.keys,
+      query: input.query,
+      mode: { _tag: "reconnect", recipient: input.pins.keys },
+      peer,
+    }).pipe(Effect.as(peer)),
+  );
+});
+
+/**
+ * A `WebSocket` for the RPC session that dials on construction: CONNECTING until the verified
+ * channel is attached, or closed with the `RtcDialError` as its `failure`.
+ */
+export const makeRtcWebSocket = (
+  context: Context.Context<RtcPeerFactory | HttpClient.HttpClient>,
+  input: RtcDialInput,
+): Socket.WebSocketLike => {
+  let peer: RtcPeer | undefined;
+  let fiber: Fiber.Fiber<void> | undefined;
+  const socket = new DataChannelWebSocket(undefined, {
+    onClose: () => {
+      peer?.close();
+      if (fiber !== undefined) Effect.runFork(Fiber.interrupt(fiber));
+    },
+  });
+  fiber = Effect.runForkWith(context)(
+    dial(input).pipe(
+      Effect.matchCause({
+        onSuccess: (opened) => {
+          peer = opened;
+          if (socket.readyState === 3) opened.close();
+          else socket.attach(holdMessages(opened.channel));
+        },
+        onFailure: (cause) => {
+          const error = cause.reasons.find((reason) => reason._tag === "Fail")?.error;
+          socket.fail(error ?? peerFailed(), "RTC dial failed");
+        },
+      }),
+    ),
+  );
+  return socket as unknown as Socket.WebSocketLike;
+};
+
+/** Fresh keys for one pairing, with non-extractable private keys. */
+export const generateKeys = generateRtcKeys().pipe(
+  Effect.tapError((error) => Effect.logWarning("Could not generate RTC keys.", { error })),
+  Effect.mapError(() => new RtcDialError({ reason: "unsupported" })),
+);
+
+/** The environment's public keys, accepted only if they hash to the link's `kh`. */
+export const fetchKeyBundle = Effect.fn("RtcDialer.fetchKeyBundle")(function* (
+  fragment: RtcPairingLinkFragment,
+) {
+  const ntfy = { baseUrl: fragment.nt };
+  const reply = newReplyTopic();
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const frames = yield* subscribe(ntfy, [reply]).pipe(Effect.mapError(signalingError));
+      const request = publish(ntfy, fragment.mb, encodeBundleRequest({ reply })).pipe(
+        Effect.mapError(offerError),
+      );
+      yield* request;
+      yield* request.pipe(
+        Effect.ignore,
+        Effect.repeat(Schedule.spaced(BUNDLE_REQUEST_INTERVAL)),
+        Effect.delay(BUNDLE_REQUEST_INTERVAL),
+        Effect.forkScoped,
+      );
+      return yield* firstAccepted(frames, (frame) => verifyBundle(frame, fragment.kh), "bundle");
+    }),
+  );
+});
+
+export interface RtcPairing {
+  readonly environmentId: EnvironmentId;
+  /** Public pins to save in the connection catalog. */
+  readonly pins: RtcEnvironmentPins;
+  /** Store with `RtcClientKeyStore` under the route's connection id. */
+  readonly keys: RtcKeys;
+}
+
+/**
+ * Pairs with the environment the bundle came from: a pair-offer in PSK mode, a verified
+ * pair-answer, then a verified channel, which is closed (the supervisor dials afresh).
+ */
+export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
+  readonly fragment: RtcPairingLinkFragment;
+  readonly bundle: Effect.Success<ReturnType<typeof fetchKeyBundle>>;
+  /** From `generateKeys`; the pair-answer binds the new session to their `kid`. */
+  readonly keys: RtcKeys;
+  readonly query: string;
+  /** This device's name in the environment's Sharing & access list. */
+  readonly label?: string | undefined;
+}) {
+  const { fragment, bundle, keys } = input;
+  const answer = yield* withPeer((peer) =>
+    exchange({
+      environmentId: bundle.env,
+      ntfy: { baseUrl: fragment.nt },
+      mailbox: fragment.mb,
+      keys,
+      query: input.query,
+      mode: {
+        _tag: "pair",
+        pairingCode: fragment.token,
+        recipient: bundle.keys,
+        label: input.label?.trim().slice(0, 80).trim() || undefined,
+      },
+      peer,
+    }).pipe(Effect.ensuring(Effect.sync(peer.close))),
+  );
+  if (answer.typ !== "pair-answer") return yield* new RtcDialError({ reason: "peer_failed" });
+  return {
+    environmentId: bundle.env,
+    pins: {
+      nt: fragment.nt,
+      mailbox: answer.mb,
+      kh: fragment.kh,
+      keys: { sig: answer.keys.sig, kem: answer.keys.kem },
+      clientKid: keys.kid,
+      ...(answer.turn === undefined ? {} : { turn: answer.turn }),
+    },
+    keys,
+  } satisfies RtcPairing;
+});
