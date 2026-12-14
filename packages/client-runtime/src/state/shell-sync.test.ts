@@ -15,7 +15,6 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
@@ -660,13 +659,11 @@ describe("environment shell cold start", () => {
   const makeColdStart = Effect.fn("test.makeColdStartShell")(function* (
     origin: Persistence.ShellCacheOrigin | undefined,
     // Set for a connection that is prepared but has no session yet.
-    // Each held load waits for one `releaseLoads`. An "uninterruptible" hold stands for a load
-    // that applies its answer, which an interrupt has to wait for.
+    // Each held load waits for one `releaseLoads`.
     early?: {
       readonly serverResumes: boolean;
-      readonly holdLoads?: boolean | "uninterruptible";
+      readonly holdLoads?: boolean;
       readonly snapshotSequence?: number;
-      readonly emptyCache?: boolean;
       readonly cachedSequence?: number;
       readonly threads?: ReadonlyArray<OrchestrationV2ThreadShell>;
       // Answers HTTP loads with these rows' links deferred to this effect.
@@ -686,16 +683,7 @@ describe("environment shell cold start", () => {
     const httpLoads = yield* Ref.make(0);
     const loadOptions = yield* Queue.unbounded<ShellSnapshotLoader.ShellSnapshotOptions>();
     const releases = yield* Queue.unbounded<void>();
-    const scope = yield* Effect.scope;
-    const holdLoad =
-      early?.holdLoads === "uninterruptible"
-        ? // Registered after the load's fiber, so the end of a failed test does not wait for it.
-          Scope.addFinalizer(scope, Queue.shutdown(releases)).pipe(
-            Effect.andThen(Effect.uninterruptible(Queue.take(releases))),
-          )
-        : early?.holdLoads === true
-          ? Queue.take(releases)
-          : Effect.void;
+    const holdLoad = early?.holdLoads === true ? Queue.take(releases) : Effect.void;
     const client = {
       [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input: unknown) =>
         Stream.unwrap(
@@ -723,14 +711,12 @@ describe("environment shell cold start", () => {
     } satisfies EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
     const cache = Persistence.EnvironmentCacheStore.of({
       loadShell: () =>
-        early?.emptyCache === true
-          ? Effect.succeedNone
-          : Effect.succeedSome({
-              ...v2ShellSnapshot,
-              ...(early?.threads === undefined ? {} : { threads: early.threads }),
-              snapshotSequence: cachedSequence,
-              ...(origin === undefined ? {} : { origin }),
-            }),
+        Effect.succeedSome({
+          ...v2ShellSnapshot,
+          ...(early?.threads === undefined ? {} : { threads: early.threads }),
+          snapshotSequence: cachedSequence,
+          ...(origin === undefined ? {} : { origin }),
+        }),
       saveShell: (_environmentId, snapshot, origin?: Persistence.ShellCacheOrigin) =>
         Queue.offer(saved, { snapshot, origin }).pipe(Effect.asVoid),
       loadThread: () => Effect.succeedNone,
@@ -791,27 +777,12 @@ describe("environment shell cold start", () => {
       prepareAgain: SubscriptionRef.set(prepared, Option.none()).pipe(
         Effect.andThen(nextConnection),
       ),
-      // Resolves `configRead` when the subscription reads the config, just before it claims the load.
-      connect: (config: object, configRead?: Deferred.Deferred<void>) =>
+      connect: (config: object) =>
         SubscriptionRef.set(
           activeSession,
-          Option.some({
-            ...session(client),
-            initialConfig: (configRead === undefined
-              ? Effect.void
-              : Deferred.succeed(configRead, undefined)
-            ).pipe(Effect.as(config as never)),
-          }),
+          Option.some({ ...session(client), initialConfig: Effect.succeed(config as never) }),
         ),
       reconnect: SubscriptionRef.set(activeSession, Option.some(session(client))),
-      // The registry swaps a rotated bearer into the prepared connection of a live session.
-      rotateCredential: SubscriptionRef.update(
-        prepared,
-        Option.map((current) => ({
-          ...current,
-          httpAuthorization: { _tag: "Bearer" as const, token: "rotated" },
-        })),
-      ),
       liveAt: (sequence: number) =>
         SubscriptionRef.changes(shellState).pipe(
           Stream.filter(
@@ -869,130 +840,19 @@ describe("environment shell cold start", () => {
     }),
   );
 
-  it.effect.each([
-    {
-      label: "no rows to resume",
-      origin: undefined,
-      serverResumes: false,
-      config: FAMILY_CONFIG,
-      loads: [FAMILY_FLAGS],
-      subscribes: { afterSequence: HTTP_SEQUENCE, knownProjectIdentities: "identities-1" },
-    },
-    {
-      label: "rows the server can replay from",
-      origin: { ...RECENT_ORIGIN, ...FAMILY_FLAGS },
-      serverResumes: true,
-      config: FAMILY_CONFIG,
-      loads: [{ ...FAMILY_FLAGS, resumeFrom: CACHED_SEQUENCE }],
-      subscribes: { afterSequence: CACHED_SEQUENCE, httpSnapshotFallback: true },
-    },
-    {
-      label: "rows the server cannot replay from",
-      origin: { ...RECENT_ORIGIN, ...FAMILY_FLAGS },
-      serverResumes: false,
-      config: FAMILY_CONFIG,
-      loads: [{ ...FAMILY_FLAGS, resumeFrom: CACHED_SEQUENCE }],
-      subscribes: { afterSequence: HTTP_SEQUENCE, knownProjectIdentities: "identities-1" },
-    },
-    {
-      // The server answered that it can replay, then the rows passed their age limit.
-      label: "rows that expire before the socket is ready",
-      origin: { ...RECENT_ORIGIN, ...FAMILY_FLAGS, snapshotAt: NOW - 12 * HOUR + 1 },
-      serverResumes: true,
-      config: FAMILY_CONFIG,
-      loads: [{ ...FAMILY_FLAGS, resumeFrom: CACHED_SEQUENCE }],
-      subscribes: {},
-      expires: true,
-    },
-    {
-      // The rows loaded with the descriptor's omissions are replaced, never kept.
-      label: "a live config with other omissions",
-      origin: undefined,
-      serverResumes: false,
-      config: { environment: { serverVersion: "1.0.0" } },
-      loads: [FAMILY_FLAGS, { omitIdleSubagents: false, omitOlderSettled: false }],
-      subscribes: { afterSequence: HTTP_SEQUENCE + 1, knownProjectIdentities: "identities-2" },
-    },
-  ])(
-    "asks for the shell once the connection is prepared, with $label",
-    ({ origin, serverResumes, config, loads, subscribes, expires }) =>
-      Effect.gen(function* () {
-        const h = yield* makeColdStart(origin, { serverResumes });
-        expect(yield* Queue.take(h.loadOptions)).toEqual(loads[0]);
-        if (!serverResumes) {
-          // The rows are on screen before a socket exists, and are not live yet.
-          const early = yield* SubscriptionRef.changes(h.shellState).pipe(
-            Stream.filter((state) =>
-              Option.exists(
-                state.snapshot,
-                (snapshot) => snapshot.snapshotSequence === HTTP_SEQUENCE,
-              ),
-            ),
-            Stream.runHead,
-            Effect.map(Option.getOrThrow),
-          );
-          expect(early.status).not.toBe("live");
-          expect(early.generation).toBeGreaterThan(0);
-        }
-        expect(yield* Queue.size(h.subscriptions)).toBe(0);
-
-        if (expires) yield* TestClock.adjust("1 millis");
-        yield* h.connect(config);
-        const first = yield* Queue.take(h.subscriptions);
-        expect(first.input).toMatchObject(subscribes);
-        for (const key of [
-          "afterSequence",
-          "httpSnapshotFallback",
-          "knownProjectIdentities",
-        ] as const) {
-          if (!(key in subscribes)) expect(first.input).not.toHaveProperty(key);
-        }
-        expect(yield* Queue.clear(h.loadOptions)).toEqual(loads.slice(1));
-        expect(yield* Ref.get(h.httpLoads)).toBe(loads.length);
-        // The socket sends the full snapshot these rows asked for; the rest needs a cursor.
-        if (!("afterSequence" in subscribes)) return;
-
-        yield* Queue.offer(first.events, { kind: "synchronized" });
-        yield* h.liveAt(subscribes.afterSequence);
-        if (loads.length > 1) {
-          yield* TestClock.adjust("500 millis");
-          const saves = yield* Queue.takeAll(h.saved);
-          expect(saves.at(-1)).toMatchObject({
-            snapshot: { snapshotSequence: subscribes.afterSequence },
-            origin: { ...CURRENT_ORIGIN, snapshotAt: NOW },
-          });
-        }
-
-        // A rotated credential keeps the session, so its events still apply and nothing reloads.
-        yield* h.rotateCredential;
-        yield* Queue.offer(first.events, {
-          kind: "thread.removed",
-          sequence: subscribes.afterSequence + 1,
-          location: "active",
-          threadId: ThreadId.make("no-such-thread"),
-        });
-        yield* h.liveAt(subscribes.afterSequence + 1);
-        expect(yield* Ref.get(h.httpLoads)).toBe(loads.length);
-      }),
-  );
-
   it.effect("keeps a late HTTP link fill off rows a socket snapshot confirmed", () =>
     Effect.gen(function* () {
       const row = { ...v2ThreadShell, pullRequests: [] };
       const linksReady = yield* Deferred.make<void>();
-      const h = yield* makeColdStart(
-        { ...RECENT_ORIGIN, ...FAMILY_FLAGS },
-        {
-          serverResumes: false,
-          threads: [row],
-          loadPullRequests: Deferred.await(linksReady).pipe(
-            Effect.as(new Map([[row.id, [{ stale: true }] as never]])),
-          ),
-        },
-      );
-      yield* Queue.take(h.loadOptions);
-      yield* TestClock.adjust("1 millis");
+      const h = yield* makeColdStart(undefined, {
+        serverResumes: false,
+        threads: [row],
+        loadPullRequests: Deferred.await(linksReady).pipe(
+          Effect.as(new Map([[row.id, [{ stale: true }] as never]])),
+        ),
+      });
       yield* h.connect(FAMILY_CONFIG);
+      expect(yield* Queue.take(h.loadOptions)).toEqual(FAMILY_FLAGS);
       const first = yield* Queue.take(h.subscriptions);
       yield* Queue.offerAll(first.events, [
         {
@@ -1016,76 +876,6 @@ describe("environment shell cold start", () => {
       const { snapshot } = yield* Queue.take(h.saved);
       expect(snapshot.snapshotSequence).toBe(HTTP_SEQUENCE + 1);
       expect(snapshot.threads[0]?.pullRequests).toEqual([]);
-    }),
-  );
-
-  it.effect("resumes held rows as soon as the socket is ready while HTTP is pending", () =>
-    Effect.gen(function* () {
-      const h = yield* makeColdStart(
-        { ...RECENT_ORIGIN, ...FAMILY_FLAGS },
-        { serverResumes: false, holdLoads: true },
-      );
-      yield* Queue.take(h.loadOptions);
-      const claimed = yield* Deferred.make<void>();
-      yield* h.connect(FAMILY_CONFIG, claimed);
-      yield* Deferred.await(claimed);
-      const first = yield* Queue.take(h.subscriptions);
-      expect(first.input).toMatchObject({
-        afterSequence: CACHED_SEQUENCE,
-        httpSnapshotFallback: true,
-      });
-      yield* Queue.offer(first.events, {
-        kind: "thread.removed",
-        sequence: HTTP_SEQUENCE + 1,
-        location: "active",
-        threadId: ThreadId.make("no-such-thread"),
-      });
-      yield* Queue.offer(first.events, { kind: "synchronized" });
-      yield* h.liveAt(HTTP_SEQUENCE + 1);
-
-      // The late answer is an older snapshot. It must not replace the rows the socket moved on.
-      yield* h.releaseLoads;
-      yield* TestClock.adjust("1 millis");
-      expect(yield* Ref.get(h.httpLoads)).toBe(0);
-      expect(yield* SubscriptionRef.get(h.shellState)).toMatchObject({
-        status: "live",
-        snapshot: Option.some({ snapshotSequence: HTTP_SEQUENCE + 1 }),
-      });
-    }),
-  );
-
-  it.effect("takes a socket snapshot when the early HTTP load stalls without a usable cursor", () =>
-    Effect.gen(function* () {
-      const h = yield* makeColdStart(undefined, {
-        serverResumes: false,
-        holdLoads: true,
-        emptyCache: true,
-      });
-      yield* Queue.take(h.loadOptions);
-      const claimed = yield* Deferred.make<void>();
-      yield* h.connect(FAMILY_CONFIG, claimed);
-      yield* Deferred.await(claimed);
-      yield* TestClock.adjust("30 millis");
-      const first = yield* Queue.take(h.subscriptions);
-      expect(first.input).toEqual({
-        ...FAMILY_FLAGS,
-        ...SHELL_WIRE_FLAGS,
-        requestCompletionMarker: true,
-      });
-      yield* Queue.offerAll(first.events, [
-        { kind: "snapshot", snapshot: { ...v2ShellSnapshot, snapshotSequence: HTTP_SEQUENCE + 1 } },
-        { kind: "synchronized" },
-      ]);
-      yield* h.liveAt(HTTP_SEQUENCE + 1);
-
-      yield* h.releaseLoads;
-      yield* TestClock.adjust("1 millis");
-      expect(yield* Ref.get(h.httpLoads)).toBe(0);
-      expect(yield* Queue.size(h.loadOptions)).toBe(0);
-      expect(yield* SubscriptionRef.get(h.shellState)).toMatchObject({
-        status: "live",
-        snapshot: Option.some({ snapshotSequence: HTTP_SEQUENCE + 1 }),
-      });
     }),
   );
 
@@ -1664,10 +1454,6 @@ describe("environment shell cold start", () => {
           { ...RECENT_ORIGIN, ...FAMILY_FLAGS },
           { serverResumes: true, cachedSequence: 10_000, snapshotSequence: 12_000 },
         );
-        expect(yield* Queue.take(h.loadOptions)).toEqual({
-          ...FAMILY_FLAGS,
-          resumeFrom: 10_000,
-        });
         yield* h.connect(FAMILY_CONFIG);
         const first = yield* Queue.take(h.subscriptions);
         expect(first.input).toMatchObject({
@@ -1731,12 +1517,8 @@ describe("environment shell cold start", () => {
           Option.getOrThrow((yield* SubscriptionRef.get(h.shellState)).snapshot).snapshotSequence,
         ).toBe(10_900);
 
-        // Next reconnect uses the advanced 10,900 cursor for both HTTP resumeFrom and WS afterSequence.
+        // The next connection resumes from the advanced 10,900 cursor.
         yield* h.prepareAgain;
-        expect(yield* Queue.take(h.loadOptions)).toEqual({
-          ...FAMILY_FLAGS,
-          resumeFrom: 10_900,
-        });
         yield* h.connect(FAMILY_CONFIG);
         const second = yield* Queue.take(h.subscriptions);
         expect(second.input).toMatchObject({
@@ -1890,7 +1672,6 @@ describe("environment shell cold start", () => {
             snapshotSequence: 12_000,
           },
         );
-        yield* Queue.take(h.loadOptions);
         yield* h.connect(FAMILY_CONFIG);
         const partial = yield* Queue.take(h.subscriptions);
         expect(partial.input).toMatchObject({ afterSequence: 10_000 });
@@ -2314,7 +2095,6 @@ describe("environment shell cold start", () => {
             snapshotSequence: 12_000,
           },
         );
-        yield* Queue.take(h.loadOptions);
         yield* h.connect(FAMILY_CONFIG);
 
         const initial = yield* Queue.take(h.subscriptions);
