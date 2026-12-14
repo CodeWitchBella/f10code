@@ -8,7 +8,7 @@ import {
   type EnvironmentId,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
-import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
 import { publish, subscribe } from "@t3tools/shared/rtc/ntfyMailbox";
 import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
 import {
@@ -172,7 +172,10 @@ const makeHarness = Effect.gen(function* () {
         if (sdp === UNANSWERED_SDP) return { answerSdp: "v=0\r\nanswer", channel: Effect.never };
         const channel = new FakeChannel();
         yield* Effect.addFinalizer(() => Queue.offer(peersClosed, channel));
-        return { answerSdp: "v=0\r\nanswer", channel: Effect.succeed(channel) };
+        return {
+          answerSdp: "v=0\r\nanswer",
+          channel: Effect.succeed(new DataChannelWebSocket(channel)),
+        };
       }),
   });
   const route: WsRpcRoute["Service"] = {

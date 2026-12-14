@@ -420,12 +420,11 @@ const make = Effect.gen(function* () {
       yield* withHttp(publish(input.context.config.ntfy, input.offer.reply, authorized.frame)).pipe(
         Effect.onError(() => authorized.undo),
       );
-      const channel = yield* peer.channel;
+      const socket = yield* peer.channel;
       yield* settle;
       live = true;
       liveChannels += 1;
       yield* setCounts;
-      const socket = new DataChannelWebSocket(channel);
       yield* Effect.addFinalizer(() => Effect.sync(() => socket.close()));
       yield* input.route.serve(
         rtcWsRequest(input.offer.query, socket),

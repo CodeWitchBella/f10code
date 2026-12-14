@@ -1,5 +1,5 @@
 // The only module that imports werift, so moving to node-datachannel touches this file alone.
-import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
 import { filterCandidates } from "@t3tools/shared/rtc/sdp";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -23,8 +23,8 @@ export class RtcPeerError extends Schema.TaggedError<RtcPeerError>()("RtcPeerErr
 export interface RtcPeer {
   /** Host candidates only, filtered for size. */
   readonly answerSdp: string;
-  /** The client's data channel once it is open. */
-  readonly channel: Effect.Effect<DataChannelLike, RtcPeerError>;
+  /** The client's data channel once it is open, read from the moment werift handed it over. */
+  readonly channel: Effect.Effect<DataChannelWebSocket, RtcPeerError>;
 }
 
 /** Gathering host candidates takes milliseconds; the bound only guards a stuck peer. */
@@ -51,17 +51,21 @@ const answer = Effect.fn("RtcPeers.answer")(function* (offerSdp: string) {
   const pc = yield* Effect.acquireRelease(Effect.sync(newPeerConnection), (pc) =>
     Effect.promise(() => pc.close().catch(() => undefined)),
   );
-  const opened = yield* Deferred.make<DataChannelLike, RtcPeerError>();
+  const opened = yield* Deferred.make<DataChannelWebSocket, RtcPeerError>();
+  let served = false;
   pc.onDataChannel.subscribe((dc) => {
     const channel = dc as unknown as DataChannelLike;
     // The client opens exactly one channel; a second one is not ours to serve.
-    if (Deferred.isDoneUnsafe(opened)) {
+    if (served) {
       channel.close();
       return;
     }
-    if (channel.readyState === "open") Deferred.doneUnsafe(opened, Effect.succeed(channel));
-    else
-      channel.addEventListener("open", () => Deferred.doneUnsafe(opened, Effect.succeed(channel)));
+    served = true;
+    // Wrapped now, not once `opened` resumes a fiber: the client's first frame can follow `open`
+    // in the same tick, and werift does not keep messages nobody listens to.
+    const socket = new DataChannelWebSocket(channel);
+    if (socket.readyState === WebSocket.OPEN) Deferred.doneUnsafe(opened, Effect.succeed(socket));
+    else socket.addEventListener("open", () => Deferred.doneUnsafe(opened, Effect.succeed(socket)));
   });
   pc.connectionStateChange.subscribe((state) => {
     if (state === "failed" || state === "closed") {

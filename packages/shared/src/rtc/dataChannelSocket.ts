@@ -74,12 +74,39 @@ export class DataChannelWebSocket extends EventTarget {
   private channel: DataChannelLike | undefined;
   private readonly queue: Array<string> = [];
   private pending = "";
+  // A peer may send right after `open`, before anyone reads (Effect's socket subscribes only once
+  // `/ws` has authenticated). EventTarget drops events nobody listens to, so they wait here.
+  private inbox: Array<string> | undefined = [];
   private readonly onClose: (() => void) | undefined;
 
   constructor(channel?: DataChannelLike, options?: { readonly onClose?: () => void }) {
     super();
     this.onClose = options?.onClose;
     if (channel !== undefined) this.attach(channel);
+  }
+
+  override addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ) {
+    super.addEventListener(type, listener, options);
+    if (type !== "message" || listener === null || this.inbox === undefined) return;
+    if (this.inbox.length === 0) {
+      this.inbox = undefined;
+      return;
+    }
+    // After the caller finishes subscribing; frames arriving meanwhile queue behind these.
+    queueMicrotask(() => {
+      const held = this.inbox ?? [];
+      this.inbox = undefined;
+      for (const data of held) this.deliver(data);
+    });
+  }
+
+  private deliver(data: string) {
+    if (this.inbox !== undefined) this.inbox.push(data);
+    else this.dispatchEvent(withProps(new Event("message"), { data }));
   }
 
   attach(channel: DataChannelLike) {
@@ -104,7 +131,7 @@ export class DataChannelWebSocket extends EventTarget {
       }
       const whole = this.pending === "" ? data : this.pending + data;
       this.pending = "";
-      this.dispatchEvent(withProps(new Event("message"), { data: whole }));
+      this.deliver(whole);
     });
     channel.addEventListener("close", () => this.finish(1006, "data channel closed"));
     channel.addEventListener("error", (event) => {

@@ -56,4 +56,20 @@ describe("DataChannelWebSocket", () => {
     channel.dispatchEvent(new Event("bufferedamountlow"));
     assert.deepStrictEqual(channel.sent, ["first", "second"]);
   });
+
+  it("keeps frames that arrive before anyone listens, in order", async () => {
+    const [a, b] = [new FakeChannel(), new FakeChannel()];
+    a.peer = b;
+    const sender = new DataChannelWebSocket(a);
+    const receiver = new DataChannelWebSocket(b);
+    sender.send("first");
+    sender.send("second");
+
+    const received: Array<string> = [];
+    receiver.addEventListener("message", (event) => received.push((event as MessageEvent).data));
+    sender.send("third");
+    await Promise.resolve();
+
+    assert.deepStrictEqual(received, ["first", "second", "third"]);
+  });
 });
