@@ -3,13 +3,17 @@ import {
   AuthStandardClientScopes,
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
+  isAllowedRtcServiceUrl,
   PortSchema,
+  RtcTopicPrefix,
 } from "@t3tools/contracts";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
+import { formatRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { keyBundleHash } from "@t3tools/shared/rtc/protocol";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import {
   buildTailscaleHttpsBaseUrl,
@@ -35,7 +39,10 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
+import * as RtcEnvironmentKeys from "../rtc/RtcEnvironmentKeys.ts";
+import { mailboxTopic } from "../rtc/RtcSignaling.ts";
 import { detectSandboxMode } from "../sandboxMode.ts";
+import { readServerSettingsFromDisk } from "../serverSettings.ts";
 import {
   type PersistedServerRuntimeState,
   isProcessAlive,
@@ -51,6 +58,7 @@ import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
 
+const isRtcTopicPrefix = Schema.is(RtcTopicPrefix);
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
 const PAIR_PROBE_TIMEOUT = Duration.millis(2_500);
 // Tailscale's first HTTPS request may take seconds to provision a certificate.
@@ -176,6 +184,40 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
 ) {
   override get message(): string {
     return `HTTPS port ${String(this.servePort)} on the tailnet already serves something that is not a T3 Code server. Pass --tailscale-serve-port to publish this one on another port.`;
+  }
+}
+
+export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUnavailableError>()(
+  "RtcPairingUnavailableError",
+  {
+    reason: Schema.Literals([
+      "with_tailscale",
+      "not_enabled",
+      "not_configured",
+      "web_app_url_missing",
+      "web_app_url_invalid",
+      "keys_missing",
+      "pairing_link_failed",
+    ]),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "with_tailscale":
+        return "--rtc pairs through ntfy, not Tailscale. Pass one of them.";
+      case "not_enabled":
+        return "End-to-end encrypted remote access is off. Turn it on in Settings > Connections, then run this command again.";
+      case "not_configured":
+        return "End-to-end encrypted remote access needs an ntfy URL and topic prefix. Set them in Settings > Connections.";
+      case "web_app_url_missing":
+        return "Set the web app URL for encrypted pairing links in Settings > Connections.";
+      case "web_app_url_invalid":
+        return "The web app URL in Settings > Connections must be https (or http to this machine).";
+      case "keys_missing":
+        return "This server has no encrypted remote access keys yet. With the setting on, the running server creates them; check that it is running, then try again.";
+      case "pairing_link_failed":
+        return "Could not create an encrypted pairing link.";
+    }
   }
 }
 
@@ -510,6 +552,82 @@ const mintPairingLink = Effect.fn("pair.mintPairingLink")(function* (input: {
   );
 });
 
+const mintRtcPairingLink = Effect.fn("pair.mintRtcPairingLink")(function* (input: {
+  readonly config: ServerConfig.ServerConfig["Service"];
+  readonly environmentId: string;
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+  readonly ttl: Option.Option<Duration.Duration>;
+  readonly label: Option.Option<string>;
+}) {
+  return yield* Effect.gen(function* () {
+    const unavailable = (reason: RtcPairingUnavailableError["reason"]) =>
+      new RtcPairingUnavailableError({ reason });
+    const settings = yield* readServerSettingsFromDisk;
+    if (!settings.rtcRemoteAccessEnabled) return yield* unavailable("not_enabled");
+    const { ntfyUrl, topicPrefix, webAppUrl } = settings.rtcSignaling;
+    if (!isAllowedRtcServiceUrl(ntfyUrl) || !isRtcTopicPrefix(topicPrefix)) {
+      return yield* unavailable("not_configured");
+    }
+    if (webAppUrl === "") return yield* unavailable("web_app_url_missing");
+    if (!isAllowedRtcServiceUrl(webAppUrl)) return yield* unavailable("web_app_url_invalid");
+    // Only the running server generates keys, so every link names the keys it holds.
+    const keys = yield* (yield* RtcEnvironmentKeys.RtcEnvironmentKeys).load.pipe(
+      Effect.mapError(() => unavailable("keys_missing")),
+    );
+    if (Option.isNone(keys)) return yield* unavailable("keys_missing");
+
+    const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+    const issued = yield* environmentAuth.createPairingLink({
+      scopes: input.scopes,
+      subject: "one-time-token",
+      label: Option.getOrElse(input.label, () => "t3 pair --rtc"),
+      ...(Option.isSome(input.ttl) ? { ttl: input.ttl.value } : {}),
+    });
+    const link = (yield* environmentAuth.listRtcPairingLinks()).find(
+      (candidate) => candidate.id === issued.id,
+    );
+    const kh = yield* keyBundleHash(input.environmentId, keys.value.publicKeys);
+    const pairingUrl = Option.flatMap(Option.fromNullishOr(link), (link) =>
+      formatRtcPairingLink(webAppUrl, {
+        token: issued.credential,
+        kh,
+        nt: ntfyUrl,
+        mb: mailboxTopic(topicPrefix, link.mailboxId),
+      }),
+    );
+    if (Option.isNone(pairingUrl)) {
+      yield* environmentAuth.revokePairingLink(issued.id).pipe(Effect.ignore);
+      return yield* unavailable("pairing_link_failed");
+    }
+    return { url: pairingUrl.value, expiresAt: issued.expiresAt };
+  }).pipe(
+    Effect.provide(
+      RtcEnvironmentKeys.layer.pipe(
+        Layer.provideMerge(EnvironmentAuth.layerRuntime),
+        Layer.provide(ServerConfig.layer(input.config)),
+        Layer.provide(Layer.succeed(References.MinimumLogLevel, input.config.logLevel)),
+      ),
+    ),
+  );
+});
+
+const formatRtcPairOutput = (input: {
+  readonly serverLabel: string;
+  readonly pairingUrl: string;
+  readonly expiresAt: DateTime.Utc;
+}): string =>
+  [
+    `Pairing with ${input.serverLabel} over an end-to-end encrypted connection.`,
+    "",
+    renderTerminalQrCode(input.pairingUrl),
+    "",
+    `Pairing link: ${input.pairingUrl}`,
+    `Expires: ${DateTime.formatIso(input.expiresAt)}`,
+    "",
+    "Note: the running server starts reading this link within 10 seconds. Open it in F10 desktop or your self-hosted web app.",
+    "",
+  ].join("\n");
+
 const ttlFlag = Flag.String("ttl").pipe(
   Flag.withSchema(DurationFromString),
   Flag.withDescription(
@@ -536,6 +654,13 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
   Flag.withDefault(DEFAULT_TAILSCALE_SERVE_PORT),
 );
 
+const rtcFlag = Flag.Boolean("rtc").pipe(
+  Flag.withDescription(
+    "Print an end-to-end encrypted pairing link (WebRTC over the server's ntfy) instead of a direct URL.",
+  ),
+  Flag.withDefault(false),
+);
+
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
   scopes: authScopesFlag(AuthStandardClientScopes),
@@ -543,6 +668,7 @@ export const pairCommand = Command.make("pair", {
   label: labelFlag,
   tailscale: tailscaleFlag,
   tailscaleServePort: tailscaleServePortFlag,
+  rtc: rtcFlag,
 }).pipe(
   Command.withDescription(
     "Mint a pairing token for a running T3 Code server and print it as a QR code.",
@@ -569,6 +695,25 @@ export const pairCommand = Command.make("pair", {
           serverProtocolVersion,
           pairCommand: `npx t3@${target.descriptor.serverVersion} pair${baseDirArgs}`,
         });
+      }
+
+      if (flags.rtc) {
+        if (flags.tailscale)
+          return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
+        const issued = yield* mintRtcPairingLink({
+          config: yield* makePairServerConfig({ target, logLevel }),
+          environmentId: target.descriptor.environmentId,
+          scopes: flags.scopes,
+          ttl: flags.ttl,
+          label: flags.label,
+        });
+        return yield* Console.log(
+          formatRtcPairOutput({
+            serverLabel: target.descriptor.label,
+            pairingUrl: issued.url,
+            expiresAt: issued.expiresAt,
+          }),
+        );
       }
 
       const sandboxMode = yield* detectSandboxMode;
