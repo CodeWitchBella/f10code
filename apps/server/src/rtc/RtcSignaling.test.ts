@@ -587,6 +587,30 @@ describe("RtcSignaling", () => {
     }),
   );
 
+  it.live("the settings service keeps the topic prefix while a paired device is live", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        yield* start(harness);
+        const auth = yield* EnvironmentAuth.EnvironmentAuth;
+        const settings = yield* ServerSettingsService.ServerSettingsService;
+        const change = (topicPrefix: string) =>
+          settings.updateSettings({ rtcSignaling: { topicPrefix } });
+        yield* pairDevice(harness);
+        yield* change("prefix");
+        for (const topicPrefix of ["office", ""]) {
+          assert.include(yield* Effect.flip(change(topicPrefix)), {
+            _tag: "ServerSettingsError",
+            operation: "change-rtc-topic-prefix",
+          });
+        }
+        const [device] = yield* auth.listRtcDevices();
+        yield* auth.revokeClient(device!.sessionId);
+        yield* change("office");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.live("a signaling test stops at ntfy's first 429 and reports the rate limit", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness;

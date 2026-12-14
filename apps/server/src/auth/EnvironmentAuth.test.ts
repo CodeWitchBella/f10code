@@ -15,7 +15,6 @@ import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
-import { ensureRtcTopicPrefixChangeAllowed } from "./rtcTopicPrefixLock.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 
 import * as ServerSecretStore from "./ServerSecretStore.ts";
@@ -367,34 +366,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           _tag: "ServerAuthRtcPairingRefusedError",
           reason: "invalid_credential",
         });
-      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
-    );
-
-    it.effect("locks the RTC topic prefix while a paired RTC device is live", () =>
-      Effect.gen(function* () {
-        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
-        const change = (topicPrefix: string) =>
-          ensureRtcTopicPrefixChangeAllowed({
-            patch: { rtcSignaling: { topicPrefix } },
-            currentTopicPrefix: "home",
-            settingsPath: "/settings.json",
-          });
-        yield* change("office");
-        const paired = yield* serverAuth.pairRtcDevice({
-          credential: (yield* serverAuth.issuePairingCredential({})).credential,
-          keys: (yield* generateRtcKeys()).publicKeys,
-        });
-
-        yield* change("home");
-        for (const topicPrefix of ["office", ""]) {
-          expect(yield* Effect.flip(change(topicPrefix))).toMatchObject({
-            _tag: "ServerSettingsError",
-            operation: "change-rtc-topic-prefix",
-            message: "Revoke paired RTC devices before changing the topic prefix.",
-          });
-        }
-        yield* serverAuth.revokeClient(paired.session.sessionId);
-        yield* change("office");
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
