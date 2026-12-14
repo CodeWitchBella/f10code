@@ -37,7 +37,6 @@
     ["organization"],
     " n’autorise pas la connexion depuis d’autres appareils."
   ],
-  "9f63780fba436eaf": ["La politique de ", ["organization"], " n’autorise pas T3 Connect."],
   "ce3cd163937e0408": ["La politique de ", ["organization"], " n’autorise pas les tâches webhook."],
   "dd55ffa14363ed2b": [
     "La politique de ",
@@ -274,7 +273,6 @@
   "375a5129f8602c27": [["target"], " est désactivé dans cette app."],
   "99cddd640ca89e9f": "Activez-le pour associer sans code d’appairage.",
   "36f90da0385c22bf": ["Connexion à ", ["target"], "…"],
-  "a225a064cdcfc41a": [["target"], " n’a pas encore approuvé cet appareil."],
   "9a0dec0467a9d35e": ["Impossible de se connecter à ", ["target"], "."],
   "308d0f4d21435be5": [["target"], " n’est pas en ligne dans T3 Code."],
   "8b02d3cdb4d6ac64": "Lancez T3 Code dessus, puis reconnectez-vous pour associer sans code d’appairage.",
@@ -2681,9 +2679,6 @@
   "01072a167f10eb08": "Compactage…",
   "cd7b04b6cf312a8e": "Compacté automatiquement avant l’expiration du cache",
   "29996e99c60908c9": "Contexte compacté avant l’envoi",
-  "b4dc01021faf4127": "Associez cet environnement à T3 Connect pour obtenir une URL publique.",
-  "c197c95f5ed66584": "Seul cet ordinateur peut appeler cette adresse. Associez T3 Connect pour obtenir une URL publique.",
-  "656bc2938fa43ab7": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy. Associez T3 Connect pour obtenir une URL publique.",
   "50bf2c8a1914d74d": "N’est plus enregistré sur ce serveur",
   "ff740b9a85183f7a": "S’exécute dans le cadre d’autres workflows",
   "3a22d6e521b377c5": "Démarré à la main",
@@ -2712,19 +2707,8 @@
   "96e261ec462ae465": "Terminée",
   "8ba17ef39c0af4ea": "Terminée prématurément",
   "714fc58594f960e9": [["seconds"], " s"],
-  "b153ba11b13829e6": [
-    "Approuvez cet appareil sur ",
-    ["host"],
-    ". Il affiche le code ",
-    ["verificationCode"],
-    "."
-  ],
   "f2364cf2e915fb11": "Impossible de créer la preuve d’autorisation WebSocket.",
-  "fa218ed09d743bea": "Votre connexion cloud a changé. Reconnectez-vous pour autoriser l’environnement.",
-  "b333695edbedd54d": "En attente du chargement de la connexion T3 Connect.",
   "84d2e00915e85ac4": "Impossible de créer la preuve d’autorisation de l’environnement.",
-  "bb92b468263bf828": "Impossible de charger la clé d’autorisation de l’environnement.",
-  "10a08bee0ec77b65": "Délai dépassé lors du renouvellement des identifiants de l’environnement.",
   "9c707077ee352c90": [
     "Ce client n’est pas pris en charge par ce serveur. Mettez à jour votre app ou utilisez une version compatible pour vous connecter à ",
     ["host"],
@@ -2736,87 +2720,31 @@
     " pour vous connecter."
   ],
   "061db4286660c980": "Cet appareil est hors ligne",
-  "7ada273df5553bca": "Cet appareil charge encore sa connexion T3 Connect",
-  "bc1e9f13486ec3a5": [["host"], " attend que quelqu’un approuve cet appareil"],
   "48914c27b7c236c1": [["host"], " utilise une ancienne version de T3 Code"],
   "1264a8595d7f54c0": "L’horloge de cet appareil est décalée",
   "4b3c32488aeb6888": ["La session de cet appareil sur ", ["host"], " a expiré"],
   "4f999b756625e3c9": ["L’accès de cet appareil à ", ["host"], " a été révoqué"],
   "2c0262f6931c8c4d": ["T3 Code sur ", ["host"], " n’a pas reçu la connexion de cet appareil"],
-  "96b19540d3b0d48b": "T3 Connect a rejeté la preuve de connexion de cet appareil",
   "133b5b6c6db541b9": [
     "T3 Code sur ",
     ["host"],
     " a rejeté la preuve de connexion de cet appareil"
   ],
-  "7f1fbbeca06af652": [["host"], " n’est pas associé à votre compte T3 Connect"],
-  "a74cb03733de05dd": "T3 Connect a renvoyé une erreur",
-  "9cb566bb725d2984": ["Le tunnel de ", ["host"], " est encore en cours de configuration"],
-  "57dea97fc7fb406f": ["T3 Connect n’est pas activé sur ", ["host"]],
-  "ec84381209552a7a": ["Le tunnel de ", ["host"], " est hors ligne"],
-  "ff7dd3aab2eb7853": ["Le tunnel fonctionne, mais T3 Code sur ", ["host"], " n’a pas répondu"],
-  "d5e292bd317ce0f5": ["T3 Code sur ", ["host"], " a envoyé une réponse inattendue"],
-  "1eaee247ae41504e": ["L’adresse du tunnel de ", ["host"], " n’a pas pu être résolue"],
-  "e10f24b8aaffb6cc": ["La connexion sécurisée au tunnel de ", ["host"], " a échoué"],
-  "89afd6fd3f7e1da0": ["Le tunnel de ", ["host"], " a refusé la connexion"],
-  "b55a208cde6310e5": [["host"], " n’a pas répondu à temps"],
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
-  "232d79ff914c910d": "T3 Connect n’a pas accepté la connexion de cet appareil",
-  "c987a6d0235cc6c4": "Cet appareil ne parvient pas à joindre T3 Connect",
-  "8f820ec6dbabefd2": ["Cet appareil ne parvient pas à joindre le tunnel de ", ["host"]],
-  "5ec39810fe974f5c": ["T3 Connect n’a pas pu joindre le tunnel de ", ["host"]],
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
   "51ae508ed80acee6": ["T3 Code sur ", ["host"], " n’a pas accepté cet appareil"],
   "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
-  "bb54c41bcdcd711b": [
-    "Sur ",
-    ["host"],
-    ", vérifiez Paramètres > Partage et accès ou exécutez `t3 connect status`."
-  ],
   "b3fb340aca1c3cf1": "Connectez cet appareil à Internet. T3 Code se reconnecte tout seul.",
-  "6c121f1343c70355": "Patientez un instant. T3 Code réessaie tout seul.",
-  "50aa3d832d08ed63": "Si l’attente se prolonge, rechargez ou redémarrez T3 Code sur cet appareil.",
-  "d8acbd125d2486c5": [
-    "Sur un appareil déjà connecté à ",
-    ["host"],
-    ", ouvrez Paramètres > Partage et accès et approuvez l’appareil qui affiche ",
-    ["code"],
-    "."
-  ],
-  "da67210520c11ad7": [
-    "Sur un appareil déjà connecté à ",
-    ["host"],
-    ", ouvrez Paramètres > Partage et accès et approuvez cet appareil."
-  ],
-  "f3e316ff9ac84c8f": [
-    "Ou exécutez `t3 auth connect-device approve ",
-    ["code"],
-    "` sur ",
-    ["host"],
-    "."
-  ],
   "2cdb53a074eaf3e2": ["Mettez à jour T3 Code sur ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Activez la date et l’heure automatiques sur cet appareil et sur ",
     ["host"],
     ", puis réessayez."
   ],
-  "f121312ffb55e385": [
-    "La session de cet appareil sur ",
-    ["host"],
-    " a expiré. Réessayez, ou déconnectez-vous de T3 Connect puis reconnectez-vous."
-  ],
   "296de0abdaad2844": [
     "La session de cet appareil sur ",
     ["host"],
     " a expiré. Appairez-le à nouveau avec un nouveau lien d’appairage depuis ",
-    ["host"],
-    "."
-  ],
-  "055014fc8f5555d6": [
-    "L’accès de cet appareil à ",
-    ["host"],
-    " a été révoqué. Réessayez, ou approuvez à nouveau cet appareil sur ",
     ["host"],
     "."
   ],
@@ -2827,7 +2755,6 @@
     ["host"],
     "."
   ],
-  "2e7dc4607c528a79": "Réessayez. Si l’échec persiste, déconnectez-vous de T3 Connect puis reconnectez-vous.",
   "16c7db717f07a9cc": [
     "Vérifiez si un proxy inverse devant ",
     ["host"],
@@ -2840,38 +2767,11 @@
     ["host"],
     ", ou appairez cet appareil à nouveau."
   ],
-  "959db46811a67482": "Vérifiez que cet appareil est connecté au même compte T3 Connect que l’hôte.",
-  "08623649139481e8": [
-    "Sur ",
-    ["host"],
-    ", ouvrez Paramètres > Partage et accès et activez T3 Connect."
-  ],
-  "5aa542d96a0586e4": "Patientez une minute. T3 Code réessaie tout seul.",
-  "da20a85d67fc4a71": "Patientez quelques minutes. T3 Code réessaie tout seul.",
-  "e3f82d69d5f4af68": "Si l’échec persiste, copiez les diagnostics et signalez-le.",
-  "22c061bbf746d551": ["Vérifiez que ", ["host"], " est allumé et que T3 Code y est lancé."],
-  "39eb7a38b5f05efa": [
-    "Un VPN ou un nœud de sortie Tailscale sur ",
-    ["host"],
-    " peut bloquer le tunnel (port 7844). Désactivez-le ou autorisez le tunnel."
-  ],
-  "3819e28f9f4791d8": ["Ouvrez ou redémarrez T3 Code sur ", ["host"], "."],
-  "9bf7e48e6694d2cf": ["Vérifiez que ", ["host"], " est allumé et en ligne."],
   "66be29976146fa46": "Redémarrez T3 Code sur cet appareil.",
   "a06bdd94d9a766d7": [
     "Si l’échec persiste, retirez ",
     ["host"],
     " de cet appareil puis ajoutez-le à nouveau."
-  ],
-  "a300aff809415eee": "Déconnectez-vous de T3 Connect, puis reconnectez-vous.",
-  "e074b845dd506894": "Vérifiez la connexion Internet de cet appareil.",
-  "886730f4461ac81a": "Un VPN, un pare-feu ou un bloqueur de publicités sur cet appareil peut bloquer T3 Connect.",
-  "78e71c35396e1200": "Un VPN, un pare-feu ou un filtre DNS sur cet appareil peut bloquer le tunnel.",
-  "1a91e028fcc66d25": "Essayez un autre réseau, ou ajoutez une route directe comme une adresse Tailscale.",
-  "cfce15ec99663778": [
-    "La connexion de cet appareil à ",
-    ["host"],
-    " n’accorde pas l’accès requis. Réessayez, ou déconnectez-vous de T3 Connect puis reconnectez-vous."
   ],
   "be9c037310085460": [
     "La connexion de cet appareil à ",
@@ -2879,11 +2779,6 @@
     " n’accorde pas l’accès requis. Appairez-le à nouveau avec un lien d’appairage depuis ",
     ["host"],
     " qui accorde les permissions nécessaires."
-  ],
-  "a424fe10a4cfed9d": [
-    "T3 Code sur ",
-    ["host"],
-    " n’a pas accepté la connexion de cet appareil. Réessayez, ou déconnectez-vous de T3 Connect puis reconnectez-vous."
   ],
   "a13e24621d73dee1": [
     "La connexion de cet appareil à ",
@@ -2895,14 +2790,11 @@
   "af6e26f55b8534f4": ["Vérifiez que T3 Code est lancé sur ", ["host"], "."],
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
   "d794ec1b0592d85a": "Cet appareil",
-  "febd60fc49e52e52": ["Tunnel de ", ["host"]],
   "77cf0dd437e97fc8": ["T3 Code sur ", ["host"]],
   "19525502f7f9d83d": "Cause",
   "142615b813f083e3": "Statut HTTP",
   "5097e97ca9105f0b": "Tentatives",
   "5f9328ee267bd6f3": "Prochaine tentative",
-  "ae183d0f5f35342f": "Route",
-  "bb65b41e1b95fb8b": "Directe",
   "d9f6965d342cec70": "Version de l’app",
   "575601234743a0b1": "Version de l’hôte",
   "7ce5c72d71db3d27": "Erreur",
@@ -2928,7 +2820,6 @@
   "0a923bdf389555ac": "Les identifiants de l’environnement n’accordent pas l’accès requis.",
   "b554ce38015db36b": "L’environnement a rejeté la demande d’authentification.",
   "db50d2b507e02eee": "Le point de terminaison de l’environnement est introuvable.",
-  "4ae4eca99dafb0dc": "Cet appareil attend une approbation sur l’hôte.",
   "c168c9fffdde7ad8": "L’environnement n’a pas pu autoriser la connexion.",
   "306dc7a7b3d1ea18": [["host"], " a été figé pendant ", ["seconds"], " s"],
   "3fefb8cc98706b0e": [
@@ -2952,14 +2843,6 @@
     ["host"],
     ", une autre machine. Ajoutez-la plutôt comme environnement distinct."
   ],
-  "a00650204a67f954": "Seule une adresse trouvée par T3 Connect peut être associée directement.",
-  "3706b4712aa54731": "Connectez-vous à cet environnement avant de l’associer directement.",
-  "4d46008614db6682": "Connectez-vous à cet environnement via T3 Connect avant de l’associer directement.",
-  "19ec7f443ee94399": "Mettez à jour T3 Code sur cet environnement pour l’associer directement.",
-  "2f27f3ecb9bf8c15": ["L’environnement n’a pas pu émettre de code d’association : ", ["cause"]],
-  "fdf05ae83a79abfe": "Cet environnement n’est plus enregistré.",
-  "515cd49a93147b17": "Cet appareil n’a pas pu signer la demande d’association.",
-  "392aee0f679754d8": "Vous vous êtes déconnecté de T3 Connect pendant l’association.",
   "9e0bfb0117e752dd": "L’URL de l’environnement n’est pas valide.",
   "78b74c9039fcde9a": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "3aebd53b885b54da": "Les identifiants bearer enregistrés ne sont pas disponibles.",
@@ -2972,7 +2855,6 @@
   "967e098b5f1cd486": "Disponible",
   "7ca97056e5a14fad": "Hors ligne",
   "e5178e2feb17b236": "Connexion...",
-  "fc6c336587b4276a": "En attente d’approbation sur l’hôte",
   "ad23f0f364e5ddc1": ["Échec de la connexion. Reconnexion... Raison : ", ["error"]],
   "41fc7348cf720a15": "Reconnexion...",
   "3f7a4f552eb9ee75": "Connecté",
@@ -2988,7 +2870,6 @@
     ["host"],
     ", déjà enregistré. Ajoutez-la plutôt comme route depuis les paramètres de cet environnement."
   ],
-  "cf60d69dc03bf548": "Cette route a été modifiée ou supprimée pendant l’association.",
   "dbd54874f8c4c135": "L’ordre des routes doit lister chaque route enregistrée une seule fois.",
   "35ae3cbd471897be": [
     "Le profil de connexion ",
@@ -3039,7 +2920,6 @@
   "4f334daae8d6f5fd": "Ce navigateur ne peut pas recevoir le flux WebRTC de l’appareil.",
   "f1b60a28c714227b": "Ce navigateur ne peut pas décoder le flux Android (WebCodecs indisponible).",
   "65dacd78e64ee408": "Ce navigateur ne peut pas décoder le flux de cet appareil (WebCodecs indisponible).",
-  "d3136d981487784d": "Votre DNS ou votre pare-feu bloque peut-être T3 Connect. Essayez un autre réseau, comme un autre Wi-Fi ou les données mobiles.",
   "6fe2a1d2cdd2b639": "Il est peut-être surchargé, en veille ou hors réseau.",
   "94bf1f38fc8b649e": [["host"], " n’a pas confirmé le message dans les 60 secondes."],
   "43f8b64a91308514": "URL Git",
@@ -3064,148 +2944,10 @@
   "19dd7c79d1e9f4bd": "Visionnage",
   "92e9afbfdc86045e": "L’hôte de ce serveur bloque le bac à sable dans lequel tourne son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
   "edb75d060a9d1e01": "Il manque à l’hôte de ce serveur des bibliothèques nécessaires à son navigateur. Exécutez ceci une fois sur l’hôte, puis réessayez :",
-  "ced6b5dc74e91b82": "Le relais a renvoyé le statut d’un autre environnement.",
-  "283d4534fc9560c4": "Le relais a renvoyé le statut d’un autre point de terminaison d’environnement.",
-  "5363258747067212": "Le relais a renvoyé un descripteur pour un autre environnement.",
   "324e032b346e5dd0": "L’URL DPoP n’est pas valide.",
   "bebb7714dd6b1312": "Astuce : vérifiez que la date et l’heure automatiques sont activées sur les deux appareils, puis réessayez.",
   "a0d101eb315155fe": "Astuce : réessayez. Si l’échec persiste, un décalage d’horloge peut en être la cause ; vérifiez que la date et l’heure automatiques sont activées sur les deux appareils.",
   "60cda93de4503e9b": "Astuce : réessayez. Si le problème persiste, copiez l’ID de trace.",
-  "4b158536bcdefb51": "Le relais a rejeté le jeton de session cloud.",
-  "cf2d0f7908e7e145": "Le relais a rejeté la preuve DPoP.",
-  "c0f95819f7b40c4a": "Le relais a rejeté la requête authentifiée.",
-  "d97bd3895f42af39": "Le relais a rejeté une preuve d’association d’environnement expirée.",
-  "ef1c3cc4ca798ef0": [
-    "Le relais a rejeté la preuve d’association d’environnement (",
-    ["reason"],
-    ")."
-  ],
-  "f1d9007e232392b0": "Le relais n’a aucune association active pour cet environnement. S’il a été désinscrit de T3 Connect, associez-le à nouveau sur cette machine.",
-  "8589743dd6d95593": "Le tunnel T3 Connect de l’environnement est encore en cours de configuration.",
-  "7ce2293d65777d54": "Cet environnement est associé uniquement pour publier l’activité des agents ; il ne peut donc pas accepter de connexions. Sur cet ordinateur, ouvrez Paramètres > Partage et accès et activez T3 Connect.",
-  "0185144978496216": [
-    "Le relais a rejeté la demande de connexion à l’environnement (",
-    ["reason"],
-    ")."
-  ],
-  "7862e9408c2e2094": "Le relais a rejeté la demande de connexion à l’environnement.",
-  "a7ae4d73f8f95762": [
-    "Le relais n’a pas pu joindre le point de terminaison de l’environnement (",
-    ["reason"],
-    ")."
-  ],
-  "7de1163e87f29054": "Le relais a expiré en contactant le point de terminaison de l’environnement.",
-  "cb03dfc4be3fd1f0": ["Le relais n’a pas pu associer l’environnement (", ["reason"], ")."],
-  "b476062918884875": [
-    "Le relais ne peut pas provisionner le point de terminaison géré (",
-    ["reason"],
-    "). Étape en échec : ",
-    ["stage"],
-    "."
-  ],
-  "0eb6b4d6d8d550e8": [
-    "Le relais ne peut pas provisionner le point de terminaison géré (",
-    ["reason"],
-    ")."
-  ],
-  "9d908d3bc33e3492": [
-    "Le relais a refusé l’association : ce compte a déjà atteint son maximum de ",
-    ["maxTunnels"],
-    " tunnels gérés. Dissociez un environnement, ou associez un compte T3 Chat payant dans les paramètres de votre compte T3 Connect sur le web ou sur desktop. Pro relève la limite par défaut à ",
-    ["pro"],
-    " et Premier à ",
-    ["premier"],
-    "."
-  ],
-  "393dd3ea657c1ffd": [
-    "Le relais a refusé l’association : ce compte a déjà atteint son maximum de ",
-    ["maxTunnels"],
-    " tunnels gérés. Dissociez un environnement pour en libérer un."
-  ],
-  "0711643f9d3fb731": "Le relais a rejeté une preuve de publication d’activité d’agent expirée.",
-  "57a2b2f0a8bbe64e": [
-    "Le relais a rejeté la preuve de publication d’activité d’agent (",
-    ["reason"],
-    ")."
-  ],
-  "8aa9ad39cfb09049": "Le relais limite les mises à jour d'activité de l'agent provenant de cet environnement.",
-  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
-  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
-  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
-  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
-  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
-  "95690dfe04bff138": ["Le relais a rencontré une erreur interne (", ["reason"], ")."],
-  "451052f59781a678": "Le relais a expiré avant de terminer la requête (HTTP 504). Réessayez dans quelques minutes. Si l’échec persiste, copiez l’ID de trace lorsque vous le signalez.",
-  "cd1b7f7fe4209f60": ["Le relais a renvoyé un HTTP ", ["status"], " inattendu."],
-  "9aaa21da01497d8d": "Hors ligne depuis un moment, son tunnel T3 Connect a donc été supprimé. Lancez T3 Code sur cet ordinateur et mettez-le à jour vers la dernière version pour vous reconnecter.",
-  "2047a3b7ca77f365": "Impossible de charger la clé de preuve DPoP du relais.",
-  "9516251633488486": "Délai dépassé pour l’échange du jeton d’accès DPoP du relais.",
-  "1860144bdea16f13": "Délai dépassé pour la liste des environnements du relais.",
-  "0f01679cbd70c2eb": "Délai dépassé pour la liste des appareils clients du relais.",
-  "0337e93cb6c39f61": "Délai dépassé pour le défi d’association d’environnement du relais.",
-  "3632768b95354f46": "Délai dépassé pour l’association de l’environnement au relais.",
-  "7237ac10d727f112": "Délai dépassé pour la dissociation de l’environnement du relais.",
-  "6b66574410eb43ef": "Délai dépassé pour la demande de statut de l’environnement du relais.",
-  "35ff303c3f0d69f5": "Délai dépassé pour la connexion à l’environnement du relais.",
-  "8d57196a7854d2e7": "Délai dépassé pour l’inscription de l’appareil mobile auprès du relais.",
-  "fb761922741fe1c4": "Délai dépassé pour la désinscription de l’appareil mobile du relais.",
-  "3f2f592f75954336": "Délai dépassé pour l’inscription de la Live Activity auprès du relais.",
-  "0cf612f686bb2491": "Délai dépassé pour l’instantané d’activité des agents du relais.",
-  "aac81e62cf8cd19b": "Délai dépassé pour la recherche de l’association T3 Chat du relais.",
-  "fd16edb8e14be650": "Délai dépassé pour la demande d’association T3 Chat du relais.",
-  "3757a7e7e6614061": "Délai dépassé pour la dissociation de T3 Chat du relais.",
-  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
-  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
-  "54466884913fc9fd": "Le refus de la machine a expiré.",
-  "3972e190f347696f": "L’URL du relais doit être une origine HTTPS absolue et sécurisée.",
-  "ea5ada135b0ccf17": "Impossible d’échanger le jeton d’accès DPoP du relais.",
-  "737d3906ffff5cc6": "Impossible d’échanger le jeton d’accès DPoP du relais :",
-  "db4b483af318c526": "Impossible de lister les environnements gérés par le relais.",
-  "d2b5993ea9857052": "Impossible de lister les environnements gérés par le relais :",
-  "8b9f85308d36e202": "Impossible de lister les appareils clients du relais.",
-  "d74be79bf76cf53f": "Impossible de lister les appareils clients du relais :",
-  "35461566f5b6cd17": "Impossible de créer le défi d’association d’environnement du relais.",
-  "b72837cc5bcc62ce": "Impossible de créer le défi d’association d’environnement du relais :",
-  "aef62d5995a9efb9": "Impossible d’associer l’environnement au relais.",
-  "3dc555b1b7265a6b": "Impossible d’associer l’environnement au relais :",
-  "dea79845757b440c": "Impossible de dissocier l’environnement du relais.",
-  "cf8e529baceed0b9": "Impossible de dissocier l’environnement du relais :",
-  "d11f4f2cd0f13fc3": "Impossible d’obtenir le statut de l’environnement du relais.",
-  "43a4f3d9d06615c9": "Impossible d’obtenir le statut de l’environnement du relais :",
-  "80b2d0995e0674a7": "Impossible de se connecter à l’environnement du relais.",
-  "8a24ec2ea7eeb8de": "Impossible de se connecter à l’environnement du relais :",
-  "ea43bceb3c7ca3df": "Impossible d’inscrire l’appareil mobile auprès du relais.",
-  "4484635e6409b504": "Impossible d’inscrire l’appareil mobile auprès du relais :",
-  "a69a73702723349c": "Impossible de désinscrire l’appareil mobile du relais.",
-  "a375aa781a25da80": "Impossible de désinscrire l’appareil mobile du relais :",
-  "0252b24c45880c93": "Impossible d’inscrire la Live Activity auprès du relais.",
-  "ec24a20f52d9a3a9": "Impossible d’inscrire la Live Activity auprès du relais :",
-  "3b970dd08cd01ad7": "Impossible de lire l’instantané d’activité des agents du relais.",
-  "07e22f29bc10acdc": "Impossible de lire l’instantané d’activité des agents du relais :",
-  "63e5559bcec057a3": "Impossible de lire le compte T3 Chat associé.",
-  "023665709a4a8cce": "Impossible de lire le compte T3 Chat associé :",
-  "95d4efeeb910db27": "Impossible de lancer l’association à T3 Chat.",
-  "2a84feba2a5a0f50": "Impossible de lancer l’association à T3 Chat :",
-  "2574c185a04794cc": "Impossible de dissocier le compte T3 Chat.",
-  "9aede2e3f482a399": "Impossible de dissocier le compte T3 Chat :",
-  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
-  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
-  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
-  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
-  "a91876ba6f77c9da": "Impossible de refuser la machine.",
-  "9d4f6d521e23b390": "Impossible de refuser la machine :",
-  "732a89aba392f0e2": "Le relais a accordé des portées inattendues au jeton d’accès DPoP.",
-  "5f452876d6f22e93": "Impossible de créer la preuve DPoP du jeton du relais.",
-  "5ccb5d6ac62fb4c4": "Impossible de créer la preuve DPoP de la requête au relais.",
-  "6901989f53524711": "Impossible d’obtenir le jeton de session T3 Connect.",
-  "33a1468c910c1c59": "Délai dépassé pour l’obtention du jeton de session T3 Connect.",
-  "8d8c6560ae7c6983": "Le jeton de session T3 Connect n’est pas disponible.",
-  "5dcd1920bf4390e5": "Connectez-vous à T3 Connect avant de désinscrire un environnement.",
-  "90eecee7de5a621f": "Connectez-vous à T3 Connect avant d’associer T3 Chat.",
-  "165d0f587b040a74": "Connectez-vous à T3 Connect avant de dissocier T3 Chat.",
-  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
-  "4ab74e5b04bcbbdb": "Connectez-vous à T3 Connect avant de charger les données du relais.",
-  "f50c2c167df8c59e": "Impossible de charger les données T3 Connect.",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " n’est pas connecté."],
   "0521142bfed308ba": [
@@ -3260,7 +3002,6 @@
     ]
   ],
   "5906e2d9c2a37c35": ["« ", ["name"], " » dépasse la limite de ", ["size"], " par pièce jointe."],
-  "7a852a806bf97a90": "Impossible de joindre cet environnement via T3 Connect avec ce compte.",
   "2cab5cc58b8bf952": "Les versions des outils d’appareil n’ont pas été vérifiées.",
   "faf9a54c3da0cfa0": "Hub d’appareils",
   "dd60f32ec278b01d": "Outils de l’agent",
@@ -3283,7 +3024,6 @@
   "eb6ece736b73c30b": "Aucun signataire DPoP n’est disponible pour autoriser la requête vers l’environnement.",
   "1cc3606699b32265": "Impossible de créer la preuve d’autorisation de la requête vers l’environnement.",
   "80f2e896f90df81a": "L’environnement n’est pas connecté.",
-  "b99d23b1147d1483": "Aucun service d’autorisation du relais n’est disponible pour la requête vers l’environnement.",
   "4e2c7d3a46bfc1a4": "Impossible d’autoriser la requête vers l’environnement.",
   "a38602a0ece3f34d": "L’environnement a rejeté l’autorisation de session renouvelée.",
   "83297c79d5753217": "Cet environnement n’est pas connecté.",
@@ -5829,12 +5569,6 @@
   "bff56e91e88129a9": "Inspecter les liens d’appairage et les clients autorisés.",
   "95379b7aea5e3958": "Gérer les accès",
   "b8133cbddabf812f": "Émettre et révoquer des identifiants pour d’autres clients.",
-  "db5c97ba37b447fc": "Voir le relais",
-  "ab1791be94df42b5": "Inspecter la connectivité du relais géré.",
-  "c4753af3e09f2b90": "Gérer le relais",
-  "33b60e0f1fb5dd0a": "Modifier les préférences du relais ou dissocier T3 Connect.",
-  "131302c65dab486f": "Configurer le relais (admin)",
-  "e1b7c11173f4c01a": "Configurer ou remplacer T3 Connect, y compris son émetteur de confiance d’identifiants d’appairage.",
   "b71c623f6b725126": "Connectez-vous à cet environnement pour voir les autorisations de cette session.",
   "e15223b5e89cdd51": "Cet environnement n’a pas accepté votre session. Reconnectez-vous pour réessayer.",
   "599f8a0035749616": "Impossible de vérifier vos autorisations. Nouvelle tentative automatique.",
@@ -6422,7 +6156,6 @@
     ["port"],
     " tourne sur une autre machine, et la redirection de ports n’est pas disponible pour elle pour le moment."
   ],
-  "fe1dd442722d35a9": "Impossible de lire l’état de l’association T3 Connect.",
   "1bd3d2043eeca3bf": "Impossible d’ouvrir le stockage des clés DPoP.",
   "2921b05cd53a6a10": "Impossible de lire la clé DPoP.",
   "5794512fbf5eb6cb": "Impossible d’écrire la clé DPoP.",
@@ -6433,64 +6166,7 @@
   "a707480bc6b4d1ff": "Impossible d’importer la clé privée DPoP.",
   "71ef516a6e88d519": "Impossible de charger la clé de preuve DPoP.",
   "3f9563182b529c14": "Impossible de signer la preuve DPoP.",
-  "ff1dd4ea3170126c": "Impossible de vérifier la disponibilité du client relais.",
-  "a70625f38285bc8f": [
-    "T3 Code ne peut pas installer automatiquement le client relais sur ",
-    ["platform"],
-    "-",
-    ["arch"],
-    "."
-  ],
-  "d65253205c9f4a93": "Impossible de confirmer l’installation du client relais.",
-  "4a5bb477d80642f2": "L’installation du client relais a été annulée.",
-  "a5f4d16e788288fe": "Impossible d’installer le client relais.",
-  "ec010ae84682fb57": "L’installation du client relais s’est terminée sans statut final.",
-  "c13f974f7fad12e5": "Le client relais est toujours indisponible après l’installation.",
-  "070330891adff2ed": [["message"], " : ", ["detail"]],
-  "702ff6b513e4f343": "Le relais a renvoyé des identifiants pour un autre environnement.",
-  "5cf4c79bd08492bb": "Le relais a renvoyé des identifiants pour un autre fournisseur de point de terminaison.",
-  "30a9390efc0600cb": "Impossible de joindre l’environnement.",
-  "81f6e90eef5f263d": ["Impossible de joindre l’environnement : ", ["detail"]],
-  "6c350cb3d31f0b1f": "Impossible de lire l’état de l’association cloud de l’environnement.",
-  "e7ed649228ac3e85": [
-    "Impossible de lire l’état de l’association cloud de l’environnement : ",
-    ["detail"]
-  ],
-  "f99a177868fc0817": "Impossible de vérifier T3 Connect.",
-  "06a651fec1e45057": ["Impossible de vérifier T3 Connect : ", ["detail"]],
-  "b2c710b504122c28": "Impossible de mettre à jour les préférences cloud de l’environnement.",
-  "8a14edbbeff4ced8": [
-    "Impossible de mettre à jour les préférences cloud de l’environnement : ",
-    ["detail"]
-  ],
-  "fdbd1c065b321168": "Impossible de dissocier l’environnement du cloud.",
-  "c95c7a4b64686703": ["Impossible de dissocier l’environnement du cloud : ", ["detail"]],
-  "df6ab8940d546eec": "Déconnecté localement, mais T3 Connect n’a pas confirmé la suppression de cet environnement",
-  "49976d69bc531856": [["name"], " n’est pas configuré."],
-  "8644905e6409f91f": ["Échec de ", ["url"]],
-  "f8df23da823ee450": "Impossible d’obtenir la preuve d’association de l’environnement.",
-  "0bb9f236205a2fd7": [
-    "Impossible d’obtenir la preuve d’association de l’environnement : ",
-    ["detail"]
-  ],
-  "e2899c8054fbb173": "Impossible de configurer l’accès relais de l’environnement.",
-  "c378c8beacc25fb8": [
-    "Impossible de configurer l’accès au relais de l’environnement : ",
-    ["detail"]
-  ],
-  "e8ff40bafb2c5f3f": "T3 Connect a expiré. Réessayez.",
-  "a5caf3bdb8b7f889": "Impossible de joindre T3 Connect. Vérifiez votre réseau.",
-  "f8dffda1d3226be0": "T3 Connect est indisponible. Réessayez.",
-  "23b3f2a1a09d7f81": "Impossible de mettre à jour l’accès T3 Connect.",
-  "385a9f8ad88f5675": [["message"], " ID de trace : ", ["traceId"]],
-  "ebd5f3f3d85b74f5": "Impossible de mettre à jour T3 Connect",
   "2ca15ba9ec14d00b": "Copier l’ID de trace",
-  "a5f88f29cfa6eec8": "Choisissez d’abord un environnement.",
-  "1bd57949b37ef271": "Cette connexion a besoin d’une autorisation pour voir et gérer les paramètres T3 Connect.",
-  "5bc460c4c96a778f": "Attendez que les paramètres T3 Connect actuels puissent être lus.",
-  "835eef455a42162d": "Déconnecté ici, mais T3 Connect le liste toujours. Supprimez-le dans Compte.",
-  "05b23bfec4b2894d": "Connectez-vous à T3 Connect avant d’activer cette option.",
-  "36d30c17a8318d98": "Cette connexion nécessite l’autorisation de configurer le relais pour configurer T3 Connect.",
   "4dab407e4b5bb516": "Choisissez un dossier sur l’autre machine.",
   "36ece9a6a959f73c": "Impossible de lancer le clonage.",
   "26ae99e654c28a70": "Cette machine",
@@ -6857,7 +6533,6 @@
   "5e80a98bcdfca4b7": "Ouvrir un dossier WSL",
   "62b66356b58cb841": "Ouvrir les pull requests",
   "6e63446be265174c": "Ouvrir les tickets",
-  "c239ef746faef305": "Utiliser T3 Code dans une autre app (MCP)",
   "c4a57796810f295b": "Ouvrir les workflows",
   "cb786d50180baabf": "Ouvrir l’utilisation",
   "43bf8f748f083289": "Activer la zone de travail suivante",
@@ -6978,44 +6653,7 @@
   "32fc3d65c651252d": "Confirmer l’action",
   "ba27d9c3929e12cb": "Cette action nécessite votre confirmation.",
   "e74139c17fab1fa1": "Confirmer",
-  "4e1e3ca19a39d805": ["Nouvel appareil connecté à ", ["environmentLabel"]],
-  "eafabd7f251f7a5b": [
-    "Nouvel appareil connecté à ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " environnement"],
-        "other": [["count"], " environnements"]
-      }
-    ]
-  ],
-  "2e884d1919abbaa9": [
-    ["device"],
-    " s’est connecté via ",
-    ["product"],
-    ". Ce n’était pas vous ? Vérifiez-le."
-  ],
-  "90cc5d5cf1ea1132": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " appareil s’est connecté"],
-        "other": [["count"], " appareils se sont connectés"]
-      }
-    ],
-    " via ",
-    ["product"],
-    ". Ce n’était pas vous ? Vérifiez-les."
-  ],
-  "941b1f45b9de79b4": "Examiner",
-  "c9ae01efe6a2940b": ["Un appareil veut se connecter à ", ["environmentLabel"]],
-  "ea9f59d3a7aa3392": [["device"], ". N’approuvez que s’il affiche le code ", ["code"], "."],
-  "24cb27df6ff1c9fc": "Approuver",
-  "72291148e8383f9f": "Impossible d’approuver l’appareil",
   "1b724aa461039271": "Refuser",
-  "2d761e289538592f": "Impossible de refuser l’appareil",
   "e1406cb6c1428090": "Choisissez une date et une heure valides dans le futur.",
   "578d93cf12c118e9": "Saisissez une durée positive.",
   "a7e9f255bcf28417": "Type de planification",
@@ -7638,13 +7276,10 @@
   "6df5a5badc04a75a": "Cet ordinateur est éteint",
   "ae659281075cedc6": "Aucun ordinateur connecté",
   "3ad17519c118edf8": "Rallumez-le ou connectez un autre ordinateur.",
-  "1fa714c0c7855545": "Vos agents tournent sur votre ordinateur.",
   "5ba39b13f1bfe4f5": "Vos agents tournent sur votre ordinateur. Lancez d’abord T3 Code dessus.",
   "0e2f68b7c6915c72": "Ouvrir Environnements",
-  "6b4bbecf3df324fa": "Réessayer la connexion",
   "83be7aade7ff6360": "Connecté",
   "ec21b232e0eacd4a": "Se connecter",
-  "665d27df5960e6b2": "En attente de votre ordinateur…",
   "c65de112b48a66ed": "Ajouter un lien d’appairage",
   "bc8ab792af1d656f": "Exécutez sur votre ordinateur :",
   "0ba14e4e920cfa00": "Ou téléchargez l’app desktop",
@@ -9165,8 +8800,6 @@
     ["appVersion"],
     ", puis réessayez."
   ],
-  "c491de1edb2de01a": "Connectez-vous à T3 Connect pour connecter cet environnement.",
-  "1ffd2114f5398807": "La session T3 Connect est indisponible.",
   "584160a2f4e6cbc8": [
     "Impossible de charger l’identifiant principal de l’app desktop : ",
     ["cause"]
@@ -9784,19 +9417,7 @@
   "49413c094f376c9d": "Cet environnement n’a pas pu signaler son utilisation.",
   "78a3c5c5e2ef4710": "Cette connexion ne peut pas modifier les fils ni les projets.",
   "6299380f954608f7": "Impossible de joindre cet environnement. Réessayez.",
-  "697606d455431465": "Ce lien de connexion est incomplet",
-  "f3232d0fa98c4014": "Fermez cette page et relancez la connexion depuis votre agent.",
-  "47ab21883dc618d5": "Ouvrez cette page dans sa propre fenêtre",
-  "9da717fbc5b08a6d": "Pour votre sécurité, les connexions d’agents ne peuvent pas être approuvées depuis un autre site.",
-  "292e4d639a9c548c": "Impossible de charger la connexion",
-  "a8a2b3f10923f3d5": "La connexion T3 Connect ne s’est pas chargée. Vérifiez votre connexion, puis réessayez.",
   "8083855caa76e0e9": "Connexion d’un agent",
-  "d932b7ebd3eaf0d5": "Connexion à T3 Connect",
-  "c676da8becd21c5a": "Un instant, le temps de charger votre compte.",
-  "d6c43dfe20214413": "Connectez-vous pour approuver",
-  "28febb238a1a8954": "Connectez-vous à T3 Connect avec le compte auquel cet environnement est associé.",
-  "f1002e7e5d33605c": "Utiliser plutôt un code de connexion",
-  "5913b58cf86d9b58": "Utiliser un autre compte",
   "cbb0ab0547a749c5": "Lecture seule",
   "9240bd2df689ab30": "Lire les projets et les fils. Ne peut rien démarrer, envoyer ni modifier.",
   "a6a09f42e0a46d4c": "L’environnement a renvoyé une adresse que cette page n’ouvrira pas.",
@@ -12324,7 +11945,6 @@
   "bc57fdef2cf44507": ["Serveur ", ["environment"]],
   "b83f5703f97a76a1": "serveur",
   "d64269d2c1506700": "Masquer les fils de ce serveur. Réactivez-le dans Environnements.",
-  "b06850d51cab5711": [["environment"], " attend d’approuver cet appareil"],
   "a6528cf818473317": [["environment"], " se reconnecte"],
   "03f60bfa49fac05f": [["environment"], " est hors ligne"],
   "231ebd12f91c2ba1": "Réessayer maintenant",
@@ -12358,286 +11978,12 @@
   "fdf333d770d205eb": "Impossible de créer un fork depuis cette réponse.",
   "9c6f5ea8d239c0b5": "Le fork a été créé, mais les données de son fil ne sont pas parvenues à ce client. Reconnectez-vous et essayez de l’ouvrir depuis la barre latérale.",
   "073385b60f0e5c2c": "Les limites d’utilisation ne sont pas disponibles pour ce fournisseur",
-  "4640f697bfdc6447": "approbations",
-  "cba84391fe8c5d31": "demandes de réponse",
-  "ff97ee611373f57a": "fins de tâche",
-  "637fd187f565bc6f": "échecs",
-  "2c0e14bf17abcc78": "Les notifications push sont désactivées sur cet appareil.",
-  "d9d8a9c7240fe119": ["Alertes activées pour : ", ["alerts"], "."],
-  "78ebe2cc42dcb3fa": "Les notifications push sont activées, mais aucun type d’alerte n’est sélectionné.",
-  "3577f8e035557271": "Date de mise à jour indisponible",
-  "330a7924408d8b10": ["Mis à jour le ", ["date"]],
-  "ee856ecaee625d1e": [["label"], " : activé"],
-  "beda20172c27fcda": [["label"], " : désactivé"],
-  "d00ce5f6ca7e5cb0": "Notifications push",
-  "6c0a71b163b635a6": "Activités en direct",
-  "acde508d4b005bc8": "Chargement des clients mobiles",
-  "5f22769ea6e0ca23": "Clients mobiles",
-  "e3fdf96d0915cc82": "Appareils mobiles qui reçoivent les notifications de vos environnements.",
-  "fe4e834cd36123fe": "Aucun client mobile",
-  "3260726e13a6882b": "Installez T3 Code sur votre téléphone et connectez-vous à T3 Connect pour recevoir les notifications push et les Activités en direct.",
-  "de111af2fe5653a6": "Impossible de charger les clients mobiles",
-  "789f6d23627d33da": "Paramètres T3 Connect",
-  "095fd3460c161958": "Il ne figure plus sur votre compte T3 Connect.",
-  "fba00de8e861f8c1": "Paramètres T3 Connect",
-  "9bcc27e193d36027": [
-    "Retirer ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " de cet appareil ?"
-  ],
-  "e4881cc289fa945c": "Cela oublie ici son appairage, ses identifiants et ses fils en cache.",
-  "eb464eca3db75e1b": [
-    "Il reste sur votre compte T3 Connect et conserve son emplacement d’hôte. Désinscrivez-le dans",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " pour le libérer."
-  ],
-  "2addce828118b02b": [
-    "Cela ne modifie pas votre compte T3 Connect. Pour l’y désinscrire, utilisez",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "3bd17825c03a079e": "Retirer de cet appareil",
-  "16a86ee8ddca9ea4": [
-    "Associez un compte T3 Chat payant pour plus de tunnels T3 Connect : jusqu’à ",
-    ["pro"],
-    " avec Pro, ",
-    ["premier"],
-    " avec Premier."
-  ],
-  "b585750ca136f35d": "Non associé",
-  "9a17753b519411c1": "Vous confirmez l’association sur t3.chat.",
-  "1cfb37b6d2f91c9e": "Dissociation…",
-  "924e0352121dc0b3": "Dissocier",
-  "e544353b2d8a5979": "Ouverture…",
-  "7a4db055ee56bc24": "Associer T3 Chat",
-  "047c980f665d118c": [
-    "Premier · jusqu’à ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " tunnels"
-  ],
-  "4b8588ed7561704f": [
-    "Pro · jusqu’à ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " tunnels.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Passez à Premier sur T3 Chat"
-    },
-    " ",
-    "pour en avoir ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "b50f44cd6c5c9bfa": [
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Passez à l’offre supérieure sur T3 Chat"
-    },
-    " ",
-    "pour plus de tunnels"
-  ],
-  "c62b030942233a2e": "Impossible de charger l’association T3 Chat",
-  "2b1386a3500f4e07": "Ce serveur T3 Connect ne prend pas en charge l’association à T3 Chat.",
-  "ac298836b1483a1a": [
-    "Confirmez sur",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "t3.chat"
-    },
-    ", puis sélectionnez Actualiser."
-  ],
-  "cf09d31e268af127": "Réessayer T3 Connect",
-  "6fa695d3a822bb9e": "Se connecter à T3 Connect",
-  "e6c774f715d65012": "Date d’association indisponible",
-  "94faa9bf76c95da8": ["Associé le ", ["date"]],
-  "d72c13c30407b66f": "Tunnel géré",
-  "e05efae41456075d": "Publication de l’activité uniquement",
-  "0f5ad7a7eada5770": ["Confirmer la désinscription de ", ["environment"]],
-  "531e92cd18322177": "Désinscription…",
-  "69ab232e17f6e4b2": "Désinscrire",
-  "5edb5dd2581f34f0": "Serveur désinscrit",
-  "e9942aa9c39c7e16": "L’accès T3 Connect a été révoqué et un emplacement d’hôte est désormais disponible.",
-  "899d14ca4313cbfc": "Impossible de désinscrire le serveur.",
-  "c99e8d1021a90ea8": "Impossible de désinscrire le serveur",
-  "e8205a3b0f0edb04": "Environnements inscrits sur votre compte. Les connexions de cet appareil se gèrent dans les Paramètres.",
-  "1ff145de35f3d3d2": "Désinscrire",
-  "f46ef5a6005bb954": "Désinscrire le serveur",
-  "1e7a0f55656d5f9e": [
-    "« ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " » sera retiré de ce compte."
-  ],
-  "f5dfd8cd69fc27fd": "L’accès T3 Connect sera révoqué, tout tunnel géré sera supprimé et un emplacement d’hôte se libérera. Les connexions locales de vos appareils ne sont pas modifiées.",
-  "7364ee75aca1673d": "Passer à l’offre supérieure sur T3 Chat",
-  "aba7671e39196e96": "Impossible de charger les environnements T3 Connect",
-  "6e9c36110fff2893": "Chargement des environnements…",
-  "9a436356fa2081b5": "Aucun environnement T3 Connect",
-  "a781423e2493c002": "Associez un environnement depuis ses Paramètres locaux pour le rendre disponible via T3 Connect.",
-  "48beca36dbecf6fa": "Impossible de lancer l’association",
-  "242daa80a976a113": "Impossible de dissocier T3 Chat",
-  "afae21a9147c094f": "Route T3 Connect ajoutée",
-  "3012aa4f77a3c1cb": "Environnement ajouté",
-  "156c6b6e6375a621": [
-    ["environment"],
-    " se rabat sur T3 Connect quand ses autres routes sont injoignables."
-  ],
-  "a6a6f858f8f062a2": ["Connexion à ", ["environment"], " via T3 Connect."],
-  "a66adbf37d8ff53b": "Impossible de connecter l’environnement T3 Connect.",
-  "2b8428279389cdb2": "Impossible de connecter l’environnement",
-  "a96f5ab812199261": "Vous semblez hors ligne.",
-  "8085d385a04ac120": "Enregistré sans T3 Connect",
   "3f8d665962f5a2a4": "Non ajouté",
-  "129078f5268de503": "Relais en ligne",
-  "05ef30f104d234b1": "Relais hors ligne",
-  "d0ffdce542456c62": "Vérification de l’état du relais…",
-  "0ed43d49be8a8631": "État du relais indisponible",
   "2972f2817ea47c52": "Connexion…",
-  "8ac7383058617d75": "Disponible",
-  "4e2581faaf504db5": "Vérification de l’état du relais",
   "26f1c8878ff5e122": "Ajout…",
   "b7839c9072cf0aa7": "Ajouter une route",
-  "b807c0ec8ad11835": "Ajouter",
-  "c246e33dafd359cc": "Ajouter",
-  "6e9c8c936d00accd": "Demande d’autorisation",
-  "574d77de110f6229": "Ce lien de connexion est incomplet",
-  "44a4ac4b96c80f53": "Il manque la demande d’autorisation dans le lien. Relancez `t3 connect` dans votre terminal et ouvrez l’URL qui vient d’être affichée.",
-  "07f8d431b51259fc": "Autorisation dans le navigateur",
-  "4875506ed308b0d1": "Connexion de votre terminal",
-  "1bde34f41322fad2": "Redirection pour autoriser T3 Connect pour votre CLI…",
-  "b46b0a7d4c171cdd": "Connectez-vous pour continuer à autoriser T3 Connect pour votre CLI.",
-  "b3a5fbbe45a4bf16": "Publier",
-  "08f25beb431e8577": "Connecter des appareils",
-  "b0ad338a0a19ec63": "T3 Connect activé",
-  "550072068803281e": "Cet environnement est disponible pour vos autres appareils via T3 Connect.",
-  "383fb443fa6bb964": "Cet environnement publie l’activité des agents vers vos clients mobiles.",
-  "0dfb79192e603a95": "Configurer T3 Connect",
   "087be4f220cd9c0d": "Activation…",
-  "f60a8d6d329437a6": "Publier cet environnement",
-  "f2b1b2f5a90c10f5": "Rendez cet environnement disponible pour vos autres appareils via T3 Connect.",
-  "33a5b339776a29de": "Publier l’activité des agents",
-  "61b9f342dda10bd9": "Envoyez l’activité de cet environnement vers vos clients mobiles pour les notifications push et les Activités en direct.",
-  "597e777d938cc3f1": "Exiger l’approbation des nouveaux appareils",
-  "24cb12984b89efcc": "Les appareils qui se connectent à votre compte T3 Connect attendent qu’un appareil déjà connecté ici les approuve.",
-  "830c0d59f168e295": "Reliez vos appareils en réseau. Publiez cet environnement et connectez les autres, au même endroit.",
-  "caaf2ca5395728f5": "Ne plus afficher",
-  "a4461ecfdea68985": "Aucun autre environnement n’est encore publié sur votre compte. Publiez-en un depuis un autre appareil et il apparaîtra ici.",
-  "f86e7e678621647e": "Impossible d'ajouter la machine",
-  "8b883c038d6b98a6": "Impossible de refuser la machine",
-  "d87189f4efe88d9a": "Réessayez dans un instant.",
-  "cd54512f1e4f9f95": "Machines en attente d'ajout",
-  "d0f0ffdbc8828415": [
-    "Indiqué : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", T3 Code ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Vu depuis ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Demandé ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "Refuser",
-  "826346d0d6895dd7": "Ajouter la machine",
-  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
-  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
-  "1a8f76b3aee18b3c": "Vérification de l’installation actuelle",
-  "eff1b91c43c2b398": "En attente de l’installateur",
-  "5e9af86ca862bfd6": "Téléchargement du client relais",
-  "10380e725279d57a": "Vérification du téléchargement",
-  "a6d3f13cd3487e36": "Installation du client relais",
-  "cc1b93a186ef9ecd": "Validation de l’exécutable",
-  "3d8d39f959fa89d0": "Activation de l’installation",
-  "3b60fb128c3c1e17": "Installer le client relais ?",
-  "cf6558acffa20924": "T3 Code prépare cet environnement pour un accès sécurisé via T3 Connect.",
-  "c9916e8ceda11dc2": "T3 Code a besoin du client relais pour rendre cet environnement disponible via T3 Connect.",
-  "6ea64dac7a097177": [["step"], " sur ", ["total"]],
-  "8ad71d41ce8a808e": "Progression de l’installation du client relais",
-  "2eadb8e0944eeee6": "Gardez T3 Code ouvert pendant l’installation du client relais.",
-  "0932e0330e2f409d": "Client relais géré",
-  "09e245b0d699fee4": [
-    "T3 Code va télécharger et installer la version",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " en local."
-  ],
-  "f042fc0f38af7e57": "Télécharger et installer",
-  "07aba5247a9f1d38": [
-    "Associez T3 Chat Pro pour jusqu’à ",
-    ["pro"],
-    " tunnels, ou Premier pour jusqu’à ",
-    ["premier"],
-    "."
-  ],
-  "7904c3b668421c07": [
-    "Passez à T3 Chat Pro pour jusqu’à ",
-    ["pro"],
-    " tunnels, ou Premier pour jusqu’à ",
-    ["premier"],
-    "."
-  ],
-  "7fec460e56c58317": ["Passez à T3 Chat Premier pour jusqu’à ", ["premier"], " tunnels."],
-  "72ed38b42795f9db": [["used"], " tunnels utilisés sur ", ["limit"]],
-  "40dbbd6107c419b3": "Tunnels T3 Connect utilisés",
-  "be7772d0ebb06b2d": "Passez à Tailscale ou obtenez plus de tunnels en associant votre abonnement T3 Chat (désolé !)",
-  "a774184c3c531c9b": "Passez à Tailscale ou obtenez plus de tunnels en améliorant votre abonnement T3 Chat (désolé !)",
-  "a9a310f1ecb28055": "Passez à Tailscale ou désinscrivez un environnement que vous n’utilisez plus (désolé !)",
-  "2e8204f5adb9ab51": "Associer T3 Chat",
-  "15d0b952ce2b6cf7": "Gérer les tunnels",
-  "2851d4a61427a90d": "Vous n’avez plus de tunnels (ils nous coûtent de l’argent).",
   "923433741e1c10a2": "Connecté",
-  "55deb73d09aefc3a": "En attente d’approbation…",
   "54749e4dbf685fcb": "Reconnexion…",
   "98d972592024c01a": "Impossible d’ouvrir le lien",
   "66c2203e8ec53f5e": "Impossible d’ajouter le backend",
@@ -13575,127 +12921,7 @@
   "c9cae7bac5f42342": "Charger plus",
   "54f59582f641cbaf": "Tickets",
   "5e187b57c02408b8": "Tickets qui me sont assignés",
-  "d10b9053652c352a": "App",
-  "e97ae06dbdd1bb66": "Accès",
-  "11940688ec3a7047": "Connexion",
-  "f5ccb1b5c018dcf4": "Connectez-vous d’abord à un environnement.",
-  "035b7343f23df8b2": "T3 Connect n’est pas disponible dans cette version.",
-  "3086b6040d9dca6a": "Que peut faire l’app ?",
-  "b3ef59c48894e675": ["Que peut faire ", ["app"], " ?"],
-  "d3be0244005cb3ff": "Exécute des commandes et modifie des fichiers sans demander",
-  "832bf164aa82a72b": [
-    "Cet appareil a besoin de l’autorisation Gérer les accès sur ",
-    ["environment"],
-    "."
-  ],
-  "cf4ca2ac7999d102": ["Cet appareil ne peut pas accorder cela sur ", ["environment"], "."],
-  "c93c25f45e6809ae": ["Le T3 Connect de ", ["environment"], " est hors ligne"],
-  "9a99e1e22d33fb41": ["Impossible de vérifier T3 Connect sur ", ["environment"]],
-  "e1c4765720caf75a": "Se connecter à T3 Connect",
-  "4f22714726648d59": [
-    "Des apps comme Poke et Claude tournent dans le cloud. Elles ont besoin d’une adresse publique pour joindre ",
-    ["environment"],
-    "."
-  ],
-  "411a35d2618dc960": [
-    "T3 Connect fournit cette adresse à ",
-    ["environment"],
-    ". Chaque app nécessite toujours votre approbation."
-  ],
-  "0433d09e488ada99": ["Connectez-vous d’abord à ", ["environment"], "."],
-  "dfeb121b3d5b58c6": ["Mettez à jour T3 Code sur ", ["environment"]],
-  "77270e69fabec88c": [
-    "Cet appareil a besoin de l’autorisation Voir le relais sur ",
-    ["environment"],
-    "."
-  ],
-  "a9698336bd4db2c3": ["Correctif : ", ["fix"]],
-  "36416b5a3acb3ea3": ["Activer T3 Connect pour ", ["environment"]],
-  "764176096fdf8d5b": [
-    ["environment"],
-    " obtient une adresse https publique, sans configuration du routeur."
-  ],
-  "8997cba2abc2b94f": "Seules les apps que vous approuvez peuvent l’utiliser. Vous pouvez le désactiver dans les Paramètres.",
-  "e0ba31a8b02bd1a8": "Activer",
-  "92fb7ae87f357ba8": "Gérer les tunnels",
-  "f035d15b725e7af5": "Quand l’app ouvre la page de connexion, choisissez ce qu’elle peut faire et approuvez avec votre compte T3 Connect.",
-  "815797a8ec35954c": [
-    "Quand ",
-    ["app"],
-    " ouvre la page de connexion, choisissez ce qu’elle peut faire et approuvez avec votre compte T3 Connect."
-  ],
-  "c9891dc3d7c338f5": "URL",
-  "1f2cb8dd96ddd135": "Message",
-  "0ecdc77e7853ea0b": ["Aide de ", ["app"]],
-  "381072ded9878d44": "Retour aux commandes",
-  "8b94317e9609dcb6": "Retour à la configuration en un clic",
-  "554b98a7e91a5d4a": ["Exécutez ceci là où tourne ", ["app"], "."],
-  "a648ff3ea5ccb1f3": "Copie impossible",
-  "93669c27085bcbad": "Utilisez Configurer autrement.",
-  "f3eaa973466fdb02": ["Ouvrir ", ["app"]],
-  "2318930b1aa30de3": ["Obtenir ", ["app"]],
-  "2f522304f16766f8": ["Impossible d’obtenir un code de ", ["environment"], ". Réessayez."],
-  "f4cc620c74b7b47e": "Obtention du code…",
-  "0a4bbc41d13b74eb": "Obtenir un code",
-  "376ea36e2bc8b32e": "Nouveau code",
-  "1b458234866646f0": "Code",
-  "dc6557ee6c13281b": ["Expire ", ["time"], " · usage unique"],
-  "a25aa3b0fd78e5ae": ["Copier ", ["label"]],
-  "af036929f69c9eca": ["Associé : ", ["environments"]],
   "9ec433045537acfc": "Vérifier à nouveau",
-  "88f60e3d23ebcdd8": "Vérification de T3 Connect…",
-  "5492129175e04f8d": "Votre compte T3 Connect n’a plus de tunnels.",
-  "303d2bfe3f92dfd1": [
-    "Redémarrez T3 Code sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "82b53d699f86a160": "Quelle app ?",
-  "9df5ffc1581d2291": "Autre chose…",
-  "075d29f5f2849178": "Les apps qui exigent leur propre ID client ne peuvent pas se connecter.",
-  "73e140507fcd3678": "Configurer autrement",
-  "0297713f22ee2c52": [
-    "Code à approuver",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
-  "bf753d700be48474": "Le code a expiré.",
-  "1b5edbe56e62bc2c": "Ouvrez poke.com/integrations/new.",
-  "e9c8f29623ca868e": "Collez l’URL et ajoutez l’intégration.",
-  "bf3820a32b27b806": "Dans Claude, ouvrez Customize, puis Connectors.",
-  "1c4f80ecded69e28": "Choisissez Add custom connector et collez l’URL.",
-  "da6544f1b2a5ff37": "L’offre gratuite permet un seul connecteur personnalisé.",
-  "3e471b43f85cfdd0": "Ouvrez chatgpt.com/plugins sur le web, puis + et Add custom MCP server.",
-  "70ede01e8b33908a": "Collez l’URL. Choisissez OAuth.",
-  "1584ac6104a32261": "Créez-le en tant que plugin, puis installez-le.",
-  "012db8569358c819": "Envoyez ce message à l’un de vos Grok Bots.",
-  "28272d39ee590dff": "Partagé avec tous vos Grok Bots.",
-  "bfc01d4f6a9097b3": "Dans Gemini, ouvrez Paramètres, puis Applications connectées.",
-  "928f963f58d98b21": "Choisissez Applications personnalisées, puis Ajouter, et collez l’URL.",
-  "486501baacfef344": "Envoyez ce message à Muse.",
-  "280589b428f52764": "Dans Instinct, ouvrez Settings, puis MCP connections, si votre compte en dispose.",
-  "6241613a3f318352": "Ouvrez la Control UI, puis + et Plugins, et choisissez Add MCP server.",
-  "32d4f2bfe10b233d": "Collez l’URL, puis choisissez Streamable HTTP et OAuth.",
-  "5788fa069068d1f3": "Sélectionnez Sign in pour ce serveur dans Settings → MCP.",
-  "b1452506ac0b94fd": "Ajoutez t3code sous mcp_servers dans ~/.hermes/config.yaml, avec l’URL et auth: oauth.",
-  "42134b796d771b20": "Exécutez hermes mcp login t3code.",
-  "6ab787ab74ebe25a": "Sur un hôte distant, recollez l’URL finale quand elle vous est demandée.",
-  "e6f1128f8a926ccc": "Ajoutez un serveur MCP distant avec OAuth.",
-  "40c30cb1f107e528": ["Copier l’URL et ouvrir ", ["app"]],
-  "aad799ddb3be5d22": "URL copiée",
-  "066001599b487d19": ["Copier le message et ouvrir ", ["app"]],
-  "f4b1dbf0f214c2f8": "Message copié",
-  "1049e069e412a33c": "Impossible de joindre T3 Connect.",
   "78a3e2dfa09aa9e0": "Ce média est indisponible. Essayez de rouvrir l’aperçu.",
   "8d312dd412580772": "Reconnectez-vous à cet environnement et réessayez.",
   "8a46b319e4725444": "La copie d’image n’est pas disponible. Utilisez une connexion sécurisée du navigateur ou enregistrez l’image.",
@@ -13735,16 +12961,9 @@
   "c437138069a08cb9": "Cette image est trop grande ou n’a pas de dimensions exploitables. Essayez plutôt de l’enregistrer.",
   "4f4ef19ac038646d": "La copie d’image n’est pas disponible dans ce navigateur.",
   "d884ad0270324bcf": "Impossible de convertir l’image en PNG.",
-  "0bf62ec4a057e34d": "Connexion impossible",
-  "32597d36fc24d5f2": "Réessayez ou passez cette étape pour l’instant.",
   "f3884f4e29e50718": "Se connecter avec GitHub",
-  "4ce0ed431793c08c": "Se connecter avec Google",
-  "ac1c9d60f51adb0b": "Se connecter par e-mail",
-  "02b46c0369b573ca": "Se connecter avec une clé d’accès",
   "271368293f28803c": "Bienvenue",
   "47707c446d5d4f6b": "Passer pour l’instant",
-  "edf393ff951b533a": "Bienvenue dans T3 Code",
-  "f932a5c20cca3fa7": "Connectez-vous ci-dessous pour une expérience optimale",
   "4c55f95d7bf70897": "Impossible de lire les paramètres",
   "a88b5d1676f9a308": "Connexion en cours",
   "a57764994115b134": "Impossible de charger vos paramètres enregistrés.",
@@ -16368,7 +15587,6 @@
   "21dd63edce4ce9e5": [["host"], " est prêt via un tunnel géré par SSH."],
   "1ccb63be368ad475": [["environment"], " dispose maintenant d’un autre moyen de connexion."],
   "51b74d20061e5f02": "CODEAPPAIRAGE",
-  "4a3e39e3a6861334": "Impossible d’ajouter la route.",
   "151bdbc3fd1566aa": "Ajouter un environnement",
   "f4a7346fa861118f": "Rechercher des hôtes ou saisir devbox",
   "c1870c996d00a8f9": ["Ajouter une route vers ", ["environment"]],
@@ -16385,8 +15603,6 @@
   "b9ef8b708adba03c": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
   "e147ee6a5a38e6cd": "Hôte",
   "5e11277c0af743da": "Collez ici une URL d’appairage complète pour remplir automatiquement les deux champs.",
-  "4573320c3e8ab4b7": "Cette machine est sur votre compte T3 Connect. Utilisez-la comme route de secours.",
-  "7a790e431eace2aa": "Ajouter T3 Connect",
   "5cb52026e1ff75f1": "Hôte ou alias SSH",
   "41f365a84e96f8ec": "Chargement des hôtes…",
   "1c39480bc32ff60c": [
@@ -16684,7 +15900,6 @@
   "7a561a33e7334fdb": "ex. iPad du salon",
   "d8b7199edb364a4e": "Standard",
   "b9a29a7513949379": "Les commandes du terminal peuvent lire ou modifier des fichiers selon les autorisations du compte serveur.",
-  "cd904b1454c70227": "Ce client peut modifier les personnes autorisées à émettre des identifiants d’appairage.",
   "83415d81aad5dbb9": "Création…",
   "d15bc134303f23f2": "Par défaut",
   "814f90c6276141ed": "Configurer",
@@ -16696,7 +15911,6 @@
   "5adbfd44f824ee4e": "Joindre cette machine via",
   "ee9a4237b04b3cf5": "Pas de QR code pour ce point de terminaison. Un autre appareil qui scannerait un lien de loopback s’appellerait lui-même ; copiez plutôt l’URL pour l’utiliser sur cette machine.",
   "415be9664d98e332": "Cet appareil",
-  "ee9249732796c1e0": "Utiliser dans une autre app (MCP)",
   "fd10d26cf062a1f3": "Créer un lien",
   "1565dfce5dec4b82": "Créer un lien d’appairage",
   "b40e476b23c85e10": "Générez un lien à usage unique qu’un autre appareil peut utiliser pour s’appairer avec ce backend en tant que client autorisé.",
@@ -17176,38 +16390,6 @@
   "c4e68ca143d1cb28": "Changer de compte",
   "d356add77d113720": "Déconnecter",
   "ad6392ce4488c5dc": "Utiliser la CLI existante",
-  "a7c971fa72a5be93": "Appareils T3 Connect",
-  "9cadf972da80c2d7": ["Révoquer ", ["name"], " ?"],
-  "495adccdce09ec07": "Impossible de révoquer l’appareil",
-  "485d8d60c22f0aaa": [
-    "En attente d’approbation ·",
-    " ",
-    {
-      "t": "span",
-      "i": 1,
-      "c": {
-        "i": 2,
-        "v": "v"
-      }
-    }
-  ],
-  "03bb02ededb84783": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". N’approuvez que si l’appareil devant vous affiche ce code."
-  ],
-  "7c5eb60743d53f71": "Refuser",
-  "4fc92c62a4361578": [
-    "Approuvé depuis",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "220872060b083701": "Aucun appareil ne s’est encore connecté via T3 Connect.",
   "4de11659532e840c": "Échec",
   "1bd6cbce8aeaade3": "Non vérifié",
   "7c40c7c6662797ee": "L’API Presse-papiers n’est pas disponible pour copier les diagnostics de connexion.",
@@ -17223,10 +16405,8 @@
     }
   ],
   "30da3cd3e5597bc9": "À essayer",
-  "988aa861f1b7241d": "En savoir plus",
   "23f769dd2971059d": "Réessayer maintenant",
   "0d67a123a8dd869d": "Copier les diagnostics",
-  "6d8afa770f773281": "Ajouter une route directe",
   "cc02b788b6488cf4": "Activez l’accès réseau pour détecter Tailscale.",
   "0c2a66276421595f": "Démarrez Tailscale pour configurer l’accès HTTPS via MagicDNS.",
   "7435b85fbb6eabfe": ["Téléchargement de la mise à jour ", ["version"]],
@@ -17263,8 +16443,6 @@
   "bcc6fe6a75afe4c6": "Appareils sur votre réseau privé",
   "ceeec3aac269c31b": "Joignable de partout",
   "318e47cb88f2b022": "Clients sur cette machine",
-  "4e8cd5d0917d4178": "cet appareil",
-  "3285a72e3c54dfb1": "Appareil inconnu",
   "b09a0f4fc8e2dfd5": "Échec de la mise à jour de l’exposition réseau.",
   "423906ca882e2e7a": "Impossible de mettre à jour l’accès réseau",
   "b676c03278242d7b": "Échec de la configuration de Tailscale HTTPS.",
@@ -17300,7 +16478,6 @@
     ["environment"],
     " de cet appareil ?\nCela oublie ici son appairage, ses identifiants et ses fils en cache. Désactivez-le plutôt pour le garder enregistré."
   ],
-  "9601411b66e0e2a4": "Révoquer tous les autres clients ?",
   "f9c7065f2fcf5c40": "Activer l’accès réseau",
   "22bc67cd349cb76e": "Échec de la mise à jour du backend WSL.",
   "51ea846864fce77a": "Impossible de changer le backend WSL",
@@ -17342,7 +16519,6 @@
   "320abbac2c297ca3": "Activer l’accès réseau ?",
   "e3f8e8aa11137a18": "Désactiver l’accès réseau ?",
   "3b8f7de77090e308": "Permettez à vos autres appareils de se connecter à T3 Code via le réseau. Appairez des appareils pour leur donner accès. T3 Code va redémarrer.",
-  "c54e82dfb776c756": "Les appareils connectés via votre réseau local seront déconnectés. Les tunnels existants, comme T3 Connect ou Tailscale HTTPS, continuent de fonctionner. T3 Code va redémarrer.",
   "cbe80eca0e698d0a": "Redémarrer et activer",
   "2628614d596fcd69": "Redémarrer et désactiver",
   "a2d5eb6f5a1d67ea": "Désactiver WSL et revenir à Windows ?",
@@ -17694,22 +16870,16 @@
   "9296fad97c2a6585": "détecté",
   "aa32886149a65e0e": "par défaut",
   "9eb4c2de6252d332": "Icône",
-  "d26940b4c84bc412": "Impossible d’associer directement",
   "95634e58e3d06733": ["Supprimer la route ", ["route"], " ?"],
   "3403172ce10beda5": ["Supprimer la route ", ["route"], " ?\n", ["address"]],
   "2f45714dd2e114a0": ["Routes vers ", ["environment"], ", par ordre de préférence"],
   "e0714695efb14842": "trouvée automatiquement",
-  "7277ba8fdbec9bf4": "associé directement",
   "e61af87abfb993fc": ["Réordonner ", ["route"], ", position ", ["position"]],
   "7b7075fbefa09a51": ["Supprimer la route ", ["route"]],
   "ead3fcfb887f845b": "Ajouter une route",
   "cc0b642bad761dcd": "Utilisée",
   "9270e2da9105b813": "Connexion refusée",
-  "cae9a2562d292fb2": "Supprimé lorsque vous vous déconnectez de T3 Connect ou changez de compte.",
   "191fa21f1cfda1ef": "L’hôte a refusé la connexion de cet appareil. Appairez à nouveau cette adresse avec Ajouter une route.",
-  "1ed563e1ec14a8ef": "Associez cette adresse pour qu’elle continue de fonctionner sans T3 Connect. L’hôte affiche cet appareil dans Partage et accès.",
-  "7fb949a3145125c8": "Association…",
-  "621b9cb6cfa5b290": "Associer directement",
   "219bc3612d646a01": "Supprimer la route",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "Ce navigateur",
@@ -17807,11 +16977,6 @@
         "other": [0, " associations entrantes"]
       }
     ]
-  ],
-  "63227b6956602b1e": [
-    ["label"],
-    ", sur votre compte T3 Connect, non ajoutée à cette app. ",
-    ["status"]
   ],
   "386326d53cb75a3d": [["status"], ". Associations inconnues"],
   "c2879fcb4586a015": ["Associer ", ["label"], " à une autre machine"],
@@ -17972,7 +17137,6 @@
       }
     ]
   ],
-  "440885a7fd44b6c8": ["Ajoutez ", ["label"], " à cette app pour vous y connecter."],
   "6ee680ce140df035": "Connue uniquement par une association",
   "f9e672cf5df2d078": "Non connectée, ses associations ne sont donc pas affichées.",
   "a5a81207a4c4b080": [
@@ -18310,7 +17474,6 @@
   "6601877529f4e924": "Lignes de dossier sur deux lignes",
   "4d8fc9313e363b2d": "Ouvrez un fil dans sa propre fenêtre, depuis le menu de son titre ou par un clic droit.",
   "d5955ff43dc976f4": "Fenêtres de fil détachées",
-  "53d1365efb943e75": "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Connectez-vous à T3 Connect pour utiliser les liens invités.",
   "8d64869059ad6f90": "Liens invités",
   "612cd1682e2c6ea7": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire T3 de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
   "b43641ed4dc3539a": "Workflows",
@@ -18326,16 +17489,6 @@
   "eaa192350a5a77de": "Checkout rapide des worktrees",
   "c883c4e2a030429c": "Les machines sélectionnées utilisent des modes de retour des agents différents.",
   "81db114dcfa23e26": "Retours des agents",
-  "ec7623deed751c05": [
-    "Partagez un fil avec un invité qui le suit en direct dans un navigateur et envoie des messages que vous approuvez. Nécessite T3 Connect : connectez-vous et associez cette machine dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Partage et accès"
-    },
-    ". La désactivation arrête tous les liens invités."
-  ],
   "ce6a3933a976ac7e": [
     "Permet au panneau Appareils de louer des simulateurs et des émulateurs depuis votre propre pool",
     " ",
@@ -19560,9 +18713,6 @@
   ],
   "e3f32bcf2e8f7f4e": "Octets logiques par opération",
   "1f9cf5bf4b81c465": "Les compteurs natifs indiquent quel processus lit ou écrit. Ces compteurs applicatifs identifient des opérations T3 connues, pour relier les pics des processus à des chemins de persistance et de journalisation précis.",
-  "e3349eb2353ee27c": "L’approbation des nouveaux appareils est désactivée : un appareil révoqué connecté à votre compte T3 Connect peut donc se reconnecter de lui-même.",
-  "080160002915c666": "Exiger l’approbation des nouveaux appareils",
-  "73dd0f86f5363431": "L’appareil doit être approuvé ici avant de pouvoir se reconnecter.",
   "7df42b68a7c35187": ["Reconnexion : ", ["error"]],
   "03c0131f9b8891fe": ["Échec de la connexion : ", ["error"]],
   "217b8df0fc8e3f8c": "L’API Presse-papiers n’est pas disponible pour copier l’URL MCP.",
@@ -19599,57 +18749,14 @@
   "587680cf8c576047": ["Plus d’actions pour ", ["label"]],
   "72d9ee76f49fdc3f": "Masquer les routes",
   "ef20582ba8216c2d": "Retirer de cet appareil…",
-  "aaa7548f8f1caed4": [
-    "Tunnel connecté. Donnez cette URL à un agent hébergé, comme ChatGPT : ",
-    ["url"]
-  ],
-  "eda6494582f84615": [
-    "T3 Connect est actuellement inaccessible. Un agent hébergé pourra utiliser cette URL après le rétablissement du tunnel : ",
-    ["url"]
-  ],
-  "1172f362d3063199": ["Donnez cette URL à un agent hébergé, comme ChatGPT : ", ["url"]],
   "f43cde9caafdd870": ["Donnez cette URL à un agent exécuté sur cette machine : ", ["url"]],
   "b1c1013f48732aec": [
     "Donnez cette URL à un agent pouvant accéder à cet environnement : ",
     ["url"]
   ],
-  "b8f44a763ace96d3": "Activer T3 Connect",
-  "fc5549cab6822df0": "Votre session n’est pas autorisée à gérer l’accès T3 Connect.",
-  "9b086ada248a0cfa": "T3 Connect associé",
-  "74d6d38817869b6c": "Tunnel T3 Connect désactivé",
-  "7ef07a30b9120e57": "T3 Connect dissocié",
-  "9ce3c5d5f38998ec": "Cet environnement est disponible via T3 Connect.",
-  "5fe066e3511629ad": "Le tunnel géré a été supprimé. La publication de l’activité des agents reste activée.",
-  "6268eb400821094a": "Cet environnement n’est plus disponible via T3 Connect.",
-  "5039c51daa949346": "Activité des agents activée",
-  "bb7518996f4e5b4a": "Activité des agents désactivée",
-  "1dd3bbf9648270cd": "Cet environnement va cesser de publier l’activité des agents.",
-  "9e1e1979787e6e67": "Webhooks conservés hors ligne",
-  "2cab47bc07d1607d": "Webhooks plus conservés",
-  "f871334ad1caf132": "T3 Connect conserve les requêtes webhook jusqu’à 24 heures pendant que cet environnement est hors ligne.",
-  "286fdd2dd3d73246": "Les requêtes vers un environnement hors ligne échouent désormais. Ce qui est déjà conservé est quand même livré.",
-  "edb54d5ea6d50d9e": "Connectez-vous pour rendre cet environnement disponible sur vos autres appareils via T3 Connect.",
-  "4f96b56e5ee2e4dc": "Cet environnement a été retiré de T3 Connect. Activez-le pour l’associer à nouveau.",
-  "ab9e1df2e5b6ad0b": "T3 Connect est activé, mais les autres appareils ne peuvent pas joindre cet environnement.",
-  "62af7bbbac72b205": "T3 Connect est activé. L’accessibilité n’a pas encore été vérifiée.",
-  "fecead165d17a845": "T3 Connect est désynchronisé. Cet environnement est associé uniquement pour publier l’activité des agents, les autres appareils ne peuvent donc pas se connecter. Activez T3 Connect pour le réparer.",
-  "96c9afd98d0a44c0": "Cet environnement a été retiré de T3 Connect. Lancez `t3 connect link` sur l’hôte pour l’associer à nouveau.",
-  "a34cfac991ecd766": "Lancez `t3 connect link` sur l’hôte, puis redémarrez T3 Code sur cette machine.",
-  "6e2e0ba1e1976ebf": "Connectez-vous pour envoyer l’activité vers les notifications mobiles et les Live Activities.",
-  "ca17332d83eb1bd3": "Envoie l’activité vers les notifications mobiles et les Live Activities sans T3 Connect.",
-  "d7034d415686736e": "Publier l’activité des agents sur les clients mobiles",
-  "27a7289166eacd48": "Conserve les requêtes webhook jusqu’à 24 heures pendant que cet environnement est hors ligne, puis les livre. Désactivé : T3 Connect se contente de transférer les requêtes et ne stocke rien.",
-  "5f669fd5872b89f4": "Conserver les requêtes webhook pendant que cet environnement est hors ligne",
-  "3d1d92c9a884cd2a": "Exiger l’approbation des nouveaux appareils T3 Connect",
-  "3bcb3fc1a1c35db7": "Votre session n’est pas autorisée à gérer l’accès.",
-  "02e1b594e2acb6ed": "T3 Connect",
-  "74e07ef595e2da40": "Pour modifier ces paramètres, appairez cette connexion avec les autorisations Voir le relais et Gérer le relais.",
-  "381a8aa201ad37bb": "Cliquez sur « Ajouter un environnement » pour appairer un autre environnement, ou connectez-en un depuis T3 Connect.",
-  "65bd4de1da736b95": "Cliquez sur « Ajouter un environnement » pour appairer un autre environnement.",
   "579a261154e2db62": "Copier l’URL MCP",
   "4a1e6124e121d54f": "Copier l’ID de trace",
   "ffd3cdd328e21c9d": "Copier",
-  "8693499e957364d1": "Obtenir plus de tunnels",
   "903d91cbbe864b52": "Aucun environnement distant enregistré",
   "b7ea7dfbb8ca647c": "Di",
   "eaa3e59bdbab5a0c": "Lu",
@@ -19738,8 +18845,6 @@
   "b8e05df72428d5ee": "Renouveler cette URL de webhook ? L’URL actuelle cesse de fonctionner.",
   "54cb3102eb65bb64": "Impossible de renouveler l’URL du webhook",
   "983199e7de9c8875": "URL du webhook",
-  "9d9564b7dc8eb3e2": "Conservées jusqu’à 24 heures pendant que cet environnement est hors ligne. ",
-  "58fca99c5b0a5f3a": "Transférées en direct. Les requêtes échouent pendant que cet environnement est hors ligne. ",
   "8ff45796457632f4": ["Fil ", ["id"]],
   "9d1b5fc49478c312": "Démarré par la première exécution",
   "1855d5d0f7f62b9e": "Chaque exécution démarre un nouveau fil avec l’espace de travail et le modèle ci-dessous.",
@@ -19847,7 +18952,6 @@
   "a2caf8e617dec086": "Aucune requête pour l’instant.",
   "97528ac911519be9": "L’URL apparaît après l’enregistrement.",
   "6402ef271989506f": "Renouveler",
-  "3c09847599f21f92": "Modifier dans Partage et accès",
   "e5ba045957d50f0e": "Aucun fil trouvé.",
   "3099b310230e538b": "Supprimer le fil supprime aussi cette tâche.",
   "f225597751185044": "Exécute un prompt automatiquement à intervalle régulier, à heure fixe, une fois à une date donnée, ou à l’appel d’un webhook.",
@@ -22469,13 +21573,8 @@
   "9664d6196205ab00": "exposer backend distant appairage machine locale interfaces hôte redémarrer",
   "e40a92cba662a890": "serve magicdns point de terminaison distant sécurisé réseau",
   "da569a02e37e8e7a": "windows sous-système linux distribution second serveur projets arrêter backend windows redémarrer wsl uniquement",
-  "8e35418e7d8df684": "tunnel géré cloud autres appareils tunnels distants limite t3 chat",
   "cbd886a9eb4918dc": "URL MCP",
   "7d0153532b939385": "agents externes chatgpt claude codex hébergé bot oauth serveur adresse copier",
-  "837fdf5088c8882a": "t3 connect appareils approuver refuser confiance révoquer code d’appairage sécurité compte",
-  "8ff171e5aaff7018": "Conserver les webhooks hors ligne",
-  "60669bf712200346": "webhook automatisations file d’attente hors ligne boîte aux lettres t3 connect",
-  "2871d7ead7da3488": "mobile notifications push live activities tunnel cloud",
   "918229b38ab2c831": "Tunnel d’aperçu",
   "f3ad6fb1c4a347e5": "localhost loopback redirection de ports ouvrir sur cet appareil onglets navigateur diffusion sécurité port forwarding",
   "c9830652a255727f": "connexions serveur backend local accès distant autorisations administratives portée liens d’appairage code qr clients autorisés sessions révoquer point de terminaison",
@@ -24139,20 +23238,42 @@
   "e7b6289dc4370236": "Quelle clé est la vôtre ?",
   "4b9cf5a1cfe2b09b": [
     "ssh n'a proposé aucune clé. Si Zed a demandé s'il fallait faire confiance à la clé d'hôte de la VM, acceptez-la. Si vous n'avez pas de clé SSH, créez-en une avec ",
-    { "t": "code", "i": 1, "c": "ssh-keygen -t ed25519" },
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ssh-keygen -t ed25519"
+    },
     ", puis réessayez."
   ],
   "08c30d94d17d3be8": "Zed a proposé ces clés SSH. La VM ne laisse entrer Zed qu'avec une clé dont vous confirmez qu'elle est la vôtre, pour qu'une autre app de cet ordinateur ne puisse pas se connecter avec la sienne.",
   "a09c695ea698f3bc": "Absente de votre compte GitHub",
-  "f519a415710246e7": ["Correspond à une clé du compte GitHub ", { "i": 1, "v": "v" }],
+  "f519a415710246e7": [
+    "Correspond à une clé du compte GitHub ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "bd9f9f8b5a7ca3f1": "C'est ma clé",
   "f59bc62104b56ccb": [
     "Pour vérifier une clé, comparez-la avec",
     " ",
-    { "t": "code", "i": 1, "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub" },
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ssh-keygen -lf ~/.ssh/id_ed25519.pub"
+    },
     ". Vous pouvez retirer des clés dans Paramètres → Fils en VM."
   ],
   "22fc63d9666e6202": "Cette connexion ne peut pas autoriser de clés pour « Ouvrir la VM dans Zed ». Demandez au propriétaire du serveur.",
   "a5481b64d0715223": "Clés avec lesquelles Zed peut se connecter :",
-  "e1d9a3ea6d9df6fd": "Retirer"
+  "e1d9a3ea6d9df6fd": "Retirer",
+  "bba2220226fed4c1": "Impossible de charger la clé de preuve DPoP.",
+  "c7b0af5713f3bec3": "Cet environnement n’a pas encore d’adresse à afficher.",
+  "7f0e9cdaa3da0311": "Seul cet ordinateur peut appeler cette adresse.",
+  "37c44c4a7d92c39f": "Fonctionne partout où l’adresse de cet environnement est joignable, par exemple via Tailscale ou votre propre proxy.",
+  "fa461fd0d1c3b73d": "Aucun service d’autorisation n’est disponible pour la requête vers l’environnement.",
+  "d56e60dcdc872739": "Les appareils connectés via votre réseau local seront déconnectés. Les tunnels existants, comme Tailscale HTTPS, continuent de fonctionner. T3 Code va redémarrer.",
+  "07c495b47e27ccf6": "Partagez un fil avec un invité qui le suit en direct et envoie des messages que vous approuvez. Nécessite une adresse publique pour cette machine, que cette version ne sait pas encore configurer. Désactiver met fin à tous les liens invités.",
+  "942ef46648d0a37b": "Cliquez sur « Ajouter un environnement » pour appairer un autre environnement."
 }

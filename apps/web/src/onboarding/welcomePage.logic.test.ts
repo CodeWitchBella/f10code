@@ -132,7 +132,6 @@ describe("welcomeOffersPhone", () => {
       policy: policy({ clients: ["desktop"] }),
       offered: false,
     },
-    { name: "a policy against T3 Connect only", policy: policy({ connect: false }), offered: true },
   ])("$name: $offered", ({ offered, isPrimary = true, canPair = true, policy }) => {
     expect(welcomeOffersPhone({ isPrimary, canPair, policy })).toBe(offered);
   });

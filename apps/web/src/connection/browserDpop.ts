@@ -1,6 +1,6 @@
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
-import { DpopProof } from "@t3tools/client-runtime/relay";
+import * as DpopSigner from "@t3tools/client-runtime/dpop-signer";
 import { computeDpopJwkThumbprint, DpopPublicJwk } from "@t3tools/shared/dpop";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -22,6 +22,7 @@ export class BrowserDpopError extends Schema.TaggedError<BrowserDpopError>()("Br
 
 const isBrowserDpopError = Schema.is(BrowserDpopError);
 
+// Named for T3 Connect, which stored the key first; direct DPoP sessions are bound to it.
 const DPOP_DATABASE_NAME = "t3code:cloud-auth";
 const DPOP_DATABASE_VERSION = 1;
 const DPOP_KEY_STORE_NAME = "keys";
@@ -142,7 +143,7 @@ const generateBrowserDpopKey = Effect.gen(function* () {
 });
 
 /** The stored key, or a new one persisted on first use, as a DPoP proof key. */
-export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
+const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(function* () {
   const signature = yield* Signature.Signature;
   const stored = yield* readStoredBrowserDpopKey();
   const browserKey = stored ?? (yield* generateBrowserDpopKey);
@@ -157,11 +158,17 @@ export const loadOrCreateProofKey = Effect.fn("dpop.loadOrCreateProofKey")(funct
       signature.sign(privateKey, signingInput).pipe(
         Effect.mapError(
           (cause) =>
-            new DpopProof.DpopProofError({
+            new DpopSigner.DpopProofError({
               message: m(msg("Could not sign DPoP proof.")),
               cause,
             }),
         ),
       ),
-  } satisfies DpopProof.DpopProofKey;
+  } satisfies DpopSigner.DpopProofKey;
+});
+
+/** The browser's DPoP signer, its key kept in IndexedDB. */
+export const layerSigner = DpopSigner.layerSigner({
+  keyStore: "indexed-db",
+  loadOrCreateKey: loadOrCreateProofKey(),
 });
