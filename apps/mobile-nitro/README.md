@@ -2,13 +2,13 @@
 
 A trial port of the mobile client to [Nitro UI](https://github.com/margelo/nitro-ui) `0.4.0`, Margelo's
 Hermes renderer with UIKit/AndroidX hosts. React Native is not involved. The app reuses
-`@t3tools/client-runtime` unchanged. Only the host layers in `src/platform`, `src/connection` and
-`src/cloud` are Nitro-specific.
+`@t3tools/client-runtime` unchanged. Only the host layers in `src/platform` and `src/connection` are
+Nitro-specific.
 
-Scope: pair by link or sign in to T3 Connect; a cross-environment thread list; a thread view with
+Scope: pair by link; a cross-environment thread list; a thread view with
 markdown, collapsed work and a keyboard-following, growing composer with dictation and a model picker;
 send a message; pull requests and issues across environments, with merge, approve, state actions and
-comments; usage (cost, tokens and limits); agent notifications through T3 Connect; `t3nitro://` links
+comments; usage (cost, tokens and limits); `t3nitro://` links
 (`t3nitro-dev://` for Debug) to the RN app's paths that have a screen here; and the RN app's Settings
 list, minus pages that need native work (keyboard, language). Layout follows `apps/mobile`, and the
 colors come from its generated theme. App preferences (theme, follow-up, project grouping) live in `preferences.json` in the
@@ -121,7 +121,7 @@ Release builds compile part of the JavaScript into the binary, so they are not s
     CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build
   ```
 
-- Android: the modules have Kotlin implementations, but secure storage and Clerk are stubs.
+- Android: the modules have Kotlin implementations, but secure storage is a stub.
 
 ## Running against a dev server on another machine
 

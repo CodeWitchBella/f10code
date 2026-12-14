@@ -102,9 +102,9 @@ export function agentActivityWidgetTimeline(
       title: "T3 Code",
       subtitle:
         source.kind === "signed-out"
-          ? resolve(msg`Sign in to ${{ product: "T3 Connect" }} to see agents`)
+          ? resolve(msg("Agent activity is not available in F10 Code"))
           : source.kind === "unavailable"
-            ? resolve(msg`Couldn't reach ${{ product: "T3 Connect" }}`)
+            ? resolve(msg("Couldn't load agents"))
             : source.kind === "loading"
               ? resolve(msg("Loading agents…"))
               : resolve(msg("No active agents")),

@@ -287,13 +287,13 @@ const Preferences = Schema.Struct({
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
   threadListSnoozedShelfExpanded: Schema.Boolean,
   threadListSettledShelfExpanded: Schema.Boolean,
-  /** Accounts that chose "Don't show this again" on the post-sign-in T3 Connect sheet. */
+  /** Retired with T3 Connect; kept so saved preferences still decode. */
   connectOnboardingOptOutAccounts: Schema.Array(Schema.String),
   /** The chosen question kind filter on the Workflows Needs-you tab. */
   workflowQuestionKind: Schema.NullOr(Schema.String),
   /** Dismissed host pressure notices, per environment and pressure kind. */
   hostPressureDismissals: Schema.Array(HostPressureDismissal),
-  /** Per-environment watermark of T3 Connect devices already noticed on this phone. */
+  /** Retired with T3 Connect; kept so saved preferences still decode. */
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
   microphones: Schema.Array(MicrophoneEntrySchema),

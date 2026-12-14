@@ -33,6 +33,7 @@ import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
 import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
 import { ProjectScreen, ProjectsScreen } from "./ProjectsScreen.tsx";
 import { ProvidersScreen } from "./ProvidersScreen.tsx";
+import { AccountScreen, NotificationsScreen } from "./UnavailableScreens.tsx";
 import { ScheduledTaskBranchScreen, ScheduledTaskThreadScreen } from "./ScheduledTaskPickers.tsx";
 import { ScheduledTaskScreen, ScheduledTasksScreen } from "./ScheduledTasksScreen.tsx";
 import { SERVER_SETTINGS_TITLES, ServerSettingsScreen } from "./ServerSettingsScreen.tsx";
@@ -63,6 +64,8 @@ function standardSettings<P extends object>(Component: ComponentType<P>): Compon
 }
 
 const StandardEnvironmentScreen = standardSettings(EnvironmentScreen);
+const StandardAccountScreen = standardSettings(AccountScreen);
+const StandardNotificationsScreen = standardSettings(NotificationsScreen);
 const StandardGeneralScreen = standardSettings(GeneralScreen);
 const StandardLanguageScreen = standardSettings(LanguageScreen);
 const StandardAppearanceScreen = standardSettings(AppearanceScreen);
@@ -118,6 +121,18 @@ export function SettingsTab() {
         component={AddEnvironmentScreen}
         getId={() => "AddEnvironment"}
         options={{ title: m(msg("Add Environment")) }}
+      />
+      <SettingsStack.Screen
+        name="Account"
+        component={StandardAccountScreen}
+        getId={() => "Account"}
+        options={{ title: m(msg("Account")) }}
+      />
+      <SettingsStack.Screen
+        name="Notifications"
+        component={StandardNotificationsScreen}
+        getId={() => "Notifications"}
+        options={{ title: m(msg("Notifications")) }}
       />
       <SettingsStack.Screen
         name="General"

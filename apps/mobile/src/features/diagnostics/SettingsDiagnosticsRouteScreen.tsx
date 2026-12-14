@@ -104,6 +104,7 @@ export function SettingsDiagnosticsRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {crashReportingAvailable ? <CrashReportsSetting /> : null}
+        <ConnectionTracesSetting />
 
         <SettingsSection title={gt`Startup crashes`}>
           {state.status === "loading" ? (
@@ -197,9 +198,29 @@ function CrashReportsSetting() {
       <Text className="px-2 text-sm leading-normal text-foreground-muted">
         <T>
           When the app crashes or hits an error, it sends the error message, the stack trace, the
-          app version, and the device model and OS version to the T3 Code team. Each launch also
-          sends startup timings. Reports carry a random ID for this install.
+          app version, and the device model and OS version to the team that built this app. Each
+          launch also sends startup timings. Reports carry a random ID for this install.
         </T>
+      </Text>
+    </View>
+  );
+}
+
+function ConnectionTracesSetting() {
+  const gt = useGT();
+  return (
+    <View className="gap-3">
+      <SettingsSection title={gt`Connection diagnostics`}>
+        <SettingsSwitchRow
+          icon="point.3.connected.trianglepath.dotted"
+          label={gt`Send connection traces`}
+          disabled
+          value={false}
+          onValueChange={() => {}}
+        />
+      </SettingsSection>
+      <Text className="px-2 text-sm leading-normal text-foreground-muted">
+        {gt`Not available in F10 Code. Connection traces were only sent for the hosted relay, which F10 Code does not have.`}
       </Text>
     </View>
   );

@@ -8,7 +8,7 @@ const sections = [
     title: "Connections",
     rows: [
       { id: "environments", title: "Environments", terms: ["servers", "pair", "tailscale"] },
-      { id: "connect", title: "T3 Connect", terms: ["sign in"] },
+      { id: "account", title: "Account", terms: ["sign in"] },
     ],
   },
   {
@@ -30,7 +30,7 @@ describe("filterSettingsSections", () => {
     const result = filterSettingsSections(sections, "connections", mFallback);
     expect(result.flatMap((section) => section.rows.map((row) => row.id))).toEqual([
       "environments",
-      "connect",
+      "account",
     ]);
   });
 });
