@@ -9,6 +9,8 @@ const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
+const RTC_PAIRING_LINK_PARAMS = ["kh", "mb", "nt"] as const;
+
 const readHashParams = (url: URL): URLSearchParams =>
   new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
 
@@ -219,6 +221,15 @@ export const resolveRemotePairingTarget = (input: {
       throw new RemotePairingUrlInvalidError({
         protocol: url.protocol,
       });
+    }
+    // An end-to-end encrypted (RTC) link's code is for an environment reached over ntfy; this
+    // URL's host is only the web app that opens it, so it must never receive the code.
+    if (
+      RTC_PAIRING_LINK_PARAMS.some(
+        (param) => readHashParams(url).has(param) || url.searchParams.has(param),
+      )
+    ) {
+      throw new RemotePairingUrlInvalidError({});
     }
     const hostedPairingRequest = readHostedPairingRequest(url);
     if (hostedPairingRequest) {
