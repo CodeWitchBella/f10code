@@ -3,8 +3,8 @@
 import * as Option from "effect/Option";
 
 const COORDINATE_BYTES = 48;
-export const P384_COMPRESSED_BYTES = 1 + COORDINATE_BYTES;
-export const P384_UNCOMPRESSED_BYTES = 1 + 2 * COORDINATE_BYTES;
+const P384_COMPRESSED_BYTES = 1 + COORDINATE_BYTES;
+const P384_UNCOMPRESSED_BYTES = 1 + 2 * COORDINATE_BYTES;
 
 const P = BigInt(
   "0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff",
