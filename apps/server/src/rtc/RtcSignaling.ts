@@ -761,8 +761,9 @@ const make = Effect.gen(function* () {
                   Effect.catchCause((cause) => Effect.logError("RTC signaling stopped", cause)),
                 );
               }
-              // Turning RTC off is a way out that takes effect: every live channel closes.
-              if (desired._tag === "Off") yield* FiberSet.clear(channels);
+              // Turning RTC off, or clearing what it needs, is a way out that takes effect:
+              // every live channel closes.
+              yield* FiberSet.clear(channels);
               yield* updateStatus(() => ({
                 ...OFF_STATUS,
                 enabled: desired._tag === "Unconfigured",

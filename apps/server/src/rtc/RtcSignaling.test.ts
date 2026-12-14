@@ -566,6 +566,27 @@ describe("RtcSignaling", () => {
     }),
   );
 
+  it.live("clearing the ntfy token closes live channels like turning RTC off", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        const signaling = yield* start(harness);
+        yield* pairDevice(harness);
+        const settings = yield* ServerSettingsService.ServerSettingsService;
+        yield* settings.updateSettings({ rtcSignaling: { ntfyToken: "" } });
+        const closed = yield* Queue.take(harness.peersClosed).pipe(Effect.timeout("5 seconds"));
+        assert.strictEqual(closed.readyState, "closed");
+        const unconfigured = yield* signaling.status.pipe(
+          Stream.filter((status) => !status.configured && status.liveChannels === 0),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        );
+        assert.strictEqual(Option.getOrThrow(unconfigured).enabled, true);
+        assert.strictEqual(harness.ntfy.subscriptions(), 0);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
   it.live("a signaling test stops at ntfy's first 429 and reports the rate limit", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness;
