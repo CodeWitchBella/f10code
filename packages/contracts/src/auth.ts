@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 
 import {
@@ -87,6 +88,28 @@ export const AuthGrantScope = Schema.Literals(
 export type AuthGrantScope = typeof AuthGrantScope.Type;
 export const AuthGrantScopes = Schema.Array(AuthGrantScope);
 export type AuthGrantScopes = typeof AuthGrantScopes.Type;
+
+const RetiredRelayScope = Schema.Literals([
+  AuthRelayReadScope,
+  AuthRelayWriteScope,
+  AuthRelayConfigureScope,
+]);
+const isRetiredRelayScope = Schema.is(RetiredRelayScope);
+
+// Clients from before T3 Connect's removal still ask for `relay:*`; those grant nothing, so they
+// are dropped instead of failing the request. `review:write` stays an error.
+const AuthPairingCredentialScopes = Schema.Array(
+  Schema.Union([AuthGrantScope, RetiredRelayScope]),
+).pipe(
+  Schema.decodeTo(
+    AuthGrantScopes,
+    SchemaTransformation.transform({
+      decode: (scopes): ReadonlyArray<AuthGrantScope> =>
+        scopes.filter((scope): scope is AuthGrantScope => !isRetiredRelayScope(scope)),
+      encode: (scopes) => scopes,
+    }),
+  ),
+);
 
 const legacyScopes = new Set<AuthEnvironmentScope>([
   AuthOrchestrationReadScope,
@@ -458,7 +481,7 @@ export type AuthRevokeClientSessionInput = typeof AuthRevokeClientSessionInput.T
 
 const pairingCredentialFields = {
   label: Schema.optionalKey(TrimmedNonEmptyString),
-  scopes: Schema.optionalKey(AuthGrantScopes),
+  scopes: Schema.optionalKey(AuthPairingCredentialScopes),
 };
 
 export const AuthCreatePairingCredentialInput = Schema.Union([

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import {
+  AuthCreatePairingCredentialInput,
   AuthEnvironmentScopes,
   AuthGrantScope,
   authScopeRequiredResponse,
@@ -22,6 +23,15 @@ describe("authorization grants", () => {
 
     expect(() => decodeAuthGrantScopes(["review:write"])).toThrow();
     expect(AuthStandardClientScopes).not.toContain("review:write");
+  });
+
+  it("drops retired relay scopes from pairing requests of older clients", () => {
+    const decode = Schema.decodeUnknownSync(AuthCreatePairingCredentialInput);
+
+    expect(decode({ scopes: ["orchestration:read", "relay:read", "relay:configure"] })).toEqual({
+      scopes: ["orchestration:read"],
+    });
+    expect(() => decode({ scopes: ["review:write"] })).toThrow();
   });
 
   // Keep the pre-granular vocabulary frozen to expose compatibility regressions.
