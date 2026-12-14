@@ -472,6 +472,15 @@ export class SessionStore extends Context.Service<
       sessionId: AuthSessionId,
       proofKeyThumbprint?: string,
     ) => Effect.Effect<void, SessionCredentialVerificationError>;
+    /** A live socket's session as stored now: renewal moves its expiry, revocation removes it. */
+    readonly currentGrant: (sessionId: AuthSessionId) => Effect.Effect<
+      Option.Option<{
+        readonly method: ServerAuthSessionMethod;
+        readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+        readonly expiresAt: DateTime.DateTime;
+      }>,
+      SessionCredentialVerificationError
+    >;
     readonly revoke: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
@@ -1272,6 +1281,27 @@ const make = Effect.gen(function* () {
     return revokedSessionIds.length;
   });
 
+  const currentGrant: SessionStore["Service"]["currentGrant"] = Effect.fn(
+    "SessionStore.currentGrant",
+  )(function* (sessionId) {
+    const row = yield* getSessionRow({ sessionId }).pipe(
+      Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
+    );
+    const now = yield* DateTime.now;
+    if (
+      Option.isNone(row) ||
+      row.value.revokedAt !== null ||
+      row.value.expiresAt.epochMilliseconds <= now.epochMilliseconds
+    ) {
+      return Option.none();
+    }
+    return Option.some({
+      method: row.value.method,
+      scopes: row.value.scopes,
+      expiresAt: row.value.expiresAt,
+    });
+  });
+
   const awaitInvalidation = Effect.fn(function* (
     sessionId: AuthSessionId,
     proofKeyThumbprint?: string,
@@ -1380,6 +1410,7 @@ const make = Effect.gen(function* () {
     verifyWebSocketToken,
     listActive,
     awaitInvalidation,
+    currentGrant,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },

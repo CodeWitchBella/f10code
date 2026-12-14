@@ -153,6 +153,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 
+    it.effect("answers a socket's session query as the HTTP endpoint does, until revoked", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const reader = yield* serverAuth.issueSession({ scopes: ["orchestration:read"] });
+        yield* serverAuth.issueSession({ scopes: AuthStandardClientScopes });
+        const socket = yield* serverAuth.authenticateHttpRequest(makeBearerRequest(reader.token));
+
+        const answer = yield* serverAuth.getSessionStateFor(socket);
+        expect(answer).toEqual(
+          yield* serverAuth.getSessionState(makeBearerRequest(reader.token) as never),
+        );
+        expect(answer).toMatchObject({
+          authenticated: true,
+          sessionId: reader.sessionId,
+          scopes: ["orchestration:read"],
+        });
+
+        yield* serverAuth.revokeSession(reader.sessionId);
+        expect(yield* serverAuth.getSessionStateFor(socket)).toEqual({
+          authenticated: false,
+          auth: answer.auth,
+        });
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+    );
+
     it.effect("renews a pairing-link DPoP session in place while its device keeps using it", () =>
       Effect.gen(function* () {
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;

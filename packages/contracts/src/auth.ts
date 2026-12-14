@@ -433,6 +433,12 @@ export class AuthAccessStreamError extends Schema.TaggedError<AuthAccessStreamEr
   },
 ) {}
 
+/** A Sharing & access change over the RPC socket failed; `reason` names a refusal. */
+export class AuthAccessError extends Schema.TaggedError<AuthAccessError>()("AuthAccessError", {
+  message: Schema.String,
+  reason: Schema.optionalKey(Schema.Literal("current_session_revoke_not_allowed")),
+}) {}
+
 export class EnvironmentAuthorizationError extends Schema.TaggedError<EnvironmentAuthorizationError>()(
   "EnvironmentAuthorizationError",
   {

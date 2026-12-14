@@ -119,10 +119,19 @@ import {
 } from "./acpRegistry.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
+  AuthAccessError,
   AuthAccessStreamError,
   AuthAccessStreamEvent,
+  AuthRevokeClientSessionInput,
+  AuthRevokePairingLinkInput,
+  AuthSessionState,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
+import {
+  AuthClientSessionRevokeResult,
+  AuthOtherClientSessionsRevokeResult,
+  AuthPairingLinkRevokeResult,
+} from "./environmentHttp.ts";
 import { ClientActivityReportInput } from "./background.ts";
 import {
   FilesystemGetMetadataInput,
@@ -807,6 +816,10 @@ export const WS_METHODS = {
   subscribeServerConfig: "subscribeServerConfig",
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
+  authGetSession: "auth.getSession",
+  authRevokePairingLink: "auth.revokePairingLink",
+  authRevokeClient: "auth.revokeClient",
+  authRevokeOtherClients: "auth.revokeOtherClients",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
   rtcCreatePairingLink: "rtc.createPairingLink",
   rtcTestSignaling: "rtc.testSignaling",
@@ -2736,6 +2749,31 @@ const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   stream: true,
 });
 
+/** The caller's own session, as `/api/auth/session` answers it, for routes without HTTP. */
+const WsAuthGetSessionRpc = Rpc.make(WS_METHODS.authGetSession, {
+  payload: Schema.Struct({}),
+  success: AuthSessionState,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthRevokePairingLinkRpc = Rpc.make(WS_METHODS.authRevokePairingLink, {
+  payload: AuthRevokePairingLinkInput,
+  success: AuthPairingLinkRevokeResult,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthRevokeClientRpc = Rpc.make(WS_METHODS.authRevokeClient, {
+  payload: AuthRevokeClientSessionInput,
+  success: AuthClientSessionRevokeResult,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
+const WsAuthRevokeOtherClientsRpc = Rpc.make(WS_METHODS.authRevokeOtherClients, {
+  payload: Schema.Struct({}),
+  success: AuthOtherClientSessionsRevokeResult,
+  error: Schema.Union([AuthAccessError, EnvironmentAuthorizationError]),
+});
+
 const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTelemetry, {
   payload: Schema.Struct({}),
   success: ResourceTelemetrySnapshot,
@@ -3022,6 +3060,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
+  WsAuthGetSessionRpc,
+  WsAuthRevokePairingLinkRpc,
+  WsAuthRevokeClientRpc,
+  WsAuthRevokeOtherClientsRpc,
   WsSubscribeResourceTelemetryRpc,
   WsRtcCreatePairingLinkRpc,
   WsRtcTestSignalingRpc,

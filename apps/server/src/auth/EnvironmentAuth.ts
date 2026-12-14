@@ -439,6 +439,10 @@ export class EnvironmentAuth extends Context.Service<
     readonly getSessionState: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthSessionState, ServerAuthInternalError>;
+    /** The same answer for an already-authenticated socket, read fresh from the session store. */
+    readonly getSessionStateFor: (
+      session: Pick<AuthenticatedSession, "sessionId">,
+    ) => Effect.Effect<AuthSessionState, ServerAuthInternalError>;
     readonly createBrowserSession: (
       credential: string,
       requestMetadata: AuthClientMetadata,
@@ -890,26 +894,41 @@ export const make = Effect.gen(function* () {
     );
   };
 
+  const authenticatedSessionState = (
+    session: Pick<AuthenticatedSession, "sessionId" | "method" | "scopes" | "expiresAt">,
+  ) =>
+    ({
+      authenticated: true,
+      auth: descriptor,
+      ...authScopeResponse(session.scopes),
+      sessionMethod: session.method,
+      sessionId: session.sessionId,
+      ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
+    }) satisfies AuthSessionState;
+  const unauthenticatedSessionState = {
+    authenticated: false,
+    auth: descriptor,
+  } satisfies AuthSessionState;
+
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
     authenticateRequest(request).pipe(
-      Effect.map(
-        (session) =>
-          ({
-            authenticated: true,
-            auth: descriptor,
-            ...authScopeResponse(session.scopes),
-            sessionMethod: session.method,
-            sessionId: session.sessionId,
-            ...(session.expiresAt ? { expiresAt: DateTime.toUtc(session.expiresAt) } : {}),
-          }) satisfies AuthSessionState,
-      ),
+      Effect.map(authenticatedSessionState),
       Effect.catchIf(isServerAuthCredentialError, () =>
-        Effect.succeed({
-          authenticated: false,
-          auth: descriptor,
-        } satisfies AuthSessionState),
+        Effect.succeed(unauthenticatedSessionState),
       ),
       Effect.withSpan("EnvironmentAuth.getSessionState"),
+    );
+
+  const getSessionStateFor: EnvironmentAuth["Service"]["getSessionStateFor"] = ({ sessionId }) =>
+    sessions.currentGrant(sessionId).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => unauthenticatedSessionState,
+          onSome: (grant) => authenticatedSessionState({ sessionId, ...grant }),
+        }),
+      ),
+      Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })),
+      Effect.withSpan("EnvironmentAuth.getSessionStateFor"),
     );
 
   // DPoP exchanges and "revoke all others" take turns, so a revoke cannot land between an
@@ -1730,6 +1749,7 @@ export const make = Effect.gen(function* () {
       return Effect.succeed(descriptor);
     }),
     getSessionState,
+    getSessionStateFor,
     createBrowserSession,
     exchangeBootstrapCredentialForAccessToken,
     renewAccessToken,

@@ -45,6 +45,7 @@ import {
   AcpRegistryOperationError,
   CommandId,
   authScopeResponse,
+  AuthAccessError,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
   AuthOrchestrationOperateScope,
@@ -2439,6 +2440,8 @@ export const layerWsRpc = (
         yield* providerRegistry.refreshInstance(input.instanceId);
         return { disabled: true } as const;
       });
+      const toAuthAccessError = (error: { readonly message: string }) =>
+        new AuthAccessError({ message: error.message });
       const loadAuthAccessSnapshot = () =>
         Effect.all({
           pairingLinks: serverAuth.listPairingLinks(),
@@ -4709,6 +4712,30 @@ export const layerWsRpc = (
                 liveEvents,
               );
             }),
+          ),
+        [WS_METHODS.authGetSession]: (_input) =>
+          serverAuth.getSessionStateFor(currentSession).pipe(Effect.mapError(toAuthAccessError)),
+        [WS_METHODS.authRevokePairingLink]: (input) =>
+          serverAuth.revokePairingLink(input.id).pipe(
+            Effect.map((revoked) => ({ revoked })),
+            Effect.mapError(toAuthAccessError),
+          ),
+        [WS_METHODS.authRevokeClient]: (input) =>
+          serverAuth.revokeClientSession(currentSessionId, input.sessionId).pipe(
+            Effect.map((revoked) => ({ revoked })),
+            Effect.mapError((error) =>
+              error._tag === "ServerAuthForbiddenOperationError"
+                ? new AuthAccessError({
+                    message: error.message,
+                    reason: "current_session_revoke_not_allowed",
+                  })
+                : toAuthAccessError(error),
+            ),
+          ),
+        [WS_METHODS.authRevokeOtherClients]: (_input) =>
+          serverAuth.revokeOtherClientSessions(currentSessionId).pipe(
+            Effect.map((revokedCount) => ({ revokedCount })),
+            Effect.mapError(toAuthAccessError),
           ),
         [WS_METHODS.subscribeResourceTelemetry]: (_input) =>
           Stream.unwrap(

@@ -5,6 +5,8 @@ import {
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
+  AuthSessionId,
+  type AuthEnvironmentScope,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
@@ -144,6 +146,60 @@ describe("RPC scope middleware", () => {
     }),
   );
 });
+
+it.effect("lets any session read its own grants but only access writers revoke", () =>
+  Effect.gen(function* () {
+    const tested = [
+      WS_METHODS.authGetSession,
+      WS_METHODS.authRevokePairingLink,
+      WS_METHODS.authRevokeClient,
+      WS_METHODS.authRevokeOtherClients,
+    ] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const revoked: string[] = [];
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.authGetSession, () =>
+        Effect.succeed({ authenticated: true, auth: { policy: "remote-reachable" } } as never),
+      ),
+      group.toLayerHandler(WS_METHODS.authRevokePairingLink, ({ id }) =>
+        Effect.sync(() => revoked.push(id)).pipe(Effect.as({ revoked: true })),
+      ),
+      group.toLayerHandler(WS_METHODS.authRevokeClient, ({ sessionId }) =>
+        Effect.sync(() => revoked.push(sessionId)).pipe(Effect.as({ revoked: true })),
+      ),
+      group.toLayerHandler(WS_METHODS.authRevokeOtherClients, () =>
+        Effect.sync(() => revoked.push("others")).pipe(Effect.as({ revokedCount: 1 })),
+      ),
+    );
+    const client = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
+      );
+    const revokeEach = (rpc: Effect.Success<ReturnType<typeof client>>) => [
+      Effect.asVoid(rpc[WS_METHODS.authRevokePairingLink]({ id: "link" })),
+      Effect.asVoid(rpc[WS_METHODS.authRevokeClient]({ sessionId: AuthSessionId.make("other") })),
+      Effect.asVoid(rpc[WS_METHODS.authRevokeOtherClients]({})),
+    ];
+
+    const unscoped = yield* client([]);
+    expect((yield* unscoped[WS_METHODS.authGetSession]({})).authenticated).toBe(true);
+    for (const call of revokeEach(unscoped)) {
+      expect(yield* Effect.flip(call)).toMatchObject({
+        _tag: "EnvironmentAuthorizationError",
+        requiredPermission: AuthAccessWriteScope,
+      });
+    }
+    expect(revoked).toEqual([]);
+
+    yield* Effect.all(revokeEach(yield* client([AuthAccessWriteScope])));
+    expect(revoked).toEqual(["link", "other", "others"]);
+  }),
+);
 
 it.effect("allows issue reads but requires a source-control grant before commenting", () =>
   Effect.gen(function* () {

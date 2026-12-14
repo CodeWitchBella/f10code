@@ -118,6 +118,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksAnswerRequest]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairClient]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
+  [WS_METHODS.authRevokePairingLink]: AuthAccessWriteScope,
+  [WS_METHODS.authRevokeClient]: AuthAccessWriteScope,
+  [WS_METHODS.authRevokeOtherClients]: AuthAccessWriteScope,
   // A pairing link lets a new device in, like the pairing links Sharing & access creates.
   [WS_METHODS.rtcCreatePairingLink]: AuthAccessWriteScope,
   // The test publishes to and reads from the saved ntfy server with the saved token.
