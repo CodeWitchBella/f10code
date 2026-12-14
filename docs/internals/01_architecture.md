@@ -49,6 +49,16 @@ The event log retains only a bounded replay window, so projections cannot be reb
 from the log. Retained events must remain decodable across upgrades: schema changes affect stored
 history at startup, not just live RPC traffic.
 
+## Fork schema
+
+Upstream's migration ids belong to upstream: the migrator skips every id up to the highest
+recorded, and refuses a database whose recorded id has another name, so a fork migration in
+upstream's numbering bricks databases at the next merge. F10-only schema goes in
+[ForkMigrations](../../apps/server/src/persistence/ForkMigrations.ts), with its own ledger
+(`f10_migrations`) and numbering, run after upstream's. A fork migration may only create tables
+and indexes named `f10_*`; it never alters an upstream table. Hang fork data off upstream rows by
+key (as `f10_rtc_devices` does from `auth_sessions`) and write both in one transaction.
+
 ## Turn completion and checkpoints
 
 A provider turn ending and follow-up work settling (checkpoints, diffs, PR sync) are separate

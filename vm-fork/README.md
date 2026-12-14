@@ -27,4 +27,5 @@ Builds ship as F10 Code from f10code.app. Upstream's trademark policy requires a
 ## Keeping the fork healthy
 
 - `vp run vm:image` builds the guest image. `vp run vm:prove` proves isolation from inside a real VM thread (KVM host, one cheap Claude turn); run it after any change to VM code.
+- Fork-only database schema goes in its own migration ledger and only adds `f10_` tables; see [Fork schema](../docs/internals/01_architecture.md#fork-schema).
 - To take upstream changes, run the [`rebase`](../.agents/skills/rebase/SKILL.md) skill. It rebases in a worktree, has a subagent review isolation against the internals doc, runs `vm:prove`, and asks before force-pushing the fork.
