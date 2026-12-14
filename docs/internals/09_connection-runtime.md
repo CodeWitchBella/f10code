@@ -44,6 +44,9 @@ failure. Nothing may fall back to HTTP on such a route. The shell skips its HTTP
 socket for one; with no descriptor on the route, that subscription waits for initial configuration
 instead of pipelining with it. Code that reads an HTTP base URL directly must check
 `preparedHttpAvailable` first, because the route's base URL is a reserved name that reaches nothing.
+Session permissions and client revocation have RPC twins (`auth.getSession`, `auth.revoke*`) that
+only RTC routes use: a direct route keeps HTTP because hosts older than these RPCs still serve it,
+and every host with an RTC route has them.
 
 ## Transport health and data freshness are separate
 

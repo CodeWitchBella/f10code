@@ -16667,7 +16667,7 @@
   "72dea87608e4858d": ["Mettre à jour vers ", ["version"]],
   "8989a7161d9ee018": "Permet à d’autres appareils d’ouvrir les serveurs locaux de cette machine : onglets de navigateur chargés sur l’appareil, Ouvrir sur cet appareil et redirection de ports. Désactivé : les onglets du navigateur sont diffusés depuis cette machine.",
   "5eb790ca0f90e09a": "Autoriser le tunnel d’aperçu",
-  "6f02e281d7707f6c": "La création de liens d’appairage et la révocation de clients ne sont pas encore disponibles sur les connexions chiffrées de bout en bout.",
+  "1cede144530d82cc": "Les liens d’appairage pour les connexions directes ne peuvent pas encore être créés sur les connexions chiffrées de bout en bout. Utilisez « Appairer un appareil (chiffré de bout en bout) » ci-dessous.",
   "a353886ba6693ab7": "Clients autorisés",
   "320abbac2c297ca3": "Activer l’accès réseau ?",
   "e3f8e8aa11137a18": "Désactiver l’accès réseau ?",

@@ -10,10 +10,13 @@ import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom } from "effect/reactivity";
 
+import { connectionHttpUnavailable } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { subscribe } from "../rpc/client.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { requestGuarded, subscribe } from "../rpc/client.ts";
 import { executeConnectedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import {
   createEnvironmentCommand,
@@ -88,6 +91,18 @@ function projectAuthAccessSnapshot(
   return [snapshot, [projected]];
 }
 
+/**
+ * A route without HTTP revokes over its socket. Others keep HTTP, which hosts that predate these
+ * RPCs still serve; an RTC host always has them.
+ */
+const overSocketWithoutHttp = Effect.fn("clientRuntime.state.auth.overSocketWithoutHttp")(
+  function* <A, E1, R1, E2, R2>(rpc: Effect.Effect<A, E1, R1>, http: Effect.Effect<A, E2, R2>) {
+    const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+    const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+    return connectionHttpUnavailable(prepared) ? yield* rpc : yield* http;
+  },
+);
+
 /** Access management runs on the chosen environment with this client's own session there. */
 export function createAuthEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
@@ -104,38 +119,50 @@ export function createAuthEnvironmentAtoms<R, E>(
           request: ({ client, headers }) => client.pairingCredential({ headers, payload: input }),
         }),
     }),
-    revokePairingLink: createEnvironmentCommand(runtime, {
+    revokePairingLink: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:auth-revoke-pairing-link",
+      tag: WS_METHODS.authRevokePairingLink,
       execute: (input: AuthRevokePairingLinkInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.revokePairingLink(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.revokePairingLink({ headers, payload: input }),
-        }),
+        overSocketWithoutHttp(
+          requestGuarded(WS_METHODS.authRevokePairingLink, input),
+          executeConnectedEnvironmentHttpRequest({
+            group: "auth",
+            method: "POST",
+            url: (urls) => urls.revokePairingLink(),
+            timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+            request: ({ client, headers }) => client.revokePairingLink({ headers, payload: input }),
+          }),
+        ),
     }),
-    revokeClient: createEnvironmentCommand(runtime, {
+    revokeClient: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:auth-revoke-client",
+      tag: WS_METHODS.authRevokeClient,
       execute: (input: AuthRevokeClientSessionInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.revokeClient(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.revokeClient({ headers, payload: input }),
-        }),
+        overSocketWithoutHttp(
+          requestGuarded(WS_METHODS.authRevokeClient, input),
+          executeConnectedEnvironmentHttpRequest({
+            group: "auth",
+            method: "POST",
+            url: (urls) => urls.revokeClient(),
+            timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+            request: ({ client, headers }) => client.revokeClient({ headers, payload: input }),
+          }),
+        ),
     }),
-    revokeOtherClients: createEnvironmentCommand(runtime, {
+    revokeOtherClients: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:auth-revoke-other-clients",
-      execute: (_input: null) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.revokeOtherClients(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.revokeOtherClients({ headers }),
-        }).pipe(Effect.map((result) => result.revokedCount)),
+      tag: WS_METHODS.authRevokeOtherClients,
+      execute: (input) =>
+        overSocketWithoutHttp(
+          requestGuarded(WS_METHODS.authRevokeOtherClients, input),
+          executeConnectedEnvironmentHttpRequest({
+            group: "auth",
+            method: "POST",
+            url: (urls) => urls.revokeOtherClients(),
+            timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+            request: ({ client, headers }) => client.revokeOtherClients({ headers }),
+          }),
+        ),
     }),
     /** End-to-end encrypted pairing: the link carries the code in its fragment, never to a host. */
     rtcCreatePairingLink: createEnvironmentRpcCommand(runtime, {

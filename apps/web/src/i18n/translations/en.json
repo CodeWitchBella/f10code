@@ -16428,7 +16428,7 @@
   "72dea87608e4858d": ["Update to ", ["version"]],
   "8989a7161d9ee018": "Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.",
   "5eb790ca0f90e09a": "Allow the preview tunnel",
-  "6f02e281d7707f6c": "Creating pairing links and revoking clients isn't available over end-to-end encrypted connections yet.",
+  "1cede144530d82cc": "Pairing links for direct connections can't be created over end-to-end encrypted connections yet. Use Pair a device (end-to-end encrypted) below.",
   "a353886ba6693ab7": "Authorized clients",
   "320abbac2c297ca3": "Enable network access?",
   "e3f8e8aa11137a18": "Disable network access?",

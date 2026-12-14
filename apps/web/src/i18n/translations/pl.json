@@ -17979,7 +17979,7 @@
   "72dea87608e4858d": ["Zaktualizuj do ", ["version"]],
   "8989a7161d9ee018": "Pozwala innym urządzeniom otwierać lokalne serwery tego komputera: karty przeglądarki wczytane na urządzeniu, Otwórz na tym urządzeniu i przekierowanie portów. Wyłączone: karty przeglądarki streamują z tego komputera.",
   "5eb790ca0f90e09a": "Zezwól na tunel podglądu",
-  "6f02e281d7707f6c": "Tworzenie linków parowania i odwoływanie klientów nie jest jeszcze dostępne przez połączenia szyfrowane end-to-end.",
+  "1cede144530d82cc": "Linków parowania dla połączeń bezpośrednich nie można jeszcze tworzyć przez połączenia szyfrowane end-to-end. Użyj poniżej opcji „Sparuj urządzenie (szyfrowanie end-to-end)”.",
   "a353886ba6693ab7": "Autoryzowani klienci",
   "320abbac2c297ca3": "Włączyć dostęp do sieci?",
   "e3f8e8aa11137a18": "Wyłączyć dostęp do sieci?",

@@ -608,6 +608,8 @@ type AuthorizedClientsHeaderActionProps = {
   isRevokingOtherClients: boolean;
   onRevokeOtherClients: () => void;
   delegatableScopes: ReadonlyArray<AuthEnvironmentScope>;
+  /** Off over an end-to-end encrypted connection, which cannot create these links yet. */
+  canCreateLink?: boolean;
 };
 
 export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHeaderAction({
@@ -617,6 +619,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
   isRevokingOtherClients,
   onRevokeOtherClients,
   delegatableScopes,
+  canCreateLink = true,
 }: AuthorizedClientsHeaderActionProps) {
   const gt = useGT();
   const m = useMessages();
@@ -695,7 +698,7 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
       >
         {isRevokingOtherClients ? gt`Revoking…` : gt`Revoke others`}
       </Button>
-      {pairingDenial !== undefined ? (
+      {!canCreateLink ? null : pairingDenial !== undefined ? (
         <ManagedControl reason={pairingDenial}>
           <Button size="xs-multiline" className="max-w-full" variant="default" disabled>
             <PlusIcon className="size-3" />
@@ -704,10 +707,10 @@ export const AuthorizedClientsHeaderAction = memo(function AuthorizedClientsHead
         </ManagedControl>
       ) : null}
       <Dialog
-        open={dialogOpen && pairingDenial === undefined}
+        open={dialogOpen && canCreateLink && pairingDenial === undefined}
         onOpenChange={handlePairingDialogOpenChange}
       >
-        {pairingDenial === undefined ? (
+        {canCreateLink && pairingDenial === undefined ? (
           <DialogTrigger
             render={
               <Button size="xs-multiline" className="max-w-full" variant="default">

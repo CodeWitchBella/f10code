@@ -431,9 +431,8 @@ function ConnectionsSettingsContent({
   );
   const canReadAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope);
-  // Pairing links and revocation are HTTP requests, which an RTC route does not carry.
+  // A direct pairing link is issued over HTTP, which an RTC route does not carry.
   const accessHttpUnavailable = useEnvironmentHttpUnavailable(accessEnvironmentId);
-  const canManageClients = canWriteAccess && !accessHttpUnavailable;
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
@@ -695,17 +694,18 @@ function ConnectionsSettingsContent({
       return;
     setIsRevokingOtherDesktopClients(true);
     setDesktopAccessManagementMutationError(null);
-    const result = await revokeOtherClients({ environmentId: accessEnvironmentId, input: null });
+    const result = await revokeOtherClients({ environmentId: accessEnvironmentId, input: {} });
     if (result._tag === "Success") {
+      const { revokedCount } = result.value;
       toastManager.add({
         type: "success",
         title:
-          result.value === 1
+          revokedCount === 1
             ? gt`Revoked 1 other client`
             : gt`${plural(
-                { count: result.value },
+                { count: revokedCount },
                 {
-                  other: part`Revoked ${{ count: result.value }} clients`,
+                  other: part`Revoked ${{ count: revokedCount }} clients`,
                 },
               )}`,
         description: gt`Other paired clients will need a new pairing link before reconnecting.`,
@@ -1137,7 +1137,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       revokingClientSessionId={revokingDesktopClientSessionId}
       onRevokePairingLink={handleRevokeDesktopPairingLink}
       onRevokeClientSession={requestRevokeClientSession}
-      canRevoke={canManageClients}
+      canRevoke={canWriteAccess}
     />
   );
   const renderAuthorizedClients = () => (
@@ -1392,7 +1392,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {accessHttpUnavailable ? (
               <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
-                {gt`Creating pairing links and revoking clients isn't available over end-to-end encrypted connections yet.`}
+                {gt`Pairing links for direct connections can't be created over end-to-end encrypted connections yet. Use Pair a device (end-to-end encrypted) below.`}
               </p>
             ) : null}
             {accessEnvironment ? (
@@ -1442,9 +1442,10 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               }
               summary={summarizeAuthorizedClients(desktopClientSessions, desktopPairingLinks, m)}
               control={
-                canManageClients ? (
+                canWriteAccess ? (
                   <AuthorizedClientsHeaderAction
                     environmentId={accessEnvironmentId}
+                    canCreateLink={!accessHttpUnavailable}
                     delegatableScopes={currentSessionScopes ?? []}
                     onPairingLinkCreated={handlePairingLinkCreated}
                     clientSessions={

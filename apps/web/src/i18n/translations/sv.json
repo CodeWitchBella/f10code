@@ -16524,7 +16524,7 @@
   "72dea87608e4858d": ["Uppdatera till ", ["version"]],
   "8989a7161d9ee018": "Låter andra enheter öppna den här datorns lokala servrar: webbläsarflikar som läses in på enheten, Öppna på den här enheten och portvidarebefordran. Av: webbläsarflikar strömmas från den här datorn.",
   "5eb790ca0f90e09a": "Tillåt förhandsgranskningstunneln",
-  "6f02e281d7707f6c": "Att skapa parkopplingslänkar och återkalla klienter är ännu inte tillgängligt över end-to-end-krypterade anslutningar.",
+  "1cede144530d82cc": "Parkopplingslänkar för direkta anslutningar kan ännu inte skapas över end-to-end-krypterade anslutningar. Använd Parkoppla en enhet (end-to-end-krypterad) nedan.",
   "a353886ba6693ab7": "Auktoriserade klienter",
   "320abbac2c297ca3": "Aktivera nätverksåtkomst?",
   "e3f8e8aa11137a18": "Inaktivera nätverksåtkomst?",
