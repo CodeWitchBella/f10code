@@ -143,10 +143,8 @@ export const runSignalingChecks = Effect.fn("signalingChecks.run")(function* (co
   checks.push(
     check(
       "body-limit",
-      oversized.status !== undefined &&
-        oversized.status >= 400 &&
-        oversized.status < 500 &&
-        !isDenied(oversized.status),
+      // ntfy answers 400 when attachments are off and 413 above the request limit; 429 proves nothing.
+      oversized.status === 400 || oversized.status === 413,
       oversized.status,
     ),
   );
