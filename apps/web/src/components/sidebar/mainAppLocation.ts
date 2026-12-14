@@ -23,13 +23,7 @@ export function isSidebarUtilityPage(pathname: string) {
 // Pages the root route always renders without the app shell, so they are never
 // a page to return to. Other paths seen before auth or on a prompt-link landing
 // are still recorded; they are real app URLs, so returning to one is harmless.
-const SHELL_LESS_PATHS = new Set([
-  "/pair",
-  "/connect",
-  "/connect-agent",
-  "/approve-agent",
-  GUEST_PAGE_PATH,
-]);
+const SHELL_LESS_PATHS = new Set(["/pair", "/connect-agent", GUEST_PAGE_PATH]);
 
 export function isShellLessPage(pathname: string) {
   return SHELL_LESS_PATHS.has(pathname);

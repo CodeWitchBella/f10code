@@ -776,7 +776,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     if (confirmed === true) await removeSavedBackend(environment);
   };
 
-  const visibleDesktopPairingLinks = desktopPairingLinks;
   const updateAccessSettings = useUpdateEnvironmentSettings(accessEnvironmentId);
   const requestRevokeClientSession = (sessionId: ServerClientSessionRecord["sessionId"]) => {
     void handleRevokeDesktopClientSession(sessionId);
@@ -1111,11 +1110,11 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       managed={tailscaleHttpsEndpoint?.status === "available" ? undefined : remoteClientsDenial}
     />
   );
-  const newestPairingLink = visibleDesktopPairingLinks.find(
+  const newestPairingLink = desktopPairingLinks.find(
     (pairingLink) => pairingLink.id === newestPairingLinkId,
   );
   const renderPairingClientsList = (
-    pairingLinks: typeof visibleDesktopPairingLinks,
+    pairingLinks: typeof desktopPairingLinks,
     clientSessions: typeof desktopClientSessions,
   ) => (
     <PairingClientsList
@@ -1142,7 +1141,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           <p className="text-xs text-destructive">{desktopAccessManagementError}</p>
         </div>
       ) : null}
-      {renderPairingClientsList(visibleDesktopPairingLinks, desktopClientSessions)}
+      {renderPairingClientsList(desktopPairingLinks, desktopClientSessions)}
     </>
   );
   const renderNetworkAccessRow = () => (
@@ -1411,11 +1410,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   ? renderPairingClientsList([newestPairingLink], [])
                   : undefined
               }
-              summary={summarizeAuthorizedClients(
-                desktopClientSessions,
-                visibleDesktopPairingLinks,
-                m,
-              )}
+              summary={summarizeAuthorizedClients(desktopClientSessions, desktopPairingLinks, m)}
               control={
                 canWriteAccess ? (
                   <AuthorizedClientsHeaderAction
