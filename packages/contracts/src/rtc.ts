@@ -244,6 +244,8 @@ export const RtcSignalingCheck = Schema.Struct({
   id: RtcSignalingCheckId,
   ok: Schema.Boolean,
   httpStatus: Schema.optionalKey(Schema.Int),
+  /** Set when no request of its own tested this: it follows from the live subscription or another check's request. */
+  derivedFrom: Schema.optionalKey(Schema.Literals(["live-subscription", "other-check"])),
 });
 export type RtcSignalingCheck = typeof RtcSignalingCheck.Type;
 
@@ -257,13 +259,18 @@ export const RtcSignalingFailureCategory = Schema.Literals([
   "unauthorized",
   "forbidden",
   "protocol",
+  /** ntfy answered 429; its per-IP budget refills within about a minute. */
+  "rate_limited",
+  /** The environment's RTC keys could not be loaded. */
+  "keys_unavailable",
 ]);
 export type RtcSignalingFailureCategory = typeof RtcSignalingFailureCategory.Type;
 
 export const RtcSignalingStatus = Schema.Struct({
   enabled: Schema.Boolean,
   configured: Schema.Boolean,
-  subscription: Schema.Literals(["off", "connecting", "live", "retrying"]),
+  /** `stopped`: signaling gave up (see `lastFailure`) until the RTC settings change. */
+  subscription: Schema.Literals(["off", "connecting", "live", "retrying", "stopped"]),
   lastFailure: Schema.optionalKey(
     Schema.Struct({
       category: RtcSignalingFailureCategory,

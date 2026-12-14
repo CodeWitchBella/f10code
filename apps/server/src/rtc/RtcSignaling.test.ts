@@ -65,9 +65,14 @@ const RTC_SETTINGS = {
 const makeFakeNtfy = () => {
   const subscribers = new Set<{ topics: Set<string>; push: (line: string) => void }>();
   let nextId = 0;
+  let requests = 0;
+  let rateLimited = false;
   const encoder = new TextEncoder();
   const client = HttpClient.make((request) =>
     Effect.sync(() => {
+      requests += 1;
+      if (rateLimited)
+        return HttpClientResponse.fromWeb(request, new Response("", { status: 429 }));
       const url = new URL(request.url);
       if (request.method === "POST") {
         const topic = url.pathname.slice(1);
@@ -101,7 +106,14 @@ const makeFakeNtfy = () => {
       return HttpClientResponse.fromWeb(request, new Response(body));
     }),
   );
-  return { client, subscriptions: () => subscribers.size };
+  return {
+    client,
+    subscriptions: () => subscribers.size,
+    requests: () => requests,
+    rateLimit: () => {
+      rateLimited = true;
+    },
+  };
 };
 
 class FakeChannel implements DataChannelLike {
@@ -423,6 +435,20 @@ describe("RtcSignaling", () => {
         assert.strictEqual(harness.ntfy.subscriptions(), 0);
         const refused = yield* Effect.flip(signaling.createPairingLink({}));
         assert.strictEqual(refused.reason, "not_enabled");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.live("a signaling test stops at ntfy's first 429 and reports the rate limit", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        const signaling = yield* start(harness);
+        harness.ntfy.rateLimit();
+        const before = harness.ntfy.requests();
+        const error = yield* Effect.flip(signaling.testSignaling());
+        assert.strictEqual(error.category, "rate_limited");
+        assert.strictEqual(harness.ntfy.requests() - before, 1);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

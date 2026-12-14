@@ -808,7 +808,11 @@ const make = Effect.gen(function* () {
     const current = yield* settings.getSettings.pipe(Effect.mapError(() => fail("unavailable")));
     const desired = yield* desiredFrom({ ...current, rtcRemoteAccessEnabled: true });
     if (desired._tag !== "On") return yield* fail("not_configured");
-    return { checks: yield* withHttp(runSignalingChecks(desired.config)) };
+    const liveSubscription =
+      active?.config.identity === desired.config.identity &&
+      (yield* SubscriptionRef.get(openTopics)).size > 0;
+    const checks = yield* withHttp(runSignalingChecks({ ...desired.config, liveSubscription }));
+    return { checks };
   });
 
   return RtcSignaling.of({

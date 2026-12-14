@@ -1,11 +1,7 @@
 // An ntfy topic as a mailbox for opaque RTC signaling frames, on Effect's HttpClient so the server
 // (Node client) and browsers (FetchHttpClient) share it. ntfy is untrusted: frames are already
 // sealed, and errors never carry topics, URLs or tokens.
-import {
-  RtcMailboxTopic,
-  RtcReplyTopic,
-  type RtcSignalingFailureCategory,
-} from "@t3tools/contracts";
+import { RtcMailboxTopic, RtcReplyTopic } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Filter from "effect/Filter";
@@ -39,7 +35,13 @@ export interface NtfyFrame {
 
 export class NtfyMailboxError extends Schema.TaggedError<NtfyMailboxError>()("NtfyMailboxError", {
   operation: Schema.Literals(["publish", "subscribe"]),
-  category: Schema.Literals(["unreachable", "unauthorized", "forbidden", "protocol"]),
+  category: Schema.Literals([
+    "unreachable",
+    "unauthorized",
+    "forbidden",
+    "protocol",
+    "rate_limited",
+  ]),
   httpStatus: Schema.optionalKey(Schema.Int),
 }) {
   override get message() {
@@ -66,12 +68,18 @@ const NtfyEventJson = Schema.fromJsonString(
 );
 const decodeNtfyEvent = Schema.decodeUnknownOption(NtfyEventJson);
 
-const categoryOf = (status: number): RtcSignalingFailureCategory =>
-  status === 401 ? "unauthorized" : status === 403 ? "forbidden" : "protocol";
+const categoryOf = (status: number): NtfyMailboxError["category"] =>
+  status === 401
+    ? "unauthorized"
+    : status === 403
+      ? "forbidden"
+      : status === 429
+        ? "rate_limited"
+        : "protocol";
 
 const failure = (
   operation: NtfyMailboxError["operation"],
-  category: RtcSignalingFailureCategory,
+  category: NtfyMailboxError["category"],
   httpStatus?: number,
 ) =>
   new NtfyMailboxError({
