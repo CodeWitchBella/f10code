@@ -2,10 +2,9 @@
 
 The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. Only one ready agent is required to start.
 
-- On a fresh desktop install, it first offers an optional sign-in to T3 Connect. Signing in opens T3 Connect setup, where you choose what to share. **Skip for now** goes straight to agent setup, and you can sign in later from the bottom of the Settings sidebar.
 - Reopen it anytime from **Settings → About → Welcome page → Open**.
 - To import more projects later, open **Settings → Projects → Import projects and their threads**. It scans the environment shown there and opens the full project list; pick another environment in Settings to import from it.
-- Hosted `app.t3.codes` skips this page and prompts you to sign in to T3 Connect and run `t3 connect` on your computer instead.
+- Hosted `app.t3.codes` skips this page and shows how to pair it with your computer instead.
 
 ## Agents
 
@@ -33,7 +32,7 @@ Select **Set up** and scan the QR code to get the T3 Code app for iOS or Android
 
 1. Press **Open Sharing & access**. Your phone must be able to reach this computer over the network: in the desktop app, turn on **Network access** there, which restarts the app. If you started the server from a terminal, start it with `--lan`.
 2. Under **Authorized clients**, press **Create link** to show its QR code. Close Settings to get back to the Welcome page.
-3. In the mobile app, choose **Connect locally instead** and scan that code.
+3. In the mobile app, choose **Add environment** and scan that code.
 
 The section needs permission to manage this computer's authorized clients, and is hidden when your organization's policy blocks other devices. For access away from your network, see [Remote access](./remote-access.md).
 
