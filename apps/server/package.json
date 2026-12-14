@@ -83,6 +83,7 @@
     "tldts": "catalog:",
     "transcribe-cpp": "0.6.0",
     "undici": "catalog:",
+    "werift": "0.29.4",
     "yaml": "catalog:",
     "yauzl": "^3.4.0",
     "zod": "^4.6.5"

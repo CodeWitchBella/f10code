@@ -1,0 +1,822 @@
+// The environment's side of end-to-end encrypted signaling: one ntfy subscription over every
+// pairing and device mailbox; verified offers get a werift peer that runs the unchanged /ws route.
+// ntfy is untrusted: logs carry reason categories only, never topics, codes, tokens or SDP.
+import {
+  AuthStandardClientScopes,
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  type EnvironmentId,
+  isAllowedRtcServiceUrl,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  RtcSignalingError,
+  RtcTopicPrefix,
+  type RtcCreatePairingLinkInput,
+  type RtcCreatePairingLinkResult,
+  type RtcKnownRefusalReason,
+  type RtcMailboxTopic,
+  type RtcOffer,
+  type RtcPairOffer,
+  type RtcPublicKeys,
+  type RtcServerInfo,
+  type RtcSignalingStatus,
+  type RtcTestSignalingResult,
+  type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
+import {
+  type NtfyMailboxConfig,
+  type NtfySubscriptionEvent,
+  publish,
+  subscribeWithRetry,
+} from "@t3tools/shared/rtc/ntfyMailbox";
+import { formatRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import {
+  decodeBundleRequest,
+  encodeBundle,
+  frameKind,
+  keyBundleHash,
+  makeReplayWindow,
+  openVerified,
+  randomId,
+  RtcMessageError,
+  sealMessage,
+  type RtcKeys,
+  type VerifiedRtcPublicKeys,
+} from "@t3tools/shared/rtc/protocol";
+import {
+  SOCKET_ACK_WINDOW_QUERY_PARAM,
+  SOCKET_FRAME_PARTS_QUERY_PARAM,
+} from "@t3tools/shared/socketFrameParts";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FiberSet from "effect/FiberSet";
+import * as Filter from "effect/Filter";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { FetchHttpClient, HttpClient, HttpServerRequest } from "effect/http";
+import * as Socket from "effect/socket/Socket";
+
+import packageJson from "../../package.json" with { type: "json" };
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import type { AuthRtcPairingLinkRecord } from "../persistence/AuthPairingLinks.ts";
+import type { AuthSessionRtcDeviceRecord } from "../persistence/AuthSessions.ts";
+import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import type { WsRpcRoute } from "../wsRpcRoute.ts";
+import { RtcEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
+import { RtcPeers } from "./RtcPeers.ts";
+import { runSignalingChecks } from "./signalingChecks.ts";
+
+/** Peers answered but not yet connected, across all clients. */
+const MAX_PENDING_PEERS = 16;
+/** Pending and live channels of one session. */
+const MAX_CHANNELS_PER_SESSION = 4;
+/** Frames being opened and answered at once; more are dropped (ntfy rate limits senders too). */
+const MAX_FRAMES_IN_FLIGHT = 32;
+/** Bundle replies per pairing mailbox: a client repeats its request a few times in 15 s. */
+const BUNDLE_REPLIES_PER_WINDOW = 5;
+const BUNDLE_REPLY_WINDOW_MS = 10_000;
+/** Picks up pairing links another process (`t3 pair --rtc`) wrote to the database. */
+const RECONCILE_INTERVAL = Duration.seconds(10);
+const REFRESH_DEBOUNCE = Duration.millis(100);
+/** How long a new subscription may take to open before the one it replaces is closed anyway. */
+const SWAP_OPEN_TIMEOUT = Duration.seconds(15);
+/** A new mailbox is announced (link, pair answer) only once it is being read. */
+const MAILBOX_OPEN_TIMEOUT = Duration.seconds(15);
+const KEYS_RETRY_DELAY = Duration.seconds(30);
+/** Then signaling waits for the next settings change. */
+const KEYS_RETRY_TIMES = 20;
+const SEEN_FRAME_IDS = 512;
+
+/** The `/ws` query parameters the route reads. Anything else a client sends is dropped. */
+const WS_QUERY_PARAMS = [
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  CLIENT_CAPABILITIES_QUERY_PARAM,
+  SOCKET_ACK_WINDOW_QUERY_PARAM,
+  SOCKET_FRAME_PARTS_QUERY_PARAM,
+  "clientSurface",
+  "clientAppVersion",
+  "clientDeviceType",
+  "clientOs",
+  "clientOsMajorVersion",
+  "clientWebDeployment",
+  "clientBrowser",
+  "clientDeviceModel",
+  "clientDevice",
+  "connectionMethod",
+] as const;
+
+type Mailbox =
+  | { readonly kind: "pairing"; readonly link: AuthRtcPairingLinkRecord }
+  | { readonly kind: "device"; readonly device: AuthSessionRtcDeviceRecord };
+
+interface SignalingConfig {
+  readonly ntfy: NtfyMailboxConfig;
+  readonly ntfyUrl: string;
+  readonly topicPrefix: RtcTopicPrefix;
+  /** Compares configurations without exposing the token. */
+  readonly identity: string;
+}
+
+type Desired =
+  | { readonly _tag: "Off" }
+  | { readonly _tag: "Unconfigured" }
+  | { readonly _tag: "On"; readonly config: SignalingConfig };
+
+interface Active {
+  readonly config: SignalingConfig;
+  readonly keys: RtcKeys;
+  readonly keyHash: string;
+  readonly environmentId: EnvironmentId;
+  readonly srv: RtcServerInfo;
+}
+
+const OFF_STATUS: RtcSignalingStatus = {
+  enabled: false,
+  configured: false,
+  subscription: "off",
+  mailboxes: 0,
+  liveChannels: 0,
+};
+
+const isTopicPrefix = Schema.is(RtcTopicPrefix);
+
+export const mailboxTopic = (prefix: string, mailboxId: string): RtcMailboxTopic =>
+  `f10-in-${prefix}-${mailboxId}`;
+
+const isCompatibleQuery = (query: string) =>
+  new URLSearchParams(query).get(ORCHESTRATION_PROTOCOL_QUERY_PARAM) ===
+  String(ORCHESTRATION_PROTOCOL_VERSION);
+
+/** What `/ws` would have received, with only the parameters it reads and the channel as socket. */
+export const rtcWsRequest = (query: string, socket: DataChannelWebSocket) => {
+  const offered = new URLSearchParams(query);
+  const kept = new URLSearchParams();
+  for (const name of WS_QUERY_PARAMS) {
+    const value = offered.get(name);
+    if (value !== null) kept.set(name, value);
+  }
+  const request = HttpServerRequest.fromWeb(new Request(`http://rtc.invalid/ws?${kept}`));
+  const upgrade = Socket.fromWebSocket(
+    Effect.acquireRelease(Effect.succeed(socket as unknown as globalThis.WebSocket), (ws) =>
+      Effect.sync(() => ws.close()),
+    ),
+    { disableReconnects: true },
+  );
+  return Object.create(request, { upgrade: { value: upgrade } }) as typeof request;
+};
+
+export class RtcSignaling extends Context.Service<
+  RtcSignaling,
+  {
+    readonly status: Stream.Stream<RtcSignalingStatus>;
+    /** A plain pairing link whose mailbox is already being read, as an RTC pairing URL. */
+    readonly createPairingLink: (
+      input: RtcCreatePairingLinkInput,
+    ) => Effect.Effect<RtcCreatePairingLinkResult, RtcSignalingError>;
+    /** Checks the saved ntfy server's ACLs and limits with the saved token. */
+    readonly testSignaling: () => Effect.Effect<RtcTestSignalingResult, RtcSignalingError>;
+    /**
+     * Follows the settings and serves accepted channels through `route` until the scope closes.
+     * The `/ws` layer starts it, since that is where the route exists.
+     */
+    readonly run: (route: WsRpcRoute["Service"]) => Effect.Effect<never, never, Scope.Scope>;
+  }
+>()("t3/rtc/RtcSignaling") {}
+
+export const make = Effect.gen(function* () {
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const secretResolver = yield* SecretResolver.SecretResolver;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const sessions = yield* SessionStore.SessionStore;
+  const pairingGrants = yield* PairingGrantStore.PairingGrantStore;
+  const environmentIdentity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const environmentKeys = yield* RtcEnvironmentKeys;
+  const peers = yield* RtcPeers;
+  const httpClient = yield* HttpClient.HttpClient;
+
+  const status = yield* SubscriptionRef.make(OFF_STATUS);
+  const openTopics = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
+  const refreshRequests = yield* Queue.sliding<void>(1);
+  const replays = makeReplayWindow();
+  let active: Active | undefined;
+  let mailboxes = new Map<string, Mailbox>();
+  let pendingPeers = 0;
+  let liveChannels = 0;
+  let framesInFlight = 0;
+  const channelsPerSession = new Map<string, number>();
+  const bundleReplies = new Map<string, Array<number>>();
+  const seenFrameIds = new Set<string>();
+
+  // ntfy is untrusted: no trace headers, no redirects to somewhere else.
+  const withHttp = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+    );
+
+  const updateStatus = (patch: (current: RtcSignalingStatus) => RtcSignalingStatus) =>
+    SubscriptionRef.update(status, patch);
+  const withoutFailure = ({ lastFailure: _, ...rest }: RtcSignalingStatus): RtcSignalingStatus =>
+    rest;
+  const setCounts = updateStatus((current) => ({
+    ...current,
+    mailboxes: mailboxes.size,
+    liveChannels,
+  }));
+
+  const drop = (reason: string) => Effect.logDebug("RTC signaling dropped a message", { reason });
+
+  const desiredFrom = Effect.fn("RtcSignaling.desiredFrom")(function* (
+    current: ServerSettingsValue,
+  ): Effect.fn.Return<Desired> {
+    if (!current.rtcRemoteAccessEnabled) return { _tag: "Off" };
+    const { ntfyUrl, ntfyToken, topicPrefix } = current.rtcSignaling;
+    if (!isAllowedRtcServiceUrl(ntfyUrl) || !isTopicPrefix(topicPrefix) || ntfyToken === "") {
+      return { _tag: "Unconfigured" };
+    }
+    const token = yield* requireSettingsSecret(secretResolver, ntfyToken).pipe(
+      Effect.tapError(() => Effect.logWarning("RTC signaling could not read the ntfy token")),
+      Effect.option,
+    );
+    if (Option.isNone(token) || token.value.trim() === "") return { _tag: "Unconfigured" };
+    return {
+      _tag: "On",
+      config: {
+        ntfy: { baseUrl: ntfyUrl, token: Redacted.make(token.value) },
+        ntfyUrl,
+        topicPrefix,
+        identity: `${ntfyUrl}\0${topicPrefix}\0${token.value}`,
+      },
+    };
+  });
+
+  const sameDesired = (a: Desired, b: Desired) =>
+    a._tag === b._tag && (a._tag !== "On" || a.config.identity === (b as typeof a).config.identity);
+
+  const loadMailboxes = Effect.fn("RtcSignaling.loadMailboxes")(function* (prefix: string) {
+    const [links, devices] = yield* Effect.all([auth.listRtcPairingLinks(), auth.listRtcDevices()]);
+    const next = new Map<string, Mailbox>();
+    for (const link of links)
+      next.set(mailboxTopic(prefix, link.mailboxId), { kind: "pairing", link });
+    for (const device of devices) {
+      next.set(mailboxTopic(prefix, device.mailboxId), { kind: "device", device });
+    }
+    return next;
+  });
+
+  const allowBundleReply = Effect.fn("RtcSignaling.allowBundleReply")(function* (topic: string) {
+    const now = yield* Clock.currentTimeMillis;
+    const recent = (bundleReplies.get(topic) ?? []).filter(
+      (sentAt) => now - sentAt < BUNDLE_REPLY_WINDOW_MS,
+    );
+    const allowed = recent.length < BUNDLE_REPLIES_PER_WINDOW;
+    if (allowed) recent.push(now);
+    bundleReplies.set(topic, recent);
+    return allowed;
+  });
+
+  const answerFields = Effect.fn("RtcSignaling.answerFields")(function* (
+    context: Active,
+    offer: RtcPairOffer | RtcOffer,
+  ) {
+    return {
+      v: 1 as const,
+      env: offer.env,
+      kid: context.keys.kid,
+      iat: yield* Clock.currentTimeMillis,
+      nonce: randomId(),
+      re: offer.nonce,
+      srv: context.srv,
+    };
+  });
+
+  /** Signed and sealed like an answer, before any peer exists; a pairing refusal spends no code. */
+  const refuse = Effect.fn("RtcSignaling.refuse")(function* (
+    context: Active,
+    offer: RtcPairOffer | RtcOffer,
+    reply:
+      | {
+          readonly typ: "pair-answer";
+          readonly recipient: VerifiedRtcPublicKeys;
+          readonly code: string;
+        }
+      | { readonly typ: "answer"; readonly recipient: RtcPublicKeys },
+    error: RtcKnownRefusalReason,
+  ) {
+    const fields = { ...(yield* answerFields(context, offer)), sdp: "" as const, error };
+    const frame =
+      reply.typ === "pair-answer"
+        ? yield* sealMessage({
+            payload: { ...fields, typ: "pair-answer" },
+            sender: context.keys,
+            recipient: reply.recipient,
+            pairingCode: reply.code,
+          })
+        : yield* sealMessage({
+            payload: { ...fields, typ: "answer" },
+            sender: context.keys,
+            recipient: reply.recipient,
+          });
+    yield* withHttp(publish(context.config.ntfy, offer.reply, frame));
+    yield* drop(`refused: ${error}`);
+  });
+
+  /** Re-reads the mailbox set and waits until `topic` is in the open subscription. */
+  const awaitMailboxOpen = Effect.fn("RtcSignaling.awaitMailboxOpen")(function* (topic: string) {
+    yield* Queue.offer(refreshRequests, undefined);
+    return yield* SubscriptionRef.changes(openTopics).pipe(
+      Stream.filter((topics) => topics.has(topic)),
+      Stream.runHead,
+      Effect.timeoutOption(MAILBOX_OPEN_TIMEOUT),
+      Effect.map(Option.flatten),
+    );
+  });
+
+  const reserveChannel = (sessionId: string) => {
+    if (pendingPeers >= MAX_PENDING_PEERS) return false;
+    const count = channelsPerSession.get(sessionId) ?? 0;
+    if (count >= MAX_CHANNELS_PER_SESSION) return false;
+    pendingPeers += 1;
+    channelsPerSession.set(sessionId, count + 1);
+    return true;
+  };
+
+  const releaseChannel = (sessionId: string) => {
+    const count = (channelsPerSession.get(sessionId) ?? 1) - 1;
+    if (count <= 0) channelsPerSession.delete(sessionId);
+    else channelsPerSession.set(sessionId, count);
+  };
+
+  /**
+   * Answers, publishes the sealed answer, waits for the channel and runs `/ws` on it. Everything
+   * lives in one scope: when the route ends (socket closed, session revoked) the peer closes.
+   */
+  const connectPeer = Effect.fn("RtcSignaling.connectPeer")(function* (input: {
+    readonly context: Active;
+    readonly route: WsRpcRoute["Service"];
+    readonly offer: RtcPairOffer | RtcOffer;
+    readonly session: EnvironmentAuth.AuthenticatedSession;
+    readonly seal: (answerSdp: string) => Effect.Effect<Uint8Array, RtcMessageError>;
+  }) {
+    let pending = true;
+    let live = false;
+    const settle = Effect.sync(() => {
+      if (pending) pendingPeers -= 1;
+      pending = false;
+    });
+    yield* Effect.gen(function* () {
+      const peer = yield* peers.answer(input.offer.sdp);
+      const frame = yield* input.seal(peer.answerSdp);
+      yield* withHttp(publish(input.context.config.ntfy, input.offer.reply, frame));
+      const channel = yield* peer.channel;
+      yield* settle;
+      live = true;
+      liveChannels += 1;
+      yield* setCounts;
+      const socket = new DataChannelWebSocket(channel);
+      yield* Effect.addFinalizer(() => Effect.sync(() => socket.close()));
+      yield* input.route.serve(
+        rtcWsRequest(input.offer.query, socket),
+        Effect.succeed(input.session),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.catchTags({
+        RtcPeerError: (error) => drop(`peer ${error.stage} ${error.reason}`),
+        RtcMessageError: (error) => drop(`answer ${error.reason}`),
+        NtfyMailboxError: (error) => drop(`answer publish ${error.category}`),
+      }),
+      Effect.ensuring(
+        Effect.gen(function* () {
+          yield* settle;
+          releaseChannel(input.session.sessionId);
+          if (live) {
+            liveChannels -= 1;
+            yield* setCounts;
+          }
+        }),
+      ),
+    );
+  });
+
+  const handlePairOffer = Effect.fn("RtcSignaling.handlePairOffer")(function* (
+    context: Active,
+    route: WsRpcRoute["Service"],
+    channels: FiberSet.FiberSet<unknown, unknown>,
+    link: AuthRtcPairingLinkRecord,
+    frame: Uint8Array,
+  ) {
+    const code = link.credential;
+    const offer = yield* openVerified({
+      frame,
+      environmentId: context.environmentId,
+      typ: "pair-offer",
+      recipient: context.keys.kem,
+      pairingCode: code,
+    });
+    yield* replays.accept(offer);
+    if (!isCompatibleQuery(offer.query)) {
+      return yield* refuse(
+        context,
+        offer,
+        { typ: "pair-answer", recipient: offer.keys, code },
+        "orchestration_protocol_incompatible",
+      );
+    }
+    // Checked before the code is spent, so a busy environment leaves the link usable.
+    if (pendingPeers >= MAX_PENDING_PEERS) return yield* drop("busy");
+    const paired = yield* auth.pairRtcDevice({
+      credential: code,
+      keys: offer.keys,
+      ...(offer.label === undefined ? {} : { label: offer.label }),
+    });
+    const mb = mailboxTopic(context.config.topicPrefix, paired.mailboxId);
+    // The client reconnects there right after pairing; ntfy keeps nothing for later subscribers.
+    if (Option.isNone(yield* awaitMailboxOpen(mb))) yield* drop("device mailbox not open yet");
+    if (!reserveChannel(paired.session.sessionId)) return yield* drop("busy");
+    yield* FiberSet.run(
+      channels,
+      connectPeer({
+        context,
+        route,
+        offer,
+        session: paired.session,
+        seal: (sdp) =>
+          Effect.flatMap(answerFields(context, offer), (fields) =>
+            sealMessage({
+              payload: { ...fields, typ: "pair-answer", sdp, keys: context.keys.publicKeys, mb },
+              sender: context.keys,
+              recipient: offer.keys,
+              pairingCode: code,
+            }),
+          ),
+      }),
+    );
+  });
+
+  const handleOffer = Effect.fn("RtcSignaling.handleOffer")(function* (
+    context: Active,
+    route: WsRpcRoute["Service"],
+    channels: FiberSet.FiberSet<unknown, unknown>,
+    device: AuthSessionRtcDeviceRecord,
+    frame: Uint8Array,
+  ) {
+    const offer = yield* openVerified({
+      frame,
+      environmentId: context.environmentId,
+      typ: "offer",
+      recipient: context.keys.kem,
+      signer: device.keys,
+    });
+    // The mailbox belongs to one device: another paired device's offer is not read here.
+    if (offer.kid !== device.kid) return yield* drop("kid");
+    yield* replays.accept(offer);
+    if (!isCompatibleQuery(offer.query)) {
+      return yield* refuse(
+        context,
+        offer,
+        { typ: "answer", recipient: device.keys },
+        "orchestration_protocol_incompatible",
+      );
+    }
+    if (pendingPeers >= MAX_PENDING_PEERS) return yield* drop("busy");
+    const session = yield* auth.resumeRtcSession({ kid: device.kid, keys: device.keys });
+    if (!reserveChannel(session.sessionId)) return yield* drop("busy");
+    yield* FiberSet.run(
+      channels,
+      connectPeer({
+        context,
+        route,
+        offer,
+        session,
+        seal: (sdp) =>
+          Effect.flatMap(answerFields(context, offer), (fields) =>
+            sealMessage({
+              payload: { ...fields, typ: "answer", sdp },
+              sender: context.keys,
+              recipient: device.keys,
+            }),
+          ),
+      }),
+    );
+  });
+
+  const handleFrame = Effect.fn("RtcSignaling.handleFrame")(
+    function* (
+      context: Active,
+      route: WsRpcRoute["Service"],
+      channels: FiberSet.FiberSet<unknown, unknown>,
+      topic: string,
+      mailbox: Mailbox,
+      frame: Uint8Array,
+    ) {
+      switch (frameKind(frame)) {
+        case "bundle": {
+          // Public keys only; the client checks them against the link's `kh`.
+          if (mailbox.kind !== "pairing") return yield* drop("bundle request on a device mailbox");
+          const request = decodeBundleRequest(frame);
+          if (Option.isNone(request)) return yield* drop("malformed bundle request");
+          if (!(yield* allowBundleReply(topic))) return yield* drop("bundle rate limit");
+          const bundle = encodeBundle({
+            v: 1,
+            env: context.environmentId,
+            keys: context.keys.publicKeys,
+          });
+          return yield* withHttp(publish(context.config.ntfy, request.value.reply, bundle));
+        }
+        case "sealed":
+          return yield* mailbox.kind === "pairing"
+            ? handlePairOffer(context, route, channels, mailbox.link, frame)
+            : handleOffer(context, route, channels, mailbox.device, frame);
+        default:
+          return yield* drop("unknown frame");
+      }
+    },
+    (effect) =>
+      effect.pipe(
+        Effect.catchTags({
+          RtcMessageError: (error) => drop(error.reason),
+          NtfyMailboxError: (error) => drop(`publish ${error.category}`),
+          ServerAuthRtcPairingRefusedError: (error) => drop(`pairing ${error.reason}`),
+          ServerAuthRtcSessionUnavailableError: (error) => drop(`session ${error.reason}`),
+        }),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("RTC signaling could not handle a message", cause),
+        ),
+      ),
+  );
+
+  /** Reads the current mailbox set until the next set replaces it. */
+  const serveMailboxes = Effect.fn("RtcSignaling.serveMailboxes")(function* (
+    config: SignalingConfig,
+    route: WsRpcRoute["Service"],
+    channels: FiberSet.FiberSet<unknown, unknown>,
+  ) {
+    const handlers = yield* FiberSet.make<unknown, unknown>();
+    yield* updateStatus((current) => ({
+      ...withoutFailure(current),
+      enabled: true,
+      configured: true,
+      subscription: "connecting",
+    }));
+    const keys = yield* environmentKeys.get.pipe(
+      Effect.tapError((error) =>
+        Effect.andThen(
+          updateStatus((current) => ({ ...current, subscription: "retrying" })),
+          Effect.logError("RTC signaling could not load its keys", error),
+        ),
+      ),
+      Effect.retry({ schedule: Schedule.spaced(KEYS_RETRY_DELAY), times: KEYS_RETRY_TIMES }),
+    );
+    const environmentId = yield* environmentIdentity.getEnvironmentId;
+    const context: Active = {
+      config,
+      keys,
+      keyHash: yield* keyBundleHash(environmentId, keys.publicKeys),
+      environmentId,
+      srv: { op: ORCHESTRATION_PROTOCOL_VERSION, sv: packageJson.version },
+    };
+    active = context;
+    yield* Effect.addFinalizer(() =>
+      Effect.gen(function* () {
+        if (active === context) active = undefined;
+        mailboxes = new Map();
+        bundleReplies.clear();
+        yield* SubscriptionRef.set(openTopics, new Set());
+        yield* setCounts;
+      }),
+    );
+
+    const dispatch = Effect.fn("RtcSignaling.dispatch")(function* (
+      event: Extract<NtfySubscriptionEvent, { _tag: "Frame" }>,
+    ) {
+      const { topic, id, frame } = event.frame;
+      // Two subscriptions overlap while the mailbox set changes.
+      if (seenFrameIds.has(id)) return;
+      seenFrameIds.add(id);
+      if (seenFrameIds.size > SEEN_FRAME_IDS) {
+        seenFrameIds.delete(seenFrameIds.values().next().value!);
+      }
+      const mailbox = mailboxes.get(topic);
+      if (mailbox === undefined) return yield* drop("mailbox no longer read");
+      if (framesInFlight >= MAX_FRAMES_IN_FLIGHT) return yield* drop("busy");
+      framesInFlight += 1;
+      yield* FiberSet.run(
+        handlers,
+        handleFrame(context, route, channels, topic, mailbox, frame).pipe(
+          Effect.ensuring(Effect.sync(() => (framesInFlight -= 1))),
+        ),
+      );
+    });
+
+    let generation = 0;
+    let current: Fiber.Fiber<unknown, unknown> | undefined;
+    const resubscribe = Effect.fn("RtcSignaling.resubscribe")(function* (
+      next: Map<string, Mailbox>,
+    ) {
+      mailboxes = next;
+      for (const topic of bundleReplies.keys()) if (!next.has(topic)) bundleReplies.delete(topic);
+      yield* setCounts;
+      const mine = ++generation;
+      const previous = current;
+      if (next.size === 0) {
+        current = undefined;
+        if (previous) yield* Fiber.interrupt(previous);
+        yield* SubscriptionRef.set(openTopics, new Set());
+        // Nothing to read yet; pairing a device creates the first mailbox.
+        return yield* updateStatus((status) => ({
+          ...withoutFailure(status),
+          subscription: "live",
+        }));
+      }
+      const topics = [...next.keys()];
+      const opened = yield* Deferred.make<void>();
+      const onEvent = Effect.fn("RtcSignaling.onSubscriptionEvent")(function* (
+        event: NtfySubscriptionEvent,
+      ) {
+        if (event._tag === "Frame") return yield* dispatch(event);
+        if (event._tag === "Open") yield* Deferred.succeed(opened, undefined);
+        if (mine !== generation) return;
+        if (event._tag === "Open") {
+          yield* SubscriptionRef.set(openTopics, new Set(topics));
+          yield* updateStatus((status) => ({ ...withoutFailure(status), subscription: "live" }));
+        } else {
+          yield* SubscriptionRef.set(openTopics, new Set());
+          yield* updateStatus((status) => ({
+            ...status,
+            subscription: "retrying",
+            lastFailure: {
+              category: event.error.category,
+              ...(event.error.httpStatus === undefined
+                ? {}
+                : { httpStatus: event.error.httpStatus }),
+            },
+          }));
+        }
+      });
+      current = yield* subscribeWithRetry(config.ntfy, topics).pipe(
+        Stream.runForEach(onEvent),
+        withHttp,
+        Effect.forkScoped,
+      );
+      // Overlap: the old subscription keeps reading until the new one is open.
+      yield* Deferred.await(opened).pipe(Effect.timeout(SWAP_OPEN_TIMEOUT), Effect.ignore);
+      if (previous) yield* Fiber.interrupt(previous);
+    });
+
+    const sameTopics = (a: Map<string, Mailbox>, b: Map<string, Mailbox>) =>
+      a.size === b.size && [...a.keys()].every((topic) => b.has(topic));
+
+    const refreshTriggers: ReadonlyArray<Stream.Stream<unknown>> = [
+      Stream.make(undefined),
+      Stream.tick(RECONCILE_INTERVAL),
+      Stream.fromQueue(refreshRequests),
+      pairingGrants.streamChanges,
+      sessions.streamChanges.pipe(Stream.filter((change) => change.type === "clientRemoved")),
+    ];
+    yield* Stream.mergeAll(refreshTriggers, { concurrency: "unbounded" }).pipe(
+      Stream.debounce(REFRESH_DEBOUNCE),
+      Stream.mapEffect(() =>
+        loadMailboxes(config.topicPrefix).pipe(
+          Effect.tapError((error) =>
+            Effect.logWarning("RTC signaling could not list mailboxes", error),
+          ),
+          Effect.option,
+        ),
+      ),
+      Stream.filterMap(
+        Filter.fromPredicateOption((next: Option.Option<Map<string, Mailbox>>) => next),
+      ),
+      Stream.changesWith(sameTopics),
+      Stream.runForEach(resubscribe),
+    );
+    return yield* Effect.never;
+  });
+
+  const run: RtcSignaling["Service"]["run"] = Effect.fn("RtcSignaling.run")(
+    function* (route) {
+      const channels = yield* FiberSet.make<unknown, unknown>();
+      const settingsChanges = Stream.unwrap(
+        Effect.gen(function* () {
+          const changes = yield* settings.subscribeChanges;
+          const current = yield* settings.getSettings.pipe(Effect.option);
+          return Option.isSome(current)
+            ? Stream.concat(Stream.make(current.value), changes)
+            : changes;
+        }),
+      );
+      yield* settingsChanges.pipe(
+        Stream.mapEffect(desiredFrom),
+        Stream.changesWith(sameDesired),
+        Stream.switchMap((desired) =>
+          Stream.fromEffect(
+            Effect.gen(function* () {
+              if (desired._tag === "On") {
+                return yield* Effect.scoped(serveMailboxes(desired.config, route, channels)).pipe(
+                  Effect.catchCause((cause) => Effect.logError("RTC signaling stopped", cause)),
+                );
+              }
+              // Turning RTC off is a way out that takes effect: every live channel closes.
+              if (desired._tag === "Off") yield* FiberSet.clear(channels);
+              yield* updateStatus(() => ({
+                ...OFF_STATUS,
+                enabled: desired._tag === "Unconfigured",
+                liveChannels,
+              }));
+            }),
+          ),
+        ),
+        Stream.runDrain,
+      );
+      return yield* Effect.never;
+    },
+    Effect.catchCause((cause) => Effect.logError("RTC signaling stopped", cause)),
+    Effect.andThen(Effect.never),
+  );
+
+  const fail = (reason: RtcSignalingError["reason"]) => new RtcSignalingError({ reason });
+
+  const createPairingLink: RtcSignaling["Service"]["createPairingLink"] = Effect.fn(
+    "RtcSignaling.createPairingLink",
+  )(function* (input) {
+    const current = yield* settings.getSettings.pipe(Effect.mapError(() => fail("unavailable")));
+    if (!current.rtcRemoteAccessEnabled) return yield* fail("not_enabled");
+    const context = active;
+    if (context === undefined) {
+      return yield* (yield* desiredFrom(current))._tag === "On"
+        ? fail("unavailable")
+        : fail("not_configured");
+    }
+    const webAppUrl = current.rtcSignaling.webAppUrl;
+    if (webAppUrl === "") return yield* fail("web_app_url_missing");
+    if (!isAllowedRtcServiceUrl(webAppUrl)) return yield* fail("web_app_url_invalid");
+
+    const issued = yield* auth
+      .createPairingLink({
+        subject: "one-time-token",
+        scopes: input.scopes ?? AuthStandardClientScopes,
+        ...(input.label === undefined ? {} : { label: input.label }),
+      })
+      .pipe(Effect.mapError(() => fail("pairing_link_failed")));
+    const revoke = auth.revokePairingLink(issued.id).pipe(Effect.ignore);
+    const link = (yield* auth
+      .listRtcPairingLinks()
+      .pipe(Effect.mapError(() => fail("pairing_link_failed")))).find(
+      (candidate) => candidate.id === issued.id,
+    );
+    if (link === undefined) return yield* Effect.andThen(revoke, fail("pairing_link_failed"));
+    const topic = mailboxTopic(context.config.topicPrefix, link.mailboxId);
+    const url = formatRtcPairingLink(webAppUrl, {
+      token: issued.credential,
+      kh: context.keyHash,
+      nt: context.config.ntfyUrl,
+      mb: topic,
+    });
+    if (Option.isNone(url)) return yield* Effect.andThen(revoke, fail("pairing_link_failed"));
+
+    if (Option.isNone(yield* awaitMailboxOpen(topic))) {
+      const failure = (yield* SubscriptionRef.get(status)).lastFailure;
+      yield* revoke;
+      return yield* new RtcSignalingError({
+        reason: "unavailable",
+        ...(failure === undefined ? {} : failure),
+      });
+    }
+    return { pairingLinkId: issued.id, url: url.value, expiresAt: issued.expiresAt };
+  });
+
+  const testSignaling: RtcSignaling["Service"]["testSignaling"] = Effect.fn(
+    "RtcSignaling.testSignaling",
+  )(function* () {
+    const current = yield* settings.getSettings.pipe(Effect.mapError(() => fail("unavailable")));
+    const desired = yield* desiredFrom({ ...current, rtcRemoteAccessEnabled: true });
+    if (desired._tag !== "On") return yield* fail("not_configured");
+    return { checks: yield* withHttp(runSignalingChecks(desired.config)) };
+  });
+
+  return RtcSignaling.of({
+    status: SubscriptionRef.changes(status),
+    createPairingLink,
+    testSignaling,
+    run,
+  });
+});
+
+export const layer = Layer.effect(RtcSignaling, make);

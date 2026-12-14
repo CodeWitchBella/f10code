@@ -1,0 +1,429 @@
+import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import {
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+  ORCHESTRATION_PROTOCOL_VERSION,
+  type RtcPairingLinkFragment,
+  type EnvironmentId,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts";
+import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import { publish, subscribe } from "@t3tools/shared/rtc/ntfyMailbox";
+import { parseRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import {
+  encodeBundleRequest,
+  generateRtcKeys,
+  newReplyTopic,
+  openVerified,
+  randomId,
+  RtcMessageError,
+  sealMessage,
+  verifyBundle,
+  type RtcKeys,
+  type VerifiedRtcPublicKeys,
+} from "@t3tools/shared/rtc/protocol";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as References from "effect/References";
+import * as Stream from "effect/Stream";
+import { HttpClient, HttpClientResponse, HttpServerResponse } from "effect/http";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as SecretResolver from "../secrets/SecretResolver.ts";
+import * as ServerSettingsService from "../serverSettings.ts";
+import type { WsRpcRoute } from "../wsRpcRoute.ts";
+import { layer as layerEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
+import { RtcPeers } from "./RtcPeers.ts";
+import * as RtcSignaling from "./RtcSignaling.ts";
+
+const NTFY_URL = "https://ntfy.test";
+const COMPATIBLE_QUERY = `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
+const ANONYMOUS = { baseUrl: NTFY_URL };
+
+const RTC_SETTINGS = {
+  rtcRemoteAccessEnabled: true,
+  rtcSignaling: {
+    ntfyUrl: NTFY_URL,
+    ntfyToken: "tk_environment",
+    topicPrefix: "prefix",
+    webAppUrl: "https://app.test",
+  },
+} satisfies ServerSettingsPatch;
+
+/** ntfy as the spec configures it: no cache, so only live subscribers get a message. */
+const makeFakeNtfy = () => {
+  const subscribers = new Set<{ topics: Set<string>; push: (line: string) => void }>();
+  let nextId = 0;
+  const encoder = new TextEncoder();
+  const client = HttpClient.make((request) =>
+    Effect.sync(() => {
+      const url = new URL(request.url);
+      if (request.method === "POST") {
+        const topic = url.pathname.slice(1);
+        const message =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        const line = `${JSON.stringify({ id: `m${++nextId}`, event: "message", topic, message })}\n`;
+        for (const subscriber of subscribers) {
+          if (subscriber.topics.has(topic)) subscriber.push(line);
+        }
+        return HttpClientResponse.fromWeb(request, new Response("{}"));
+      }
+      const topics = new Set(
+        url.pathname
+          .slice(1)
+          .replace(/\/json$/, "")
+          .split(","),
+      );
+      let subscriber: { topics: Set<string>; push: (line: string) => void } | undefined;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          subscriber = { topics, push: (line) => controller.enqueue(encoder.encode(line)) };
+          subscribers.add(subscriber);
+          controller.enqueue(
+            encoder.encode(`${JSON.stringify({ id: `o${++nextId}`, event: "open" })}\n`),
+          );
+        },
+        cancel() {
+          if (subscriber) subscribers.delete(subscriber);
+        },
+      });
+      return HttpClientResponse.fromWeb(request, new Response(body));
+    }),
+  );
+  return { client, subscriptions: () => subscribers.size };
+};
+
+class FakeChannel implements DataChannelLike {
+  readyState = "open";
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
+  private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+  send() {}
+  close() {
+    if (this.readyState === "closed") return;
+    this.readyState = "closed";
+    for (const listener of this.listeners.get("close") ?? []) listener({});
+  }
+  addEventListener(type: string, listener: (event: unknown) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+}
+
+const makeHarness = Effect.gen(function* () {
+  const ntfy = makeFakeNtfy();
+  const drops = yield* Queue.unbounded<string>();
+  const peersClosed = yield* Queue.unbounded<FakeChannel>();
+  const served = yield* Queue.unbounded<EnvironmentAuth.AuthenticatedSession>();
+  const routeEnds = yield* Deferred.make<void>();
+
+  const peers = Layer.succeed(RtcPeers, {
+    answer: () =>
+      Effect.gen(function* () {
+        const channel = new FakeChannel();
+        yield* Effect.addFinalizer(() => Queue.offer(peersClosed, channel));
+        return { answerSdp: "v=0\r\nanswer", channel: Effect.succeed(channel) };
+      }),
+  });
+  const route: WsRpcRoute["Service"] = {
+    serve: (_request, authenticate) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(served, yield* Effect.orDie(authenticate));
+        // Revocation ends the real route through awaitInvalidation; ws.test.ts covers that part.
+        yield* Deferred.await(routeEnds);
+        return HttpServerResponse.empty();
+      }),
+  };
+  const layerAuth = EnvironmentAuth.layer.pipe(
+    Layer.provide(ManagedPolicy.layerTest()),
+    Layer.provideMerge(ServerEnvironment.layerIdentity),
+  );
+  const layer = RtcSignaling.layer.pipe(
+    Layer.provideMerge(layerEnvironmentKeys),
+    Layer.provideMerge(layerAuth),
+    Layer.provide(peers),
+    Layer.provideMerge(SecretResolver.layer),
+    Layer.provideMerge(ServerSettingsService.layer.pipe(Layer.provide(ManagedPolicy.layerTest()))),
+    Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, ntfy.client)),
+    Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-rtc-test-" })),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer)),
+  );
+  const logger = Logger.layer([
+    Logger.make(({ message }) => {
+      const [text, attributes] = message as ReadonlyArray<unknown>;
+      if (text === "RTC signaling dropped a message") {
+        Queue.offerUnsafe(drops, (attributes as { reason: string }).reason);
+      }
+    }),
+  ]);
+  return {
+    ntfy,
+    peersClosed,
+    served,
+    routeEnds,
+    route,
+    layer: Layer.mergeAll(layer, logger, Layer.succeed(References.MinimumLogLevel, "Debug")),
+    awaitDrop: (reason: string) =>
+      Effect.gen(function* () {
+        while ((yield* Queue.take(drops)) !== reason) {}
+      }).pipe(Effect.timeout("5 seconds")),
+  };
+});
+
+type Harness = Effect.Success<typeof makeHarness>;
+
+/** Starts signaling and waits until it reads its (empty) mailbox set. */
+const start = Effect.fn("test.start")(function* (harness: Harness) {
+  const signaling = yield* RtcSignaling.RtcSignaling;
+  const settings = yield* ServerSettingsService.ServerSettingsService;
+  yield* settings.start;
+  yield* settings.updateSettings(RTC_SETTINGS);
+  yield* Effect.forkScoped(signaling.run(harness.route));
+  yield* signaling.status.pipe(
+    Stream.filter((status) => status.subscription === "live"),
+    Stream.runHead,
+    Effect.timeout("5 seconds"),
+  );
+  return signaling;
+});
+
+const newLink = Effect.fn("test.newLink")(function* () {
+  const signaling = yield* RtcSignaling.RtcSignaling;
+  const { url } = yield* signaling.createPairingLink({});
+  const parsed = parseRtcPairingLink(url);
+  assert.strictEqual(parsed._tag, "Valid");
+  return (parsed as { readonly fragment: RtcPairingLinkFragment }).fragment;
+});
+
+/** Subscribes to a fresh reply topic, publishes `frame` to `mailbox`, returns the first reply. */
+const exchange = Effect.fn("test.exchange")(function* (
+  mailbox: string,
+  frame: (reply: string) => Effect.Effect<Uint8Array, RtcMessageError>,
+) {
+  const reply = newReplyTopic();
+  const replies = yield* subscribe(ANONYMOUS, [reply]);
+  yield* publish(ANONYMOUS, mailbox, yield* frame(reply));
+  return Option.getOrThrow(
+    Option.flatten(yield* Stream.runHead(replies).pipe(Effect.timeoutOption("5 seconds"))),
+  ).frame;
+}, Effect.scoped);
+
+const pairOffer = Effect.fn("test.pairOffer")(function* (input: {
+  readonly link: RtcPairingLinkFragment;
+  readonly client: RtcKeys;
+  readonly environment: { readonly env: EnvironmentId; readonly keys: VerifiedRtcPublicKeys };
+  readonly reply: string;
+  readonly code?: string;
+  readonly iat?: number;
+  readonly nonce?: string;
+  readonly query?: string;
+}) {
+  return yield* sealMessage({
+    payload: {
+      v: 1,
+      typ: "pair-offer",
+      env: input.environment.env,
+      kid: input.client.kid,
+      iat: input.iat ?? (yield* Clock.currentTimeMillis),
+      nonce: input.nonce ?? randomId(),
+      sdp: "v=0\r\noffer",
+      reply: input.reply as never,
+      query: input.query ?? COMPATIBLE_QUERY,
+      keys: input.client.publicKeys,
+    },
+    sender: input.client,
+    recipient: input.environment.keys,
+    pairingCode: input.code ?? input.link.token,
+  });
+});
+
+const environmentKeys = Effect.fn("test.environmentKeys")(function* (link: RtcPairingLinkFragment) {
+  const bundle = yield* exchange(link.mb, (reply) =>
+    Effect.succeed(encodeBundleRequest({ reply: reply as never })),
+  );
+  return yield* verifyBundle(bundle, link.kh);
+});
+
+const unspentLinks = Effect.flatMap(EnvironmentAuth.EnvironmentAuth, (auth) =>
+  Effect.map(auth.listRtcPairingLinks(), (links) => links.length),
+);
+
+describe("RtcSignaling", () => {
+  it.live(
+    "pairs over a link, reconnects on the device mailbox, and closes peers when the route ends",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        yield* Effect.gen(function* () {
+          yield* start(harness);
+          const link = yield* newLink();
+          const environment = yield* environmentKeys(link);
+          const client = yield* generateRtcKeys();
+
+          const answerFrame = yield* exchange(link.mb, (reply) =>
+            pairOffer({ link, client, environment, reply }),
+          );
+          const answer = yield* openVerified({
+            frame: answerFrame,
+            environmentId: environment.env,
+            typ: "pair-answer",
+            recipient: client.kem,
+            pairingCode: link.token,
+            signer: environment.keys,
+          });
+          assert.ok("mb" in answer && answer.sdp === "v=0\r\nanswer");
+          assert.deepStrictEqual(answer.srv.op, ORCHESTRATION_PROTOCOL_VERSION);
+          const paired = yield* Queue.take(harness.served);
+          assert.strictEqual(paired.proofKeyThumbprint, client.kid);
+          assert.strictEqual(yield* unspentLinks, 0);
+
+          const reconnect = yield* exchange((answer as { mb: string }).mb, (reply) =>
+            Effect.flatMap(Clock.currentTimeMillis, (iat) =>
+              sealMessage({
+                payload: {
+                  v: 1,
+                  typ: "offer",
+                  env: environment.env,
+                  kid: client.kid,
+                  iat,
+                  nonce: randomId(),
+                  sdp: "v=0\r\noffer",
+                  reply: reply as never,
+                  query: COMPATIBLE_QUERY,
+                },
+                sender: client,
+                recipient: environment.keys,
+              }),
+            ),
+          );
+          const resumed = yield* openVerified({
+            frame: reconnect,
+            environmentId: environment.env,
+            typ: "answer",
+            recipient: client.kem,
+            signer: environment.keys,
+          });
+          assert.strictEqual(resumed.typ, "answer");
+          assert.strictEqual((yield* Queue.take(harness.served)).sessionId, paired.sessionId);
+
+          yield* Deferred.succeed(harness.routeEnds, undefined);
+          const closed = [
+            yield* Queue.take(harness.peersClosed),
+            yield* Queue.take(harness.peersClosed),
+          ];
+          assert.deepStrictEqual(
+            closed.map((channel) => channel.readyState),
+            ["closed", "closed"],
+          );
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.live(
+    "drops pair-offers with a wrong code, a stale iat, a replayed nonce or a spent code",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        yield* Effect.gen(function* () {
+          yield* start(harness);
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const link = yield* newLink();
+          const environment = yield* environmentKeys(link);
+          const client = yield* generateRtcKeys();
+          const reply = newReplyTopic();
+          const send = (frame: Uint8Array) => publish(ANONYMOUS, link.mb, frame);
+
+          yield* send(yield* pairOffer({ link, client, environment, reply, code: "ABCDEFGHJKLM" }));
+          yield* harness.awaitDrop("unopened");
+          const stale = (yield* Clock.currentTimeMillis) - 61_000;
+          yield* send(yield* pairOffer({ link, client, environment, reply, iat: stale }));
+          yield* harness.awaitDrop("stale");
+          assert.strictEqual(yield* unspentLinks, 1);
+
+          // Both arrive before the spent link's mailbox leaves the set: only one may pair.
+          const first = yield* pairOffer({ link, client, environment, reply });
+          const second = yield* pairOffer({ link, client, environment, reply });
+          yield* send(first);
+          yield* send(first);
+          yield* send(second);
+          yield* harness.awaitDrop("replay");
+          yield* harness.awaitDrop("pairing invalid_credential");
+          yield* Queue.take(harness.served);
+          assert.strictEqual((yield* auth.listRtcDevices()).length, 1);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it.live("refuses an incompatible client with a sealed answer before spending the code", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        yield* start(harness);
+        const link = yield* newLink();
+        const environment = yield* environmentKeys(link);
+        const client = yield* generateRtcKeys();
+        const refusal = yield* exchange(link.mb, (reply) =>
+          pairOffer({
+            link,
+            client,
+            environment,
+            reply,
+            query: `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=0`,
+          }),
+        );
+        const opened = yield* openVerified({
+          frame: refusal,
+          environmentId: environment.env,
+          typ: "pair-answer",
+          recipient: client.kem,
+          pairingCode: link.token,
+          signer: environment.keys,
+        });
+        assert.deepStrictEqual(
+          { error: "error" in opened ? opened.error : undefined, sdp: opened.sdp },
+          { error: "orchestration_protocol_incompatible", sdp: "" },
+        );
+        assert.strictEqual(yield* unspentLinks, 1);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.live("turning RTC off closes live channels and stops reading mailboxes", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        const signaling = yield* start(harness);
+        const link = yield* newLink();
+        const environment = yield* environmentKeys(link);
+        const client = yield* generateRtcKeys();
+        yield* exchange(link.mb, (reply) => pairOffer({ link, client, environment, reply }));
+        yield* Queue.take(harness.served);
+
+        const settings = yield* ServerSettingsService.ServerSettingsService;
+        yield* settings.updateSettings({ rtcRemoteAccessEnabled: false });
+        assert.strictEqual((yield* Queue.take(harness.peersClosed)).readyState, "closed");
+        const off = yield* signaling.status.pipe(
+          Stream.filter((status) => !status.enabled && status.liveChannels === 0),
+          Stream.runHead,
+          Effect.timeout("5 seconds"),
+        );
+        assert.strictEqual(Option.getOrThrow(off).subscription, "off");
+        assert.strictEqual(harness.ntfy.subscriptions(), 0);
+        const refused = yield* Effect.flip(signaling.createPairingLink({}));
+        assert.strictEqual(refused.reason, "not_enabled");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+});

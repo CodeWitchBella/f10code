@@ -282,6 +282,7 @@ export class RtcSignalingError extends Schema.TaggedError<RtcSignalingError>()(
       "not_enabled",
       "not_configured",
       "web_app_url_missing",
+      "web_app_url_invalid",
       "unavailable",
       "pairing_link_failed",
     ]),

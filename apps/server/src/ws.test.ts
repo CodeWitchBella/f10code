@@ -100,6 +100,9 @@ import * as Context from "effect/Context";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
+import * as RtcSignaling from "./rtc/RtcSignaling.ts";
+import { WsRpcRoute } from "./wsRpcRoute.ts";
+import { DataChannelWebSocket, type DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
 import * as Ws from "./ws.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
@@ -1606,8 +1609,26 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+/** An open data channel whose `close` is observable, as werift's would be. */
+class FakeDataChannel implements DataChannelLike {
+  readyState = "open";
+  bufferedAmount = 0;
+  bufferedAmountLowThreshold = 0;
+  private readonly closeListeners: Array<(event: unknown) => void> = [];
+  send() {}
+  close() {
+    if (this.readyState === "closed") return;
+    this.readyState = "closed";
+    for (const listener of this.closeListeners) listener({});
+  }
+  addEventListener(type: string, listener: (event: unknown) => void) {
+    if (type === "close") this.closeListeners.push(listener);
+  }
+}
+
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 export const layerUnusedConfigRpcServices = Layer.mergeAll(
+  Layer.mock(RtcSignaling.RtcSignaling)({ run: () => Effect.never }),
   Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1815,6 +1836,75 @@ it.live.each([
       );
       assert.equal(socket.extensions, extensions);
     }).pipe(Effect.scoped),
+);
+
+it.live("revoking a session closes its live RTC data channel", () =>
+  Effect.gen(function* () {
+    const connected = yield* Deferred.make<void>();
+    const revoked = yield* Deferred.make<void>();
+    const disconnected = yield* Deferred.make<void>();
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ServerBrowser.ServerBrowser)({
+        profileReporter: Effect.succeed(() => Effect.void),
+      }),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(SessionStore.SessionStore)({
+        cookieName: "rtc-revocation-test",
+        legacyCookieName: undefined,
+        markConnected: () => Deferred.succeed(connected, undefined),
+        markDisconnected: () => Deferred.succeed(disconnected, undefined),
+        awaitInvalidation: () => Deferred.await(revoked),
+      }),
+      Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(VcsProcess.VcsProcess)({}),
+      ProviderInstallationGate.layer,
+      FetchHttpClient.layer,
+    );
+    const context = yield* Layer.build(
+      HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+        Layer.provideMerge(
+          NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
+        ),
+        Layer.provide(services),
+        Layer.provide(layerConfigSources),
+      ),
+    );
+    const route = Context.get(context, WsRpcRoute);
+    const channel = new FakeDataChannel();
+    const socket = new DataChannelWebSocket(channel);
+    const served = yield* route
+      .serve(
+        RtcSignaling.rtcWsRequest(
+          `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+          socket,
+        ),
+        Effect.succeed({
+          sessionId: AuthSessionId.make("rtc-revocation-test"),
+          subject: "one-time-token",
+          method: "dpop-access-token",
+          scopes: [],
+          proofKeyThumbprint: "rtc1:revocation-test",
+        }),
+      )
+      .pipe(Effect.scoped, Effect.forkChild);
+    yield* Deferred.await(connected);
+    assert.equal(channel.readyState, "open");
+
+    yield* Deferred.succeed(revoked, undefined);
+    yield* Fiber.join(served);
+    yield* Deferred.await(disconnected);
+    assert.equal(channel.readyState, "closed");
+    assert.equal(socket.readyState, 3);
+  }).pipe(Effect.scoped),
 );
 
 it.effect.each([

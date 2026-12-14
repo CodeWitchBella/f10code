@@ -46,6 +46,9 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import * as SandboxMode from "./sandboxMode.ts";
+import * as RtcEnvironmentKeys from "./rtc/RtcEnvironmentKeys.ts";
+import * as RtcPeers from "./rtc/RtcPeers.ts";
+import * as RtcSignaling from "./rtc/RtcSignaling.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -1008,6 +1011,11 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(layerServerSettings),
+  Layer.provide(
+    RtcSignaling.layer.pipe(
+      Layer.provide(Layer.mergeAll(RtcPeers.layer, RtcEnvironmentKeys.layer)),
+    ),
+  ),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),

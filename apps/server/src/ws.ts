@@ -136,7 +136,6 @@ import {
   type PullRequestRef,
   WS_METHODS,
   WsRpcGroup,
-  RtcSignalingError,
 } from "@t3tools/contracts";
 import {
   HttpRouter,
@@ -249,6 +248,7 @@ import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts
 import * as SandboxMode from "./sandboxMode.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
+import * as RtcSignaling from "./rtc/RtcSignaling.ts";
 import { WsRpcRoute } from "./wsRpcRoute.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -2218,6 +2218,7 @@ export const layerWsRpc = (
       const hostResources = yield* HostResources.HostResources;
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
+      const rtcSignaling = yield* RtcSignaling.RtcSignaling;
       // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
       const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
         currentSession.scopes.includes(AuthOrchestrationOperateScope)
@@ -4721,19 +4722,9 @@ export const layerWsRpc = (
               Stream.concat(Stream.make(latest), changes),
             ),
           ),
-        // This build has no RTC signaling yet: it reports itself off.
-        [WS_METHODS.rtcCreatePairingLink]: (_input) =>
-          Effect.fail(new RtcSignalingError({ reason: "not_enabled" })),
-        [WS_METHODS.rtcTestSignaling]: (_input) =>
-          Effect.fail(new RtcSignalingError({ reason: "not_enabled" })),
-        [WS_METHODS.rtcSubscribeStatus]: (_input) =>
-          Stream.make({
-            enabled: false,
-            configured: false,
-            subscription: "off" as const,
-            mailboxes: 0,
-            liveChannels: 0,
-          }),
+        [WS_METHODS.rtcCreatePairingLink]: (input) => rtcSignaling.createPairingLink(input),
+        [WS_METHODS.rtcTestSignaling]: (_input) => rtcSignaling.testSignaling(),
+        [WS_METHODS.rtcSubscribeStatus]: (_input) => rtcSignaling.status,
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
       const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
@@ -4944,7 +4935,16 @@ export const layer = Layer.unwrap(
     type ServeServices = Exclude<Effect.Services<ReturnType<typeof serve>>, Scope.Scope>;
     // Captured once so routes without an HTTP request (RTC data channels) see what /ws sees.
     const serveContext = yield* Effect.context<ServeServices>();
-    return Layer.merge(
+    const route = WsRpcRoute.of({
+      serve: Effect.fnUntraced(function* (request, authenticate) {
+        // The caller's scope, not the layer's: the socket closes when this connection ends.
+        const scope = yield* Effect.scope;
+        return yield* serve(request, authenticate).pipe(
+          Effect.provideContext(Context.add(serveContext, Scope.Scope, scope)),
+        );
+      }),
+    });
+    return Layer.mergeAll(
       HttpRouter.add(
         "GET",
         "/ws",
@@ -4954,11 +4954,11 @@ export const layer = Layer.unwrap(
           return yield* serve(request, serverAuth.authenticateWebSocketUpgrade(request, "rpc"));
         }),
       ),
-      Layer.succeed(WsRpcRoute, {
-        serve: Effect.fnUntraced(function* (request, authenticate) {
-          return yield* serve(request, authenticate).pipe(Effect.provideContext(serveContext));
-        }),
-      }),
+      Layer.succeed(WsRpcRoute, route),
+      // RTC data channels run this route, so signaling starts where the route exists.
+      Layer.effectDiscard(
+        Effect.flatMap(RtcSignaling.RtcSignaling, (rtc) => Effect.forkScoped(rtc.run(route))),
+      ),
     );
   }),
 ).pipe(Layer.provide(NpmRelease.layer));
