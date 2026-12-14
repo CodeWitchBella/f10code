@@ -1729,6 +1729,16 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("outside agents chatgpt claude codex hosted bot oauth server address copy")],
   },
   {
+    id: "rtc-remote-access",
+    title: msg("End-to-end encrypted remote access"),
+    to: "/settings/access",
+    searchTerms: [
+      msg(
+        "webrtc ntfy signaling e2e encrypted pair a device qr code topic prefix token web app url experimental",
+      ),
+    ],
+  },
+  {
     id: "preview-tunnel",
     title: msg("Preview tunnel"),
     to: "/settings/access",

@@ -128,6 +128,7 @@ export interface ServerClientSessionRecord {
   readonly lastConnectedAt: string | null;
   readonly connected: boolean;
   readonly current: boolean;
+  readonly transport?: "rtc" | undefined;
 }
 
 type ServerAuthGateState =

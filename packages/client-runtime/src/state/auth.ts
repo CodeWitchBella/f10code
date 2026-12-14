@@ -15,7 +15,12 @@ import { Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { subscribe } from "../rpc/client.ts";
 import { executeConnectedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
-import { createEnvironmentCommand, createEnvironmentSubscriptionAtomFamily } from "./runtime.ts";
+import {
+  createEnvironmentCommand,
+  createEnvironmentRpcCommand,
+  createEnvironmentRpcSubscriptionAtomFamily,
+  createEnvironmentSubscriptionAtomFamily,
+} from "./runtime.ts";
 
 const ACCESS_REQUEST_TIMEOUT_MS = 8_000;
 
@@ -131,6 +136,20 @@ export function createAuthEnvironmentAtoms<R, E>(
           timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
           request: ({ client, headers }) => client.revokeOtherClients({ headers }),
         }).pipe(Effect.map((result) => result.revokedCount)),
+    }),
+    /** End-to-end encrypted pairing: the link carries the code in its fragment, never to a host. */
+    rtcCreatePairingLink: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:rtc-create-pairing-link",
+      tag: WS_METHODS.rtcCreatePairingLink,
+    }),
+    rtcTestSignaling: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:rtc-test-signaling",
+      tag: WS_METHODS.rtcTestSignaling,
+    }),
+    rtcStatus: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:rtc-status",
+      tag: WS_METHODS.rtcSubscribeStatus,
+      idleTtlMs: 0,
     }),
     accessChanges: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:auth-access-changes",

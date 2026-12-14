@@ -12,6 +12,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { type EnvironmentId, resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import {
+  connectionRouteId,
   connectionRoutes,
   hasSavedBearerRoute,
   connectionErrorText,
@@ -50,6 +51,7 @@ import {
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
 import { environmentCatalog } from "~/connection/catalog";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { isLoopbackHostname } from "~/environments/primary/target";
 import { type EnvironmentPresentation } from "~/state/environments";
 import { APP_VERSION } from "~/branding";
@@ -195,7 +197,27 @@ export function SavedBackendListRow({
     connectedTarget,
   });
   const machineKind = resolveEnvironmentMachineKind(environment.serverConfig);
-  const routeCount = connectionRoutes(environment.entry).length;
+  const routes = connectionRoutes(environment.entry);
+  const routeCount = routes.length;
+  const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "Remove route");
+  // Keys lost for the encrypted route leave the environment's other routes working.
+  const removeLostRtcRoutes = async () => {
+    const rtcRouteIds = routes.flatMap((route) =>
+      route.target._tag === "RtcConnectionTarget" ? [connectionRouteId(route.target)] : [],
+    );
+    if (rtcRouteIds.length === 0 || rtcRouteIds.length === routeCount) {
+      onRemove(environment);
+      return;
+    }
+    const confirmed = await requestConfirmDialog(
+      gt`Remove the end-to-end encrypted route to ${{ environment: environment.label }}? Its other routes stay.`,
+      { variant: "destructive" },
+    );
+    if (confirmed !== true) return;
+    for (const routeId of rtcRouteIds) {
+      await removeRoute({ environmentId, routeId });
+    }
+  };
   const subtitleText = [
     environmentTransportLabel(environment, connectedTarget, messages),
     // The headline below names the failure in full.
@@ -329,7 +351,7 @@ export function SavedBackendListRow({
               onRetry={() => void retryNow(environmentId)}
               onRemove={
                 connectionState.lastFailure?.failureCause === "rtc_keys_missing"
-                  ? () => onRemove(environment)
+                  ? () => void removeLostRtcRoutes()
                   : undefined
               }
             />

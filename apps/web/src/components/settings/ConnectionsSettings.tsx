@@ -56,6 +56,8 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
+import { RtcRemoteAccessSettings } from "./RtcRemoteAccessSettings";
+import { countRtcDevices, suggestRtcWebAppUrl } from "./RtcRemoteAccessSettings.logic";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -1401,6 +1403,25 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
+          {accessEnvironment?.connection.phase === "connected" ? (
+            <RtcRemoteAccessSettings
+              environmentId={accessEnvironmentId}
+              canWriteAccess={canWriteAccess}
+              rtcDeviceCount={
+                canReadAccess && authAccessChanges.data?.type === "snapshot"
+                  ? countRtcDevices(desktopClientSessions)
+                  : null
+              }
+              webAppUrlSuggestion={suggestRtcWebAppUrl([
+                ...(isPrimaryAccess
+                  ? desktopAdvertisedEndpoints.map((endpoint) => endpoint.httpBaseUrl)
+                  : []),
+                accessEnvironment.displayUrl,
+                desktopBridge ? null : window.location.origin,
+              ])}
+              delegatableScopes={currentSessionScopes ?? []}
+            />
+          ) : null}
           {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection
               id="authorized-clients"
