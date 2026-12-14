@@ -415,6 +415,8 @@ export class SessionStore extends Context.Service<
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
       readonly renewalWindow?: Duration.Duration;
+      /** Set for a device paired over RTC; `proofKeyThumbprint` is then its key id. */
+      readonly rtcDevice?: AuthSessions.AuthSessionRtcDevice;
     }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
     /** Trades a renewable token, even an expired one, for a fresh token on the same session. */
     readonly renew: (
@@ -484,6 +486,16 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<number, SessionCredentialInternalError>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
+    readonly listRtcDevices: () => Effect.Effect<
+      ReadonlyArray<AuthSessions.AuthSessionRtcDeviceRecord>,
+      SessionCredentialInternalError
+    >;
+    readonly rtcDeviceByKeyId: (
+      kid: string,
+    ) => Effect.Effect<
+      Option.Option<AuthSessions.AuthSessionRtcDeviceRecord>,
+      SessionCredentialInternalError
+    >;
   }
 >()("t3/auth/SessionStore") {}
 
@@ -641,6 +653,7 @@ const make = Effect.gen(function* () {
         expiresAt: row.value.expiresAt,
         lastConnectedAt: row.value.lastConnectedAt,
         connected,
+        ...(row.value.transport === undefined ? {} : { transport: row.value.transport }),
       }),
     );
   });
@@ -770,6 +783,7 @@ const make = Effect.gen(function* () {
         issuedAt,
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+        ...(input?.rtcDevice ? { rtcDevice: input.rtcDevice } : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
@@ -807,6 +821,7 @@ const make = Effect.gen(function* () {
           expiresAt: sessionExpiresAt,
           lastConnectedAt: null,
           connected: false,
+          ...(input?.rtcDevice ? { transport: "rtc" as const } : {}),
         }),
       );
 
@@ -1171,6 +1186,7 @@ const make = Effect.gen(function* () {
           expiresAt: row.expiresAt,
           lastConnectedAt: row.lastConnectedAt,
           connected: connectedSessions.has(row.sessionId),
+          ...(row.transport === undefined ? {} : { transport: row.transport }),
         }),
       );
     },
@@ -1334,6 +1350,24 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const listRtcDevices: SessionStore["Service"]["listRtcDevices"] = Effect.fn(
+    "SessionStore.listRtcDevices",
+  )(function* () {
+    const now = yield* DateTime.now;
+    return yield* authSessions
+      .listLiveRtcDevices({ now })
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
+  });
+
+  const rtcDeviceByKeyId: SessionStore["Service"]["rtcDeviceByKeyId"] = Effect.fn(
+    "SessionStore.rtcDeviceByKeyId",
+  )(function* (kid) {
+    const now = yield* DateTime.now;
+    return yield* authSessions
+      .getLiveRtcDevice({ kid, now })
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
+  });
+
   return SessionStore.of({
     cookieName,
     legacyCookieName,
@@ -1354,6 +1388,8 @@ const make = Effect.gen(function* () {
     revokeByProofKey,
     markConnected,
     markDisconnected,
+    listRtcDevices,
+    rtcDeviceByKeyId,
   });
 });
 

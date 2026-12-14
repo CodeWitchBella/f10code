@@ -17,6 +17,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -83,6 +84,15 @@ export class BootstrapCredentialScopeNotGrantedError extends Schema.TaggedError<
   }
 }
 
+export class BootstrapCredentialNotRtcPairableError extends Schema.TaggedError<BootstrapCredentialNotRtcPairableError>()(
+  "BootstrapCredentialNotRtcPairableError",
+  {},
+) {
+  override get message(): string {
+    return "Only a plain pairing link can pair a device over RTC.";
+  }
+}
+
 export const BootstrapCredentialInvalidError = Schema.Union([
   UnknownBootstrapCredentialError,
   ExpiredBootstrapCredentialError,
@@ -131,7 +141,7 @@ export class PairingCredentialIssueError extends Schema.TaggedError<PairingCrede
 export class PairingCredentialRandomGenerationError extends Schema.TaggedError<PairingCredentialRandomGenerationError>()(
   "PairingCredentialRandomGenerationError",
   {
-    operation: Schema.Literals(["generate-id", "generate-token"]),
+    operation: Schema.Literals(["generate-id", "generate-token", "generate-rtc-mailbox"]),
     cause: Schema.Defect(),
   },
 ) {
@@ -259,6 +269,23 @@ export class PairingGrantStore extends Context.Service<
         readonly allowedSubject?: string;
       },
     ) => Effect.Effect<BootstrapGrant, BootstrapCredentialError>;
+    /**
+     * Spends a plain, unbound pairing link for an RTC device. Other grants (desktop bootstrap,
+     * startup, approval, peer-link and key-bound codes) are refused without being spent.
+     */
+    readonly consumeRtcPairingLink: (
+      credential: string,
+    ) => Effect.Effect<
+      BootstrapGrant,
+      | BootstrapCredentialInvalidError
+      | BootstrapCredentialNotRtcPairableError
+      | BootstrapCredentialInternalError
+    >;
+    /** Unspent links an RTC client can pair with, with their pairing mailboxes. Never sent to clients. */
+    readonly listRtcPairingLinks: () => Effect.Effect<
+      ReadonlyArray<AuthPairingLinks.AuthRtcPairingLinkRecord>,
+      BootstrapCredentialInternalError
+    >;
   }
 >()("t3/auth/PairingGrantStore") {}
 
@@ -278,6 +305,8 @@ type ConsumeResult =
     };
 
 const DEFAULT_ONE_TIME_TOKEN_TTL_MINUTES = Duration.minutes(5);
+/** Links from "Pair a device", the CLI and peer client pairing; other subjects mark special grants. */
+const PLAIN_PAIRING_LINK_SUBJECT = "one-time-token";
 
 const toPairingLink = (row: AuthPairingLinks.AuthPairingLinkRecord): AuthPairingLink => ({
   id: row.id,
@@ -427,6 +456,20 @@ const make = Effect.gen(function* () {
     const subject = mcpApproval
       ? `${AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX}${mcpApproval}`
       : (input?.subject ?? "one-time-token");
+    const rtcMailboxId =
+      subject === PLAIN_PAIRING_LINK_SUBJECT && !input?.proofKeyThumbprint
+        ? Base64Url.encode(
+            yield* random.randomBytes(16).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new PairingCredentialRandomGenerationError({
+                    operation: "generate-rtc-mailbox",
+                    cause,
+                  }),
+              ),
+            ),
+          )
+        : undefined;
     yield* pairingLinks
       .create({
         id,
@@ -436,6 +479,7 @@ const make = Effect.gen(function* () {
         subject,
         label: input?.label ?? null,
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
+        ...(rtcMailboxId === undefined ? {} : { rtcMailboxId }),
         createdAt: now,
         expiresAt: expiresAt,
       })
@@ -647,6 +691,58 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const consumeRtcPairingLink: PairingGrantStore["Service"]["consumeRtcPairingLink"] = Effect.fn(
+    "PairingGrantStore.consumeRtcPairingLink",
+  )(function* (credential) {
+    const compactCredential = credential.replace(/[\s-]/g, "");
+    if (!PAIRING_TOKEN_PATTERN.test(compactCredential)) {
+      return yield* new UnknownBootstrapCredentialError({});
+    }
+    const pairingCredential = compactCredential.toUpperCase();
+    const now = yield* DateTime.now;
+    const consumed = yield* pairingLinks
+      .consumeAvailable({
+        credential: pairingCredential,
+        proofKeyThumbprint: null,
+        rtcPairingOnly: true,
+        consumedAt: now,
+        now,
+      })
+      .pipe(Effect.mapError((cause) => new BootstrapCredentialConsumeAvailableError({ cause })));
+    if (Option.isSome(consumed)) {
+      yield* emitRemoved(consumed.value.id);
+      return {
+        method: consumed.value.method,
+        scopes: consumed.value.scopes,
+        subject: consumed.value.subject,
+        ...(consumed.value.label ? { label: consumed.value.label } : {}),
+        expiresAt: consumed.value.expiresAt,
+      } satisfies BootstrapGrant;
+    }
+    const matching = yield* pairingLinks
+      .getByCredential({ credential: pairingCredential })
+      .pipe(Effect.mapError((cause) => new BootstrapCredentialLookupError({ cause })));
+    if (Option.isNone(matching) || matching.value.consumedAt !== null) {
+      return yield* new UnknownBootstrapCredentialError({});
+    }
+    if (matching.value.revokedAt !== null) {
+      return yield* new UnavailableBootstrapCredentialError({});
+    }
+    if (DateTime.isGreaterThanOrEqualTo(now, matching.value.expiresAt)) {
+      return yield* new ExpiredBootstrapCredentialError({});
+    }
+    return yield* new BootstrapCredentialNotRtcPairableError({});
+  });
+
+  const listRtcPairingLinks: PairingGrantStore["Service"]["listRtcPairingLinks"] = Effect.fn(
+    "PairingGrantStore.listRtcPairingLinks",
+  )(
+    function* () {
+      return yield* pairingLinks.listActiveRtc({ now: yield* DateTime.now });
+    },
+    Effect.mapError((cause) => new ActivePairingLinksLoadError({ cause })),
+  );
+
   // A credential minted before revocation is still spendable, so it goes with the sessions.
   const revokeUnspentLinks = Effect.fn("PairingGrantStore.revokeUnspentLinks")(function* (
     input: Omit<AuthPairingLinks.RevokeUnspentByProofKeyInput, "revokedAt">,
@@ -678,6 +774,8 @@ const make = Effect.gen(function* () {
     },
     revoke,
     consume,
+    consumeRtcPairingLink,
+    listRtcPairingLinks,
   });
 });
 

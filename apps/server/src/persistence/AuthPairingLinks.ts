@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { AuthEnvironmentScopes } from "@t3tools/contracts";
+import { AuthEnvironmentScopes, RtcMailboxId } from "@t3tools/contracts";
 
 import {
   type AuthPairingLinkRepositoryError,
@@ -46,6 +46,8 @@ export const CreateAuthPairingLinkInput = Schema.Struct({
   subject: Schema.String,
   label: Schema.NullOr(Schema.String),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
+  /** Only plain pairing links get one: they are the only grants an RTC client may pair with. */
+  rtcMailboxId: Schema.optionalKey(RtcMailboxId),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -58,6 +60,8 @@ export const ConsumeAuthPairingLinkInput = Schema.Struct({
   requiredScopes: Schema.optionalKey(AuthEnvironmentScopes),
   /** Allow a purpose-bound code only when its subject matches the request. */
   allowedSubject: Schema.optionalKey(Schema.String),
+  /** Spend only a plain, unbound pairing link that has an RTC pairing mailbox. */
+  rtcPairingOnly: Schema.optionalKey(Schema.Boolean),
   consumedAt: Schema.DateTimeUtcFromString,
   now: Schema.DateTimeUtcFromString,
 });
@@ -67,6 +71,15 @@ export const ListActiveAuthPairingLinksInput = Schema.Struct({
   now: Schema.DateTimeUtcFromString,
 });
 export type ListActiveAuthPairingLinksInput = typeof ListActiveAuthPairingLinksInput.Type;
+
+/** An unspent link an RTC client can pair with; the credential is the pairing offer's PSK. */
+export const AuthRtcPairingLinkRecord = Schema.Struct({
+  id: Schema.String,
+  credential: Schema.String,
+  mailboxId: RtcMailboxId,
+  expiresAt: Schema.DateTimeUtcFromString,
+});
+export type AuthRtcPairingLinkRecord = typeof AuthRtcPairingLinkRecord.Type;
 
 export const RevokeAuthPairingLinkInput = Schema.Struct({
   id: Schema.String,
@@ -125,6 +138,9 @@ export class AuthPairingLinkRepository extends Context.Service<
     readonly listActive: (
       input: ListActiveAuthPairingLinksInput,
     ) => Effect.Effect<ReadonlyArray<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
+    readonly listActiveRtc: (
+      input: ListActiveAuthPairingLinksInput,
+    ) => Effect.Effect<ReadonlyArray<AuthRtcPairingLinkRecord>, AuthPairingLinkRepositoryError>;
     readonly revoke: (
       input: RevokeAuthPairingLinkInput,
     ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
@@ -171,6 +187,7 @@ export const make = Effect.gen(function* () {
           subject,
           label,
           proof_key_thumbprint,
+          rtc_mailbox_id,
           created_at,
           expires_at,
           consumed_at,
@@ -184,6 +201,7 @@ export const make = Effect.gen(function* () {
           ${input.subject},
           ${input.label},
           ${input.proofKeyThumbprint},
+          ${input.rtcMailboxId ?? null},
           ${input.createdAt},
           ${input.expiresAt},
           NULL,
@@ -191,6 +209,13 @@ export const make = Effect.gen(function* () {
         )
       `,
   });
+
+  const plainRtcPairingLink = sql`(
+    rtc_mailbox_id IS NOT NULL
+    AND method = 'one-time-token'
+    AND subject = 'one-time-token'
+    AND proof_key_thumbprint IS NULL
+  )`;
 
   const consumeAvailablePairingLinkRow = SqlSchema.findOneOption({
     Request: ConsumeAuthPairingLinkInput,
@@ -201,6 +226,7 @@ export const make = Effect.gen(function* () {
       requestedScopes,
       requiredScopes,
       allowedSubject,
+      rtcPairingOnly,
       consumedAt,
       now,
     }) =>
@@ -221,6 +247,7 @@ export const make = Effect.gen(function* () {
           )
           -- T3 Connect links that waited for a device approval stay unspendable.
           AND requires_connect_approval = 0
+          ${rtcPairingOnly === true ? sql`AND ${plainRtcPairingLink}` : sql``}
           AND (${requestedScopes === undefined ? 1 : 0} OR EXISTS (
             SELECT 1
             FROM json_each(${JSON.stringify(requestedScopes ?? [])}) AS requested
@@ -271,6 +298,26 @@ export const make = Effect.gen(function* () {
         WHERE revoked_at IS NULL
           AND consumed_at IS NULL
           AND expires_at > ${now}
+        ORDER BY created_at DESC, id DESC
+      `,
+  });
+
+  const listActiveRtcPairingLinkRows = SqlSchema.findAll({
+    Request: ListActiveAuthPairingLinksInput,
+    Result: AuthRtcPairingLinkRecord,
+    execute: ({ now }) =>
+      sql`
+        SELECT
+          id AS "id",
+          credential AS "credential",
+          rtc_mailbox_id AS "mailboxId",
+          expires_at AS "expiresAt"
+        FROM auth_pairing_links
+        WHERE revoked_at IS NULL
+          AND consumed_at IS NULL
+          AND expires_at > ${now}
+          AND requires_connect_approval = 0
+          AND ${plainRtcPairingLink}
         ORDER BY created_at DESC, id DESC
       `,
   });
@@ -462,6 +509,17 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const listActiveRtc: AuthPairingLinkRepository["Service"]["listActiveRtc"] = (input) =>
+    listActiveRtcPairingLinkRows(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthPairingLinkRepository.listActiveRtc:query",
+          "AuthPairingLinkRepository.listActiveRtc:decodeRows",
+        ),
+      ),
+    );
+
   const revoke: AuthPairingLinkRepository["Service"]["revoke"] = (input) =>
     revokePairingLinkRow(input).pipe(
       Effect.mapError(
@@ -505,6 +563,7 @@ export const make = Effect.gen(function* () {
     create,
     consumeAvailable,
     listActive,
+    listActiveRtc,
     revoke,
     getByCredential,
     getActiveById,

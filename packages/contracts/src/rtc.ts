@@ -40,6 +40,10 @@ export type RtcNonce = typeof RtcNonce.Type;
 export const RtcTopicPrefix = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,32}$/));
 export type RtcTopicPrefix = typeof RtcTopicPrefix.Type;
 
+/** The random part of a mailbox topic (128 bits, base64url), stored with its pairing link or session. */
+export const RtcMailboxId = base64Url(22);
+export type RtcMailboxId = typeof RtcMailboxId.Type;
+
 /** Full topic of a mailbox the environment reads: `f10-in-<prefix>-<128 random bits>`. */
 export const RtcMailboxTopic = Schema.String.check(
   Schema.isPattern(/^f10-in-[A-Za-z0-9_-]{1,32}-[A-Za-z0-9_-]{22}$/),

@@ -11,6 +11,9 @@ import {
   AuthClientMetadataDeviceType,
   AuthEnvironmentScopes,
   AuthSessionId,
+  RtcKeyId,
+  RtcMailboxId,
+  RtcPublicKeys,
   ServerAuthSessionMethod,
 } from "@t3tools/contracts";
 
@@ -41,8 +44,27 @@ export const AuthSessionRecord = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  transport: Schema.optionalKey(Schema.Literal("rtc")),
 });
 export type AuthSessionRecord = typeof AuthSessionRecord.Type;
+
+/** What an RTC session keeps from pairing: the client's public keys and its device mailbox. */
+export const AuthSessionRtcDevice = Schema.Struct({
+  keys: RtcPublicKeys,
+  mailboxId: RtcMailboxId,
+});
+export type AuthSessionRtcDevice = typeof AuthSessionRtcDevice.Type;
+
+export const AuthSessionRtcDeviceRecord = Schema.Struct({
+  ...AuthSessionRtcDevice.fields,
+  sessionId: AuthSessionId,
+  kid: RtcKeyId,
+  subject: Schema.String,
+  scopes: AuthEnvironmentScopes,
+  method: ServerAuthSessionMethod,
+  expiresAt: Schema.DateTimeUtcFromString,
+});
+export type AuthSessionRtcDeviceRecord = typeof AuthSessionRtcDeviceRecord.Type;
 
 export const CreateAuthSessionInput = Schema.Struct({
   sessionId: AuthSessionId,
@@ -53,6 +75,7 @@ export const CreateAuthSessionInput = Schema.Struct({
   issuedAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
   proofKeyThumbprint: Schema.optionalKey(Schema.String),
+  rtcDevice: Schema.optionalKey(AuthSessionRtcDevice),
 });
 export type CreateAuthSessionInput = typeof CreateAuthSessionInput.Type;
 
@@ -102,6 +125,17 @@ export const RevokeAuthSessionsByProofKeyInput = Schema.Struct({
 });
 export type RevokeAuthSessionsByProofKeyInput = typeof RevokeAuthSessionsByProofKeyInput.Type;
 
+export const ListLiveRtcDevicesInput = Schema.Struct({
+  now: Schema.DateTimeUtcFromString,
+});
+export type ListLiveRtcDevicesInput = typeof ListLiveRtcDevicesInput.Type;
+
+export const GetLiveRtcDeviceInput = Schema.Struct({
+  kid: Schema.String,
+  now: Schema.DateTimeUtcFromString,
+});
+export type GetLiveRtcDeviceInput = typeof GetLiveRtcDeviceInput.Type;
+
 export const SetAuthSessionLastConnectedAtInput = Schema.Struct({
   sessionId: AuthSessionId,
   lastConnectedAt: Schema.DateTimeUtcFromString,
@@ -145,6 +179,14 @@ export class AuthSessionRepository extends Context.Service<
     readonly revokeByProofKey: (
       input: RevokeAuthSessionsByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    /** Unrevoked, unexpired sessions paired over RTC. */
+    readonly listLiveRtcDevices: (
+      input: ListLiveRtcDevicesInput,
+    ) => Effect.Effect<ReadonlyArray<AuthSessionRtcDeviceRecord>, AuthSessionRepositoryError>;
+    /** The newest live RTC session for a client key id. */
+    readonly getLiveRtcDevice: (
+      input: GetLiveRtcDeviceInput,
+    ) => Effect.Effect<Option.Option<AuthSessionRtcDeviceRecord>, AuthSessionRepositoryError>;
   }
 >()("t3/persistence/AuthSessions/AuthSessionRepository") {}
 
@@ -163,6 +205,7 @@ const AuthSessionDbRow = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   lastConnectedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  transport: Schema.NullOr(Schema.Literal("rtc")),
 });
 
 const AuthSessionRawDbRow = Schema.Struct({
@@ -180,6 +223,7 @@ const AuthSessionRawDbRow = Schema.Struct({
   expiresAt: Schema.Unknown,
   lastConnectedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
+  transport: Schema.Unknown,
 });
 
 const decodeAuthSessionDbRow = Schema.decodeUnknownEffect(AuthSessionDbRow);
@@ -202,6 +246,7 @@ function toAuthSessionRecord(row: typeof AuthSessionDbRow.Type): AuthSessionReco
     expiresAt: row.expiresAt,
     lastConnectedAt: row.lastConnectedAt,
     revokedAt: row.revokedAt,
+    ...(row.transport === null ? {} : { transport: row.transport }),
   };
 }
 
@@ -243,7 +288,10 @@ export const make = Effect.gen(function* () {
           issued_at,
           expires_at,
           revoked_at,
-          proof_key_thumbprint
+          proof_key_thumbprint,
+          rtc_signing_public_key,
+          rtc_kem_public_key,
+          rtc_mailbox_id
         )
         VALUES (
           ${input.sessionId},
@@ -259,7 +307,10 @@ export const make = Effect.gen(function* () {
           ${input.issuedAt},
           ${input.expiresAt},
           NULL,
-          ${input.proofKeyThumbprint ?? null}
+          ${input.proofKeyThumbprint ?? null},
+          ${input.rtcDevice?.keys.sig ?? null},
+          ${input.rtcDevice?.keys.kem ?? null},
+          ${input.rtcDevice?.mailboxId ?? null}
         )
         ${ignoreExisting ? sql`ON CONFLICT(session_id) DO NOTHING` : sql``}
       `,
@@ -286,7 +337,8 @@ export const make = Effect.gen(function* () {
           issued_at AS "issuedAt",
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
-          revoked_at AS "revokedAt"
+          revoked_at AS "revokedAt",
+          CASE WHEN rtc_mailbox_id IS NULL THEN NULL ELSE 'rtc' END AS "transport"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
       `,
@@ -330,7 +382,8 @@ export const make = Effect.gen(function* () {
           issued_at AS "issuedAt",
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
-          revoked_at AS "revokedAt"
+          revoked_at AS "revokedAt",
+          CASE WHEN rtc_mailbox_id IS NULL THEN NULL ELSE 'rtc' END AS "transport"
         FROM auth_sessions
         WHERE revoked_at IS NULL
           AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
@@ -399,6 +452,52 @@ export const make = Effect.gen(function* () {
         WHERE proof_key_thumbprint = ${proofKeyThumbprint}
           AND revoked_at IS NULL
         RETURNING session_id AS "sessionId"
+      `,
+  });
+
+  const rtcDeviceColumns = sql`
+    SELECT
+      session_id AS "sessionId",
+      proof_key_thumbprint AS "kid",
+      subject AS "subject",
+      scopes AS "scopes",
+      method AS "method",
+      expires_at AS "expiresAt",
+      json_object('sig', rtc_signing_public_key, 'kem', rtc_kem_public_key) AS "keys",
+      rtc_mailbox_id AS "mailboxId"
+    FROM auth_sessions
+  `;
+  const RtcDeviceDbRow = Schema.Struct({
+    ...AuthSessionRtcDeviceRecord.fields,
+    scopes: Schema.fromJsonString(AuthEnvironmentScopes),
+    keys: Schema.fromJsonString(RtcPublicKeys),
+  });
+
+  const listLiveRtcDeviceRows = SqlSchema.findAll({
+    Request: ListLiveRtcDevicesInput,
+    Result: RtcDeviceDbRow,
+    execute: ({ now }) =>
+      sql`
+        ${rtcDeviceColumns}
+        WHERE rtc_mailbox_id IS NOT NULL
+          AND revoked_at IS NULL
+          AND expires_at > ${now}
+        ORDER BY issued_at DESC, session_id DESC
+      `,
+  });
+
+  const getLiveRtcDeviceRow = SqlSchema.findAll({
+    Request: GetLiveRtcDeviceInput,
+    Result: RtcDeviceDbRow,
+    execute: ({ kid, now }) =>
+      sql`
+        ${rtcDeviceColumns}
+        WHERE proof_key_thumbprint = ${kid}
+          AND rtc_mailbox_id IS NOT NULL
+          AND revoked_at IS NULL
+          AND expires_at > ${now}
+        ORDER BY issued_at DESC, session_id DESC
+        LIMIT 1
       `,
   });
 
@@ -586,6 +685,29 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
+  const listLiveRtcDevices: AuthSessionRepository["Service"]["listLiveRtcDevices"] = (input) =>
+    listLiveRtcDeviceRows(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.listLiveRtcDevices:query",
+          "AuthSessionRepository.listLiveRtcDevices:decodeRows",
+        ),
+      ),
+    );
+
+  const getLiveRtcDevice: AuthSessionRepository["Service"]["getLiveRtcDevice"] = (input) =>
+    getLiveRtcDeviceRow(input).pipe(
+      NodeSqliteClient.readOnly,
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.getLiveRtcDevice:query",
+          "AuthSessionRepository.getLiveRtcDevice:decodeRows",
+        ),
+      ),
+      Effect.map((rows) => Option.fromNullishOr(rows[0])),
+    );
+
   return {
     create,
     createReplacingActive,
@@ -598,6 +720,8 @@ export const make = Effect.gen(function* () {
     setLastConnectedAt,
     getProofKeyThumbprint,
     revokeByProofKey,
+    listLiveRtcDevices,
+    getLiveRtcDevice,
   } satisfies AuthSessionRepository["Service"];
 });
 
