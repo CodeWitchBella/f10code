@@ -743,12 +743,33 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./rtc/protocol": {
+      "types": "./src/rtc/protocol.ts",
+      "import": "./src/rtc/protocol.ts"
+    },
+    "./rtc/pairingLink": {
+      "types": "./src/rtc/pairingLink.ts",
+      "import": "./src/rtc/pairingLink.ts"
+    },
+    "./rtc/sdp": {
+      "types": "./src/rtc/sdp.ts",
+      "import": "./src/rtc/sdp.ts"
+    },
+    "./rtc/ntfyMailbox": {
+      "types": "./src/rtc/ntfyMailbox.ts",
+      "import": "./src/rtc/ntfyMailbox.ts"
+    },
+    "./rtc/dataChannelSocket": {
+      "types": "./src/rtc/dataChannelSocket.ts",
+      "import": "./src/rtc/dataChannelSocket.ts"
     }
   },
   "scripts": {
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@hpke/core": "1.10.1",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@t3tools/contracts": "workspace:*",
