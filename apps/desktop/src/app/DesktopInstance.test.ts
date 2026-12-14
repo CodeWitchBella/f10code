@@ -70,6 +70,15 @@ const layerDesktopInstance = (
     quit: Effect.sync(() => {
       events.push("quit");
     }),
+    setAsDefaultProtocolClient: (protocol: string, path?: string, args?: readonly string[]) =>
+      Effect.sync(() => {
+        events.push(
+          ["setAsDefaultProtocolClient", protocol, ...(path ? [path] : []), ...(args ?? [])].join(
+            ":",
+          ),
+        );
+        return true;
+      }),
     on: (name: string, listener: (...args: unknown[]) => void) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -87,6 +96,9 @@ const layerDesktopInstance = (
     Layer.provide(
       Layer.mergeAll(
         NodePathLayer.layerPosix,
+        Layer.succeed(HostProcess.ExecutablePath, "/electron"),
+        Layer.succeed(HostProcess.WorkingDirectory, "/app"),
+        Layer.succeed(HostProcess.Arguments, ["/electron", "--t3code-dev-supervised", "main.cjs"]),
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, environment),
         Layer.succeed(ElectronApp.ElectronApp, electronApp),
         Layer.succeed(ElectronShell.ElectronShell, shell),
@@ -119,10 +131,11 @@ describe("DesktopInstance", () => {
       isDevelopment: true,
       platform: "win32" as const,
       userData: "/tmp/app-data/f10code-dev",
+      protocolRegistration: "setAsDefaultProtocolClient:f10code-dev:/electron:/app/main.cjs",
     },
   ])(
     "claims the instance before startup can yield to the event loop ($name)",
-    ({ isDevelopment, platform, userData }) => {
+    ({ isDevelopment, platform, userData, protocolRegistration }) => {
       const events: string[] = [];
       // oxlint-disable-next-line t3code/no-manual-effect-runtime-in-tests -- The assertion IS that the layer builds synchronously; it.effect would mask a regression to async.
       Effect.runSync(
@@ -136,6 +149,7 @@ describe("DesktopInstance", () => {
       assert.deepEqual(events, [
         `setPath:userData:${userData}`,
         "requestSingleInstanceLock",
+        ...(protocolRegistration ? [protocolRegistration] : []),
         "on:second-instance",
         "on:open-url",
       ]);

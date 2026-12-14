@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 
 import { codexAuthDeliveryUrl, readCodexAuthHandoff } from "@t3tools/shared/codexAuthHandoff";
@@ -51,6 +52,30 @@ export const make = Effect.gen(function* () {
   if (!(yield* electronApp.requestSingleInstanceLock)) {
     yield* electronApp.quit;
     return yield* Effect.interrupt;
+  }
+  // Installers register the scheme for packaged builds. A dev build registers its own, so
+  // pairing and sign-in links reach it on macOS and Windows (Linux uses DesktopLinuxUrlHandler).
+  if (environment.isDevelopment && environment.platform !== "linux") {
+    const scheme = ElectronProtocol.getDesktopScheme(true);
+    if (environment.platform === "win32") {
+      // Windows launches the bare executable, so repeat this launch's entry point.
+      const path = yield* Path.Path;
+      const cwd = yield* HostProcess.WorkingDirectory;
+      const launchArgs = (yield* HostProcess.Arguments)
+        .slice(1)
+        .filter(
+          (arg) =>
+            arg !== DEV_SUPERVISED_LAUNCH_FLAG && !arg.startsWith("--remote-debugging-port="),
+        )
+        .map((arg) => (arg.startsWith("-") ? arg : path.resolve(cwd, arg)));
+      yield* electronApp.setAsDefaultProtocolClient(
+        scheme,
+        yield* HostProcess.ExecutablePath,
+        launchArgs,
+      );
+    } else {
+      yield* electronApp.setAsDefaultProtocolClient(scheme);
+    }
   }
   // Chromium opens these caches at the first event-loop turn, before ready.
   yield* DesktopUserData.clearStaleGpuCaches({
