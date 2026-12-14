@@ -186,8 +186,9 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
-  // Uptime history that T3 Connect's reachability checks recorded; nothing reads it now.
-  yield* secrets.remove("environment-uptime").pipe(Effect.ignore);
+  // Uptime history that T3 Connect's reachability checks recorded; nothing reads it now. Forked so
+  // stalled secret-store I/O can't hold up startup.
+  yield* secrets.remove("environment-uptime").pipe(Effect.ignore, Effect.forkScoped);
   const identity = yield* ServerEnvironmentIdentity;
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
