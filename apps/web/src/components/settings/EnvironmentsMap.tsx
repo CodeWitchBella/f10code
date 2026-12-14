@@ -204,6 +204,10 @@ function routeKindLabel(kind: ConnectionRouteKind, gt: GT): string {
       return "SSH";
     case "public":
       return gt({ context: "kind of network route: a public internet address" })`Public`;
+    case "rtc":
+      return gt({
+        context: "kind of network route: WebRTC, end-to-end encrypted, signaled through ntfy",
+      })`End-to-end encrypted`;
   }
 }
 
