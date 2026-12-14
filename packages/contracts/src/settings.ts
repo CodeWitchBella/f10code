@@ -37,7 +37,7 @@ import {
 } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
-import { isAllowedNtfyUrl, isAllowedRtcServiceUrl, RtcTopicPrefix } from "./rtc.ts";
+import { isAllowedRtcServiceUrl, RtcTopicPrefix } from "./rtc.ts";
 import {
   EnvironmentMachineKind,
   EnvironmentName,
@@ -1485,7 +1485,7 @@ export type RtcSignalingSettings = typeof RtcSignalingSettings.Type;
 const RtcSignalingSettingsPatch = Schema.Struct({
   ntfyUrl: Schema.optionalKey(
     TrimmedString.check(
-      Schema.makeFilter((url: string) => url === "" || isAllowedNtfyUrl(url), {
+      Schema.makeFilter((url: string) => url === "" || isAllowedRtcServiceUrl(url), {
         expected: "an https ntfy URL",
       }),
     ),

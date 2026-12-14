@@ -50,7 +50,7 @@ export type RtcMailboxTopic = typeof RtcMailboxTopic.Type;
 export const RtcReplyTopic = Schema.String.check(Schema.isPattern(/^f10-reply-[A-Za-z0-9_-]{22}$/));
 export type RtcReplyTopic = typeof RtcReplyTopic.Type;
 
-/** `https:` anywhere, `http:` only to loopback; no credentials, query or fragment. */
+/** ntfy and web app URLs: `https:` anywhere, `http:` only to loopback; no credentials, query or fragment. */
 export function isAllowedRtcServiceUrl(value: string): boolean {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
@@ -65,11 +65,8 @@ export function isAllowedRtcServiceUrl(value: string): boolean {
   );
 }
 
-/** The ntfy server and the self-hosted web app follow the same rule. */
-export const isAllowedNtfyUrl = isAllowedRtcServiceUrl;
-
 export const RtcNtfyUrl = Schema.String.check(
-  Schema.makeFilter(isAllowedNtfyUrl, { expected: "an https ntfy URL" }),
+  Schema.makeFilter(isAllowedRtcServiceUrl, { expected: "an https ntfy URL" }),
 );
 export type RtcNtfyUrl = typeof RtcNtfyUrl.Type;
 
