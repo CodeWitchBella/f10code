@@ -21,6 +21,7 @@ import {
   type RtcMessageType,
   type RtcSignalingPayload,
 } from "@t3tools/contracts";
+import type * as Brand from "effect/Brand";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -33,6 +34,8 @@ const RTC_PROTOCOL = "f10-rtc/v1";
 const RTC_MAX_SKEW_MS = 60_000;
 /** ntfy refuses larger bodies with `message-size-limit: 4K`. */
 export const NTFY_MAX_BODY_BYTES = 4_079;
+/** The largest frame a body of `NTFY_MAX_BODY_BYTES` base64url characters decodes to. */
+const MAX_FRAME_BYTES = Math.floor((NTFY_MAX_BODY_BYTES * 3) / 4);
 const RTC_MAILBOX_TOPIC_PREFIX = "f10-in-";
 const RTC_REPLY_TOPIC_PREFIX = "f10-reply-";
 
@@ -286,7 +289,9 @@ export const encodeFrameBody = (frame: Uint8Array): Effect.Effect<string, RtcMes
 };
 /** @public */
 export const decodeFrameBody = (body: string): Option.Option<Bytes> =>
-  Option.filter(fromBase64Url(body), (frame) => frame.length > 0);
+  body.length > NTFY_MAX_BODY_BYTES
+    ? Option.none()
+    : Option.filter(fromBase64Url(body), (frame) => frame.length > 0);
 
 /** @public */
 export const frameKind = (frame: Uint8Array): "bundle" | "sealed" | undefined =>
@@ -321,6 +326,10 @@ export const encodeBundle = (bundle: RtcKeyBundle): Bytes => bundleFrame(encodeB
 export const decodeBundleRequest = (frame: Uint8Array): Option.Option<RtcKeyBundleRequest> =>
   Option.flatMap(bundleJson(frame), decodeBundleRequestJson);
 
+/** Public keys a pairing seal may encrypt to: a bundle matching `kh`, or a verified pair-offer's. */
+export type VerifiedRtcPublicKeys = RtcPublicKeys & Brand.Brand<"VerifiedRtcPublicKeys">;
+const verified = (keys: RtcPublicKeys) => keys as VerifiedRtcPublicKeys;
+
 /**
  * The unauthenticated bundle, only if it hashes to the pairing link's `kh`. A bundle that doesn't
  * match must be ignored, not treated as fatal, so injected junk can't win a race.
@@ -328,7 +337,7 @@ export const decodeBundleRequest = (frame: Uint8Array): Option.Option<RtcKeyBund
 export const verifyBundle = Effect.fn("RtcProtocol.verifyBundle")(function* (
   frame: Uint8Array,
   keyHash: RtcKeyHash,
-) {
+): Effect.fn.Return<RtcKeyBundle & { readonly keys: VerifiedRtcPublicKeys }, RtcMessageError> {
   const bundle = yield* Effect.fromOption(Option.flatMap(bundleJson(frame), decodeBundleJson)).pipe(
     // oxlint-disable-next-line t3code/require-error-cause -- the cause is only "no such element"
     Effect.mapError(() => new RtcMessageError({ reason: "malformed" })),
@@ -336,7 +345,7 @@ export const verifyBundle = Effect.fn("RtcProtocol.verifyBundle")(function* (
   if ((yield* keyBundleHash(bundle.env, bundle.keys)) !== keyHash) {
     return yield* new RtcMessageError({ reason: "keys" });
   }
-  return bundle;
+  return { ...bundle, keys: verified(bundle.keys) };
 });
 
 const PAIRING_TYPES: ReadonlySet<RtcMessageType> = new Set(["pair-offer", "pair-answer"]);
@@ -346,10 +355,17 @@ type PairingCodeFor<T extends RtcMessageType> = T extends "pair-offer" | "pair-a
   ? { readonly pairingCode: string }
   : { readonly pairingCode?: never };
 
+/** Pairing seals encrypt only to verified keys; the rest to keys pinned or stored at pairing. */
+type RecipientFor<T extends RtcMessageType> = T extends "pair-offer" | "pair-answer"
+  ? { readonly recipient: VerifiedRtcPublicKeys }
+  : { readonly recipient: RtcPublicKeys };
+
 const pskFor = (typ: RtcMessageType, pairingCode: string | undefined) =>
-  PAIRING_TYPES.has(typ) && pairingCode !== undefined
-    ? Effect.asSome(pairingPsk(pairingCode))
-    : Effect.succeedNone;
+  PAIRING_TYPES.has(typ) !== (pairingCode !== undefined)
+    ? Effect.fail(new RtcMessageError({ reason: "malformed" }))
+    : pairingCode === undefined
+      ? Effect.succeedNone
+      : Effect.asSome(pairingPsk(pairingCode));
 
 const importVerifyKey = (raw: string) =>
   Effect.tryPromise({
@@ -358,7 +374,7 @@ const importVerifyKey = (raw: string) =>
   });
 
 export interface RtcOpenedPayloads {
-  readonly "pair-offer": RtcPairOffer;
+  readonly "pair-offer": RtcPairOffer & { readonly keys: VerifiedRtcPublicKeys };
   readonly offer: RtcOffer;
   readonly "pair-answer": RtcPairAnswer | (RtcAnswerRefusal & { readonly typ: "pair-answer" });
   readonly answer: RtcAnswer | (RtcAnswerRefusal & { readonly typ: "answer" });
@@ -388,7 +404,7 @@ const decodePayload = Object.fromEntries(
 const sealImpl = Effect.fn("RtcProtocol.sealMessage")(function* (input: {
   readonly payload: RtcSignalingPayload;
   readonly sender: RtcKeys;
-  readonly recipientKem: string;
+  readonly recipient: RtcPublicKeys;
   readonly pairingCode?: string | undefined;
 }) {
   const { payload, sender } = input;
@@ -411,7 +427,7 @@ const sealImpl = Effect.fn("RtcProtocol.sealMessage")(function* (input: {
       );
       const recipientPublicKey = await crypto.subtle.importKey(
         "raw",
-        decodePublicKey(input.recipientKem),
+        decodePublicKey(input.recipient.kem),
         ECDH,
         true,
         [],
@@ -435,16 +451,17 @@ const sealImpl = Effect.fn("RtcProtocol.sealMessage")(function* (input: {
 });
 
 /**
- * Signs `payload` with the sender's key and seals it to `recipientKem`. Pairing messages use HPKE
- * PSK mode with the pairing code; everything else uses base mode.
+ * Signs `payload` with the sender's key and seals it to the recipient's KEM key. Pairing messages
+ * use HPKE PSK mode with the pairing code; everything else uses base mode.
  */
 export const sealMessage = <T extends RtcMessageType>(
   input: {
-    readonly payload: RtcOpenedPayloads[T] & { readonly typ: T };
+    readonly payload: (T extends "pair-offer" ? RtcPairOffer : RtcOpenedPayloads[T]) & {
+      readonly typ: T;
+    };
     readonly sender: RtcKeys;
-    /** The recipient's raw P-384 KEM key (base64url). */
-    readonly recipientKem: string;
-  } & PairingCodeFor<T>,
+  } & RecipientFor<T> &
+    PairingCodeFor<T>,
 ): Effect.Effect<Bytes, RtcMessageError> => sealImpl(input);
 
 /** Who signed: pinned keys, or (pair-offer only) the keys the offer carries. */
@@ -467,6 +484,7 @@ const openImpl = Effect.fn("RtcProtocol.openVerified")(function* (input: {
   readonly signer?: RtcPublicKeys | undefined;
 }) {
   const { frame, environmentId, typ } = input;
+  if (frame.length > MAX_FRAME_BYTES) return yield* new RtcMessageError({ reason: "oversized" });
   if (frame[0] !== FRAME_SEALED || frame.length <= 1 + ENC_BYTES + SIGNATURE_BYTES) {
     return yield* new RtcMessageError({ reason: "unopened" });
   }
@@ -488,6 +506,20 @@ const openImpl = Effect.fn("RtcProtocol.openVerified")(function* (input: {
   const plain = new Uint8Array(plaintext);
   const signature = plain.slice(0, SIGNATURE_BYTES);
   const payloadBytes = plain.slice(SIGNATURE_BYTES);
+  const signed = concat(info, new Uint8Array([0]), payloadBytes);
+  const verify = Effect.fn("RtcProtocol.verifySignature")(function* (signer: RtcPublicKeys) {
+    const verifyKey = yield* importVerifyKey(signer.sig);
+    const valid = yield* Effect.promise(() =>
+      crypto.subtle.verify(SIGN, verifyKey, signature, signed).catch(() => false),
+    );
+    if (!valid) return yield* new RtcMessageError({ reason: "signature" });
+  });
+
+  // A known signer is checked before parsing anything; only a pair-offer carries its own keys.
+  if (typ !== "pair-offer") {
+    if (input.signer === undefined) return yield* new RtcMessageError({ reason: "kid" });
+    yield* verify(input.signer);
+  }
 
   const json = yield* Effect.try({
     try: () => new TextDecoder("utf-8", { fatal: true }).decode(payloadBytes),
@@ -501,17 +533,11 @@ const openImpl = Effect.fn("RtcProtocol.openVerified")(function* (input: {
     return yield* new RtcMessageError({ reason: "envelope" });
   }
 
-  const signer = input.signer ?? (payload.typ === "pair-offer" ? payload.keys : undefined);
-  if (signer === undefined || payload.kid !== (yield* keyId(signer.sig))) {
+  const signer = payload.typ === "pair-offer" ? payload.keys : input.signer!;
+  if (payload.kid !== (yield* keyId(signer.sig))) {
     return yield* new RtcMessageError({ reason: "kid" });
   }
-  const verifyKey = yield* importVerifyKey(signer.sig);
-  const valid = yield* Effect.promise(() =>
-    crypto.subtle
-      .verify(SIGN, verifyKey, signature, concat(info, new Uint8Array([0]), payloadBytes))
-      .catch(() => false),
-  );
-  if (!valid) return yield* new RtcMessageError({ reason: "signature" });
+  if (payload.typ === "pair-offer") yield* verify(signer);
 
   const now = yield* Clock.currentTimeMillis;
   if (Math.abs(now - payload.iat) > RTC_MAX_SKEW_MS) {
@@ -524,15 +550,13 @@ const openImpl = Effect.fn("RtcProtocol.openVerified")(function* (input: {
   ) {
     return yield* new RtcMessageError({ reason: "keys" });
   }
-  return payload;
+  return payload.typ === "pair-offer" ? { ...payload, keys: verified(payload.keys) } : payload;
 });
 
 /**
- * The checks on open, in order: opens under exactly this environment, type, direction (and pairing
- * code); the payload decodes; `typ` and `env` match; `kid` hashes to the signer's key; the
- * signature verifies; |now − iat| ≤ 60 s; a pair-answer carries exactly the pinned keys.
- *
- * Replay (offers) and `re` matching (answers) are the caller's: see `makeReplayWindow`.
+ * Checks, in order: size; opens under this environment, type, direction (and pairing code); a known
+ * signer's signature, before parsing; decode; `typ`/`env`; `kid`; a pair-offer's own signature;
+ * |now − iat| ≤ 60 s; a pair-answer carries the pinned keys. Replay and `re` are the caller's.
  */
 export const openVerified = <T extends RtcMessageType>(
   input: {
@@ -552,9 +576,14 @@ export const openVerified = <T extends RtcMessageType>(
  */
 export const makeReplayWindow = (options?: { readonly capacity?: number }) => {
   const capacity = options?.capacity ?? 10_000;
+  /** In insertion order. Expiries aren't monotonic (iat may lead now), so an entry can outlive
+   * its expiry by up to the skew until those ahead of it expire: that only refuses sooner. */
   const seen = new Map<string, number>();
   const prune = (now: number) => {
-    for (const [nonce, expiresAt] of seen) if (expiresAt < now) seen.delete(nonce);
+    for (const [nonce, expiresAt] of seen) {
+      if (expiresAt >= now) return;
+      seen.delete(nonce);
+    }
   };
   /** Records the nonce of a message that passed `openVerified`, or fails if it was seen. */
   const accept = Effect.fn("RtcProtocol.ReplayWindow.accept")(function* (message: {
@@ -566,10 +595,11 @@ export const makeReplayWindow = (options?: { readonly capacity?: number }) => {
     if (expiresAt !== undefined && expiresAt >= now) {
       return yield* new RtcMessageError({ reason: "replay" });
     }
-    if (seen.size >= capacity) prune(now);
+    prune(now);
     if (seen.size >= capacity) {
       return yield* new RtcMessageError({ reason: "replay_window_full" });
     }
+    seen.delete(message.nonce);
     seen.set(message.nonce, Math.max(now, message.iat) + RTC_MAX_SKEW_MS);
   });
   return { accept };

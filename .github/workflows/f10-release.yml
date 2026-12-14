@@ -196,9 +196,6 @@ jobs:
       ref: ${{ needs.preflight.outputs.sha }}
       release_channel: ${{ inputs.channel || 'nightly' }}
       relay_client_tracing: false
-      clerk_publishable_key: ""
-      clerk_jwt_template: ""
-      clerk_cli_oauth_client_id: ""
       relay_url: ""
       label: Linux x64
       runner: ubuntu-24.04
@@ -221,9 +218,6 @@ jobs:
       ref: ${{ needs.preflight.outputs.sha }}
       release_channel: ${{ inputs.channel || 'nightly' }}
       relay_client_tracing: false
-      clerk_publishable_key: ""
-      clerk_jwt_template: ""
-      clerk_cli_oauth_client_id: ""
       relay_url: ""
       label: Linux arm64
       runner: ubuntu-24.04-arm
