@@ -942,6 +942,21 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
   });
 
+  it("signs macOS builds without passkey RP domains", () => {
+    const configuration = resolveMacPasskeySigningConfiguration({
+      T3CODE_APPLE_TEAM_ID: "ABC1234567",
+      T3CODE_MACOS_PROVISIONING_PROFILE: "/tmp/t3code.provisionprofile",
+    });
+    const entitlements = renderMacPasskeyEntitlements(configuration, {
+      touchIdKeychainAccessGroup: undefined,
+      browserPasskeys: false,
+    });
+
+    assert.deepStrictEqual(configuration.rpDomains, []);
+    assert.notInclude(entitlements, "com.apple.developer.associated-domains");
+    assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
+  });
+
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
     const configuration = { appId: "com.t3tools.t3code", teamId: "ABC1234567" };
     const profile = (entitlements: string, outside = "") =>
