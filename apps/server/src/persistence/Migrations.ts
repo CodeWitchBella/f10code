@@ -10,6 +10,7 @@ import {
   DATABASE_MIGRATIONS_STARTED_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import { reconcileV2PreviewMigration } from "./reconcileV2PreviewMigration.ts";
+import { hasPendingForkMigrations, runForkMigrations } from "./ForkMigrations.ts";
 
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
@@ -146,7 +147,6 @@ import Migration0132 from "./Migrations/132_DropCommandReceiptSequenceIndex.ts";
 import Migration0133 from "./Migrations/133_StripStoredToolOutputImageBytes.ts";
 import Migration0134 from "./Migrations/134_RefreshLinkLabelSearchText.ts";
 import Migration0135 from "./Migrations/135_ScheduledTaskGateScript.ts";
-import Migration0136 from "./Migrations/136_AuthRtcDevices.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -285,7 +285,6 @@ const migrationEntries = [
   [133, "StripStoredToolOutputImageBytes", Migration0133],
   [134, "RefreshLinkLabelSearchText", Migration0134],
   [135, "ScheduledTaskGateScript", Migration0135],
-  [136, "AuthRtcDevices", Migration0136],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -353,6 +352,7 @@ export const hasPendingMigrations = Effect.fn("hasPendingMigrations")(function* 
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
   if (tables.length === 0) return true;
+  if (yield* hasPendingForkMigrations()) return true;
   const rows = yield* sql<{ readonly latestId: number | null; readonly previewRows: number }>`
     SELECT
       MAX(migration_id) AS latestId,
@@ -421,7 +421,13 @@ export const runMigrations = Effect.fn("runMigrations")(function* ({
   }).pipe(
     Effect.ensuring(Option.isSome(progress) ? Ref.set(progress.value.current, null) : Effect.void),
   );
-  const migrations = executedMigrations.map(([id, name]) => `${id}_${name}`);
+  // A partial run stops below upstream's head, which fork tables may depend on.
+  const executedForkMigrations =
+    toMigrationInclusive === undefined ? yield* runForkMigrations() : [];
+  const migrations = [
+    ...executedMigrations.map(([id, name]) => `${id}_${name}`),
+    ...executedForkMigrations.map(([id, name]) => `f10_${id}_${name}`),
+  ];
   yield* migrations.length === 0
     ? Effect.logDebug("Database schema is current")
     : Effect.log(DATABASE_MIGRATIONS_FINISHED_MESSAGE).pipe(Effect.annotateLogs({ migrations }));

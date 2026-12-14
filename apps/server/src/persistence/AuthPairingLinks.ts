@@ -187,7 +187,6 @@ export const make = Effect.gen(function* () {
           subject,
           label,
           proof_key_thumbprint,
-          rtc_mailbox_id,
           created_at,
           expires_at,
           consumed_at,
@@ -201,7 +200,6 @@ export const make = Effect.gen(function* () {
           ${input.subject},
           ${input.label},
           ${input.proofKeyThumbprint},
-          ${input.rtcMailboxId ?? null},
           ${input.createdAt},
           ${input.expiresAt},
           NULL,
@@ -209,9 +207,33 @@ export const make = Effect.gen(function* () {
         )
       `,
   });
+  const insertRtcPairingMailboxRow = SqlSchema.void({
+    Request: Schema.Struct({ pairingLinkId: Schema.String, mailboxId: RtcMailboxId }),
+    execute: ({ pairingLinkId, mailboxId }) =>
+      sql`
+        INSERT INTO f10_rtc_pairing_mailboxes (pairing_link_id, mailbox_id)
+        VALUES (${pairingLinkId}, ${mailboxId})
+      `,
+  });
+  const insertPairingLink = (input: CreateAuthPairingLinkInput) =>
+    sql.withTransaction(
+      createPairingLinkRow(input).pipe(
+        Effect.andThen(
+          input.rtcMailboxId === undefined
+            ? Effect.void
+            : insertRtcPairingMailboxRow({
+                pairingLinkId: input.id,
+                mailboxId: input.rtcMailboxId,
+              }),
+        ),
+      ),
+    );
 
   const plainRtcPairingLink = sql`(
-    rtc_mailbox_id IS NOT NULL
+    EXISTS (
+      SELECT 1 FROM f10_rtc_pairing_mailboxes
+      WHERE f10_rtc_pairing_mailboxes.pairing_link_id = auth_pairing_links.id
+    )
     AND method = 'one-time-token'
     AND subject = 'one-time-token'
     AND proof_key_thumbprint IS NULL
@@ -310,7 +332,10 @@ export const make = Effect.gen(function* () {
         SELECT
           id AS "id",
           credential AS "credential",
-          rtc_mailbox_id AS "mailboxId",
+          (
+            SELECT mailbox_id FROM f10_rtc_pairing_mailboxes
+            WHERE f10_rtc_pairing_mailboxes.pairing_link_id = auth_pairing_links.id
+          ) AS "mailboxId",
           expires_at AS "expiresAt"
         FROM auth_pairing_links
         WHERE revoked_at IS NULL
@@ -449,7 +474,7 @@ export const make = Effect.gen(function* () {
     );
 
   const create: AuthPairingLinkRepository["Service"]["create"] = (input) =>
-    createPairingLinkRow(input).pipe(
+    insertPairingLink(input).pipe(
       Effect.mapError(
         toPersistenceSqlOrDecodeError(
           "AuthPairingLinkRepository.create:query",

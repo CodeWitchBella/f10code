@@ -270,8 +270,9 @@ export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   const insertSessionRow = (ignoreExisting: boolean) =>
-    SqlSchema.void({
+    SqlSchema.findAll({
       Request: CreateAuthSessionInput,
+      Result: Schema.Struct({ sessionId: AuthSessionId }),
       execute: (input) =>
         sql`
         INSERT INTO auth_sessions (
@@ -288,10 +289,7 @@ export const make = Effect.gen(function* () {
           issued_at,
           expires_at,
           revoked_at,
-          proof_key_thumbprint,
-          rtc_signing_public_key,
-          rtc_kem_public_key,
-          rtc_mailbox_id
+          proof_key_thumbprint
         )
         VALUES (
           ${input.sessionId},
@@ -307,16 +305,50 @@ export const make = Effect.gen(function* () {
           ${input.issuedAt},
           ${input.expiresAt},
           NULL,
-          ${input.proofKeyThumbprint ?? null},
-          ${input.rtcDevice?.keys.sig ?? null},
-          ${input.rtcDevice?.keys.kem ?? null},
-          ${input.rtcDevice?.mailboxId ?? null}
+          ${input.proofKeyThumbprint ?? null}
         )
         ${ignoreExisting ? sql`ON CONFLICT(session_id) DO NOTHING` : sql``}
+        RETURNING session_id AS "sessionId"
       `,
     });
-  const createSessionRow = insertSessionRow(false);
-  const createSessionRowIfAbsent = insertSessionRow(true);
+  const insertRtcDeviceRow = SqlSchema.void({
+    Request: Schema.Struct({
+      sessionId: AuthSessionId,
+      device: AuthSessionRtcDevice,
+      createdAt: Schema.DateTimeUtcFromString,
+    }),
+    execute: ({ sessionId, device, createdAt }) =>
+      sql`
+        INSERT INTO f10_rtc_devices (
+          session_id, signing_public_key, kem_public_key, mailbox_id, created_at
+        )
+        VALUES (${sessionId}, ${device.keys.sig}, ${device.keys.kem}, ${device.mailboxId}, ${createdAt})
+      `,
+  });
+  const insertSession = (ignoreExisting: boolean) => {
+    const insertRow = insertSessionRow(ignoreExisting);
+    return (input: CreateAuthSessionInput) =>
+      sql.withTransaction(
+        insertRow(input).pipe(
+          Effect.flatMap((inserted) =>
+            // An ignored insert must not attach RTC keys to a session that already existed.
+            input.rtcDevice === undefined || inserted.length === 0
+              ? Effect.void
+              : insertRtcDeviceRow({
+                  sessionId: input.sessionId,
+                  device: input.rtcDevice,
+                  createdAt: input.issuedAt,
+                }),
+          ),
+        ),
+      );
+  };
+  const createSessionRow = insertSession(false);
+  const createSessionRowIfAbsent = insertSession(true);
+
+  const rtcTransport = sql`CASE WHEN EXISTS (
+    SELECT 1 FROM f10_rtc_devices WHERE f10_rtc_devices.session_id = auth_sessions.session_id
+  ) THEN 'rtc' END`;
 
   const getSessionRowById = SqlSchema.findOneOption({
     Request: GetAuthSessionByIdInput,
@@ -338,7 +370,7 @@ export const make = Effect.gen(function* () {
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
-          CASE WHEN rtc_mailbox_id IS NULL THEN NULL ELSE 'rtc' END AS "transport"
+          ${rtcTransport} AS "transport"
         FROM auth_sessions
         WHERE session_id = ${sessionId}
       `,
@@ -383,7 +415,7 @@ export const make = Effect.gen(function* () {
           expires_at AS "expiresAt",
           last_connected_at AS "lastConnectedAt",
           revoked_at AS "revokedAt",
-          CASE WHEN rtc_mailbox_id IS NULL THEN NULL ELSE 'rtc' END AS "transport"
+          ${rtcTransport} AS "transport"
         FROM auth_sessions
         WHERE revoked_at IS NULL
           AND (expires_at > ${now} OR ${sql.in("session_id", connectedSessionIds)})
@@ -457,15 +489,16 @@ export const make = Effect.gen(function* () {
 
   const rtcDeviceColumns = sql`
     SELECT
-      session_id AS "sessionId",
-      proof_key_thumbprint AS "kid",
-      subject AS "subject",
-      scopes AS "scopes",
-      method AS "method",
-      expires_at AS "expiresAt",
-      json_object('sig', rtc_signing_public_key, 'kem', rtc_kem_public_key) AS "keys",
-      rtc_mailbox_id AS "mailboxId"
-    FROM auth_sessions
+      s.session_id AS "sessionId",
+      s.proof_key_thumbprint AS "kid",
+      s.subject AS "subject",
+      s.scopes AS "scopes",
+      s.method AS "method",
+      s.expires_at AS "expiresAt",
+      json_object('sig', d.signing_public_key, 'kem', d.kem_public_key) AS "keys",
+      d.mailbox_id AS "mailboxId"
+    FROM auth_sessions AS s
+    JOIN f10_rtc_devices AS d ON d.session_id = s.session_id
   `;
   const RtcDeviceDbRow = Schema.Struct({
     ...AuthSessionRtcDeviceRecord.fields,
@@ -479,10 +512,9 @@ export const make = Effect.gen(function* () {
     execute: ({ now }) =>
       sql`
         ${rtcDeviceColumns}
-        WHERE rtc_mailbox_id IS NOT NULL
-          AND revoked_at IS NULL
-          AND expires_at > ${now}
-        ORDER BY issued_at DESC, session_id DESC
+        WHERE s.revoked_at IS NULL
+          AND s.expires_at > ${now}
+        ORDER BY s.issued_at DESC, s.session_id DESC
       `,
   });
 
@@ -492,11 +524,10 @@ export const make = Effect.gen(function* () {
     execute: ({ kid, now }) =>
       sql`
         ${rtcDeviceColumns}
-        WHERE proof_key_thumbprint = ${kid}
-          AND rtc_mailbox_id IS NOT NULL
-          AND revoked_at IS NULL
-          AND expires_at > ${now}
-        ORDER BY issued_at DESC, session_id DESC
+        WHERE s.proof_key_thumbprint = ${kid}
+          AND s.revoked_at IS NULL
+          AND s.expires_at > ${now}
+        ORDER BY s.issued_at DESC, s.session_id DESC
         LIMIT 1
       `,
   });
