@@ -2,11 +2,9 @@ import {
   AVAILABLE_CONNECTION_STATE,
   connectionErrorText,
   type ConnectionDiagnosis,
-  connectionRoutes,
   connectionStatusText,
   type EnvironmentConnectionPresentation,
   type EnvironmentPresentation,
-  hasRelayRoute,
   presentConnectionDiagnosis,
 } from "@t3tools/client-runtime/connection";
 import type { SupervisorConnectionState } from "@t3tools/client-runtime/connection";
@@ -62,13 +60,10 @@ export function connectionDiagnosis(
   if (presentation === null || !presentation.entry.enabled) return null;
   const phase = presentation.connection.phase;
   if (phase === "connected" || phase === "unsupported") return null;
-  const relayOnly =
-    connectionRoutes(presentation.entry).length === 1 && hasRelayRoute(presentation.entry);
   return presentConnectionDiagnosis(
     {
       hostLabel: presentation.entry.target.label,
       state,
-      via: relayOnly ? "relay" : "direct",
       clientVersion: t3Platform().appVersion(),
       serverVersion: presentation.serverConfig?.environment.serverVersion,
     },

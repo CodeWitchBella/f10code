@@ -58,26 +58,11 @@ export function classifyAlwaysOn(history: UptimeHistory, nowMillis: number): boo
 
 const HistoryJson = Schema.fromJsonString(UptimeHistory);
 const decodeHistory = Schema.decodeUnknownOption(HistoryJson);
-const encodeHistory = Schema.encodeSync(HistoryJson);
 
 const readHistory = (secrets: ServerSecretStore.ServerSecretStore["Service"]) =>
   secrets
     .get(UPTIME_HISTORY_SECRET)
     .pipe(Effect.map(Option.flatMap((bytes) => decodeHistory(new TextDecoder().decode(bytes)))));
-
-/**
- * Saves that this machine answered now. A failed read or write loses one slot of 288; a
- * write after a failed read would replace the saved days with one slot.
- */
-export const saveUptime = Effect.fn("alwaysOn.saveUptime")(
-  function* (secrets: ServerSecretStore.ServerSecretStore["Service"]) {
-    const history = Option.getOrNull(yield* readHistory(secrets));
-    const next = recordUptime(history, yield* Clock.currentTimeMillis);
-    if (next === history) return;
-    yield* secrets.set(UPTIME_HISTORY_SECRET, new TextEncoder().encode(encodeHistory(next)));
-  },
-  Effect.ignoreCause({ log: true }),
-);
 
 export const readAlwaysOn = Effect.fn("alwaysOn.readAlwaysOn")(function* (
   secrets: ServerSecretStore.ServerSecretStore["Service"],

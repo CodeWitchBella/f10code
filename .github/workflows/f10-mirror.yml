@@ -9,7 +9,6 @@ on:
   push:
     branches: [main]
     paths:
-      - packages/shared/src/relayClient.ts
       - packages/shared/src/distribution.ts
       - packages/audio-cpp/src/runtime.ts
       - scripts/f10-mirror.ts

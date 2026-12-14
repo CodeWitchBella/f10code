@@ -26,7 +26,6 @@ import {
   AUDIO_CPP_VOICE_CLIPS,
 } from "@t3tools/audio-cpp";
 import { type MirroredFile, mirroredSource, mirroredUrl } from "@t3tools/shared/distribution";
-import { CLOUDFLARED_RELEASE_ASSETS } from "@t3tools/shared/relayClient";
 
 const IMMUTABLE = "Cache-Control: public, max-age=31536000, immutable";
 
@@ -41,7 +40,6 @@ class MirrorError extends Schema.TaggedError<MirrorError>()("MirrorError", {
 /** Every pinned file, once per bucket key. */
 const mirroredFiles = () => {
   const pins: ReadonlyArray<MirroredFile | undefined> = [
-    ...Object.values(CLOUDFLARED_RELEASE_ASSETS),
     ...Object.values(AUDIO_CPP_RUNTIMES),
     AUDIO_CPP_ESPEAK_DATA,
     ...Object.values(AUDIO_CPP_VOICE_CLIPS),

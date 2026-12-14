@@ -26,7 +26,6 @@ describe("searchSettings", () => {
     { where: "with every VM server in the sandbox", any: true, all: true },
   ])("offers what sandbox mode decides for VMs $where", ({ any, all }) => {
     const ids = filterAvailableSettingsSearchItems({
-      hasCloudPublicConfig: false,
       hasEnvironment: true,
       hasProviderSettingsEnvironment: true,
       canManageLocalBackend: true,

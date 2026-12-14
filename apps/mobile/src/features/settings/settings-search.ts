@@ -24,12 +24,6 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`link machine`,
     "tailscale",
   ],
-  SettingsNotifications: [
-    msg({ context: "settings search keyword" })`push`,
-    msg({ context: "settings search keyword" })`alerts`,
-    msg({ context: "settings search keyword" })`live activity`,
-    msg({ context: "settings search keyword" })`agent activity`,
-  ],
   SettingsAppearance: [
     msg({ context: "settings search keyword" })`show usage consumed`,
     msg({ context: "settings search keyword" })`usage limits`,
