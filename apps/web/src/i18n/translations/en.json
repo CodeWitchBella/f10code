@@ -18660,6 +18660,7 @@
   "14fd2a7af80a6998": "The pairing link could not be created.",
   "43095f2635761bf7": "Off.",
   "c6cb3fbf2ad6aaa3": "Not set up: add the ntfy URL and token.",
+  "ae137c296e5353f8": "Encrypted connections need a Linux server (x64 or arm64).",
   "b011e32a790389c7": [
     "Encrypted transport could not start. In a dev checkout, run ",
     ["command"],

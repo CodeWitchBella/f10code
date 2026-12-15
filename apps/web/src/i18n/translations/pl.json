@@ -20277,6 +20277,7 @@
   "14fd2a7af80a6998": "Nie udało się utworzyć linku parowania.",
   "43095f2635761bf7": "Wyłączone.",
   "c6cb3fbf2ad6aaa3": "Nieskonfigurowane: dodaj adres URL i token ntfy.",
+  "ae137c296e5353f8": "Szyfrowane połączenia wymagają serwera z Linuksem (x64 lub arm64).",
   "b011e32a790389c7": [
     "Nie udało się uruchomić szyfrowanego transportu. W kopii deweloperskiej uruchom ",
     ["command"],

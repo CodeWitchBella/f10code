@@ -122,6 +122,9 @@ function useSignalingStatusText(status: RtcSignalingStatus): string {
   if (!status.configured) return gt`Not set up: add the ntfy URL and token.`;
   // Offers are dropped until the WebRTC peer process starts, whatever ntfy is doing.
   if (status.transportUnavailable === true) {
+    if (status.transportUnsupported === true) {
+      return gt`Encrypted connections need a Linux server (x64 or arm64).`;
+    }
     return import.meta.env.DEV
       ? gt`Encrypted transport could not start. In a dev checkout, run ${{ command: RTC_PEER_COMMAND }}.`
       : gt`Encrypted transport could not start. Check that this server can reach f10code.app.`;

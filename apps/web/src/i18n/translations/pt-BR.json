@@ -18891,6 +18891,7 @@
   "14fd2a7af80a6998": "Não foi possível criar o link de pareamento.",
   "43095f2635761bf7": "Desativado.",
   "c6cb3fbf2ad6aaa3": "Não configurado: adicione a URL e o token do ntfy.",
+  "ae137c296e5353f8": "Conexões criptografadas precisam de um servidor Linux (x64 ou arm64).",
   "b011e32a790389c7": [
     "Não foi possível iniciar o transporte criptografado. Em uma cópia de desenvolvimento, execute ",
     ["command"],

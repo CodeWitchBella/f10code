@@ -18861,6 +18861,7 @@
   "14fd2a7af80a6998": "No se pudo crear el enlace de emparejamiento.",
   "43095f2635761bf7": "Desactivado.",
   "c6cb3fbf2ad6aaa3": "Sin configurar: añade la URL y el token de ntfy.",
+  "ae137c296e5353f8": "Las conexiones cifradas necesitan un servidor Linux (x64 o arm64).",
   "b011e32a790389c7": [
     "No se pudo iniciar el transporte cifrado. En una copia de desarrollo, ejecuta ",
     ["command"],

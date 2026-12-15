@@ -1013,7 +1013,11 @@ const make = Effect.gen(function* () {
     status: Stream.zipLatestWith(
       SubscriptionRef.changes(status),
       peers.unavailable,
-      (current, transportUnavailable): RtcSignalingStatus => ({ ...current, transportUnavailable }),
+      (current, transportUnavailable): RtcSignalingStatus => ({
+        ...current,
+        transportUnavailable,
+        ...(transportUnavailable && peers.unsupported ? { transportUnsupported: true } : {}),
+      }),
     ),
     createPairingLink,
     testSignaling,

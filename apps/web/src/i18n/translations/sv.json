@@ -18750,6 +18750,7 @@
   "14fd2a7af80a6998": "Parkopplingslänken kunde inte skapas.",
   "43095f2635761bf7": "Av.",
   "c6cb3fbf2ad6aaa3": "Inte konfigurerad: lägg till ntfy-URL och token.",
+  "ae137c296e5353f8": "Krypterade anslutningar kräver en Linux-server (x64 eller arm64).",
   "b011e32a790389c7": [
     "Krypterad transport kunde inte starta. Kör ",
     ["command"],

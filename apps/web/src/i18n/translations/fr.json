@@ -18933,6 +18933,7 @@
   "14fd2a7af80a6998": "Le lien d’appairage n’a pas pu être créé.",
   "43095f2635761bf7": "Désactivé.",
   "c6cb3fbf2ad6aaa3": "Non configuré : ajoutez l’URL et le jeton ntfy.",
+  "ae137c296e5353f8": "Les connexions chiffrées nécessitent un serveur Linux (x64 ou arm64).",
   "b011e32a790389c7": [
     "Le transport chiffré n’a pas pu démarrer. Dans une copie de développement, lancez ",
     ["command"],

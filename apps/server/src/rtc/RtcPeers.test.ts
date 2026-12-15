@@ -9,6 +9,7 @@ import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Digest from "effect/crypto/Digest";
@@ -220,6 +221,29 @@ describe("RtcPeers over the Pion sidecar", () => {
       const error = yield* Effect.flip(peers.answer("v=0\r\n"));
       assert.deepStrictEqual([error.stage, error.reason], ["answer", "unavailable"]);
     }).pipe(Effect.scoped, Effect.provide(peersWith("/nonexistent/f10-rtc-peer"))),
+  );
+
+  it.effect(
+    "on an OS with no sidecar build, RTC is unsupported and offers fail as unavailable",
+    () =>
+      Effect.gen(function* () {
+        const peers = yield* RtcPeers.RtcPeers;
+        assert.isTrue(peers.unsupported);
+        yield* peers.unavailable.pipe(Stream.filter(Boolean), Stream.runHead);
+        const error = yield* Effect.flip(peers.answer("v=0\r\n"));
+        assert.deepStrictEqual([error.stage, error.reason], ["answer", "unavailable"]);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          RtcPeers.layerTest().pipe(
+            Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
+            Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
+            Layer.provide(
+              Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto),
+            ),
+          ),
+        ),
+      ),
   );
 
   it.effect("a frame the protocol does not allow ends its peers, and the sidecar respawns", () =>

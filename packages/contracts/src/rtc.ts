@@ -305,6 +305,11 @@ export const RtcSignalingStatus = Schema.Struct({
    * says. Separate from `lastFailure`, which only ntfy and the keys set. Older servers omit it.
    */
   transportUnavailable: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With `transportUnavailable`: this server's OS or architecture has no WebRTC peer build, so it
+   * never clears. Older servers omit it.
+   */
+  transportUnsupported: Schema.optionalKey(Schema.Boolean),
 });
 export type RtcSignalingStatus = typeof RtcSignalingStatus.Type;
 

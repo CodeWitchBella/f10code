@@ -170,6 +170,7 @@ const makeHarness = Effect.gen(function* () {
 
   const peers = Layer.succeed(RtcPeers, {
     unavailable: SubscriptionRef.changes(transportUnavailable),
+    unsupported: false,
     answer: (sdp: string) =>
       Effect.gen(function* () {
         peersBuilt += 1;

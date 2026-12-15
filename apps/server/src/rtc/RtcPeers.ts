@@ -80,6 +80,8 @@ export class RtcPeers extends Context.Service<
      * Always false while RTC is off.
      */
     readonly unavailable: Stream.Stream<boolean>;
+    /** This OS or architecture has no sidecar build, so `unavailable` never clears while RTC is on. */
+    readonly unsupported: boolean;
   }
 >()("t3/rtc/RtcPeers") {}
 
@@ -150,19 +152,14 @@ const rtcPeerFileName = (
 };
 
 /**
- * Where the sidecar binary is. `F10_RTC_PEER_PATH` wins (tests, harnesses). A packaged server
- * downloads the file its bundle pins to `downloadTo` at first use, like the VM host files, checking
- * its sha256 before making it executable; a bundle without a pin for it has none. A dev checkout
- * uses `vp run rtc:peer`'s.
+ * Where the sidecar binary for `name` is. A packaged server downloads the file its bundle pins to
+ * `downloadTo` at first use, like the VM host files, checking its sha256 before making it
+ * executable; a bundle without a pin for it has none. A dev checkout uses `vp run rtc:peer`'s.
  */
-const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (downloadTo: string | undefined) {
-  const override = yield* Config.NonEmptyString("F10_RTC_PEER_PATH").pipe(
-    Config.option,
-    Effect.orElseSucceed(Option.none<string>),
-  );
-  if (Option.isSome(override)) return override.value;
-  const name = rtcPeerFileName(yield* HostProcess.Platform, yield* HostProcess.Architecture);
-  if (name === undefined) return yield* Effect.fail<SpawnFailure>("unsupported_platform");
+const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (
+  name: RtcPeerFileName,
+  downloadTo: string | undefined,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (!HOST_FILES_BUNDLED || downloadTo === undefined) {
@@ -190,6 +187,22 @@ const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (downloadTo: string
   );
   if (result === "downloaded") yield* Effect.logInfo("Downloaded the RTC peer sidecar", { url });
   return target;
+});
+
+/**
+ * How this server finds its sidecar: `F10_RTC_PEER_PATH` wins (tests, harnesses), else the build
+ * for its OS and architecture. Undefined where there is none: RTC can't run there.
+ */
+const rtcPeerLocator = Effect.fn("RtcPeers.locator")(function* (downloadTo: string | undefined) {
+  const services = yield* Effect.context<RtcPeerServices>();
+  const override = yield* Config.NonEmptyString("F10_RTC_PEER_PATH").pipe(
+    Config.option,
+    Effect.orElseSucceed(Option.none<string>),
+  );
+  if (Option.isSome(override)) return Effect.succeed(override.value);
+  const name = rtcPeerFileName(yield* HostProcess.Platform, yield* HostProcess.Architecture);
+  if (name === undefined) return undefined;
+  return locateRtcPeer(name, downloadTo).pipe(Effect.provide(services));
 });
 
 const errnoCode = (error: unknown): SpawnFailure =>
@@ -515,7 +528,8 @@ interface RtcPeersOptions {
   readonly testLoopback?: boolean;
   /** A `true` starts the process and keeps it running; a `false` stops it. */
   readonly wanted: Stream.Stream<boolean>;
-  readonly locate: Effect.Effect<string, SpawnFailure>;
+  /** Undefined on an OS or architecture with no sidecar build. */
+  readonly locate: Effect.Effect<string, SpawnFailure> | undefined;
 }
 
 const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions) {
@@ -620,7 +634,18 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
           reason: (yield* SubscriptionRef.get(unavailable)) ? "unavailable" : "failed",
         });
       }
-      const spawned = yield* Effect.result(Effect.flatMap(options.locate, spawn));
+      const { locate } = options;
+      if (locate === undefined) {
+        if (!spawnFailed) {
+          yield* Effect.logWarning(
+            "RTC needs a Linux server (x64 or arm64); encrypted connections are off",
+          );
+        }
+        spawnFailed = true;
+        yield* publishHealth;
+        return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
+      }
+      const spawned = yield* Effect.result(Effect.flatMap(locate, spawn));
       if (spawned._tag === "Failure") {
         backOff(now);
         // Retried in the background while RTC is on: only the first failure in a row is logged.
@@ -668,7 +693,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
         }
         continue;
       }
-      if (acquired.failure.reason === "closed") return;
+      // Nothing to retry where no sidecar exists; offers still fail fast as unavailable.
+      if (acquired.failure.reason === "closed" || options.locate === undefined) return;
       yield* Effect.sleep(
         Duration.millis(Math.max(0, retryAtMillis - clock.currentTimeMillisUnsafe())),
       );
@@ -774,6 +800,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   return RtcPeers.of({
     answer,
     unavailable: SubscriptionRef.changes(unavailable).pipe(Stream.changes),
+    unsupported: options.locate === undefined,
   });
 });
 
@@ -790,11 +817,7 @@ export const layer = Layer.effect(
     ).pipe(Stream.map(hasRtcSignalingSettings));
     const path = yield* Path.Path;
     const downloadTo = path.join((yield* ServerConfig.ServerConfig).baseDir, "rtc");
-    const services = yield* Effect.context<RtcPeerServices>();
-    return yield* makeWith({
-      wanted,
-      locate: locateRtcPeer(downloadTo).pipe(Effect.provide(services)),
-    });
+    return yield* makeWith({ wanted, locate: yield* rtcPeerLocator(downloadTo) });
   }),
 );
 
@@ -808,11 +831,10 @@ export const layerTest = (
   Layer.effect(
     RtcPeers,
     Effect.gen(function* () {
-      const services = yield* Effect.context<RtcPeerServices>();
       return yield* makeWith({
         ...options,
         wanted: options.wanted ?? Stream.make(true),
-        locate: locateRtcPeer(undefined).pipe(Effect.provide(services)),
+        locate: yield* rtcPeerLocator(undefined),
       });
     }),
   );

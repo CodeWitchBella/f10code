@@ -18886,6 +18886,7 @@
   "14fd2a7af80a6998": "Der Kopplungslink konnte nicht erstellt werden.",
   "43095f2635761bf7": "Aus.",
   "c6cb3fbf2ad6aaa3": "Nicht eingerichtet: Füge die ntfy-URL und das Token hinzu.",
+  "ae137c296e5353f8": "Verschlüsselte Verbindungen brauchen einen Linux-Server (x64 oder arm64).",
   "b011e32a790389c7": [
     "Verschlüsselter Transport konnte nicht starten. Führe in einem Dev-Checkout ",
     ["command"],
