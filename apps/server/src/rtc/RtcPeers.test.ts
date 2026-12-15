@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as RtcPeers from "./RtcPeers.ts";
@@ -239,5 +240,69 @@ describe("RtcPeers over the Pion sidecar", () => {
         assert.strictEqual(spawns(), 2);
       }).pipe(Effect.scoped, Effect.provide(peersWith(path)));
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "kills a process still starting when RTC turns off, and a crash loop is unavailable",
+    () =>
+      Effect.gen(function* () {
+        const HELLO = `printf '\\000\\000\\000\\011\\000\\000\\000\\000\\000\\000\\000\\000\\001'`;
+        // The first process signals on a FIFO and never says HELLO; the FIFO reaches EOF when it
+        // dies. Later ones say HELLO and exit on the first offer byte.
+        const { dir, path } = yield* scriptedSidecar(
+          (dir) =>
+            `echo >> '${dir}/spawns'\n` +
+            `if [ "$(wc -l < '${dir}/spawns')" = 1 ]; then\n` +
+            `  exec 3> '${dir}/fifo'; echo s >&3; exec sleep 1000\n` +
+            `fi\n` +
+            `${HELLO}\n` +
+            `head -c 1 > /dev/null\n` +
+            `exit 1`,
+        );
+        NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "fifo")]);
+        const fifo = NodeFS.createReadStream(NodePath.join(dir, "fifo"));
+        const started = yield* Deferred.make<void>();
+        const firstDied = yield* Deferred.make<void>();
+        fifo.on("data", () => Deferred.doneUnsafe(started, Effect.void));
+        fifo.on("end", () => Deferred.doneUnsafe(firstDied, Effect.void));
+        yield* Effect.addFinalizer(() => Effect.sync(() => fifo.destroy()));
+        const spawns = () => NodeFS.readFileSync(NodePath.join(dir, "spawns"), "utf8").length;
+        const wanted = yield* SubscriptionRef.make(true);
+
+        yield* Effect.gen(function* () {
+          const peers = yield* RtcPeers.RtcPeers;
+          yield* Deferred.await(started);
+          yield* SubscriptionRef.set(wanted, false);
+          yield* Deferred.await(firstDied);
+          assert.strictEqual(spawns(), 1);
+
+          yield* SubscriptionRef.set(wanted, true);
+          const crash = Effect.flip(peers.answer("v=0\r\n"));
+          assert.strictEqual((yield* crash).reason, "failed");
+          assert.strictEqual((yield* crash).reason, "failed");
+          yield* TestClock.adjust("1 second");
+          yield* crash;
+          yield* TestClock.adjust("2 seconds");
+          yield* crash;
+          yield* peers.unavailable.pipe(Stream.filter(Boolean), Stream.runHead);
+          assert.strictEqual((yield* crash).reason, "unavailable");
+          assert.strictEqual(spawns(), 4);
+
+          yield* SubscriptionRef.set(wanted, false);
+          yield* peers.unavailable.pipe(
+            Stream.filter((value) => !value),
+            Stream.runHead,
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            RtcPeers.layerTest({ wanted: SubscriptionRef.changes(wanted) }).pipe(
+              Layer.provideMerge(
+                ConfigProvider.layer(ConfigProvider.fromEnvRecord({ F10_RTC_PEER_PATH: path })),
+              ),
+            ),
+          ),
+        );
+      }).pipe(Effect.scoped),
   );
 });
