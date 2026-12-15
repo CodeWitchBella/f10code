@@ -100,9 +100,12 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   service refuses to change it while any RTC device is live, on every update path. A change revokes
   unused pairing links (their URLs name the old topic); revoked devices' mailboxes move with it, so
   their "removed" notices end.
-- **werift stays in [`RtcPeers`](../../apps/server/src/rtc/RtcPeers.ts)** so it can be replaced by
-  `node-datachannel`. It must keep `iceUseDefaultStunServer: false`, or it contacts a public STUN
-  server and stalls each answer.
+- **WebRTC runs in one Pion sidecar process** ([`nix/f10-rtc-peer`](../../nix/f10-rtc-peer/main.go),
+  whose top comment is the pipe protocol), owned by [`RtcPeers`](../../apps/server/src/rtc/RtcPeers.ts).
+  It sees only offer SDP and bytes after DTLS: keys, signatures, caps and both candidate filters stay
+  in Node. It must never disable DTLS fingerprint verification or get ICE servers. It starts with an
+  empty environment; if it dies, every RTC channel closes like a revoke. Node closes a channel that
+  receives nothing for a minute, since a browser message over SCTP's 1 MiB receive buffer stalls it.
 - **`/pair` must take an RTC link before cookie pairing.** The link's host is only the web app, so
   cookie pairing would send the one-time code to the page's own server.
   [`rtcPairingGate`](../../apps/web/src/rtc/rtcPairingGate.ts) strips it from the URL first, and the

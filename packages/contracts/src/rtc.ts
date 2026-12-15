@@ -72,6 +72,23 @@ export function isAllowedRtcServiceUrl(value: string): boolean {
   );
 }
 
+const isRtcTopicPrefix = Schema.is(RtcTopicPrefix);
+
+/** RTC is on and its signaling settings are complete; the token's secret is resolved later. */
+export const hasRtcSignalingSettings = (settings: {
+  readonly rtcRemoteAccessEnabled: boolean;
+  readonly rtcSignaling: {
+    readonly ntfyUrl: string;
+    /** Empty when unset, else a secret reference. */
+    readonly ntfyToken: unknown;
+    readonly topicPrefix: string;
+  };
+}): boolean =>
+  settings.rtcRemoteAccessEnabled &&
+  isAllowedRtcServiceUrl(settings.rtcSignaling.ntfyUrl) &&
+  isRtcTopicPrefix(settings.rtcSignaling.topicPrefix) &&
+  settings.rtcSignaling.ntfyToken !== "";
+
 export const RtcNtfyUrl = Schema.String.check(
   Schema.makeFilter(isAllowedRtcServiceUrl, { expected: "an https ntfy URL" }),
 );
@@ -267,6 +284,8 @@ export const RtcSignalingFailureCategory = Schema.Literals([
   "rate_limited",
   /** The environment's RTC keys could not be loaded. */
   "keys_unavailable",
+  /** The WebRTC peer process could not start, so offers are dropped. */
+  "transport_unavailable",
 ]);
 export type RtcSignalingFailureCategory = typeof RtcSignalingFailureCategory.Type;
 

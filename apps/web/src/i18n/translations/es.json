@@ -18853,6 +18853,7 @@
   "2c5ca61615e49ad8": "ntfy respondió de forma inesperada",
   "62a0c6e1dc52dc86": "límite de frecuencia de ntfy alcanzado, espera un minuto",
   "5b333c8a5f887d1d": "no se pudieron cargar las claves de cifrado de este entorno",
+  "c0ca26793540825f": "no se pudo iniciar el transporte cifrado",
   "61ac5c0eda9960f6": "Activa primero el acceso remoto cifrado de extremo a extremo.",
   "895ae8e6b28c57d7": "Configura primero la URL y el token de ntfy.",
   "e39bf84230c2279d": "Configura primero la URL de la aplicación web.",
@@ -18862,6 +18863,12 @@
   "43095f2635761bf7": "Desactivado.",
   "c6cb3fbf2ad6aaa3": "Sin configurar: añade la URL y el token de ntfy.",
   "ed45acd1eac026ab": "Conectando con ntfy…",
+  "b011e32a790389c7": [
+    "No se pudo iniciar el transporte cifrado. En una copia de desarrollo, ejecuta ",
+    ["command"],
+    "."
+  ],
+  "4993841183dea7bc": "No se pudo iniciar el transporte cifrado.",
   "f03c5ea18df4044b": ["Activo. Conexiones cifradas abiertas: ", ["count"], "."],
   "9d6892cd94755d29": ["Reintentando: ", ["failure"], "."],
   "7dd309d5cf333d73": "Detenido. Cambia la configuración para volver a intentarlo.",

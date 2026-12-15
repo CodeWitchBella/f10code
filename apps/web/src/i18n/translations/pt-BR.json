@@ -18883,6 +18883,7 @@
   "2c5ca61615e49ad8": "o ntfy respondeu de forma inesperada",
   "62a0c6e1dc52dc86": "limite de taxa do ntfy atingido, aguarde um minuto",
   "5b333c8a5f887d1d": "não foi possível carregar as chaves de criptografia deste ambiente",
+  "c0ca26793540825f": "não foi possível iniciar o transporte criptografado",
   "61ac5c0eda9960f6": "Ative primeiro o acesso remoto criptografado de ponta a ponta.",
   "895ae8e6b28c57d7": "Defina primeiro a URL e o token do ntfy.",
   "e39bf84230c2279d": "Defina primeiro a URL do aplicativo web.",
@@ -18892,6 +18893,12 @@
   "43095f2635761bf7": "Desativado.",
   "c6cb3fbf2ad6aaa3": "Não configurado: adicione a URL e o token do ntfy.",
   "ed45acd1eac026ab": "Conectando ao ntfy…",
+  "b011e32a790389c7": [
+    "Não foi possível iniciar o transporte criptografado. Em uma cópia de desenvolvimento, execute ",
+    ["command"],
+    "."
+  ],
+  "4993841183dea7bc": "Não foi possível iniciar o transporte criptografado.",
   "f03c5ea18df4044b": ["Ativo. Conexões criptografadas abertas: ", ["count"], "."],
   "9d6892cd94755d29": ["Tentando novamente: ", ["failure"], "."],
   "7dd309d5cf333d73": "Parado. Altere as configurações para tentar novamente.",

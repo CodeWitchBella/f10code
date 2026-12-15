@@ -20269,6 +20269,7 @@
   "2c5ca61615e49ad8": "ntfy odpowiedział nieoczekiwanie",
   "62a0c6e1dc52dc86": "osiągnięto limit zapytań ntfy, odczekaj minutę",
   "5b333c8a5f887d1d": "nie udało się wczytać kluczy szyfrowania tego środowiska",
+  "c0ca26793540825f": "nie udało się uruchomić szyfrowanego transportu",
   "61ac5c0eda9960f6": "Najpierw włącz zdalny dostęp szyfrowany end-to-end.",
   "895ae8e6b28c57d7": "Najpierw ustaw adres URL i token ntfy.",
   "e39bf84230c2279d": "Najpierw ustaw adres URL aplikacji webowej.",
@@ -20278,6 +20279,12 @@
   "43095f2635761bf7": "Wyłączone.",
   "c6cb3fbf2ad6aaa3": "Nieskonfigurowane: dodaj adres URL i token ntfy.",
   "ed45acd1eac026ab": "Łączenie z ntfy…",
+  "b011e32a790389c7": [
+    "Nie udało się uruchomić szyfrowanego transportu. W kopii deweloperskiej uruchom ",
+    ["command"],
+    "."
+  ],
+  "4993841183dea7bc": "Nie udało się uruchomić szyfrowanego transportu.",
   "f03c5ea18df4044b": ["Aktywne. Otwarte szyfrowane połączenia: ", ["count"], "."],
   "9d6892cd94755d29": ["Ponawianie: ", ["failure"], "."],
   "7dd309d5cf333d73": "Zatrzymane. Zmień ustawienia, aby spróbować ponownie.",

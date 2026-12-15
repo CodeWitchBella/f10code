@@ -18742,6 +18742,7 @@
   "2c5ca61615e49ad8": "ntfy svarade oväntat",
   "62a0c6e1dc52dc86": "ntfy:s hastighetsgräns nåddes, vänta en minut",
   "5b333c8a5f887d1d": "den här miljöns krypteringsnycklar kunde inte läsas in",
+  "c0ca26793540825f": "krypterad transport kunde inte starta",
   "61ac5c0eda9960f6": "Slå först på end-to-end-krypterad fjärråtkomst.",
   "895ae8e6b28c57d7": "Ange först ntfy-URL och token.",
   "e39bf84230c2279d": "Ange först webbappens URL.",
@@ -18751,6 +18752,12 @@
   "43095f2635761bf7": "Av.",
   "c6cb3fbf2ad6aaa3": "Inte konfigurerad: lägg till ntfy-URL och token.",
   "ed45acd1eac026ab": "Ansluter till ntfy…",
+  "b011e32a790389c7": [
+    "Krypterad transport kunde inte starta. Kör ",
+    ["command"],
+    " i en utvecklingskopia."
+  ],
+  "4993841183dea7bc": "Krypterad transport kunde inte starta.",
   "f03c5ea18df4044b": ["Aktiv. Öppna krypterade anslutningar: ", ["count"], "."],
   "9d6892cd94755d29": ["Försöker igen: ", ["failure"], "."],
   "7dd309d5cf333d73": "Stoppad. Ändra inställningarna för att försöka igen.",

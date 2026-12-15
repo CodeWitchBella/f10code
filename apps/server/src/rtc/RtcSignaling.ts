@@ -1,10 +1,11 @@
 // The environment's side of end-to-end encrypted signaling: one ntfy subscription over every
-// pairing and device mailbox; verified offers get a werift peer that runs the unchanged /ws route.
+// pairing and device mailbox; verified offers get a WebRTC peer that runs the unchanged /ws route.
 // ntfy is untrusted: logs carry reason categories only, never topics, codes, tokens or SDP.
 import {
   AuthStandardClientScopes,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   type EnvironmentId,
+  hasRtcSignalingSettings,
   isAllowedRtcServiceUrl,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -310,7 +311,8 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<Desired> {
     if (!current.rtcRemoteAccessEnabled) return { _tag: "Off" };
     const { ntfyUrl, ntfyToken, topicPrefix } = current.rtcSignaling;
-    if (!isAllowedRtcServiceUrl(ntfyUrl) || !isTopicPrefix(topicPrefix) || ntfyToken === "") {
+    // The prefix check repeats only to narrow its type.
+    if (!hasRtcSignalingSettings(current) || !isTopicPrefix(topicPrefix)) {
       return { _tag: "Unconfigured" };
     }
     const token = yield* requireSettingsSecret(secretResolver, ntfyToken).pipe(
@@ -481,7 +483,19 @@ const make = Effect.gen(function* () {
     });
     yield* Effect.gen(function* () {
       const admitted = yield* input.admit;
-      const peer = yield* peers.answer(input.offer.sdp);
+      const peer = yield* peers.answer(input.offer.sdp).pipe(
+        Effect.tapError((error) =>
+          error.reason === "unavailable"
+            ? updateStatus((current) => ({
+                ...current,
+                lastFailure: { category: "transport_unavailable" },
+              }))
+            : Effect.void,
+        ),
+      );
+      if ((yield* SubscriptionRef.get(status)).lastFailure?.category === "transport_unavailable") {
+        yield* updateStatus(withoutFailure);
+      }
       const authorized = yield* input.authorize(peer.answerSdp, admitted);
       const { sessionId } = authorized.session;
       if (sessionId !== reservation) {

@@ -18925,6 +18925,7 @@
   "2c5ca61615e49ad8": "ntfy a répondu de façon inattendue",
   "62a0c6e1dc52dc86": "limite de débit ntfy atteinte, attendez une minute",
   "5b333c8a5f887d1d": "les clés de chiffrement de cet environnement n’ont pas pu être chargées",
+  "c0ca26793540825f": "le transport chiffré n’a pas pu démarrer",
   "61ac5c0eda9960f6": "Activez d’abord l’accès à distance chiffré de bout en bout.",
   "895ae8e6b28c57d7": "Définissez d’abord l’URL et le jeton ntfy.",
   "e39bf84230c2279d": "Définissez d’abord l’URL de l’application web.",
@@ -18934,6 +18935,12 @@
   "43095f2635761bf7": "Désactivé.",
   "c6cb3fbf2ad6aaa3": "Non configuré : ajoutez l’URL et le jeton ntfy.",
   "ed45acd1eac026ab": "Connexion à ntfy…",
+  "b011e32a790389c7": [
+    "Le transport chiffré n’a pas pu démarrer. Dans une copie de développement, lancez ",
+    ["command"],
+    "."
+  ],
+  "4993841183dea7bc": "Le transport chiffré n’a pas pu démarrer.",
   "f03c5ea18df4044b": ["Actif. Connexions chiffrées ouvertes : ", ["count"], "."],
   "9d6892cd94755d29": ["Nouvelle tentative : ", ["failure"], "."],
   "7dd309d5cf333d73": "Arrêté. Modifiez les réglages pour réessayer.",
