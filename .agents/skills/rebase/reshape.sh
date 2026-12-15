@@ -11,7 +11,7 @@ tip=$(git rev-parse --verify HEAD)
 # subject|glob ...  A changed path goes to the first area with a matching glob (`*` crosses `/`).
 areas=(
   "feat(contracts): VM thread fields, settings and helpers|packages/contracts/* packages/provider-core/* packages/shared/* packages/client-runtime/*"
-  "feat(vm): a Firecracker runtime, guest image and vm:prove for VM threads|packages/vm-firecracker/* native/vm-agent/* .github/* scripts/* package.json pnpm-lock.yaml"
+  "feat(vm): a Firecracker runtime, guest image and vm:prove for VM threads|packages/vm-firecracker/* packages/host-files/* native/vm-agent/* .github/* scripts/* package.json pnpm-lock.yaml"
   "feat(server): VM-isolated threads|apps/server/* evals/*"
   "chore(i18n): translate the VM thread copy|apps/*/src/i18n/translations/*"
   "feat(web): VM threads in the web app|apps/web/* apps/mobile/*"
