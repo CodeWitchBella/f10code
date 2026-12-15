@@ -49,6 +49,9 @@ commit records how.
 - **A public URL setting for guest links.** Guest links need a public hostname, which T3 Connect
   provided and this fork dropped. A server setting for this server's public URL
   would feed the existing `GuestShareHost` reference (`GuestShareService.ts`).
+- **Licence notices for Nix-built host binaries.** Firecracker, jailer, bwrap, the guest kernel
+  (GPL-2.0, with a source offer) and the `f10-vm-launch` crates ship without notices; the RTC
+  sidecar's `rtc-peer` bundle and its flake check are the pattern.
 
 ## To look at later
 
@@ -76,6 +79,9 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   (an `apps/docs` peer dependency, `@astrojs/markdown-satteri`), the `HandoffGit.test.ts` and
   `GitManager.test.ts` submodule tests on this host's git 2.56, and
   `VoiceSettingsPanel.browser.test.tsx`, which times out under load but passes alone.
+- **seccomp/Landlock sandbox for the RTC sidecar** (`f10-rtc-peer`). It runs with an empty
+  environment, `/` as its working directory and `PR_SET_NO_NEW_PRIVS`, but no syscall or file
+  restrictions.
 
 ## Speed, last
 
