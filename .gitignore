@@ -55,3 +55,6 @@ node_modules/
 # The VM host files a dev checkout uses, recorded by `vp run vm:image`.
 /packages/host-files/host-files.json
 /packages/host-files/rtc-peer/
+# Where they were before they moved to packages/host-files; old checkouts may still have them.
+/packages/vm-firecracker/host-files.json
+/packages/vm-firecracker/rtc-peer/
