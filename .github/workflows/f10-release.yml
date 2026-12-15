@@ -123,8 +123,8 @@ jobs:
           install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 
       # The server bundle carries the host files' manifest (apps/server/vite.config.ts). Without it
-      # a build downloads no VM image, which only a run that doesn't publish may ship.
-      - name: Fetch the VM host files' manifest
+      # a build downloads no VM image or RTC sidecar, which only a run that doesn't publish may ship.
+      - name: Fetch the host files' manifest
         env:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
         run: |
@@ -241,10 +241,11 @@ jobs:
     # Without it, the called job's f10-release environment secrets come through empty.
     secrets: inherit
 
-  # Release bundles carry the manifest of the VM host files nix/ builds, so they go up first. They
-  # build only when nix/ changed, which f10-vm-host.yml's push run has usually done already.
+  # Release bundles carry the manifest of the host files nix/ builds (VMs' and the RTC sidecar), so
+  # they go up first. They build only when nix/ changed, which f10-vm-host.yml's push run has
+  # usually done already.
   vm_host:
-    name: VM host files
+    name: Host files
     needs: preflight
     if: needs.preflight.outputs.build == 'true' && (github.event_name == 'schedule' || inputs.publish)
     permissions:

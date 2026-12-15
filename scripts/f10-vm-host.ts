@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Builds the VM host files (Firecracker, the rootless launcher, bwrap and the guest kernel) with
-// nix/flake.nix and writes their manifest, which CI publishes at f10code.app/vm/host/<nixHash>/ and
+// Builds the host files (for VMs Firecracker, the rootless launcher, bwrap and the guest kernel; for
+// RTC the f10-rtc-peer sidecar) with nix/flake.nix and writes their manifest, which CI publishes at f10code.app/vm/host/<nixHash>/ and
 // release bundles carry. CI runs this from .github/workflows/f10-vm-host.yml.
 // Runbook: docs/operations/06_f10-release.md.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { VM_HOST_FILE_NAMES, vmHostFileUrl } from "@t3tools/vm-firecracker/image";
+import { HOST_FILE_NAMES, vmHostFileUrl } from "@t3tools/vm-firecracker/image";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -23,14 +23,18 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import {
   auditHostFiles,
   buildHostFiles,
+  checkHostFiles,
   nixInputsHash,
   publishedManifest,
   readManifestFile,
   VmHostFilesError,
 } from "./lib/vm-host-files.ts";
 
-/** Built with cargo-auditable, whose embedded dependency list the audit checks. */
-const AUDITED = ["firecracker", "f10-vm-launch"] as const;
+/**
+ * Built with cargo-auditable, whose embedded dependency list the audit checks, or with Go, whose
+ * build info and symbols govulncheck checks.
+ */
+const AUDITED = ["firecracker", "f10-vm-launch", "f10-rtc-peer", "f10-rtc-peer-arm64"] as const;
 
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
@@ -41,6 +45,7 @@ const build = Effect.fn("vmHost.build")(function* (input: { readonly out: string
   const out = path.resolve(input.out);
   const nixHash = yield* nixInputsHash;
   const files = yield* buildHostFiles(out);
+  yield* checkHostFiles;
   yield* auditHostFiles(AUDITED.map((name) => path.join(out, name)));
   const runUrl =
     env.GITHUB_RUN_ID && env.GITHUB_REPOSITORY
@@ -93,10 +98,12 @@ const auditPublished = Effect.fn("vmHost.auditPublished")(function* () {
     }),
   );
   yield* auditHostFiles(downloaded);
+  // The notices check reads third-party-licenses.config.json, which changes outside nix/.
+  yield* checkHostFiles;
 }, Effect.scoped);
 
 const command = Command.make("f10-vm-host").pipe(
-  Command.withDescription("Build and list the VM host files nix/flake.nix makes."),
+  Command.withDescription("Build and list the host files nix/flake.nix makes."),
   Command.withSubcommands([
     Command.make("hash", {}, () => nixInputsHash.pipe(Effect.flatMap(Console.log))).pipe(
       Command.withDescription("Print the hash of nix/, the folder under f10code.app/vm/host/."),
@@ -111,13 +118,13 @@ const command = Command.make("f10-vm-host").pipe(
       build,
     ).pipe(
       Command.withDescription(
-        "Build the host files with Nix, audit them and write their manifest.",
+        "Build the host files with Nix, check and audit them, and write their manifest.",
       ),
     ),
     Command.make("list", { manifest: manifestFlag }, ({ manifest }) =>
       manifestFor(manifest).pipe(
         Effect.flatMap(({ files }) =>
-          Effect.forEach(VM_HOST_FILE_NAMES, (name) =>
+          Effect.forEach(HOST_FILE_NAMES, (name) =>
             Console.log(`deps/${files[name].sha256}/${name}`),
           ),
         ),
@@ -128,7 +135,9 @@ const command = Command.make("f10-vm-host").pipe(
       ),
     ),
     Command.make("audit", {}, auditPublished).pipe(
-      Command.withDescription("Run cargo audit on the published Firecracker and launcher."),
+      Command.withDescription(
+        "Audit the published Firecracker, launcher and RTC sidecars, and run the flake's checks.",
+      ),
     ),
   ]),
 );

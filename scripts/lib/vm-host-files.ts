@@ -1,11 +1,12 @@
-// The VM host files nix/flake.nix builds, named by a hash of the checkout's nix/ folder.
-// scripts/f10-vm-host.ts builds and lists them; `vp run vm:image` records them for a dev server.
+// The host files nix/flake.nix builds (VMs' and the RTC sidecar), named by a hash of the checkout's
+// nix/ folder. scripts/f10-vm-host.ts builds and lists them; `vp run vm:image` records them for a
+// dev server, and `vp run rtc:peer` fetches the sidecar.
 import {
   DEV_HOST_FILES_RECORD,
-  VM_HOST_FILE_NAMES,
+  HOST_FILE_NAMES,
+  type HostFiles,
+  HostFilesManifest,
   VM_HOST_FILES_BASE_URL,
-  type VmHostFiles,
-  VmHostFilesManifest,
 } from "@t3tools/vm-firecracker/image";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -87,10 +88,8 @@ export const nixInputsHash = Effect.gen(function* () {
 export const manifestUrl = (nixHash: string) =>
   `${VM_HOST_FILES_BASE_URL}/${nixHash}/manifest.json`;
 
-const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(VmHostFilesManifest));
-const encodeManifest = Schema.encodeEffect(
-  Schema.fromJsonString(VmHostFilesManifest, { space: 2 }),
-);
+const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(HostFilesManifest));
+const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(HostFilesManifest, { space: 2 }));
 
 export const readManifestFile = Effect.fn("vmHostFiles.readManifestFile")(function* (file: string) {
   const text = yield* (yield* FileSystem.FileSystem).readFileString(file);
@@ -127,31 +126,61 @@ export const publishedManifest = Effect.fn("vmHostFiles.publishedManifest")(func
   return manifest;
 });
 
+/** Whether `nix` is on PATH. */
+export const hasNix = run("nix", ["--version"]).pipe(
+  Effect.as(true),
+  Effect.orElseSucceed(() => false),
+);
+
+/** Builds the flake output `name` with Nix and answers the file it makes. */
+export const nixBuildFile = Effect.fn("vmHostFiles.nixBuildFile")(function* (name: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* repositoryRoot;
+  const built = (yield* run("nix", [
+    "build",
+    `path:${path.join(root, "nix")}#${name}`,
+    "--no-link",
+    "--print-out-paths",
+    "--print-build-logs",
+  ])).trim();
+  return (yield* fs.stat(built)).type === "Directory" ? path.join(built, "bin", name) : built;
+});
+
 /** Builds each host file with Nix into `out`, and answers their sha256s and sizes. */
 export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (out: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const root = yield* repositoryRoot;
   yield* fs.makeDirectory(out, { recursive: true });
   const files: Record<string, { sha256: string; size: number }> = {};
-  for (const name of VM_HOST_FILE_NAMES) {
-    const built = (yield* run("nix", [
-      "build",
-      `path:${path.join(root, "nix")}#${name}`,
-      "--no-link",
-      "--print-out-paths",
-      "--print-build-logs",
-    ])).trim();
-    const file =
-      (yield* fs.stat(built)).type === "Directory" ? path.join(built, "bin", name) : built;
-    const bytes = yield* fs.readFile(file);
+  for (const name of HOST_FILE_NAMES) {
+    const bytes = yield* fs.readFile(yield* nixBuildFile(name));
     yield* fs.writeFile(path.join(out, name), bytes, { mode: 0o644 });
     files[name] = { sha256: yield* sha256Hex(bytes), size: bytes.length };
   }
-  return files as VmHostFiles;
+  return files as HostFiles;
 });
 
-/** Runs the flake's `audit` app, `cargo audit bin` with its ignore list, on `files`. */
+/**
+ * Runs the flake's checks: the sidecar's Go tests, and that its notices list every module it links.
+ * The notices live outside nix/, so this evaluates the whole checkout as the flake's source.
+ */
+export const checkHostFiles = Effect.gen(function* () {
+  const root = yield* repositoryRoot;
+  yield* run(
+    "nix",
+    [
+      "build",
+      "--no-link",
+      "--print-build-logs",
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-peer`,
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-peer-notices`,
+    ],
+    { inherit: true },
+  );
+}).pipe(Effect.withSpan("vmHostFiles.check"));
+
+/** Runs the flake's `audit` app (cargo audit or govulncheck, with their ignore lists) on `files`. */
 export const auditHostFiles = Effect.fn("vmHostFiles.audit")(function* (
   files: ReadonlyArray<string>,
 ) {
@@ -163,7 +192,7 @@ export const auditHostFiles = Effect.fn("vmHostFiles.audit")(function* (
         new VmHostFilesError({
           cause,
           detail:
-            "cargo audit failed on the Rust binaries: bump the dependency, or ignore the advisory in nix/flake.nix with the reason",
+            "The audit failed: bump the dependency, or ignore the advisory in nix/flake.nix with the reason",
         }),
     ),
   );
@@ -181,7 +210,7 @@ export const recordHostFiles = Effect.fn("vmHostFiles.record")(function* (out: s
     yield* Effect.log(`No host files are published for nix/ ${nixHash}: building them with Nix`);
   }
   const files = published?.files ?? (yield* buildHostFiles(out));
-  const record = { nixHash, files } satisfies typeof VmHostFilesManifest.Type;
+  const record = { nixHash, files } satisfies typeof HostFilesManifest.Type;
   yield* fs.writeFileString(DEV_HOST_FILES_RECORD.pathname, `${yield* encodeManifest(record)}\n`);
   return { ...record, built: published === undefined };
 });

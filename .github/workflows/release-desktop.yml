@@ -383,10 +383,11 @@ jobs:
         shell: bash
         run: rustup target add x86_64-unknown-linux-musl
 
-      # The executable bundles the server again, so it needs the VM host files' manifest that
-      # f10-release.yml's bundle job fetched (apps/server/vite.config.ts); without it no VM image.
-      - name: Fetch the VM host files' manifest
-        if: inputs.cli_archive && inputs.platform == 'linux' && inputs.arch == 'x64'
+      # The executable bundles the server again, so it needs the host files' manifest that
+      # f10-release.yml's bundle job fetched (apps/server/vite.config.ts); without it no VM image
+      # and no RTC sidecar (both architectures download one).
+      - name: Fetch the host files' manifest
+        if: inputs.cli_archive && inputs.platform == 'linux'
         shell: bash
         run: |
           set -euo pipefail
@@ -395,7 +396,7 @@ jobs:
           if curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
             echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
           else
-            echo "::warning::$url is not published: this executable downloads no VM image"
+            echo "::warning::$url is not published: this executable downloads no VM image or RTC sidecar"
           fi
 
       - name: Build CLI single-executable
@@ -507,6 +508,25 @@ jobs:
         if: inputs.cli_archive && inputs.verify_runner == ''
         shell: bash
         run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
+
+      # Servers download the RTC sidecar at first use (apps/server/src/rtc/RtcPeers.ts), so it
+      # isn't in the archive. arm64's is cross-built on x64, and this is its only run on arm64.
+      - name: Smoke-test RTC sidecar
+        if: inputs.cli_archive && inputs.platform == 'linux' && env.T3CODE_VM_HOST_FILES != ''
+        shell: bash
+        env:
+          NAME: ${{ inputs.arch == 'arm64' && 'f10-rtc-peer-arm64' || 'f10-rtc-peer' }}
+        run: |
+          set -euo pipefail
+          sha="$(jq -r --arg name "$NAME" '.files[$name].sha256' "$T3CODE_VM_HOST_FILES")"
+          peer="$RUNNER_TEMP/$NAME"
+          curl -fsS --retry 3 -o "$peer" "https://f10code.app/deps/$sha/$NAME"
+          echo "$sha  $peer" | sha256sum -c -
+          chmod 0755 "$peer"
+          # HELLO (type 0, peer 0, protocol 1), then EOF on stdin ends it.
+          hello="$(env -i "$peer" </dev/null | od -An -tx1 | tr -d ' \n')"
+          [[ "$hello" == 00000009000000000000000001 ]] || { echo "::error::$NAME said $hello"; exit 1; }
+          echo "$NAME answered HELLO"
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive

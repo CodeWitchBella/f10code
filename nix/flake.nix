@@ -248,6 +248,9 @@
 
       # RustSec advisories that don't apply to the binaries, each with the reason.
       auditIgnores = { };
+      # Go advisories (GO-YYYY-NNNN) that govulncheck finds called but don't apply, each with the
+      # reason. govulncheck has no ignore flag, so the audit filters its JSON findings.
+      govulncheckIgnores = { };
 
       # Checks the binaries given against the advisory DBs: Rust ones against RustSec, from the
       # dependency list cargo-auditable embeds, and Go ones with govulncheck, from their build info
@@ -258,13 +261,30 @@
           pkgs.cargo-audit
           pkgs.govulncheck
           pkgs.binutils-unwrapped
+          pkgs.jq
         ];
         text = ''
           rust=()
+          findings=$(mktemp)
+          trap 'rm -f "$findings"' EXIT
           for file in "$@"; do
             sections=$(readelf -S "$file")
             if grep -q '\.go\.buildinfo' <<<"$sections"; then
-              govulncheck -mode=binary "$file"
+              # As the text report counts them: findings that reach a function the binary calls.
+              govulncheck -mode=binary -format json "$file" >"$findings"
+              called=$(
+                jq -r 'select(.finding) | .finding | select(.trace[0].function != null) | .osv' "$findings" |
+                  sort -u |
+                  grep -vxF -e "" ${
+                    lib.concatMapStringsSep " " (id: "-e ${id}") (lib.attrNames govulncheckIgnores)
+                  } || true
+              )
+              if [ -n "$called" ]; then
+                govulncheck -mode=binary -show traces "$file" || true
+                echo "$file calls code with these Go advisories: $called" >&2
+                exit 1
+              fi
+              echo "$file: no called Go advisories"
             elif grep -q '\.dep-v0' <<<"$sections"; then
               rust+=("$file")
             else

@@ -43,8 +43,8 @@ const vmGuestAgent =
   prebuiltVmGuestAgentPath || NodeFS.existsSync(vmGuestAgentPath)
     ? NodeZlib.gzipSync(NodeFS.readFileSync(vmGuestAgentPath), { level: 9 }).toString("base64")
     : null;
-// The VM host files' manifest (scripts/f10-vm-host.ts): the release's, or a dev checkout's record
-// of them. A bundle without one downloads no VM image.
+// The host files' manifest (scripts/f10-vm-host.ts): the release's, or a dev checkout's record of
+// them. A bundle without one downloads no VM image and no RTC sidecar.
 const vmHostFilesPath =
   process.env.T3CODE_VM_HOST_FILES ||
   NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/host-files.json");
