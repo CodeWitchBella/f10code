@@ -124,7 +124,7 @@ function useSignalingStatusText(status: RtcSignalingStatus): string {
   if (status.transportUnavailable === true) {
     return import.meta.env.DEV
       ? gt`Encrypted transport could not start. In a dev checkout, run ${{ command: RTC_PEER_COMMAND }}.`
-      : gt`Encrypted transport could not start.`;
+      : gt`Encrypted transport could not start. Check that this server can reach f10code.app.`;
   }
   switch (status.subscription) {
     case "off":

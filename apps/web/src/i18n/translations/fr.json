@@ -18938,7 +18938,7 @@
     ["command"],
     "."
   ],
-  "4993841183dea7bc": "Le transport chiffré n’a pas pu démarrer.",
+  "5cca332a95d59cd9": "Le transport chiffré n’a pas pu démarrer. Vérifiez que ce serveur peut joindre f10code.app.",
   "ed45acd1eac026ab": "Connexion à ntfy…",
   "f03c5ea18df4044b": ["Actif. Connexions chiffrées ouvertes : ", ["count"], "."],
   "9d6892cd94755d29": ["Nouvelle tentative : ", ["failure"], "."],

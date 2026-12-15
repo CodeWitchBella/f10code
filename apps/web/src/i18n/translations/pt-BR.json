@@ -18896,7 +18896,7 @@
     ["command"],
     "."
   ],
-  "4993841183dea7bc": "Não foi possível iniciar o transporte criptografado.",
+  "5cca332a95d59cd9": "Não foi possível iniciar o transporte criptografado. Verifique se este servidor consegue acessar f10code.app.",
   "ed45acd1eac026ab": "Conectando ao ntfy…",
   "f03c5ea18df4044b": ["Ativo. Conexões criptografadas abertas: ", ["count"], "."],
   "9d6892cd94755d29": ["Tentando novamente: ", ["failure"], "."],

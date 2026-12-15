@@ -20282,7 +20282,7 @@
     ["command"],
     "."
   ],
-  "4993841183dea7bc": "Nie udało się uruchomić szyfrowanego transportu.",
+  "5cca332a95d59cd9": "Nie udało się uruchomić szyfrowanego transportu. Sprawdź, czy ten serwer może połączyć się z f10code.app.",
   "ed45acd1eac026ab": "Łączenie z ntfy…",
   "f03c5ea18df4044b": ["Aktywne. Otwarte szyfrowane połączenia: ", ["count"], "."],
   "9d6892cd94755d29": ["Ponawianie: ", ["failure"], "."],
