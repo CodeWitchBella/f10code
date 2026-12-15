@@ -680,13 +680,9 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     if (running !== undefined) return running;
     const { locate } = options;
     if (locate === undefined) {
-      if (!spawnFailed) {
-        yield* Effect.logWarning(
-          "RTC needs a Linux server (x64 or arm64); encrypted connections are off",
-        );
-      }
-      spawnFailed = true;
-      yield* publishHealth;
+      yield* Effect.logWarning(
+        "RTC needs a Linux server (x64 or arm64); encrypted connections are off",
+      );
       return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
     }
     // Outside the lock and with no overall cap: a slow link must be able to finish the download.
@@ -790,6 +786,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       if (!next) return stop;
       wanted = true;
       starting = options.locate !== undefined;
+      // No build for this platform: `unavailable` from the start, never a moment of `ok`.
+      spawnFailed = options.locate === undefined;
       return publishHealth.pipe(
         Effect.andThen(FiberHandle.run(supervisor, supervise, { onlyIfMissing: true })),
         Effect.asVoid,
