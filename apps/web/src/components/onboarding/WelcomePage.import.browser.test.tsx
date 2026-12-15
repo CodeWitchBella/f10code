@@ -375,6 +375,23 @@ it("says so when Find my projects finds nothing", async () => {
   await vi.waitFor(() => expect(pageText()).toContain("No projects found in your"));
 });
 
+it("offers no project import on a sandboxed server, even from the Settings shortcut", async () => {
+  using _now = setup();
+  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
+    environment: { platform: { os: "linux" } },
+    settings: { providerInstances: {} },
+    sandboxMode: true,
+  });
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage environmentId={primaryId} onDone={state.onDone} reviewProjects />
+    </RegistryContext.Provider>,
+  );
+  await vi.waitFor(() => button("Start"));
+  expect(pageText()).not.toContain("Projects");
+  expect(state.scan).not.toHaveBeenCalled();
+});
+
 it("pairs a phone through Settings, and still shows the found projects on return", async () => {
   using _now = setup();
   appAtomRegistry.set(

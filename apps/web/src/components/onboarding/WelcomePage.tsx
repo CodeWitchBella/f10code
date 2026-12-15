@@ -168,6 +168,9 @@ export function WelcomePage({
   const isPrimary = primaryEnvironmentId === environmentId;
   // A sandboxed server has no ~/.ssh, so Git over SSH needs the app key or the host agent.
   const sandboxed = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.sandboxMode;
+  // The sandbox's agent history is its own and starts empty, and any folder it named would be
+  // outside the sandbox anyway, so a sandboxed server offers no import.
+  const offersImport = sandboxed !== true;
   const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
@@ -184,7 +187,7 @@ export function WelcomePage({
   const [scanRequested, setScanRequested] = useState(
     () => storedSelection !== null || reviewProjects,
   );
-  const scans = useProjectScans(scanRequested ? [environmentId] : []);
+  const scans = useProjectScans(scanRequested && offersImport ? [environmentId] : []);
   // The page keeps its own copy, so a failed write (a full quota) cannot undo a choice.
   const [importSelection, setImportSelectionState] = useState(storedSelection);
   const setImportSelection = (next: WelcomeImportSelection | null) => {
@@ -288,7 +291,8 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, or while the projects are hidden, starting skips them.
-  const selected = projectImport.canWrite && projectsOpen ? projectImport.selected : [];
+  const selected =
+    projectImport.canWrite && projectsOpen && offersImport ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
     keepChoicesRef.current =
@@ -321,7 +325,7 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            {projectsOpen ? (
+            {projectsOpen && offersImport ? (
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection
@@ -352,7 +356,7 @@ export function WelcomePage({
             ) : null}
             {projectsOpen && showPhone ? <PhoneSection /> : null}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
+              {projectsOpen || !offersImport ? (
                 <span />
               ) : (
                 <span className="text-sm text-muted-foreground/60">
