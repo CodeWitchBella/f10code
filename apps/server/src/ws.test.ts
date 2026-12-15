@@ -1609,7 +1609,7 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-/** An open data channel whose `close` is observable, as werift's would be. */
+/** An open data channel whose `close` is observable, as the RTC peer sidecar's is. */
 class FakeDataChannel implements DataChannelLike {
   readyState = "open";
   bufferedAmount = 0;

@@ -2,7 +2,7 @@
 // `Socket.fromWebSocket` reads, so the `/ws` RPC protocol runs unchanged over WebRTC.
 import * as Schema from "effect/Schema";
 
-/** The W3C surface shared by browser and werift data channels (and node-datachannel's polyfill). */
+/** The W3C surface of a browser data channel, which the server's RTC peer sidecar channel also implements. */
 export interface DataChannelLike {
   readonly readyState: string;
   readonly bufferedAmount: number;
