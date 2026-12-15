@@ -17,7 +17,7 @@ import {
 import { useState } from "react";
 
 import { APP_BASE_NAME } from "../../branding";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { type EnvironmentPresentation, usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -201,8 +201,118 @@ function VmRequireIsolationRow({ offered }: { offered: ReadonlyArray<OfferedEnvi
   );
 }
 
+/** One server's VM status: whether it can start VMs, and the image and isolation behind it. */
+export function useVmAvailabilityStatuses(offered: ReadonlyArray<EnvironmentPresentation>) {
+  const m = useMessages();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  return offered.map((environment) => {
+    const availability = environment.serverConfig?.vmAvailability;
+    const machine = hostCommandMachine(environment, primaryEnvironmentId);
+    const image = availability ? resolveVmImageStatus(availability, m) : null;
+    const isolation =
+      availability?.isolation === undefined ? null : resolveVmIsolation(availability.isolation, m);
+    return {
+      environmentId: environment.environmentId,
+      label: environment.label,
+      // An image no VM can start without is why the server isn't ready.
+      reason:
+        (availability ? resolveVmUnavailableReason(availability, m) : null) ??
+        (image?.blocking === true ? image.message : null) ??
+        (isolation?.blocking === true ? isolation.message : null),
+      sandboxed: environment.serverConfig?.sandboxMode === true,
+      brokerFix: availability ? resolveVmBrokerFix(availability, machine, m) : null,
+      image: image?.blocking === true ? null : image,
+      imageMissing: availability?.image?.status === "missing",
+      isolation,
+    };
+  });
+}
+
+export function VmAvailabilityList({
+  statuses,
+}: {
+  readonly statuses: ReturnType<typeof useVmAvailabilityStatuses>;
+}) {
+  const gt = useGT();
+  return (
+    <ul className="space-y-1">
+      {statuses.flatMap((status) => [
+        <li key={status.environmentId} className="space-y-1.5">
+          <div className="flex items-start gap-1.5">
+            {status.reason === null ? (
+              <CircleCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" />
+            ) : (
+              <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+            )}
+            <span className="min-w-0 break-words">
+              {statuses.length > 1 ? `${status.label}: ` : null}
+              {status.reason ?? gt`Ready to run VM threads.`}
+              {status.brokerFix === null ? null : ` ${status.brokerFix.prompt}`}
+            </span>
+          </div>
+          {status.brokerFix === null ? null : (
+            <CommandBlock command={status.brokerFix.command} wrap />
+          )}
+        </li>,
+        status.image === null ? null : (
+          <li key={`${status.environmentId}:image`} className="flex items-start gap-1.5">
+            {status.image.problem ? (
+              <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+            ) : status.imageMissing ? (
+              <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+            ) : (
+              <RefreshCwIcon
+                aria-hidden
+                className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+              />
+            )}
+            <span className="min-w-0 break-words">
+              {statuses.length > 1 ? `${status.label}: ` : null}
+              {status.image.message}
+            </span>
+          </li>
+        ),
+        status.isolation === null ? null : (
+          <li key={`${status.environmentId}:isolation`} className="space-y-1.5">
+            <div className="flex items-start gap-1.5">
+              {status.isolation.blocking ? (
+                <CircleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              ) : status.isolation.reason === null ? (
+                <ShieldCheckIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-success" />
+              ) : (
+                <InfoIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+              )}
+              <span className="min-w-0 break-words">
+                {statuses.length > 1 ? `${status.label}: ` : null}
+                {/* Blocking, the availability line above already says VMs can't start. */}
+                {[
+                  status.isolation.blocking ? null : status.isolation.message,
+                  status.isolation.reason,
+                  status.isolation.fixPrompt,
+                ]
+                  .filter((part) => part !== null)
+                  .join(" ")}
+              </span>
+            </div>
+            {status.isolation.fixCommand === null ? null : (
+              <CommandBlock command={status.isolation.fixCommand} />
+            )}
+          </li>
+        ),
+      ])}
+    </ul>
+  );
+}
+
+/** Only a sandboxed server's helper is installed by hand, with nothing else to recheck it. */
+export function vmCheckAgainIds(statuses: ReturnType<typeof useVmAvailabilityStatuses>) {
+  return statuses.flatMap((status) =>
+    status.sandboxed && status.reason !== null ? [status.environmentId] : [],
+  );
+}
+
 /** Availability is checked when providers are refreshed; this asks for nothing else. */
-function VmCheckAgainButton({
+export function VmCheckAgainButton({
   environmentIds,
 }: {
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
@@ -377,27 +487,8 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const sandboxed = offered.filter((environment) => environment.serverConfig?.sandboxMode === true);
   const hostSwitches = !vmSettingsForcedBySandbox(offered);
-  const statuses = offered.map((environment) => {
-    const availability = environment.serverConfig?.vmAvailability;
-    const machine = hostCommandMachine(environment, primaryEnvironmentId);
-    const image = availability ? resolveVmImageStatus(availability, m) : null;
-    const isolation =
-      availability?.isolation === undefined ? null : resolveVmIsolation(availability.isolation, m);
-    return {
-      environmentId: environment.environmentId,
-      label: environment.label,
-      // An image no VM can start without is why the server isn't ready.
-      reason:
-        (availability ? resolveVmUnavailableReason(availability, m) : null) ??
-        (image?.blocking === true ? image.message : null) ??
-        (isolation?.blocking === true ? isolation.message : null),
-      sandboxed: environment.serverConfig?.sandboxMode === true,
-      brokerFix: availability ? resolveVmBrokerFix(availability, machine, m) : null,
-      image: image?.blocking === true ? null : image,
-      imageMissing: availability?.image?.status === "missing",
-      isolation,
-    };
-  });
+  const statuses = useVmAvailabilityStatuses(offered);
+  const checkAgainIds = vmCheckAgainIds(statuses);
 
   return (
     <SettingsSection {...setting("vm-isolation")}>
@@ -408,104 +499,9 @@ function VmIsolationSection({ offered }: { offered: ReadonlyArray<OfferedEnviron
         title={gt`Availability`}
         description={gt`Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.`}
         control={
-          // Only a sandboxed server's helper is installed by hand, with nothing else to recheck it.
-          statuses.some((status) => status.sandboxed && status.reason !== null) ? (
-            <VmCheckAgainButton
-              environmentIds={statuses.flatMap((status) =>
-                status.sandboxed ? [status.environmentId] : [],
-              )}
-            />
-          ) : null
+          checkAgainIds.length > 0 ? <VmCheckAgainButton environmentIds={checkAgainIds} /> : null
         }
-        status={
-          <ul className="space-y-1">
-            {statuses.flatMap((status) => [
-              <li key={status.environmentId} className="space-y-1.5">
-                <div className="flex items-start gap-1.5">
-                  {status.reason === null ? (
-                    <CircleCheckIcon
-                      aria-hidden
-                      className="mt-0.5 size-3.5 shrink-0 text-success"
-                    />
-                  ) : (
-                    <CircleAlertIcon
-                      aria-hidden
-                      className="mt-0.5 size-3.5 shrink-0 text-warning"
-                    />
-                  )}
-                  <span className="min-w-0 break-words">
-                    {statuses.length > 1 ? `${status.label}: ` : null}
-                    {status.reason ?? gt`Ready to run VM threads.`}
-                    {status.brokerFix === null ? null : ` ${status.brokerFix.prompt}`}
-                  </span>
-                </div>
-                {status.brokerFix === null ? null : (
-                  <CommandBlock command={status.brokerFix.command} wrap />
-                )}
-              </li>,
-              status.image === null ? null : (
-                <li key={`${status.environmentId}:image`} className="flex items-start gap-1.5">
-                  {status.image.problem ? (
-                    <CircleAlertIcon
-                      aria-hidden
-                      className="mt-0.5 size-3.5 shrink-0 text-warning"
-                    />
-                  ) : status.imageMissing ? (
-                    <InfoIcon
-                      aria-hidden
-                      className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                    />
-                  ) : (
-                    <RefreshCwIcon
-                      aria-hidden
-                      className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                    />
-                  )}
-                  <span className="min-w-0 break-words">
-                    {statuses.length > 1 ? `${status.label}: ` : null}
-                    {status.image.message}
-                  </span>
-                </li>
-              ),
-              status.isolation === null ? null : (
-                <li key={`${status.environmentId}:isolation`} className="space-y-1.5">
-                  <div className="flex items-start gap-1.5">
-                    {status.isolation.blocking ? (
-                      <CircleAlertIcon
-                        aria-hidden
-                        className="mt-0.5 size-3.5 shrink-0 text-warning"
-                      />
-                    ) : status.isolation.reason === null ? (
-                      <ShieldCheckIcon
-                        aria-hidden
-                        className="mt-0.5 size-3.5 shrink-0 text-success"
-                      />
-                    ) : (
-                      <InfoIcon
-                        aria-hidden
-                        className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-                      />
-                    )}
-                    <span className="min-w-0 break-words">
-                      {statuses.length > 1 ? `${status.label}: ` : null}
-                      {/* Blocking, the availability line above already says VMs can't start. */}
-                      {[
-                        status.isolation.blocking ? null : status.isolation.message,
-                        status.isolation.reason,
-                        status.isolation.fixPrompt,
-                      ]
-                        .filter((part) => part !== null)
-                        .join(" ")}
-                    </span>
-                  </div>
-                  {status.isolation.fixCommand === null ? null : (
-                    <CommandBlock command={status.isolation.fixCommand} />
-                  )}
-                </li>
-              ),
-            ])}
-          </ul>
-        }
+        status={<VmAvailabilityList statuses={statuses} />}
       />
       {hostSwitches ? <VmRequireIsolationRow offered={offered} /> : null}
       {hostSwitches ? (

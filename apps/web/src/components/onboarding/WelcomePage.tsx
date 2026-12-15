@@ -33,6 +33,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   FolderSearchIcon,
+  BoxIcon,
   KeyRoundIcon,
   PlusIcon,
   ShieldIcon,
@@ -81,7 +82,11 @@ import {
 import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
-import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import {
+  type EnvironmentPresentation,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
 import {
   isDriverOffered,
   isDriverUnsupported,
@@ -103,6 +108,13 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
+import {
+  useVmAvailabilityStatuses,
+  VmAvailabilityList,
+  VmCheckAgainButton,
+  vmCheckAgainIds,
+} from "../settings/VmIsolationSettings";
+import { offersVmIsolation } from "../settings/VmIsolationSettings.logic";
 import {
   AppSshKeyContent,
   AppSshKeyDescription,
@@ -325,6 +337,10 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
+            {environment !== undefined &&
+            offersVmIsolation(environment.serverConfig?.vmAvailability) ? (
+              <VmSection environment={environment} />
+            ) : null}
             {projectsOpen && offersImport ? (
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
@@ -1270,6 +1286,52 @@ function SshSection({
               </SetupStep>
             )}
           </ol>
+        </CollapsiblePanel>
+      </Collapsible>
+    </WelcomeSection>
+  );
+}
+
+function VmSection({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const statuses = useVmAvailabilityStatuses([environment]);
+  const ready = statuses.every((status) => status.reason === null);
+  const checkAgainIds = vmCheckAgainIds(statuses);
+  return (
+    <WelcomeSection title={gt`VMs`}>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex min-h-10 items-center gap-3 py-1">
+          <RowIcon>
+            <BoxIcon className="size-4" />
+          </RowIcon>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Run agents in isolated VMs</T>
+            </span>
+            {ready ? (
+              <div className="text-xs leading-relaxed text-muted-foreground">
+                <ReadyMark />
+              </div>
+            ) : null}
+          </div>
+          <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
+            {open ? gt`Hide` : ready ? gt`Details` : gt`Set up`}
+            <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel>
+          <div className="flex flex-col items-start gap-3 pt-2 pb-3 pl-8 text-sm text-muted-foreground">
+            <VmAvailabilityList statuses={statuses} />
+            <div className="flex flex-wrap items-center gap-2">
+              {checkAgainIds.length > 0 ? (
+                <VmCheckAgainButton environmentIds={checkAgainIds} />
+              ) : null}
+              <Button size="sm" variant="ghost-muted" render={<Link to="/settings/vm-threads" />}>
+                <T>More VM settings</T>
+              </Button>
+            </div>
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     </WelcomeSection>
