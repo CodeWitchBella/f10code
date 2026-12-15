@@ -205,13 +205,13 @@ export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUna
       case "with_tailscale":
         return "--rtc pairs through ntfy, not Tailscale. Pass one of them.";
       case "not_enabled":
-        return "End-to-end encrypted remote access is off. Turn it on in Settings > Connections, then run this command again.";
+        return "End-to-end encrypted remote access is off. Turn it on in Settings → Sharing & access, then run this command again.";
       case "not_configured":
-        return "End-to-end encrypted remote access needs an ntfy URL and topic prefix. Set them in Settings > Connections.";
+        return "End-to-end encrypted remote access needs an ntfy URL and topic prefix. Set them in Settings → Sharing & access.";
       case "web_app_url_missing":
-        return "Set the web app URL for encrypted pairing links in Settings > Connections.";
+        return "Set the web app URL for encrypted pairing links in Settings → Sharing & access.";
       case "web_app_url_invalid":
-        return "The web app URL in Settings > Connections must be https (or http to this machine).";
+        return "The web app URL in Settings → Sharing & access must be https (or http to this machine).";
       case "keys_missing":
         return "This server has no encrypted remote access keys yet. With the setting on, the running server creates them; check that it is running, then try again.";
       case "pairing_link_failed":
