@@ -138,9 +138,6 @@ type SidecarEnd =
       readonly stderr: string;
     };
 
-/** The sidecar is ~10 MB; this only bounds a stalled download, which then backs off. */
-const DOWNLOAD_TIMEOUT = Duration.minutes(2);
-
 const rtcPeerFileName = (
   platform: NodeJS.Platform,
   architecture: NodeJS.Architecture,
@@ -176,18 +173,16 @@ const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (downloadTo: string
   const url = vmHostFileUrl(name, pin.sha256);
   const result = yield* fs.makeDirectory(downloadTo, { recursive: true }).pipe(
     Effect.andThen(
-      ensurePinnedFile(target, { url, sha256: pin.sha256, mode: 0o755 }, () => Effect.void),
+      ensurePinnedFile(
+        target,
+        { url, sha256: pin.sha256, mode: 0o755, size: pin.size },
+        () => Effect.void,
+      ),
     ),
-    Effect.timeoutOrElse({
-      duration: DOWNLOAD_TIMEOUT,
-      orElse: () => Effect.fail<SpawnFailure>(`download_timeout ${url}`),
-    }),
     Effect.mapError((error) =>
-      typeof error === "string"
-        ? error
-        : error._tag === "PinnedFileChecksumError"
-          ? `checksum_mismatch ${url}`
-          : `download_failed ${url}: ${error.message}`,
+      error._tag === "PinnedFileChecksumError"
+        ? `checksum_mismatch ${url}`
+        : `download_failed ${url}: ${error.message}`,
     ),
   );
   if (result === "downloaded") yield* Effect.logInfo("Downloaded the RTC peer sidecar", { url });

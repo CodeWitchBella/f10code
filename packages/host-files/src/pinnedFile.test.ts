@@ -6,9 +6,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import { ensurePinnedFile } from "./pinnedFile.ts";
+import { DOWNLOAD_STALL_TIMEOUT, ensurePinnedFile } from "./pinnedFile.ts";
 
 const KERNEL = "kernel image v1\n";
 const KERNEL_SHA256 = "fa082f4d0b4a6a8b7b335f103f6d09238d9b360af58d3996d3ca834198a6cf19";
@@ -61,7 +64,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const target = path.join(yield* tempDir, "vmlinux");
-        yield* fs.writeFileString(target, KERNEL);
+        yield* fs.writeFileString(target, KERNEL, { mode: 0o600 });
         const http = serving(KERNEL);
 
         const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
@@ -70,6 +73,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
 
         assert.equal(result, "verified");
         assert.deepStrictEqual(http.requests, []);
+        assert.equal((yield* fs.stat(target)).mode & 0o777, 0o644);
       }),
     );
 
@@ -105,6 +109,55 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
         assert.equal(error._tag, "PinnedFileChecksumError");
         assert.include(error.message, KERNEL_SHA256);
         assert.include(error.message, TAMPERED_SHA256);
+        assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
+      }),
+    );
+
+    it.effect("abandons a download that grows past its pinned size", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* tempDir;
+
+        const error = yield* ensurePinnedFile(
+          path.join(dir, "vmlinux"),
+          { ...kernelPin, size: KERNEL.length - 1 },
+          quiet,
+        ).pipe(Effect.provide(serving(KERNEL).layer), Effect.flip);
+
+        assert.deepInclude(error, { _tag: "PinnedFileDownloadError", detail: "too_large" });
+        assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
+      }),
+    );
+
+    it.effect("abandons a download that stops sending", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* tempDir;
+        const reading = yield* Deferred.make<void>();
+        // A body that is read but never sends: highWaterMark 0 so `pull` marks the first read.
+        const body = new ReadableStream(
+          { pull: () => void Deferred.doneUnsafe(reading, Effect.void) },
+          { highWaterMark: 0 },
+        );
+        const silent = Layer.succeed(
+          HttpClient.HttpClient,
+          HttpClient.make((request) =>
+            Effect.succeed(HttpClientResponse.fromWeb(request, new Response(body))),
+          ),
+        );
+
+        const fiber = yield* ensurePinnedFile(path.join(dir, "vmlinux"), kernelPin, quiet).pipe(
+          Effect.provide(silent),
+          Effect.flip,
+          Effect.forkChild,
+        );
+        yield* Deferred.await(reading);
+        yield* TestClock.adjust(DOWNLOAD_STALL_TIMEOUT);
+        const error = yield* Fiber.join(fiber);
+
+        assert.deepInclude(error, { _tag: "PinnedFileDownloadError", detail: "stalled" });
         assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
       }),
     );
