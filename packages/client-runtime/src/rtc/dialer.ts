@@ -32,6 +32,7 @@ import {
   type VerifiedRtcPublicKeys,
 } from "@t3tools/shared/rtc/protocol";
 import { filterCandidates, sdpFingerprints } from "@t3tools/shared/rtc/sdp";
+import { clampLength } from "@t3tools/shared/String";
 import * as Clock from "effect/Clock";
 import type * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -444,7 +445,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
         _tag: "pair",
         pairingCode: fragment.token,
         recipient: link.keys,
-        label: input.label?.trim().slice(0, 80).trim() || undefined,
+        label: clampLength(input.label?.trim() ?? "", 80).trim() || undefined,
       },
       peer,
     }).pipe(Effect.ensuring(Effect.sync(peer.close))),

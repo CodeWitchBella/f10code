@@ -50,6 +50,9 @@ type PeerConnectionConstructor = new (config: {
   readonly iceServers: ReadonlyArray<never>;
 }) => PeerConnectionLike;
 
+/** Like the environment's bound: past it the offer goes out with the candidates gathered so far. */
+const GATHER_TIMEOUT_MS = 5_000;
+
 /** Wraps the W3C `RTCPeerConnection`. No STUN or TURN in phase 1: host candidates only. */
 const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer => {
   const pc = new RTCPeerConnection({ iceServers: [] });
@@ -60,8 +63,12 @@ const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer =
       await pc.setLocalDescription(await pc.createOffer());
       if (pc.iceGatheringState !== "complete") {
         await new Promise<void>((resolve) => {
+          // oxlint-disable-next-line effecttsgo/global-timers -- RtcPeer is a Promise API over the W3C peer, outside an Effect runtime.
+          const timer = setTimeout(resolve, GATHER_TIMEOUT_MS);
           pc.addEventListener("icegatheringstatechange", () => {
-            if (pc.iceGatheringState === "complete") resolve();
+            if (pc.iceGatheringState !== "complete") return;
+            clearTimeout(timer);
+            resolve();
           });
         });
       }
