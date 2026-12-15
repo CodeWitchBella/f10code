@@ -45,6 +45,8 @@ func TestRunRejectsBadInput(t *testing.T) {
 		"peer 0":           appendFrame(nil, tClose, 0, nil),
 		"short SET_LOW":    appendFrame(nil, tSetLow, 1, []byte{1}),
 		"a sidecar's type": appendFrame(nil, tAnswer, 1, nil),
+		"OFFER, no flags":  appendFrame(nil, tOffer, 1, nil),
+		"unknown flag":     appendFrame(nil, tOffer, 1, []byte{0x80, 'v'}),
 	}
 	for name, input := range cases {
 		var out bytes.Buffer

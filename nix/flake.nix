@@ -150,6 +150,20 @@
         install -m 0755 ${f10-vm-launch-build}/bin/f10-vm-launch $out
       '';
 
+      # nixpkgs' Go without its patches that point the standard library at /nix/store data files
+      # (protocols, services, mime.types, zoneinfo), so the binaries read the host's like upstream Go
+      # and hold no store path a nixpkgs bump would change.
+      goUnpatched = pkgs.go.overrideAttrs (old: {
+        patches = lib.filter (
+          patch:
+          !lib.any (name: lib.hasInfix name (toString patch)) [
+            "iana-etc"
+            "mailcap"
+            "tzdata"
+          ]
+        ) old.patches;
+      });
+
       # Answers WebRTC offers for the server over a pipe (the header of f10-rtc-peer/main.go). Static,
       # CGO-free Go, with nixpkgs' -trimpath and empty build ID. arm64 is native Go told GOARCH:
       # pkgsCross gives even a CGO-free binary a /nix/store interpreter.
@@ -161,7 +175,7 @@
           doCheck ? false,
         }:
         let
-          build = pkgs.buildGoModule {
+          build = (pkgs.buildGoModule.override { go = goUnpatched; }) {
             inherit pname doCheck;
             version = "1";
             src = lib.fileset.toSource {

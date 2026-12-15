@@ -129,6 +129,7 @@ func (s *sidecar) closeAll() {
 	s.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, p := range all {
+		p.finish(tClosed, closedByServer)
 		wg.Go(func() { p.pc.Close() })
 	}
 	done := make(chan struct{})
@@ -151,9 +152,9 @@ func (s *sidecar) handle(f frame) error {
 	}
 	switch f.t {
 	case tOffer:
-		if len(f.payload) < 1 || f.payload[0]&^offerNoMDNS != 0 {
-			s.out.emit(tError, f.peer, []byte{errBadOffer})
-			return nil
+		// Only this goroutine adds peers, so a peer absent here is still absent in offer.
+		if len(f.payload) < 1 || f.payload[0]&^offerNoMDNS != 0 || s.lookup(f.peer) != nil {
+			return errFrame
 		}
 		s.offer(f.peer, f.payload[0], string(f.payload[1:]))
 	case tSendStr, tSendBin:
@@ -200,11 +201,6 @@ type peer struct {
 
 func (s *sidecar) offer(id uint32, flags byte, sdp string) {
 	s.mu.Lock()
-	if s.peers[id] != nil {
-		s.mu.Unlock()
-		s.out.emit(tError, id, []byte{errDuplicatePeer})
-		return
-	}
 	pc, err := s.apis[flags&offerNoMDNS].NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		s.mu.Unlock()
@@ -299,22 +295,28 @@ func (p *peer) event(t byte, payload []byte) {
 }
 
 func (p *peer) end(t byte, code byte) {
+	if p.finish(t, code) {
+		go p.pc.Close()
+	}
+}
+
+// finish emits the peer's terminal frame unless it already ended, and reports whether it did. The
+// id is free before the frame goes out, so the server may OFFER it again as soon as it reads it.
+func (p *peer) finish(t byte, code byte) bool {
 	p.ev.Lock()
+	defer p.ev.Unlock()
 	if p.ended {
-		p.ev.Unlock()
-		return
+		return false
 	}
 	p.ended = true
-	p.s.out.emit(t, p.id, []byte{code})
-	close(p.done)
-	p.ev.Unlock()
-
 	p.s.mu.Lock()
 	if p.s.peers[p.id] == p {
 		delete(p.s.peers, p.id)
 	}
 	p.s.mu.Unlock()
-	go p.pc.Close()
+	p.s.out.emit(t, p.id, []byte{code})
+	close(p.done)
+	return true
 }
 
 func (p *peer) send(text bool, payload []byte) {
@@ -351,8 +353,6 @@ func (p *peer) setLow(low uint64) {
 	p.mu.Unlock()
 }
 
-// Reading accepted before the buffered amount can only undercount what has drained, never
-// overcount, when it races a send.
 func (p *peer) reportDrained(dc *webrtc.DataChannel) {
 	accepted := p.accepted.Load()
 	buffered := dc.BufferedAmount()

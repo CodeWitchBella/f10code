@@ -9,7 +9,7 @@
 //
 //	HELLO    0  peer 0, u32 protocol version. Always the first frame.
 //	ANSWER   2  answer SDP, ICE gathering complete (no trickle).
-//	ERROR    9  u8 code (errBadOffer, errDuplicatePeer, errRejectedOffer, errAnswer). Ends the peer.
+//	ERROR    9  u8 code (errRejectedOffer, errAnswer). Ends the peer.
 //	OPEN    10  the channel is open. Always precedes the peer's first MSG.
 //	MSG_STR 11  a text message (UTF-8 bytes); MSG_BIN 12 a binary one. At most 256 KiB.
 //	DRAINED 13  u64 cumulative bytes sent from the channel's buffer. Never decreases.
@@ -19,7 +19,7 @@
 //
 //	OFFER    1  u8 flags | offer SDP. Flag offerNoMDNS turns off mDNS, which is otherwise
 //	            query-only (resolves the browser's .local candidates, never announces any).
-//	            Other flags must be 0. Answered by ANSWER, or ERROR.
+//	            Other flags must be 0, and the peer must not be live. Answered by ANSWER, or ERROR.
 //	SEND_STR 3  text to send (UTF-8); SEND_BIN 4 binary. Ignored before OPEN and after the end.
 //	CLOSE    5  close the peer; CLOSED follows unless the peer already ended.
 //	SET_LOW  6  u32 buffered-amount-low threshold (default 256 KiB).
@@ -27,9 +27,13 @@
 // Every OFFER ends with exactly one ERROR or CLOSED, after which no frame names that peer. The
 // server's bufferedAmount is bytes it sent minus the latest DRAINED, so bytes still in the pipe
 // count as buffered. DRAINED follows any SEND that leaves the buffer at or below the threshold and
-// every crossing to it, so below the threshold it may lag by up to the threshold until the next SEND. The first channel the browser opens is the peer's; later ones are closed,
-// and so is a first one that is unordered or may drop messages. A malformed frame from the server,
-// or EOF on stdin, closes every peer and exits.
+// every crossing to it, so below the threshold it may lag by up to the threshold until the next
+// SEND. The first channel the browser opens is the peer's; later ones are closed, and so is a first
+// one that is unordered or may drop messages. A message over 256 KiB from the browser ends the peer
+// with CLOSED closedChannel, except one over SCTP's 1 MiB receive buffer: it never completes, so
+// the channel stalls, with bounded memory, until the server closes it. A malformed frame from the
+// server (including an OFFER it may not send), or EOF on stdin, ends every peer with CLOSED
+// closedByServer and exits.
 package main
 
 import (
@@ -66,10 +70,8 @@ const (
 const offerNoMDNS = 1
 
 const (
-	errBadOffer      = 1
-	errDuplicatePeer = 2
-	errRejectedOffer = 3
-	errAnswer        = 4
+	errRejectedOffer = 1
+	errAnswer        = 2
 )
 
 const (

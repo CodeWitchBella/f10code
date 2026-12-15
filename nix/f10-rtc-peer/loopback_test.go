@@ -10,9 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pion/ice/v4"
+	"github.com/pion/webrtc/v4"
 )
 
 // The sidecar runs in-process; the test peer is the real binary, built once, so its CLI (which the
@@ -68,6 +72,18 @@ func startSidecar(t *testing.T) *harness {
 func (h *harness) send(t byte, peer uint32, payload []byte) {
 	if _, err := h.in.Write(appendFrame(nil, t, peer, payload)); err != nil {
 		h.t.Fatal(err)
+	}
+}
+
+func (h *harness) expectExit(want error) {
+	h.t.Helper()
+	select {
+	case err := <-h.exited:
+		if !errors.Is(err, want) {
+			h.t.Fatalf("run returned %v, want %v", err, want)
+		}
+	case <-time.After(5 * time.Second):
+		h.t.Fatal("run did not return")
 	}
 }
 
@@ -292,40 +308,111 @@ func TestOnlyOneReliableChannel(t *testing.T) {
 	}
 }
 
-func TestRejectedOffers(t *testing.T) {
+func TestRejectedOffer(t *testing.T) {
 	h := startSidecar(t)
-	h.send(tOffer, 1, nil)
-	if f := h.expect(tError, 1); f.payload[0] != errBadOffer {
-		t.Fatalf("empty offer: %d", f.payload[0])
-	}
-	h.send(tOffer, 2, []byte{0x80, 'v'})
-	if f := h.expect(tError, 2); f.payload[0] != errBadOffer {
-		t.Fatalf("unknown flag: %d", f.payload[0])
-	}
 	h.send(tOffer, 3, []byte("\x00v=0\r\nnot sdp"))
 	if f := h.expect(tError, 3); f.payload[0] != errRejectedOffer {
 		t.Fatalf("bad SDP: %d", f.payload[0])
 	}
+	// An ended peer's id is free again.
+	_, sdp := startTestPeer(t)
+	h.send(tOffer, 3, append([]byte{0}, sdp...))
+	h.expect(tAnswer, 3)
+}
+
+func TestOfferForLivePeerEndsEverything(t *testing.T) {
+	h := startSidecar(t)
 	_, sdp := startTestPeer(t)
 	h.send(tOffer, 4, append([]byte{0}, sdp...))
 	h.send(tOffer, 4, append([]byte{0}, sdp...))
-	if f := h.expect(tError, 4); f.payload[0] != errDuplicatePeer {
-		t.Fatalf("duplicate peer: %d", f.payload[0])
+	f := h.next(10 * time.Second)
+	if f.t == tAnswer {
+		f = h.next(10 * time.Second)
 	}
-	h.expect(tAnswer, 4)
+	if f.t != tClosed || f.peer != 4 || f.payload[0] != closedByServer {
+		t.Fatalf("got frame %d for peer %d (%v), want CLOSED closedByServer for 4", f.t, f.peer, f.payload)
+	}
+	h.expectExit(errFrame)
 }
 
 func TestInputEOFClosesEveryPeer(t *testing.T) {
 	h := startSidecar(t)
 	p := connect(h, 9, 0)
+	h.expect(tOpen, 9)
 	h.in.Close()
-	select {
-	case err := <-h.exited:
-		if !errors.Is(err, io.EOF) {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("run did not return")
+	h.expectExit(io.EOF)
+	if f := h.expect(tClosed, 9); f.payload[0] != closedByServer {
+		t.Fatalf("closed with reason %d", f.payload[0])
 	}
 	p.waitFor("closed")
+}
+
+// rawPeer is a Pion peer that ignores the answer's max-message-size, as a hostile browser could.
+func rawPeer(h *harness, id uint32) *webrtc.DataChannel {
+	var se webrtc.SettingEngine
+	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
+	se.SetIncludeLoopbackCandidate(true)
+	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	pc, err := webrtc.NewAPI(webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.t.Cleanup(func() { pc.Close() })
+	dc, err := pc.CreateDataChannel("t3", nil)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	open := make(chan struct{})
+	dc.OnOpen(func() { close(open) })
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	gathered := webrtc.GatheringCompletePromise(pc)
+	if err := pc.SetLocalDescription(offer); err != nil {
+		h.t.Fatal(err)
+	}
+	<-gathered
+	h.send(tOffer, id, append([]byte{offerNoMDNS}, pc.LocalDescription().SDP...))
+	answer := regexp.MustCompile(`a=max-message-size:\d+`).
+		ReplaceAllString(string(h.expect(tAnswer, id).payload), "a=max-message-size:67108864")
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
+		h.t.Fatal(err)
+	}
+	<-open
+	h.expect(tOpen, id)
+	return dc
+}
+
+func TestMessageOverTheCapEndsThePeer(t *testing.T) {
+	h := startSidecar(t)
+	dc := rawPeer(h, 6)
+	if err := dc.SendText(strings.Repeat("z", 300*1024)); err != nil {
+		t.Fatal(err)
+	}
+	if f := h.expect(tClosed, 6); f.payload[0] != closedChannel {
+		t.Fatalf("closed with reason %d", f.payload[0])
+	}
+}
+
+// A message larger than the SCTP receive buffer (1 MiB) never completes, so Pion never checks its
+// size: the channel stalls until the server closes it.
+func TestMessageOverTheReceiveBufferStallsThePeer(t *testing.T) {
+	h := startSidecar(t)
+	dc := rawPeer(h, 7)
+	if err := dc.SendText(strings.Repeat("z", 4<<20)); err != nil {
+		t.Fatal(err)
+	}
+	if err := dc.SendText("after"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case f := <-h.frames:
+		t.Fatalf("frame %d (%d bytes) from a stalled peer", f.t, len(f.payload))
+	case <-time.After(time.Second):
+	}
+	h.send(tClose, 7, nil)
+	if f := h.expect(tClosed, 7); f.payload[0] != closedByServer {
+		t.Fatalf("closed with reason %d", f.payload[0])
+	}
 }
