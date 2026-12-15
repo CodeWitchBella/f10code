@@ -80,7 +80,11 @@ const answer = Effect.fn("RtcPeers.answer")(function* (offerSdp: string) {
 
   yield* Effect.tryPromise({
     try: async () => {
-      await pc.setRemoteDescription({ type: "offer", sdp: offerSdp });
+      // Same filter as the client's: an unreachable candidate in a verified offer is only noise.
+      await pc.setRemoteDescription({
+        type: "offer",
+        sdp: filterCandidates(offerSdp, Number.POSITIVE_INFINITY),
+      });
       await pc.setLocalDescription(await pc.createAnswer());
     },
     catch: () => new RtcPeerError({ stage: "answer", reason: "failed" }),

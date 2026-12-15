@@ -524,35 +524,55 @@ export const openVerified = <T extends RtcMessageType>(
 /**
  * Remembers nonces until their message would be stale anyway. In memory by decision: a restart
  * reopens the 60 s window. When full it refuses (fails closed) rather than evicting, since evicting
- * would reopen a replay.
+ * would reopen a replay. Each signer (`kid`) gets at most `perKid` of it, so one paired or revoked
+ * device can't fill it for the others.
  */
-export const makeReplayWindow = (options?: { readonly capacity?: number }) => {
+export const makeReplayWindow = (options?: {
+  readonly capacity?: number;
+  readonly perKid?: number;
+}) => {
   const capacity = options?.capacity ?? 10_000;
+  const perKid = options?.perKid ?? 64;
   /** In insertion order. Expiries aren't monotonic (iat may lead now), so an entry can outlive
    * its expiry by up to the skew until those ahead of it expire: that only refuses sooner. */
-  const seen = new Map<string, number>();
+  const seen = new Map<string, { readonly expiresAt: number; readonly kid: string }>();
+  const countByKid = new Map<string, number>();
+  const forget = (nonce: string) => {
+    const entry = seen.get(nonce);
+    if (entry === undefined) return;
+    seen.delete(nonce);
+    const count = (countByKid.get(entry.kid) ?? 1) - 1;
+    if (count <= 0) countByKid.delete(entry.kid);
+    else countByKid.set(entry.kid, count);
+  };
   const prune = (now: number) => {
-    for (const [nonce, expiresAt] of seen) {
+    for (const [nonce, { expiresAt }] of seen) {
       if (expiresAt >= now) return;
-      seen.delete(nonce);
+      forget(nonce);
     }
   };
   /** Records the nonce of a message that passed `openVerified`, or fails if it was seen. */
   const accept = Effect.fn("RtcProtocol.ReplayWindow.accept")(function* (message: {
+    readonly kid: string;
     readonly nonce: string;
     readonly iat: number;
   }) {
     const now = yield* Clock.currentTimeMillis;
-    const expiresAt = seen.get(message.nonce);
-    if (expiresAt !== undefined && expiresAt >= now) {
+    const entry = seen.get(message.nonce);
+    if (entry !== undefined && entry.expiresAt >= now) {
       return yield* new RtcMessageError({ reason: "replay" });
     }
     prune(now);
-    if (seen.size >= capacity) {
+    forget(message.nonce);
+    const mine = countByKid.get(message.kid) ?? 0;
+    if (seen.size >= capacity || mine >= perKid) {
       return yield* new RtcMessageError({ reason: "replay_window_full" });
     }
-    seen.delete(message.nonce);
-    seen.set(message.nonce, Math.max(now, message.iat) + RTC_MAX_SKEW_MS);
+    seen.set(message.nonce, {
+      expiresAt: Math.max(now, message.iat) + RTC_MAX_SKEW_MS,
+      kid: message.kid,
+    });
+    countByKid.set(message.kid, mine + 1);
   });
   return { accept };
 };

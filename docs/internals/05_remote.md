@@ -87,12 +87,19 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
 - **Browser publishes stay CORS-simple.** ntfy rate limits a preflight like any request and answers
   its 429 without CORS headers, so the page saw only a network error. `cache`/`firebase` go in the
   query and the HTTP client must not add trace headers.
-- **Spend the code last.** A pair offer reserves a peer slot and builds the peer and the sealed answer
-  before the pairing code is spent, so a failure leaves the link usable. Replay state is in memory
-  (a restart reopens the 60 s window); a full replay window refuses offers rather than evicting, and
-  a nonce is recorded only after its signature verifies.
+- **Build the peer before spending the code.** A pair offer reserves a peer slot and builds the peer
+  before the pairing code is spent, so a refusal or a peer failure leaves the link usable. A failure
+  after the spend (sealing, or publishing the answer, e.g. an ntfy 429) revokes the new session, and
+  the link has to be issued again. The slot is reserved before the offer's nonce is recorded, so a
+  resend of an offer dropped as busy is answered once there is room.
+- **Replay state is in memory and fails closed.** A restart reopens the 60 s window; a full window
+  refuses offers rather than evicting. A nonce is recorded only after its signature verifies, each
+  `kid` holds at most a fixed share of the window, and a revoked device past its reply cap is dropped
+  before its nonce is recorded, so no single sender can fill it.
 - **The topic prefix is part of the ntfy ACL.** Device mailboxes live under it, so the settings
-  service refuses to change it while any RTC device is live, on every update path.
+  service refuses to change it while any RTC device is live, on every update path. A change revokes
+  unused pairing links (their URLs name the old topic); revoked devices' mailboxes move with it, so
+  their "removed" notices end.
 - **werift stays in [`RtcPeers`](../../apps/server/src/rtc/RtcPeers.ts)** so it can be replaced by
   `node-datachannel`. It must keep `iceUseDefaultStunServer: false`, or it contacts a public STUN
   server and stalls each answer.

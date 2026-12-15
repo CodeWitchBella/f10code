@@ -34,6 +34,7 @@ import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -162,6 +163,7 @@ const makeHarness = Effect.gen(function* () {
   const peersClosed = yield* Queue.unbounded<FakeChannel>();
   const served = yield* Queue.unbounded<EnvironmentAuth.AuthenticatedSession>();
   const routeEnds = yield* Deferred.make<void>();
+  const unansweredGiveUp = yield* Deferred.make<void>();
   let peersBuilt = 0;
 
   const peers = Layer.succeed(RtcPeers, {
@@ -171,8 +173,15 @@ const makeHarness = Effect.gen(function* () {
         if (sdp === REJECTED_SDP) {
           return yield* new RtcPeerError({ stage: "answer", reason: "failed" });
         }
-        // A client that never connects keeps its peer pending.
-        if (sdp === UNANSWERED_SDP) return { answerSdp: "v=0\r\nanswer", channel: Effect.never };
+        // A client that never connects keeps its peer pending until the test gives up on it.
+        if (sdp === UNANSWERED_SDP) {
+          return {
+            answerSdp: "v=0\r\nanswer",
+            channel: Deferred.await(unansweredGiveUp).pipe(
+              Effect.andThen(new RtcPeerError({ stage: "connect", reason: "timeout" })),
+            ),
+          };
+        }
         const channel = new FakeChannel();
         yield* Effect.addFinalizer(() => Queue.offer(peersClosed, channel));
         return {
@@ -226,6 +235,8 @@ const makeHarness = Effect.gen(function* () {
     peersClosed,
     served,
     routeEnds,
+    /** Every pending peer that never connects times out. */
+    giveUpUnanswered: Deferred.succeed(unansweredGiveUp, undefined),
     route,
     layer: Layer.mergeAll(layer, logger, Layer.succeed(References.MinimumLogLevel, "Debug")),
     awaitDrop: (reason: string) =>
@@ -477,10 +488,6 @@ describe("RtcSignaling", () => {
           const send = (frame: Uint8Array) => publish(ANONYMOUS, link.mb, frame);
           const before = harness.ntfy.published().length;
 
-          // What an older client sent: a cleartext key bundle request naming a reply topic.
-          yield* send(
-            Uint8Array.from([0x00, ...new TextEncoder().encode(JSON.stringify({ reply }))]),
-          );
           yield* send(Uint8Array.from([0x01, ...crypto.getRandomValues(new Uint8Array(400))]));
           yield* send(yield* pairOffer({ link, client, environment, reply, code: "ABCDEFGHJKLM" }));
           // A device's reconnect offer (base mode) is not read on a pairing mailbox.
@@ -501,10 +508,9 @@ describe("RtcSignaling", () => {
               recipient: environment.keys,
             }),
           );
-          for (let index = 0; index < 4; index++) yield* harness.awaitDrop("unopened");
+          for (let index = 0; index < 3; index++) yield* harness.awaitDrop("unopened");
 
           assert.deepStrictEqual(harness.ntfy.published().slice(before), [
-            link.mb,
             link.mb,
             link.mb,
             link.mb,
@@ -633,6 +639,37 @@ describe("RtcSignaling", () => {
     }),
   );
 
+  it.live("answers a resent pair-offer once a busy environment has room again", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* Effect.gen(function* () {
+        yield* start(harness);
+        const devices = [];
+        for (let index = 0; index < 4; index++) devices.push(yield* pairDevice(harness));
+        yield* Deferred.succeed(harness.routeEnds, undefined);
+        for (let index = 0; index < 16; index++) {
+          const device = devices[index % 4]!;
+          yield* exchange(device.mb, (reply) => offer(device, reply, UNANSWERED_SDP));
+        }
+
+        const link = yield* newLink();
+        const environment = yield* environmentKeys(link);
+        const client = yield* generateRtcKeys();
+        const reply = newReplyTopic();
+        const replies = yield* subscribe(ANONYMOUS, [reply]);
+        // The client resends the very same frame, nonce included.
+        const frame = yield* pairOffer({ link, client, environment, reply });
+        yield* publish(ANONYMOUS, link.mb, frame);
+        yield* harness.awaitDrop("busy");
+        yield* harness.giveUpUnanswered;
+        for (let index = 0; index < 16; index++) yield* harness.awaitDrop("peer connect timeout");
+        yield* publish(ANONYMOUS, link.mb, frame);
+        const answer = yield* Stream.runHead(replies).pipe(Effect.timeoutOption("5 seconds"));
+        assert.ok(Option.isSome(Option.flatten(answer)));
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    }),
+  );
+
   it.live("clearing the ntfy token closes live channels like turning RTC off", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness;
@@ -654,28 +691,41 @@ describe("RtcSignaling", () => {
     }),
   );
 
-  it.live("the settings service keeps the topic prefix while a paired device is live", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness;
-      yield* Effect.gen(function* () {
-        yield* start(harness);
-        const auth = yield* EnvironmentAuth.EnvironmentAuth;
-        const settings = yield* ServerSettingsService.ServerSettingsService;
-        const change = (topicPrefix: string) =>
-          settings.updateSettings({ rtcSignaling: { topicPrefix } });
-        yield* pairDevice(harness);
-        yield* change("prefix");
-        for (const topicPrefix of ["office", ""]) {
-          assert.include(yield* Effect.flip(change(topicPrefix)), {
-            _tag: "ServerSettingsError",
-            operation: "change-rtc-topic-prefix",
-          });
-        }
-        const [device] = yield* auth.listRtcDevices();
-        yield* auth.revokeClient(device!.sessionId);
-        yield* change("office");
-      }).pipe(Effect.provide(harness.layer));
-    }),
+  it.live(
+    "the settings service keeps the topic prefix while a paired device is live, and a new prefix revokes unused links",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        yield* Effect.gen(function* () {
+          yield* start(harness);
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const settings = yield* ServerSettingsService.ServerSettingsService;
+          const change = (topicPrefix: string) =>
+            settings.updateSettings({ rtcSignaling: { topicPrefix } });
+          yield* pairDevice(harness);
+          yield* change("prefix");
+          for (const topicPrefix of ["office", ""]) {
+            assert.include(yield* Effect.flip(change(topicPrefix)), {
+              _tag: "ServerSettingsError",
+              operation: "change-rtc-topic-prefix",
+            });
+          }
+          const [device] = yield* auth.listRtcDevices();
+          yield* auth.revokeClient(device!.sessionId);
+          yield* newLink();
+          const removed = yield* Queue.unbounded<string>();
+          yield* (yield* PairingGrantStore.PairingGrantStore).streamChanges.pipe(
+            Stream.runForEach((event) =>
+              event.type === "pairingLinkRemoved" ? Queue.offer(removed, event.id) : Effect.void,
+            ),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* change("office");
+          // Its URL names the pairing mailbox under the old prefix.
+          yield* Queue.take(removed);
+          assert.strictEqual(yield* unspentLinks, 0);
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.live(
@@ -720,13 +770,16 @@ describe("RtcSignaling", () => {
             Array.from({ length: 3 }, () => ({ error: "revoked", sdp: "" })),
           );
 
+          // Past its cap the device's offers aren't recorded, so it can't fill the replay window:
+          // the same frame twice is dropped for the cap both times, never as a replay.
           const replayed = yield* offer(device, reply);
           yield* send(replayed);
+          yield* harness.awaitDrop("revoked reply cap");
           yield* send(replayed);
           yield* harness.awaitDrop("revoked reply cap");
-          yield* harness.awaitDrop("replay");
           assert.notInclude(harness.ntfy.published(), reply);
           assert.strictEqual(harness.peersBuilt(), peersBefore);
+          yield* pairDevice(harness);
         }).pipe(Effect.provide(harness.layer));
       }),
   );

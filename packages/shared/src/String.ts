@@ -63,6 +63,22 @@ export function truncate(text: string, maxLength = 50): string {
   return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}...`;
 }
 
+/**
+ * At most `maxLength` UTF-16 code units, which is what schema length checks count, cut between
+ * grapheme clusters and without an ellipsis.
+ */
+export function clampLength(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  const characters = Array.from(text);
+  let end = 0;
+  let length = 0;
+  while (end < characters.length && length + characters[end]!.length <= maxLength) {
+    length += characters[end]!.length;
+    end += 1;
+  }
+  return characters.slice(0, graphemeCutIndex(characters, end)).join("");
+}
+
 /** Moves a cut before `characters[end]` back so it does not split a grapheme cluster (UAX #29). */
 export function graphemeCutIndex(characters: readonly string[], end: number): number {
   // GB9: a joiner always belongs to the character before it.

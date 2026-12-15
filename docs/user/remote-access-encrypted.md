@@ -81,7 +81,7 @@ Encrypted devices appear in **Settings → Sharing & access** with an **End-to-e
 
 For 30 days after you revoke a device (or until its pairing would have expired anyway), your computer tells it that it was removed when it tries to connect: the device shows "This device was removed from … Pair again." and stops retrying, with **Pair again…** and **Remove from this device…** under **Details**. To keep ntfy traffic low your computer answers a removed device at most three times a day. After that, or after the 30 days, the device just gets no answer.
 
-The topic prefix can't change while any encrypted device is paired, because their mailboxes depend on it. Revoke them first, change the prefix and ntfy permissions, then pair them again.
+The topic prefix can't change while any encrypted device is paired, because their mailboxes depend on it. Revoke them first, change the prefix and ntfy permissions, then pair them again. Changing the prefix also revokes every open pairing link, since each names a mailbox under the old prefix, and devices you removed earlier stop getting the "removed" notice.
 
 ## Troubleshooting
 

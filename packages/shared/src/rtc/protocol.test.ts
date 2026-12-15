@@ -401,11 +401,14 @@ describe("rtc protocol", () => {
     Effect.gen(function* () {
       yield* TestClock.setTime(NOW);
       const window = makeReplayWindow({ capacity: 2 });
-      const first = { nonce: randomId(), iat: NOW };
+      const first = { kid: "a", nonce: randomId(), iat: NOW };
       assert.strictEqual(yield* reasonOf(window.accept(first)), "opened");
       assert.strictEqual(yield* reasonOf(window.accept(first)), "replay");
-      assert.strictEqual(yield* reasonOf(window.accept({ nonce: randomId(), iat: NOW })), "opened");
-      const third = { nonce: randomId(), iat: NOW };
+      assert.strictEqual(
+        yield* reasonOf(window.accept({ kid: "b", nonce: randomId(), iat: NOW })),
+        "opened",
+      );
+      const third = { kid: "c", nonce: randomId(), iat: NOW };
       assert.strictEqual(yield* reasonOf(window.accept(third)), "replay_window_full");
       // Once the first two would be stale anyway, they make room.
       yield* TestClock.adjust("61 seconds");
@@ -413,6 +416,23 @@ describe("rtc protocol", () => {
       // An expired nonce seen again is recorded afresh, so it can't be replayed after that.
       assert.strictEqual(yield* reasonOf(window.accept({ ...first, iat: NOW + 61_000 })), "opened");
       assert.strictEqual(yield* reasonOf(window.accept({ ...first, iat: NOW + 61_000 })), "replay");
+    }),
+  );
+
+  it.effect("keeps one signer to its share of the window", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW);
+      const window = makeReplayWindow({ capacity: 10, perKid: 2 });
+      const accept = (kid: string) => reasonOf(window.accept({ kid, nonce: randomId(), iat: NOW }));
+      assert.strictEqual(yield* accept("flooder"), "opened");
+      assert.strictEqual(yield* accept("flooder"), "opened");
+      assert.strictEqual(yield* accept("flooder"), "replay_window_full");
+      assert.strictEqual(yield* accept("other"), "opened");
+      yield* TestClock.adjust("61 seconds");
+      assert.strictEqual(
+        yield* reasonOf(window.accept({ kid: "flooder", nonce: randomId(), iat: NOW + 61_000 })),
+        "opened",
+      );
     }),
   );
 });

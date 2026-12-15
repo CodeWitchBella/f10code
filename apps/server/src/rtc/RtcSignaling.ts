@@ -32,6 +32,7 @@ import {
   subscribeWithRetry,
 } from "@t3tools/shared/rtc/ntfyMailbox";
 import { formatRtcPairingLink } from "@t3tools/shared/rtc/pairingLink";
+import { clampLength } from "@t3tools/shared/String";
 import {
   compressPublicKey,
   makeReplayWindow,
@@ -50,7 +51,9 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FiberSet from "effect/FiberSet";
 import * as Filter from "effect/Filter";
@@ -166,19 +169,25 @@ export const makeReplyBudget = () => {
   let overall: Array<number> = [];
   const within = (times: ReadonlyArray<number>, now: number, period: Duration.Duration) =>
     times.filter((time) => now - time < Duration.toMillis(period));
+  const available = (device: string, now: number) => {
+    overall = within(overall, now, REVOKED_REPLIES_OVERALL.period);
+    for (const [key, times] of perDevice) {
+      const kept = within(times, now, REVOKED_REPLIES_PER_DEVICE.period);
+      if (kept.length === 0) perDevice.delete(key);
+      else perDevice.set(key, kept);
+    }
+    return (
+      (perDevice.get(device)?.length ?? 0) < REVOKED_REPLIES_PER_DEVICE.limit &&
+      overall.length < REVOKED_REPLIES_OVERALL.limit
+    );
+  };
   return {
+    /** Whether `device` could get a reply now, without spending one. */
+    available,
     /** Spends one reply for `device`, or returns false when its or the overall cap is reached. */
     take: (device: string, now: number) => {
-      overall = within(overall, now, REVOKED_REPLIES_OVERALL.period);
-      for (const [key, times] of perDevice) {
-        const kept = within(times, now, REVOKED_REPLIES_PER_DEVICE.period);
-        if (kept.length === 0) perDevice.delete(key);
-        else perDevice.set(key, kept);
-      }
-      const mine = perDevice.get(device) ?? [];
-      if (mine.length >= REVOKED_REPLIES_PER_DEVICE.limit) return false;
-      if (overall.length >= REVOKED_REPLIES_OVERALL.limit) return false;
-      perDevice.set(device, [...mine, now]);
+      if (!available(device, now)) return false;
+      perDevice.set(device, [...(perDevice.get(device) ?? []), now]);
       overall.push(now);
       return true;
     },
@@ -261,6 +270,7 @@ const make = Effect.gen(function* () {
   const environmentKeys = yield* RtcEnvironmentKeys;
   const peers = yield* RtcPeers;
   const httpClient = yield* HttpClient.HttpClient;
+  const digest = yield* Digest.Digest;
 
   const status = yield* SubscriptionRef.make(OFF_STATUS);
   const openTopics = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
@@ -314,7 +324,7 @@ const make = Effect.gen(function* () {
         ntfy: { baseUrl: ntfyUrl, token: Redacted.make(token.value) },
         ntfyUrl,
         topicPrefix,
-        identity: `${ntfyUrl}\0${topicPrefix}\0${token.value}`,
+        identity: `${ntfyUrl}\0${topicPrefix}\0${yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(token.value))}`,
       },
     };
   });
@@ -414,6 +424,23 @@ const make = Effect.gen(function* () {
   };
 
   /**
+   * Runs the checks between reserving and building a peer. The slot is reserved before the nonce
+   * is recorded, so a resend of an offer dropped as busy is answered once there is room; it is
+   * given back unless `checks` returns true (then `connectPeer` owns it).
+   */
+  const holdReservation = <E, R>(key: string, checks: Effect.Effect<boolean, E, R>) =>
+    checks.pipe(
+      Effect.onExit((exit) =>
+        Exit.isSuccess(exit) && exit.value
+          ? Effect.void
+          : Effect.sync(() => {
+              pendingPeers -= 1;
+              releaseChannel(key);
+            }),
+      ),
+    );
+
+  /**
    * Answers, authorizes, publishes the sealed answer, waits for the channel and runs `/ws` on it.
    * The caller has reserved a slot under `reservation`; it is released on every path. Everything
    * lives in one scope: when the route ends (socket closed, session revoked) the peer closes.
@@ -458,8 +485,14 @@ const make = Effect.gen(function* () {
       const authorized = yield* input.authorize(peer.answerSdp, admitted);
       const { sessionId } = authorized.session;
       if (sessionId !== reservation) {
+        // Resuming picks the kid's newest session, which may already hold its share of channels.
+        const count = channelsPerSession.get(sessionId) ?? 0;
+        if (count >= MAX_CHANNELS_PER_SESSION) {
+          yield* authorized.undo;
+          return yield* drop("busy");
+        }
         releaseChannel(reservation);
-        channelsPerSession.set(sessionId, (channelsPerSession.get(sessionId) ?? 0) + 1);
+        channelsPerSession.set(sessionId, count + 1);
         reservation = sessionId;
       }
       yield* withHttp(publish(input.context.config.ntfy, input.offer.reply, authorized.frame)).pipe(
@@ -513,18 +546,24 @@ const make = Effect.gen(function* () {
       recipient: context.keys.kem,
       pairingCode: code,
     });
-    yield* replays.accept(offer);
-    if (!isCompatibleQuery(offer.query)) {
-      return yield* refuse(
-        context,
-        offer,
-        { typ: "pair-answer", recipient: offer.keys, code },
-        "orchestration_protocol_incompatible",
-      );
-    }
     // Held from before the code is spent: a busy environment leaves the link usable.
     const reservation = `pairing:${randomId()}`;
     if (!reserveChannel(reservation)) return yield* drop("busy");
+    const admitted = yield* holdReservation(
+      reservation,
+      Effect.gen(function* () {
+        yield* replays.accept(offer);
+        if (isCompatibleQuery(offer.query)) return true;
+        yield* refuse(
+          context,
+          offer,
+          { typ: "pair-answer", recipient: offer.keys, code },
+          "orchestration_protocol_incompatible",
+        );
+        return false;
+      }),
+    );
+    if (!admitted) return;
     const authorize = (sdp: string) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
@@ -541,10 +580,10 @@ const make = Effect.gen(function* () {
               yield* drop("device mailbox not open yet");
             }
             const fields = yield* answerFields(context, offer);
-            const name = Array.from((yield* serverEnvironment.getDescriptor).label.trim())
-              .slice(0, RTC_ENVIRONMENT_NAME_MAX_LENGTH)
-              .join("")
-              .trim();
+            const name = clampLength(
+              (yield* serverEnvironment.getDescriptor).label.trim(),
+              RTC_ENVIRONMENT_NAME_MAX_LENGTH,
+            ).trim();
             return yield* sealMessage({
               payload: {
                 ...fields,
@@ -585,16 +624,22 @@ const make = Effect.gen(function* () {
     });
     // The mailbox belongs to one device: another paired device's offer is not read here.
     if (offer.kid !== device.kid) return yield* drop("kid");
-    yield* replays.accept(offer);
-    if (!isCompatibleQuery(offer.query)) {
-      return yield* refuse(
-        context,
-        offer,
-        { typ: "answer", recipient: device.keys },
-        "orchestration_protocol_incompatible",
-      );
-    }
     if (!reserveChannel(device.sessionId)) return yield* drop("busy");
+    const admitted = yield* holdReservation(
+      device.sessionId,
+      Effect.gen(function* () {
+        yield* replays.accept(offer);
+        if (isCompatibleQuery(offer.query)) return true;
+        yield* refuse(
+          context,
+          offer,
+          { typ: "answer", recipient: device.keys },
+          "orchestration_protocol_incompatible",
+        );
+        return false;
+      }),
+    );
+    if (!admitted) return;
     // Resumed before the peer is built, so a revoked device's offer builds none.
     const admit = auth.resumeRtcSession({ kid: device.kid, keys: device.keys });
     const authorize = Effect.fn("RtcSignaling.answerDevice")(function* (
@@ -629,10 +674,11 @@ const make = Effect.gen(function* () {
       signer: device.keys,
     });
     if (offer.kid !== device.kid) return yield* drop("kid");
+    // Checked before the nonce is recorded: a device past its cap adds nothing to the window.
+    const now = yield* Clock.currentTimeMillis;
+    if (!revokedReplies.available(device.kid, now)) return yield* drop("revoked reply cap");
     yield* replays.accept(offer);
-    if (!revokedReplies.take(device.sessionId, yield* Clock.currentTimeMillis)) {
-      return yield* drop("revoked reply cap");
-    }
+    if (!revokedReplies.take(device.kid, now)) return yield* drop("revoked reply cap");
     yield* refuse(context, offer, { typ: "answer", recipient: device.keys }, "revoked");
   });
 
@@ -825,6 +871,24 @@ const make = Effect.gen(function* () {
     return yield* Effect.never;
   });
 
+  let topicPrefix: string | undefined;
+  /**
+   * An unused link names its pairing mailbox under the prefix it was issued with, so a new prefix
+   * (allowed only with no live devices) revokes them. Plain links carry a mailbox too and go with them.
+   */
+  const revokeLinksOnPrefixChange = Effect.fn("RtcSignaling.revokeLinksOnPrefixChange")(
+    function* (current: ServerSettingsValue) {
+      const previous = topicPrefix;
+      topicPrefix = current.rtcSignaling.topicPrefix;
+      if (previous === undefined || previous === topicPrefix) return;
+      const links = yield* auth.listRtcPairingLinks();
+      yield* Effect.forEach(links, (link) => auth.revokePairingLink(link.id), { discard: true });
+    },
+    Effect.catch((error) =>
+      Effect.logWarning("RTC signaling could not revoke links after a topic prefix change", error),
+    ),
+  );
+
   const run: RtcSignaling["Service"]["run"] = Effect.fn("RtcSignaling.run")(
     function* (route) {
       const channels = yield* FiberSet.make<unknown, unknown>();
@@ -838,6 +902,7 @@ const make = Effect.gen(function* () {
         }),
       );
       yield* settingsChanges.pipe(
+        Stream.tap(revokeLinksOnPrefixChange),
         Stream.mapEffect(desiredFrom),
         Stream.changesWith(sameDesired),
         Stream.switchMap((desired) =>
@@ -879,6 +944,10 @@ const make = Effect.gen(function* () {
       return yield* (yield* desiredFrom(current))._tag === "On"
         ? fail("unavailable")
         : fail("not_configured");
+    }
+    // Signaling hasn't caught up with a prefix change yet; a link now would name the old topic.
+    if (context.config.topicPrefix !== current.rtcSignaling.topicPrefix) {
+      return yield* fail("unavailable");
     }
     const webAppUrl = current.rtcSignaling.webAppUrl;
     if (webAppUrl === "") return yield* fail("web_app_url_missing");

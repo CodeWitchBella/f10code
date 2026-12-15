@@ -31,6 +31,7 @@ import {
 import { keyId as rtcKeyId } from "@t3tools/shared/rtc/protocol";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
+import { clampLength } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -1197,9 +1198,7 @@ export const make = Effect.gen(function* () {
               }),
         ),
       );
-      const offeredLabel = Array.from(label?.trim() ?? "")
-        .slice(0, RTC_CLIENT_LABEL_MAX_LENGTH)
-        .join("");
+      const offeredLabel = clampLength(label?.trim() ?? "", RTC_CLIENT_LABEL_MAX_LENGTH);
       const clientLabel = grant.label ?? (offeredLabel || undefined);
       // The token it mints is dropped: an RTC device holds keys, not a bearer credential.
       const issued = yield* sessions
