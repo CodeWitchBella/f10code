@@ -4,35 +4,44 @@ import * as Effect from "effect/Effect";
 import { encodeFrameBody, NTFY_MAX_BODY_BYTES } from "./protocol.ts";
 import { filterCandidates } from "./sdp.ts";
 
-const candidate = (address: string, index: number) =>
-  `a=candidate:${index} 1 udp ${2122317823 - index} ${address} ${50000 + index} typ host generation 0 ufrag 0392`;
+// Pion lists every host candidate for components 1 and 2; only component 1 is kept.
+const candidates = (address: string, index: number) =>
+  [1, 2].map(
+    (component) =>
+      `a=candidate:${709151866 + index} ${component} udp 2130706431 ${address} ${50000 + index} typ host ufrag FlCoTVqoOpVGdydz generation 0`,
+  );
 
-// A werift answer on a host with LAN, Tailscale and private IPv6, plus addresses it must drop.
+// A Pion answer on a host with LAN, Tailscale and private IPv6, plus addresses it must drop.
 const sdpWith = (addresses: ReadonlyArray<string>) =>
   [
     "v=0",
-    "o=- 25437661 0 IN IP4 0.0.0.0",
+    "o=- 7411898133406114262 1797366681 IN IP4 0.0.0.0",
     "s=-",
     "t=0 0",
+    "a=msid-semantic:WMS *",
+    "a=fingerprint:sha-256 28:C7:83:30:B6:8C:33:64:06:BD:29:4D:F9:B2:CC:DD:01:9B:EB:B7:C1:FC:87:A9:33:FF:EF:EA:B3:32:60:05",
+    "a=extmap-allow-mixed",
     "a=group:BUNDLE 0",
     "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
     "c=IN IP4 0.0.0.0",
-    ...addresses.map(candidate),
-    "a=end-of-candidates",
-    "a=ice-ufrag:0392",
-    "a=fingerprint:sha-256 C6:89:EF:B7:9D:B5:99:2C:46:F5:B4:D4:FA:75:36:48:EF:3F:09:F7:04:F1:24:C5:6C:34:80:93:01:80:61:30",
     "a=setup:active",
+    "a=mid:0",
+    "a=sendrecv",
+    "a=sctp-port:5000",
+    "a=max-message-size:262144",
+    "a=ice-ufrag:FlCoTVqoOpVGdydz",
+    "a=ice-pwd:owuoLVZmdHUuYDnMDkKPZvHbPjHCpSqn",
+    ...addresses.flatMap(candidates),
+    "a=end-of-candidates",
     "",
   ].join("\r\n");
 
-const addressesOf = (sdp: string) =>
-  sdp
-    .split("\r\n")
-    .filter((line) => line.startsWith("a=candidate:"))
-    .map((line) => line.split(" ")[4]);
+const candidateLines = (sdp: string) =>
+  sdp.split("\r\n").filter((line) => line.startsWith("a=candidate:"));
+const addressesOf = (sdp: string) => candidateLines(sdp).map((line) => line.split(" ")[4]);
 
 describe("rtc sdp", () => {
-  it("keeps reachable candidates and drops loopback and link-local", () => {
+  it("keeps reachable component-1 candidates and drops loopback and link-local", () => {
     const kept = [
       "192.168.68.66",
       "100.126.249.75",
@@ -54,10 +63,9 @@ describe("rtc sdp", () => {
       sdpWith([...dropped.slice(0, 3), ...kept, ...dropped.slice(3)]),
     );
     assert.deepStrictEqual(addressesOf(filtered), kept);
-    assert.include(
-      filtered,
-      "a=end-of-candidates\r\na=ice-ufrag:0392\r\na=fingerprint:sha-256 C6:89",
-    );
+    assert.isTrue(candidateLines(filtered).every((line) => line.split(" ")[1] === "1"));
+    assert.include(filtered, "a=ice-pwd:owuoLVZmdHUuYDnMDkKPZvHbPjHCpSqn\r\na=candidate:");
+    assert.isTrue(filtered.endsWith(" generation 0\r\na=end-of-candidates\r\n"));
   });
 
   it("caps candidates at eight in priority order", () => {

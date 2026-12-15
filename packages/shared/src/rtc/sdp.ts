@@ -1,7 +1,7 @@
 // SDP helpers for signaling. The SDP travels sealed, so filtering candidates is about size (ntfy
 // refuses bodies above 4,079 bytes), not secrecy.
 
-/** Each werift host candidate adds about 162 bytes to the sealed body. */
+/** Each Pion host candidate adds about 104–131 bytes to the sealed body. */
 const RTC_MAX_CANDIDATES = 8;
 
 const parseIpv4 = (address: string): ReadonlyArray<number> | undefined => {
@@ -26,9 +26,10 @@ const isUnreachableAddress = (address: string): boolean => {
 };
 
 /**
- * Drops loopback and link-local candidates and keeps at most `max` of the rest in SDP order (which
- * is priority order). LAN, Tailscale (100.64/10, fd7a:115c:a1e0::/48), other private IPv6, public
- * addresses and mDNS names stay.
+ * Drops loopback and link-local candidates, and those for a component other than 1 (RTCP, which a
+ * bundled data channel never uses; Pion lists every candidate for both), then keeps at most `max`
+ * of the rest in SDP order (which is priority order). LAN, Tailscale (100.64/10,
+ * fd7a:115c:a1e0::/48), other private IPv6, public addresses and mDNS names stay.
  */
 export const filterCandidates = (sdp: string, max = RTC_MAX_CANDIDATES): string => {
   const newline = sdp.includes("\r\n") ? "\r\n" : "\n";
@@ -38,8 +39,9 @@ export const filterCandidates = (sdp: string, max = RTC_MAX_CANDIDATES): string 
     .filter((line) => {
       if (!line.startsWith("a=candidate:")) return true;
       // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> …
-      const address = line.split(" ")[4];
-      if (address === undefined || isUnreachableAddress(address) || kept >= max) return false;
+      const [, component, , , address] = line.split(" ");
+      if (component !== "1" || address === undefined || isUnreachableAddress(address)) return false;
+      if (kept >= max) return false;
       kept += 1;
       return true;
     })
