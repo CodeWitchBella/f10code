@@ -560,10 +560,10 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       ),
     );
 
-  const spawn = Effect.gen(function* () {
-    const path = yield* options.locate;
-    // Only the HELLO wait is interruptible, so a spawned child always gets its kill guard.
-    return yield* Effect.uninterruptibleMask((restore) =>
+  /** Starts a process and stores it as `current`, so a started process is always one `stop` sees. */
+  const spawn = (path: string) =>
+    // Only the HELLO wait is interruptible, so a spawned child is always killed or stored.
+    Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const child = yield* Effect.try({
           // Empty environment and `/` as cwd: the process needs neither, and inherits no secrets.
@@ -587,10 +587,13 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
           // Also when interrupted: RTC turned off while the process was starting.
           Effect.onError(() => Effect.sync(() => sidecar.kill())),
         );
+        current = sidecar;
+        spawnFailed = false;
+        yield* publishHealth;
+        yield* Effect.forkIn(logCrash(sidecar), layerScope);
         return sidecar;
       }),
     );
-  });
 
   const acquire = Semaphore.withPermit(
     lock,
@@ -619,7 +622,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
           reason: (yield* SubscriptionRef.get(unavailable)) ? "unavailable" : "failed",
         });
       }
-      const spawned = yield* Effect.result(spawn);
+      const spawned = yield* Effect.result(Effect.flatMap(options.locate, spawn));
       if (spawned._tag === "Failure") {
         backOff(now);
         // Retried in the background while RTC is on: only the first failure in a row is logged.
@@ -632,12 +635,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
         yield* publishHealth;
         return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
       }
-      const sidecar = spawned.success;
-      current = sidecar;
-      spawnFailed = false;
-      yield* publishHealth;
-      yield* Effect.forkIn(logCrash(sidecar), layerScope);
-      return sidecar;
+      return spawned.success;
     }),
   );
 
