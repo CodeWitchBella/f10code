@@ -377,6 +377,8 @@ it.each([
   );
   expect(listed).toEqual(row.offered);
   expect(pageText().includes("Set up all")).toBe(!row.sandboxMode);
+  // Claude already installed on the host is invisible to the sandbox, so the page says why.
+  expect(pageText().includes("runs in the Flatpak sandbox")).toBe(row.sandboxMode);
 
   if (!row.sandboxMode) return;
   // The sandbox's other agents wait under the fold, named but with nothing to press.

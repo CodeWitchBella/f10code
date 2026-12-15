@@ -13098,6 +13098,8 @@
   "97082f08542437a3": "Not supported here yet",
   "41c978af6006ea19": "More agents in the ACP Registry",
   "2e2db5059c528f47": "Browse",
+  "54a8a89aa7dd9d6c": "F10 Code runs in the Flatpak sandbox",
+  "a474896cb7efb09c": "It can't see the Claude installed on your computer, or its sign-in and settings in ~/.claude. Install Claude and sign in here; F10 Code keeps its own copy inside the sandbox. Agents run only in VM threads.",
   "53d6f3510e1d2505": "Bring in your projects",
   "01c6bbc1f4d6794d": [
     "T3 Code can read your ",
@@ -13116,6 +13118,14 @@
       "v": "v"
     },
     " history…"
+  ],
+  "ae5e2a1bd63c1dc6": [
+    "No projects found in your ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " history."
   ],
   "987ff891b1715764": [
     "From your ",

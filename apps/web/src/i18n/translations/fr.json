@@ -13348,6 +13348,8 @@
   "97082f08542437a3": "Pas encore pris en charge ici",
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
+  "54a8a89aa7dd9d6c": "F10 Code s'exécute dans le bac à sable Flatpak",
+  "a474896cb7efb09c": "Il ne voit pas le Claude installé sur votre ordinateur, ni sa connexion et ses réglages dans ~/.claude. Installez Claude et connectez-vous ici ; F10 Code garde sa propre copie dans le bac à sable. Les agents s'exécutent uniquement dans des threads VM.",
   "53d6f3510e1d2505": "Importez vos projets",
   "01c6bbc1f4d6794d": [
     "T3 Code peut lire votre historique de sessions ",
@@ -13366,6 +13368,14 @@
       "v": "v"
     },
     "…"
+  ],
+  "ae5e2a1bd63c1dc6": [
+    "Aucun projet trouvé dans votre historique ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
   ],
   "987ff891b1715764": [
     "Depuis votre historique ",

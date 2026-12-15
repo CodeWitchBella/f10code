@@ -13335,6 +13335,8 @@
   "97082f08542437a3": "Ainda sem suporte aqui",
   "41c978af6006ea19": "Mais agentes no ACP Registry",
   "2e2db5059c528f47": "Navegar",
+  "54a8a89aa7dd9d6c": "O F10 Code roda no sandbox do Flatpak",
+  "a474896cb7efb09c": "Ele não vê o Claude instalado no seu computador, nem o login e as configurações dele em ~/.claude. Instale o Claude e entre aqui; o F10 Code mantém a própria cópia dentro do sandbox. Os agentes rodam apenas em threads de VM.",
   "53d6f3510e1d2505": "Traga seus projetos",
   "01c6bbc1f4d6794d": [
     "O T3 Code pode ler seu histórico de sessões do ",
@@ -13353,6 +13355,14 @@
       "v": "v"
     },
     "…"
+  ],
+  "ae5e2a1bd63c1dc6": [
+    "Nenhum projeto encontrado no seu histórico do ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
   ],
   "987ff891b1715764": [
     "Do seu histórico do ",

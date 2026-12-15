@@ -35,6 +35,7 @@ import {
   FolderSearchIcon,
   KeyRoundIcon,
   PlusIcon,
+  ShieldIcon,
   SmartphoneIcon,
   TerminalIcon,
 } from "lucide-react";
@@ -120,6 +121,7 @@ import {
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
 import { ACPRegistryIcon } from "../Icons";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -736,6 +738,7 @@ function AgentsSection({
           ) : null
         }
       />
+      {serverConfig?.sandboxMode === true ? <SandboxNotice /> : null}
       <div className="mt-10 border-t border-border/60">
         <WelcomeSection title={gt`Agents`}>
           {firstClass.map((provider) => (
@@ -878,6 +881,25 @@ function AgentsSection({
         </WelcomeSection>
       </div>
     </>
+  );
+}
+
+// Users with Claude already set up expect it to be found; the sandbox can't see it.
+function SandboxNotice() {
+  return (
+    <Alert variant="info" role="note" className="mt-6">
+      <ShieldIcon aria-hidden />
+      <AlertTitle>
+        <T>F10 Code runs in the Flatpak sandbox</T>
+      </AlertTitle>
+      <AlertDescription>
+        <T>
+          It can't see the Claude installed on your computer, or its sign-in and settings in
+          ~/.claude. Install Claude and sign in here; F10 Code keeps its own copy inside the
+          sandbox. Agents run only in VM threads.
+        </T>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -1043,13 +1065,19 @@ function ProjectsSection({
     );
   }
   if (candidates.length === 0) {
-    return scan.data?.truncated ? (
+    return (
       <WelcomeSection title={gt`Projects`}>
-        <p className="text-xs leading-10 text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
+        <p className="text-sm leading-10 text-muted-foreground" role="status">
+          {scan.data?.truncated ? (
+            m(SCAN_LIMIT_MESSAGE)
+          ) : (
+            <T>
+              No projects found in your <Var>{importSourcesLabel}</Var> history.
+            </T>
+          )}
         </p>
       </WelcomeSection>
-    ) : null;
+    );
   }
 
   const allKeys = candidates.map((candidate) => candidate.key);

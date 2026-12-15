@@ -14394,6 +14394,8 @@
   "97082f08542437a3": "Jeszcze nieobsługiwane tutaj",
   "41c978af6006ea19": "Więcej agentów w rejestrze ACP",
   "2e2db5059c528f47": "Przeglądaj",
+  "54a8a89aa7dd9d6c": "F10 Code działa w piaskownicy Flatpak",
+  "a474896cb7efb09c": "Nie widzi Claude zainstalowanego na twoim komputerze ani jego logowania i ustawień w ~/.claude. Zainstaluj Claude i zaloguj się tutaj; F10 Code trzyma własną kopię wewnątrz piaskownicy. Agenci działają tylko w wątkach VM.",
   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
   "01c6bbc1f4d6794d": [
     "T3 Code może odczytać historię sesji ",
@@ -14412,6 +14414,14 @@
       "v": "v"
     },
     " w poszukiwaniu projektów w Twojej historii…"
+  ],
+  "ae5e2a1bd63c1dc6": [
+    "Nie znaleziono projektów w historii ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
   ],
   "987ff891b1715764": [
     "Z Twojej historii ",

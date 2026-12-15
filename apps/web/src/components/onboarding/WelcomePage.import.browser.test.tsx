@@ -367,6 +367,14 @@ it("reads no agent history until Find my projects is pressed, which can also all
   await vi.waitFor(() => button("Import 2 projects and start"));
 });
 
+// A fresh Flatpak has no agent history, and the Projects band must not vanish without a word.
+it("says so when Find my projects finds nothing", async () => {
+  using _now = setup();
+  appAtomRegistry.set(state.candidates as Atom.Writable<unknown>, []);
+  await using _screen = await mountWelcome();
+  await vi.waitFor(() => expect(pageText()).toContain("No projects found in your"));
+});
+
 it("pairs a phone through Settings, and still shows the found projects on return", async () => {
   using _now = setup();
   appAtomRegistry.set(

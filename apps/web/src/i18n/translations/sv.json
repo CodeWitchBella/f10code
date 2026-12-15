@@ -13234,6 +13234,8 @@
   "97082f08542437a3": "Stöds inte här än",
   "41c978af6006ea19": "Fler agenter i ACP Registry",
   "2e2db5059c528f47": "Bläddra",
+  "54a8a89aa7dd9d6c": "F10 Code körs i Flatpak-sandlådan",
+  "a474896cb7efb09c": "Den ser inte Claude som är installerat på din dator, eller dess inloggning och inställningar i ~/.claude. Installera Claude och logga in här; F10 Code har en egen kopia i sandlådan. Agenter körs bara i VM-trådar.",
   "53d6f3510e1d2505": "Ta med dina projekt",
   "01c6bbc1f4d6794d": [
     "T3 Code kan läsa din sessionshistorik från ",
@@ -13252,6 +13254,14 @@
       "v": "v"
     },
     "-historik…"
+  ],
+  "ae5e2a1bd63c1dc6": [
+    "Inga projekt hittades i din historik från ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
   ],
   "987ff891b1715764": [
     "Från din ",

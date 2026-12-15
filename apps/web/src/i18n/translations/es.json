@@ -13298,6 +13298,8 @@
   "97082f08542437a3": "Aún no compatible aquí",
   "41c978af6006ea19": "Más agentes en el ACP Registry",
   "2e2db5059c528f47": "Explorar",
+  "54a8a89aa7dd9d6c": "F10 Code se ejecuta en el sandbox de Flatpak",
+  "a474896cb7efb09c": "No ve el Claude instalado en tu equipo ni su inicio de sesión y ajustes en ~/.claude. Instala Claude e inicia sesión aquí; F10 Code guarda su propia copia dentro del sandbox. Los agentes solo se ejecutan en hilos de VM.",
   "53d6f3510e1d2505": "Trae tus proyectos",
   "01c6bbc1f4d6794d": [
     "T3 Code puede leer tu historial de sesiones de ",
@@ -13316,6 +13318,14 @@
       "v": "v"
     },
     "…"
+  ],
+  "ae5e2a1bd63c1dc6": [
+    "No se encontraron proyectos en tu historial de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
   ],
   "987ff891b1715764": [
     "De tu historial de ",
