@@ -150,28 +150,99 @@
         install -m 0755 ${f10-vm-launch-build}/bin/f10-vm-launch $out
       '';
 
+      # Answers WebRTC offers for the server over a pipe (the header of f10-rtc-peer/main.go). Static,
+      # CGO-free Go, with nixpkgs' -trimpath and empty build ID. arm64 is native Go told GOARCH:
+      # pkgsCross gives even a CGO-free binary a /nix/store interpreter.
+      rtcPeerModule =
+        {
+          pname,
+          subPackage,
+          goarch ? "amd64",
+          doCheck ? false,
+        }:
+        let
+          build = pkgs.buildGoModule {
+            inherit pname doCheck;
+            version = "1";
+            src = lib.fileset.toSource {
+              root = ./f10-rtc-peer;
+              fileset = lib.fileset.unions [
+                ./f10-rtc-peer/go.mod
+                ./f10-rtc-peer/go.sum
+                (lib.fileset.fileFilter (file: file.hasExt "go") ./f10-rtc-peer)
+              ];
+            };
+            vendorHash = "sha256-TWh6YIkoGMnLSI0yD6FIkDPXycSw4rzrsqRe8wXNMjE=";
+            subPackages = [ subPackage ];
+            env.CGO_ENABLED = "0";
+            # No -s: govulncheck needs the symbol table to tell called code from linked modules, and
+            # without it reports every advisory of every module.
+            ldflags = [ "-w" ];
+            # The tests build the test peer themselves and connect over loopback, which the sandbox has.
+            preCheck = ''
+              unformatted=$(gofmt -l ./*.go testpeer)
+              [ -z "$unformatted" ] || { echo "gofmt: $unformatted" >&2; exit 1; }
+              go vet ./...
+            '';
+          };
+        in
+        # After buildGoModule, which sets GOARCH to the host's.
+        build.overrideAttrs (old: {
+          env = old.env // {
+            GOARCH = goarch;
+          };
+        });
+      rtcPeerFile =
+        name: build: path:
+        pkgs.runCommand name { } ''
+          install -m 0755 ${build}/bin/${path} $out
+        '';
+      f10-rtc-peer = rtcPeerFile "f10-rtc-peer" (rtcPeerModule {
+        pname = "f10-rtc-peer";
+        subPackage = ".";
+      }) "f10-rtc-peer";
+      f10-rtc-peer-arm64 = rtcPeerFile "f10-rtc-peer-arm64" (rtcPeerModule {
+        pname = "f10-rtc-peer";
+        subPackage = ".";
+        goarch = "arm64";
+      }) "linux_arm64/f10-rtc-peer";
+      # Plays the browser in tests and benchmarks; never shipped.
+      f10-rtc-peer-testpeer = rtcPeerFile "f10-rtc-peer-testpeer" (rtcPeerModule {
+        pname = "f10-rtc-peer-testpeer";
+        subPackage = "testpeer";
+      }) "testpeer";
+
       # RustSec advisories that don't apply to the binaries, each with the reason.
       auditIgnores = { };
 
-      # Checks the Rust binaries given against the RustSec advisory DB, from the dependency list
-      # cargo-auditable embeds. A sandboxed check could not fetch the DB, so this is an app.
+      # Checks the binaries given against the advisory DBs: Rust ones against RustSec, from the
+      # dependency list cargo-auditable embeds, and Go ones with govulncheck, from their build info
+      # and symbols. A sandboxed check could not fetch the DBs, so this is an app.
       audit = pkgs.writeShellApplication {
         name = "audit";
         runtimeInputs = [
           pkgs.cargo-audit
+          pkgs.govulncheck
           pkgs.binutils-unwrapped
         ];
         text = ''
+          rust=()
           for file in "$@"; do
-            # Not grep -q: quitting early kills readelf with SIGPIPE, which pipefail reports.
-            readelf -S "$file" | grep '\.dep-v0' >/dev/null || {
-              echo "$file has no cargo-auditable dependency list" >&2
+            sections=$(readelf -S "$file")
+            if grep -q '\.go\.buildinfo' <<<"$sections"; then
+              govulncheck -mode=binary "$file"
+            elif grep -q '\.dep-v0' <<<"$sections"; then
+              rust+=("$file")
+            else
+              echo "$file has no cargo-auditable dependency list or Go build info" >&2
               exit 1
-            }
+            fi
           done
-          cargo-audit audit ${
-            lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
-          } bin "$@"
+          if [ ''${#rust[@]} -gt 0 ]; then
+            cargo-audit audit ${
+              lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
+            } bin "''${rust[@]}"
+          fi
         '';
       };
     in
@@ -181,6 +252,13 @@
         inherit firecracker;
         inherit f10-vm-launch;
         inherit bwrap;
+        inherit f10-rtc-peer f10-rtc-peer-arm64 f10-rtc-peer-testpeer;
+      };
+
+      checks.x86_64-linux.f10-rtc-peer = rtcPeerModule {
+        pname = "f10-rtc-peer-check";
+        subPackage = ".";
+        doCheck = true;
       };
 
       apps.x86_64-linux.audit = {
