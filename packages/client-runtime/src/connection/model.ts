@@ -98,6 +98,7 @@ export const ConnectionFailureCause = Schema.Literals([
   "rtc_no_answer",
   "rtc_unverified_answers",
   "rtc_refused",
+  "rtc_revoked",
   "rtc_peer_failed",
   "rtc_certificate_mismatch",
 ]);

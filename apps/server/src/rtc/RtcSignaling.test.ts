@@ -6,6 +6,7 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type RtcPairingLinkFragment,
   type EnvironmentId,
+  type ExecutionEnvironmentDescriptor,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
 import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
@@ -161,10 +162,12 @@ const makeHarness = Effect.gen(function* () {
   const peersClosed = yield* Queue.unbounded<FakeChannel>();
   const served = yield* Queue.unbounded<EnvironmentAuth.AuthenticatedSession>();
   const routeEnds = yield* Deferred.make<void>();
+  let peersBuilt = 0;
 
   const peers = Layer.succeed(RtcPeers, {
     answer: (sdp: string) =>
       Effect.gen(function* () {
+        peersBuilt += 1;
         if (sdp === REJECTED_SDP) {
           return yield* new RtcPeerError({ stage: "answer", reason: "failed" });
         }
@@ -187,6 +190,11 @@ const makeHarness = Effect.gen(function* () {
         return HttpServerResponse.empty();
       }),
   };
+  const environment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
+    getEnvironmentId: Effect.die("unused"),
+    // Signaling reads only the name.
+    getDescriptor: Effect.succeed({ label: " Build box " } as ExecutionEnvironmentDescriptor),
+  });
   const layerAuth = EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(ServerEnvironment.layerIdentity),
@@ -195,6 +203,7 @@ const makeHarness = Effect.gen(function* () {
     Layer.provideMerge(layerEnvironmentKeys),
     Layer.provideMerge(layerAuth),
     Layer.provide(peers),
+    Layer.provide(environment),
     Layer.provideMerge(SecretResolver.layer),
     Layer.provideMerge(ServerSettingsService.layer.pipe(Layer.provide(ManagedPolicy.layerTest()))),
     Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, ntfy.client)),
@@ -213,6 +222,7 @@ const makeHarness = Effect.gen(function* () {
   ]);
   return {
     ntfy,
+    peersBuilt: () => peersBuilt,
     peersClosed,
     served,
     routeEnds,
@@ -370,6 +380,7 @@ describe("RtcSignaling", () => {
             signer: environment.keys,
           });
           assert.ok("mb" in answer && answer.sdp === "v=0\r\nanswer");
+          assert.strictEqual(answer.name, "Build box");
           assert.deepStrictEqual(answer.srv.op, ORCHESTRATION_PROTOCOL_VERSION);
           const paired = yield* Queue.take(harness.served);
           assert.strictEqual(paired.proofKeyThumbprint, client.kid);
@@ -666,6 +677,70 @@ describe("RtcSignaling", () => {
       }).pipe(Effect.provide(harness.layer));
     }),
   );
+
+  it.live(
+    "answers a revoked device's verified offers with a capped refusal and builds no peer",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        yield* Effect.gen(function* () {
+          yield* start(harness);
+          const auth = yield* EnvironmentAuth.EnvironmentAuth;
+          const device = yield* pairDevice(harness);
+          const [record] = yield* auth.listRtcDevices();
+          yield* auth.revokeClient(record!.sessionId);
+          // Creating a link re-reads the mailboxes after the revocation.
+          yield* newLink();
+          const peersBefore = harness.peersBuilt();
+          const reply = newReplyTopic();
+          const send = (frame: Uint8Array) => publish(ANONYMOUS, device.mb, frame);
+
+          const impostor = yield* generateRtcKeys();
+          yield* send(yield* offer({ ...device, client: impostor }, reply));
+          yield* harness.awaitDrop("signature");
+
+          const refusals = [];
+          for (let index = 0; index < 3; index++) {
+            const frame = yield* exchange(device.mb, (to) => offer(device, to));
+            refusals.push(
+              yield* openVerified({
+                frame,
+                environmentId: device.environment.env,
+                typ: "answer",
+                recipient: device.client.kem,
+                signer: device.environment.keys,
+              }),
+            );
+          }
+          assert.deepStrictEqual(
+            refusals.map((opened) => ({
+              error: "error" in opened ? opened.error : undefined,
+              sdp: opened.sdp,
+            })),
+            Array.from({ length: 3 }, () => ({ error: "revoked", sdp: "" })),
+          );
+
+          const replayed = yield* offer(device, reply);
+          yield* send(replayed);
+          yield* send(replayed);
+          yield* harness.awaitDrop("revoked reply cap");
+          yield* harness.awaitDrop("replay");
+          assert.notInclude(harness.ntfy.published(), reply);
+          assert.strictEqual(harness.peersBuilt(), peersBefore);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
+  it("caps revoked replies per device and overall", () => {
+    const budget = RtcSignaling.makeReplyBudget();
+    const hour = 3_600_000;
+    for (let index = 0; index < 3; index++) assert.isTrue(budget.take("a", 0));
+    assert.isFalse(budget.take("a", 23 * hour));
+    assert.isTrue(budget.take("a", 24 * hour));
+    for (let index = 0; index < 29; index++) assert.isTrue(budget.take(`d${index}`, 24 * hour));
+    assert.isFalse(budget.take("fresh", 24 * hour + 1));
+    assert.isTrue(budget.take("fresh", 25 * hour));
+  });
 
   it.live("a signaling test stops at ntfy's first 429 and reports the rate limit", () =>
     Effect.gen(function* () {

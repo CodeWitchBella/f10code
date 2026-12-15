@@ -85,6 +85,11 @@ export interface RtcPairingInput {
    * it, a link for a saved environment is refused unless that environment's RTC keys match.
    */
   readonly expectedEnvironmentId?: EnvironmentId;
+  /**
+   * The user confirmed replacing the saved environment's encrypted pairing. Its RTC route takes the
+   * new pins and keys once the pair answer verifies; its other routes stay.
+   */
+  readonly replaceRtcPairing?: boolean;
 }
 
 export interface BearerConnectionUpdateInput {
@@ -291,26 +296,23 @@ const registerRtcPairingConnection = Effect.fn(
   const keys = yield* generateKeys.pipe(Effect.mapError(dialFailure));
   const connectionId = rtcConnectionId(environmentId);
   const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
-  // The server reports its name once connected; until then the saved one, or its id.
-  const label = saved?.target.label ?? environmentId;
-  const target = new RtcConnectionTarget({ environmentId, label, connectionId });
-  const profileFor = (pins: RtcEnvironmentPins) =>
-    new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins });
-  const knownAddressOnly = input.expectedEnvironmentId === undefined;
+  const replacing =
+    input.replaceRtcPairing === true &&
+    saved !== undefined &&
+    connectionRoutes(saved).some((route) => route.target._tag === "RtcConnectionTarget");
+  const routeFor = (pins: RtcEnvironmentPins, label: string) => ({
+    target: new RtcConnectionTarget({ environmentId, label, connectionId }),
+    profile: new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins }),
+  });
+  const knownAddressOnly = input.expectedEnvironmentId === undefined && !replacing;
   // Checked before the code is spent. The link's keys pin the environment, so the pairing mailbox
   // stands in for the device mailbox the answer will name.
   if (knownAddressOnly) {
-    yield* registry.assertKnownAddress({
-      target,
-      profile: Option.some(
-        profileFor({
-          nt: fragment.nt,
-          mailbox: fragment.mb,
-          keys: parsed.keys,
-          clientKid: keys.kid,
-        }),
-      ),
-    });
+    const route = routeFor(
+      { nt: fragment.nt, mailbox: fragment.mb, keys: parsed.keys, clientKid: keys.kid },
+      environmentId,
+    );
+    yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) });
   }
   const socketUrl = new URL("wss://rtc.invalid/ws");
   appendClientConnectionParams(
@@ -338,7 +340,10 @@ const registerRtcPairingConnection = Effect.fn(
         }),
     ),
   );
-  const registration = new RtcConnectionRegistration({ target, profile: profileFor(pairing.pins) });
+  // The server reports its name once connected; until then the saved one, the one the pair
+  // answer carried, or its id.
+  const label = saved?.target.label ?? pairing.name ?? environmentId;
+  const registration = new RtcConnectionRegistration(routeFor(pairing.pins, label));
   if (!(yield* registry.register(registration, { knownAddressOnly }))) return environmentId;
   yield* registry.setCompatibility(environmentId, null);
   yield* registry

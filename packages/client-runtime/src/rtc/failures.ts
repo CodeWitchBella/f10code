@@ -29,6 +29,15 @@ export function rtcUnsupportedError(): ConnectionBlockedError {
 }
 
 function refusalError(error: RtcDialError, host: string): ConnectionBlockedError {
+  // Blocked, so the supervisor stops dialing until the device pairs again or is removed.
+  if (error.refusal === "revoked") {
+    return new ConnectionBlockedError({
+      reason: "authentication",
+      ...translatableDetail(msg`This device was removed from ${{ host }}. Pair again.`),
+      hop: "server",
+      failureCause: "rtc_revoked",
+    });
+  }
   if (error.refusal === "orchestration_protocol_incompatible") {
     const newerServer = error.srv !== undefined && error.srv.op > ORCHESTRATION_PROTOCOL_VERSION;
     // No self-update offer: updating the server needs HTTP, which this route does not carry.
@@ -68,7 +77,12 @@ export function rtcDialConnectionError(error: RtcDialError, host: string): Conne
       }
       return new ConnectionTransientError({
         reason: "network",
-        ...translatableDetail(msg`The signaling server for ${{ host }} could not be reached.`),
+        // A browser sees a rate-limited request it may not read as a plain network failure.
+        ...translatableDetail(
+          error.httpStatus === undefined
+            ? msg`The signaling server for ${{ host }} could not be reached, or is rate-limiting this device.`
+            : msg`The signaling server for ${{ host }} could not be reached.`,
+        ),
         hop: "signaling",
         failureCause: "rtc_signaling_unavailable",
         ...(error.httpStatus === undefined ? {} : { httpStatus: error.httpStatus }),
@@ -79,7 +93,7 @@ export function rtcDialConnectionError(error: RtcDialError, host: string): Conne
         ...translatableDetail(
           error.stage === "pairing"
             ? msg`${{ host }} did not answer the pairing link. The link may have expired or been used.`
-            : msg`${{ host }} did not answer. It may be offline, or this device's access was revoked.`,
+            : msg`${{ host }} didn't answer. It may be offline, or this device may have been removed.`,
         ),
         hop: "server",
         failureCause: "rtc_no_answer",

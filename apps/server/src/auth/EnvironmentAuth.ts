@@ -100,6 +100,7 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 // the device stays signed in while used. One idle for the whole window pairs again.
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
+const RTC_REVOKED_REPLY_WINDOW = Duration.days(30);
 /** A reconnect moves the expiry only once it has slipped this far, so reconnects don't all write. */
 const RTC_RESUME_EXTENSION_STEP = Duration.hours(1);
 const RTC_CLIENT_LABEL_MAX_LENGTH = 80;
@@ -502,6 +503,14 @@ export class EnvironmentAuth extends Context.Service<
     /** Live RTC devices with their keys and mailboxes, for signaling only. */
     readonly listRtcDevices: () => Effect.Effect<
       ReadonlyArray<AuthSessions.AuthSessionRtcDeviceRecord>,
+      ServerAuthInternalError
+    >;
+    /**
+     * Revoked RTC devices whose offers still get a "revoked" refusal, for signaling only: for 30
+     * days after revocation, or until the session would have expired, whichever comes first.
+     */
+    readonly listRevokedRtcDevices: () => Effect.Effect<
+      ReadonlyArray<AuthSessions.AuthSessionRevokedRtcDeviceRecord>,
       ServerAuthInternalError
     >;
     /** Unspent plain pairing links with their codes and mailboxes, for signaling only. */
@@ -1264,6 +1273,12 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.listRtcDevices"),
     );
 
+  const listRevokedRtcDevices: EnvironmentAuth["Service"]["listRevokedRtcDevices"] = () =>
+    sessions.listRevokedRtcDevices(RTC_REVOKED_REPLY_WINDOW).pipe(
+      Effect.mapError((cause) => new ServerAuthSessionsListError({ cause })),
+      Effect.withSpan("EnvironmentAuth.listRevokedRtcDevices"),
+    );
+
   const listRtcPairingLinks: EnvironmentAuth["Service"]["listRtcPairingLinks"] = () =>
     bootstrapCredentials.listRtcPairingLinks().pipe(
       Effect.mapError((cause) => new ServerAuthPairingLinksListError({ cause })),
@@ -1756,6 +1771,7 @@ export const make = Effect.gen(function* () {
     pairRtcDevice,
     resumeRtcSession,
     listRtcDevices,
+    listRevokedRtcDevices,
     listRtcPairingLinks,
     createPairingLink,
     issuePairingCredential,

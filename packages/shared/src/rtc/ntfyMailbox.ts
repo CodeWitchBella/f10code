@@ -99,12 +99,18 @@ const request = (
   return withAuth(make(base));
 };
 
+/**
+ * A browser's anonymous request stays CORS-simple, with no preflight: ntfy rate limits a preflight
+ * like any request but its 429 carries no CORS headers, so the page would see only a network error.
+ * So no custom headers, trace headers included.
+ */
 const execute = <R>(
   client: HttpClient.HttpClient.With<HttpClientError.HttpClientError, R>,
   operation: NtfyMailboxError["operation"],
   httpRequest: HttpClientRequest.HttpClientRequest,
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, NtfyMailboxError, R> =>
   client.execute(httpRequest).pipe(
+    Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     // Transport errors quote the URL, and a mailbox topic is a secret.
     Effect.mapError(() => failure(operation, "unreachable")),
     Effect.filterOrElse(
@@ -139,7 +145,8 @@ const checkTopics = (operation: NtfyMailboxError["operation"], topics: ReadonlyA
     : Effect.fail(failure(operation, "protocol"));
 
 /**
- * Publishes one frame. Nothing is cached for later subscribers or forwarded to push providers.
+ * Publishes one frame. Nothing is cached for later subscribers or forwarded to push providers:
+ * ntfy reads `cache` and `firebase` from the query as it does from its `Cache`/`Firebase` headers.
  * @public
  */
 export const publish = Effect.fn("NtfyMailbox.publish")(function* (
@@ -152,7 +159,7 @@ export const publish = Effect.fn("NtfyMailbox.publish")(function* (
   const client = yield* HttpClient.HttpClient;
   const httpRequest = request(config, (base) =>
     HttpClientRequest.post(`${base}/${topic}`).pipe(
-      HttpClientRequest.setHeaders({ Cache: "no", Firebase: "no" }),
+      HttpClientRequest.setUrlParams({ cache: "no", firebase: "no" }),
       HttpClientRequest.bodyText(body, "text/plain"),
     ),
   );

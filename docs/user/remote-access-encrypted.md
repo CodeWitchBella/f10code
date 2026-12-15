@@ -35,7 +35,7 @@ These are starting points. What the limits mean in practice:
 - **`visitor-subscription-limit`** counts open connections per IP address, not topics. Your computer keeps one connection for all its mailboxes, and each device opens one briefly while it connects.
 - **`visitor-topic-creation-limit-burst`** caps how many new topics one IP address can create; it refills at one per minute. Every connection attempt creates a new reply topic. ntfy's default of 100 is easy to use up when a device reconnects often, and then connections fail until it refills.
 - **The request limits are per IP address** for devices. Your computer's user gets its own tier (below), so its requests count against that user, not its address, with higher limits: devices on the same network, or someone posting junk to a pairing mailbox, can't use up the budget it answers from. **Test** in Settings sends several requests, so running it a few times in a row can still hit a limit: the app then says ntfy's rate limit was hit; wait a minute and try again.
-- **Proxy header size.** Your computer's subscription lists every mailbox in one URL, about 40 to 70 characters per paired device and open pairing link. With nginx's default 8 KB header buffer, that limit is reached somewhere between 120 and 200 of them; raise `large_client_header_buffers` if you pair more.
+- **Proxy header size.** Your computer's subscription lists every mailbox in one URL, about 40 to 70 characters per paired device, device revoked in the last 30 days, and open pairing link. With nginx's default 8 KB header buffer, that limit is reached somewhere between 120 and 200 of them; raise `large_client_header_buffers` if you pair more.
 
 Then let anyone post to mailboxes and read their own reply topics, and give each computer its own user, on the environment tier, and token:
 
@@ -43,11 +43,11 @@ Then let anyone post to mailboxes and read their own reply topics, and give each
 ntfy access everyone 'f10-in-*' write-only
 ntfy access everyone 'f10-reply-*' read-only
 ntfy tier add --ignore-exists --name="F10 environment" --message-limit=20000 --reservation-limit=0 f10-environment
-ntfy user add --role=user env-<name>
-ntfy user change-tier env-<name> f10-environment
-ntfy access env-<name> 'f10-in-<prefix>-*' read-only
-ntfy access env-<name> 'f10-reply-*' write-only
-ntfy token add env-<name>
+ntfy user add --role=user f10-<prefix>
+ntfy user change-tier f10-<prefix> f10-environment
+ntfy access f10-<prefix> 'f10-in-<prefix>-*' read-only
+ntfy access f10-<prefix> 'f10-reply-*' write-only
+ntfy token add f10-<prefix>
 ```
 
 ntfy derives a tier's request limits from its message limit: with 20,000 messages a day, the computer can send 1,000 requests at once and gets one more about every 2 seconds, against 30 and one every 10 seconds for everyone else. `<prefix>` is the computer's topic prefix. **ntfy server setup** in that computer's settings shows these commands with its prefix filled in, so you can copy them from there.
@@ -59,7 +59,7 @@ On the computer you want to reach, open **Settings → Sharing & access** and fi
 1. Turn on **Allow encrypted connections**.
 2. Enter the **ntfy server** URL and the **ntfy token** from `ntfy token add`. Keep the suggested **Topic prefix** unless you already set up ntfy with another one.
 3. Enter the **Web app URL**: the address of your self-hosted web app that opens pairing links. It must be HTTPS (or `localhost`).
-4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or an anonymous user that can read mailboxes.
+4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or an anonymous user that can read mailboxes. **Test** works once the ntfy server and token are saved, even before you turn encrypted connections on.
 
 Changing these settings needs access-management permission on that computer. Turning it off closes every encrypted connection to it right away.
 
@@ -69,6 +69,8 @@ Changing these settings needs access-management permission on that computer. Tur
 2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute.
 
+To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the old pairing stays until the computer accepts the new one, and the computer's other routes are kept.
+
 Treat the link like a password until it's used: anyone who has it can pair. It works once and expires like other pairing links. Typing a host and code is not supported for encrypted pairing; use the link or QR code.
 
 A paired device stays paired as long as it connects at least once every 30 days. Its keys live in that app or browser: clearing the browser's site data, or opening the desktop app from a different frontend, means pairing again.
@@ -77,12 +79,15 @@ A paired device stays paired as long as it connects at least once every 30 days.
 
 Encrypted devices appear in **Settings → Sharing & access** with an **End-to-end encrypted** badge. Revoking one ends its connection immediately.
 
+For 30 days after you revoke a device (or until its pairing would have expired anyway), your computer tells it that it was removed when it tries to connect: the device shows "This device was removed from … Pair again." and stops retrying, with **Pair again…** and **Remove from this device…** under **Details**. To keep ntfy traffic low your computer answers a removed device at most three times a day. After that, or after the 30 days, the device just gets no answer.
+
 The topic prefix can't change while any encrypted device is paired, because their mailboxes depend on it. Revoke them first, change the prefix and ntfy permissions, then pair them again.
 
 ## Troubleshooting
 
-- **"… did not answer"**: the computer is off, its signaling is not live (check the status line in Settings), the device was revoked, or the pairing link expired or was already used.
+- **"… did not answer"** or **"… didn't answer. It may be offline, or this device may have been removed."**: the computer is off, its signaling is not live (check the status line in Settings), the device was removed more than 30 days ago, or the pairing link expired or was already used.
+- **"This device was removed from …"**: the device was revoked on that computer. Pair it again with a new link, or remove the computer from this device.
 - **"Received … answers that failed verification"**: something else answered in the device's name, or the device's clock is far off. Check the time on both machines.
 - **"Could not open a direct connection"**: ntfy worked but the two can't reach each other directly. Check that they share a LAN, a tailnet, or a reachable public address.
-- **"The signaling server … could not be reached"**: check the ntfy URL from the device, including its TLS certificate.
+- **"The signaling server … could not be reached, or is rate-limiting this device"**: check the ntfy URL from the device, including its TLS certificate. A browser can't always tell a rate limit from an unreachable server, so if other devices on the same network connect often, wait a minute and retry.
 - **"This client is not supported by this server" or "requires a newer server"**: the app and the computer run incompatible versions. Update the side the message names.

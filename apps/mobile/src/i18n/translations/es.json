@@ -7221,11 +7221,21 @@
     " rechazó la prueba de inicio de sesión de este dispositivo"
   ],
   "983f3e3a48d5ffc0": ["Este dispositivo perdió sus claves para ", ["host"]],
+  "ba6dc6338dbf56cd": [
+    "No se pudo contactar con el servidor de señalización de ",
+    ["host"],
+    ", o está limitando las solicitudes de este dispositivo"
+  ],
   "b9482ae29c02783b": ["El servidor de señalización de ", ["host"], " no respondió"],
   "793a454fe739c96f": ["Límite de frecuencia de ntfy alcanzado al conectar con ", ["host"]],
+  "7776db5cea8a7208": [
+    ["host"],
+    " no respondió. Puede estar desconectado o este dispositivo puede haber sido quitado."
+  ],
   "0bdc021cb93821d7": ["T3 Code en ", ["host"], " no respondió"],
   "103cf48447a5ec1a": "Las respuestas del servidor de señalización no superaron la verificación",
   "2fe6017700e0d11b": ["T3 Code en ", ["host"], " rechazó la conexión"],
+  "08ab83645f52d39e": ["Este dispositivo se quitó de ", ["host"], ". Vuelve a emparejarlo."],
   "5362a96a3ff2e4fa": ["Este dispositivo no pudo abrir una conexión directa con ", ["host"]],
   "d06779281ef7145f": ["La conexión con ", ["host"], " no superó la comprobación de seguridad"],
   "0e7c41f9168ff3d4": "Este dispositivo no pudo preparar la conexión",
@@ -7274,6 +7284,7 @@
     ["host"],
     "."
   ],
+  "404d37bf1d50ccca": "ntfy limita las solicitudes por dirección de red. Si otros dispositivos de aquí también se conectan, espera un minuto.",
   "908211dc25baaa25": "Vuelve a intentarlo. Si sigue fallando, copia el diagnóstico.",
   "352c28176f9da031": "Espera un minuto y vuelve a intentarlo.",
   "f3b223e1dd2cd203": [
@@ -7281,10 +7292,10 @@
     ["host"],
     " con el acceso cifrado de extremo a extremo activado."
   ],
-  "211521ab2e65ef78": [
-    "Si se revocó el acceso de este dispositivo a ",
+  "73f1df0fa8df9344": [
+    "Si este dispositivo se quitó de ",
     ["host"],
-    ", vuelve a emparejarlo con un nuevo enlace de emparejamiento."
+    ", vuelve a emparejarlo con un enlace de emparejamiento nuevo."
   ],
   "6ff57ed68fe32528": [
     "Respondió algo distinto de ",
@@ -7295,6 +7306,13 @@
     "Actualiza T3 Code en este dispositivo y en ",
     ["host"],
     " para que usen versiones compatibles."
+  ],
+  "a43d23699a33d245": [
+    "Vuelve a emparejar este dispositivo con un enlace de emparejamiento nuevo de ",
+    ["host"],
+    ", o quita ",
+    ["host"],
+    " de este dispositivo."
   ],
   "c39d2aae158282fd": "Ambos dispositivos necesitan una ruta de red entre sí: la misma LAN, Tailscale o IPv6 pública.",
   "6dd7045228d8fb85": [
@@ -7398,10 +7416,10 @@
   "1519e7e4a83d00bb": "No se pudo conectar. Reconectando...",
   "279a88b41264b2ee": "Las preferencias de enrutamiento de pull requests no están disponibles en este cliente.",
   "6321741d2a855181": "Este entorno no tiene un endpoint de conexión guardado.",
-  "d1e6755c9ba29266": [
+  "513be7dad9c79a7f": [
     "Esa dirección dice ser ",
     ["host"],
-    ", que ya está guardado. Añádela como ruta desde los ajustes de ese entorno."
+    ", que ya está guardado. Añádela desde Rutas → Añadir ruta de ese entorno."
   ],
   "dbd54874f8c4c135": "El orden de rutas debe incluir cada ruta guardada una vez.",
   "35ae3cbd471897be": ["El perfil de conexión ", ["connectionId"], " no es una conexión bearer."],
@@ -7524,14 +7542,15 @@
   "54cffba0bfe1bb20": "Esta app no puede abrir conexiones cifradas de extremo a extremo.",
   "fea14004c9ea4a1c": [["host"], " rechazó la conexión: ", ["reason"]],
   "4354fa05d8cdbe4f": "Límite de frecuencia de ntfy alcanzado, espera un minuto.",
+  "6b22e9b59e4bcbdb": [
+    "No se pudo contactar con el servidor de señalización de ",
+    ["host"],
+    ", o está limitando las solicitudes de este dispositivo."
+  ],
   "df3c58a6f5845669": ["No se pudo contactar con el servidor de señalización de ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
     " no respondió al enlace de emparejamiento. Puede que el enlace haya caducado o ya se haya usado."
-  ],
-  "5b45e7e86f2557ad": [
-    ["host"],
-    " no respondió. Puede que esté sin conexión o que se haya revocado el acceso de este dispositivo."
   ],
   "f2d73ef5339dd048": [
     "Se recibieron ",

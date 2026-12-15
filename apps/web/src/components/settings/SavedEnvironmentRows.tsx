@@ -200,7 +200,7 @@ export function SavedBackendListRow({
   const routes = connectionRoutes(environment.entry);
   const routeCount = routes.length;
   const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "Remove route");
-  // Keys lost for the encrypted route leave the environment's other routes working.
+  // A lost or revoked encrypted route leaves the environment's other routes working.
   const removeLostRtcRoutes = async () => {
     const rtcRouteIds = routes.flatMap((route) =>
       route.target._tag === "RtcConnectionTarget" ? [connectionRouteId(route.target)] : [],
@@ -349,8 +349,14 @@ export function SavedBackendListRow({
               hostLabel={environment.label}
               diagnosis={diagnosis}
               onRetry={() => void retryNow(environmentId)}
+              onPairAgain={
+                connectionState.lastFailure?.failureCause === "rtc_revoked"
+                  ? () => onAddRoute(environment)
+                  : undefined
+              }
               onRemove={
-                connectionState.lastFailure?.failureCause === "rtc_keys_missing"
+                connectionState.lastFailure?.failureCause === "rtc_keys_missing" ||
+                connectionState.lastFailure?.failureCause === "rtc_revoked"
                   ? () => void removeLostRtcRoutes()
                   : undefined
               }

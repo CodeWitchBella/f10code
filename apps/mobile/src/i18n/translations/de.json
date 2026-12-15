@@ -7199,11 +7199,21 @@
     " hat den Anmeldenachweis dieses Geräts abgelehnt"
   ],
   "983f3e3a48d5ffc0": ["Dieses Gerät hat seine Schlüssel für ", ["host"], " verloren"],
+  "ba6dc6338dbf56cd": [
+    "Der Signalisierungsserver für ",
+    ["host"],
+    " ist nicht erreichbar oder begrenzt die Anfragen dieses Geräts"
+  ],
   "b9482ae29c02783b": ["Der Signalisierungsserver für ", ["host"], " hat nicht geantwortet"],
   "793a454fe739c96f": ["ntfy-Ratenlimit erreicht beim Verbinden mit ", ["host"]],
+  "7776db5cea8a7208": [
+    ["host"],
+    " hat nicht geantwortet. Es ist vielleicht offline, oder dieses Gerät wurde entfernt."
+  ],
   "0bdc021cb93821d7": ["T3 Code auf ", ["host"], " hat nicht geantwortet"],
   "103cf48447a5ec1a": "Antworten vom Signalisierungsserver haben die Prüfung nicht bestanden",
   "2fe6017700e0d11b": ["T3 Code auf ", ["host"], " hat die Verbindung abgelehnt"],
+  "08ab83645f52d39e": ["Dieses Gerät wurde aus ", ["host"], " entfernt. Koppeln Sie es erneut."],
   "5362a96a3ff2e4fa": ["Dieses Gerät konnte keine direkte Verbindung zu ", ["host"], " herstellen"],
   "d06779281ef7145f": [
     "Die Verbindung zu ",
@@ -7256,6 +7266,7 @@
     ["host"],
     " signalisiert."
   ],
+  "404d37bf1d50ccca": "ntfy begrenzt Anfragen pro Netzwerkadresse. Wenn sich hier auch andere Geräte verbinden, warten Sie eine Minute.",
   "908211dc25baaa25": "Versuche es erneut. Wenn es weiter fehlschlägt, kopiere die Diagnosedaten.",
   "352c28176f9da031": "Warte eine Minute und versuche es dann erneut.",
   "f3b223e1dd2cd203": [
@@ -7263,10 +7274,10 @@
     ["host"],
     " läuft und der Ende-zu-Ende-verschlüsselte Zugriff aktiviert ist."
   ],
-  "211521ab2e65ef78": [
-    "Wurde der Zugriff dieses Geräts auf ",
+  "73f1df0fa8df9344": [
+    "Wenn dieses Gerät aus ",
     ["host"],
-    " widerrufen, kopple es erneut mit einem neuen Kopplungslink."
+    " entfernt wurde, koppeln Sie es mit einem neuen Kopplungslink erneut."
   ],
   "6ff57ed68fe32528": [
     "Etwas anderes als ",
@@ -7277,6 +7288,13 @@
     "Aktualisiere T3 Code auf diesem Gerät und auf ",
     ["host"],
     ", damit beide kompatible Versionen nutzen."
+  ],
+  "a43d23699a33d245": [
+    "Koppeln Sie dieses Gerät mit einem neuen Kopplungslink von ",
+    ["host"],
+    " erneut, oder entfernen Sie ",
+    ["host"],
+    " von diesem Gerät."
   ],
   "c39d2aae158282fd": "Beide Geräte brauchen einen Netzwerkweg zueinander: dasselbe LAN, Tailscale oder öffentliches IPv6.",
   "6dd7045228d8fb85": [
@@ -7383,10 +7401,10 @@
   "1519e7e4a83d00bb": "Verbindung fehlgeschlagen. Verbinde neu...",
   "279a88b41264b2ee": "Einstellungen für das Pull-Request-Routing sind auf diesem Client nicht verfügbar.",
   "6321741d2a855181": "Diese Umgebung hat keinen gespeicherten Verbindungsendpunkt.",
-  "d1e6755c9ba29266": [
+  "513be7dad9c79a7f": [
     "Diese Adresse gibt sich als ",
     ["host"],
-    " aus, das bereits gespeichert ist. Füge sie stattdessen in den Einstellungen dieser Umgebung als Route hinzu."
+    " aus, das bereits gespeichert ist. Fügen Sie sie stattdessen unter Routen → Route hinzufügen dieser Umgebung hinzu."
   ],
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
@@ -7505,14 +7523,15 @@
   "54cffba0bfe1bb20": "Diese App kann keine Ende-zu-Ende-verschlüsselten Verbindungen öffnen.",
   "fea14004c9ea4a1c": [["host"], " hat die Verbindung abgelehnt: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy-Ratenlimit erreicht, warte eine Minute.",
+  "6b22e9b59e4bcbdb": [
+    "Der Signalisierungsserver für ",
+    ["host"],
+    " ist nicht erreichbar oder begrenzt die Anfragen dieses Geräts."
+  ],
   "df3c58a6f5845669": ["Der Signalisierungsserver für ", ["host"], " ist nicht erreichbar."],
   "9b9b20770837e94d": [
     ["host"],
     " hat auf den Kopplungslink nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
-  ],
-  "5b45e7e86f2557ad": [
-    ["host"],
-    " hat nicht geantwortet. Die Umgebung ist vielleicht offline, oder der Zugriff dieses Geräts wurde widerrufen."
   ],
   "f2d73ef5339dd048": [["count"], " Antworten haben die Prüfung nicht bestanden."],
   "3a5ecb99c87750a8": ["Keine direkte Verbindung zu ", ["host"], " möglich."],

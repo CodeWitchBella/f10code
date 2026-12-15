@@ -8,6 +8,7 @@ import {
   isAllowedRtcServiceUrl,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
+  RTC_ENVIRONMENT_NAME_MAX_LENGTH,
   RtcSignalingError,
   RtcTopicPrefix,
   type RtcCreatePairingLinkInput,
@@ -71,7 +72,10 @@ import * as PairingGrantStore from "../auth/PairingGrantStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import type { AuthRtcPairingLinkRecord } from "../persistence/AuthPairingLinks.ts";
-import type { AuthSessionRtcDeviceRecord } from "../persistence/AuthSessions.ts";
+import type {
+  AuthSessionRevokedRtcDeviceRecord,
+  AuthSessionRtcDeviceRecord,
+} from "../persistence/AuthSessions.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
@@ -96,6 +100,12 @@ const KEYS_RETRY_DELAY = Duration.seconds(30);
 /** Then signaling waits for the next settings change. */
 const KEYS_RETRY_TIMES = 20;
 const SEEN_FRAME_IDS = 512;
+/**
+ * A revoked device's verified offer gets a "revoked" refusal so it stops dialing. Each costs an
+ * ntfy publish from the environment's budget, so they are capped per device and overall.
+ */
+const REVOKED_REPLIES_PER_DEVICE = { limit: 3, period: Duration.hours(24) };
+const REVOKED_REPLIES_OVERALL = { limit: 30, period: Duration.hours(1) };
 
 /** The `/ws` query parameters the route reads. Anything else a client sends is dropped. */
 const WS_QUERY_PARAMS = [
@@ -117,7 +127,8 @@ const WS_QUERY_PARAMS = [
 
 type Mailbox =
   | { readonly kind: "pairing"; readonly link: AuthRtcPairingLinkRecord }
-  | { readonly kind: "device"; readonly device: AuthSessionRtcDeviceRecord };
+  | { readonly kind: "device"; readonly device: AuthSessionRtcDeviceRecord }
+  | { readonly kind: "revoked"; readonly device: AuthSessionRevokedRtcDeviceRecord };
 
 interface SignalingConfig {
   readonly ntfy: NtfyMailboxConfig;
@@ -148,6 +159,31 @@ const OFF_STATUS: RtcSignalingStatus = {
 };
 
 const isTopicPrefix = Schema.is(RtcTopicPrefix);
+
+/** Sliding-window counters in memory: a restart forgets them, which only re-allows a few replies. */
+export const makeReplyBudget = () => {
+  const perDevice = new Map<string, Array<number>>();
+  let overall: Array<number> = [];
+  const within = (times: ReadonlyArray<number>, now: number, period: Duration.Duration) =>
+    times.filter((time) => now - time < Duration.toMillis(period));
+  return {
+    /** Spends one reply for `device`, or returns false when its or the overall cap is reached. */
+    take: (device: string, now: number) => {
+      overall = within(overall, now, REVOKED_REPLIES_OVERALL.period);
+      for (const [key, times] of perDevice) {
+        const kept = within(times, now, REVOKED_REPLIES_PER_DEVICE.period);
+        if (kept.length === 0) perDevice.delete(key);
+        else perDevice.set(key, kept);
+      }
+      const mine = perDevice.get(device) ?? [];
+      if (mine.length >= REVOKED_REPLIES_PER_DEVICE.limit) return false;
+      if (overall.length >= REVOKED_REPLIES_OVERALL.limit) return false;
+      perDevice.set(device, [...mine, now]);
+      overall.push(now);
+      return true;
+    },
+  };
+};
 
 export const mailboxTopic = (prefix: string, mailboxId: string): RtcMailboxTopic =>
   `f10-in-${prefix}-${mailboxId}`;
@@ -221,6 +257,7 @@ const make = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const pairingGrants = yield* PairingGrantStore.PairingGrantStore;
   const environmentIdentity = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const environmentKeys = yield* RtcEnvironmentKeys;
   const peers = yield* RtcPeers;
   const httpClient = yield* HttpClient.HttpClient;
@@ -229,6 +266,7 @@ const make = Effect.gen(function* () {
   const openTopics = yield* SubscriptionRef.make<ReadonlySet<string>>(new Set());
   const refreshRequests = yield* Queue.sliding<void>(1);
   const replays = makeReplayWindow();
+  const revokedReplies = makeReplyBudget();
   let active: Active | undefined;
   let mailboxes = new Map<string, Mailbox>();
   let pendingPeers = 0;
@@ -285,8 +323,15 @@ const make = Effect.gen(function* () {
     a._tag === b._tag && (a._tag !== "On" || a.config.identity === (b as typeof a).config.identity);
 
   const loadMailboxes = Effect.fn("RtcSignaling.loadMailboxes")(function* (prefix: string) {
-    const [links, devices] = yield* Effect.all([auth.listRtcPairingLinks(), auth.listRtcDevices()]);
+    const [links, devices, revoked] = yield* Effect.all([
+      auth.listRtcPairingLinks(),
+      auth.listRtcDevices(),
+      auth.listRevokedRtcDevices(),
+    ]);
     const next = new Map<string, Mailbox>();
+    for (const device of revoked) {
+      next.set(mailboxTopic(prefix, device.mailboxId), { kind: "revoked", device });
+    }
     for (const link of links)
       next.set(mailboxTopic(prefix, link.mailboxId), { kind: "pairing", link });
     for (const device of devices) {
@@ -496,8 +541,19 @@ const make = Effect.gen(function* () {
               yield* drop("device mailbox not open yet");
             }
             const fields = yield* answerFields(context, offer);
+            const name = Array.from((yield* serverEnvironment.getDescriptor).label.trim())
+              .slice(0, RTC_ENVIRONMENT_NAME_MAX_LENGTH)
+              .join("")
+              .trim();
             return yield* sealMessage({
-              payload: { ...fields, typ: "pair-answer", sdp, keys: context.keys.publicKeys, mb },
+              payload: {
+                ...fields,
+                typ: "pair-answer",
+                sdp,
+                keys: context.keys.publicKeys,
+                mb,
+                ...(name === "" ? {} : { name }),
+              },
               sender: context.keys,
               recipient: offer.keys,
               pairingCode: code,
@@ -559,6 +615,27 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Only an offer signed by the revoked device's own keys, fresh and not replayed, gets the reply. */
+  const handleRevokedOffer = Effect.fn("RtcSignaling.handleRevokedOffer")(function* (
+    context: Active,
+    device: AuthSessionRevokedRtcDeviceRecord,
+    frame: Uint8Array,
+  ) {
+    const offer = yield* openVerified({
+      frame,
+      environmentId: context.environmentId,
+      typ: "offer",
+      recipient: context.keys.kem,
+      signer: device.keys,
+    });
+    if (offer.kid !== device.kid) return yield* drop("kid");
+    yield* replays.accept(offer);
+    if (!revokedReplies.take(device.sessionId, yield* Clock.currentTimeMillis)) {
+      return yield* drop("revoked reply cap");
+    }
+    yield* refuse(context, offer, { typ: "answer", recipient: device.keys }, "revoked");
+  });
+
   const handleFrame = Effect.fn("RtcSignaling.handleFrame")(
     function* (
       context: Active,
@@ -570,9 +647,14 @@ const make = Effect.gen(function* () {
       // Only a frame that opens and verifies can lead to a publish: anything else on a mailbox,
       // including the pairing mailbox anyone with the link knows, costs the environment's ntfy
       // budget nothing.
-      return yield* mailbox.kind === "pairing"
-        ? handlePairOffer(context, route, channels, mailbox.link, frame)
-        : handleOffer(context, route, channels, mailbox.device, frame);
+      switch (mailbox.kind) {
+        case "pairing":
+          return yield* handlePairOffer(context, route, channels, mailbox.link, frame);
+        case "device":
+          return yield* handleOffer(context, route, channels, mailbox.device, frame);
+        case "revoked":
+          return yield* handleRevokedOffer(context, mailbox.device, frame);
+      }
     },
     (effect) =>
       effect.pipe(
@@ -731,8 +813,14 @@ const make = Effect.gen(function* () {
       Stream.filterMap(
         Filter.fromPredicateOption((next: Option.Option<Map<string, Mailbox>>) => next),
       ),
-      Stream.changesWith(sameTopics),
-      Stream.runForEach(resubscribe),
+      // A revoked device keeps its topic: the same topics can still mean different mailboxes.
+      Stream.runForEach((next) =>
+        generation > 0 && sameTopics(mailboxes, next)
+          ? Effect.sync(() => {
+              mailboxes = next;
+            })
+          : resubscribe(next),
+      ),
     );
     return yield* Effect.never;
   });

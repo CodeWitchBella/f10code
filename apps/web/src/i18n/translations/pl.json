@@ -3371,11 +3371,21 @@
   "2c0262f6931c8c4d": ["T3 Code na ", ["host"], " nie otrzymał logowania tego urządzenia"],
   "133b5b6c6db541b9": ["T3 Code na ", ["host"], " odrzucił dowód logowania tego urządzenia"],
   "983f3e3a48d5ffc0": ["To urządzenie utraciło klucze do ", ["host"]],
+  "ba6dc6338dbf56cd": [
+    "Serwer sygnalizacyjny dla ",
+    ["host"],
+    " jest nieosiągalny lub ogranicza żądania tego urządzenia"
+  ],
   "b9482ae29c02783b": ["Serwer sygnalizacyjny dla ", ["host"], " nie odpowiedział"],
   "793a454fe739c96f": ["Osiągnięto limit zapytań ntfy przy łączeniu z ", ["host"]],
+  "7776db5cea8a7208": [
+    ["host"],
+    " nie odpowiedział. Może być offline albo to urządzenie zostało usunięte."
+  ],
   "0bdc021cb93821d7": ["T3 Code na ", ["host"], " nie odpowiedział"],
   "103cf48447a5ec1a": "Odpowiedzi z serwera sygnalizacyjnego nie przeszły weryfikacji",
   "2fe6017700e0d11b": ["T3 Code na ", ["host"], " odrzucił połączenie"],
+  "08ab83645f52d39e": ["To urządzenie zostało usunięte z ", ["host"], ". Sparuj je ponownie."],
   "5362a96a3ff2e4fa": ["To urządzenie nie mogło otworzyć bezpośredniego połączenia z ", ["host"]],
   "d06779281ef7145f": ["Połączenie z ", ["host"], " nie przeszło kontroli bezpieczeństwa"],
   "0e7c41f9168ff3d4": "To urządzenie nie mogło przygotować połączenia",
@@ -3420,6 +3430,7 @@
     ["host"],
     "."
   ],
+  "404d37bf1d50ccca": "ntfy ogranicza żądania na adres sieciowy. Jeśli inne urządzenia w tej sieci też się łączą, odczekaj minutę.",
   "908211dc25baaa25": "Spróbuj ponownie. Jeśli nadal się nie udaje, skopiuj diagnostykę.",
   "352c28176f9da031": "Odczekaj minutę i spróbuj ponownie.",
   "f3b223e1dd2cd203": [
@@ -3427,10 +3438,10 @@
     ["host"],
     " i ma włączony dostęp szyfrowany end-to-end."
   ],
-  "211521ab2e65ef78": [
-    "Jeśli dostęp tego urządzenia do ",
+  "73f1df0fa8df9344": [
+    "Jeśli to urządzenie zostało usunięte z ",
     ["host"],
-    " został cofnięty, sparuj je ponownie nowym linkiem parowania."
+    ", sparuj je ponownie nowym linkiem parowania."
   ],
   "6ff57ed68fe32528": [
     "Odpowiedziało coś innego niż ",
@@ -3441,6 +3452,13 @@
     "Zaktualizuj T3 Code na tym urządzeniu i na ",
     ["host"],
     ", aby działały zgodne wersje."
+  ],
+  "a43d23699a33d245": [
+    "Sparuj to urządzenie ponownie nowym linkiem parowania z ",
+    ["host"],
+    " albo usuń ",
+    ["host"],
+    " z tego urządzenia."
   ],
   "c39d2aae158282fd": "Oba urządzenia potrzebują ścieżki sieciowej do siebie: tej samej sieci LAN, Tailscale lub publicznego IPv6.",
   "6dd7045228d8fb85": [
@@ -3549,10 +3567,10 @@
   "1519e7e4a83d00bb": "Nie udało się połączyć. Ponowne łączenie...",
   "279a88b41264b2ee": "Preferencje routingu pull requestów są niedostępne w tym kliencie.",
   "6321741d2a855181": "To środowisko nie ma zapisanego punktu końcowego połączenia.",
-  "d1e6755c9ba29266": [
+  "513be7dad9c79a7f": [
     "Ten adres podaje się za ",
     ["host"],
-    ", który jest już zapisany. Dodaj go zamiast tego jako trasę z ustawień tego środowiska."
+    ", które jest już zapisane. Dodaj go zamiast tego w Trasy → Dodaj trasę tego środowiska."
   ],
   "dbd54874f8c4c135": "Kolejność tras musi zawierać każdą zapisaną trasę dokładnie raz.",
   "35ae3cbd471897be": ["Profil połączenia ", ["connectionId"], " nie jest połączeniem bearer."],
@@ -3669,14 +3687,15 @@
   "54cffba0bfe1bb20": "Ta aplikacja nie może otwierać połączeń szyfrowanych end-to-end.",
   "fea14004c9ea4a1c": [["host"], " odrzucił połączenie: ", ["reason"]],
   "4354fa05d8cdbe4f": "Osiągnięto limit zapytań ntfy, odczekaj minutę.",
+  "6b22e9b59e4bcbdb": [
+    "Serwer sygnalizacyjny dla ",
+    ["host"],
+    " jest nieosiągalny lub ogranicza żądania tego urządzenia."
+  ],
   "df3c58a6f5845669": ["Nie można połączyć się z serwerem sygnalizacyjnym dla ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
     " nie odpowiedział na link parowania. Link mógł wygasnąć lub zostać już użyty."
-  ],
-  "5b45e7e86f2557ad": [
-    ["host"],
-    " nie odpowiedział. Może być offline albo dostęp tego urządzenia został cofnięty."
   ],
   "f2d73ef5339dd048": ["Odebrane odpowiedzi, które nie przeszły weryfikacji: ", ["count"], "."],
   "3a5ecb99c87750a8": ["Nie można otworzyć bezpośredniego połączenia z ", ["host"], "."],
@@ -10537,6 +10556,7 @@
   "5c9bc3c8ca7931a7": "Nieprawidłowy link parowania",
   "6ca70ec0f4e93e33": "Najpierw się zaloguj",
   "9e4284ebaa391475": "Tę stronę udostępnia środowisko, w którym ta przeglądarka nie jest zalogowana, więc nie może zapisać innego środowiska. Najpierw się w nim zaloguj i otwórz link ponownie albo wklej link w Dodaj środowisko w aplikacji desktopowej.",
+  "eaf615b6e98bb847": ["Zastąpić szyfrowane parowanie z ", ["environment"], "?"],
   "fd6eabcb3815f0f7": "Parowanie nie powiodło się.",
   "50bf53918a606cf3": "Środowisko sparowane",
   "fac0370598159b17": "Sparować ze środowiskiem?",
@@ -17864,6 +17884,7 @@
     }
   ],
   "30da3cd3e5597bc9": "Co spróbować",
+  "6ee545494be05720": "Sparuj ponownie…",
   "23f769dd2971059d": "Ponów teraz",
   "0d67a123a8dd869d": "Skopiuj diagnostykę",
   "230e1850b16b1f7e": "Usuń z tego urządzenia…",

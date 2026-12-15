@@ -56,10 +56,14 @@ function locate(input: ConnectionDiagnosisInput): Located | null {
   return null;
 }
 
+/** Unanswered RTC dials before the headline also suggests this device was removed. */
+const RTC_UNANSWERED_DIALS_BEFORE_REMOVAL_HINT = 3;
+
 function headline(
   host: string,
   located: Located,
   failure: ConnectionAttemptError | null,
+  attempt: number,
   resolve: M,
 ): string {
   switch (located.cause) {
@@ -80,15 +84,26 @@ function headline(
     case "rtc_keys_missing":
       return resolve(msg`This device lost its keys for ${{ host }}`);
     case "rtc_signaling_unavailable":
-      return resolve(msg`The signaling server for ${{ host }} did not answer`);
+      return failure?.httpStatus === undefined
+        ? resolve(
+            msg`The signaling server for ${{ host }} could not be reached, or is rate-limiting this device`,
+          )
+        : resolve(msg`The signaling server for ${{ host }} did not answer`);
     case "rtc_signaling_rate_limited":
       return resolve(msg`ntfy rate limit hit while reaching ${{ host }}`);
     case "rtc_no_answer":
-      return resolve(msg`T3 Code on ${{ host }} did not answer`);
+      // A revoked device past its refusal window gets no answer at all.
+      return attempt >= RTC_UNANSWERED_DIALS_BEFORE_REMOVAL_HINT
+        ? resolve(
+            msg`${{ host }} didn't answer. It may be offline, or this device may have been removed.`,
+          )
+        : resolve(msg`T3 Code on ${{ host }} did not answer`);
     case "rtc_unverified_answers":
       return resolve(msg("Answers from the signaling server failed verification"));
     case "rtc_refused":
       return resolve(msg`T3 Code on ${{ host }} refused the connection`);
+    case "rtc_revoked":
+      return resolve(msg`This device was removed from ${{ host }}. Pair again.`);
     case "rtc_peer_failed":
       return resolve(msg`This device could not open a direct connection to ${{ host }}`);
     case "rtc_certificate_mismatch":
@@ -157,6 +172,11 @@ function steps(
     case "rtc_signaling_unavailable":
       return [
         resolve(msg`Check that this device can reach the ntfy server ${{ host }} signals through.`),
+        resolve(
+          msg(
+            "ntfy limits requests per network address. If other devices here dial too, wait a minute.",
+          ),
+        ),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
     case "rtc_signaling_rate_limited":
@@ -167,7 +187,7 @@ function steps(
           msg`Make sure T3 Code is running on ${{ host }} with end-to-end encrypted access turned on.`,
         ),
         resolve(
-          msg`If this device's access to ${{ host }} was revoked, pair it again with a new pairing link.`,
+          msg`If this device was removed from ${{ host }}, pair it again with a new pairing link.`,
         ),
       ];
     case "rtc_unverified_answers":
@@ -180,6 +200,12 @@ function steps(
       return [
         resolve(
           msg`Update T3 Code on this device and on ${{ host }} so they run compatible releases.`,
+        ),
+      ];
+    case "rtc_revoked":
+      return [
+        resolve(
+          msg`Pair this device again with a new pairing link from ${{ host }}, or remove ${{ host }} from this device.`,
         ),
       ];
     case "rtc_peer_failed":
@@ -297,7 +323,7 @@ export function presentConnectionDiagnosis(
   add(resolve(msg("Trace ID")), failure?.traceId);
 
   return {
-    headline: headline(host, located, failure, resolve),
+    headline: headline(host, located, failure, input.state.attempt, resolve),
     hops,
     steps: steps(host, located, failure, resolve),
     facts,

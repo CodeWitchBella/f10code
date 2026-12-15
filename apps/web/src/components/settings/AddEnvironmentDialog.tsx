@@ -68,6 +68,8 @@ import {
   formatDesktopSshConnectionError,
 } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { savedEncryptedPairingLabel } from "~/rtc/rtcRepair";
 
 const SSH_PROTOCOL_NAME = "SSH";
 const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
@@ -253,6 +255,24 @@ export function AddEnvironmentDialog({
 
     const expected = routeTarget ?? prefill;
     const expectedEnvironment = expected ? { expectedEnvironmentId: expected.environmentId } : {};
+    const savedEncrypted =
+      remotePairingInput.kind === "rtc" && rtcPairingLink._tag === "Valid"
+        ? savedEncryptedPairingLabel(
+            savedEnvironments.find(
+              (environment) => environment.environmentId === rtcPairingLink.fragment.env,
+            )?.entry,
+          )
+        : null;
+    if (
+      savedEncrypted !== null &&
+      (await requestConfirmDialog(
+        gt`Replace the encrypted pairing for ${{ environment: savedEncrypted }}?`,
+        { variant: "destructive" },
+      )) !== true
+    ) {
+      setIsAddingSavedBackend(false);
+      return;
+    }
     const label =
       remotePairingInput.kind === "rtc"
         ? (rtcDeviceLabel ?? defaultDeviceLabel(currentClientMetadata())).trim()
@@ -263,6 +283,7 @@ export function AddEnvironmentDialog({
             pairingLink: remotePairingInput.pairingLink,
             ...(label ? { label } : {}),
             ...expectedEnvironment,
+            ...(savedEncrypted === null ? {} : { replaceRtcPairing: true }),
           })
         : await connectPairing({
             host: remotePairingInput.host,

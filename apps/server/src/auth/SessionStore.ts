@@ -506,6 +506,13 @@ export class SessionStore extends Context.Service<
       Option.Option<AuthSessions.AuthSessionRtcDeviceRecord>,
       SessionCredentialInternalError
     >;
+    /** RTC devices revoked within `window` whose sessions have not expired since. */
+    readonly listRevokedRtcDevices: (
+      window: Duration.Duration,
+    ) => Effect.Effect<
+      ReadonlyArray<AuthSessions.AuthSessionRevokedRtcDeviceRecord>,
+      SessionCredentialInternalError
+    >;
   }
 >()("t3/auth/SessionStore") {}
 
@@ -1399,6 +1406,18 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
   });
 
+  const listRevokedRtcDevices: SessionStore["Service"]["listRevokedRtcDevices"] = Effect.fn(
+    "SessionStore.listRevokedRtcDevices",
+  )(function* (window) {
+    const now = yield* DateTime.now;
+    return yield* authSessions
+      .listRevokedRtcDevices({
+        revokedSince: DateTime.subtract(now, { milliseconds: Duration.toMillis(window) }),
+        now,
+      })
+      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
+  });
+
   return SessionStore.of({
     cookieName,
     legacyCookieName,
@@ -1422,6 +1441,7 @@ const make = Effect.gen(function* () {
     markDisconnected,
     listRtcDevices,
     rtcDeviceByKeyId,
+    listRevokedRtcDevices,
   });
 });
 

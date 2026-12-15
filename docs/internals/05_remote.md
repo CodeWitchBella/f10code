@@ -78,6 +78,15 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
 - **No HTTP descriptor.** Version compatibility travels as `srv` in the signed answer, and an
   incompatible offer gets a signed, sealed refusal before any peer exists. Refusal reasons are open
   strings so newer environments can add them.
+- **A revoked device is told, a few times.** The environment keeps reading a revoked device's
+  mailbox for 30 days, or until its session would have expired. A verified offer there (stored keys,
+  fresh `iat`, unseen nonce) gets a sealed `revoked` refusal, at most 3 per device a day and 30 an
+  hour overall (in memory), then silence: each reply is a publish from the budget live devices
+  reconnect with. The client treats `revoked` as blocked and redials only on a user action, not on
+  wakeups. Revocation only marks sessions, so the `f10_rtc_devices` row survives for the window.
+- **Browser publishes stay CORS-simple.** ntfy rate limits a preflight like any request and answers
+  its 429 without CORS headers, so the page saw only a network error. `cache`/`firebase` go in the
+  query and the HTTP client must not add trace headers.
 - **Spend the code last.** A pair offer reserves a peer slot and builds the peer and the sealed answer
   before the pairing code is spent, so a failure leaves the link usable. Replay state is in memory
   (a restart reopens the 60 s window); a full replay window refuses offers rather than evicting, and

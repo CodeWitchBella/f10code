@@ -414,6 +414,8 @@ export interface RtcPairing {
   readonly pins: RtcEnvironmentPins;
   /** Store with `RtcClientKeyStore` under the route's connection id. */
   readonly keys: RtcKeys;
+  /** The environment's name from its signed answer, for the entry until it first connects. */
+  readonly name?: string;
 }
 
 /**
@@ -458,5 +460,6 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
       ...(answer.turn === undefined ? {} : { turn: answer.turn }),
     },
     keys,
+    ...(answer.name === undefined ? {} : { name: answer.name }),
   } satisfies RtcPairing;
 });

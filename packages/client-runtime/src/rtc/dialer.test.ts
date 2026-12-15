@@ -56,6 +56,7 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
   const encoder = new TextEncoder();
   let id = 0;
   const line = (event: object) => encoder.encode(`${JSON.stringify(event)}\n`);
+  const publishes: Array<{ headers: ReadonlyArray<string>; search: string }> = [];
   const deliver = (topic: string, frame: Uint8Array) =>
     Effect.sync(() => {
       const message = Base64Url.encode(frame);
@@ -66,6 +67,12 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
   const client = HttpClient.make((request, url) =>
     Effect.gen(function* () {
       if (request.method === "POST") {
+        publishes.push({
+          headers: Object.entries(request.headers).map(([name, value]) =>
+            name === "content-length" ? name : `${name}: ${value}`,
+          ),
+          search: url.search,
+        });
         const body =
           request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
         yield* respond(url.pathname.slice(1), Option.getOrThrow(decodeFrameBody(body)));
@@ -83,7 +90,7 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
       return HttpClientResponse.fromWeb(request, new Response(stream));
     }),
   );
-  return { layer: Layer.succeed(HttpClient.HttpClient, client), deliver };
+  return { layer: Layer.succeed(HttpClient.HttpClient, client), deliver, publishes };
 }
 
 /** A peer whose channel opens once an answer is applied, presenting `certificate`. */
@@ -263,6 +270,13 @@ describe("RtcDialer", () => {
       }).pipe(Effect.provide([ntfy.layer, peers]));
       expect(opened).toBe(peer);
       expect(applied).toEqual([yield* answerSdp("current")]);
+      // CORS-simple, so a browser can read ntfy's 429 instead of a failed preflight.
+      expect(ntfy.publishes).toEqual([
+        {
+          headers: ["content-type: text/plain", "content-length"],
+          search: "?cache=no&firebase=no",
+        },
+      ]);
     }),
   );
 
@@ -292,6 +306,35 @@ describe("RtcDialer", () => {
       );
       if (refused) expect((yield* Effect.flip(dial)).reason).toBe("certificate_mismatch");
       else yield* dial;
+    }),
+  );
+
+  it.effect("a revoked device's signed refusal blocks retries until it pairs again", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          const offer = yield* openOffer(frame, environment, client);
+          yield* ntfy.deliver(
+            offer.reply,
+            yield* sealAnswer(environment, client, { re: offer.nonce, sdp: "", error: "revoked" }),
+          );
+        }),
+      );
+      const { applied, layer: peers } = makePeer();
+      const error = yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+      }).pipe(Effect.flip, Effect.provide([ntfy.layer, peers]));
+      expect(applied).toEqual([]);
+      expect(rtcDialConnectionError(error, "desk")).toMatchObject({
+        _tag: "ConnectionBlockedError",
+        failureCause: "rtc_revoked",
+        hop: "server",
+      });
     }),
   );
 

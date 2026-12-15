@@ -2736,11 +2736,21 @@
     " a rejeté la preuve de connexion de cet appareil"
   ],
   "983f3e3a48d5ffc0": ["Cet appareil a perdu ses clés pour ", ["host"]],
+  "ba6dc6338dbf56cd": [
+    "Le serveur de signalisation de ",
+    ["host"],
+    " est injoignable ou limite les requêtes de cet appareil"
+  ],
   "b9482ae29c02783b": ["Le serveur de signalisation de ", ["host"], " n’a pas répondu"],
   "793a454fe739c96f": ["Limite de débit ntfy atteinte en joignant ", ["host"]],
+  "7776db5cea8a7208": [
+    ["host"],
+    " n'a pas répondu. Il est peut-être hors ligne, ou cet appareil a peut-être été retiré."
+  ],
   "0bdc021cb93821d7": ["T3 Code sur ", ["host"], " n’a pas répondu"],
   "103cf48447a5ec1a": "Des réponses du serveur de signalisation ont échoué à la vérification",
   "2fe6017700e0d11b": ["T3 Code sur ", ["host"], " a refusé la connexion"],
+  "08ab83645f52d39e": ["Cet appareil a été retiré de ", ["host"], ". Appairez-le à nouveau."],
   "5362a96a3ff2e4fa": ["Cet appareil n’a pas pu ouvrir de connexion directe vers ", ["host"]],
   "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
@@ -2789,6 +2799,7 @@
     ["host"],
     " signale."
   ],
+  "404d37bf1d50ccca": "ntfy limite les requêtes par adresse réseau. Si d'autres appareils ici se connectent aussi, attendez une minute.",
   "908211dc25baaa25": "Réessayez. Si l’échec persiste, copiez les diagnostics.",
   "352c28176f9da031": "Attendez une minute, puis réessayez.",
   "f3b223e1dd2cd203": [
@@ -2796,10 +2807,10 @@
     ["host"],
     " avec l’accès chiffré de bout en bout activé."
   ],
-  "211521ab2e65ef78": [
-    "Si l’accès de cet appareil à ",
+  "73f1df0fa8df9344": [
+    "Si cet appareil a été retiré de ",
     ["host"],
-    " a été révoqué, appairez-le de nouveau avec un nouveau lien d’appairage."
+    ", appairez-le à nouveau avec un nouveau lien d'appairage."
   ],
   "6ff57ed68fe32528": [
     "Autre chose que ",
@@ -2810,6 +2821,13 @@
     "Mettez à jour T3 Code sur cet appareil et sur ",
     ["host"],
     " pour qu’ils utilisent des versions compatibles."
+  ],
+  "a43d23699a33d245": [
+    "Appairez à nouveau cet appareil avec un nouveau lien d'appairage de ",
+    ["host"],
+    ", ou retirez ",
+    ["host"],
+    " de cet appareil."
   ],
   "c39d2aae158282fd": "Les deux appareils doivent pouvoir se joindre par le réseau : même LAN, Tailscale ou IPv6 publique.",
   "6dd7045228d8fb85": [
@@ -2920,10 +2938,10 @@
   "1519e7e4a83d00bb": "Échec de la connexion. Reconnexion...",
   "279a88b41264b2ee": "Les préférences de routage des pull requests ne sont pas disponibles sur ce client.",
   "6321741d2a855181": "Cet environnement n’a pas de point de terminaison de connexion enregistré.",
-  "d1e6755c9ba29266": [
+  "513be7dad9c79a7f": [
     "Cette adresse prétend être ",
     ["host"],
-    ", déjà enregistré. Ajoutez-la plutôt comme route depuis les paramètres de cet environnement."
+    ", déjà enregistré. Ajoutez-la plutôt depuis Routes → Ajouter une route de cet environnement."
   ],
   "dbd54874f8c4c135": "L’ordre des routes doit lister chaque route enregistrée une seule fois.",
   "35ae3cbd471897be": [
@@ -3048,14 +3066,15 @@
   "54cffba0bfe1bb20": "Cette app ne peut pas ouvrir de connexions chiffrées de bout en bout.",
   "fea14004c9ea4a1c": [["host"], " a refusé la connexion : ", ["reason"]],
   "4354fa05d8cdbe4f": "Limite de débit ntfy atteinte, attendez une minute.",
+  "6b22e9b59e4bcbdb": [
+    "Le serveur de signalisation de ",
+    ["host"],
+    " est injoignable ou limite les requêtes de cet appareil."
+  ],
   "df3c58a6f5845669": ["Impossible de joindre le serveur de signalisation de ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
     " n’a pas répondu au lien d’appairage. Le lien a peut-être expiré ou déjà été utilisé."
-  ],
-  "5b45e7e86f2557ad": [
-    ["host"],
-    " n’a pas répondu. Il est peut-être hors ligne, ou l’accès de cet appareil a été révoqué."
   ],
   "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
   "3a5ecb99c87750a8": ["Impossible d’ouvrir une connexion directe vers ", ["host"], "."],
@@ -9640,6 +9659,7 @@
   "5c9bc3c8ca7931a7": "Lien d’appairage non valide",
   "6ca70ec0f4e93e33": "Connectez-vous d’abord",
   "9e4284ebaa391475": "Cette page est servie par un environnement auquel ce navigateur n’est pas connecté ; il ne peut donc pas enregistrer un autre environnement. Connectez-vous-y d’abord puis rouvrez le lien, ou collez le lien dans Ajouter un environnement dans l’app de bureau.",
+  "eaf615b6e98bb847": ["Remplacer l'appairage chiffré de ", ["environment"], " ?"],
   "fd6eabcb3815f0f7": "Échec de l’appairage.",
   "50bf53918a606cf3": "Environnement appairé",
   "fac0370598159b17": "Appairer avec un environnement ?",
@@ -16555,6 +16575,7 @@
     }
   ],
   "30da3cd3e5597bc9": "À essayer",
+  "6ee545494be05720": "Appairer à nouveau…",
   "23f769dd2971059d": "Réessayer maintenant",
   "0d67a123a8dd869d": "Copier les diagnostics",
   "230e1850b16b1f7e": "Retirer de cet appareil…",

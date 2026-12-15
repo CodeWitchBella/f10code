@@ -1534,6 +1534,21 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     ),
   );
 
+  /**
+   * A revoked RTC device redials only when the user asks: each refusal costs the environment an
+   * ntfy publish from a small budget, so wakeups and network changes don't spend it.
+   */
+  const waitForUserSignal = dropReplacement.pipe(
+    Effect.andThen(Queue.take(signals)),
+    Effect.repeat({
+      while: (next) =>
+        next._tag === "Wakeup" ||
+        next._tag === "NetworkChanged" ||
+        next._tag === "BetterRouteAvailable",
+    }),
+    Effect.as(false),
+  );
+
   const run = Effect.fnUntraced(function* () {
     let failureCount = 0;
     let latestFailure: ConnectionAttemptError | null = null;
@@ -1631,7 +1646,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           retryAt: null,
           refusedRouteIds: NO_REFUSED_ROUTES,
         });
-        const applicationActivated = yield* waitForSignal;
+        const applicationActivated = yield* error.failureCause === "rtc_revoked"
+          ? waitForUserSignal
+          : waitForSignal;
         if (applicationActivated) {
           resetRetryLadder();
         }

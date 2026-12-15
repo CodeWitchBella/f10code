@@ -98,6 +98,8 @@ export const RtcTurnCredentials = Schema.Struct({
 });
 export type RtcTurnCredentials = typeof RtcTurnCredentials.Type;
 
+export const RTC_ENVIRONMENT_NAME_MAX_LENGTH = 120;
+
 const Sdp = Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(NTFY_MAX_BODY_BYTES));
 
 const payloadFields = {
@@ -151,6 +153,10 @@ export const RtcPairAnswer = Schema.Struct({
   keys: RtcPublicKeys,
   /** The device mailbox this client sends later offers to. */
   mb: RtcMailboxTopic,
+  /** The environment's name, so the new entry has one before its first connection. */
+  name: Schema.optionalKey(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(RTC_ENVIRONMENT_NAME_MAX_LENGTH)),
+  ),
 });
 export type RtcPairAnswer = typeof RtcPairAnswer.Type;
 
@@ -158,7 +164,10 @@ export const RtcAnswer = Schema.Struct({ ...acceptedAnswerFields, typ: Schema.Li
 export type RtcAnswer = typeof RtcAnswer.Type;
 
 /** Reasons this build sends. Clients accept any string and show an unknown one as is. */
-export const RtcKnownRefusalReason = Schema.Literals(["orchestration_protocol_incompatible"]);
+export const RtcKnownRefusalReason = Schema.Literals([
+  "orchestration_protocol_incompatible",
+  "revoked",
+]);
 export type RtcKnownRefusalReason = typeof RtcKnownRefusalReason.Type;
 // `string & {}` keeps the known values in editor completions.
 export type RtcRefusalReason = RtcKnownRefusalReason | (string & {});

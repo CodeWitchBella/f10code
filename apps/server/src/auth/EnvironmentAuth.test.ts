@@ -473,6 +473,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           reason: "no_live_session",
         });
         expect(yield* serverAuth.listRtcDevices()).toEqual([]);
+        // The paired device that expired is not kept; the revoked one is, until it would expire.
+        expect(yield* serverAuth.listRevokedRtcDevices()).toMatchObject([
+          { sessionId: repaired.session.sessionId, kid: repaired.kid, keys },
+        ]);
+        yield* TestClock.adjust("30 days");
+        expect(yield* serverAuth.listRevokedRtcDevices()).toEqual([]);
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 

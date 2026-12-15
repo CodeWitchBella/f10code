@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { RtcPairingLinkFragment } from "@t3tools/contracts";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -5,11 +6,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
+import { requestConfirmDialog } from "../../confirmDialog";
+import { environmentCatalog } from "../../connection/catalog";
 import { defaultDeviceLabel } from "../../connection/clientMetadata";
 import { connectRtcPairing } from "../../connection/onboarding";
 import { currentClientMetadata } from "../../connection/platform";
 import { m } from "../../i18n/messages";
 import type { RtcPairingHost, RtcPairingRequest } from "../../rtc/rtcPairingGate";
+import { savedEncryptedPairingLabel } from "../../rtc/rtcRepair";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { INVALID_RTC_PAIRING_LINK } from "../settings/ConnectionsSettings.logic";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -30,6 +34,7 @@ export function RtcPairingSurface({
   const gt = useGT();
   const navigate = useNavigate();
   const pair = useAtomCommand(connectRtcPairing, { reportFailure: false });
+  const savedEntries = useAtomValue(environmentCatalog.catalogValueAtom).entries;
   const [label, setLabel] = useState(() => defaultDeviceLabel(currentClientMetadata()));
   const [status, setStatus] = useState<Status>("confirm");
   const [errorMessage, setErrorMessage] = useState("");
@@ -65,12 +70,25 @@ export function RtcPairingSurface({
   }
 
   const submit = async () => {
+    const saved = savedEncryptedPairingLabel(savedEntries.get(request.fragment.env));
+    if (
+      saved !== null &&
+      (await requestConfirmDialog(
+        gt`Replace the encrypted pairing for ${{ environment: saved }}?`,
+        {
+          variant: "destructive",
+        },
+      )) !== true
+    ) {
+      return;
+    }
     setStatus("pairing");
     setErrorMessage("");
     const trimmed = label.trim();
     const result = await pair({
       pairingLink: formatFragment(request.fragment),
       ...(trimmed ? { label: trimmed } : {}),
+      ...(saved === null ? {} : { replaceRtcPairing: true }),
     });
     if (result._tag === "Success") {
       setStatus("paired");

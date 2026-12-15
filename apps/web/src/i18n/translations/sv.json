@@ -2724,11 +2724,21 @@
   "2c0262f6931c8c4d": ["T3 Code på ", ["host"], " tog inte emot den här enhetens inloggning"],
   "133b5b6c6db541b9": ["T3 Code på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
   "983f3e3a48d5ffc0": ["Den här enheten har tappat sina nycklar för ", ["host"]],
+  "ba6dc6338dbf56cd": [
+    "Signaleringsservern för ",
+    ["host"],
+    " gick inte att nå eller begränsar den här enhetens förfrågningar"
+  ],
   "b9482ae29c02783b": ["Signaleringsservern för ", ["host"], " svarade inte"],
   "793a454fe739c96f": ["ntfy:s hastighetsgräns nåddes vid anslutning till ", ["host"]],
+  "7776db5cea8a7208": [
+    ["host"],
+    " svarade inte. Den kan vara offline, eller så har den här enheten tagits bort."
+  ],
   "0bdc021cb93821d7": ["T3 Code på ", ["host"], " svarade inte"],
   "103cf48447a5ec1a": "Svar från signaleringsservern klarade inte verifieringen",
   "2fe6017700e0d11b": ["T3 Code på ", ["host"], " avvisade anslutningen"],
+  "08ab83645f52d39e": ["Den här enheten har tagits bort från ", ["host"], ". Parkoppla igen."],
   "5362a96a3ff2e4fa": ["Den här enheten kunde inte öppna en direkt anslutning till ", ["host"]],
   "d06779281ef7145f": ["Anslutningen till ", ["host"], " klarade inte säkerhetskontrollen"],
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
@@ -2777,6 +2787,7 @@
     ["host"],
     " signalerar via."
   ],
+  "404d37bf1d50ccca": "ntfy begränsar förfrågningar per nätverksadress. Om andra enheter här också ansluter, vänta en minut.",
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
   "352c28176f9da031": "Vänta en minut och försök sedan igen.",
   "f3b223e1dd2cd203": [
@@ -2784,10 +2795,10 @@
     ["host"],
     " med end-to-end-krypterad åtkomst påslagen."
   ],
-  "211521ab2e65ef78": [
-    "Om den här enhetens åtkomst till ",
+  "73f1df0fa8df9344": [
+    "Om den här enheten har tagits bort från ",
     ["host"],
-    " har återkallats, parkoppla den igen med en ny parkopplingslänk."
+    ", parkoppla den igen med en ny parkopplingslänk."
   ],
   "6ff57ed68fe32528": [
     "Något annat än ",
@@ -2798,6 +2809,13 @@
     "Uppdatera T3 Code på den här enheten och på ",
     ["host"],
     " så att de kör kompatibla versioner."
+  ],
+  "a43d23699a33d245": [
+    "Parkoppla den här enheten igen med en ny parkopplingslänk från ",
+    ["host"],
+    ", eller ta bort ",
+    ["host"],
+    " från den här enheten."
   ],
   "c39d2aae158282fd": "Båda enheterna behöver en nätverksväg till varandra: samma LAN, Tailscale eller publik IPv6.",
   "6dd7045228d8fb85": [
@@ -2908,10 +2926,10 @@
   "1519e7e4a83d00bb": "Det gick inte att ansluta. Återansluter...",
   "279a88b41264b2ee": "Inställningar för routning av pull requests är inte tillgängliga i den här klienten.",
   "6321741d2a855181": "Den här miljön har ingen sparad anslutningsslutpunkt.",
-  "d1e6755c9ba29266": [
-    "Den adressen påstår sig vara ",
+  "513be7dad9c79a7f": [
+    "Adressen påstår sig vara ",
     ["host"],
-    ", som redan är sparad. Lägg till den som en rutt från den miljöns inställningar i stället."
+    ", som redan är sparad. Lägg till den under Rutter → Lägg till rutt för den miljön i stället."
   ],
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
@@ -3014,14 +3032,15 @@
   "54cffba0bfe1bb20": "Den här appen kan inte öppna end-to-end-krypterade anslutningar.",
   "fea14004c9ea4a1c": [["host"], " avvisade anslutningen: ", ["reason"]],
   "4354fa05d8cdbe4f": "ntfy:s hastighetsgräns nåddes, vänta en minut.",
+  "6b22e9b59e4bcbdb": [
+    "Signaleringsservern för ",
+    ["host"],
+    " gick inte att nå eller begränsar den här enhetens förfrågningar."
+  ],
   "df3c58a6f5845669": ["Det gick inte att nå signaleringsservern för ", ["host"], "."],
   "9b9b20770837e94d": [
     ["host"],
     " svarade inte på parkopplingslänken. Länken kan ha gått ut eller redan använts."
-  ],
-  "5b45e7e86f2557ad": [
-    ["host"],
-    " svarade inte. Den kan vara offline, eller så har den här enhetens åtkomst återkallats."
   ],
   "f2d73ef5339dd048": ["Tog emot ", ["count"], " svar som inte klarade verifieringen."],
   "3a5ecb99c87750a8": ["Det gick inte att öppna en direkt anslutning till ", ["host"], "."],
@@ -9547,6 +9566,7 @@
   "5c9bc3c8ca7931a7": "Ogiltig parkopplingslänk",
   "6ca70ec0f4e93e33": "Logga in först",
   "9e4284ebaa391475": "Den här sidan levereras av en miljö som den här webbläsaren inte är inloggad i, så den kan inte spara en annan miljö. Logga in i den först och öppna länken igen, eller klistra in länken i Lägg till miljö i skrivbordsappen.",
+  "eaf615b6e98bb847": ["Ersätta den krypterade parkopplingen för ", ["environment"], "?"],
   "fd6eabcb3815f0f7": "Parkopplingen misslyckades.",
   "50bf53918a606cf3": "Miljön parkopplad",
   "fac0370598159b17": "Parkoppla med en miljö?",
@@ -16416,6 +16436,7 @@
     }
   ],
   "30da3cd3e5597bc9": "Vad du kan prova",
+  "6ee545494be05720": "Parkoppla igen…",
   "23f769dd2971059d": "Försök igen nu",
   "0d67a123a8dd869d": "Kopiera diagnostik",
   "230e1850b16b1f7e": "Ta bort från den här enheten…",

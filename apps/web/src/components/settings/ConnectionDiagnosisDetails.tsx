@@ -128,11 +128,14 @@ export function ConnectionDiagnosisPanel({
   hostLabel,
   diagnosis,
   onRetry,
+  onPairAgain,
   onRemove,
 }: {
   readonly hostLabel: string;
   readonly diagnosis: ConnectionDiagnosis;
   readonly onRetry: () => void;
+  /** For a device the environment removed: opens pairing with a new link. */
+  readonly onPairAgain?: (() => void) | undefined;
   /** For failures a retry can't fix, such as an RTC route whose keys this device lost. */
   readonly onRemove?: (() => void) | undefined;
 }) {
@@ -191,6 +194,11 @@ export function ConnectionDiagnosisPanel({
         ))}
       </dl>
       <div className="flex flex-wrap gap-2">
+        {onPairAgain ? (
+          <Button type="button" size="xs" onClick={onPairAgain}>
+            <T>Pair again…</T>
+          </Button>
+        ) : null}
         <Button type="button" size="xs" variant="outline" onClick={onRetry}>
           <T>Retry now</T>
         </Button>
