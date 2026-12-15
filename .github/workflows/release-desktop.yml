@@ -527,6 +527,16 @@ jobs:
           hello="$(env -i "$peer" </dev/null | od -An -tx1 | tr -d ' \n')"
           [[ "$hello" == 00000009000000000000000001 ]] || { echo "::error::$NAME said $hello"; exit 1; }
           echo "$NAME answered HELLO"
+          # A notices-only edit changes no nixHash, so the flake's notices check may not have run on
+          # this ref: compare the modules this build links (its Go build info, as `go version -m`
+          # lists them) with the rtc-peer notices' goModules.
+          LC_ALL=C grep -a $'^dep\t' "$peer" | cut -f2 | LC_ALL=C sort -u > "$RUNNER_TEMP/linked"
+          jq -r '.customNotices[] | select((.bundles // []) | index("rtc-peer")) | (.goModules // [])[]' \
+            third-party-licenses.config.json | LC_ALL=C sort > "$RUNNER_TEMP/noticed"
+          diff -u "$RUNNER_TEMP/noticed" "$RUNNER_TEMP/linked" || {
+            echo "::error::Update the rtc-peer notices in third-party-licenses.config.json (- noticed, + linked) for $NAME"
+            exit 1
+          }
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive
