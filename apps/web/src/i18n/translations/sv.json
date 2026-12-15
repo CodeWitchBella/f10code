@@ -2739,7 +2739,10 @@
   "103cf48447a5ec1a": "Svar från signaleringsservern klarade inte verifieringen",
   "2fe6017700e0d11b": ["T3 Code på ", ["host"], " avvisade anslutningen"],
   "08ab83645f52d39e": ["Den här enheten har tagits bort från ", ["host"], ". Parkoppla igen."],
-  "5362a96a3ff2e4fa": ["Den här enheten kunde inte öppna en direkt anslutning till ", ["host"]],
+  "b97d0e729507e02e": [
+    "Den här enheten kunde inte öppna den krypterade anslutningen till ",
+    ["host"]
+  ],
   "d06779281ef7145f": ["Anslutningen till ", ["host"], " klarade inte säkerhetskontrollen"],
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
@@ -3038,15 +3041,28 @@
     " gick inte att nå eller begränsar den här enhetens förfrågningar."
   ],
   "df3c58a6f5845669": ["Det gick inte att nå signaleringsservern för ", ["host"], "."],
-  "9b9b20770837e94d": [
+  "2d9792c2d8658149": [
+    "Signalservern ",
     ["host"],
-    " svarade inte på parkopplingslänken. Länken kan ha gått ut eller redan använts."
+    " vidarebefordrade parkopplingslänken, men miljön svarade inte. Länken kan ha gått ut eller redan använts."
+  ],
+  "cc77e8f2f5505abc": [
+    "Signalservern ",
+    ["host"],
+    " vidarebefordrade parkopplingslänken, men ",
+    ["environment"],
+    " svarade inte. Länken kan ha gått ut eller redan använts."
   ],
   "f2d73ef5339dd048": ["Tog emot ", ["count"], " svar som inte klarade verifieringen."],
-  "3a5ecb99c87750a8": ["Det gick inte att öppna en direkt anslutning till ", ["host"], "."],
+  "e24c9e99fda4a570": [
+    "Det gick inte att öppna den krypterade anslutningen till ",
+    ["host"],
+    ". Nätverksvägen misslyckades, eller så kunde anslutningen inte verifieras."
+  ],
   "dc3efbc60cefa2fe": ["Certifikatet som ", ["host"], " visade matchar inte dess signerade svar."],
   "2e5ce60e94b0f4e9": "Anslutningens certifikat kunde inte läsas, så det går inte att verifiera. Försök igen; om det fortsätter att misslyckas, uppdatera webbläsaren eller använd skrivbordsappen.",
   "8797980903924fdc": "Anslutningserbjudandet är för stort för signaleringsservern.",
+  "79724c9722d08991": "Dessförinnan:",
   "2682ac8c9cb59733": "Uppladdningen misslyckades. Tryck för att försöka igen.",
   "e8e07f50232cd188": "0 byte",
   "355422b3b11276a5": [["size"], " kB"],
@@ -16478,6 +16494,7 @@
   "bcc6fe6a75afe4c6": "Enheter på ditt privata nätverk",
   "ceeec3aac269c31b": "Kan nås från var som helst",
   "318e47cb88f2b022": "Klienter på den här datorn",
+  "e70a6196dfc0f7b6": "end-to-end-krypterad",
   "b09a0f4fc8e2dfd5": "Det gick inte att uppdatera nätverksexponeringen.",
   "423906ca882e2e7a": "Kunde inte uppdatera nätverksåtkomsten",
   "b676c03278242d7b": "Det gick inte att konfigurera Tailscale HTTPS.",

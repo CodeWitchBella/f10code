@@ -35,6 +35,7 @@ import {
 } from "./model.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
+import { keepReasonBeforeRateLimit } from "../rtc/failures.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -53,6 +54,11 @@ import {
 const RETRY_BASE_DELAY_MS = 1_000;
 const LEARNED_ROUTE_SAVE_RETRY_DELAY_MS = 1_000;
 const RETRY_MAX_DELAY_MS = 300_000;
+// Every RTC dial spends two of the device's anonymous ntfy requests, which refill at one per
+// 10 seconds with the documented limits, so these routes back off from a higher base.
+const RTC_RETRY_BASE_DELAY_MS = 2_500;
+// ntfy rejects requests until its bucket refills; dialing sooner only extends the rejection.
+const RTC_RATE_LIMITED_RETRY_DELAY_MS = 60_000;
 const SESSION_LOSS_RETRY_DELAY_MS = 250;
 // A cold server with a large database can take longer than 15 seconds to
 // answer, and that is not a reason to drop a working connection.
@@ -221,9 +227,15 @@ export interface EnvironmentSupervisorOptions {
   ) => Effect.Effect<Option.Option<ConnectionCatalogEntry>, ConnectionPersistenceError>;
 }
 
-function retryDelayMs(failureCount: number, random: number): number {
-  const ceiling = Math.min(RETRY_MAX_DELAY_MS, RETRY_BASE_DELAY_MS * 2 ** (failureCount + 1));
-  return Math.round(ceiling / 2 + (ceiling / 2) * random);
+function retryDelayMs(
+  failureCount: number,
+  random: number,
+  signaling: "none" | "rtc" | "rate_limited" = "none",
+): number {
+  const base = signaling === "none" ? RETRY_BASE_DELAY_MS : RTC_RETRY_BASE_DELAY_MS;
+  const ceiling = Math.min(RETRY_MAX_DELAY_MS, base * 2 ** (failureCount + 1));
+  const delay = Math.round(ceiling / 2 + (ceiling / 2) * random);
+  return signaling === "rate_limited" ? Math.max(delay, RTC_RATE_LIMITED_RETRY_DELAY_MS) : delay;
 }
 
 interface SilentRoute {
@@ -1502,7 +1514,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     return outcome;
   }, Effect.ensuring(keepOrClearLease));
 
-  const waitForRetrySignal = Effect.fnUntraced(function* (delayMs: number) {
+  const waitForRetrySignal = Effect.fnUntraced(function* (
+    delayMs: number,
+    holdThroughWakeups: boolean,
+  ) {
     yield* dropReplacement;
     // oxlint-disable-next-line effecttsgo/race-first-with-sleep-to-timeout -- the sleep is the retry delay (false), not a timeout around the signal loop
     return yield* Effect.raceFirst(
@@ -1512,6 +1527,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           const next = yield* Queue.take(signals);
           switch (next._tag) {
             case "Wakeup":
+              if (holdThroughWakeups) break;
               return ConnectionWakeups.resetsRetryBackoff(next.reason);
             case "ConnectRequested":
             case "DisconnectRequested":
@@ -1631,7 +1647,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
 
       const error: ConnectionAttemptError = outcome.failure.error;
       if (!outcome.established) {
-        latestFailure = error;
+        latestFailure = keepReasonBeforeRateLimit(error, latestFailure);
       }
       if (error._tag === "ConnectionBlockedError") {
         const blockedIntent = yield* Ref.get(intent);
@@ -1665,9 +1681,17 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       // still counts it, so a host that keeps dropping sessions backs off.
       const firstLoss = outcome.established && failureCount === 0;
       failureCount += 1;
+      const rateLimited = error.failureCause === "rtc_signaling_rate_limited";
+      const signaling = rateLimited
+        ? "rate_limited"
+        : connectionRoutes(yield* Ref.get(currentEntry)).some(
+              (route) => connectionRouteKind(route) === "rtc",
+            )
+          ? "rtc"
+          : "none";
       const delayMs = firstLoss
         ? Math.round(SESSION_LOSS_RETRY_DELAY_MS * (0.5 + (yield* Random.next) / 2))
-        : retryDelayMs(failureCount - 1, yield* Random.next);
+        : retryDelayMs(failureCount - 1, yield* Random.next, signaling);
       const failedIntent = yield* Ref.get(intent);
       yield* setState({
         desired: failedIntent.desired,
@@ -1680,7 +1704,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         retryAt: (yield* Clock.currentTimeMillis) + delayMs,
         refusedRouteIds: NO_REFUSED_ROUTES,
       });
-      const applicationActivated = yield* waitForRetrySignal(delayMs);
+      // Returning to the app would only redial into the same rate limit.
+      const applicationActivated = yield* waitForRetrySignal(delayMs, rateLimited);
       if (applicationActivated) {
         resetRetryLadder();
       }
@@ -1784,7 +1809,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
                   refusedRouteIds: NO_REFUSED_ROUTES,
                 },
         );
-        yield* waitForRetrySignal(RETRY_MAX_DELAY_MS);
+        yield* waitForRetrySignal(RETRY_MAX_DELAY_MS, false);
       }),
     ),
     Effect.forever,

@@ -39,7 +39,7 @@ import {
   resolveLocalVersionStatusLabel,
   resolveTailscaleServeBaseUrl,
 } from "./ConnectionsSettings.logic";
-import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
+import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
 import { useAccessEnvironment } from "./useAccessEnvironment";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { ManagedByOrganization } from "../ManagedPolicy";
@@ -193,6 +193,21 @@ function AccessSettings() {
   const { candidates, environment: accessEnvironment } =
     useAccessEnvironment(selectedEnvironmentId);
   const accessEnvironmentId = accessEnvironment?.environmentId ?? null;
+  // An encrypted-only environment has no address to tell it apart from a namesake, such as the
+  // same machine's own entry; say how it connects rather than show its raw id.
+  const pickerLabel = (environment: (typeof candidates)[number]) => {
+    const { primary, secondary } = settingsScopeEnvironmentLabels(environment, candidates);
+    if (!secondary) return primary;
+    const encryptedNamesake = candidates.some(
+      (other) =>
+        other.environmentId !== environment.environmentId &&
+        other.label === environment.label &&
+        other.displayUrl === null,
+    );
+    return environment.displayUrl === null && !encryptedNamesake
+      ? `${primary} · ${gt`end-to-end encrypted`}`
+      : `${primary} · ${secondary}`;
+  };
   const picker =
     candidates.length > 1 && accessEnvironmentId !== null ? (
       <div className="flex min-w-0 items-center gap-1.5 px-3 text-sm text-muted-foreground sm:px-4">
@@ -211,7 +226,7 @@ function AccessSettings() {
                 const environment = candidates.find(
                   (candidate) => candidate.environmentId === value,
                 );
-                return environment ? settingsScopeEnvironmentLabel(environment, candidates) : null;
+                return environment ? pickerLabel(environment) : null;
               }}
             </SelectValue>
           </SelectTrigger>
@@ -228,9 +243,7 @@ function AccessSettings() {
                     kind={resolveEnvironmentMachineKind(environment.serverConfig)}
                     className="size-3.5 shrink-0"
                   />
-                  <span className="min-w-0 truncate">
-                    {settingsScopeEnvironmentLabel(environment, candidates)}
-                  </span>
+                  <span className="min-w-0 truncate">{pickerLabel(environment)}</span>
                   {environment.connection.phase !== "connected" ? (
                     <span className="shrink-0 text-xs text-muted-foreground">
                       <T>Offline</T>

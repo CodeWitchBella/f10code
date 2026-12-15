@@ -7253,7 +7253,7 @@
   "103cf48447a5ec1a": "Des réponses du serveur de signalisation ont échoué à la vérification",
   "2fe6017700e0d11b": ["T3 Code sur ", ["host"], " a refusé la connexion"],
   "08ab83645f52d39e": ["Cet appareil a été retiré de ", ["host"], ". Appairez-le à nouveau."],
-  "5362a96a3ff2e4fa": ["Cet appareil n’a pas pu ouvrir de connexion directe vers ", ["host"]],
+  "b97d0e729507e02e": ["Cet appareil n'a pas pu ouvrir la connexion chiffrée vers ", ["host"]],
   "d06779281ef7145f": ["La connexion à ", ["host"], " a échoué au contrôle de sécurité"],
   "0e7c41f9168ff3d4": "Cet appareil n’a pas pu préparer la connexion",
   "99764ff16fb386f2": ["Cet appareil n’a pas la permission d’accéder à ", ["host"]],
@@ -7569,12 +7569,24 @@
     " est injoignable ou limite les requêtes de cet appareil."
   ],
   "df3c58a6f5845669": ["Impossible de joindre le serveur de signalisation de ", ["host"], "."],
-  "9b9b20770837e94d": [
+  "2d9792c2d8658149": [
+    "Le serveur de signalisation ",
     ["host"],
-    " n’a pas répondu au lien d’appairage. Le lien a peut-être expiré ou déjà été utilisé."
+    " a relayé le lien d'appairage, mais l'environnement n'a pas répondu. Le lien a peut-être expiré ou déjà été utilisé."
+  ],
+  "cc77e8f2f5505abc": [
+    "Le serveur de signalisation ",
+    ["host"],
+    " a relayé le lien d'appairage, mais ",
+    ["environment"],
+    " n'a pas répondu. Le lien a peut-être expiré ou déjà été utilisé."
   ],
   "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
-  "3a5ecb99c87750a8": ["Impossible d’ouvrir une connexion directe vers ", ["host"], "."],
+  "e24c9e99fda4a570": [
+    "Impossible d'ouvrir la connexion chiffrée vers ",
+    ["host"],
+    ". Le chemin réseau a échoué, ou la connexion n'a pas pu être vérifiée."
+  ],
   "dc3efbc60cefa2fe": [
     "Le certificat présenté par ",
     ["host"],
@@ -7582,6 +7594,7 @@
   ],
   "2e5ce60e94b0f4e9": "Le certificat de la connexion n’a pas pu être lu, il ne peut donc pas être vérifié. Réessayez ; si l’échec persiste, mettez à jour ce navigateur ou utilisez l’application de bureau.",
   "8797980903924fdc": "L’offre de connexion est trop volumineuse pour le serveur de signalisation.",
+  "79724c9722d08991": "Avant cela :",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",
   "e8e07f50232cd188": "0 octet",
   "355422b3b11276a5": [["size"], " Ko"],

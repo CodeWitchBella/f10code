@@ -11,7 +11,8 @@ export interface RtcPeer {
   readonly acceptAnswer: (sdp: string) => Promise<void>;
   /**
    * DER certificates the DTLS peer presented, or "unsupported" where the platform has no
-   * `getRemoteCertificates` (Firefox, Safari); their DTLS stack still enforces the SDP fingerprint.
+   * `getRemoteCertificates` (older Safari, for example); its DTLS stack still enforces the SDP
+   * fingerprint.
    */
   readonly remoteCertificates: () => ReadonlyArray<ArrayBuffer> | "unsupported";
   /** Runs once when ICE or DTLS fails, or the connection closes. */

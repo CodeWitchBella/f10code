@@ -105,7 +105,7 @@ function headline(
     case "rtc_revoked":
       return resolve(msg`This device was removed from ${{ host }}. Pair again.`);
     case "rtc_peer_failed":
-      return resolve(msg`This device could not open a direct connection to ${{ host }}`);
+      return resolve(msg`This device could not open the encrypted connection to ${{ host }}`);
     case "rtc_certificate_mismatch":
       return resolve(msg`The connection to ${{ host }} failed its security check`);
     case null:

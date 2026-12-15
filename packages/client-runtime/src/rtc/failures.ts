@@ -62,8 +62,15 @@ function refusalError(error: RtcDialError, host: string): ConnectionBlockedError
   });
 }
 
-/** What a failed RTC dial means for the connection, in the terms the UI already presents. */
-export function rtcDialConnectionError(error: RtcDialError, host: string): ConnectionAttemptError {
+/**
+ * What a failed RTC dial means for the connection, in the terms the UI already presents.
+ * `environment` names the environment a pairing link is for, when this device already knows it.
+ */
+export function rtcDialConnectionError(
+  error: RtcDialError,
+  host: string,
+  environment?: string,
+): ConnectionAttemptError {
   switch (error.reason) {
     case "signaling_unavailable":
       if (error.category === "rate_limited") {
@@ -91,9 +98,11 @@ export function rtcDialConnectionError(error: RtcDialError, host: string): Conne
       return new ConnectionTransientError({
         reason: "endpoint-unavailable",
         ...translatableDetail(
-          error.stage === "pairing"
-            ? msg`${{ host }} did not answer the pairing link. The link may have expired or been used.`
-            : msg`${{ host }} didn't answer. It may be offline, or this device may have been removed.`,
+          error.stage !== "pairing"
+            ? msg`${{ host }} didn't answer. It may be offline, or this device may have been removed.`
+            : environment === undefined
+              ? msg`The signaling server ${{ host }} relayed the pairing link, but the environment did not answer. The link may have expired or been used.`
+              : msg`The signaling server ${{ host }} relayed the pairing link, but ${{ environment }} did not answer. The link may have expired or been used.`,
         ),
         hop: "server",
         failureCause: "rtc_no_answer",
@@ -112,7 +121,10 @@ export function rtcDialConnectionError(error: RtcDialError, host: string): Conne
     case "peer_failed":
       return new ConnectionTransientError({
         reason: "transport",
-        ...translatableDetail(msg`Could not open a direct connection to ${{ host }}.`),
+        // Browsers report a DTLS fingerprint mismatch as a failed connection, like a dead path.
+        ...translatableDetail(
+          msg`Could not open the encrypted connection to ${{ host }}. The network path failed, or the connection could not be verified.`,
+        ),
         hop: "server",
         failureCause: "rtc_peer_failed",
       });
@@ -144,4 +156,28 @@ export function rtcDialConnectionError(error: RtcDialError, host: string): Conne
         hop: "device",
       });
   }
+}
+
+/**
+ * A rate limit hit while retrying hides why the retries started, so the earlier reason stays
+ * beside it until a connection succeeds.
+ */
+export function keepReasonBeforeRateLimit(
+  next: ConnectionAttemptError,
+  previous: ConnectionAttemptError | null,
+): ConnectionAttemptError {
+  if (next.failureCause !== "rtc_signaling_rate_limited" || previous === null) return next;
+  // Already carries the reason from before the first rate limit, if there was one.
+  if (previous.failureCause === "rtc_signaling_rate_limited") return previous;
+  return new ConnectionTransientError({
+    reason: "network",
+    ...translatableDetail(
+      ...(next.i18nMessage ?? [next.detail]),
+      msg("Before that:"),
+      ...(previous.i18nMessage ?? [previous.detail]),
+    ),
+    hop: "signaling",
+    failureCause: "rtc_signaling_rate_limited",
+    ...(next.httpStatus === undefined ? {} : { httpStatus: next.httpStatus }),
+  });
 }

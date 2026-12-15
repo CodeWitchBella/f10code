@@ -7142,7 +7142,7 @@
   "103cf48447a5ec1a": "Answers from the signaling server failed verification",
   "2fe6017700e0d11b": ["T3 Code on ", ["host"], " refused the connection"],
   "08ab83645f52d39e": ["This device was removed from ", ["host"], ". Pair again."],
-  "5362a96a3ff2e4fa": ["This device could not open a direct connection to ", ["host"]],
+  "b97d0e729507e02e": ["This device could not open the encrypted connection to ", ["host"]],
   "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
   "0e7c41f9168ff3d4": "This device could not prepare the connection",
   "99764ff16fb386f2": ["This device does not have permission to access ", ["host"]],
@@ -7427,12 +7427,24 @@
     " could not be reached, or is rate-limiting this device."
   ],
   "df3c58a6f5845669": ["The signaling server for ", ["host"], " could not be reached."],
-  "9b9b20770837e94d": [
+  "2d9792c2d8658149": [
+    "The signaling server ",
     ["host"],
-    " did not answer the pairing link. The link may have expired or been used."
+    " relayed the pairing link, but the environment did not answer. The link may have expired or been used."
+  ],
+  "cc77e8f2f5505abc": [
+    "The signaling server ",
+    ["host"],
+    " relayed the pairing link, but ",
+    ["environment"],
+    " did not answer. The link may have expired or been used."
   ],
   "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "3a5ecb99c87750a8": ["Could not open a direct connection to ", ["host"], "."],
+  "e24c9e99fda4a570": [
+    "Could not open the encrypted connection to ",
+    ["host"],
+    ". The network path failed, or the connection could not be verified."
+  ],
   "dc3efbc60cefa2fe": [
     "The certificate ",
     ["host"],
@@ -7440,6 +7452,7 @@
   ],
   "2e5ce60e94b0f4e9": "The connection's certificate could not be read, so it cannot be verified. Retry; if it keeps failing, update this browser or use the desktop app.",
   "8797980903924fdc": "The connection offer is too large for the signaling server.",
+  "79724c9722d08991": "Before that:",
   "2682ac8c9cb59733": "Upload failed. Tap to retry.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],

@@ -2732,7 +2732,10 @@
   "103cf48447a5ec1a": "Respostas do servidor de sinalização falharam na verificação",
   "2fe6017700e0d11b": ["O T3 Code em ", ["host"], " recusou a conexão"],
   "08ab83645f52d39e": ["Este dispositivo foi removido de ", ["host"], ". Pareie novamente."],
-  "5362a96a3ff2e4fa": ["Este dispositivo não conseguiu abrir uma conexão direta com ", ["host"]],
+  "b97d0e729507e02e": [
+    "Este dispositivo não conseguiu abrir a conexão criptografada com ",
+    ["host"]
+  ],
   "d06779281ef7145f": ["A conexão com ", ["host"], " falhou na verificação de segurança"],
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
   "99764ff16fb386f2": ["Este dispositivo não tem permissão para acessar ", ["host"]],
@@ -3045,12 +3048,24 @@
     " não pôde ser alcançado ou está limitando as solicitações deste dispositivo."
   ],
   "df3c58a6f5845669": ["Não foi possível acessar o servidor de sinalização de ", ["host"], "."],
-  "9b9b20770837e94d": [
+  "2d9792c2d8658149": [
+    "O servidor de sinalização ",
     ["host"],
-    " não respondeu ao link de pareamento. O link pode ter expirado ou já ter sido usado."
+    " repassou o link de pareamento, mas o ambiente não respondeu. O link pode ter expirado ou já ter sido usado."
+  ],
+  "cc77e8f2f5505abc": [
+    "O servidor de sinalização ",
+    ["host"],
+    " repassou o link de pareamento, mas ",
+    ["environment"],
+    " não respondeu. O link pode ter expirado ou já ter sido usado."
   ],
   "f2d73ef5339dd048": ["Foram recebidas ", ["count"], " respostas que falharam na verificação."],
-  "3a5ecb99c87750a8": ["Não foi possível abrir uma conexão direta com ", ["host"], "."],
+  "e24c9e99fda4a570": [
+    "Não foi possível abrir a conexão criptografada com ",
+    ["host"],
+    ". O caminho de rede falhou ou a conexão não pôde ser verificada."
+  ],
   "dc3efbc60cefa2fe": [
     "O certificado apresentado por ",
     ["host"],
@@ -3058,6 +3073,7 @@
   ],
   "2e5ce60e94b0f4e9": "Não foi possível ler o certificado da conexão, então ele não pode ser verificado. Tente novamente; se continuar falhando, atualize este navegador ou use o aplicativo para desktop.",
   "8797980903924fdc": "A oferta de conexão é grande demais para o servidor de sinalização.",
+  "79724c9722d08991": "Antes disso:",
   "2682ac8c9cb59733": "Falha no envio. Toque para tentar novamente.",
   "e8e07f50232cd188": "0 bytes",
   "355422b3b11276a5": [["size"], " KB"],
@@ -16595,6 +16611,7 @@
   "bcc6fe6a75afe4c6": "Dispositivos na sua rede privada",
   "ceeec3aac269c31b": "Acessível de qualquer lugar",
   "318e47cb88f2b022": "Clientes nesta máquina",
+  "e70a6196dfc0f7b6": "criptografado de ponta a ponta",
   "b09a0f4fc8e2dfd5": "Falha ao atualizar a exposição na rede.",
   "423906ca882e2e7a": "Não foi possível atualizar o acesso à rede",
   "b676c03278242d7b": "Falha ao configurar o Tailscale HTTPS.",

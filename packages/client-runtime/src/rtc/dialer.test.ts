@@ -16,6 +16,7 @@ import {
   sealMessage,
 } from "@t3tools/shared/rtc/protocol";
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Fiber from "effect/Fiber";
@@ -280,10 +281,42 @@ describe("RtcDialer", () => {
     }),
   );
 
+  it.effect("re-sends a reconnect offer that an environment still starting missed", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const offers: Array<string> = [];
+      const firstMissed = yield* Deferred.make<void>();
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          offers.push(Base64Url.encode(frame));
+          if (offers.length === 1) return yield* Deferred.succeed(firstMissed, undefined);
+          const offer = yield* openOffer(frame, environment, client);
+          yield* ntfy.deliver(
+            offer.reply,
+            yield* sealAnswer(environment, client, { re: offer.nonce, sdp: yield* answerSdp("a") }),
+          );
+        }),
+      );
+      const { peer, layer: peers } = makePeer();
+      const opened = yield* Effect.gen(function* () {
+        const dial = yield* Effect.forkChild(
+          RtcDialer.dial({ environmentId: ENV, pins, keys: client, query: "" }),
+        );
+        yield* Deferred.await(firstMissed);
+        yield* TestClock.adjust("5 seconds");
+        return yield* Fiber.join(dial);
+      }).pipe(Effect.provide([ntfy.layer, peers]));
+      expect(opened).toBe(peer);
+      expect(offers).toHaveLength(2);
+      expect(offers[1]).toBe(offers[0]);
+    }),
+  );
+
   it.effect.each([
     { case: "is not the signed one", certificate: OTHER_CERTIFICATE, refused: true },
     {
-      case: "cannot be read (Firefox, Safari)",
+      case: "cannot be read (no getRemoteCertificates)",
       certificate: "unsupported" as const,
       refused: false,
     },

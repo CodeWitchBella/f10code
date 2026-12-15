@@ -7,7 +7,7 @@ Use it when you want remote access without trusting the network or a relay in be
 ## What works today
 
 - **Clients**: the desktop app, and the web app when you host it yourself. Not `app.t3.codes`, and not the mobile apps yet.
-- **Browsers**: Chromium-based browsers also check the computer's certificate against its signed answer. Firefox and Safari rely on the browser's own certificate check.
+- **Browsers**: Browsers that can report the connection's certificate, such as Chromium-based browsers and current Firefox, also check it against the computer's signed answer. Browsers that can't, such as older Safari, rely on their own certificate check.
 - **Features**: threads, chat, terminals, settings, and everything else that runs over the app's live connection. Images you paste into the composer are sent inside the message. Features that load files over HTTP aren't available yet: showing images and attachments in a thread, attaching other files, file previews and downloads, HTML renders, browser previews and port forwarding, voice input and read aloud, pull request diffs, older messages in a long thread, and creating pairing links for direct connections from that device (encrypted pairing links and revoking clients work). The app marks each of them as not available over end-to-end encrypted connections yet.
 - **Networks**: there is no STUN or TURN yet. It works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. It does not work when both sides are behind their own NAT; that needs TURN, which comes later.
 
@@ -85,9 +85,10 @@ The topic prefix can't change while any encrypted device is paired, because thei
 
 ## Troubleshooting
 
-- **"… did not answer"** or **"… didn't answer. It may be offline, or this device may have been removed."**: the computer is off, its signaling is not live (check the status line in Settings), the device was removed more than 30 days ago, or the pairing link expired or was already used.
+- **"… did not answer"**, **"… didn't answer. It may be offline, or this device may have been removed."** or **"The signaling server … relayed the pairing link, but … did not answer"**: the computer is off, its signaling is not live (check the status line in Settings), the device was removed more than 30 days ago, or the pairing link expired or was already used.
 - **"This device was removed from …"**: the device was revoked on that computer. Pair it again with a new link, or remove the computer from this device.
 - **"Received … answers that failed verification"**: something else answered in the device's name, or the device's clock is far off. Check the time on both machines.
-- **"Could not open a direct connection"**: ntfy worked but the two can't reach each other directly. Check that they share a LAN, a tailnet, or a reachable public address.
+- **"Could not open the encrypted connection"**: ntfy worked, but the two can't reach each other directly, or the connection could not be verified against the computer's signed answer. Check that they share a LAN, a tailnet, or a reachable public address. If they do and it keeps failing, something on the network may be intercepting the connection.
 - **"The signaling server … could not be reached, or is rate-limiting this device"**: check the ntfy URL from the device, including its TLS certificate. A browser can't always tell a rate limit from an unreachable server, so if other devices on the same network connect often, wait a minute and retry.
+- **"ntfy rate limit hit"**: this device used up its ntfy requests, or shares an address with devices that did. The app waits at least a minute before dialing again; Retry dials at once. Any reason shown after "Before that:" is why the earlier connections failed.
 - **"This client is not supported by this server" or "requires a newer server"**: the app and the computer run incompatible versions. Update the side the message names.

@@ -2757,7 +2757,11 @@
   "103cf48447a5ec1a": "Antworten vom Signalisierungsserver haben die Prüfung nicht bestanden",
   "2fe6017700e0d11b": ["T3 Code auf ", ["host"], " hat die Verbindung abgelehnt"],
   "08ab83645f52d39e": ["Dieses Gerät wurde aus ", ["host"], " entfernt. Koppeln Sie es erneut."],
-  "5362a96a3ff2e4fa": ["Dieses Gerät konnte keine direkte Verbindung zu ", ["host"], " herstellen"],
+  "b97d0e729507e02e": [
+    "Dieses Gerät konnte die verschlüsselte Verbindung zu ",
+    ["host"],
+    " nicht öffnen"
+  ],
   "d06779281ef7145f": [
     "Die Verbindung zu ",
     ["host"],
@@ -3077,12 +3081,24 @@
     " ist nicht erreichbar oder begrenzt die Anfragen dieses Geräts."
   ],
   "df3c58a6f5845669": ["Der Signalisierungsserver für ", ["host"], " ist nicht erreichbar."],
-  "9b9b20770837e94d": [
+  "2d9792c2d8658149": [
+    "Der Signalisierungsserver ",
     ["host"],
-    " hat auf den Kopplungslink nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
+    " hat den Kopplungslink weitergeleitet, aber die Umgebung hat nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
+  ],
+  "cc77e8f2f5505abc": [
+    "Der Signalisierungsserver ",
+    ["host"],
+    " hat den Kopplungslink weitergeleitet, aber ",
+    ["environment"],
+    " hat nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
   ],
   "f2d73ef5339dd048": [["count"], " Antworten haben die Prüfung nicht bestanden."],
-  "3a5ecb99c87750a8": ["Keine direkte Verbindung zu ", ["host"], " möglich."],
+  "e24c9e99fda4a570": [
+    "Die verschlüsselte Verbindung zu ",
+    ["host"],
+    " konnte nicht geöffnet werden. Der Netzwerkpfad ist fehlgeschlagen, oder die Verbindung konnte nicht überprüft werden."
+  ],
   "dc3efbc60cefa2fe": [
     "Das Zertifikat von ",
     ["host"],
@@ -3090,6 +3106,7 @@
   ],
   "2e5ce60e94b0f4e9": "Das Zertifikat der Verbindung ließ sich nicht lesen und daher nicht prüfen. Versuche es erneut; schlägt es weiter fehl, aktualisiere diesen Browser oder nutze die Desktop-App.",
   "8797980903924fdc": "Das Verbindungsangebot ist zu groß für den Signalisierungsserver.",
+  "79724c9722d08991": "Davor:",
   "2682ac8c9cb59733": "Upload fehlgeschlagen. Zum Wiederholen tippen.",
   "e8e07f50232cd188": "0 Byte",
   "355422b3b11276a5": [["size"], " KB"],
@@ -16591,6 +16608,7 @@
   "bcc6fe6a75afe4c6": "Geräte in deinem privaten Netzwerk",
   "ceeec3aac269c31b": "Von überall erreichbar",
   "318e47cb88f2b022": "Clients auf diesem Rechner",
+  "e70a6196dfc0f7b6": "Ende-zu-Ende-verschlüsselt",
   "b09a0f4fc8e2dfd5": "Die Netzwerkfreigabe konnte nicht aktualisiert werden.",
   "423906ca882e2e7a": "Netzwerkzugriff konnte nicht aktualisiert werden",
   "b676c03278242d7b": "Tailscale HTTPS konnte nicht konfiguriert werden.",

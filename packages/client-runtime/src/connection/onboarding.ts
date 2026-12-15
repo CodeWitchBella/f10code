@@ -281,12 +281,15 @@ const registerRtcPairingConnection = Effect.fn(
   if (Option.isNone(keyStore) || Option.isNone(peers)) return yield* rtcUnsupportedError();
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const presentation = yield* ClientCapabilities.ClientPresentation;
-  // Ntfy answers for whoever holds the link, so label errors with the link's host, not a name.
-  const host = new URL(fragment.nt).host;
-  const dialFailure = (error: RtcDialError) => rtcDialConnectionError(error, host);
-
   // The link pins the environment: its id and keys come from it, never from ntfy.
   const environmentId = fragment.env;
+  const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+  // Ntfy answers for whoever holds the link, so label errors with the link's host. The
+  // environment is named only when this device saved it before, never from the link.
+  const host = new URL(fragment.nt).host;
+  const dialFailure = (error: RtcDialError) =>
+    rtcDialConnectionError(error, host, saved?.target.label);
+
   if (input.expectedEnvironmentId !== undefined && environmentId !== input.expectedEnvironmentId) {
     return yield* new ConnectionBlockedError({
       reason: "configuration",
@@ -295,7 +298,6 @@ const registerRtcPairingConnection = Effect.fn(
   }
   const keys = yield* generateKeys.pipe(Effect.mapError(dialFailure));
   const connectionId = rtcConnectionId(environmentId);
-  const saved = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
   const replacing =
     input.replaceRtcPairing === true &&
     saved !== undefined &&

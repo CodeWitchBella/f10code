@@ -59,6 +59,12 @@ const CONNECT_TIMEOUT = Duration.seconds(15);
  */
 const PAIR_OFFER_RESEND_INTERVAL = Duration.seconds(4);
 /**
+ * Likewise for a reconnect: an environment that is restarting, or still holds this device's old
+ * channel, misses the first copy, and waiting out the reply window would cost 15 seconds. Spaced
+ * wider than pairing because each copy spends one of this device's ntfy requests.
+ */
+const OFFER_RESEND_INTERVAL = Duration.seconds(5);
+/**
  * Long enough for the dial to fail with its own reason first: ntfy's open (≤ 15 s), the publish
  * (≤ 10 s), the reply window and the connect window.
  */
@@ -302,14 +308,14 @@ const exchange = Effect.fn("RtcDialer.exchange")(function* (input: {
       ).pipe(Effect.mapError(offerError));
       const send = publish(input.ntfy, input.mailbox, frame).pipe(Effect.mapError(offerError));
       yield* send;
-      if (mode._tag === "pair") {
-        yield* send.pipe(
-          Effect.ignore,
-          Effect.repeat(Schedule.spaced(PAIR_OFFER_RESEND_INTERVAL)),
-          Effect.delay(PAIR_OFFER_RESEND_INTERVAL),
-          Effect.forkScoped,
-        );
-      }
+      const resendInterval =
+        mode._tag === "pair" ? PAIR_OFFER_RESEND_INTERVAL : OFFER_RESEND_INTERVAL;
+      yield* send.pipe(
+        Effect.ignore,
+        Effect.repeat(Schedule.spaced(resendInterval)),
+        Effect.delay(resendInterval),
+        Effect.forkScoped,
+      );
       return yield* firstAccepted(
         frames,
         Effect.fnUntraced(function* (frame) {
