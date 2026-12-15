@@ -150,6 +150,8 @@ type PairingLinkListRowProps = {
   revokingPairingLinkId: string | null;
   onRevoke: (id: string) => void;
   canRevoke: boolean;
+  /** False over an end-to-end encrypted connection, which can't create pairing links yet. */
+  canCreateLinks?: boolean;
 };
 
 const PairingLinkListRow = memo(function PairingLinkListRow({
@@ -163,6 +165,7 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   revokingPairingLinkId,
   onRevoke,
   canRevoke,
+  canCreateLinks = true,
 }: PairingLinkListRowProps) {
   const gt = useGT();
   const m = useMessages();
@@ -303,7 +306,11 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
           </p>
           {!credential ? (
             <p className="text-2xs text-muted-foreground/70">
-              <T>Create a new link to share from this client.</T>
+              {canCreateLinks ? (
+                <T>Create a new link to share from this client.</T>
+              ) : (
+                <T>Its code is shown only on the client that created it.</T>
+              )}
             </p>
           ) : shareablePairingUrl === null ? (
             <p className="text-2xs text-muted-foreground/70">
@@ -907,6 +914,7 @@ type PairingClientsListProps = {
   onRevokePairingLink: (id: string) => void;
   onRevokeClientSession: (sessionId: ServerClientSessionRecord["sessionId"]) => void;
   canRevoke: boolean;
+  canCreateLinks?: boolean;
 };
 
 export const PairingClientsList = memo(function PairingClientsList({
@@ -924,6 +932,7 @@ export const PairingClientsList = memo(function PairingClientsList({
   onRevokePairingLink,
   onRevokeClientSession,
   canRevoke,
+  canCreateLinks,
 }: PairingClientsListProps) {
   return (
     <>
@@ -940,6 +949,7 @@ export const PairingClientsList = memo(function PairingClientsList({
           revokingPairingLinkId={revokingPairingLinkId}
           onRevoke={onRevokePairingLink}
           canRevoke={canRevoke}
+          {...(canCreateLinks === undefined ? {} : { canCreateLinks })}
         />
       ))}
 

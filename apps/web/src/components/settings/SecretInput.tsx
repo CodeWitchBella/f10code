@@ -8,6 +8,8 @@ import { Input, type InputProps } from "../ui/input";
 type SecretInputProps = Omit<InputProps, "type" | "autoComplete" | "defaultValue" | "value"> & {
   /** Pass only the replacement draft as `value`. */
   readonly configured?: boolean;
+  /** Shown while a secret is stored, for fields too narrow for the default hint. */
+  readonly configuredPlaceholder?: string;
   readonly value: string;
   readonly onCommit?: DraftInputProps["onCommit"];
 };
@@ -15,6 +17,7 @@ type SecretInputProps = Omit<InputProps, "type" | "autoComplete" | "defaultValue
 export function SecretInput({
   configured = false,
   placeholder,
+  configuredPlaceholder,
   onCommit,
   ...props
 }: SecretInputProps) {
@@ -36,7 +39,7 @@ export function SecretInput({
       props.className,
     ),
     placeholder: configured
-      ? gt`Stored secret, enter a new value to replace`
+      ? (configuredPlaceholder ?? gt`Stored secret, enter a new value to replace`)
       : (placeholder ?? gt`Not set`),
   };
   if (onCommit) {

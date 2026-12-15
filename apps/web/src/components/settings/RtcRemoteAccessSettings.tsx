@@ -439,6 +439,9 @@ export function RtcRemoteAccessSettings({
   const topicPrefix = signaling.topicPrefix || generatedPrefix;
   const webAppUrl = signaling.webAppUrl || webAppUrlSuggestion || "";
   const tokenConfigured = signaling.ntfyToken !== "";
+  // The server tests the saved values whether or not encrypted connections are on.
+  const testReady =
+    tokenConfigured && signaling.topicPrefix !== "" && isAllowedRtcServiceUrl(signaling.ntfyUrl);
   const commands = ntfySetupCommands(topicPrefix);
   const statusText = useSignalingStatusText(
     status ?? { enabled, configured: false, subscription: "off", mailboxes: 0, liveChannels: 0 },
@@ -548,7 +551,11 @@ export function RtcRemoteAccessSettings({
       />
       <SettingsRow
         title={<label htmlFor="rtc-ntfy-token">{gt`ntfy token`}</label>}
-        description={gt`The access token of this environment's ntfy user.`}
+        description={
+          tokenConfigured
+            ? gt`The access token of this environment's ntfy user. Enter a new one to replace it.`
+            : gt`The access token of this environment's ntfy user.`
+        }
         control={
           <div className={cn("flex min-w-0 items-center gap-2", FIELD_CLASSNAME)}>
             <SecretInput
@@ -556,6 +563,9 @@ export function RtcRemoteAccessSettings({
               size="sm"
               className="min-w-0 flex-1"
               configured={tokenConfigured}
+              configuredPlaceholder={gt({
+                context: "a stored secret, shown in its empty field",
+              })`Saved`}
               disabled={!canWriteAccess}
               value=""
               onCommit={(next) => {
@@ -634,30 +644,40 @@ export function RtcRemoteAccessSettings({
               network can't use up the budget it answers from.
             </T>
           </p>
-          <div className="relative">
-            <pre className="overflow-x-auto rounded-lg border border-border/60 bg-muted/30 p-2.5 pr-20 font-mono text-2xs text-foreground">
-              {commands}
-            </pre>
-            <Button
-              size="xs"
-              variant="ghost"
-              className="absolute top-1.5 right-1.5"
-              onClick={() => copyToClipboard(commands, undefined)}
-            >
-              {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-              {isCopied ? gt`Copied` : gt`Copy`}
-            </Button>
+          <div className="rounded-lg border border-border/60 bg-muted/30 p-2.5">
+            <div className="flex justify-end">
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => copyToClipboard(commands, undefined)}
+              >
+                {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+                {isCopied ? gt`Copied` : gt`Copy`}
+              </Button>
+            </div>
+            {/* Wrapped, not scrolled: a hanging indent marks where each command continues. */}
+            <div className="space-y-1 font-mono text-2xs text-foreground">
+              {commands.split("\n").map((command) => (
+                <code key={command} className="block pl-4 -indent-4 [overflow-wrap:anywhere]">
+                  {command}
+                </code>
+              ))}
+            </div>
           </div>
         </div>
       </details>
       <SettingsRow
         title={gt`Test signaling`}
-        description={gt`Checks the saved ntfy server, token and access rules.`}
+        description={
+          testReady
+            ? gt`Checks the saved ntfy server, token and access rules, also while encrypted connections are off.`
+            : gt`Save the ntfy server and its token first.`
+        }
         control={
           <Button
             size="xs"
             variant="outline"
-            disabled={!canTest || testing || !status.configured}
+            disabled={!canTest || testing || !testReady}
             onClick={() => void runTest()}
           >
             {testing ? <Spinner className="size-3" /> : null}

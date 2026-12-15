@@ -1138,6 +1138,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       onRevokePairingLink={handleRevokeDesktopPairingLink}
       onRevokeClientSession={requestRevokeClientSession}
       canRevoke={canWriteAccess}
+      canCreateLinks={!accessHttpUnavailable}
     />
   );
   const renderAuthorizedClients = () => (
