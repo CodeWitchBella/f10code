@@ -699,15 +699,18 @@ export function RtcRemoteAccessSettings({
         <SettingsRow
           title={gt`Pair a device`}
           description={
-            status.subscription === "live"
-              ? gt`Creates a one-time link and QR code for another device.`
-              : gt`Available once signaling is live.`
+            // A device paired now could not connect, so the reason is the status line's.
+            status.transportUnavailable === true
+              ? statusText
+              : status.subscription === "live"
+                ? gt`Creates a one-time link and QR code for another device.`
+                : gt`Available once signaling is live.`
           }
           control={
             <Button
               size="xs"
               variant="outline"
-              disabled={status.subscription !== "live"}
+              disabled={status.subscription !== "live" || status.transportUnavailable === true}
               onClick={() => setPairOpen(true)}
             >
               <T>Pair a device…</T>
