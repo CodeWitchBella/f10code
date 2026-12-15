@@ -45,7 +45,12 @@ import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { layer as layerEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
-import { RtcPeerError, RtcPeers, type RtcAnswerOptions } from "./RtcPeers.ts";
+import {
+  RtcPeerError,
+  RtcPeers,
+  type RtcAnswerOptions,
+  type RtcTransportState,
+} from "./RtcPeers.ts";
 import * as RtcSignaling from "./RtcSignaling.ts";
 
 const NTFY_URL = "https://ntfy.test";
@@ -167,10 +172,10 @@ const makeHarness = Effect.gen(function* () {
   const unansweredGiveUp = yield* Deferred.make<void>();
   let peersBuilt = 0;
   const mdnsModes: Array<RtcAnswerOptions["mdns"]> = [];
-  const transportUnavailable = yield* SubscriptionRef.make(false);
+  const transport = yield* SubscriptionRef.make<RtcTransportState>("ok");
 
   const peers = Layer.succeed(RtcPeers, {
-    unavailable: SubscriptionRef.changes(transportUnavailable),
+    transport: SubscriptionRef.changes(transport),
     unsupported: false,
     answer: (sdp: string, options?: RtcAnswerOptions) =>
       Effect.gen(function* () {
@@ -241,7 +246,7 @@ const makeHarness = Effect.gen(function* () {
     mdnsModes,
     peersClosed,
     served,
-    transportUnavailable,
+    transport,
     routeEnds,
     /** Every pending peer that never connects times out. */
     giveUpUnanswered: Deferred.succeed(unansweredGiveUp, undefined),
@@ -594,33 +599,44 @@ describe("RtcSignaling", () => {
     }),
   );
 
-  it.live("an unavailable transport refuses pairing links, and ntfy events never clear it", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness;
-      yield* SubscriptionRef.set(harness.transportUnavailable, true);
-      yield* Effect.gen(function* () {
-        const signaling = yield* start(harness);
-        const refused = yield* Effect.flip(signaling.createPairingLink({}));
-        assert.strictEqual(refused.reason, "unavailable");
-        assert.strictEqual(yield* unspentLinks, 0);
-        // A new mailbox resubscribes, and the subscription opens again.
-        yield* SubscriptionRef.set(harness.transportUnavailable, false);
-        const link = yield* newLink();
-        yield* SubscriptionRef.set(harness.transportUnavailable, true);
-        yield* publish(ANONYMOUS, link.mb, Uint8Array.from([0x01, 0x02]));
-        yield* harness.awaitDrop("unopened");
-        const current = yield* Stream.runHead(signaling.status);
-        assert.deepInclude(Option.getOrThrow(current), {
-          subscription: "live",
-          mailboxes: 1,
-          transportUnavailable: true,
-        });
-        yield* SubscriptionRef.set(harness.transportUnavailable, false);
-        assert.isFalse(
-          Option.getOrThrow(yield* Stream.runHead(signaling.status)).transportUnavailable,
-        );
-      }).pipe(Effect.provide(harness.layer));
-    }),
+  it.live(
+    "a starting or unavailable transport refuses pairing links, and ntfy events never clear it",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* makeHarness;
+        yield* SubscriptionRef.set(harness.transport, "starting");
+        yield* Effect.gen(function* () {
+          const signaling = yield* start(harness);
+          assert.deepInclude(Option.getOrThrow(yield* Stream.runHead(signaling.status)), {
+            transportUnavailable: false,
+            transportStarting: true,
+          });
+          assert.strictEqual(
+            (yield* Effect.flip(signaling.createPairingLink({}))).reason,
+            "unavailable",
+          );
+          yield* SubscriptionRef.set(harness.transport, "unavailable");
+          const refused = yield* Effect.flip(signaling.createPairingLink({}));
+          assert.strictEqual(refused.reason, "unavailable");
+          assert.strictEqual(yield* unspentLinks, 0);
+          // A new mailbox resubscribes, and the subscription opens again.
+          yield* SubscriptionRef.set(harness.transport, "ok");
+          const link = yield* newLink();
+          yield* SubscriptionRef.set(harness.transport, "unavailable");
+          yield* publish(ANONYMOUS, link.mb, Uint8Array.from([0x01, 0x02]));
+          yield* harness.awaitDrop("unopened");
+          const current = yield* Stream.runHead(signaling.status);
+          assert.deepInclude(Option.getOrThrow(current), {
+            subscription: "live",
+            mailboxes: 1,
+            transportUnavailable: true,
+          });
+          yield* SubscriptionRef.set(harness.transport, "ok");
+          const after = Option.getOrThrow(yield* Stream.runHead(signaling.status));
+          assert.isFalse(after.transportUnavailable);
+          assert.notProperty(after, "transportStarting");
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.live("spends a pairing code only for an answer it can send", () =>

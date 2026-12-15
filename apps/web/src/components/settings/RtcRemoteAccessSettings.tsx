@@ -120,7 +120,7 @@ function useSignalingStatusText(status: RtcSignalingStatus): string {
     : null;
   if (!status.enabled) return gt`Off.`;
   if (!status.configured) return gt`Not set up: add the ntfy URL and token.`;
-  // Offers are dropped until the WebRTC peer process starts, whatever ntfy is doing.
+  // Offers are dropped until the WebRTC peer process runs, whatever ntfy is doing.
   if (status.transportUnavailable === true) {
     if (status.transportUnsupported === true) {
       return gt`Encrypted connections need a Linux server (x64 or arm64).`;
@@ -128,6 +128,9 @@ function useSignalingStatusText(status: RtcSignalingStatus): string {
     return import.meta.env.DEV
       ? gt`Encrypted transport could not start. In a dev checkout, run ${{ command: RTC_PEER_COMMAND }}.`
       : gt`Encrypted transport could not start. Check that this server can reach f10code.app.`;
+  }
+  if (status.transportStarting === true) {
+    return gt`Encrypted transport is starting (downloading a helper)…`;
   }
   switch (status.subscription) {
     case "off":
@@ -716,7 +719,7 @@ export function RtcRemoteAccessSettings({
           title={gt`Pair a device`}
           description={
             // A device paired now could not connect, so the reason is the status line's.
-            status.transportUnavailable === true
+            status.transportUnavailable === true || status.transportStarting === true
               ? statusText
               : status.subscription === "live"
                 ? gt`Creates a one-time link and QR code for another device.`
@@ -726,7 +729,11 @@ export function RtcRemoteAccessSettings({
             <Button
               size="xs"
               variant="outline"
-              disabled={status.subscription !== "live" || status.transportUnavailable === true}
+              disabled={
+                status.subscription !== "live" ||
+                status.transportUnavailable === true ||
+                status.transportStarting === true
+              }
               onClick={() => setPairOpen(true)}
             >
               <T>Pair a device…</T>

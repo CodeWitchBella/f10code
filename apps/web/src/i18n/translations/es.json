@@ -18868,6 +18868,7 @@
     "."
   ],
   "5cca332a95d59cd9": "No se pudo iniciar el transporte cifrado. Comprueba que este servidor puede acceder a f10code.app.",
+  "71f924019b499e3f": "El transporte cifrado se está iniciando (descargando un programa auxiliar)…",
   "ed45acd1eac026ab": "Conectando con ntfy…",
   "f03c5ea18df4044b": ["Activo. Conexiones cifradas abiertas: ", ["count"], "."],
   "9d6892cd94755d29": ["Reintentando: ", ["failure"], "."],

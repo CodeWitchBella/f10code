@@ -16,6 +16,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -217,7 +218,10 @@ describe("RtcPeers over the Pion sidecar", () => {
   it.effect("reports a sidecar that cannot start as unavailable before any offer", () =>
     Effect.gen(function* () {
       const peers = yield* RtcPeers.RtcPeers;
-      yield* peers.unavailable.pipe(Stream.filter(Boolean), Stream.runHead);
+      yield* peers.transport.pipe(
+        Stream.filter((state) => state === "unavailable"),
+        Stream.runHead,
+      );
       const error = yield* Effect.flip(peers.answer("v=0\r\n"));
       assert.deepStrictEqual([error.stage, error.reason], ["answer", "unavailable"]);
     }).pipe(Effect.scoped, Effect.provide(peersWith("/nonexistent/f10-rtc-peer"))),
@@ -229,7 +233,10 @@ describe("RtcPeers over the Pion sidecar", () => {
       Effect.gen(function* () {
         const peers = yield* RtcPeers.RtcPeers;
         assert.isTrue(peers.unsupported);
-        yield* peers.unavailable.pipe(Stream.filter(Boolean), Stream.runHead);
+        yield* peers.transport.pipe(
+          Stream.filter((state) => state === "unavailable"),
+          Stream.runHead,
+        );
         const error = yield* Effect.flip(peers.answer("v=0\r\n"));
         assert.deepStrictEqual([error.stage, error.reason], ["answer", "unavailable"]);
       }).pipe(
@@ -244,6 +251,56 @@ describe("RtcPeers over the Pion sidecar", () => {
           ),
         ),
       ),
+  );
+
+  it.effect(
+    "starts as starting while the sidecar is found, refusing offers, and turning off cancels it",
+    () =>
+      Effect.gen(function* () {
+        yield* requireBinaries;
+        const located = yield* Deferred.make<string>();
+        const locates = yield* Queue.unbounded<"started" | "interrupted">();
+        const locate = Queue.offer(locates, "started").pipe(
+          Effect.andThen(Deferred.await(located)),
+          Effect.onInterrupt(() => Queue.offer(locates, "interrupted")),
+        );
+        const wanted = yield* SubscriptionRef.make(true);
+        const state = (peers: RtcPeers.RtcPeers["Service"]) =>
+          Stream.runHead(peers.transport).pipe(Effect.map(Option.getOrThrow));
+        yield* Effect.gen(function* () {
+          const peers = yield* RtcPeers.RtcPeers;
+          assert.strictEqual(yield* Queue.take(locates), "started");
+          assert.strictEqual(yield* state(peers), "starting");
+          const refused = yield* Effect.flip(peers.answer("v=0\r\n"));
+          assert.deepStrictEqual([refused.stage, refused.reason], ["answer", "unavailable"]);
+
+          yield* SubscriptionRef.set(wanted, false);
+          assert.strictEqual(yield* Queue.take(locates), "interrupted");
+          yield* peers.transport.pipe(
+            Stream.filter((next) => next === "ok"),
+            Stream.runHead,
+          );
+
+          yield* SubscriptionRef.set(wanted, true);
+          assert.strictEqual(yield* Queue.take(locates), "started");
+          assert.strictEqual(yield* state(peers), "starting");
+          yield* Deferred.succeed(located, SIDECAR);
+          yield* peers.transport.pipe(
+            Stream.filter((next) => next === "ok"),
+            Stream.runHead,
+          );
+          yield* connect();
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            RtcPeers.layerTest({ wanted: SubscriptionRef.changes(wanted), locate }).pipe(
+              Layer.provide(
+                Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto),
+              ),
+            ),
+          ),
+        );
+      }),
   );
 
   it.effect("a frame the protocol does not allow ends its peers, and the sidecar respawns", () =>
@@ -325,13 +382,16 @@ describe("RtcPeers over the Pion sidecar", () => {
           yield* crash;
           yield* TestClock.adjust("2 seconds");
           yield* crash;
-          yield* peers.unavailable.pipe(Stream.filter(Boolean), Stream.runHead);
+          yield* peers.transport.pipe(
+            Stream.filter((state) => state === "unavailable"),
+            Stream.runHead,
+          );
           assert.strictEqual((yield* crash).reason, "unavailable");
           assert.strictEqual(spawns(), 4);
 
           yield* SubscriptionRef.set(wanted, false);
-          yield* peers.unavailable.pipe(
-            Stream.filter((value) => !value),
+          yield* peers.transport.pipe(
+            Stream.filter((state) => state === "ok"),
             Stream.runHead,
           );
         }).pipe(Effect.scoped, Effect.provide(peersWith(path, SubscriptionRef.changes(wanted))));

@@ -310,6 +310,12 @@ export const RtcSignalingStatus = Schema.Struct({
    * never clears. Older servers omit it.
    */
   transportUnsupported: Schema.optionalKey(Schema.Boolean),
+  /**
+   * RTC was just turned on and the WebRTC peer process has not run yet: it is being found,
+   * downloaded or started, so offers are dropped until it runs. Never with `transportUnavailable`,
+   * which wins. Older servers omit it.
+   */
+  transportStarting: Schema.optionalKey(Schema.Boolean),
 });
 export type RtcSignalingStatus = typeof RtcSignalingStatus.Type;
 

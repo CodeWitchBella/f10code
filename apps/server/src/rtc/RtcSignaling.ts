@@ -20,7 +20,7 @@ import {
   type RtcPairOffer,
   type RtcPublicKeys,
   type RtcServerInfo,
-  type RtcSignalingStatus,
+  RtcSignalingStatus,
   type RtcTestSignalingResult,
   type ServerSettings as ServerSettingsValue,
 } from "@t3tools/contracts";
@@ -96,6 +96,7 @@ const MAX_FRAMES_IN_FLIGHT = 32;
 /** Picks up pairing links another process (`t3 pair --rtc`) wrote to the database. */
 const RECONCILE_INTERVAL = Duration.seconds(10);
 const REFRESH_DEBOUNCE = Duration.millis(100);
+const equivalentStatus = Schema.toEquivalence(RtcSignalingStatus);
 /** How long a new subscription may take to open before the one it replaces is closed anyway. */
 const SWAP_OPEN_TIMEOUT = Duration.seconds(15);
 /** A new mailbox is announced (link, pair answer) only once it is being read. */
@@ -958,7 +959,7 @@ const make = Effect.gen(function* () {
       return yield* fail("unavailable");
     }
     // No offer could be answered; the status shows why, as the web client's copy for this says.
-    if (Option.getOrElse(yield* Stream.runHead(peers.unavailable), () => false)) {
+    if (Option.getOrElse(yield* Stream.runHead(peers.transport), () => "ok") !== "ok") {
       return yield* fail("unavailable");
     }
     const webAppUrl = current.rtcSignaling.webAppUrl;
@@ -1018,13 +1019,14 @@ const make = Effect.gen(function* () {
     // The peer process's health comes from RtcPeers, so ntfy events never touch it.
     status: Stream.zipLatestWith(
       SubscriptionRef.changes(status),
-      peers.unavailable,
-      (current, transportUnavailable): RtcSignalingStatus => ({
+      peers.transport,
+      (current, transport): RtcSignalingStatus => ({
         ...current,
-        transportUnavailable,
-        ...(transportUnavailable && peers.unsupported ? { transportUnsupported: true } : {}),
+        transportUnavailable: transport === "unavailable",
+        ...(transport === "unavailable" && peers.unsupported ? { transportUnsupported: true } : {}),
+        ...(transport === "starting" ? { transportStarting: true } : {}),
       }),
-    ),
+    ).pipe(Stream.changesWith(equivalentStatus)),
     createPairingLink,
     testSignaling,
     run,

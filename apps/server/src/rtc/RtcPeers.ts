@@ -66,6 +66,13 @@ export interface RtcAnswerOptions {
   readonly mdns?: "query-only" | "off";
 }
 
+/**
+ * `starting`: RTC was just turned on and no process has run yet (it is being found, downloaded or
+ * spawned; crash respawns never show it). `unavailable`, which wins: a start failed, until one
+ * starts, or 3 processes in a row died within 30 s, until one runs 30 s. Else `ok`, also when off.
+ */
+export type RtcTransportState = "ok" | "starting" | "unavailable";
+
 export class RtcPeers extends Context.Service<
   RtcPeers,
   {
@@ -74,13 +81,9 @@ export class RtcPeers extends Context.Service<
       offerSdp: string,
       options?: RtcAnswerOptions,
     ) => Effect.Effect<RtcPeer, RtcPeerError, Scope.Scope>;
-    /**
-     * True while RTC is wanted but the process can't be kept running: a spawn failed (cleared once
-     * one starts), or 3 processes in a row died before running 30 s (cleared once one runs 30 s).
-     * Always false while RTC is off.
-     */
-    readonly unavailable: Stream.Stream<boolean>;
-    /** This OS or architecture has no sidecar build, so `unavailable` never clears while RTC is on. */
+    /** Emits only changes. Offers fail as `unavailable` unless it is `ok`. */
+    readonly transport: Stream.Stream<RtcTransportState>;
+    /** This OS or architecture has no sidecar build: `unavailable` (never `starting`) while RTC is on. */
     readonly unsupported: boolean;
   }
 >()("t3/rtc/RtcPeers") {}
@@ -542,15 +545,23 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   let failures = 0;
   let retryAtMillis = 0;
   let spawnFailed = false;
-  /** True while the supervisor finds the sidecar, which can mean downloading it. */
+  /**
+   * True while the supervisor finds the sidecar (which can mean downloading it) until its spawn
+   * holds the lock, so an offer in between fails as unavailable, not failed.
+   */
   let locating = false;
+  /** See `RtcTransportState`. */
+  let starting = false;
   /** Processes in a row that died before `HEALTHY_MS`. */
   let earlyCrashes = 0;
-  const unavailable = yield* SubscriptionRef.make(false);
+  const transport = yield* SubscriptionRef.make<RtcTransportState>("ok");
   const supervisor = yield* FiberHandle.make<void, never>();
 
   const publishHealth = Effect.suspend(() =>
-    SubscriptionRef.set(unavailable, spawnFailed || earlyCrashes >= CRASH_LOOP),
+    SubscriptionRef.set(
+      transport,
+      spawnFailed || earlyCrashes >= CRASH_LOOP ? "unavailable" : starting ? "starting" : "ok",
+    ),
   );
 
   const backOff = (now: number) => {
@@ -604,6 +615,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
         );
         current = sidecar;
         spawnFailed = false;
+        starting = false;
         yield* publishHealth;
         yield* Effect.forkIn(logCrash(sidecar), layerScope);
         return sidecar;
@@ -614,7 +626,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   const refused = Effect.gen(function* () {
     return yield* new RtcPeerError({
       stage: "answer",
-      reason: locating || (yield* SubscriptionRef.get(unavailable)) ? "unavailable" : "failed",
+      reason:
+        locating || (yield* SubscriptionRef.get(transport)) !== "ok" ? "unavailable" : "failed",
     });
   });
 
@@ -656,6 +669,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       });
     }
     spawnFailed = true;
+    starting = false;
     yield* publishHealth;
     return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
   });
@@ -677,19 +691,20 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     }
     // Outside the lock and with no overall cap: a slow link must be able to finish the download.
     locating = true;
-    const located = yield* Effect.result(locate).pipe(
-      Effect.ensuring(Effect.sync(() => (locating = false))),
-    );
-    if (located._tag === "Failure") return yield* startFailed(located.failure);
-    return yield* Semaphore.withPermit(
-      lock,
-      Effect.gen(function* () {
-        if (!wanted) return yield* new RtcPeerError({ stage: "answer", reason: "closed" });
-        const spawned = yield* Effect.result(spawn(located.success));
-        if (spawned._tag === "Failure") return yield* startFailed(spawned.failure);
-        return spawned.success;
-      }),
-    );
+    return yield* Effect.gen(function* () {
+      const located = yield* Effect.result(locate);
+      if (located._tag === "Failure") return yield* startFailed(located.failure);
+      return yield* Semaphore.withPermit(
+        lock,
+        Effect.gen(function* () {
+          locating = false;
+          if (!wanted) return yield* new RtcPeerError({ stage: "answer", reason: "closed" });
+          const spawned = yield* Effect.result(spawn(located.success));
+          if (spawned._tag === "Failure") return yield* startFailed(spawned.failure);
+          return spawned.success;
+        }),
+      );
+    }).pipe(Effect.ensuring(Effect.sync(() => (locating = false))));
   });
 
   /** What an offer uses: the running process, never one it has to wait to find or download. */
@@ -712,6 +727,13 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
           (cause) => !Cause.hasInterruptsOnly(cause),
           (cause) =>
             Effect.logError("RTC peer supervisor failed; retrying", cause).pipe(
+              Effect.andThen(
+                Effect.suspend(() => {
+                  spawnFailed = true;
+                  starting = false;
+                  return publishHealth;
+                }),
+              ),
               Effect.andThen(Effect.sleep(Duration.millis(RESPAWN_BACKOFF_MAX_MS))),
               Effect.as(undefined),
             ),
@@ -752,6 +774,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
           failures = 0;
           retryAtMillis = 0;
           spawnFailed = false;
+          starting = false;
           earlyCrashes = 0;
           return publishHealth.pipe(
             Effect.andThen(sidecar === undefined ? Effect.void : sidecar.stop),
@@ -766,9 +789,14 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     Stream.runForEach((next) => {
       if (!next) return stop;
       wanted = true;
-      return FiberHandle.run(supervisor, supervise, { onlyIfMissing: true }).pipe(Effect.asVoid);
+      starting = options.locate !== undefined;
+      return publishHealth.pipe(
+        Effect.andThen(FiberHandle.run(supervisor, supervise, { onlyIfMissing: true })),
+        Effect.asVoid,
+      );
     }),
-    // So the first start holds the lock before any offer can find no process.
+    // Started at once, so an initial `true` sets `starting` before an offer can see "ok". Offers
+    // never wait for the first start: `locating` and `starting` make them fail as unavailable.
     Effect.forkIn(layerScope, { startImmediately: true }),
   );
   yield* Effect.addFinalizer(() => stop);
@@ -838,7 +866,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
 
   return RtcPeers.of({
     answer,
-    unavailable: SubscriptionRef.changes(unavailable).pipe(Stream.changes),
+    transport: SubscriptionRef.changes(transport).pipe(Stream.changes),
     unsupported: options.locate === undefined,
   });
 });
@@ -862,10 +890,15 @@ export const layer = Layer.effect(
 
 /**
  * For tests: the process is wanted for the layer's lifetime unless `wanted` says otherwise. It
- * never downloads: `F10_RTC_PEER_PATH`, else `vp run rtc:peer`'s sidecar.
+ * never downloads: `locate`, else `F10_RTC_PEER_PATH`, else `vp run rtc:peer`'s sidecar.
  */
 export const layerTest = (
-  options: { readonly testLoopback?: boolean; readonly wanted?: Stream.Stream<boolean> } = {},
+  options: {
+    readonly testLoopback?: boolean;
+    readonly wanted?: Stream.Stream<boolean>;
+    /** Stands in for finding the sidecar, such as a slow download. */
+    readonly locate?: Effect.Effect<string, SpawnFailure>;
+  } = {},
 ) =>
   Layer.effect(
     RtcPeers,
@@ -873,7 +906,7 @@ export const layerTest = (
       return yield* makeWith({
         ...options,
         wanted: options.wanted ?? Stream.make(true),
-        locate: yield* rtcPeerLocator(undefined),
+        locate: options.locate ?? (yield* rtcPeerLocator(undefined)),
       });
     }),
   );
