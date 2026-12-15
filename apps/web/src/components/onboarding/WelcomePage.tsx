@@ -1222,6 +1222,8 @@ function SshSection({
   const [open, setOpen] = useState(false);
   const { allowed, state } = useAppSshKey(environmentId);
   const key = state.kind === "ready" ? state.key : null;
+  // The app key alone can't tell whether a Git host trusts it; a connected host agent can sign.
+  const connected = key?.hostAgentConnected === true;
   return (
     <WelcomeSection title={gt`SSH`}>
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -1229,11 +1231,21 @@ function SshSection({
           <RowIcon>
             <KeyRoundIcon className="size-4" />
           </RowIcon>
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            <T>Use Git and SSH with your keys</T>
-          </span>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Use Git and SSH with your keys</T>
+            </span>
+            {connected ? (
+              <div className="text-xs leading-relaxed text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <ReadyMark />
+                  <span>· {gt`Your SSH agent`}</span>
+                </span>
+              </div>
+            ) : null}
+          </div>
           <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
-            {open ? gt`Hide` : gt`Set up`}
+            {open ? gt`Hide` : connected ? gt`Details` : gt`Set up`}
             <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
           </CollapsibleTrigger>
         </div>
