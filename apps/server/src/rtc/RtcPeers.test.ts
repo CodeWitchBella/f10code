@@ -258,20 +258,31 @@ describe("RtcPeers over the Pion sidecar", () => {
         const { dir, path } = yield* scriptedSidecar(
           (dir) =>
             `echo >> '${dir}/spawns'\n` +
-            `if [ "$(wc -l < '${dir}/spawns')" = 1 ]; then\n` +
+            `if [ "$(grep -c '' '${dir}/spawns')" = 1 ]; then\n` +
             `  exec 3> '${dir}/fifo'; echo s >&3; exec sleep 1000\n` +
             `fi\n` +
             `${HELLO}\n` +
             `head -c 1 > /dev/null\n` +
             `exit 1`,
         );
-        NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "fifo")]);
-        const fifo = NodeFS.createReadStream(NodePath.join(dir, "fifo"));
+        const fifoPath = NodePath.join(dir, "fifo");
+        NodeChildProcess.execFileSync("mkfifo", [fifoPath]);
+        const fifo = NodeFS.createReadStream(fifoPath);
         const started = yield* Deferred.make<void>();
         const firstDied = yield* Deferred.make<void>();
         fifo.on("data", () => Deferred.doneUnsafe(started, Effect.void));
         fifo.on("end", () => Deferred.doneUnsafe(firstDied, Effect.void));
-        yield* Effect.addFinalizer(() => Effect.sync(() => fifo.destroy()));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            // The stream's open blocks a libuv thread until a writer appears; be that writer.
+            try {
+              NodeFS.closeSync(
+                NodeFS.openSync(fifoPath, NodeFS.constants.O_WRONLY | NodeFS.constants.O_NONBLOCK),
+              );
+            } catch {}
+            fifo.destroy();
+          }),
+        );
         const spawns = () => NodeFS.readFileSync(NodePath.join(dir, "spawns"), "utf8").length;
         const wanted = yield* SubscriptionRef.make(true);
 
