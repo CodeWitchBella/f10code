@@ -305,15 +305,28 @@
           for file in "$@"; do
             sections=$(readelf -S "$file")
             if grep -q '\.go\.buildinfo' <<<"$sections"; then
-              # As the text report counts them: findings that reach a function the binary calls.
               govulncheck -mode=binary -format json "$file" >"$findings"
+              # Fails closed: a stream without govulncheck's config message, or a finding without an
+              # advisory and a trace, means the format changed, and filtering it would pass silently.
+              jq -e -s '
+                any(.[]; (.config.protocol_version | type) == "string")
+                and all(.[] | select(has("finding")) | .finding;
+                  (.osv | type) == "string" and (.trace | type) == "array" and (.trace | length) > 0)
+              ' "$findings" >/dev/null || {
+                echo "govulncheck's JSON for $file is not in the format this audit reads" >&2
+                exit 1
+              }
+              # As the text report counts them: findings that reach a function the binary calls.
               called=$(
-                jq -r 'select(.finding) | .finding | select(.trace[0].function != null) | .osv' "$findings" |
-                  sort -u |
-                  grep -vxF -e "" ${
-                    lib.concatMapStringsSep " " (id: "-e ${id}") (lib.attrNames govulncheckIgnores)
-                  } || true
-              )
+                jq -r --argjson ignored ${lib.escapeShellArg (builtins.toJSON (lib.attrNames govulncheckIgnores))} '
+                  select(has("finding")) | .finding
+                  | select(.trace[0].function != null and (.osv as $id | $ignored | index($id) | not))
+                  | .osv
+                ' "$findings" | sort -u
+              ) || {
+                echo "Reading govulncheck's findings for $file failed" >&2
+                exit 1
+              }
               if [ -n "$called" ]; then
                 govulncheck -mode=binary -show traces "$file" || true
                 echo "$file calls code with these Go advisories: $called" >&2
