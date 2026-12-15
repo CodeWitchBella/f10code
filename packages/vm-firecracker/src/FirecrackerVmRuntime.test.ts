@@ -1621,7 +1621,7 @@ describe("FirecrackerVmRuntime isolation levels", () => {
         assert.deepEqual(yield* isolation, {
           level: "contained",
           reason: "userns-unavailable",
-          detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release. The f10code-vm-launcher package needs F10 Code's apt repository (https://f10code.app/#apt).`,
+          detail: `${systemLauncher} doesn't match this server (it pins another Firecracker or bwrap): F10 Code and the f10code-vm-launcher package must come from the same release. The f10code-vm-launcher package comes from F10 Code's apt repository, which the command adds if it isn't set up.`,
           fixCommand: UPDATE_LAUNCHER_PACKAGE_COMMAND,
         });
         NodeFS.rmSync(systemLauncher);

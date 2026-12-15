@@ -34,11 +34,35 @@ export const SYSTEM_LAUNCHER = `${SYSTEM_VM_DIRECTORY}/${LAUNCHER}`;
 /** The apt package of the root-installed launcher, from F10 Code's apt repository. */
 export const LAUNCHER_PACKAGE = "f10code-vm-launcher";
 
-/** Installs the root-installed launcher, or updates one this server can't use. */
-export const UPDATE_LAUNCHER_PACKAGE_COMMAND = `sudo apt update && sudo apt install ${LAUNCHER_PACKAGE}`;
+/** F10 Code's apt suite, which must be the server's own release track for the launcher to match. */
+export type LauncherAptSuite = "stable" | "nightly";
 
-/** Where the user enables F10 Code's apt repository, which the package comes from. */
-const LAUNCHER_PACKAGE_SOURCE = `The ${LAUNCHER_PACKAGE} package needs F10 Code's apt repository (${WEBSITE_URL}/#apt).`;
+const APT_SOURCES_FILE = "/etc/apt/sources.list.d/f10code.sources";
+const APT_KEYRING = "/usr/share/keyrings/f10code-archive-keyring.gpg";
+
+/**
+ * Installs the root-installed launcher, or updates one this server can't use, first adding F10
+ * Code's apt repository when it isn't set up. One `sh -c` line, so it also pastes into fish.
+ */
+export const launcherPackageCommand = (suite: LauncherAptSuite) => {
+  const sources = [
+    "Types: deb",
+    `URIs: ${WEBSITE_URL}/apt`,
+    `Suites: ${suite}`,
+    "Components: main",
+    `Signed-By: ${APT_KEYRING}`,
+  ]
+    .map((line) => `"${line}"`)
+    .join(" ");
+  return [
+    `test -e ${APT_SOURCES_FILE} || sudo sh -c 'install -d /usr/share/keyrings && curl -fsSL ${WEBSITE_URL}/apt/f10code-archive-keyring.gpg -o ${APT_KEYRING} && printf "%s\\n" ${sources} > ${APT_SOURCES_FILE}'`,
+    `sudo apt update && sudo apt install ${LAUNCHER_PACKAGE}`,
+  ].join("\n");
+};
+
+export const UPDATE_LAUNCHER_PACKAGE_COMMAND = launcherPackageCommand("stable");
+
+const LAUNCHER_PACKAGE_SOURCE = `The ${LAUNCHER_PACKAGE} package comes from F10 Code's apt repository, which the command adds if it isn't set up.`;
 
 /**
  * Root-installed launcher versions (their Cargo version) this server drives. Bumping the Cargo
@@ -375,6 +399,8 @@ export interface IsolationChoiceInput {
   readonly systemLauncherRejected?: string | undefined;
   /** What `usermod --add-subuids` would add; see `freeSubidRange`. */
   readonly freeSubids: string;
+  /** Unset, stable. */
+  readonly aptSuite?: LauncherAptSuite | undefined;
 }
 
 const refuse = (
@@ -416,7 +442,7 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
       ? refuse(
           "userns-unavailable",
           `${input.systemLauncherRejected ?? hostMissing.join(" ")} ${LAUNCHER_PACKAGE_SOURCE}`,
-          UPDATE_LAUNCHER_PACKAGE_COMMAND,
+          launcherPackageCommand(input.aptSuite ?? "stable"),
         )
       : subuid === null ||
           subgid === null ||

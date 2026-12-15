@@ -295,7 +295,7 @@ export function VmAvailabilityList({
               </span>
             </div>
             {status.isolation.fixCommand === null ? null : (
-              <CommandBlock command={status.isolation.fixCommand} />
+              <CommandBlock command={status.isolation.fixCommand} wrap />
             )}
           </li>
         ),

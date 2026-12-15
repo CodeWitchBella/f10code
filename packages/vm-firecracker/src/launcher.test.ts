@@ -111,7 +111,7 @@ const decide = (report: BrokerHostReport) =>
   );
 
 const APT_SOURCE =
-  "The f10code-vm-launcher package needs F10 Code's apt repository (https://f10code.app/#apt).";
+  "The f10code-vm-launcher package comes from F10 Code's apt repository, which the command adds if it isn't set up.";
 
 describe("a sandboxed server's launcher, from the host VM broker's report", () => {
   it.effect("runs the Flatpak's own launcher isolated where the host allows it", () =>
