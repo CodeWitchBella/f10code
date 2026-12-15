@@ -2339,9 +2339,9 @@ const make = Effect.gen(function* () {
       Effect.sync(() => vm.sessions.add(child)),
       () => Effect.sync(() => vm.sessions.delete(child)),
     );
-    const exited = yield* Deferred.make<number>();
+    const exited = yield* Deferred.make<GuestAgent.GuestExit>();
     yield* child.exit.pipe(
-      Effect.flatMap((exit) => Deferred.succeed(exited, exit.code)),
+      Effect.flatMap((exit) => Deferred.succeed(exited, exit)),
       Effect.forkScoped,
     );
     const kill = (signal: VmSignal = "SIGTERM") =>
@@ -2363,7 +2363,8 @@ const make = Effect.gen(function* () {
       ),
       stdout: child.stdout.pipe(Stream.mapError(commandError)),
       stderr: child.stderr.pipe(Stream.mapError(commandError)),
-      exitCode: Deferred.await(exited),
+      exitCode: Deferred.await(exited).pipe(Effect.map((exit) => exit.code)),
+      exit: Deferred.await(exited),
       kill,
     } satisfies VmProcess;
   });
@@ -2480,6 +2481,7 @@ const make = Effect.gen(function* () {
       stdout: child.stdout.pipe(Stream.mapError(commandError)),
       stderr: child.stderr.pipe(Stream.mapError(commandError)),
       exitCode: child.exit.pipe(Effect.map((exit) => exit.code)),
+      exit: child.exit,
       // A hibernated one is not woken to be killed: its agent ends it after the next restore.
       kill: Effect.fn("VmRuntime.killPersistent")(function* (signal: VmSignal = "SIGTERM") {
         if (yield* child.attached) {

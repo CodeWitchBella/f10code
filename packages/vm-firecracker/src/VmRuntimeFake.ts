@@ -202,6 +202,7 @@ export const layer = (
           stdout: Stream.fromQueue(stdout),
           stderr: Stream.fromQueue(stderr),
           exitCode: Deferred.await(exited),
+          exit: Deferred.await(exited).pipe(Effect.map((code) => ({ code, signal: undefined }))),
           kill: (signal: VmSignal = "SIGTERM") =>
             Deferred.succeed(killed, signal).pipe(Effect.asVoid),
           // A persistent process the test ended reads as lost.

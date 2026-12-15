@@ -2109,6 +2109,7 @@ export const layerQueryRunner: Layer.Layer<
       };
       let descendants: ReturnType<typeof trackDescendants> | undefined;
       const vmProcess: { current: VmPersistentProcess | undefined } = { current: undefined };
+      let vmStopped = false;
       const spawnProcess =
         options.spawnClaudeCodeProcess ??
         ((spawnOptions: ClaudeSpawnOptions) => {
@@ -2122,6 +2123,7 @@ export const layerQueryRunner: Layer.Layer<
               execution: vm.execution,
               onStderr: appendStderr,
               onStderrClose: stderrDone,
+              onVmStopped: () => (vmStopped = true),
               runFork,
             });
           }
@@ -2310,18 +2312,20 @@ export const layerQueryRunner: Layer.Layer<
                   });
                 }
                 return yield* queryRunnerError(
-                  refusedRoot
-                    ? new ClaudeCodeRootRefusalError({ cause })
-                    : conversationMissing ||
-                        (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
-                      ? new ClaudeConversationNotFoundError({ cause })
-                      : startupExit !== undefined
-                        ? new ClaudeCodeStartupExitError({
-                            status: startupExit.status,
-                            guidance: providerProcessExitGuidance(stderrTail),
-                            cause,
-                          })
-                        : cause,
+                  vmStopped
+                    ? new Error("Claude Code stopped because the thread's VM stopped.", { cause })
+                    : refusedRoot
+                      ? new ClaudeCodeRootRefusalError({ cause })
+                      : conversationMissing ||
+                          (!answered && stderrTail.includes(CLAUDE_CONVERSATION_NOT_FOUND))
+                        ? new ClaudeConversationNotFoundError({ cause })
+                        : startupExit !== undefined
+                          ? new ClaudeCodeStartupExitError({
+                              status: startupExit.status,
+                              guidance: providerProcessExitGuidance(stderrTail),
+                              cause,
+                            })
+                          : cause,
                   "fromAsyncIterable",
                 );
               }),
