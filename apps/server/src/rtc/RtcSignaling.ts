@@ -951,6 +951,10 @@ const make = Effect.gen(function* () {
     if (context.config.topicPrefix !== current.rtcSignaling.topicPrefix) {
       return yield* fail("unavailable");
     }
+    // No offer could be answered; the status shows why, as the web client's copy for this says.
+    if (Option.getOrElse(yield* Stream.runHead(peers.unavailable), () => false)) {
+      return yield* fail("unavailable");
+    }
     const webAppUrl = current.rtcSignaling.webAppUrl;
     if (webAppUrl === "") return yield* fail("web_app_url_missing");
     if (!isAllowedRtcServiceUrl(webAppUrl)) return yield* fail("web_app_url_invalid");

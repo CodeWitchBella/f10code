@@ -585,14 +585,21 @@ describe("RtcSignaling", () => {
     }),
   );
 
-  it.live("ntfy events never clear an unavailable transport", () =>
+  it.live("an unavailable transport refuses pairing links, and ntfy events never clear it", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness;
       yield* SubscriptionRef.set(harness.transportUnavailable, true);
       yield* Effect.gen(function* () {
         const signaling = yield* start(harness);
+        const refused = yield* Effect.flip(signaling.createPairingLink({}));
+        assert.strictEqual(refused.reason, "unavailable");
+        assert.strictEqual(yield* unspentLinks, 0);
         // A new mailbox resubscribes, and the subscription opens again.
-        yield* newLink();
+        yield* SubscriptionRef.set(harness.transportUnavailable, false);
+        const link = yield* newLink();
+        yield* SubscriptionRef.set(harness.transportUnavailable, true);
+        yield* publish(ANONYMOUS, link.mb, Uint8Array.from([0x01, 0x02]));
+        yield* harness.awaitDrop("unopened");
         const current = yield* Stream.runHead(signaling.status);
         assert.deepInclude(Option.getOrThrow(current), {
           subscription: "live",
