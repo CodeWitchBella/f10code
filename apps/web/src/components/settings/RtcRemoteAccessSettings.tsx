@@ -130,7 +130,7 @@ function useSignalingStatusText(status: RtcSignalingStatus): string {
       : gt`Encrypted transport could not start. Check that this server can reach f10code.app.`;
   }
   if (status.transportStarting === true) {
-    return gt`Encrypted transport is starting (downloading a helper)…`;
+    return gt`Encrypted transport is starting…`;
   }
   switch (status.subscription) {
     case "off":

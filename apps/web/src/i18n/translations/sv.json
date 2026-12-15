@@ -18757,7 +18757,7 @@
     " i en utvecklingskopia."
   ],
   "5cca332a95d59cd9": "Krypterad transport kunde inte starta. Kontrollera att servern når f10code.app.",
-  "71f924019b499e3f": "Krypterad transport startar (laddar ner ett hjälpprogram)…",
+  "26bf510fa6bab631": "Krypterad transport startar…",
   "ed45acd1eac026ab": "Ansluter till ntfy…",
   "f03c5ea18df4044b": ["Aktiv. Öppna krypterade anslutningar: ", ["count"], "."],
   "9d6892cd94755d29": ["Försöker igen: ", ["failure"], "."],

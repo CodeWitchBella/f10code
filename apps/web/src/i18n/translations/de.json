@@ -18893,7 +18893,7 @@
     " aus."
   ],
   "5cca332a95d59cd9": "Verschlüsselter Transport konnte nicht starten. Prüfe, ob dieser Server f10code.app erreicht.",
-  "71f924019b499e3f": "Verschlüsselter Transport startet (lädt ein Hilfsprogramm herunter)…",
+  "26bf510fa6bab631": "Verschlüsselter Transport startet…",
   "ed45acd1eac026ab": "Verbinde mit ntfy…",
   "f03c5ea18df4044b": ["Aktiv. Offene verschlüsselte Verbindungen: ", ["count"], "."],
   "9d6892cd94755d29": ["Neuer Versuch: ", ["failure"], "."],

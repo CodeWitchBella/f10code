@@ -18667,7 +18667,7 @@
     "."
   ],
   "5cca332a95d59cd9": "Encrypted transport could not start. Check that this server can reach f10code.app.",
-  "71f924019b499e3f": "Encrypted transport is starting (downloading a helper)…",
+  "26bf510fa6bab631": "Encrypted transport is starting…",
   "ed45acd1eac026ab": "Connecting to ntfy…",
   "f03c5ea18df4044b": ["Live. Encrypted connections open: ", ["count"], "."],
   "9d6892cd94755d29": ["Retrying: ", ["failure"], "."],
