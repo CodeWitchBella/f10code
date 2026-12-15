@@ -580,11 +580,12 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const child = yield* Effect.try({
-          // Empty environment and `/` as cwd: the process needs neither, and inherits no secrets.
+          // No inherited environment (no secrets) and `/` as cwd. GOMAXPROCS=2 caps the Go
+          // scheduler, so a paired device flooding its channel can use at most ~2 cores.
           try: () =>
             NodeChildProcess.spawn(path, options.testLoopback ? ["--test-loopback"] : [], {
               cwd: "/",
-              env: {},
+              env: { GOMAXPROCS: "2" },
               stdio: ["pipe", "pipe", "pipe"],
             }),
           catch: errnoCode,
