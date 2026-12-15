@@ -18878,7 +18878,6 @@
   "2c5ca61615e49ad8": "ntfy hat unerwartet geantwortet",
   "62a0c6e1dc52dc86": "ntfy-Ratenlimit erreicht, warte eine Minute",
   "5b333c8a5f887d1d": "die Schlüssel dieser Umgebung ließen sich nicht laden",
-  "c0ca26793540825f": "verschlüsselter Transport konnte nicht starten",
   "61ac5c0eda9960f6": "Schalte zuerst den Ende-zu-Ende-verschlüsselten Fernzugriff ein.",
   "895ae8e6b28c57d7": "Lege zuerst die ntfy-URL und das Token fest.",
   "e39bf84230c2279d": "Lege zuerst die Web-App-URL fest.",
@@ -18887,13 +18886,13 @@
   "14fd2a7af80a6998": "Der Kopplungslink konnte nicht erstellt werden.",
   "43095f2635761bf7": "Aus.",
   "c6cb3fbf2ad6aaa3": "Nicht eingerichtet: Füge die ntfy-URL und das Token hinzu.",
-  "ed45acd1eac026ab": "Verbinde mit ntfy…",
   "b011e32a790389c7": [
     "Verschlüsselter Transport konnte nicht starten. Führe in einem Dev-Checkout ",
     ["command"],
     " aus."
   ],
   "4993841183dea7bc": "Verschlüsselter Transport konnte nicht starten.",
+  "ed45acd1eac026ab": "Verbinde mit ntfy…",
   "f03c5ea18df4044b": ["Aktiv. Offene verschlüsselte Verbindungen: ", ["count"], "."],
   "9d6892cd94755d29": ["Neuer Versuch: ", ["failure"], "."],
   "7dd309d5cf333d73": "Angehalten. Ändere die Einstellungen, um es erneut zu versuchen.",

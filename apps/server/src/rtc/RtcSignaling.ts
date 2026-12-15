@@ -457,7 +457,7 @@ const make = Effect.gen(function* () {
       Admitted,
       EnvironmentAuth.ServerAuthRtcSessionUnavailableError | EnvironmentAuth.ServerAuthInternalError
     >;
-    /** Runs once the answer SDP exists, so nothing is granted for an offer werift rejects. */
+    /** Runs once the answer SDP exists, so nothing is granted for an offer the peer rejects. */
     readonly authorize: (
       answerSdp: string,
       admitted: Admitted,
@@ -483,19 +483,7 @@ const make = Effect.gen(function* () {
     });
     yield* Effect.gen(function* () {
       const admitted = yield* input.admit;
-      const peer = yield* peers.answer(input.offer.sdp).pipe(
-        Effect.tapError((error) =>
-          error.reason === "unavailable"
-            ? updateStatus((current) => ({
-                ...current,
-                lastFailure: { category: "transport_unavailable" },
-              }))
-            : Effect.void,
-        ),
-      );
-      if ((yield* SubscriptionRef.get(status)).lastFailure?.category === "transport_unavailable") {
-        yield* updateStatus(withoutFailure);
-      }
+      const peer = yield* peers.answer(input.offer.sdp);
       const authorized = yield* input.authorize(peer.answerSdp, admitted);
       const { sessionId } = authorized.session;
       if (sessionId !== reservation) {
@@ -1017,7 +1005,12 @@ const make = Effect.gen(function* () {
   });
 
   return RtcSignaling.of({
-    status: SubscriptionRef.changes(status),
+    // The peer process's health comes from RtcPeers, so ntfy events never touch it.
+    status: Stream.zipLatestWith(
+      SubscriptionRef.changes(status),
+      peers.unavailable,
+      (current, transportUnavailable): RtcSignalingStatus => ({ ...current, transportUnavailable }),
+    ),
     createPairingLink,
     testSignaling,
     run,

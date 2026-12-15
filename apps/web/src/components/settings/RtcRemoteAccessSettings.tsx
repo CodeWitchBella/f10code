@@ -79,7 +79,6 @@ const FAILURE_LABELS: Record<RtcSignalingFailureCategory, Msg | string> = {
   protocol: msg("ntfy answered unexpectedly"),
   rate_limited: msg("ntfy rate limit hit, wait a minute"),
   keys_unavailable: msg("this environment's encryption keys could not be loaded"),
-  transport_unavailable: msg("encrypted transport could not start"),
 };
 
 const RTC_PEER_COMMAND = "vp run rtc:peer";
@@ -121,17 +120,17 @@ function useSignalingStatusText(status: RtcSignalingStatus): string {
     : null;
   if (!status.enabled) return gt`Off.`;
   if (!status.configured) return gt`Not set up: add the ntfy URL and token.`;
+  // Offers are dropped until the WebRTC peer process starts, whatever ntfy is doing.
+  if (status.transportUnavailable === true) {
+    return import.meta.env.DEV
+      ? gt`Encrypted transport could not start. In a dev checkout, run ${{ command: RTC_PEER_COMMAND }}.`
+      : gt`Encrypted transport could not start.`;
+  }
   switch (status.subscription) {
     case "off":
     case "connecting":
       return gt`Connecting to ntfy…`;
     case "live":
-      // Signaling works, but offers are dropped until the WebRTC peer process can start.
-      if (status.lastFailure?.category === "transport_unavailable") {
-        return import.meta.env.DEV
-          ? gt`Encrypted transport could not start. In a dev checkout, run ${{ command: RTC_PEER_COMMAND }}.`
-          : gt`Encrypted transport could not start.`;
-      }
       return gt`Live. Encrypted connections open: ${{ count: String(status.liveChannels) }}.`;
     case "retrying":
       return failure === null ? gt`Retrying…` : gt`Retrying: ${{ failure }}.`;

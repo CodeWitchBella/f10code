@@ -14,12 +14,14 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FiberHandle from "effect/FiberHandle";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -57,6 +59,11 @@ export class RtcPeers extends Context.Service<
       offerSdp: string,
       options?: RtcAnswerOptions,
     ) => Effect.Effect<RtcPeer, RtcPeerError, Scope.Scope>;
+    /**
+     * True while RTC is wanted but the process could not be started; false once one starts and
+     * whenever RTC is off. A process that started and then crashed does not count.
+     */
+    readonly unavailable: Stream.Stream<boolean>;
   }
 >()("t3/rtc/RtcPeers") {}
 
@@ -76,6 +83,7 @@ const HELLO_TIMEOUT = Duration.seconds(5);
 const STOP_GRACE = Duration.seconds(2);
 const RESPAWN_BACKOFF_MIN_MS = 1_000;
 const RESPAWN_BACKOFF_MAX_MS = 30_000;
+/** Logged on a crash, so the process must never write SDP or secrets there (Pion logging stays off). */
 const STDERR_TAIL_BYTES = 4096;
 
 const PROTOCOL_VERSION = 1;
@@ -439,7 +447,7 @@ interface RtcPeersOptions {
    * here still drop loopback candidates both ways.
    */
   readonly testLoopback?: boolean;
-  /** Each `false` stops the process; the next offer after a `true` starts it again. */
+  /** A `true` starts the process and keeps it running; a `false` stops it. */
   readonly wanted: Stream.Stream<boolean>;
 }
 
@@ -449,10 +457,11 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   const lock = yield* Semaphore.make(1);
   let current: Sidecar | undefined;
   let wanted = true;
-  /** Spawns and crashes in a row, and whether the last attempt could not start the process. */
+  /** Spawns and crashes in a row. */
   let failures = 0;
-  let unavailable = false;
   let retryAtMillis = 0;
+  const unavailable = yield* SubscriptionRef.make(false);
+  const supervisor = yield* FiberHandle.make<void, never>();
 
   const backOff = (now: number) => {
     failures += 1;
@@ -494,7 +503,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
         duration: HELLO_TIMEOUT,
         orElse: () => Effect.fail<SpawnFailure>("hello_timeout"),
       }),
-      Effect.tapError(() => Effect.sync(() => sidecar.kill())),
+      // Also when interrupted: RTC turned off while the process was starting.
+      Effect.onError(() => Effect.sync(() => sidecar.kill())),
     );
     return sidecar;
   });
@@ -506,7 +516,6 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       if (current !== undefined) {
         // It crashed (a stop clears `current` first). One that ran a while starts the backoff over.
         if (current.endedMillis - current.startedMillis >= RESPAWN_BACKOFF_MAX_MS) failures = 0;
-        unavailable = false;
         backOff(current.endedMillis);
         current = undefined;
       }
@@ -515,43 +524,72 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       if (now < retryAtMillis) {
         return yield* new RtcPeerError({
           stage: "answer",
-          reason: unavailable ? "unavailable" : "failed",
+          reason: (yield* SubscriptionRef.get(unavailable)) ? "unavailable" : "failed",
         });
       }
       const spawned = yield* Effect.result(spawn);
       if (spawned._tag === "Failure") {
-        unavailable = true;
         backOff(now);
-        yield* Effect.logWarning("RTC peer process could not start; offers are dropped", {
-          failure: spawned.failure,
-        });
+        // Retried in the background while RTC is on: only the first failure in a row is logged.
+        if (!(yield* SubscriptionRef.getAndSet(unavailable, true))) {
+          yield* Effect.logWarning("RTC peer process could not start; offers are dropped", {
+            failure: spawned.failure,
+          });
+        }
         return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
       }
       const sidecar = spawned.success;
       current = sidecar;
-      unavailable = false;
+      yield* SubscriptionRef.set(unavailable, false);
       yield* Effect.forkIn(logCrash(sidecar), layerScope);
       return sidecar;
     }),
   );
 
-  const stop = Semaphore.withPermit(
-    lock,
-    Effect.suspend(() => {
-      const sidecar = current;
-      current = undefined;
-      failures = 0;
-      unavailable = false;
-      retryAtMillis = 0;
-      return sidecar === undefined ? Effect.void : sidecar.stop;
-    }),
+  /**
+   * Keeps a process running while RTC is wanted, so the status is right before any offer: a
+   * failed spawn or a crash is retried once its backoff has passed. Offers may spawn it too.
+   */
+  const supervise = Effect.gen(function* () {
+    for (;;) {
+      const acquired = yield* Effect.result(acquire);
+      if (acquired._tag === "Success") {
+        yield* Deferred.await(acquired.success.ended);
+        continue;
+      }
+      if (acquired.failure.reason === "closed") return;
+      yield* Effect.sleep(
+        Duration.millis(Math.max(0, retryAtMillis - clock.currentTimeMillisUnsafe())),
+      );
+    }
+  });
+
+  const stop = Effect.suspend(() => {
+    wanted = false;
+    return FiberHandle.clear(supervisor);
+  }).pipe(
+    Effect.andThen(
+      Semaphore.withPermit(
+        lock,
+        Effect.suspend(() => {
+          const sidecar = current;
+          current = undefined;
+          failures = 0;
+          retryAtMillis = 0;
+          return SubscriptionRef.set(unavailable, false).pipe(
+            Effect.andThen(sidecar === undefined ? Effect.void : sidecar.stop),
+          );
+        }),
+      ),
+    ),
   );
 
   yield* options.wanted.pipe(
     Stream.changes,
     Stream.runForEach((next) => {
-      wanted = next;
-      return next ? Effect.void : stop;
+      if (!next) return stop;
+      wanted = true;
+      return FiberHandle.run(supervisor, supervise, { onlyIfMissing: true }).pipe(Effect.asVoid);
     }),
     Effect.forkIn(layerScope),
   );
@@ -620,7 +658,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     },
   );
 
-  return RtcPeers.of({ answer });
+  return RtcPeers.of({ answer, unavailable: SubscriptionRef.changes(unavailable) });
 });
 
 /** The process runs while RTC is on with complete signaling settings. */
@@ -638,6 +676,6 @@ export const layer = Layer.effect(
   }),
 );
 
-/** For tests: the process stays wanted for the layer's lifetime. */
+/** For tests: the process is wanted for the layer's lifetime. */
 export const layerTest = (options: { readonly testLoopback?: boolean } = {}) =>
-  Layer.effect(RtcPeers, makeWith({ ...options, wanted: Stream.never }));
+  Layer.effect(RtcPeers, makeWith({ ...options, wanted: Stream.make(true) }));

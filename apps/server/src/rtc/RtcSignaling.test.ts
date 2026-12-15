@@ -31,6 +31,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as References from "effect/References";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient, HttpClientResponse, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -165,8 +166,10 @@ const makeHarness = Effect.gen(function* () {
   const routeEnds = yield* Deferred.make<void>();
   const unansweredGiveUp = yield* Deferred.make<void>();
   let peersBuilt = 0;
+  const transportUnavailable = yield* SubscriptionRef.make(false);
 
   const peers = Layer.succeed(RtcPeers, {
+    unavailable: SubscriptionRef.changes(transportUnavailable),
     answer: (sdp: string) =>
       Effect.gen(function* () {
         peersBuilt += 1;
@@ -234,6 +237,7 @@ const makeHarness = Effect.gen(function* () {
     peersBuilt: () => peersBuilt,
     peersClosed,
     served,
+    transportUnavailable,
     routeEnds,
     /** Every pending peer that never connects times out. */
     giveUpUnanswered: Deferred.succeed(unansweredGiveUp, undefined),
@@ -577,6 +581,28 @@ describe("RtcSignaling", () => {
         assert.strictEqual(harness.ntfy.subscriptions(), 0);
         const refused = yield* Effect.flip(signaling.createPairingLink({}));
         assert.strictEqual(refused.reason, "not_enabled");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.live("ntfy events never clear an unavailable transport", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness;
+      yield* SubscriptionRef.set(harness.transportUnavailable, true);
+      yield* Effect.gen(function* () {
+        const signaling = yield* start(harness);
+        // A new mailbox resubscribes, and the subscription opens again.
+        yield* newLink();
+        const current = yield* Stream.runHead(signaling.status);
+        assert.deepInclude(Option.getOrThrow(current), {
+          subscription: "live",
+          mailboxes: 1,
+          transportUnavailable: true,
+        });
+        yield* SubscriptionRef.set(harness.transportUnavailable, false);
+        assert.isFalse(
+          Option.getOrThrow(yield* Stream.runHead(signaling.status)).transportUnavailable,
+        );
       }).pipe(Effect.provide(harness.layer));
     }),
   );

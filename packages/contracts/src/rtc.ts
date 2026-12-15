@@ -284,8 +284,6 @@ export const RtcSignalingFailureCategory = Schema.Literals([
   "rate_limited",
   /** The environment's RTC keys could not be loaded. */
   "keys_unavailable",
-  /** The WebRTC peer process could not start, so offers are dropped. */
-  "transport_unavailable",
 ]);
 export type RtcSignalingFailureCategory = typeof RtcSignalingFailureCategory.Type;
 
@@ -302,6 +300,11 @@ export const RtcSignalingStatus = Schema.Struct({
   ),
   mailboxes: NonNegativeInt,
   liveChannels: NonNegativeInt,
+  /**
+   * The WebRTC peer process could not start, so offers are dropped whatever the subscription
+   * says. Separate from `lastFailure`, which only ntfy and the keys set. Older servers omit it.
+   */
+  transportUnavailable: Schema.optionalKey(Schema.Boolean),
 });
 export type RtcSignalingStatus = typeof RtcSignalingStatus.Type;
 

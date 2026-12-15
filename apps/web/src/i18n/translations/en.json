@@ -18652,7 +18652,6 @@
   "2c5ca61615e49ad8": "ntfy answered unexpectedly",
   "62a0c6e1dc52dc86": "ntfy rate limit hit, wait a minute",
   "5b333c8a5f887d1d": "this environment's encryption keys could not be loaded",
-  "c0ca26793540825f": "encrypted transport could not start",
   "61ac5c0eda9960f6": "Turn on end-to-end encrypted remote access first.",
   "895ae8e6b28c57d7": "Set the ntfy URL and token first.",
   "e39bf84230c2279d": "Set the web app URL first.",
@@ -18661,13 +18660,13 @@
   "14fd2a7af80a6998": "The pairing link could not be created.",
   "43095f2635761bf7": "Off.",
   "c6cb3fbf2ad6aaa3": "Not set up: add the ntfy URL and token.",
-  "ed45acd1eac026ab": "Connecting to ntfy…",
   "b011e32a790389c7": [
     "Encrypted transport could not start. In a dev checkout, run ",
     ["command"],
     "."
   ],
   "4993841183dea7bc": "Encrypted transport could not start.",
+  "ed45acd1eac026ab": "Connecting to ntfy…",
   "f03c5ea18df4044b": ["Live. Encrypted connections open: ", ["count"], "."],
   "9d6892cd94755d29": ["Retrying: ", ["failure"], "."],
   "7dd309d5cf333d73": "Stopped. Change the settings to try again.",

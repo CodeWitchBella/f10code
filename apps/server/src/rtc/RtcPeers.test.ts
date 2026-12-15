@@ -13,6 +13,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as RtcPeers from "./RtcPeers.ts";
@@ -76,12 +77,24 @@ const closed = (socket: DataChannelWebSocket) =>
     return done;
   });
 
-/** The sidecar path is read when the first offer spawns it, in the caller's context. */
+/** The layer spawns the sidecar as it starts, and an offer may respawn it in the caller's context. */
 const peersWith = (sidecarPath: string) =>
-  Layer.merge(
-    RtcPeers.layerTest(),
-    ConfigProvider.layer(ConfigProvider.fromEnvRecord({ F10_RTC_PEER_PATH: sidecarPath })),
+  RtcPeers.layerTest().pipe(
+    Layer.provideMerge(
+      ConfigProvider.layer(ConfigProvider.fromEnvRecord({ F10_RTC_PEER_PATH: sidecarPath })),
+    ),
   );
+
+/** A temporary directory with an executable `f10-rtc-peer` script. */
+const scriptedSidecar = Effect.fn("scriptedSidecar")(function* (body: (dir: string) => string) {
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "f10-rtc-peer-test-"));
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+  );
+  const path = NodePath.join(dir, "f10-rtc-peer");
+  NodeFS.writeFileSync(path, `#!/bin/sh\n${body(dir)}\n`, { mode: 0o700 });
+  return { dir, path };
+});
 
 const withPeers = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   requireBinaries.pipe(Effect.andThen(effect), Effect.scoped, Effect.provide(peersWith(SIDECAR)));
@@ -154,15 +167,10 @@ describe("RtcPeers over the Pion sidecar", () => {
   it.effect("closes channels when the sidecar dies, and respawns after the backoff", () =>
     Effect.gen(function* () {
       yield* requireBinaries;
-      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "f10-rtc-peer-test-"));
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      const { dir, path: wrapper } = yield* scriptedSidecar(
+        (dir) => `echo $$ > '${dir}/pid'\nexec '${SIDECAR}' "$@"`,
       );
       const pidFile = NodePath.join(dir, "pid");
-      const wrapper = NodePath.join(dir, "f10-rtc-peer");
-      NodeFS.writeFileSync(wrapper, `#!/bin/sh\necho $$ > '${pidFile}'\nexec '${SIDECAR}' "$@"\n`, {
-        mode: 0o700,
-      });
       yield* Effect.gen(function* () {
         const peers = yield* RtcPeers.RtcPeers;
         const { peer } = yield* connect();
@@ -198,11 +206,38 @@ describe("RtcPeers over the Pion sidecar", () => {
     ),
   );
 
-  it.effect("reports a sidecar that cannot start as unavailable", () =>
+  it.effect("reports a sidecar that cannot start as unavailable before any offer", () =>
     Effect.gen(function* () {
       const peers = yield* RtcPeers.RtcPeers;
+      yield* peers.unavailable.pipe(Stream.filter(Boolean), Stream.runHead);
       const error = yield* Effect.flip(peers.answer("v=0\r\n"));
       assert.deepStrictEqual([error.stage, error.reason], ["answer", "unavailable"]);
     }).pipe(Effect.scoped, Effect.provide(peersWith("/nonexistent/f10-rtc-peer"))),
+  );
+
+  it.effect("a frame the protocol does not allow ends its peers, and the sidecar respawns", () =>
+    Effect.gen(function* () {
+      // HELLO, then for the first offer byte read a frame of unknown type 99 for peer 1.
+      const { dir, path } = yield* scriptedSidecar(
+        (dir) =>
+          `echo >> '${dir}/spawns'\n` +
+          `printf '\\000\\000\\000\\011\\000\\000\\000\\000\\000\\000\\000\\000\\001'\n` +
+          `head -c 1 > /dev/null\n` +
+          `printf '\\000\\000\\000\\005\\143\\000\\000\\000\\001'\n` +
+          `exec cat > /dev/null`,
+      );
+      const spawns = () => NodeFS.readFileSync(NodePath.join(dir, "spawns"), "utf8").length;
+      yield* Effect.gen(function* () {
+        const peers = yield* RtcPeers.RtcPeers;
+        const first = yield* Effect.flip(peers.answer("v=0\r\n"));
+        assert.deepStrictEqual([first.stage, first.reason], ["answer", "failed"]);
+        const refused = yield* Effect.flip(peers.answer("v=0\r\n"));
+        assert.deepStrictEqual([refused.stage, refused.reason], ["answer", "failed"]);
+        assert.strictEqual(spawns(), 1);
+        yield* TestClock.adjust("1 second");
+        yield* Effect.flip(peers.answer("v=0\r\n"));
+        assert.strictEqual(spawns(), 2);
+      }).pipe(Effect.scoped, Effect.provide(peersWith(path)));
+    }).pipe(Effect.scoped),
   );
 });
