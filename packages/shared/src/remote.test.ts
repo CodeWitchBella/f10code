@@ -41,7 +41,7 @@ describe("remote", () => {
   });
 
   it("never sends an end-to-end encrypted link's code to the web app that hosts the link", () => {
-    // Any one RTC parameter is enough, including `kh` from links made before they carried keys.
+    // Any one RTC parameter is enough, including a stray `kh`.
     for (const param of ["env", "sig", "kem", "nt", "mb", "kh"]) {
       expect(() =>
         resolveRemotePairingTarget({

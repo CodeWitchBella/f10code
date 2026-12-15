@@ -10,7 +10,7 @@ const PAIRING_APP_LINK_PARAM = "pairingUrl";
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
 // Same list as `rtc/pairingLink`, kept here so this module stays free of the RTC crypto imports.
-// `kh` is the old key-hash parameter: such links are refused too.
+// `kh` is refused too, never handed to cookie pairing.
 const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const;
 
 const readHashParams = (url: URL): URLSearchParams =>

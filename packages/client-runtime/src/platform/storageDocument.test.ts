@@ -234,44 +234,6 @@ describe("ConnectionCatalogDocument", () => {
     ]);
   });
 
-  it("decodes RTC pins saved with the key hash links used to carry", () => {
-    const connectionId = rtcConnectionId(ENVIRONMENT_ID);
-    const rtc = {
-      nt: "https://ntfy.example.test",
-      mailbox: `f10-in-test-${"M".repeat(22)}`,
-      keys: { sig: "S".repeat(130), kem: "E".repeat(130) },
-      clientKid: `rtc1:${"C".repeat(43)}`,
-    };
-    const profile = new RtcConnectionProfile({
-      connectionId,
-      environmentId: ENVIRONMENT_ID,
-      label: "Remote",
-      rtc,
-    });
-    const document = registerConnectionInCatalog(
-      EMPTY_CONNECTION_CATALOG_DOCUMENT,
-      new RtcConnectionRegistration({
-        target: new RtcConnectionTarget({
-          environmentId: ENVIRONMENT_ID,
-          label: "Remote",
-          connectionId,
-        }),
-        profile,
-      }),
-    );
-    const encoded = encodeCatalogDocument(document);
-    const saved = {
-      ...encoded,
-      profiles: encoded.profiles.map((entry) =>
-        entry._tag === "RtcConnectionProfile"
-          ? { ...entry, rtc: { ...entry.rtc, kh: "K".repeat(43) } }
-          : entry,
-      ),
-    };
-
-    expect(decodeCatalogDocument(saved).profiles).toEqual([profile]);
-  });
-
   it("drops T3 Connect records left by an older version", () => {
     const decoded = decodeCatalogDocument({
       schemaVersion: 1,

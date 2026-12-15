@@ -211,7 +211,7 @@ export const RtcEnvironmentPins = Schema.Struct({
   nt: RtcNtfyUrl,
   /** Device mailbox from the pair answer. */
   mailbox: RtcMailboxTopic,
-  /** The environment's keys, pinned from the pairing link. Records saved with `kh` still decode. */
+  /** The environment's keys, pinned from the pairing link. */
   keys: RtcPublicKeys,
   clientKid: RtcKeyId,
   turn: Schema.optionalKey(RtcTurnCredentials),

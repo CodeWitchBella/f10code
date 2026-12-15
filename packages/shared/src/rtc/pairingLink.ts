@@ -13,8 +13,8 @@ import {
 
 const FRAGMENT_KEYS = ["token", "env", "sig", "kem", "nt", "mb"] as const;
 /**
- * Any of these makes a link RTC-shaped. `kh` named the keys before links carried them: such a link
- * is refused rather than handed to cookie pairing.
+ * Any of these makes a link RTC-shaped. `kh` is not a parameter links carry; it is refused, never
+ * handed to cookie pairing, so a stray one can't downgrade the link.
  */
 export const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const;
 const decodeFragment = Schema.decodeUnknownOption(RtcPairingLinkFragment);
