@@ -5,10 +5,13 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
+import * as NodeURL from "node:url";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type { DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,15 +19,17 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
+import { FetchHttpClient } from "effect/http";
+import { DEV_RTC_PEER, DEV_RTC_TEST_PEER } from "@t3tools/vm-firecracker/image";
 
 import * as RtcPeers from "./RtcPeers.ts";
 
-const SIDECAR = process.env.F10_RTC_PEER_PATH ?? "";
-const TEST_PEER = process.env.F10_RTC_PEER_TESTPEER_PATH ?? "";
+const SIDECAR = process.env.F10_RTC_PEER_PATH || NodeURL.fileURLToPath(DEV_RTC_PEER);
+const TEST_PEER =
+  process.env.F10_RTC_PEER_TESTPEER_PATH || NodeURL.fileURLToPath(DEV_RTC_TEST_PEER);
 const MISSING =
-  "RtcPeers.test.ts runs the f10-rtc-peer sidecar and its test peer. Run `vp run rtc:peer`, or " +
-  "`nix build ./nix#f10-rtc-peer ./nix#f10-rtc-peer-testpeer`, then set F10_RTC_PEER_PATH and " +
-  "F10_RTC_PEER_TESTPEER_PATH to the two binaries.";
+  "RtcPeers.test.ts runs the f10-rtc-peer sidecar and its test peer. Run `vp run rtc:peer` (the " +
+  "test peer needs Nix), or set F10_RTC_PEER_PATH and F10_RTC_PEER_TESTPEER_PATH to the two binaries.";
 
 const requireBinaries = Effect.sync(() => {
   for (const path of [SIDECAR, TEST_PEER]) {
@@ -79,11 +84,12 @@ const closed = (socket: DataChannelWebSocket) =>
   });
 
 /** The layer spawns the sidecar as it starts, and an offer may respawn it in the caller's context. */
-const peersWith = (sidecarPath: string) =>
-  RtcPeers.layerTest().pipe(
+const peersWith = (sidecarPath: string, wanted?: Stream.Stream<boolean>) =>
+  RtcPeers.layerTest(wanted === undefined ? {} : { wanted }).pipe(
     Layer.provideMerge(
       ConfigProvider.layer(ConfigProvider.fromEnvRecord({ F10_RTC_PEER_PATH: sidecarPath })),
     ),
+    Layer.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto)),
   );
 
 /** A temporary directory with an executable `f10-rtc-peer` script. */
@@ -293,16 +299,7 @@ describe("RtcPeers over the Pion sidecar", () => {
             Stream.filter((value) => !value),
             Stream.runHead,
           );
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(
-            RtcPeers.layerTest({ wanted: SubscriptionRef.changes(wanted) }).pipe(
-              Layer.provideMerge(
-                ConfigProvider.layer(ConfigProvider.fromEnvRecord({ F10_RTC_PEER_PATH: path })),
-              ),
-            ),
-          ),
-        );
+        }).pipe(Effect.scoped, Effect.provide(peersWith(path, SubscriptionRef.changes(wanted))));
       }).pipe(Effect.scoped),
   );
 });

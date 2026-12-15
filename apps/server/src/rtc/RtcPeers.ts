@@ -6,24 +6,37 @@
 import * as NodeChildProcess from "node:child_process";
 
 import { hasRtcSignalingSettings } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
 import { filterCandidates } from "@t3tools/shared/rtc/sdp";
+import {
+  bundledRtcPeerFile,
+  DEV_RTC_PEER,
+  ensurePinnedFile,
+  type RtcPeerFileName,
+  vmHostFileUrl,
+} from "@t3tools/vm-firecracker/image";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FiberHandle from "effect/FiberHandle";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { HttpClient } from "effect/http";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 /** Pion's own errors can quote SDP lines, so only the stage and an outcome are kept. */
@@ -112,15 +125,6 @@ const T_CLOSED = 14;
 const OFFER_NO_MDNS = 1;
 const CLOSED_FAILED = 2;
 
-/**
- * Where the sidecar binary is. `F10_RTC_PEER_PATH` wins (tests, harnesses). Step 5 of the rollout
- * adds the packaged server's download from f10code.app/deps/<sha256>/ and a dev checkout's
- * `vp run rtc:peer` record here.
- */
-const locateRtcPeer: Effect.Effect<Option.Option<string>> = Config.NonEmptyString(
-  "F10_RTC_PEER_PATH",
-).pipe(Config.option, Effect.orElseSucceed(Option.none<string>));
-
 /** Why a spawn produced no usable process: an errno code, or what went wrong after it started. */
 type SpawnFailure = string;
 
@@ -133,6 +137,62 @@ type SidecarEnd =
       readonly signal: string | null;
       readonly stderr: string;
     };
+
+/** The sidecar is ~10 MB; this only bounds a stalled download, which then backs off. */
+const DOWNLOAD_TIMEOUT = Duration.minutes(2);
+
+const rtcPeerFileName = (
+  platform: NodeJS.Platform,
+  architecture: NodeJS.Architecture,
+): RtcPeerFileName | undefined => {
+  if (platform !== "linux") return undefined;
+  if (architecture === "x64") return "f10-rtc-peer";
+  if (architecture === "arm64") return "f10-rtc-peer-arm64";
+  return undefined;
+};
+
+/**
+ * Where the sidecar binary is. `F10_RTC_PEER_PATH` wins (tests, harnesses). A packaged server
+ * downloads the file its bundle pins to `downloadTo` at first use, like the VM host files, checking
+ * its sha256 before making it executable; a dev checkout uses `vp run rtc:peer`'s.
+ */
+const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (downloadTo: string | undefined) {
+  const override = yield* Config.NonEmptyString("F10_RTC_PEER_PATH").pipe(
+    Config.option,
+    Effect.orElseSucceed(Option.none<string>),
+  );
+  if (Option.isSome(override)) return override.value;
+  const name = rtcPeerFileName(yield* HostProcess.Platform, yield* HostProcess.Architecture);
+  if (name === undefined) return yield* Effect.fail<SpawnFailure>("unsupported_platform");
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const pin = bundledRtcPeerFile(name);
+  if (pin === undefined || downloadTo === undefined) {
+    const dev = yield* path.fromFileUrl(DEV_RTC_PEER).pipe(Effect.orElseSucceed(() => ""));
+    if (dev !== "" && (yield* fs.exists(dev).pipe(Effect.orElseSucceed(() => false)))) return dev;
+    return yield* Effect.fail<SpawnFailure>("not_found");
+  }
+  const target = path.join(downloadTo, "f10-rtc-peer");
+  const url = vmHostFileUrl(name, pin.sha256);
+  const result = yield* fs.makeDirectory(downloadTo, { recursive: true }).pipe(
+    Effect.andThen(
+      ensurePinnedFile(target, { url, sha256: pin.sha256, mode: 0o755 }, () => Effect.void),
+    ),
+    Effect.timeoutOrElse({
+      duration: DOWNLOAD_TIMEOUT,
+      orElse: () => Effect.fail<SpawnFailure>(`download_timeout ${url}`),
+    }),
+    Effect.mapError((error) =>
+      typeof error === "string"
+        ? error
+        : error._tag === "VmImageChecksumError"
+          ? `checksum_mismatch ${url}`
+          : `download_failed ${url}: ${error.message}`,
+    ),
+  );
+  if (result === "downloaded") yield* Effect.logInfo("Downloaded the RTC peer sidecar", { url });
+  return target;
+});
 
 const errnoCode = (error: unknown): SpawnFailure =>
   typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
@@ -445,6 +505,9 @@ class Sidecar {
   }
 }
 
+/** What finding, downloading and checking the sidecar takes. */
+type RtcPeerServices = FileSystem.FileSystem | Path.Path | HttpClient.HttpClient | Digest.Digest;
+
 /** Options only tests set. */
 interface RtcPeersOptions {
   /**
@@ -454,6 +517,7 @@ interface RtcPeersOptions {
   readonly testLoopback?: boolean;
   /** A `true` starts the process and keeps it running; a `false` stops it. */
   readonly wanted: Stream.Stream<boolean>;
+  readonly locate: Effect.Effect<string, SpawnFailure>;
 }
 
 const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions) {
@@ -497,15 +561,14 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     );
 
   const spawn = Effect.gen(function* () {
-    const path = yield* locateRtcPeer;
-    if (Option.isNone(path)) return yield* Effect.fail<SpawnFailure>("not_found");
+    const path = yield* options.locate;
     // Only the HELLO wait is interruptible, so a spawned child always gets its kill guard.
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const child = yield* Effect.try({
           // Empty environment and `/` as cwd: the process needs neither, and inherits no secrets.
           try: () =>
-            NodeChildProcess.spawn(path.value, options.testLoopback ? ["--test-loopback"] : [], {
+            NodeChildProcess.spawn(path, options.testLoopback ? ["--test-loopback"] : [], {
               cwd: "/",
               env: {},
               stdio: ["pipe", "pipe", "pipe"],
@@ -729,11 +792,31 @@ export const layer = Layer.effect(
       Option.isSome(initial) ? Stream.make(initial.value) : Stream.empty,
       changes,
     ).pipe(Stream.map(hasRtcSignalingSettings));
-    return yield* makeWith({ wanted });
+    const path = yield* Path.Path;
+    const downloadTo = path.join((yield* ServerConfig.ServerConfig).baseDir, "rtc");
+    const services = yield* Effect.context<RtcPeerServices>();
+    return yield* makeWith({
+      wanted,
+      locate: locateRtcPeer(downloadTo).pipe(Effect.provide(services)),
+    });
   }),
 );
 
-/** For tests: the process is wanted for the layer's lifetime unless `wanted` says otherwise. */
+/**
+ * For tests: the process is wanted for the layer's lifetime unless `wanted` says otherwise. It
+ * never downloads: `F10_RTC_PEER_PATH`, else `vp run rtc:peer`'s sidecar.
+ */
 export const layerTest = (
   options: { readonly testLoopback?: boolean; readonly wanted?: Stream.Stream<boolean> } = {},
-) => Layer.effect(RtcPeers, makeWith({ ...options, wanted: options.wanted ?? Stream.make(true) }));
+) =>
+  Layer.effect(
+    RtcPeers,
+    Effect.gen(function* () {
+      const services = yield* Effect.context<RtcPeerServices>();
+      return yield* makeWith({
+        ...options,
+        wanted: options.wanted ?? Stream.make(true),
+        locate: locateRtcPeer(undefined).pipe(Effect.provide(services)),
+      });
+    }),
+  );

@@ -63,6 +63,8 @@ On the computer you want to reach, open **Settings → Sharing & access** and fi
 
 Changing these settings needs access-management permission on that computer. Turning it off closes every encrypted connection to it right away.
 
+The first time you turn it on, the computer downloads a small helper (about 10 MB) from f10code.app that handles the encrypted connections, so it needs internet access once. Encrypted connections work on Linux computers (x86-64 and ARM64) only.
+
 ## Pair a device
 
 1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**, then copy the link or show its QR code. On a headless server, run `t3 pair --rtc`.
@@ -91,4 +93,5 @@ The topic prefix can't change while any encrypted device is paired, because thei
 - **"Could not open the encrypted connection"**: ntfy worked, but the two can't reach each other directly, or the connection could not be verified against the computer's signed answer. Check that they share a LAN, a tailnet, or a reachable public address. If they do and it keeps failing, something on the network may be intercepting the connection.
 - **"The signaling server … could not be reached, or is rate-limiting this device"**: check the ntfy URL from the device, including its TLS certificate. A browser can't always tell a rate limit from an unreachable server, so if other devices on the same network connect often, wait a minute and retry.
 - **"ntfy rate limit hit"**: this device used up its ntfy requests, or shares an address with devices that did. The app waits at least a minute before dialing again; Retry dials at once. Any reason shown after "Before that:" is why the earlier connections failed.
+- **"Encrypted transport could not start"** in the status line: the computer could not download or run the helper. Check that it can reach f10code.app; it keeps retrying while encrypted connections are on.
 - **"This client is not supported by this server" or "requires a newer server"**: the app and the computer run incompatible versions. Update the side the message names.

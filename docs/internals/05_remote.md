@@ -106,6 +106,8 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   in Node. It must never disable DTLS fingerprint verification or get ICE servers. It starts with an
   empty environment; if it dies, every RTC channel closes like a revoke. Node closes a channel that
   receives nothing for a minute, since a browser message over SCTP's 1 MiB receive buffer stalls it.
+  Packaged servers download it when RTC is turned on, and never run a file that doesn't match the
+  sha256 their bundle pins ([host files](../operations/06_f10-release.md#host-files)).
 - **`/pair` must take an RTC link before cookie pairing.** The link's host is only the web app, so
   cookie pairing would send the one-time code to the page's own server.
   [`rtcPairingGate`](../../apps/web/src/rtc/rtcPairingGate.ts) strips it from the URL first, and the
