@@ -71,20 +71,20 @@ const bundled: VmHostFiles | undefined = bundledFiles;
 
 /**
  * The RTC sidecar this server's bundle pins, which it downloads to its T3 home at first use. A
- * bundle made before the manifest had RTC files, or without a manifest, pins none.
+ * bundle made before the manifest had RTC files pins none, and then has no sidecar.
  */
 export const bundledRtcPeerFile = (name: RtcPeerFileName) => bundledFiles?.[name];
 
 /**
  * A dev checkout's sidecar and its test peer, which `vp run rtc:peer` puts here (gitignored). Only
- * a server without a bundle looks here.
+ * a server whose bundle names no host files (`HOST_FILES_BUNDLED`) looks here.
  */
 export const DEV_RTC_PEER_DIRECTORY = new URL("../rtc-peer/", import.meta.url);
 export const DEV_RTC_PEER = new URL("f10-rtc-peer", DEV_RTC_PEER_DIRECTORY);
 export const DEV_RTC_TEST_PEER = new URL("f10-rtc-peer-testpeer", DEV_RTC_PEER_DIRECTORY);
 
-/** Whether this server's bundle names its host files. */
-export const VM_HOST_FILES_BUNDLED = bundled !== undefined;
+/** Whether this server's bundle names its host files: a packaged server's does. */
+export const HOST_FILES_BUNDLED = bundled !== undefined;
 
 export class VmHostFilesMissingError extends Schema.TaggedError<VmHostFilesMissingError>()(
   "VmHostFilesMissingError",

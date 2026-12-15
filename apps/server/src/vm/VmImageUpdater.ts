@@ -17,7 +17,7 @@ import {
   VM_ROOTFS_BASE_URL,
   vmImagesDirectory,
 } from "@t3tools/vm-firecracker/image";
-import { VM_HOST_FILES_BUNDLED, vmHostFiles } from "@t3tools/host-files/manifest";
+import { HOST_FILES_BUNDLED, vmHostFiles } from "@t3tools/host-files/manifest";
 import { SandboxMode } from "@t3tools/shared/SandboxMode";
 import { VmImageGate } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
@@ -255,7 +255,7 @@ const inert = VmImageUpdater.of({
 export const layer = Layer.effect(
   VmImageUpdater,
   Effect.gen(function* () {
-    if (!GUEST_IMAGE_BUNDLED || !VM_HOST_FILES_BUNDLED) return inert;
+    if (!GUEST_IMAGE_BUNDLED || !HOST_FILES_BUNDLED) return inert;
     return yield* make({ baseDir: (yield* ServerConfig.ServerConfig).baseDir });
   }),
 );

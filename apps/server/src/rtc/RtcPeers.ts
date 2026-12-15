@@ -12,6 +12,7 @@ import { filterCandidates } from "@t3tools/shared/rtc/sdp";
 import {
   bundledRtcPeerFile,
   DEV_RTC_PEER,
+  HOST_FILES_BUNDLED,
   type RtcPeerFileName,
   vmHostFileUrl,
 } from "@t3tools/host-files/manifest";
@@ -151,7 +152,8 @@ const rtcPeerFileName = (
 /**
  * Where the sidecar binary is. `F10_RTC_PEER_PATH` wins (tests, harnesses). A packaged server
  * downloads the file its bundle pins to `downloadTo` at first use, like the VM host files, checking
- * its sha256 before making it executable; a dev checkout uses `vp run rtc:peer`'s.
+ * its sha256 before making it executable; a bundle without a pin for it has none. A dev checkout
+ * uses `vp run rtc:peer`'s.
  */
 const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (downloadTo: string | undefined) {
   const override = yield* Config.NonEmptyString("F10_RTC_PEER_PATH").pipe(
@@ -163,12 +165,13 @@ const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (downloadTo: string
   if (name === undefined) return yield* Effect.fail<SpawnFailure>("unsupported_platform");
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const pin = bundledRtcPeerFile(name);
-  if (pin === undefined || downloadTo === undefined) {
+  if (!HOST_FILES_BUNDLED || downloadTo === undefined) {
     const dev = yield* path.fromFileUrl(DEV_RTC_PEER).pipe(Effect.orElseSucceed(() => ""));
     if (dev !== "" && (yield* fs.exists(dev).pipe(Effect.orElseSucceed(() => false)))) return dev;
     return yield* Effect.fail<SpawnFailure>("not_found");
   }
+  const pin = bundledRtcPeerFile(name);
+  if (pin === undefined) return yield* Effect.fail<SpawnFailure>("not_pinned");
   const target = path.join(downloadTo, "f10-rtc-peer");
   const url = vmHostFileUrl(name, pin.sha256);
   const result = yield* fs.makeDirectory(downloadTo, { recursive: true }).pipe(
