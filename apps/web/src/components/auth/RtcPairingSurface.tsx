@@ -7,6 +7,7 @@ import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { environmentCatalog } from "../../connection/catalog";
 import { defaultDeviceLabel } from "../../connection/clientMetadata";
 import { connectRtcPairing } from "../../connection/onboarding";
@@ -105,6 +106,8 @@ export function RtcPairingSurface({
 
   return (
     <StandalonePage>
+      {/* /pair is shell-less, so the app's host isn't mounted for the replace confirmation. */}
+      <ConfirmDialogHost />
       <StandalonePageHeader
         title={
           status === "paired"
