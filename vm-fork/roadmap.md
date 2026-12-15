@@ -52,6 +52,8 @@ commit records how.
 - **Licence notices for Nix-built host binaries.** Firecracker, jailer, bwrap, the guest kernel
   (GPL-2.0, with a source offer) and the `f10-vm-launch` crates ship without notices; the RTC
   sidecar's `rtc-peer` bundle and its flake check are the pattern.
+- **Bundle the RTC sidecar (`f10-rtc-peer`) in the Flatpak** instead of downloading it at first
+  use, so turning on encrypted access needs no download.
 
 ## To look at later
 
