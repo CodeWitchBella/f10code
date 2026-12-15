@@ -139,6 +139,77 @@
       ]
     },
     {
+      "bundles": ["rtc-peer"],
+      "includeInBundles": ["web"],
+      "license": "MIT",
+      "name": "Pion WebRTC",
+      "sourceUrl": "https://github.com/pion/webrtc",
+      "goModules": [
+        "github.com/pion/datachannel",
+        "github.com/pion/dtls/v3",
+        "github.com/pion/ice/v4",
+        "github.com/pion/interceptor",
+        "github.com/pion/logging",
+        "github.com/pion/mdns/v2",
+        "github.com/pion/randutil",
+        "github.com/pion/rtcp",
+        "github.com/pion/rtp",
+        "github.com/pion/sctp",
+        "github.com/pion/sdp/v3",
+        "github.com/pion/srtp/v3",
+        "github.com/pion/stun/v4",
+        "github.com/pion/transport/v5",
+        "github.com/pion/turn/v5",
+        "github.com/pion/webrtc/v4"
+      ],
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) 2018",
+            "Copyright (c) 2020 Pion",
+            "Copyright (c) 2023 The Pion community <https://pion.ly>",
+            "Copyright (c) 2026 The Pion community <https://pion.ly>"
+          ],
+          "preamble": [
+            "The f10-rtc-peer sidecar includes these Pion modules, each under the MIT License: github.com/pion/datachannel, github.com/pion/dtls/v3, github.com/pion/ice/v4, github.com/pion/interceptor, github.com/pion/logging, github.com/pion/mdns/v2, github.com/pion/randutil, github.com/pion/rtcp, github.com/pion/rtp, github.com/pion/sctp, github.com/pion/sdp/v3, github.com/pion/srtp/v3, github.com/pion/stun/v4, github.com/pion/transport/v5, github.com/pion/turn/v5, github.com/pion/webrtc/v4."
+          ]
+        }
+      ]
+    },
+    {
+      "bundles": ["rtc-peer"],
+      "includeInBundles": ["web"],
+      "license": "BSD-3-Clause",
+      "name": "Go standard library and golang.org/x",
+      "sourceUrl": "https://go.dev/",
+      "goModules": [
+        "golang.org/x/crypto",
+        "golang.org/x/net",
+        "golang.org/x/sys",
+        "golang.org/x/time"
+      ],
+      "noticeFile": "third-party-licenses/rtc-peer/go.txt"
+    },
+    {
+      "bundles": ["rtc-peer"],
+      "includeInBundles": ["web"],
+      "license": "BSD-3-Clause",
+      "name": "github.com/google/uuid",
+      "sourceUrl": "https://github.com/google/uuid",
+      "goModules": ["github.com/google/uuid"],
+      "noticeFile": "third-party-licenses/rtc-peer/google-uuid.txt"
+    },
+    {
+      "bundles": ["rtc-peer"],
+      "includeInBundles": ["web"],
+      "license": "BSD-3-Clause",
+      "name": "github.com/wlynxg/anet",
+      "sourceUrl": "https://github.com/wlynxg/anet",
+      "goModules": ["github.com/wlynxg/anet"],
+      "noticeFile": "third-party-licenses/rtc-peer/wlynxg-anet.txt"
+    },
+    {
       "bundles": ["android", "assets", "ios", "mobile", "web"],
       "license": "MIT",
       "name": "libghostty-vt",

@@ -226,6 +226,26 @@
         subPackage = "testpeer";
       }) "testpeer";
 
+      # Fails when the sidecar links a Go module that no "rtc-peer" notice in
+      # third-party-licenses.config.json lists under goModules, or a notice lists one it doesn't link.
+      rtcPeerNotices =
+        let
+          noticed = lib.concatMap (notice: notice.goModules or [ ]) (
+            lib.filter (
+              notice: lib.elem "rtc-peer" (notice.bundles or [ ])
+            ) (lib.importJSON ../third-party-licenses.config.json).customNotices
+          );
+        in
+        pkgs.runCommand "f10-rtc-peer-notices" { nativeBuildInputs = [ goUnpatched ]; } ''
+          go version -m ${f10-rtc-peer} | awk '$1 == "dep" { print $2 }' | LC_ALL=C sort > linked
+          printf '%s\n' ${lib.escapeShellArgs noticed} | LC_ALL=C sort > noticed
+          diff -u noticed linked || {
+            echo "Update the rtc-peer notices in third-party-licenses.config.json (- noticed, + linked)." >&2
+            exit 1
+          }
+          touch $out
+        '';
+
       # RustSec advisories that don't apply to the binaries, each with the reason.
       auditIgnores = { };
 
@@ -268,6 +288,8 @@
         inherit bwrap;
         inherit f10-rtc-peer f10-rtc-peer-arm64 f10-rtc-peer-testpeer;
       };
+
+      checks.x86_64-linux.f10-rtc-peer-notices = rtcPeerNotices;
 
       checks.x86_64-linux.f10-rtc-peer = rtcPeerModule {
         pname = "f10-rtc-peer-check";
