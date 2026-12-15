@@ -226,23 +226,58 @@
         subPackage = "testpeer";
       }) "testpeer";
 
-      # Fails when the sidecar links a Go module that no "rtc-peer" notice in
-      # third-party-licenses.config.json lists under goModules, or a notice lists one it doesn't link.
+      # Fails when either sidecar build links a Go module that no "rtc-peer" notice in
+      # third-party-licenses.config.json lists under goModules, or a notice lists one it doesn't
+      # link; when a notice's generated preamble names other modules than its goModules; or when
+      # the Go notice lacks a golang.org/x module's PATENTS grant, verbatim from the vendored source.
       rtcPeerNotices =
         let
-          noticed = lib.concatMap (notice: notice.goModules or [ ]) (
-            lib.filter (
-              notice: lib.elem "rtc-peer" (notice.bundles or [ ])
-            ) (lib.importJSON ../third-party-licenses.config.json).customNotices
-          );
+          notices = lib.filter (
+            notice: lib.elem "rtc-peer" (notice.bundles or [ ])
+          ) (lib.importJSON ../third-party-licenses.config.json).customNotices;
+          noticed = lib.concatMap (notice: notice.goModules or [ ]) notices;
+          # Module paths are the preamble's words with a slash, less a sentence's final period.
+          preambleModules =
+            notice:
+            lib.pipe (notice.generatedNotices or [ ]) [
+              (lib.concatMap (generated: generated.preamble or [ ]))
+              (lib.concatMap (text: lib.filter lib.isString (builtins.split "[ ,]+" text)))
+              (map (word: lib.removeSuffix "." word))
+              (lib.filter (lib.hasInfix "/"))
+            ];
+          preambleDrift = lib.filter (
+            notice:
+            preambleModules notice != [ ]
+            && lib.sort lib.lessThan (preambleModules notice) != lib.sort lib.lessThan (notice.goModules or [ ])
+          ) notices;
+          goNotice = ../third-party-licenses/rtc-peer/go.txt;
+          vendored =
+            (rtcPeerModule {
+              pname = "f10-rtc-peer";
+              subPackage = ".";
+            }).goModules;
+          xModules = lib.filter (lib.hasPrefix "golang.org/x/") noticed;
         in
+        assert lib.assertMsg (preambleDrift == [ ])
+          "The preamble of these rtc-peer notices names other modules than their goModules: ${
+            lib.concatMapStringsSep ", " (notice: notice.name) preambleDrift
+          }";
         pkgs.runCommand "f10-rtc-peer-notices" { nativeBuildInputs = [ goUnpatched ]; } ''
-          go version -m ${f10-rtc-peer} | awk '$1 == "dep" { print $2 }' | LC_ALL=C sort > linked
           printf '%s\n' ${lib.escapeShellArgs noticed} | LC_ALL=C sort > noticed
-          diff -u noticed linked || {
-            echo "Update the rtc-peer notices in third-party-licenses.config.json (- noticed, + linked)." >&2
-            exit 1
-          }
+          for binary in ${f10-rtc-peer} ${f10-rtc-peer-arm64}; do
+            go version -m "$binary" | awk '$1 == "dep" { print $2 }' | LC_ALL=C sort > linked
+            diff -u noticed linked || {
+              echo "Update the rtc-peer notices in third-party-licenses.config.json (- noticed, + linked) for $binary." >&2
+              exit 1
+            }
+          done
+          for module in ${lib.escapeShellArgs xModules}; do
+            patents=${vendored}/$module/PATENTS
+            tail -c "$(wc -c < "$patents")" ${goNotice} | cmp -s - "$patents" || {
+              echo "third-party-licenses/rtc-peer/go.txt must end with $module's PATENTS file." >&2
+              exit 1
+            }
+          done
           touch $out
         '';
 
