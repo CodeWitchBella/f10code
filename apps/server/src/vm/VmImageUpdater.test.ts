@@ -4,9 +4,9 @@ import {
   type buildGuestImage,
   currentImageDirectory,
   GUEST_IMAGE_FILES,
-  VmHostFilesSource,
   VmImageDownloadError,
 } from "@t3tools/vm-firecracker/image";
+import { VmHostFilesSource } from "@t3tools/host-files/manifest";
 import { SandboxMode } from "@t3tools/shared/SandboxMode";
 import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";

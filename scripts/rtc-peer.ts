@@ -10,9 +10,9 @@ import {
   DEV_RTC_PEER,
   DEV_RTC_PEER_DIRECTORY,
   DEV_RTC_TEST_PEER,
-  ensurePinnedFile,
   vmHostFileUrl,
-} from "@t3tools/vm-firecracker/image";
+} from "@t3tools/host-files/manifest";
+import { ensurePinnedFile } from "@t3tools/host-files/pinned";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";

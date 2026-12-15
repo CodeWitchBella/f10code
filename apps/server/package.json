@@ -42,6 +42,7 @@
     "@ff-labs/fff-node": "0.11.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@muse-code/sdk": "1.4.6",
+    "@t3tools/host-files": "workspace:*",
     "@t3tools/issue-tracker-jira": "workspace:*",
     "@t3tools/issue-tracker-linear": "workspace:*",
     "@t3tools/provider-acp": "workspace:*",

@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest has no streaming hash, and the root filesystem is too big to hash in memory.
 /**
- * The VM image: the host files (`hostFiles.ts`), and `rootfs.ext4` from `../image`,
+ * The VM image: the host files (`@t3tools/host-files/manifest`), and `rootfs.ext4` from `../image`,
  * built with rootless Podman (by `vp run vm:image`, or by CI for packaged servers to download).
  * Each image has its own folder, `<T3 home>/vm/images/<imageInputsHash>`; beside each file,
  * `<name>.inputs` records what it was made from.
@@ -9,7 +9,6 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeZlib from "node:zlib";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
-import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -21,10 +20,15 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { WEBSITE_URL } from "@t3tools/shared/distribution";
 
 import { findHostTool, SBIN_DIRECTORIES, vmImagesDirectory } from "./availability.ts";
-import { type VmHostFileName, type VmHostFiles, vmHostFiles, vmHostFileUrl } from "./hostFiles.ts";
+import {
+  type VmHostFileName,
+  type VmHostFiles,
+  vmHostFiles,
+  vmHostFileUrl,
+} from "@t3tools/host-files/manifest";
+import { ensurePinnedFile, type OnBytes, sha256Hex } from "@t3tools/host-files/pinned";
 
 export { vmImagesDirectory };
-export * from "./hostFiles.ts";
 
 /** A file of the image's build context. */
 export interface GuestImageSource {
@@ -33,12 +37,6 @@ export interface GuestImageSource {
 }
 
 declare const __T3CODE_VM_GUEST_IMAGE__: ReadonlyArray<GuestImageSource> | undefined;
-
-export interface PinnedFile {
-  readonly url: string;
-  readonly sha256: string;
-  readonly mode: number;
-}
 
 const HOST_FILE_MODES: Readonly<Record<VmHostFileName, number>> = {
   firecracker: 0o755,
@@ -126,14 +124,6 @@ export const guestImageSources = Effect.gen(function* () {
     fs
       .readFileString(path.join(directory, name))
       .pipe(Effect.map((content) => ({ name, content }))),
-  );
-});
-
-const sha256Hex = Effect.fnUntraced(function* (data: string | Uint8Array) {
-  const digest = yield* Digest.Digest;
-  return yield* digest.digestHex(
-    Digest.sha256,
-    typeof data === "string" ? new TextEncoder().encode(data) : data,
   );
 });
 
@@ -233,8 +223,6 @@ export const findGuestImageBuildTools = Effect.fn("guestImage.findBuildTools")(f
 /** Where a build's command output and progress lines go. */
 export type GuestImageOutput = (chunk: Uint8Array) => Effect.Effect<void>;
 
-/** Told the size of each chunk a download receives. */
-type OnBytes = (bytes: number) => Effect.Effect<void>;
 const ignoreBytes: OnBytes = () => Effect.void;
 
 const say = (output: GuestImageOutput, line: string) =>
@@ -268,45 +256,6 @@ export const runImageCommand = Effect.fnUntraced(function* (
     return yield* new VmImageCommandError({ command, exitCode: Number(exitCode) });
   }
   return stdout;
-}, Effect.scoped);
-
-const verify = Effect.fnUntraced(function* (file: string, url: string, expected: string) {
-  const fs = yield* FileSystem.FileSystem;
-  const actual = yield* sha256Hex(yield* fs.readFile(file));
-  if (actual !== expected) return yield* new VmImageChecksumError({ url, expected, actual });
-});
-
-/**
- * Installs `pin` at `target` unless the file there already matches it (one built before records
- * existed is then only recorded); never leaves an unverified file.
- */
-export const ensurePinnedFile = Effect.fn("guestImage.ensurePinnedFile")(function* (
-  target: string,
-  pin: PinnedFile,
-  output: GuestImageOutput,
-  onBytes: OnBytes = ignoreBytes,
-) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  if ((yield* fs.exists(target)) && (yield* sha256Hex(yield* fs.readFile(target))) === pin.sha256) {
-    return "verified" as const;
-  }
-  const staging = yield* fs.makeTempDirectoryScoped({
-    directory: path.dirname(target),
-    prefix: `.${path.basename(target)}-`,
-  });
-  const download = path.join(staging, "download");
-  yield* say(output, `Downloading ${pin.url}`);
-  const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
-  const response = yield* client.get(pin.url);
-  yield* response.stream.pipe(
-    Stream.tap((chunk) => onBytes(chunk.length)),
-    Stream.run(fs.sink(download)),
-  );
-  yield* verify(download, pin.url, pin.sha256);
-  yield* fs.chmod(download, pin.mode);
-  yield* fs.rename(download, target);
-  return "downloaded" as const;
 }, Effect.scoped);
 
 const getRootfsFile = Effect.fnUntraced(function* (url: string, output: GuestImageOutput) {

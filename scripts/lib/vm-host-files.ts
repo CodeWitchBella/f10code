@@ -7,7 +7,7 @@ import {
   type HostFiles,
   HostFilesManifest,
   VM_HOST_FILES_BASE_URL,
-} from "@t3tools/vm-firecracker/image";
+} from "@t3tools/host-files/manifest";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

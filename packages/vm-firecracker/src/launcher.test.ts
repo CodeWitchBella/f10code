@@ -5,8 +5,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { VmHostFilesSource } from "./hostFiles.ts";
-import { TEST_VM_HOST_FILES } from "./hostFiles.testkit.ts";
+import { VmHostFilesSource } from "@t3tools/host-files/manifest";
+import { TEST_VM_HOST_FILES } from "@t3tools/host-files/testing";
 import {
   chooseIsolation,
   COMPATIBLE_LAUNCHER_VERSIONS,

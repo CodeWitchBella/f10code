@@ -20,7 +20,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
-import { DEV_RTC_PEER, DEV_RTC_TEST_PEER } from "@t3tools/vm-firecracker/image";
+import { DEV_RTC_PEER, DEV_RTC_TEST_PEER } from "@t3tools/host-files/manifest";
 
 import * as RtcPeers from "./RtcPeers.ts";
 

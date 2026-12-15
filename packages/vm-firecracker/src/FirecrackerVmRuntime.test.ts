@@ -34,8 +34,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { makeUserConfigDrives } from "./claudeUserConfig.ts";
 import * as FirecrackerVmRuntime from "./FirecrackerVmRuntime.ts";
 import { currentImageDirectory } from "./guestImage.ts";
-import { vmHostFiles, VmHostFilesSource } from "./hostFiles.ts";
-import { TEST_VM_HOST_FILES } from "./hostFiles.testkit.ts";
+import { vmHostFiles, VmHostFilesSource } from "@t3tools/host-files/manifest";
+import { TEST_VM_HOST_FILES } from "@t3tools/host-files/testing";
 import { GUEST_AGENT_BUILD_PATH } from "./guestAgentDrive.ts";
 import {
   COMPATIBLE_LAUNCHER_VERSIONS,

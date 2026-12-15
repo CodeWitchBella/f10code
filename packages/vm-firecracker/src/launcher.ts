@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { vmHostFiles } from "./hostFiles.ts";
+import { vmHostFiles } from "@t3tools/host-files/manifest";
 import type { BrokerHostReport, LauncherRun, VmBrokerHost } from "./vmBroker.ts";
 
 export const LAUNCHER = "f10-vm-launch";

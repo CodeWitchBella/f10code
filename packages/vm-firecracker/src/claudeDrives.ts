@@ -13,10 +13,11 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient } from "effect/http";
+import { ensurePinnedFile } from "@t3tools/host-files/pinned";
 
 import { findHostTool } from "./availability.ts";
 import { verifyClaudeManifest } from "./claudeSignature.ts";
-import { ensurePinnedFile, runImageCommand } from "./guestImage.ts";
+import { runImageCommand } from "./guestImage.ts";
 
 export const CLAUDE_RELEASES = "https://downloads.claude.ai/claude-code-releases";
 /** What a version must look like: it becomes part of a URL and a file name. */
@@ -196,7 +197,7 @@ export const makeClaudeDrives = Effect.fnUntraced(function* (options: {
       quiet,
     ).pipe(
       Effect.mapError((cause) =>
-        fail(cause._tag === "VmImageChecksumError" ? "checksum" : "download")(cause),
+        fail(cause._tag === "PinnedFileChecksumError" ? "checksum" : "download")(cause),
       ),
     );
     const drive = path.join(staging, `drive${DRIVE_SUFFIX}`);

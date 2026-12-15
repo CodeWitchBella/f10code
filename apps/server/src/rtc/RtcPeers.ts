@@ -12,10 +12,10 @@ import { filterCandidates } from "@t3tools/shared/rtc/sdp";
 import {
   bundledRtcPeerFile,
   DEV_RTC_PEER,
-  ensurePinnedFile,
   type RtcPeerFileName,
   vmHostFileUrl,
-} from "@t3tools/vm-firecracker/image";
+} from "@t3tools/host-files/manifest";
+import { ensurePinnedFile } from "@t3tools/host-files/pinned";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -185,7 +185,7 @@ const locateRtcPeer = Effect.fn("RtcPeers.locate")(function* (downloadTo: string
     Effect.mapError((error) =>
       typeof error === "string"
         ? error
-        : error._tag === "VmImageChecksumError"
+        : error._tag === "PinnedFileChecksumError"
           ? `checksum_mismatch ${url}`
           : `download_failed ${url}: ${error.message}`,
     ),

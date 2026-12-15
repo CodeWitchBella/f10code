@@ -13,7 +13,6 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import {
   buildGuestImage,
   downloadRootfs,
-  ensurePinnedFile,
   GUEST_IMAGE_FILES,
   guestImageInputs,
   guestImageSources,
@@ -21,13 +20,8 @@ import {
   rootfsInputsHash,
   staleGuestImageFiles,
 } from "./guestImage.ts";
-import { TEST_VM_HOST_FILES } from "./hostFiles.testkit.ts";
+import { TEST_VM_HOST_FILES } from "@t3tools/host-files/testing";
 
-const KERNEL = "kernel image v1\n";
-const KERNEL_SHA256 = "fa082f4d0b4a6a8b7b335f103f6d09238d9b360af58d3996d3ca834198a6cf19";
-const TAMPERED = "tampered\n";
-const TAMPERED_SHA256 = "92e78d0b032962f47792a9fa95fd981ef63e1e3ef074d536d6304c75eddbe29f";
-const kernelPin = { url: "https://example.test/vmlinux", sha256: KERNEL_SHA256, mode: 0o644 };
 const quiet = () => Effect.void;
 const SOURCES = [
   { name: "Containerfile", content: "FROM scratch\n" },
@@ -51,81 +45,8 @@ const tempDir = Effect.gen(function* () {
   return yield* fs.makeTempDirectoryScoped({ prefix: "vm-image-test-" });
 });
 
-describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFile", () => {
+describe.runIf(HostProcess.Platform.defaultValue() === "linux")("guestImage", () => {
   it.layer(Layer.merge(NodeServices.layer, Digest.layerWebCrypto))((it) => {
-    it.effect("downloads a missing file, verifies it and installs it", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const dir = yield* tempDir;
-        const target = path.join(dir, "vmlinux");
-        const http = serving(KERNEL);
-
-        const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
-          Effect.provide(http.layer),
-        );
-
-        assert.equal(result, "downloaded");
-        assert.deepStrictEqual(http.requests, ["https://example.test/vmlinux"]);
-        assert.equal(yield* fs.readFileString(target), KERNEL);
-        assert.equal((yield* fs.stat(target)).mode & 0o777, 0o644);
-        assert.deepStrictEqual(yield* fs.readDirectory(dir), ["vmlinux"]);
-      }),
-    );
-
-    it.effect("skips the download when the installed file already matches the pin", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const target = path.join(yield* tempDir, "vmlinux");
-        yield* fs.writeFileString(target, KERNEL);
-        const http = serving(KERNEL);
-
-        const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
-          Effect.provide(http.layer),
-        );
-
-        assert.equal(result, "verified");
-        assert.deepStrictEqual(http.requests, []);
-      }),
-    );
-
-    it.effect("replaces an installed file that no longer matches the pin", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const target = path.join(yield* tempDir, "vmlinux");
-        yield* fs.writeFileString(target, TAMPERED);
-        const http = serving(KERNEL);
-
-        const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
-          Effect.provide(http.layer),
-        );
-
-        assert.equal(result, "downloaded");
-        assert.equal(yield* fs.readFileString(target), KERNEL);
-      }),
-    );
-
-    it.effect("refuses a download that does not match the pin and leaves nothing behind", () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const dir = yield* tempDir;
-        const http = serving(TAMPERED);
-
-        const error = yield* ensurePinnedFile(path.join(dir, "vmlinux"), kernelPin, quiet).pipe(
-          Effect.provide(http.layer),
-          Effect.flip,
-        );
-
-        assert.equal(error._tag, "VmImageChecksumError");
-        assert.include(error.message, KERNEL_SHA256);
-        assert.include(error.message, TAMPERED_SHA256);
-        assert.deepStrictEqual(yield* fs.readDirectory(dir), []);
-      }),
-    );
-
     it.effect("installs the published root filesystem only when it matches its manifest", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

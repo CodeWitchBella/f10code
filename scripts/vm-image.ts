@@ -13,8 +13,8 @@ import {
   imageDirectoryFor,
   staleGuestImageFiles,
   pinnedHostFile,
-  VM_HOST_FILE_NAMES,
 } from "@t3tools/vm-firecracker/image";
+import { VM_HOST_FILE_NAMES } from "@t3tools/host-files/manifest";
 import { buildGuestAgent } from "@t3tools/vm-firecracker/agent";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";

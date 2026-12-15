@@ -47,7 +47,7 @@ const vmGuestAgent =
 // them. A bundle without one downloads no VM image and no RTC sidecar.
 const vmHostFilesPath =
   process.env.T3CODE_VM_HOST_FILES ||
-  NodePath.join(import.meta.dirname, "../../packages/vm-firecracker/host-files.json");
+  NodePath.join(import.meta.dirname, "../../packages/host-files/host-files.json");
 const vmHostFiles = NodeFS.existsSync(vmHostFilesPath)
   ? JSON.parse(NodeFS.readFileSync(vmHostFilesPath, "utf8"))
   : null;

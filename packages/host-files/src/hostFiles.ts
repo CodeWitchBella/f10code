@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema";
  */
 export const VM_HOST_FILE_NAMES = ["firecracker", "f10-vm-launch", "bwrap", "vmlinux"] as const;
 export type VmHostFileName = (typeof VM_HOST_FILE_NAMES)[number];
-export const RTC_PEER_FILE_NAMES = ["f10-rtc-peer", "f10-rtc-peer-arm64"] as const;
+const RTC_PEER_FILE_NAMES = ["f10-rtc-peer", "f10-rtc-peer-arm64"] as const;
 export type RtcPeerFileName = (typeof RTC_PEER_FILE_NAMES)[number];
 export const HOST_FILE_NAMES = [...VM_HOST_FILE_NAMES, ...RTC_PEER_FILE_NAMES] as const;
 export type HostFileName = (typeof HOST_FILE_NAMES)[number];

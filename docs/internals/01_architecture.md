@@ -22,6 +22,9 @@ but its renderer follows the same boundary.
 - **VM runtime (`packages/vm-firecracker`).** The Firecracker VMs of VM threads and the proxy that
   is their only way out. The server still owns the thread, its repository and its credentials. See
   [VM threads](./18_vm-threads.md).
+- **Host files (`packages/host-files`).** The binaries the fork builds with Nix and servers download
+  at first use (VM host files, the RTC sidecar): their manifest, the bundle's sha256 pins and the
+  pinned downloader. VMs and RTC both use it, so neither depends on the other.
 
 ## Settings ownership
 

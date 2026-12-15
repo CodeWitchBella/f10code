@@ -6,7 +6,7 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { HOST_FILE_NAMES, vmHostFileUrl } from "@t3tools/vm-firecracker/image";
+import { HOST_FILE_NAMES, vmHostFileUrl } from "@t3tools/host-files/manifest";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";

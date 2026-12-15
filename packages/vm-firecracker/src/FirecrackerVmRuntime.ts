@@ -47,7 +47,7 @@ import {
   type VmHostTools,
 } from "./availability.ts";
 import { currentImageDirectory } from "./guestImage.ts";
-import { VmHostFilesSource } from "./hostFiles.ts";
+import { VmHostFilesSource } from "@t3tools/host-files/manifest";
 import { markImageUsed, sweepImageFolders } from "./imageFolders.ts";
 import {
   apiAnswers,

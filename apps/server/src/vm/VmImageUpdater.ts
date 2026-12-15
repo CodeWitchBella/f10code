@@ -14,11 +14,10 @@ import {
   imageDirectoryFor,
   staleGuestImageFiles,
   VM_HOST_BINARIES,
-  VM_HOST_FILES_BUNDLED,
   VM_ROOTFS_BASE_URL,
-  vmHostFiles,
   vmImagesDirectory,
 } from "@t3tools/vm-firecracker/image";
+import { VM_HOST_FILES_BUNDLED, vmHostFiles } from "@t3tools/host-files/manifest";
 import { SandboxMode } from "@t3tools/shared/SandboxMode";
 import { VmImageGate } from "@t3tools/vm-firecracker/runtime";
 import * as Cause from "effect/Cause";
