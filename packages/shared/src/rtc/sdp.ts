@@ -1,7 +1,7 @@
 // SDP helpers for signaling. The SDP travels sealed, so filtering candidates is about size (ntfy
 // refuses bodies above 4,079 bytes), not secrecy.
 
-/** Each Pion host candidate adds about 104–131 bytes to the sealed body. */
+/** A Pion host candidate line, with ufrag, generation and CRLF, is about 100–132 bytes. */
 const RTC_MAX_CANDIDATES = 8;
 
 const parseIpv4 = (address: string): ReadonlyArray<number> | undefined => {

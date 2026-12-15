@@ -958,7 +958,7 @@ const make = Effect.gen(function* () {
     if (context.config.topicPrefix !== current.rtcSignaling.topicPrefix) {
       return yield* fail("unavailable");
     }
-    // No offer could be answered; the status shows why, as the web client's copy for this says.
+    // No offer can be answered. Clients older than `transportStarting` can't show why while it starts.
     if (Option.getOrElse(yield* Stream.runHead(peers.transport), () => "ok") !== "ok") {
       return yield* fail("unavailable");
     }
