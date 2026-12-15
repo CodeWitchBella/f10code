@@ -73,7 +73,18 @@ export const ensurePinnedFile = Effect.fn("pinnedFile.ensure")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if ((yield* fs.exists(target)) && (yield* sha256Hex(yield* fs.readFile(target))) === pin.sha256) {
-    if (((yield* fs.stat(target)).mode & 0o777) !== pin.mode) yield* fs.chmod(target, pin.mode);
+    // A symlink (say into a read-only /nix/store) keeps its target's mode. A file that verifies
+    // stays usable when its mode can't be fixed; one that should run and can't fails at spawn.
+    const info = yield* fs.lstat(target);
+    if (info.type !== "SymbolicLink" && (info.mode & 0o777) !== pin.mode) {
+      yield* fs
+        .chmod(target, pin.mode)
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not set a pinned file's mode", { target, error }),
+          ),
+        );
+    }
     return "verified" as const;
   }
   const staging = yield* fs.makeTempDirectoryScoped({

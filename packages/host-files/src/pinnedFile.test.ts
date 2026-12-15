@@ -77,6 +77,26 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ensurePinnedFil
       }),
     );
 
+    it.effect("leaves the mode of a symlinked file that matches the pin alone", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* tempDir;
+        // Stands in for a read-only /nix/store file, whose mode can't be changed.
+        const store = path.join(dir, "store-vmlinux");
+        yield* fs.writeFileString(store, KERNEL, { mode: 0o444 });
+        const target = path.join(dir, "vmlinux");
+        yield* fs.symlink(store, target);
+
+        const result = yield* ensurePinnedFile(target, kernelPin, quiet).pipe(
+          Effect.provide(serving(KERNEL).layer),
+        );
+
+        assert.equal(result, "verified");
+        assert.equal((yield* fs.stat(store)).mode & 0o777, 0o444);
+      }),
+    );
+
     it.effect("replaces an installed file that no longer matches the pin", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
