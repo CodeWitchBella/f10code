@@ -542,6 +542,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   let failures = 0;
   let retryAtMillis = 0;
   let spawnFailed = false;
+  /** True while the supervisor finds the sidecar, which can mean downloading it. */
+  let locating = false;
   /** Processes in a row that died before `HEALTHY_MS`. */
   let earlyCrashes = 0;
   const unavailable = yield* SubscriptionRef.make(false);
@@ -607,7 +609,19 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       }),
     );
 
-  const acquire = Semaphore.withPermit(
+  /** Why an offer finds no process: still being found or downloaded, or not starting. */
+  const refused = Effect.gen(function* () {
+    return yield* new RtcPeerError({
+      stage: "answer",
+      reason: locating || (yield* SubscriptionRef.get(unavailable)) ? "unavailable" : "failed",
+    });
+  });
+
+  /**
+   * The running process, or undefined when one may be started now. Whoever first sees a process
+   * dead counts it toward the backoff.
+   */
+  const settle = Semaphore.withPermit(
     lock,
     Effect.gen(function* () {
       if (current?.alive) return current;
@@ -627,48 +641,71 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
         yield* publishHealth;
       }
       if (!wanted) return yield* new RtcPeerError({ stage: "answer", reason: "closed" });
-      const now = clock.currentTimeMillisUnsafe();
-      if (now < retryAtMillis) {
-        return yield* new RtcPeerError({
-          stage: "answer",
-          reason: (yield* SubscriptionRef.get(unavailable)) ? "unavailable" : "failed",
-        });
-      }
-      const { locate } = options;
-      if (locate === undefined) {
-        if (!spawnFailed) {
-          yield* Effect.logWarning(
-            "RTC needs a Linux server (x64 or arm64); encrypted connections are off",
-          );
-        }
-        spawnFailed = true;
-        yield* publishHealth;
-        return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
-      }
-      const spawned = yield* Effect.result(Effect.flatMap(locate, spawn));
-      if (spawned._tag === "Failure") {
-        backOff(now);
-        // Retried in the background while RTC is on: only the first failure in a row is logged.
-        if (!spawnFailed) {
-          yield* Effect.logWarning("RTC peer process could not start; offers are dropped", {
-            failure: spawned.failure,
-          });
-        }
-        spawnFailed = true;
-        yield* publishHealth;
-        return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
-      }
-      return spawned.success;
+      if (clock.currentTimeMillisUnsafe() < retryAtMillis) return yield* refused;
+      return undefined;
     }),
+  );
+
+  const startFailed = Effect.fn("RtcPeers.startFailed")(function* (failure: SpawnFailure) {
+    backOff(clock.currentTimeMillisUnsafe());
+    // Retried in the background while RTC is on: only the first failure in a row is logged.
+    if (!spawnFailed) {
+      yield* Effect.logWarning("RTC peer process could not start; offers are dropped", {
+        failure,
+      });
+    }
+    spawnFailed = true;
+    yield* publishHealth;
+    return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
+  });
+
+  /** Only the supervisor starts processes, so only it ever waits on a download. */
+  const start = Effect.gen(function* () {
+    const running = yield* settle;
+    if (running !== undefined) return running;
+    const { locate } = options;
+    if (locate === undefined) {
+      if (!spawnFailed) {
+        yield* Effect.logWarning(
+          "RTC needs a Linux server (x64 or arm64); encrypted connections are off",
+        );
+      }
+      spawnFailed = true;
+      yield* publishHealth;
+      return yield* new RtcPeerError({ stage: "answer", reason: "unavailable" });
+    }
+    // Outside the lock and with no overall cap: a slow link must be able to finish the download.
+    locating = true;
+    const located = yield* Effect.result(locate).pipe(
+      Effect.ensuring(Effect.sync(() => (locating = false))),
+    );
+    if (located._tag === "Failure") return yield* startFailed(located.failure);
+    return yield* Semaphore.withPermit(
+      lock,
+      Effect.gen(function* () {
+        if (!wanted) return yield* new RtcPeerError({ stage: "answer", reason: "closed" });
+        const spawned = yield* Effect.result(spawn(located.success));
+        if (spawned._tag === "Failure") return yield* startFailed(spawned.failure);
+        return spawned.success;
+      }),
+    );
+  });
+
+  /** What an offer uses: the running process, never one it has to wait to find or download. */
+  const acquire = settle.pipe(
+    Effect.filterOrElse(
+      (sidecar): sidecar is Sidecar => sidecar !== undefined,
+      () => refused,
+    ),
   );
 
   /**
    * Keeps a process running while RTC is wanted, so the status is right before any offer: a
-   * failed spawn or a crash is retried once its backoff has passed. Offers may spawn it too.
+   * failed spawn or a crash is retried once its backoff has passed.
    */
   const supervise = Effect.gen(function* () {
     for (;;) {
-      const acquired = yield* Effect.result(acquire).pipe(
+      const acquired = yield* Effect.result(start).pipe(
         // A defect must not end the retries; interruption (RTC off) still does.
         Effect.catchCauseIf(
           (cause) => !Cause.hasInterruptsOnly(cause),
@@ -730,7 +767,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       wanted = true;
       return FiberHandle.run(supervisor, supervise, { onlyIfMissing: true }).pipe(Effect.asVoid);
     }),
-    Effect.forkIn(layerScope),
+    // So the first start holds the lock before any offer can find no process.
+    Effect.forkIn(layerScope, { startImmediately: true }),
   );
   yield* Effect.addFinalizer(() => stop);
 
