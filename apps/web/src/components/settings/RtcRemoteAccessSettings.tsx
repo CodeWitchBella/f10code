@@ -433,6 +433,7 @@ export function RtcRemoteAccessSettings({
     m,
   ).data;
   const enabled = useEnvironmentSettings(environmentId, (s) => s.rtcRemoteAccessEnabled);
+  const resolveMdns = useEnvironmentSettings(environmentId, (s) => s.rtcResolveMdns);
   const signaling: RtcSignalingSettings = useEnvironmentSettings(
     environmentId,
     (s) => s.rtcSignaling,
@@ -631,6 +632,18 @@ export function RtcRemoteAccessSettings({
               setWebAppUrlInvalid(!valid);
               if (valid && trimmed !== signaling.webAppUrl) save({ webAppUrl: trimmed });
             }}
+          />
+        }
+      />
+      <SettingsRow
+        title={gt`Resolve local network names (mDNS)`}
+        description={gt`Browsers hide LAN addresses behind random .local names. Resolving them sends multicast DNS queries on this server's network. When off, connections rely on the browser reaching this server first, which works on a LAN, Tailscale or a public address.`}
+        control={
+          <Switch
+            checked={resolveMdns}
+            disabled={!canWriteAccess}
+            aria-label={gt`Resolve local network names (mDNS)`}
+            onCheckedChange={(next) => void updateSettings({ rtcResolveMdns: next })}
           />
         }
       />

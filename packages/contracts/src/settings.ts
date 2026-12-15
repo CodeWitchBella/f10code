@@ -1538,6 +1538,8 @@ export const ServerSettings = Schema.Struct({
   /** Experimental: end-to-end encrypted remote access over WebRTC, signaled through ntfy. */
   rtcRemoteAccessEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   rtcSignaling: RtcSignalingSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Off: the WebRTC peer sends no multicast DNS queries for browsers' `.local` candidates. */
+  rtcResolveMdns: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
@@ -2299,6 +2301,7 @@ export const ServerSettingsPatch = Schema.Struct({
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
   rtcRemoteAccessEnabled: Schema.optionalKey(Schema.Boolean),
   rtcSignaling: Schema.optionalKey(RtcSignalingSettingsPatch),
+  rtcResolveMdns: Schema.optionalKey(Schema.Boolean),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
@@ -2484,7 +2487,8 @@ export function requiredScopesForServerSettingsPatch(
       key === "enablePreviewTunnel" ||
       // Who can reach this environment from outside, and through which signaling server.
       key === "rtcRemoteAccessEnabled" ||
-      key === "rtcSignaling"
+      key === "rtcSignaling" ||
+      key === "rtcResolveMdns"
     ) {
       changesAccess = true;
     } else if (

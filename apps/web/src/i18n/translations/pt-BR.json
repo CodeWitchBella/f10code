@@ -18932,6 +18932,8 @@
   "0dac4fdc381b0fe8": "URL do aplicativo web",
   "a7d9bf1a76569a63": "Sugerida a partir do endereço HTTPS deste ambiente e salva com sua primeira alteração aqui. Os links de pareamento abrem lá.",
   "a65e487c37e31950": "O aplicativo web F10 Code auto-hospedado que abre os links de pareamento. HTTPS, ou http para esta máquina.",
+  "8e3cc1d00a0aac8f": "Resolver nomes da rede local (mDNS)",
+  "996e45782f8892ab": "Os navegadores escondem endereços da LAN atrás de nomes .local aleatórios. Para resolvê-los, este servidor envia consultas DNS multicast na sua rede. Desativado, as conexões dependem de o navegador alcançar este servidor primeiro, o que funciona em uma LAN, no Tailscale ou com um endereço público.",
   "8b448e4af5d0808b": "Testar sinalização",
   "8fddf8c93d18d4a6": "Verifica o servidor ntfy, o token e as regras de acesso salvos, também com as conexões criptografadas desativadas.",
   "d0efadf4a27f8c97": "Primeiro salve o servidor ntfy e seu token.",

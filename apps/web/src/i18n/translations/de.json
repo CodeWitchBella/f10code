@@ -18931,6 +18931,8 @@
   "0dac4fdc381b0fe8": "Web-App-URL",
   "a7d9bf1a76569a63": "Aus der HTTPS-Adresse dieser Umgebung vorgeschlagen und mit deiner ersten Änderung hier gespeichert. Kopplungslinks öffnen sich dort.",
   "a65e487c37e31950": "Die selbst gehostete F10 Code Web-App, die Kopplungslinks öffnet. HTTPS oder http zu diesem Rechner.",
+  "8e3cc1d00a0aac8f": "Lokale Netzwerknamen auflösen (mDNS)",
+  "996e45782f8892ab": "Browser verbergen LAN-Adressen hinter zufälligen .local-Namen. Um sie aufzulösen, sendet dieser Server Multicast-DNS-Anfragen in sein Netzwerk. Ist es aus, müssen Verbindungen darauf bauen, dass der Browser diesen Server zuerst erreicht – das klappt im LAN, über Tailscale oder an einer öffentlichen Adresse.",
   "8b448e4af5d0808b": "Signalisierung testen",
   "8fddf8c93d18d4a6": "Prüft den gespeicherten ntfy-Server, das Token und die Zugriffsregeln, auch wenn verschlüsselte Verbindungen aus sind.",
   "d0efadf4a27f8c97": "Speichern Sie zuerst den ntfy-Server und sein Token.",

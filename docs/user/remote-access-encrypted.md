@@ -61,6 +61,8 @@ On the computer you want to reach, open **Settings → Sharing & access** and fi
 3. Enter the **Web app URL**: the address of your self-hosted web app that opens pairing links. It must be HTTPS (or `localhost`).
 4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or an anonymous user that can read mailboxes. **Test** works once the ntfy server and token are saved, even before you turn encrypted connections on.
 
+**Resolve local network names (mDNS)** is on by default: browsers hide LAN addresses behind random `.local` names, and the computer sends multicast DNS queries on its network to resolve them. Turn it off if you don't want that traffic; connections then rely on the device reaching the computer first, which still works on a LAN, a tailnet or a public address.
+
 Changing these settings needs access-management permission on that computer. Turning it off closes every encrypted connection to it right away.
 
 The first time you turn it on, the computer downloads a small helper (about 10 MB) from f10code.app that handles the encrypted connections, so it needs internet access once. Encrypted connections work on Linux computers (x86-64 and ARM64) only.

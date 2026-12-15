@@ -483,7 +483,13 @@ const make = Effect.gen(function* () {
     });
     yield* Effect.gen(function* () {
       const admitted = yield* input.admit;
-      const peer = yield* peers.answer(input.offer.sdp);
+      const resolveMdns = yield* settings.getSettings.pipe(
+        Effect.map((current) => current.rtcResolveMdns),
+        Effect.orElseSucceed(() => true),
+      );
+      const peer = yield* peers.answer(input.offer.sdp, {
+        mdns: resolveMdns ? "query-only" : "off",
+      });
       const authorized = yield* input.authorize(peer.answerSdp, admitted);
       const { sessionId } = authorized.session;
       if (sessionId !== reservation) {

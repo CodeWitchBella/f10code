@@ -45,7 +45,7 @@ import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { layer as layerEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
-import { RtcPeerError, RtcPeers } from "./RtcPeers.ts";
+import { RtcPeerError, RtcPeers, type RtcAnswerOptions } from "./RtcPeers.ts";
 import * as RtcSignaling from "./RtcSignaling.ts";
 
 const NTFY_URL = "https://ntfy.test";
@@ -166,14 +166,16 @@ const makeHarness = Effect.gen(function* () {
   const routeEnds = yield* Deferred.make<void>();
   const unansweredGiveUp = yield* Deferred.make<void>();
   let peersBuilt = 0;
+  const mdnsModes: Array<RtcAnswerOptions["mdns"]> = [];
   const transportUnavailable = yield* SubscriptionRef.make(false);
 
   const peers = Layer.succeed(RtcPeers, {
     unavailable: SubscriptionRef.changes(transportUnavailable),
     unsupported: false,
-    answer: (sdp: string) =>
+    answer: (sdp: string, options?: RtcAnswerOptions) =>
       Effect.gen(function* () {
         peersBuilt += 1;
+        mdnsModes.push(options?.mdns);
         if (sdp === REJECTED_SDP) {
           return yield* new RtcPeerError({ stage: "answer", reason: "failed" });
         }
@@ -236,6 +238,7 @@ const makeHarness = Effect.gen(function* () {
   return {
     ntfy,
     peersBuilt: () => peersBuilt,
+    mdnsModes,
     peersClosed,
     served,
     transportUnavailable,
@@ -402,6 +405,10 @@ describe("RtcSignaling", () => {
           assert.strictEqual(paired.proofKeyThumbprint, client.kid);
           assert.strictEqual(yield* unspentLinks, 0);
 
+          // The setting applies to the next offer, without restarting signaling.
+          yield* (yield* ServerSettingsService.ServerSettingsService).updateSettings({
+            rtcResolveMdns: false,
+          });
           const reconnect = yield* exchange((answer as { mb: string }).mb, (reply) =>
             Effect.flatMap(Clock.currentTimeMillis, (iat) =>
               sealMessage({
@@ -430,6 +437,7 @@ describe("RtcSignaling", () => {
           });
           assert.strictEqual(resumed.typ, "answer");
           assert.strictEqual((yield* Queue.take(harness.served)).sessionId, paired.sessionId);
+          assert.deepStrictEqual(harness.mdnsModes, ["query-only", "off"]);
 
           yield* Deferred.succeed(harness.routeEnds, undefined);
           const closed = [

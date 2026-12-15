@@ -20318,6 +20318,8 @@
   "0dac4fdc381b0fe8": "Adres URL aplikacji webowej",
   "a7d9bf1a76569a63": "Zaproponowany na podstawie adresu HTTPS tego środowiska i zapisany przy pierwszej zmianie tutaj. Tam otwierają się linki parowania.",
   "a65e487c37e31950": "Samodzielnie hostowana aplikacja webowa F10 Code, która otwiera linki parowania. HTTPS lub http do tego komputera.",
+  "8e3cc1d00a0aac8f": "Rozwiązuj nazwy sieci lokalnej (mDNS)",
+  "996e45782f8892ab": "Przeglądarki ukrywają adresy LAN za losowymi nazwami .local. Aby je rozwiązać, ten serwer wysyła zapytania multicast DNS w swojej sieci. Po wyłączeniu połączenia zależą od tego, czy przeglądarka pierwsza dotrze do tego serwera, co działa w sieci LAN, przez Tailscale lub pod adresem publicznym.",
   "8b448e4af5d0808b": "Testuj sygnalizację",
   "8fddf8c93d18d4a6": "Sprawdza zapisany serwer ntfy, token i reguły dostępu, także gdy połączenia szyfrowane są wyłączone.",
   "d0efadf4a27f8c97": "Najpierw zapisz serwer ntfy i jego token.",

@@ -18701,6 +18701,8 @@
   "0dac4fdc381b0fe8": "Web app URL",
   "a7d9bf1a76569a63": "Suggested from this environment's HTTPS address and saved with your first change here. Pairing links open there.",
   "a65e487c37e31950": "The self-hosted F10 Code web app that opens pairing links. HTTPS, or http to this machine.",
+  "8e3cc1d00a0aac8f": "Resolve local network names (mDNS)",
+  "996e45782f8892ab": "Browsers hide LAN addresses behind random .local names. Resolving them sends multicast DNS queries on this server's network. When off, connections rely on the browser reaching this server first, which works on a LAN, Tailscale or a public address.",
   "8b448e4af5d0808b": "Test signaling",
   "8fddf8c93d18d4a6": "Checks the saved ntfy server, token and access rules, also while encrypted connections are off.",
   "d0efadf4a27f8c97": "Save the ntfy server and its token first.",
