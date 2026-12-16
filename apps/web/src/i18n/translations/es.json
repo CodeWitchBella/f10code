@@ -18902,7 +18902,7 @@
   "50c0b8e15e4edaf2": "No se pudieron copiar los comandos",
   "93d9146defc055e3": "No se pudo probar la señalización",
   "b3d0bcac7d6df719": "La prueba no se ejecutó.",
-  "b73270b78debbbe5": "Accede a este entorno desde dispositivos emparejados mediante una conexión directa cifrada, establecida a través de tu propio servidor ntfy. Los chats y terminales funcionan; los archivos, imágenes y vistas previas aún necesitan una dirección directa.",
+  "4648279c99f9e54a": "Accede a este entorno desde dispositivos emparejados mediante una conexión directa cifrada, establecida a través de tu propio servidor ntfy. Los chats, terminales, archivos e imágenes funcionan; las vistas previas del navegador, la voz y el HTML de los agentes aún necesitan una dirección directa.",
   "360f04158e2770a2": "Permitir conexiones cifradas",
   "1c0f2bb184fe4991": "Permitir conexiones cifradas de extremo a extremo",
   "18ab8983202b97d0": "Servidor ntfy",

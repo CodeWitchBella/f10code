@@ -520,7 +520,7 @@ export function RtcRemoteAccessSettings({
           <T>Experimental</T>
         </Badge>
       }
-      description={gt`Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats and terminals work; files, images and previews still need a direct address.`}
+      description={gt`Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats, terminals, files and images work; browser previews, voice and agent HTML still need a direct address.`}
     >
       <SettingsRow
         title={gt`Allow encrypted connections`}
