@@ -10,7 +10,7 @@ import type { HttpClient } from "effect/http";
 
 import { issueWebSocketTicketWithFallback } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
-import { type PreparedConnection, preparedHttpAvailable } from "../connection/model.ts";
+import { type PreparedConnection, preparedRtcLimited } from "../connection/model.ts";
 import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as DpopSigner from "../dpopSigner.ts";
 import {
@@ -56,7 +56,8 @@ export const resolveDeviceHubAccess = Effect.fn("clientRuntime.state.resolveDevi
     readonly prepared: PreparedConnection;
     readonly hubBasePath: string;
   }): Effect.fn.Return<DeviceHubAccess, RemoteEnvironmentRequestError, HttpClient.HttpClient> {
-    if (!preparedHttpAvailable(input.prepared)) {
+    // Its streams are WebSockets, which RTC routes don't carry yet.
+    if (preparedRtcLimited(input.prepared)) {
       return yield* new RemoteEnvironmentHttpUnavailableError();
     }
     const httpBase = environmentEndpointUrl(input.prepared.httpBaseUrl, input.hubBasePath);

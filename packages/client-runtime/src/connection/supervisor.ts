@@ -36,6 +36,7 @@ import {
 import * as RpcSession from "../rpc/session.ts";
 import { RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
 import { keepReasonBeforeRateLimit } from "../rtc/failures.ts";
+import type { RtcHttpLink } from "../rtc/httpLink.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -548,6 +549,32 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   });
 
   // Renames arrive as config snapshots on the live session, so they show without a reconnect.
+  /**
+   * Republishes the lease's prepared connection with HTTP marked available while its RTC link is
+   * ready. `lease.prepared` itself stays without HTTP: host checks never go over the channel.
+   */
+  const followRtcHttp = (lease: ConnectedLease, link: RtcHttpLink) =>
+    Stream.callback<boolean>((queue) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          Queue.offerUnsafe(queue, link.available());
+          return link.subscribe(() => Queue.offerUnsafe(queue, link.available()));
+        }),
+        (unsubscribe) => Effect.sync(unsubscribe),
+      ),
+    ).pipe(
+      Stream.changes,
+      Stream.runForEach((available) =>
+        isLiveLease(lease).pipe(
+          Effect.flatMap((live) => {
+            if (!live) return Effect.void;
+            const { http: _unavailable, ...withHttp } = lease.prepared;
+            return setLease(prepared, Option.some(available ? withHttp : lease.prepared));
+          }),
+        ),
+      ),
+    );
+
   const followServerLabel = (
     follow: NonNullable<EnvironmentSupervisorOptions["followLabel"]>,
     lease: ConnectedLease,
@@ -1455,6 +1482,9 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }
     if (options?.followLabel !== undefined) {
       yield* followServerLabel(options.followLabel, connectedLease).pipe(Effect.forkScoped);
+    }
+    if (connectedLease.prepared.rtcHttp !== undefined) {
+      yield* followRtcHttp(connectedLease, connectedLease.prepared.rtcHttp).pipe(Effect.forkScoped);
     }
     yield* setState({
       desired: true,

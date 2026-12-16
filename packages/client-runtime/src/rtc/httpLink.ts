@@ -1,0 +1,199 @@
+// An RTC route's HTTP: the current peer's executor, whether HTTP is usable, and a `fetch` for URLs
+// under the route's base URL. First-party requests call it directly; the host's bridge (the web
+// Service Worker) serves the browser's own loads (img, video, frames) from the same executor.
+import type { EnvironmentId } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
+
+import { makeRtcHttpExecutor, type RtcHttpBody, type RtcHttpExecutor } from "./httpExecutor.ts";
+import type { RtcPeer } from "./peer.ts";
+
+export class RtcHttpBridge extends Context.Service<
+  RtcHttpBridge,
+  {
+    /** Absolute URL under which the page loads this environment's HTTP. */
+    readonly baseUrl: (environmentId: EnvironmentId) => string;
+    /**
+     * Serves the browser's loads under `baseUrl` with `executor` until the returned function runs.
+     * `onReady(true)` once those loads work (the Service Worker controls the page).
+     */
+    readonly attach: (
+      environmentId: EnvironmentId,
+      executor: RtcHttpExecutor,
+      onReady: (ready: boolean) => void,
+    ) => () => void;
+  }
+>()("@t3tools/client-runtime/rtc/httpLink/RtcHttpBridge") {}
+
+export interface RtcHttpLink {
+  /** `fetch` for URLs under the route's base URL; it never sends a `ReadableStream` body. */
+  readonly fetch: typeof globalThis.fetch;
+  /** `fetch` with upload progress, for a Blob that is read in slices as the channel takes it. */
+  readonly upload: (input: {
+    readonly url: string;
+    readonly method: string;
+    readonly headers: HeadersInit;
+    readonly body: Blob;
+    readonly signal?: AbortSignal | undefined;
+    readonly onUploadProgress?: ((sentBytes: number) => void) | undefined;
+  }) => Promise<Response>;
+  /** The "http" channel is open and the host's bridge is ready. */
+  readonly available: () => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
+}
+
+const unavailable = () => new TypeError("RTC HTTP: not connected");
+
+const encoder = new TextEncoder();
+
+async function requestBody(
+  body: BodyInit | null | undefined,
+  headers: Headers,
+): Promise<RtcHttpBody | undefined> {
+  if (body === null || body === undefined) return undefined;
+  const setType = (type: string) => {
+    if (type !== "" && !headers.has("content-type")) headers.set("content-type", type);
+  };
+  if (typeof body === "string") {
+    setType("text/plain;charset=UTF-8");
+    return encoder.encode(body);
+  }
+  if (body instanceof Blob) {
+    setType(body.type);
+    return body;
+  }
+  if (body instanceof ArrayBuffer) return new Uint8Array(body.slice(0));
+  if (ArrayBuffer.isView(body)) {
+    return new Uint8Array(body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength));
+  }
+  if (body instanceof ReadableStream) {
+    throw new TypeError("RTC HTTP: stream request bodies are not supported");
+  }
+  // FormData and URLSearchParams: let the platform serialize them and pick the content type.
+  const serialized = new Request("http://rtc.invalid/", { method: "POST", body });
+  setType(serialized.headers.get("content-type") ?? "");
+  return new Uint8Array(await serialized.arrayBuffer());
+}
+
+const bodySize = (body: RtcHttpBody | undefined) =>
+  body === undefined ? 0 : body instanceof Uint8Array ? body.byteLength : (body as Blob).size;
+
+export const makeRtcHttpLink = (input: {
+  readonly environmentId: EnvironmentId;
+  readonly baseUrl: string;
+  readonly bridge: Option.Option<RtcHttpBridge["Service"]>;
+}) => {
+  const base = new URL(input.baseUrl);
+  const listeners = new Set<() => void>();
+  let executor: RtcHttpExecutor | undefined;
+  let ready = false;
+  const notify = () => {
+    for (const listener of listeners) listener();
+  };
+
+  const pathOf = (url: string) => {
+    const parsed = new URL(url, base);
+    if (parsed.origin !== base.origin || !parsed.pathname.startsWith(base.pathname)) {
+      throw new TypeError("RTC HTTP: the URL is not under this environment's base URL");
+    }
+    return `/${parsed.pathname.slice(base.pathname.length)}${parsed.search}`;
+  };
+
+  const run = (
+    url: string,
+    method: string,
+    headers: Headers,
+    body: RtcHttpBody | undefined,
+    signal: AbortSignal | undefined,
+    onUploadProgress?: (sentBytes: number) => void,
+  ) => {
+    const current = executor;
+    if (current === undefined || current.closed()) return Promise.reject(unavailable());
+    if (body !== undefined) headers.set("content-length", String(bodySize(body)));
+    return current.request({
+      method,
+      path: pathOf(url),
+      headers: [...headers],
+      body,
+      signal,
+      onUploadProgress,
+    });
+  };
+
+  const link: RtcHttpLink = {
+    fetch: async (resource, init) => {
+      const request = resource instanceof Request ? resource : undefined;
+      const url = request?.url ?? String(resource);
+      const headers = new Headers(init?.headers ?? request?.headers);
+      const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+      const raw =
+        init?.body !== undefined
+          ? init.body
+          : request?.body
+            ? await request.arrayBuffer()
+            : undefined;
+      const body = await requestBody(raw, headers);
+      return run(url, method, headers, body, init?.signal ?? request?.signal ?? undefined);
+    },
+    upload: (upload) =>
+      run(
+        upload.url,
+        upload.method,
+        new Headers(upload.headers),
+        upload.body,
+        upload.signal,
+        upload.onUploadProgress,
+      ),
+    available: () => ready && executor !== undefined && !executor.closed(),
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+
+  /**
+   * Follows `peer`'s "http" channel until the returned function runs. A channel that opened and
+   * then closed calls `onLost` (the session reconnects); one that never opens (a server without
+   * HTTP over RTC) leaves HTTP unavailable.
+   */
+  const attach = (peer: RtcPeer, onLost: () => void) => {
+    const channel = peer.httpChannel();
+    let detached = false;
+    let opened = false;
+    let detachBridge: (() => void) | undefined;
+    const detach = () => {
+      if (detached) return;
+      detached = true;
+      detachBridge?.();
+      if (opened) {
+        executor = undefined;
+        ready = false;
+        notify();
+      }
+    };
+    if (channel === undefined) return detach;
+    const onOpen = () => {
+      if (detached || opened) return;
+      opened = true;
+      const current = makeRtcHttpExecutor(channel);
+      executor = current;
+      if (Option.isNone(input.bridge)) return;
+      detachBridge = input.bridge.value.attach(input.environmentId, current, (isReady) => {
+        if (detached || executor !== current || ready === isReady) return;
+        ready = isReady;
+        notify();
+      });
+    };
+    if (channel.readyState === "open") onOpen();
+    else channel.addEventListener("open", onOpen);
+    channel.addEventListener("close", () => {
+      if (detached) return;
+      const wasOpen = opened;
+      detach();
+      if (wasOpen) onLost();
+    });
+    return detach;
+  };
+
+  return { link, attach };
+};

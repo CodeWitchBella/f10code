@@ -382,11 +382,15 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
 export const makeRtcWebSocket = (
   context: Context.Context<RtcPeerFactory | HttpClient.HttpClient>,
   input: RtcDialInput,
+  /** Follows the peer's "http" channel while the socket lives; `onLost` ends the session. */
+  attachHttp?: (peer: RtcPeer, onLost: () => void) => () => void,
 ): Socket.WebSocketLike => {
   let peer: RtcPeer | undefined;
+  let detachHttp: (() => void) | undefined;
   let fiber: Fiber.Fiber<void> | undefined;
   const socket = new DataChannelWebSocket(undefined, {
     onClose: () => {
+      detachHttp?.();
       peer?.close();
       if (fiber !== undefined) Effect.runFork(Fiber.interrupt(fiber));
     },
@@ -396,8 +400,10 @@ export const makeRtcWebSocket = (
       Effect.matchCause({
         onSuccess: (opened) => {
           peer = opened;
-          if (socket.readyState === 3) opened.close();
-          else socket.attach(holdMessages(opened.channel));
+          if (socket.readyState === 3) return opened.close();
+          socket.attach(holdMessages(opened.channel));
+          // Closing "rpc" ends the socket, so the session reconnects like after any drop.
+          detachHttp = attachHttp?.(opened, () => opened.channel.close());
         },
         onFailure: (cause) => {
           const error = cause.reasons.find((reason) => reason._tag === "Fail")?.error;

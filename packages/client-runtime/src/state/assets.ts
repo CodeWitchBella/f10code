@@ -22,6 +22,7 @@ import * as Semaphore from "effect/Semaphore";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { connectionHttpUnavailable, type PreparedConnection } from "../connection/model.ts";
+import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { request } from "../rpc/client.ts";
@@ -38,9 +39,10 @@ function parseAssetCollectionKey(key: string) {
   return JSON.parse(key) as readonly [EnvironmentId, ReadonlyArray<AssetResource>];
 }
 
+/** A server's root-relative URL (`/api/...`) under the environment's base, RTC prefix included. */
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
   try {
-    return new URL(relativeUrl, httpBaseUrl).toString();
+    return environmentEndpointUrl(httpBaseUrl, relativeUrl);
   } catch {
     return null;
   }

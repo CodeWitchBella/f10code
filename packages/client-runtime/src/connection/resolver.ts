@@ -55,6 +55,7 @@ import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 import { makeRtcWebSocket, RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
 import { rtcKeysMissingError, rtcUnsupportedError } from "../rtc/failures.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
+import { makeRtcHttpLink, RtcHttpBridge } from "../rtc/httpLink.ts";
 import { RtcPeerFactory } from "../rtc/peer.ts";
 
 export class ConnectionResolver extends Context.Service<
@@ -82,8 +83,8 @@ const isSshProfile = Schema.is(SshConnectionProfile);
 const isRtcProfile = Schema.is(RtcConnectionProfile);
 
 /**
- * An RTC route carries only the RPC socket. Its HTTP base URL is a reserved name that resolves
- * nowhere, so anything that skips `preparedHttpAvailable` fails instead of reaching a real host.
+ * The RTC socket's nominal origin, and the HTTP base URL where no bridge serves HTTP over the
+ * channel: a reserved name that resolves nowhere, so nothing reaches a real host by mistake.
  */
 const RTC_HTTP_BASE_URL = "https://rtc.invalid/";
 const isBearerCredential = Schema.is(BearerConnectionCredential);
@@ -263,6 +264,7 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
 const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(function* () {
   const keyStore = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
   const peers = yield* Effect.serviceOption(RtcPeerFactory);
+  const httpBridge = yield* Effect.serviceOption(RtcHttpBridge);
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
 
@@ -316,21 +318,36 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
       yield* readClientOwnerParams,
     );
     const pins = profile.rtc;
+    const httpBaseUrl = Option.match(httpBridge, {
+      onNone: () => RTC_HTTP_BASE_URL,
+      onSome: (bridge) => bridge.baseUrl(target.environmentId),
+    });
+    const http = makeRtcHttpLink({
+      environmentId: target.environmentId,
+      baseUrl: httpBaseUrl,
+      bridge: httpBridge,
+    });
     return {
       environmentId: target.environmentId,
       label: target.label,
-      httpBaseUrl: RTC_HTTP_BASE_URL,
+      httpBaseUrl,
       socketUrl: socketUrl.toString(),
       httpAuthorization: null,
+      // Until the supervisor sees the link ready.
       http: "unavailable",
+      rtcHttp: http.link,
       socketTransport: {
         webSocketConstructor: (url) =>
-          makeRtcWebSocket(context, {
-            environmentId: target.environmentId,
-            pins,
-            keys: keys.value,
-            query: new URL(url).search.replace(/^\?/, ""),
-          }),
+          makeRtcWebSocket(
+            context,
+            {
+              environmentId: target.environmentId,
+              pins,
+              keys: keys.value,
+              query: new URL(url).search.replace(/^\?/, ""),
+            },
+            http.attach,
+          ),
         openTimeout: RTC_SOCKET_OPEN_TIMEOUT,
       },
       target,

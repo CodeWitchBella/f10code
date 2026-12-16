@@ -1,6 +1,17 @@
 /** Vite's proxy and the server's dev 404 handler must share prefixes to avoid index.html responses or redirect loops. */
 export const DEV_PROXIED_PATH_PREFIXES = ["/api", "/oauth", "/.well-known", "/ws", "/mcp"] as const;
 
+/**
+ * The app's own paths: environment HTTP over RTC lives under `RTC_ENV_HTTP_PATH_PREFIX`, served by
+ * the app's Service Worker. Servers answer 404 here, so an uncontrolled load never gets the SPA.
+ */
+export const APP_RESERVED_PATH_PREFIX = "/__f10/";
+export const RTC_ENV_HTTP_PATH_PREFIX = "/__f10/env/";
+
+export function isAppReservedPath(pathname: string): boolean {
+  return pathname === "/__f10" || pathname.startsWith(APP_RESERVED_PATH_PREFIX);
+}
+
 export const DESKTOP_FRONTEND_HEADER = "x-t3code-desktop-frontend";
 export const DESKTOP_FRONTEND_KEY = "x-t3code-frontend-key";
 export const DESKTOP_FRONTEND_PROOF = "x-t3code-frontend-proof";

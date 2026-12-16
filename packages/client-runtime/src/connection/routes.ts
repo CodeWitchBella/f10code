@@ -148,7 +148,7 @@ export function routeKeepsItsHost(route: ConnectionRoute): boolean {
 }
 
 /**
- * Whether uploads reach the server with no relay, tunnel, or forward between. Only then may a
+ * Whether uploads reach the server with no relay, tunnel, or forward between (RTC channels too). Only then may a
  * file pass the usual size cap, and the server checks the same from its side.
  *
  * `tailscalePeer` is the server's word that this socket's peer has a Tailscale address. A name
@@ -159,6 +159,8 @@ export function isDirectUploadConnection(
   tailscalePeer = false,
 ): boolean {
   const tag = connection?.target._tag;
+  // An RTC channel ends at the environment: no relay body limit sits between.
+  if (tag === "RtcConnectionTarget") return true;
   if (tag !== "PrimaryConnectionTarget" && tag !== "BearerConnectionTarget") return false;
   try {
     const kind = directAddressKind(new URL(connection!.httpBaseUrl).hostname, tailscalePeer);

@@ -10,7 +10,7 @@ import {
   type ConnectionRoute,
 } from "./catalog.ts";
 import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions.ts";
-import { BearerConnectionTarget } from "./model.ts";
+import { BearerConnectionTarget, preparedHostname, RtcConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
   connectionRouteKind,
@@ -96,6 +96,24 @@ describe("connection routes", () => {
     expect(direct("http://desk:3773/")).toBe(false);
     expect(isDirectUploadConnection(connection(LAN, "http://desk:3773/"), true)).toBe(true);
     expect(isDirectUploadConnection(null)).toBe(false);
+  });
+
+  it("never reads an RTC route's base URL as the environment's address", () => {
+    // The base is the app's own Service Worker prefix, here on a loopback web app.
+    const rtc = {
+      target: new RtcConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId: "rtc",
+      }),
+      httpBaseUrl: "http://localhost:5733/__f10/env/environment-1/",
+    };
+    expect(preparedHostname(rtc)).toBeNull();
+    expect(preparedHostname({ target: LAN.target, httpBaseUrl: "http://192.168.1.10:3773/" })).toBe(
+      "192.168.1.10",
+    );
+    // The channel ends at the environment, which grants channel uploads the direct cap.
+    expect(isDirectUploadConnection(rtc)).toBe(true);
   });
 
   it("translates the Tailscale HTTPS label", () => {

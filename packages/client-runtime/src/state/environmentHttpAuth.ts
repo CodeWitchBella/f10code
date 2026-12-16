@@ -15,6 +15,7 @@ import type { PreparedConnection, PreparedHttpAuthorization } from "../connectio
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as DpopSigner from "../dpopSigner.ts";
+import type { RtcHttpLink } from "../rtc/httpLink.ts";
 import {
   executeEnvironmentHttpRequest,
   makeEnvironmentHttpApiGroupClient,
@@ -47,9 +48,17 @@ export function withOrchestrationProtocolHeader(
  */
 const withEnvironmentRequestInit = <A, E, R>(
   authorization: PreparedHttpAuthorization | null,
+  rtcHttp: RtcHttpLink | undefined,
   requestInit: RequestInit | undefined,
   request: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => {
+  // RTC: straight onto the channel, not through the Service Worker (which would buffer uploads).
+  if (rtcHttp !== undefined) {
+    return request.pipe(
+      Effect.provideService(FetchHttpClient.Fetch, rtcHttp.fetch),
+      Effect.provideService(FetchHttpClient.RequestInit, requestInit ?? {}),
+    );
+  }
   if (authorization !== null && requestInit === undefined) return request;
   return request.pipe(
     Effect.provideService(FetchHttpClient.RequestInit, {
@@ -154,7 +163,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
 >(input: {
   readonly prepared: Pick<
     PreparedConnection,
-    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target" | "http"
+    "environmentId" | "httpBaseUrl" | "httpAuthorization" | "target" | "http" | "rtcHttp"
   >;
   readonly signer: Option.Option<DpopSigner.DpopSigner["Service"]>;
   readonly remoteAuthorization?: Option.Option<
@@ -263,6 +272,7 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
         input.timeoutMs,
         withEnvironmentRequestInit(
           authorization,
+          input.prepared.rtcHttp,
           input.requestInit,
           input.request({ client, headers }),
         ),

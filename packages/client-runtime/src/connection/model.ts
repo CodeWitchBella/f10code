@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import type * as Socket from "effect/socket/Socket";
 
 import { MarkedText } from "../errors/translatable.ts";
+import type { RtcHttpLink } from "../rtc/httpLink.ts";
 
 const ConnectionTargetBase = {
   environmentId: EnvironmentId,
@@ -178,10 +179,13 @@ export interface PreparedConnection {
   /** A socket that is not a WebSocket to `socketUrl`, such as an RTC data channel. */
   readonly socketTransport?: PreparedSocketTransport;
   /**
-   * "unavailable" on routes that carry only the RPC socket (RTC): HTTP requests fail at once
-   * with `RemoteEnvironmentHttpUnavailableError` and `httpBaseUrl` reaches nothing.
+   * "unavailable" while the route carries only the RPC socket (an RTC route before its "http"
+   * channel and the page's Service Worker are ready, or a server without HTTP over RTC): HTTP
+   * requests fail at once with `RemoteEnvironmentHttpUnavailableError`.
    */
   readonly http?: "unavailable";
+  /** On RTC routes: runs HTTP on the peer's "http" channel. First-party requests go through it. */
+  readonly rtcHttp?: RtcHttpLink;
 }
 
 export interface PreparedSocketTransport {
@@ -192,6 +196,38 @@ export interface PreparedSocketTransport {
 
 export function preparedHttpAvailable(prepared: Pick<PreparedConnection, "http">): boolean {
   return prepared.http !== "unavailable";
+}
+
+/**
+ * The hostname the environment answers on, or null on an RTC route: its base URL is this app's own
+ * origin (the Service Worker prefix), which says nothing about where the environment runs.
+ */
+export function preparedHostname(
+  prepared: Pick<PreparedConnection, "httpBaseUrl" | "target">,
+): string | null {
+  if (prepared.target._tag === "RtcConnectionTarget") return null;
+  try {
+    return new URL(prepared.httpBaseUrl).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An RTC route's HTTP covers plain requests only: WebSocket routes (browser previews, voice, the
+ * device hub) and agent HTML on the web stay unavailable on it, like on a route with no HTTP.
+ */
+export function preparedRtcLimited(
+  prepared: Pick<PreparedConnection, "http" | "rtcHttp">,
+): boolean {
+  return !preparedHttpAvailable(prepared) || prepared.rtcHttp !== undefined;
+}
+
+/** `preparedRtcLimited` once connected; a missing connection is still connecting. */
+export function connectionRtcLimited(
+  connection: Option.Option<Pick<PreparedConnection, "http" | "rtcHttp">>,
+): boolean {
+  return Option.isSome(connection) && preparedRtcLimited(connection.value);
 }
 
 /** True only once a route is known to carry no HTTP; a missing connection is still connecting. */
