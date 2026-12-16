@@ -18751,12 +18751,7 @@
   "43095f2635761bf7": "Av.",
   "c6cb3fbf2ad6aaa3": "Inte konfigurerad: lägg till ntfy-URL och token.",
   "ae137c296e5353f8": "Krypterade anslutningar kräver en Linux-server (x64 eller arm64).",
-  "b011e32a790389c7": [
-    "Krypterad transport kunde inte starta. Kör ",
-    ["command"],
-    " i en utvecklingskopia."
-  ],
-  "5cca332a95d59cd9": "Krypterad transport kunde inte starta. Kontrollera att servern når f10code.app.",
+  "4993841183dea7bc": "Krypterad transport kunde inte starta.",
   "26bf510fa6bab631": "Krypterad transport startar…",
   "ed45acd1eac026ab": "Ansluter till ntfy…",
   "f03c5ea18df4044b": ["Aktiv. Öppna krypterade anslutningar: ", ["count"], "."],
@@ -18798,6 +18793,7 @@
   "8fddf8c93d18d4a6": "Kontrollerar den sparade ntfy-servern, token och åtkomstreglerna, även när krypterade anslutningar är avstängda.",
   "d0efadf4a27f8c97": "Spara först ntfy-servern och dess token.",
   "25b93acb997e0268": "Parkoppla en enhet",
+  "1f7ee0b2f5a7fdab": "Inte tillgängligt förrän den krypterade transporten körs (se status ovan).",
   "f4b2d4dc764b8fc5": "Skapar en engångslänk och QR-kod för en annan enhet.",
   "208257c288599b35": "Tillgängligt när signaleringen är aktiv.",
   "0322b6c5382f3cc5": "ntfy:s hastighetsgräns nåddes, vänta en minut innan du testar igen. Kontroller som träffades visas som misslyckade.",

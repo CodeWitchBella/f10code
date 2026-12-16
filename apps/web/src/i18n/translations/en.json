@@ -18661,12 +18661,7 @@
   "43095f2635761bf7": "Off.",
   "c6cb3fbf2ad6aaa3": "Not set up: add the ntfy URL and token.",
   "ae137c296e5353f8": "Encrypted connections need a Linux server (x64 or arm64).",
-  "b011e32a790389c7": [
-    "Encrypted transport could not start. In a dev checkout, run ",
-    ["command"],
-    "."
-  ],
-  "5cca332a95d59cd9": "Encrypted transport could not start. Check that this server can reach f10code.app.",
+  "4993841183dea7bc": "Encrypted transport could not start.",
   "26bf510fa6bab631": "Encrypted transport is starting…",
   "ed45acd1eac026ab": "Connecting to ntfy…",
   "f03c5ea18df4044b": ["Live. Encrypted connections open: ", ["count"], "."],
@@ -18708,6 +18703,7 @@
   "8fddf8c93d18d4a6": "Checks the saved ntfy server, token and access rules, also while encrypted connections are off.",
   "d0efadf4a27f8c97": "Save the ntfy server and its token first.",
   "25b93acb997e0268": "Pair a device",
+  "1f7ee0b2f5a7fdab": "Unavailable until the encrypted transport runs (see status above).",
   "f4b2d4dc764b8fc5": "Creates a one-time link and QR code for another device.",
   "208257c288599b35": "Available once signaling is live.",
   "0322b6c5382f3cc5": "ntfy rate limit hit, wait a minute before testing again. Checks that hit it show as failed.",

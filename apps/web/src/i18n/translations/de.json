@@ -18887,12 +18887,7 @@
   "43095f2635761bf7": "Aus.",
   "c6cb3fbf2ad6aaa3": "Nicht eingerichtet: Füge die ntfy-URL und das Token hinzu.",
   "ae137c296e5353f8": "Verschlüsselte Verbindungen brauchen einen Linux-Server (x64 oder arm64).",
-  "b011e32a790389c7": [
-    "Verschlüsselter Transport konnte nicht starten. Führe in einem Dev-Checkout ",
-    ["command"],
-    " aus."
-  ],
-  "5cca332a95d59cd9": "Verschlüsselter Transport konnte nicht starten. Prüfe, ob dieser Server f10code.app erreicht.",
+  "4993841183dea7bc": "Verschlüsselter Transport konnte nicht starten.",
   "26bf510fa6bab631": "Verschlüsselter Transport startet…",
   "ed45acd1eac026ab": "Verbinde mit ntfy…",
   "f03c5ea18df4044b": ["Aktiv. Offene verschlüsselte Verbindungen: ", ["count"], "."],
@@ -18938,6 +18933,7 @@
   "8fddf8c93d18d4a6": "Prüft den gespeicherten ntfy-Server, das Token und die Zugriffsregeln, auch wenn verschlüsselte Verbindungen aus sind.",
   "d0efadf4a27f8c97": "Speichern Sie zuerst den ntfy-Server und sein Token.",
   "25b93acb997e0268": "Gerät koppeln",
+  "1f7ee0b2f5a7fdab": "Nicht verfügbar, bis der verschlüsselte Transport läuft (siehe Status oben).",
   "f4b2d4dc764b8fc5": "Erstellt einen einmaligen Link und QR-Code für ein anderes Gerät.",
   "208257c288599b35": "Verfügbar, sobald die Signalisierung aktiv ist.",
   "0322b6c5382f3cc5": "ntfy-Ratenlimit erreicht, warte eine Minute, bevor du erneut testest. Prüfungen, die es getroffen hat, erscheinen als fehlgeschlagen.",

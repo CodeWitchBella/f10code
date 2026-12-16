@@ -18934,12 +18934,7 @@
   "43095f2635761bf7": "Désactivé.",
   "c6cb3fbf2ad6aaa3": "Non configuré : ajoutez l’URL et le jeton ntfy.",
   "ae137c296e5353f8": "Les connexions chiffrées nécessitent un serveur Linux (x64 ou arm64).",
-  "b011e32a790389c7": [
-    "Le transport chiffré n’a pas pu démarrer. Dans une copie de développement, lancez ",
-    ["command"],
-    "."
-  ],
-  "5cca332a95d59cd9": "Le transport chiffré n’a pas pu démarrer. Vérifiez que ce serveur peut joindre f10code.app.",
+  "4993841183dea7bc": "Le transport chiffré n’a pas pu démarrer.",
   "26bf510fa6bab631": "Le transport chiffré démarre…",
   "ed45acd1eac026ab": "Connexion à ntfy…",
   "f03c5ea18df4044b": ["Actif. Connexions chiffrées ouvertes : ", ["count"], "."],
@@ -18981,6 +18976,7 @@
   "8fddf8c93d18d4a6": "Vérifie le serveur ntfy, le jeton et les règles d'accès enregistrés, même quand les connexions chiffrées sont désactivées.",
   "d0efadf4a27f8c97": "Enregistrez d'abord le serveur ntfy et son jeton.",
   "25b93acb997e0268": "Appairer un appareil",
+  "1f7ee0b2f5a7fdab": "Indisponible tant que le transport chiffré ne fonctionne pas (voir l’état ci-dessus).",
   "f4b2d4dc764b8fc5": "Crée un lien à usage unique et un code QR pour un autre appareil.",
   "208257c288599b35": "Disponible dès que la signalisation est active.",
   "0322b6c5382f3cc5": "Limite de débit ntfy atteinte, attendez une minute avant de tester à nouveau. Les vérifications concernées apparaissent en échec.",

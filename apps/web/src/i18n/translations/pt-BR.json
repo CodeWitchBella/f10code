@@ -18892,12 +18892,7 @@
   "43095f2635761bf7": "Desativado.",
   "c6cb3fbf2ad6aaa3": "Não configurado: adicione a URL e o token do ntfy.",
   "ae137c296e5353f8": "Conexões criptografadas precisam de um servidor Linux (x64 ou arm64).",
-  "b011e32a790389c7": [
-    "Não foi possível iniciar o transporte criptografado. Em uma cópia de desenvolvimento, execute ",
-    ["command"],
-    "."
-  ],
-  "5cca332a95d59cd9": "Não foi possível iniciar o transporte criptografado. Verifique se este servidor consegue acessar f10code.app.",
+  "4993841183dea7bc": "Não foi possível iniciar o transporte criptografado.",
   "26bf510fa6bab631": "O transporte criptografado está iniciando…",
   "ed45acd1eac026ab": "Conectando ao ntfy…",
   "f03c5ea18df4044b": ["Ativo. Conexões criptografadas abertas: ", ["count"], "."],
@@ -18939,6 +18934,7 @@
   "8fddf8c93d18d4a6": "Verifica o servidor ntfy, o token e as regras de acesso salvos, também com as conexões criptografadas desativadas.",
   "d0efadf4a27f8c97": "Primeiro salve o servidor ntfy e seu token.",
   "25b93acb997e0268": "Parear um dispositivo",
+  "1f7ee0b2f5a7fdab": "Indisponível até o transporte criptografado estar em execução (veja o status acima).",
   "f4b2d4dc764b8fc5": "Cria um link de uso único e um código QR para outro dispositivo.",
   "208257c288599b35": "Disponível quando a sinalização estiver ativa.",
   "0322b6c5382f3cc5": "Limite de taxa do ntfy atingido, aguarde um minuto antes de testar novamente. As verificações afetadas aparecem como falhas.",

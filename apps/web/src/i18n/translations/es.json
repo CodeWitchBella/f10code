@@ -18862,12 +18862,7 @@
   "43095f2635761bf7": "Desactivado.",
   "c6cb3fbf2ad6aaa3": "Sin configurar: añade la URL y el token de ntfy.",
   "ae137c296e5353f8": "Las conexiones cifradas necesitan un servidor Linux (x64 o arm64).",
-  "b011e32a790389c7": [
-    "No se pudo iniciar el transporte cifrado. En una copia de desarrollo, ejecuta ",
-    ["command"],
-    "."
-  ],
-  "5cca332a95d59cd9": "No se pudo iniciar el transporte cifrado. Comprueba que este servidor puede acceder a f10code.app.",
+  "4993841183dea7bc": "No se pudo iniciar el transporte cifrado.",
   "26bf510fa6bab631": "El transporte cifrado se está iniciando…",
   "ed45acd1eac026ab": "Conectando con ntfy…",
   "f03c5ea18df4044b": ["Activo. Conexiones cifradas abiertas: ", ["count"], "."],
@@ -18913,6 +18908,7 @@
   "8fddf8c93d18d4a6": "Comprueba el servidor de ntfy, el token y las reglas de acceso guardados, también con las conexiones cifradas desactivadas.",
   "d0efadf4a27f8c97": "Primero guarda el servidor de ntfy y su token.",
   "25b93acb997e0268": "Emparejar un dispositivo",
+  "1f7ee0b2f5a7fdab": "No disponible hasta que el transporte cifrado funcione (consulta el estado arriba).",
   "f4b2d4dc764b8fc5": "Crea un enlace de un solo uso y un código QR para otro dispositivo.",
   "208257c288599b35": "Disponible cuando la señalización esté activa.",
   "0322b6c5382f3cc5": "Límite de frecuencia de ntfy alcanzado, espera un minuto antes de volver a probar. Las comprobaciones afectadas aparecen como fallidas.",

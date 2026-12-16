@@ -20278,12 +20278,7 @@
   "43095f2635761bf7": "Wyłączone.",
   "c6cb3fbf2ad6aaa3": "Nieskonfigurowane: dodaj adres URL i token ntfy.",
   "ae137c296e5353f8": "Szyfrowane połączenia wymagają serwera z Linuksem (x64 lub arm64).",
-  "b011e32a790389c7": [
-    "Nie udało się uruchomić szyfrowanego transportu. W kopii deweloperskiej uruchom ",
-    ["command"],
-    "."
-  ],
-  "5cca332a95d59cd9": "Nie udało się uruchomić szyfrowanego transportu. Sprawdź, czy ten serwer może połączyć się z f10code.app.",
+  "4993841183dea7bc": "Nie udało się uruchomić szyfrowanego transportu.",
   "26bf510fa6bab631": "Uruchamianie szyfrowanego transportu…",
   "ed45acd1eac026ab": "Łączenie z ntfy…",
   "f03c5ea18df4044b": ["Aktywne. Otwarte szyfrowane połączenia: ", ["count"], "."],
@@ -20325,6 +20320,7 @@
   "8fddf8c93d18d4a6": "Sprawdza zapisany serwer ntfy, token i reguły dostępu, także gdy połączenia szyfrowane są wyłączone.",
   "d0efadf4a27f8c97": "Najpierw zapisz serwer ntfy i jego token.",
   "25b93acb997e0268": "Sparuj urządzenie",
+  "1f7ee0b2f5a7fdab": "Niedostępne, dopóki szyfrowany transport nie działa (zobacz stan powyżej).",
   "f4b2d4dc764b8fc5": "Tworzy jednorazowy link i kod QR dla innego urządzenia.",
   "208257c288599b35": "Dostępne, gdy sygnalizacja będzie aktywna.",
   "0322b6c5382f3cc5": "Osiągnięto limit zapytań ntfy, odczekaj minutę przed kolejnym testem. Sprawdzenia, których to dotyczy, są oznaczone jako nieudane.",

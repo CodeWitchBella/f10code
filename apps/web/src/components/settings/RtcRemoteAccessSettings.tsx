@@ -81,8 +81,6 @@ const FAILURE_LABELS: Record<RtcSignalingFailureCategory, Msg | string> = {
   keys_unavailable: msg("this environment's encryption keys could not be loaded"),
 };
 
-const RTC_PEER_COMMAND = "vp run rtc:peer";
-
 const SIGNALING_ERRORS: Record<RtcSignalingError["reason"], Msg | string> = {
   not_enabled: msg("Turn on end-to-end encrypted remote access first."),
   not_configured: msg("Set the ntfy URL and token first."),
@@ -125,9 +123,7 @@ function useSignalingStatusText(status: RtcSignalingStatus): string {
     if (status.transportUnsupported === true) {
       return gt`Encrypted connections need a Linux server (x64 or arm64).`;
     }
-    return import.meta.env.DEV
-      ? gt`Encrypted transport could not start. In a dev checkout, run ${{ command: RTC_PEER_COMMAND }}.`
-      : gt`Encrypted transport could not start. Check that this server can reach f10code.app.`;
+    return gt`Encrypted transport could not start.`;
   }
   if (status.transportStarting === true) {
     return gt`Encrypted transport is starting…`;
@@ -718,9 +714,8 @@ export function RtcRemoteAccessSettings({
         <SettingsRow
           title={gt`Pair a device`}
           description={
-            // A device paired now could not connect, so the reason is the status line's.
             status.transportUnavailable === true || status.transportStarting === true
-              ? statusText
+              ? gt`Unavailable until the encrypted transport runs (see status above).`
               : status.subscription === "live"
                 ? gt`Creates a one-time link and QR code for another device.`
                 : gt`Available once signaling is live.`
