@@ -286,7 +286,7 @@ const make = Effect.gen(function* () {
   let pendingPeers = 0;
   let liveChannels = 0;
   let framesInFlight = 0;
-  const channelsPerSession = new Map<string, number>();
+  const peersPerSession = new Map<string, number>();
   const seenFrameIds = new Set<string>();
 
   // ntfy is untrusted: no trace headers, no redirects to somewhere else.
@@ -412,20 +412,20 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Takes a pending-peer slot and one of `key`'s channels, or nothing when either is full. */
-  const reserveChannel = (key: string) => {
+  /** Takes a pending-peer slot and one of `key`'s peers, or nothing when either is full. */
+  const reservePeer = (key: string) => {
     if (pendingPeers >= MAX_PENDING_PEERS) return false;
-    const count = channelsPerSession.get(key) ?? 0;
+    const count = peersPerSession.get(key) ?? 0;
     if (count >= MAX_PEERS_PER_SESSION) return false;
     pendingPeers += 1;
-    channelsPerSession.set(key, count + 1);
+    peersPerSession.set(key, count + 1);
     return true;
   };
 
-  const releaseChannel = (key: string) => {
-    const count = (channelsPerSession.get(key) ?? 1) - 1;
-    if (count <= 0) channelsPerSession.delete(key);
-    else channelsPerSession.set(key, count);
+  const releasePeer = (key: string) => {
+    const count = (peersPerSession.get(key) ?? 1) - 1;
+    if (count <= 0) peersPerSession.delete(key);
+    else peersPerSession.set(key, count);
   };
 
   /**
@@ -440,7 +440,7 @@ const make = Effect.gen(function* () {
           ? Effect.void
           : Effect.sync(() => {
               pendingPeers -= 1;
-              releaseChannel(key);
+              releasePeer(key);
             }),
       ),
     );
@@ -497,14 +497,14 @@ const make = Effect.gen(function* () {
       const authorized = yield* input.authorize(peer.answerSdp, admitted);
       const { sessionId } = authorized.session;
       if (sessionId !== reservation) {
-        // Resuming picks the kid's newest session, which may already hold its share of channels.
-        const count = channelsPerSession.get(sessionId) ?? 0;
+        // Resuming picks the kid's newest session, which may already hold its share of peers.
+        const count = peersPerSession.get(sessionId) ?? 0;
         if (count >= MAX_PEERS_PER_SESSION) {
           yield* authorized.undo;
           return yield* drop("busy");
         }
-        releaseChannel(reservation);
-        channelsPerSession.set(sessionId, count + 1);
+        releasePeer(reservation);
+        peersPerSession.set(sessionId, count + 1);
         reservation = sessionId;
       }
       // Attached before the answer goes out, so nothing the client sends on it is missed.
@@ -535,7 +535,7 @@ const make = Effect.gen(function* () {
       Effect.ensuring(
         Effect.gen(function* () {
           yield* settle;
-          releaseChannel(reservation);
+          releasePeer(reservation);
           if (live) {
             liveChannels -= 1;
             yield* setCounts;
@@ -562,7 +562,7 @@ const make = Effect.gen(function* () {
     });
     // Held from before the code is spent: a busy environment leaves the link usable.
     const reservation = `pairing:${randomId()}`;
-    if (!reserveChannel(reservation)) return yield* drop("busy");
+    if (!reservePeer(reservation)) return yield* drop("busy");
     const admitted = yield* holdReservation(
       reservation,
       Effect.gen(function* () {
@@ -638,7 +638,7 @@ const make = Effect.gen(function* () {
     });
     // The mailbox belongs to one device: another paired device's offer is not read here.
     if (offer.kid !== device.kid) return yield* drop("kid");
-    if (!reserveChannel(device.sessionId)) return yield* drop("busy");
+    if (!reservePeer(device.sessionId)) return yield* drop("busy");
     const admitted = yield* holdReservation(
       device.sessionId,
       Effect.gen(function* () {

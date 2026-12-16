@@ -613,7 +613,7 @@ describe("connection onboarding", () => {
     };
     const peer: RtcPeer = {
       channel,
-      httpChannel: { ...channel },
+      httpChannel: () => ({ ...channel }),
       createOffer: async () => "v=0\r\n",
       acceptAnswer: async () => {
         channel.readyState = "open";

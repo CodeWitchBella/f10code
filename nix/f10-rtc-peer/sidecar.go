@@ -289,6 +289,11 @@ func (p *peer) adopt(dc *webrtc.DataChannel) {
 	p.mu.Unlock()
 	if c == nil {
 		dc.Close()
+		// The peer exists for "rpc": one that can't carry it ends the peer now, not at the
+		// server's connect timeout.
+		if known && id == chanRPC && !reliable {
+			p.end(tClosed, closedChannel)
+		}
 		return
 	}
 	dc.OnOpen(func() { p.event(c, tOpen, nil) })

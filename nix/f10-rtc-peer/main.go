@@ -33,9 +33,10 @@
 // bufferedAmount (per channel) is bytes it sent minus the latest DRAINED, so bytes still in the
 // pipe count as buffered. DRAINED follows any SEND that leaves the buffer at or below the threshold
 // and every crossing to it, so below the threshold it may lag by up to the threshold until the
-// next SEND. The browser's channels are adopted by label, once each: a channel with another label,
-// a second one with a label already seen (or one the server closed first), and one that is
-// unordered or may drop messages are closed without a frame. A message over 256 KiB from the
+// next SEND. The browser's channels are adopted by label, once each. A channel with another label,
+// one whose label was already adopted (or that the server closed before the browser opened it),
+// and an unordered or lossy "http" are closed without a frame; an unordered or lossy "rpc" ends
+// the peer with CLOSED closedChannel. A message over 256 KiB from the
 // browser ends its channel with CLOSED closedChannel, except one over SCTP's 1 MiB receive buffer:
 // it never completes, so the peer stalls, with bounded memory, until the server closes it. A
 // malformed frame from the server (including an OFFER it may not send), or EOF on stdin, ends

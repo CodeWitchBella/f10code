@@ -8,10 +8,10 @@ export interface RtcPeer {
   /** "rpc", for `/ws`: the peer is ready once it is open. */
   readonly channel: DataChannelLike;
   /**
-   * "http", binary (`ArrayBuffer` messages). It may open after "rpc"; see its `readyState`. The
-   * environment may close it alone; it closes with the peer.
+   * "http", binary (`ArrayBuffer` messages): undefined until "rpc" opens, then created and opening.
+   * The environment may close it alone; it closes with the peer.
    */
-  readonly httpChannel: DataChannelLike;
+  readonly httpChannel: () => DataChannelLike | undefined;
   /** Sets the local offer and returns its SDP once ICE gathering completes. */
   readonly createOffer: () => Promise<string>;
   readonly acceptAnswer: (sdp: string) => Promise<void>;
@@ -66,13 +66,19 @@ const GATHER_TIMEOUT_MS = 5_000;
 /** Wraps the W3C `RTCPeerConnection`. No STUN or TURN in phase 1: host candidates only. */
 const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer => {
   const pc = new RTCPeerConnection({ iceServers: [] });
-  // Both before the offer, so they need no renegotiation.
+  // Before the offer, so the offer has a data section. A v1 sidecar adopts whichever channel
+  // opens first, so "http" waits for "rpc"; once SCTP is up, a new channel needs no renegotiation.
   const channel = pc.createDataChannel("rpc", { ordered: true });
-  const httpChannel = pc.createDataChannel("http", { ordered: true });
-  httpChannel.binaryType = "arraybuffer";
+  let httpChannel: DataChannelLike | undefined;
+  channel.addEventListener("open", () => {
+    if (httpChannel !== undefined || pc.connectionState === "closed") return;
+    const created = pc.createDataChannel("http", { ordered: true });
+    created.binaryType = "arraybuffer";
+    httpChannel = created;
+  });
   return {
     channel,
-    httpChannel,
+    httpChannel: () => httpChannel,
     createOffer: async () => {
       await pc.setLocalDescription(await pc.createOffer());
       if (pc.iceGatheringState !== "complete") {

@@ -110,7 +110,7 @@ function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE) {
   };
   const peer: RtcPeer = {
     channel: channel as DataChannelLike,
-    httpChannel: { ...channel, readyState: "connecting" } as DataChannelLike,
+    httpChannel: () => undefined,
     createOffer: async () => "v=0\r\n",
     acceptAnswer: async (sdp) => {
       applied.push(sdp);

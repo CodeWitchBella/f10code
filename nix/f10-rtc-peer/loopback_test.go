@@ -383,11 +383,11 @@ func TestChannelsAdoptedByLabelOnce(t *testing.T) {
 	unordered, sdp := startTestPeer(t, "-unordered")
 	h.send(tOffer, 4, chanPeer, append([]byte{0}, sdp...))
 	unordered.command("answer %s", base64.StdEncoding.EncodeToString(h.expect(tAnswer, 4, chanPeer).payload))
-	unordered.waitFor("closed")
-	h.send(tClose, 4, chanPeer, nil)
-	if f := h.expect(tClosed, 4, chanPeer); f.payload[0] != closedByServer {
+	// An "rpc" that can't carry RPC ends the peer at once.
+	if f := h.expect(tClosed, 4, chanPeer); f.payload[0] != closedChannel {
 		t.Fatalf("closed with reason %d", f.payload[0])
 	}
+	unordered.waitFor("closed")
 }
 
 func TestRejectedOffer(t *testing.T) {
