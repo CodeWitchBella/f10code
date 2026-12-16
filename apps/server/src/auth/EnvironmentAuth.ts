@@ -54,6 +54,7 @@ import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
 import type * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import { RtcChannelRequest } from "../rtc/RtcChannelRequest.ts";
 import * as SessionStore from "./SessionStore.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
@@ -852,7 +853,15 @@ export const make = Effect.gen(function* () {
     ...config.devAllowedOrigins,
   ]);
 
+  // An RTC "http" channel request is its channel's session, whatever credentials it carries.
   const authenticateRequest = (
+    request: HttpServerRequest.HttpServerRequest,
+  ): Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError> =>
+    Effect.flatMap(RtcChannelRequest, (channel) =>
+      channel === undefined ? authenticateCredential(request) : Effect.succeed(channel.session),
+    );
+
+  const authenticateCredential = (
     request: HttpServerRequest.HttpServerRequest,
   ): Effect.Effect<AuthenticatedSession, ServerAuthCredentialError | ServerAuthInternalError> => {
     const dpopToken = parseDpopToken(request);
@@ -1579,6 +1588,8 @@ export const make = Effect.gen(function* () {
 
   const authenticateWebSocketUpgrade: EnvironmentAuth["Service"]["authenticateWebSocketUpgrade"] =
     Effect.fn("EnvironmentAuth.authenticateWebSocketUpgrade")(function* (request, use) {
+      const channel = yield* RtcChannelRequest;
+      if (channel !== undefined) return channel.session;
       const url = requestUrl(request);
       if (Option.isSome(url)) {
         const query = yield* decodeWebSocketUpgradeQuery(

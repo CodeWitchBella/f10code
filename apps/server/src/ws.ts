@@ -250,6 +250,8 @@ import * as SandboxMode from "./sandboxMode.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as RtcSignaling from "./rtc/RtcSignaling.ts";
+import { RtcHttpChannel } from "./rtc/RtcHttpChannel.ts";
+import * as RtcHttpServer from "./rtc/RtcHttpServer.ts";
 import { WsRpcRoute } from "./wsRpcRoute.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -2032,7 +2034,7 @@ export const layerWsRpc = (
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
-  /** Set for a socket from this machine or over Tailscale: its uploads may pass the usual cap. */
+  /** Set for a socket from this machine, over Tailscale or RTC: its uploads may pass the usual cap. */
   directFileAttachments?: ExecutionEnvironmentCapabilities["fileAttachments"],
 ) =>
   Layer.effectContext(
@@ -4862,7 +4864,8 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
-              isDirectRouteRequest(request)
+              // RTC is end to end, so it gets the direct cap too (no relay body limit).
+              isDirectRouteRequest(request) || RtcSignaling.isRtcWsRequest(request)
                 ? {
                     maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
                     ...(isTailscalePeerRequest(request) ? { tailscalePeer: true as const } : {}),
@@ -4978,8 +4981,15 @@ export const layer = Layer.unwrap(
         }),
       ),
       Layer.succeed(WsRpcRoute, route),
-      // RTC data channels run this route, so signaling starts where the route exists.
-      Layer.effectDiscard(Effect.forkScoped(rtcSignaling.run(route))),
+      // RTC data channels run this route and the router, so signaling starts where they exist.
+      Layer.effectDiscard(
+        Effect.gen(function* () {
+          const httpChannel = yield* RtcHttpServer.make;
+          yield* Effect.forkScoped(
+            rtcSignaling.run(route).pipe(Effect.provideService(RtcHttpChannel, httpChannel)),
+          );
+        }),
+      ),
     );
   }),
 ).pipe(Layer.provide(NpmRelease.layer));

@@ -30,6 +30,7 @@ import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { makePreviewFrameWindow } from "./PreviewFrameWindow.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
 
 const PREVIEW_STREAM_ROUTE_PREFIX = "/api/preview-stream";
 const TAB_GONE_CODE = 4404;
@@ -138,11 +139,12 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             },
           }),
         );
-      const incoming = NodeHttpServerRequest.toIncomingMessage(request);
-      // JPEGs are already compressed. Disabling deflate also keeps all
-      // pending writes in the socket buffer we bound below, not a zlib queue.
-      delete incoming.headers["sec-websocket-extensions"];
-      const transport = incoming.socket;
+      if ((yield* RtcChannelRequest) === undefined) {
+        // JPEGs are already compressed. Disabling deflate also keeps all
+        // pending writes in the socket buffer we bound below, not a zlib queue.
+        delete NodeHttpServerRequest.toIncomingMessage(request).headers["sec-websocket-extensions"];
+      }
+      const transport = yield* upgradeTransport(request);
       const socket = yield* request.upgrade;
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
@@ -191,7 +193,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           for (const data of messages) {
             bytes += (typeof data === "string" ? Buffer.byteLength(data) : data.byteLength) + 14;
           }
-          if (transport.writableLength + bytes > MAX_SOCKET_BUFFER_BYTES) {
+          if (transport.buffered() + bytes > MAX_SOCKET_BUFFER_BYTES) {
             return disconnectSlowViewer;
           }
           return writer.writeAll(messages);

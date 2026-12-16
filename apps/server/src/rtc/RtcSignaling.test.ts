@@ -236,7 +236,7 @@ const makeHarness = Effect.gen(function* () {
     Layer.provideMerge(layerEnvironmentKeys),
     Layer.provideMerge(layerAuth),
     Layer.provide(peers),
-    Layer.provide(httpChannel),
+    Layer.provideMerge(httpChannel),
     Layer.provide(environment),
     Layer.provideMerge(SecretResolver.layer),
     Layer.provideMerge(ServerSettingsService.layer.pipe(Layer.provide(ManagedPolicy.layerTest()))),

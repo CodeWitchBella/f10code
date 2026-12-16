@@ -82,6 +82,7 @@ import {
 } from "./httpCors.ts";
 import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
+import { RtcChannelRequest } from "./rtc/RtcChannelRequest.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
@@ -812,8 +813,10 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
     }
 
     const large = claims.sizeBytes > PROVIDER_SEND_TURN_MAX_FILE_BYTES;
-    // A relay or tunnel has its own body limit, and the bytes travel on this request.
-    if (large && !isDirectRouteRequest(request)) {
+    // A relay or tunnel has its own body limit, and the bytes travel on this request. An RTC
+    // channel is end to end with no such limit, so it takes the direct one.
+    const channel = yield* RtcChannelRequest;
+    if (large && channel === undefined && !isDirectRouteRequest(request)) {
       return HttpServerResponse.text("This connection accepts files up to 50 MB.", {
         status: 413,
       });
@@ -827,7 +830,10 @@ export const layerAttachmentUploadRoute = HttpRouter.add(
       claims,
       Stream.fromPull(
         Effect.suspend(() => {
-          if (large) allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+          // The channel times out a stalled body itself.
+          if (large && channel === undefined) {
+            allowLongUpload(NodeHttpServerRequest.toIncomingMessage(request));
+          }
           return Stream.toPull(request.stream);
         }).pipe(Effect.provideService(Scope.Scope, scope)),
       ),

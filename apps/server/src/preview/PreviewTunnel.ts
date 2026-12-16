@@ -3,9 +3,9 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { allowsPreviewTunnel, AuthTerminalOperateScope } from "@t3tools/contracts";
-import type * as NodeNet from "node:net";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -17,6 +17,7 @@ import type * as Socket from "effect/socket/Socket";
 import { authenticateMediaRequest } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 
 const PREVIEW_TUNNEL_ROUTE = "/api/preview/tunnel";
@@ -60,10 +61,10 @@ export class PreviewTunnelConnectError extends Schema.TaggedError<PreviewTunnelC
 export class PreviewTunnel extends Context.Service<
   PreviewTunnel,
   {
-    /** Connects to a loopback port. `servedPort` is the port the request arrived on. */
+    /** Connects to a loopback port. `ownPort`: this server listens there, so it is refused. */
     readonly connect: (input: {
       readonly port: number;
-      readonly servedPort: number | undefined;
+      readonly ownPort: boolean;
     }) => Effect.Effect<
       { readonly reader: Socket.Reader; readonly writer: Socket.Writer },
       PreviewTunnelDisabledError | PreviewTunnelPortRefusedError | PreviewTunnelConnectError,
@@ -104,11 +105,11 @@ const make = Effect.gen(function* () {
   });
 
   const connect: PreviewTunnel["Service"]["connect"] = Effect.fn("PreviewTunnel.connect")(
-    function* ({ port, servedPort }) {
+    function* ({ port, ownPort }) {
       yield* Effect.annotateCurrentSpan({ port });
       if (!(yield* enabled)) return yield* new PreviewTunnelDisabledError();
       // Tunnelling to this server would hand the page an unauthenticated loopback client.
-      if (port === servedPort) {
+      if (ownPort) {
         return yield* new PreviewTunnelPortRefusedError({ port });
       }
       return yield* dial("127.0.0.1", port).pipe(
@@ -123,23 +124,51 @@ const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(PreviewTunnel, make);
 
+/**
+ * Effect's WebSocket writer never waits for its send buffer, so a slow client would queue a whole
+ * response in memory; the pump waits for the transport below this instead.
+ */
 const SEND_HIGH_WATER_BYTES = 1024 * 1024;
 
-// Effect's WebSocket writer never waits for its send buffer, so a slow client would queue a
-// whole response in memory. `ws` writes its frames to the upgraded TCP socket; wait on that.
-const drained = (connection: NodeNet.Socket) =>
-  Effect.callback<void>((resume) => {
-    if (connection.writableLength <= SEND_HIGH_WATER_BYTES || connection.destroyed) {
-      return resume(Effect.void);
+const LISTEN_STATE = "0A";
+
+/**
+ * Whether this process has a TCP listener on `port`, read live from /proc (RTC runs on Linux
+ * only). An RTC request has no socket whose port could be compared, and any listener here (MCP,
+ * voice, a preview of this app) would trust a loopback client. Unreadable counts as yes.
+ */
+export const listensInThisProcess = Effect.fn("PreviewTunnel.listensInThisProcess")(function* (
+  port: number,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const tables = yield* Effect.forEach(["/proc/self/net/tcp", "/proc/self/net/tcp6"], (table) =>
+    fs.readFileString(table).pipe(Effect.option),
+  );
+  if (tables.every(Option.isNone)) return true;
+  const inodes = new Set<string>();
+  for (const table of tables) {
+    for (const line of Option.getOrElse(table, () => "")
+      .split("\n")
+      .slice(1)) {
+      // sl local_address rem_address st tx:rx tr:when retrnsmt uid timeout inode
+      const fields = line.trim().split(/\s+/);
+      const local = fields[1];
+      if (fields[3] !== LISTEN_STATE || local === undefined || fields[9] === undefined) continue;
+      if (Number.parseInt(local.slice(local.lastIndexOf(":") + 1), 16) === port) {
+        inodes.add(`socket:[${fields[9]}]`);
+      }
     }
-    const stopWaiting = () => connection.off("drain", done).off("close", done);
-    const done = () => {
-      stopWaiting();
-      resume(Effect.void);
-    };
-    connection.on("drain", done).on("close", done);
-    return Effect.sync(stopWaiting);
-  });
+  }
+  if (inodes.size === 0) return false;
+  const descriptors = yield* fs.readDirectory("/proc/self/fd").pipe(Effect.option);
+  if (Option.isNone(descriptors)) return true;
+  const targets = yield* Effect.forEach(
+    descriptors.value,
+    (fd) => fs.readLink(`/proc/self/fd/${fd}`).pipe(Effect.orElseSucceed(() => "")),
+    { concurrency: 16 },
+  );
+  return targets.some((target) => inodes.has(target));
+});
 
 const pump =
   /* Runs for the life of the connection; a span per direction adds no diagnostic value. */
@@ -169,12 +198,15 @@ const handler = Effect.gen(function* () {
   const session = yield* authenticateMediaRequest(AuthTerminalOperateScope);
   const sessions = yield* SessionStore.SessionStore;
   const tunnel = yield* PreviewTunnel;
-  const connection = NodeHttpServerRequest.toIncomingMessage(request).socket;
-  const servedPort = connection.localPort;
+  const transport = yield* upgradeTransport(request);
+  const ownPort =
+    (yield* RtcChannelRequest) === undefined
+      ? port === NodeHttpServerRequest.toIncomingMessage(request).socket.localPort
+      : yield* listensInThisProcess(port);
   return yield* Effect.gen(function* () {
     const turnedOff = yield* tunnel.watchTurnedOff;
     // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
-    const upstream = yield* tunnel.connect({ port, servedPort });
+    const upstream = yield* tunnel.connect({ port, ownPort });
     const client = yield* request.upgrade;
     const clientReader = yield* client.reader;
     const clientWriter = yield* client.writer;
@@ -182,7 +214,7 @@ const handler = Effect.gen(function* () {
     // So does switching the tunnel off.
     yield* Effect.raceFirst(
       Effect.raceFirst(
-        pump(upstream.reader, clientWriter, drained(connection)),
+        pump(upstream.reader, clientWriter, transport.drained(SEND_HIGH_WATER_BYTES)),
         pump(clientReader, upstream.writer),
       ),
       Effect.raceFirst(

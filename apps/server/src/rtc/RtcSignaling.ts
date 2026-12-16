@@ -226,6 +226,12 @@ const isCompatibleQuery = (query: string) =>
   new URLSearchParams(query).get(ORCHESTRATION_PROTOCOL_QUERY_PARAM) ===
   String(ORCHESTRATION_PROTOCOL_VERSION);
 
+const rtcWsRequests = new WeakSet<HttpServerRequest.HttpServerRequest>();
+
+/** Whether `/ws` is serving an RTC "rpc" channel. Unforgeable: no header or host says so. */
+export const isRtcWsRequest = (request: HttpServerRequest.HttpServerRequest) =>
+  rtcWsRequests.has(request);
+
 /** What `/ws` would have received, with only the parameters it reads and the channel as socket. */
 export const rtcWsRequest = (query: string, socket: DataChannelWebSocket) => {
   const offered = new URLSearchParams(query);
@@ -241,7 +247,9 @@ export const rtcWsRequest = (query: string, socket: DataChannelWebSocket) => {
     ),
     { disableReconnects: true },
   );
-  return Object.create(request, { upgrade: { value: upgrade } }) as typeof request;
+  const rtcRequest = Object.create(request, { upgrade: { value: upgrade } }) as typeof request;
+  rtcWsRequests.add(rtcRequest);
+  return rtcRequest;
 };
 
 export class RtcSignaling extends Context.Service<
@@ -255,8 +263,9 @@ export class RtcSignaling extends Context.Service<
     /** Checks the saved ntfy server's ACLs and limits with the saved token. */
     readonly testSignaling: () => Effect.Effect<RtcTestSignalingResult, RtcSignalingError>;
     /**
-     * Follows the settings and serves accepted channels through `route` until the scope closes.
-     * The `/ws` layer starts it, since that is where the route exists.
+     * Follows the settings and serves accepted channels through `route` until the scope closes,
+     * and "http" channels through the caller's `RtcHttpChannel`. The `/ws` layer starts it, since
+     * that is where the routes exist.
      */
     readonly run: (route: WsRpcRoute["Service"]) => Effect.Effect<never, never, Scope.Scope>;
   }
@@ -272,7 +281,6 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const environmentKeys = yield* RtcEnvironmentKeys;
   const peers = yield* RtcPeers;
-  const httpChannel = yield* RtcHttpChannel;
   const httpClient = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
 
@@ -508,7 +516,10 @@ const make = Effect.gen(function* () {
         reservation = sessionId;
       }
       // Attached before the answer goes out, so nothing the client sends on it is missed.
-      yield* Effect.forkScoped(httpChannel.serve(peer.http, authorized.session));
+      const httpChannel = yield* RtcHttpChannel;
+      yield* Effect.forkScoped(httpChannel.serve(peer.http, authorized.session), {
+        startImmediately: true,
+      });
       yield* withHttp(publish(input.context.config.ntfy, input.offer.reply, authorized.frame)).pipe(
         Effect.onError(() => authorized.undo),
       );

@@ -15,11 +15,11 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import * as Socket from "effect/socket/Socket";
-import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { RtcChannelRequest, upgradeTransport } from "../rtc/RtcChannelRequest.ts";
 import * as DeviceService from "./DeviceService.ts";
 import { repeatStillFrame } from "./mjpegStillFrame.ts";
 
@@ -70,6 +70,13 @@ const DROPPED_REQUEST_HEADERS = new Set([
   "x-forwarded-proto",
 ]);
 
+/**
+ * Marks a hub path refused over an RTC connection: a device WebRTC stream needs ICE reachability
+ * to this host, which the encrypted channel doesn't give. MJPEG and AVCC streams work.
+ */
+const DEVICE_HUB_RTC_UNSUPPORTED_HEADER = "x-t3-rtc-unsupported";
+const WEBRTC_PATH = /\/webrtc\/(offer|close)$/;
+
 const isWebSocketUpgrade = (request: HttpServerRequest.HttpServerRequest) =>
   request.headers.upgrade?.toLowerCase() === "websocket";
 
@@ -104,7 +111,7 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   protocols: ReadonlyArray<string> = [],
   headers: Readonly<Record<string, string>> = {},
 ) {
-  const transport = NodeHttpServerRequest.toIncomingMessage(request).socket;
+  const transport = yield* upgradeTransport(request);
   const client = yield* request.upgrade;
   const upstream = yield* Socket.makeWebSocket(upstreamUrl, {
     openTimeout: "10 seconds",
@@ -205,6 +212,15 @@ const handler = Effect.gen(function* () {
     : matches(ALLOWED_PATHS) || matches(MUTABLE_PATHS);
   if (!allowed) {
     return HttpServerResponse.text("Not Found", { status: 404 });
+  }
+  if (WEBRTC_PATH.test(hubPath) && (yield* RtcChannelRequest) !== undefined) {
+    return HttpServerResponse.text(
+      "Device WebRTC streams are not available over this connection.",
+      {
+        status: 501,
+        headers: { [DEVICE_HUB_RTC_UNSUPPORTED_HEADER]: "1" },
+      },
+    );
   }
   const readOnly = request.method === "GET" || request.method === "HEAD";
   if (!upgrade && !matches(readOnly ? ALLOWED_PATHS : MUTABLE_PATHS)) {

@@ -9,11 +9,18 @@ import {
   type ManagedPolicySummary,
   type ServerSettings,
 } from "@t3tools/contracts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A plain subprocess that only listens, to own a port this process doesn't.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeNet from "node:net";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { encodeWsData, type HttpChannelFrame } from "@t3tools/shared/rtc/httpChannelFrames";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
@@ -21,6 +28,8 @@ import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { FakeChannel, makeClient } from "../rtc/RtcHttpChannel.testkit.ts";
+import * as RtcHttpServer from "../rtc/RtcHttpServer.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import * as PreviewTunnel from "./PreviewTunnel.ts";
 
@@ -262,4 +271,107 @@ it.effect("closes an open tunnel when the setting turns it off", () =>
     yield* settings.set({ enablePreviewTunnel: false });
     yield* Effect.promise(() => Promise.all([clientClosed, upstreamClosed.promise]));
   }),
+);
+
+/** A port another process listens on (an echo server): not this server's, so a tunnel may reach it. */
+const childListener = Effect.acquireRelease(
+  Effect.callback<{ readonly port: number; readonly child: NodeChildProcess.ChildProcess }>(
+    (resume) => {
+      const child = NodeChildProcess.spawn(
+        process.execPath,
+        [
+          "-e",
+          "require('node:net').createServer((s) => s.pipe(s)).listen(0, '127.0.0.1', function () { console.log(this.address().port) })",
+        ],
+        { stdio: ["ignore", "pipe", "inherit"] },
+      );
+      child.stdout.once("data", (data) =>
+        resume(Effect.succeed({ port: Number(String(data).trim()), child })),
+      );
+    },
+  ),
+  ({ child }) => Effect.sync(() => child.kill("SIGKILL")),
+).pipe(Effect.map(({ port }) => port));
+
+const SESSION = {
+  sessionId: AuthSessionId.make("tunnel-test"),
+  subject: "tunnel-test",
+  method: "bearer-access-token",
+  scopes: [AuthOrchestrationReadScope, AuthTerminalOperateScope],
+} as const;
+
+/** The tunnel route behind an RTC "http" channel, as RtcSignaling serves it. */
+const openChannel = Effect.fn("openChannel")(function* () {
+  const settings = yield* makeSettings();
+  const services = yield* Layer.build(
+    Layer.mergeAll(
+      // The route's request-time services are checked by `HttpRouter.serve`, not here.
+      (
+        PreviewTunnel.routeLayer as unknown as Layer.Layer<never, never, HttpRouter.HttpRouter>
+      ).pipe(Layer.provideMerge(HttpRouter.layer)),
+      PreviewTunnel.layer.pipe(Layer.provide(settings.layer)),
+      Layer.mock(SessionStore.SessionStore, {
+        cookieName: "t3_session",
+        legacyCookieName: undefined,
+        awaitInvalidation: () => Effect.never,
+        currentGrant: () =>
+          Effect.succeedSome({
+            method: SESSION.method,
+            scopes: SESSION.scopes,
+            expiresAt: DateTime.makeUnsafe("2100-01-01T00:00:00Z"),
+          }),
+      }),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+        authenticateWebSocketUpgrade: () => Effect.succeed(SESSION),
+      }),
+      NodeServices.layer,
+    ),
+  );
+  const server = yield* RtcHttpServer.make.pipe(Effect.provideContext(services));
+  const frames = yield* Queue.unbounded<HttpChannelFrame>();
+  const channel = new FakeChannel(frames);
+  yield* Effect.forkScoped(server.serve(channel, SESSION), { startImmediately: true });
+  return makeClient((bytes) => channel.deliver(bytes), frames);
+});
+
+const onLinux = HostProcess.Platform.defaultValue() === "linux";
+
+it.effect.skipIf(!onLinux)("reads the ports this process listens on, live", () =>
+  Effect.gen(function* () {
+    const own = yield* listen(() => undefined);
+    const other = yield* childListener;
+    expect(yield* PreviewTunnel.listensInThisProcess(own.port)).toBe(true);
+    expect(yield* PreviewTunnel.listensInThisProcess(other)).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect.skipIf(!onLinux)(
+  "over an RTC channel, refuses every port this process listens on before dialling",
+  () =>
+    Effect.gen(function* () {
+      let dialled = 0;
+      // Any listener here, such as MCP's or voice's, not just the port requests arrive on.
+      const own = yield* listen((socket) => {
+        dialled++;
+        socket.destroy();
+      });
+      const other = yield* childListener;
+      const client = yield* openChannel();
+      const tunnel = (port: number) =>
+        client.request({ m: "GET", p: `/api/preview/tunnel?port=${port}`, h: [], ws: true });
+
+      const refused = yield* client.response(tunnel(own.port));
+      expect(refused.status).toBe(403);
+      expect(refused.headers.map(([name]) => name)).toContain(
+        PreviewTunnel.PREVIEW_TUNNEL_PORT_REFUSED_HEADER,
+      );
+      expect(dialled).toBe(0);
+      const id = tunnel(other);
+      const opened = yield* client.take(id);
+      expect(opened.type === "res" ? opened.head.s : opened.type).toBe(101);
+      client.send(encodeWsData(id, false, false, Uint8Array.of(1, 2, 3)));
+      let echoed = yield* client.take(id);
+      while (echoed.type === "credit") echoed = yield* client.take(id);
+      expect(echoed.type === "data" ? [...echoed.data] : echoed.type).toEqual([0, 1, 2, 3]);
+    }),
 );
