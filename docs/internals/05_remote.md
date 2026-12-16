@@ -116,6 +116,44 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   shared pairing-URL parser ([`remote.ts`](../../packages/shared/src/remote.ts)) refuses RTC links
   for every other pairing path (desktop app links, mobile scans).
 
+## HTTP channel
+
+An RTC peer's `http` channel carries the first-party HTTP routes (assets, uploads, history, voice,
+previews, device hub) for that peer's session.
+[`RtcHttpServer`](../../apps/server/src/rtc/RtcHttpServer.ts) serves it; the framing is
+[`httpChannelFrames.ts`](../../packages/shared/src/rtc/httpChannelFrames.ts).
+
+- **A second channel, not frames mixed into `rpc`.** Bulk bodies get their own buffered amount and
+  can be closed alone, and `/ws` framing stays untouched. Both channels still share one SCTP
+  association, so each sender keeps DATA under a 256 KiB buffered window (round-robin across
+  streams); a separate channel alone left RPC 12-13 ms behind bulk in Chromium.
+- **Stream rules.** Only the client opens streams; ids increase and are never reused. Each side may
+  send DATA up to its credit (256 KiB per stream, plus every CREDIT received) and grants credit as
+  it consumes, so memory per stream is bounded whatever the other side does. A stream ends when
+  both sides sent END, or either sent RESET; frames for an ended stream are ignored. Malformed
+  frames, a non-increasing REQ id, a frame the sender's role may not send, and an id never opened
+  close the channel; a frame breaking only its stream's rules (DATA past credit or after END) resets
+  it `protocol`. At most 32 open streams per channel (`refused` past that). When the server ENDs
+  first, the client stops sending and ENDs too. WebSocket upgrades are streams with `ws: true`: RES
+  101, then one message per DATA (`u8 flags`, text and more-follows), END carries the close code.
+- **In-process dispatch, never loopback.** Requests run through the server's own router with a
+  context reference (`RtcChannelRequest`) that `EnvironmentAuth` answers before any credential, so
+  every route's scope check applies unchanged. A loopback hop would make every request look local.
+- **Auth.** The channel's session authorizes every request, with its grant re-read per request
+  (revoked or expired answers 401; revoke also closes the peer through `/ws`). Cookies,
+  `Authorization`, DPoP, host and forwarding headers are dropped (headers are allowlisted), and only
+  first-party route prefixes are reachable; credential-minting routes (`/oauth/*`, browser-session,
+  websocket-ticket), outside callers (MCP, guest and peer links, webhooks) and browser traces 404
+  before dispatch. Requests are remote for every network check, but uploads get the direct 2 GiB
+  limit (the RTC `/ws` advertises it too): there is no relay body limit to respect.
+- **The server owns the timeouts.** Node's HTTP server timeouts don't apply; a request body that
+  sends nothing for 60 s while it has credit is reset `timeout`. Responses wait on credit
+  indefinitely (a paused video holds its stream); the client resets what it no longer needs.
+- **Routes that read Node's socket** go through `upgradeTransport`. Over the channel the preview
+  tunnel refuses every port this process listens on, read live from `/proc` (any of them, such as
+  MCP or voice, would trust a loopback client), and device WebRTC streams answer 501
+  (`x-t3-rtc-unsupported`): they need ICE reachability to the host. MJPEG and AVCC work.
+
 ## Desktop previews tunnel loopback
 
 A desktop webview for a remote environment keeps `localhost` URLs and tunnels loopback connections
