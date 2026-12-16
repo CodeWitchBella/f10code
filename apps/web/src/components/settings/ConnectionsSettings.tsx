@@ -1406,7 +1406,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
             {accessHttpUnavailable ? (
               <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
-                {gt`Pairing links for direct connections can't be created over end-to-end encrypted connections yet. Use Pair a device (end-to-end encrypted) below.`}
+                {gt`Pairing links for direct connections can't be created over this end-to-end encrypted connection. Use Pair a device (end-to-end encrypted) below.`}
               </p>
             ) : null}
             {accessEnvironment ? (

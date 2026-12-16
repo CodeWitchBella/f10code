@@ -17,7 +17,7 @@ import {
   useEnvironmentSupportsServerBrowser,
 } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
-import { readEnvironmentHttpUnavailable, useEnvironmentHttpUnavailable } from "~/state/session";
+import { readEnvironmentRtcLimited, useEnvironmentRtcLimited } from "~/state/session";
 
 import { tunnelsEnvironmentLoopback } from "./browserTargetResolver";
 
@@ -61,18 +61,19 @@ export function useDesktopLoadsLoopback(environmentId: EnvironmentId): boolean {
   return useAtomValue(desktopLoadsLoopbackAtom(environmentId));
 }
 
-// Both runtimes reach a remote environment's pages over its HTTP origin (tunnel or stream).
+// Both runtimes reach a remote environment's pages over its HTTP origin (tunnel or stream), which
+// are WebSocket routes an RTC route doesn't carry yet.
 export function isPreviewAvailableFor(environmentId: EnvironmentId): boolean {
   return (
-    !readEnvironmentHttpUnavailable(environmentId) &&
+    !readEnvironmentRtcLimited(environmentId) &&
     (isPreviewSupportedInRuntime() || readEnvironmentSupportsServerBrowser(environmentId))
   );
 }
 
 export function usePreviewAvailable(environmentId: EnvironmentId | null): boolean {
   const serverBrowser = useEnvironmentSupportsServerBrowser(environmentId);
-  const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
-  return !httpUnavailable && (isPreviewSupportedInRuntime() || serverBrowser);
+  const rtcLimited = useEnvironmentRtcLimited(environmentId);
+  return !rtcLimited && (isPreviewSupportedInRuntime() || serverBrowser);
 }
 
 export function rendersServerTabNatively(

@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const readPreparedConnection = vi.fn();
+const DIRECT = { _tag: "BearerConnectionTarget" };
 const env = vi.hoisted(() => ({ isElectron: false }));
 
 vi.mock("~/state/session", () => ({ readPreparedConnection }));
@@ -11,7 +12,10 @@ describe("browser target resolver", () => {
   beforeEach(() => readPreparedConnection.mockReset());
 
   it("refuses public relay hosts until the authenticated gateway exists", async () => {
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://relay.example.com" });
+    readPreparedConnection.mockReturnValue({
+      httpBaseUrl: "https://relay.example.com",
+      target: DIRECT,
+    });
     const { resolveDiscoveredServerUrl } = await import("./browserTargetResolver");
     expect(
       resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "http://localhost:5173"),
@@ -21,7 +25,10 @@ describe("browser target resolver", () => {
   it("refuses a system-browser localhost URL the client has no route to", async () => {
     const { resolveReachableExternalServerUrl } = await import("./browserTargetResolver");
     const environmentId = EnvironmentId.make("environment-1");
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://relay.example.com" });
+    readPreparedConnection.mockReturnValue({
+      httpBaseUrl: "https://relay.example.com",
+      target: DIRECT,
+    });
     expect(() =>
       resolveReachableExternalServerUrl(environmentId, "http://localhost:3000/docs"),
     ).toThrow();
@@ -30,7 +37,10 @@ describe("browser target resolver", () => {
     expect(() =>
       resolveReachableExternalServerUrl(environmentId, "http://localhost:3000/docs"),
     ).toThrow();
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.1.25:3773" });
+    readPreparedConnection.mockReturnValue({
+      httpBaseUrl: "http://192.168.1.25:3773",
+      target: DIRECT,
+    });
     expect(
       resolveReachableExternalServerUrl(environmentId, "http://localhost:3000/docs?x=1#top"),
     ).toBe("http://192.168.1.25:3000/docs?x=1#top");
@@ -40,7 +50,10 @@ describe("browser target resolver", () => {
   });
 
   it("maps discovered loopback servers onto a remote environment host", async () => {
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://192.168.1.25:3773" });
+    readPreparedConnection.mockReturnValue({
+      httpBaseUrl: "http://192.168.1.25:3773",
+      target: DIRECT,
+    });
     const { resolveDiscoveredServerUrl } = await import("./browserTargetResolver");
     expect(
       resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "localhost:3000/app"),
@@ -48,7 +61,10 @@ describe("browser target resolver", () => {
   });
 
   it("keeps an explicit loopback host when the web client reaches the environment on loopback", async () => {
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "http://127.0.0.1:3773" });
+    readPreparedConnection.mockReturnValue({
+      httpBaseUrl: "http://127.0.0.1:3773",
+      target: DIRECT,
+    });
     const { resolveReachableExternalServerUrl } = await import("./browserTargetResolver");
     const environmentId = EnvironmentId.make("environment-1");
     expect(

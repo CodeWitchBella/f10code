@@ -77,13 +77,16 @@ export class RemoteEnvironmentAuthTimeoutError extends Schema.TaggedError<Remote
   }
 }
 
-/** The one label for a feature an RTC route cannot reach yet, in errors and in disabled UI alike. */
+/**
+ * The one label for a feature an RTC route can't reach (no HTTP: the page's Service Worker isn't
+ * running or the server is older; or one of the features RTC doesn't carry), in errors and UI.
+ */
 export const HTTP_UNAVAILABLE_MESSAGE = msg(
-  "Not available over end-to-end encrypted connections yet.",
+  "Not available over this end-to-end encrypted connection.",
 );
 
 /**
- * The route carries only the RPC socket (an end-to-end encrypted RTC channel), so nothing is sent.
+ * The route carries no HTTP for this request (an end-to-end encrypted RTC route), so nothing is sent.
  * UIs label the feature as unavailable on this connection rather than report a failure.
  */
 export class RemoteEnvironmentHttpUnavailableError extends Schema.TaggedError<RemoteEnvironmentHttpUnavailableError>()(

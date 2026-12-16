@@ -8,7 +8,7 @@ import {
   selectEnvironmentSpeechModel,
   voiceInputBlocksSubmission,
 } from "@t3tools/client-runtime/voice-input";
-import { type PreparedConnection, preparedHttpAvailable } from "@t3tools/client-runtime/connection";
+import { type PreparedConnection, preparedRtcLimited } from "@t3tools/client-runtime/connection";
 import { AuthOrchestrationOperateScope, CLOUD_SPEECH_LABELS } from "@t3tools/contracts";
 import type {
   EnvironmentId,
@@ -175,9 +175,9 @@ export function useVoiceTranscriptionDestination() {
       : provider && environment
         ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environment.label }}`
         : (environment?.label ?? null),
-    // Speech travels over the environment's HTTP origin, which an RTC route does not carry.
+    // Speech streams over a WebSocket route, which an RTC route does not carry yet.
     prepared:
-      supported && canDictate && connection !== null && preparedHttpAvailable(connection)
+      supported && canDictate && connection !== null && !preparedRtcLimited(connection)
         ? connection
         : null,
   };
@@ -198,7 +198,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const cleanupPrepared =
     canCleanUp &&
     (draftCapabilities?.voiceTranscription || draftCapabilities?.cloudVoiceTranscription)
-      ? originatingConnection !== null && preparedHttpAvailable(originatingConnection)
+      ? originatingConnection !== null && !preparedRtcLimited(originatingConnection)
         ? originatingConnection
         : null
       : null;

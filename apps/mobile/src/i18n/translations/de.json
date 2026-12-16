@@ -7502,7 +7502,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "36f5693fa1d8470d": "Über Ende-zu-Ende-verschlüsselte Verbindungen noch nicht verfügbar.",
+  "7565d65dd95c9470": "Über diese Ende-zu-Ende-verschlüsselte Verbindung nicht verfügbar.",
   "62111f83eab9de94": [
     "Der Endpunkt der Remote-Umgebung hat eine ungültige Antwort von ",
     ["url"],

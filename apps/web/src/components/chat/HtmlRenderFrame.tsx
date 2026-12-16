@@ -6,7 +6,8 @@ import {
   htmlRenderFrameHeight,
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
-import { T, useGT, Var } from "gt-react";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { Maximize2Icon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -42,6 +43,7 @@ export function HtmlRenderFrame(props: {
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { attachmentId, title } = props.htmlRender;
   const [width, setWidth] = useState(HTML_RENDER_COLUMN_WIDTH);
   const observeBox = (box: HTMLDivElement) => {
@@ -144,6 +146,10 @@ export function HtmlRenderFrame(props: {
             />
           ) : null}
         </>
+      ) : failed && assetUrl.reason === "http-unavailable" ? (
+        <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+          {m(HTTP_UNAVAILABLE_MESSAGE)}
+        </p>
       ) : failed ? (
         <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
           <T>

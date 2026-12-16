@@ -7517,7 +7517,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "36f5693fa1d8470d": "Aún no disponible en conexiones cifradas de extremo a extremo.",
+  "7565d65dd95c9470": "No disponible en esta conexión cifrada de extremo a extremo.",
   "62111f83eab9de94": [
     "El endpoint del entorno remoto devolvió una respuesta no válida desde ",
     ["url"],

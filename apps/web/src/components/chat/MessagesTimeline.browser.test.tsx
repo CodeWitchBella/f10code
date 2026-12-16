@@ -1861,7 +1861,7 @@ describe("MessagesTimeline thread find", () => {
     await expect
       .element(
         screen.getByText(
-          "Older messages aren't available over end-to-end encrypted connections yet.",
+          "Older messages aren't available over this end-to-end encrypted connection.",
         ),
       )
       .toBeVisible();

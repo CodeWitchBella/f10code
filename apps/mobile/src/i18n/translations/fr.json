@@ -7538,7 +7538,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "36f5693fa1d8470d": "Pas encore disponible sur les connexions chiffrées de bout en bout.",
+  "7565d65dd95c9470": "Non disponible sur cette connexion chiffrée de bout en bout.",
   "62111f83eab9de94": [
     "Le point de terminaison distant de l’environnement a renvoyé une réponse non valide depuis ",
     ["url"],

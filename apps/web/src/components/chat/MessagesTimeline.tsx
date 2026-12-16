@@ -1837,7 +1837,7 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
           role="status"
           className="chat-content-lane wrap-anywhere pb-2 text-center text-muted-foreground text-xs"
         >
-          {gt`Older messages aren't available over end-to-end encrypted connections yet.`}
+          {gt`Older messages aren't available over this end-to-end encrypted connection.`}
         </p>
       </div>
     );

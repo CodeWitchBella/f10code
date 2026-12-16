@@ -37,7 +37,7 @@ import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { readEnvironmentHttpUnavailable, readEnvironmentScope } from "../state/session";
+import { readEnvironmentRtcLimited, readEnvironmentScope } from "../state/session";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -190,7 +190,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "preview.toggle": (event) => {
         claim(event);
         const threadRef = readRouteThreadRef();
-        if (threadRef && readEnvironmentHttpUnavailable(threadRef.environmentId)) {
+        if (threadRef && readEnvironmentRtcLimited(threadRef.environmentId)) {
           toastManager.add(
             stackedThreadToast({ type: "info", title: m(HTTP_UNAVAILABLE_MESSAGE) }),
           );

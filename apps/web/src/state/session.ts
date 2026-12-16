@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   connectionHttpUnavailable,
+  connectionRtcLimited,
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
 import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
@@ -143,6 +144,25 @@ export function useEnvironmentHttpUnavailable(environmentId: EnvironmentId | nul
 
 export function readEnvironmentHttpUnavailable(environmentId: EnvironmentId): boolean {
   return connectionHttpUnavailable(
+    appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+  );
+}
+
+/**
+ * True on a route without HTTP or an RTC route, whose HTTP carries plain requests only: browser
+ * previews, voice, the device hub and agent HTML label themselves there.
+ */
+export function useEnvironmentRtcLimited(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null
+      ? EMPTY_PREPARED_CONNECTION_ATOM
+      : environmentSession.preparedConnectionValueAtom(environmentId),
+    connectionRtcLimited,
+  );
+}
+
+export function readEnvironmentRtcLimited(environmentId: EnvironmentId): boolean {
+  return connectionRtcLimited(
     appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
   );
 }

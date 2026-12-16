@@ -1,4 +1,4 @@
-import { connectionHttpUnavailable } from "@t3tools/client-runtime/connection";
+import { connectionRtcLimited } from "@t3tools/client-runtime/connection";
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -78,7 +78,9 @@ export function useLongLivedAssetUrl(
 ): AssetUrlState {
   const preparedConnection = usePreparedConnection(environmentId);
   const fileAccess = useFilesystemReadAccess(environmentId, useMessages());
-  const blocked = connectionHttpUnavailable(preparedConnection)
+  // These are agent HTML documents: in a sandboxed frame their subresources never reach the
+  // Service Worker that carries an RTC route's HTTP, so they can't load there.
+  const blocked = connectionRtcLimited(preparedConnection)
     ? HTTP_UNAVAILABLE_ASSET_URL_STATE
     : blockedAssetUrlState(resource, fileAccess);
   const result = useAtomValue(

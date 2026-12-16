@@ -108,7 +108,11 @@ import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/envi
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { previewEnvironment } from "~/state/preview";
 import { serverEnvironment } from "~/state/server";
-import { useEnvironmentHttpUnavailable, useEnvironmentScope } from "~/state/session";
+import {
+  useEnvironmentHttpUnavailable,
+  useEnvironmentRtcLimited,
+  useEnvironmentScope,
+} from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
@@ -1539,6 +1543,7 @@ function FilePreviewPanelContent({
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const environmentHttpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
   const httpUnavailable = useEnvironmentHttpUnavailable(environmentId);
+  const rtcLimited = useEnvironmentRtcLimited(environmentId);
   const previewAvailable = usePreviewAvailable(environmentId);
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     reportFailure: false,
@@ -2061,16 +2066,18 @@ function FilePreviewPanelContent({
             />
           ) : null}
           {isFolder ? null : relativePath &&
-            httpUnavailable &&
-            (attachment ||
-              (absolutePath &&
-                (isVideo ||
-                  isAudio ||
-                  isImage ||
-                  renderBrowserFile ||
-                  showsLargeText ||
-                  isDocument ||
-                  file.readError?.failure === "binary_file"))) ? (
+            ((httpUnavailable &&
+              (attachment ||
+                (absolutePath &&
+                  (isVideo ||
+                    isAudio ||
+                    isImage ||
+                    renderBrowserFile ||
+                    showsLargeText ||
+                    isDocument ||
+                    file.readError?.failure === "binary_file")))) ||
+              // Rendered HTML loads its own files, which an RTC route can't serve to it.
+              (rtcLimited && absolutePath && isHtml && renderBrowserFile)) ? (
             <FileSurfaceFailure message={m(HTTP_UNAVAILABLE_MESSAGE)} />
           ) : relativePath && attachment ? (
             <AttachmentFilePreview

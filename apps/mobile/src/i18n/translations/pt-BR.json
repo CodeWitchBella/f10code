@@ -7499,7 +7499,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "36f5693fa1d8470d": "Ainda não disponível em conexões criptografadas de ponta a ponta.",
+  "7565d65dd95c9470": "Não disponível nesta conexão criptografada de ponta a ponta.",
   "62111f83eab9de94": [
     "O endpoint do ambiente remoto retornou uma resposta inválida de ",
     ["url"],

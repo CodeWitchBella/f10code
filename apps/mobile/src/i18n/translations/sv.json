@@ -7459,7 +7459,7 @@
     ["timeoutMs"],
     " ms."
   ],
-  "36f5693fa1d8470d": "Ännu inte tillgängligt över end-to-end-krypterade anslutningar.",
+  "7565d65dd95c9470": "Inte tillgängligt över den här end-to-end-krypterade anslutningen.",
   "62111f83eab9de94": ["Fjärrmiljöns slutpunkt returnerade ett ogiltigt svar från ", ["url"], "."],
   "35348754fe18ee78": ["Kunde inte hämta fjärrmiljöns slutpunkt ", ["url"], " (", ["cause"], ")."],
   "699cbc0e36dd2d82": [["host"], " kunde inte upprätta en WebSocket-anslutning."],

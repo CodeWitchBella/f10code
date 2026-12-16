@@ -7399,7 +7399,7 @@
     ["timeoutMs"],
     "ms."
   ],
-  "36f5693fa1d8470d": "Not available over end-to-end encrypted connections yet.",
+  "7565d65dd95c9470": "Not available over this end-to-end encrypted connection.",
   "62111f83eab9de94": [
     "Remote environment endpoint returned an invalid response from ",
     ["url"],
