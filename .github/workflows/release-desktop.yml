@@ -523,9 +523,9 @@ jobs:
           curl -fsS --retry 3 -o "$peer" "https://f10code.app/deps/$sha/$NAME"
           echo "$sha  $peer" | sha256sum -c -
           chmod 0755 "$peer"
-          # HELLO (type 0, peer 0, protocol 1), then EOF on stdin ends it.
+          # HELLO (type 0, peer 0, channel 0, protocol 2), then EOF on stdin ends it.
           hello="$(env -i "$peer" </dev/null | od -An -tx1 | tr -d ' \n')"
-          [[ "$hello" == 00000009000000000000000001 ]] || { echo "::error::$NAME said $hello"; exit 1; }
+          [[ "$hello" == 0000000a00000000000000000002 ]] || { echo "::error::$NAME said $hello"; exit 1; }
           echo "$NAME answered HELLO"
           # A notices-only edit changes no nixHash, so the flake's notices check may not have run on
           # this ref: compare the modules this build links (its Go build info, as `go version -m`
