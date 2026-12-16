@@ -103,7 +103,8 @@ function withContentSecurityPolicy(response: Response, policy: string): Response
   });
 }
 
-// Must run synchronously before Electron emits ready.
+// Must run synchronously before Electron emits ready. No `corsEnabled`: Electron 44 skips CORS on
+// such protocol.handle schemes, so every document in the session could read them.
 function registerDesktopSchemePrivilegesSync(): void {
   Electron.protocol.registerSchemesAsPrivileged([
     {
@@ -112,7 +113,6 @@ function registerDesktopSchemePrivilegesSync(): void {
         standard: true,
         secure: true,
         supportFetchAPI: true,
-        corsEnabled: true,
         stream: true,
         // Custom schemes must opt into V8 caching; dev URLs serve changing code.
         codeCache: true,
@@ -124,7 +124,6 @@ function registerDesktopSchemePrivilegesSync(): void {
         standard: true,
         secure: true,
         supportFetchAPI: true,
-        corsEnabled: true,
         stream: true,
       },
     },

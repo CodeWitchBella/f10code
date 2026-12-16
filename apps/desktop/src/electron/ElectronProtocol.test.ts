@@ -21,9 +21,15 @@ const { handleMock, netFetchMock, unhandleMock } = vi.hoisted(() => ({
   unhandleMock: vi.fn(),
 }));
 
+const { registerSchemesMock } = vi.hoisted(() => ({ registerSchemesMock: vi.fn() }));
+
 vi.mock("electron", () => ({
   net: { fetch: netFetchMock },
-  protocol: { handle: handleMock, unhandle: unhandleMock },
+  protocol: {
+    handle: handleMock,
+    unhandle: unhandleMock,
+    registerSchemesAsPrivileged: registerSchemesMock,
+  },
 }));
 
 import * as ElectronProtocol from "./ElectronProtocol.ts";
@@ -55,6 +61,18 @@ describe("ElectronProtocol", () => {
     netFetchMock.mockReset();
     unhandleMock.mockReset();
   });
+
+  it.effect("registers no scheme with corsEnabled", () =>
+    Effect.gen(function* () {
+      yield* Layer.build(ElectronProtocol.layerSchemePrivileges);
+      const schemes = registerSchemesMock.mock.calls.flatMap(([entries]) => entries);
+      assert.isAbove(schemes.length, 0);
+      // Electron 44 skips CORS on corsEnabled protocol.handle schemes: any page could read them.
+      for (const { scheme, privileges } of schemes) {
+        assert.notOk(privileges.corsEnabled, scheme);
+      }
+    }).pipe(Effect.scoped),
+  );
 
   it.effect("serves the bundled client from disk without a backend", () =>
     Effect.gen(function* () {
@@ -275,9 +293,10 @@ describe("ElectronProtocol", () => {
 
           const response = yield* Effect.promise(() =>
             handler!(
-              new Request("t3code-dev://app/api/health?verbose=1", {
+              new Request("t3code-dev://app/src/main.tsx?v=1", {
                 headers: {
-                  accept: "application/json",
+                  accept: "text/javascript",
+                  cookie: "session=1",
                   origin: "t3code-dev://app",
                   referer: "t3code-dev://app/",
                   "sec-fetch-site": "same-origin",
@@ -302,6 +321,19 @@ describe("ElectronProtocol", () => {
             response.headers.get("content-security-policy") ?? "",
             "font-src 'self' t3code-dev: data:",
           );
+          for (const [path, method] of [
+            ["/api/health", "GET"],
+            ["/oauth/token", "GET"],
+            ["/.well-known/x", "GET"],
+            ["/ws", "GET"],
+            ["/mcp", "GET"],
+            ["/src/main.tsx", "POST"],
+          ] as const) {
+            const refused = yield* Effect.promise(() =>
+              handler!(new Request(`t3code-dev://app${path}`, { method })),
+            );
+            assert.equal(refused.status, 404, `${method} ${path}`);
+          }
         }),
       );
 
@@ -309,9 +341,12 @@ describe("ElectronProtocol", () => {
         handleMock.mock.calls.map((call) => call[0]),
         ["t3code-dev"],
       );
-      assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:3773/api/health?verbose=1");
+      assert.equal(netFetchMock.mock.calls.length, 1);
+      assert.equal(netFetchMock.mock.calls[0]?.[0], "http://127.0.0.1:3773/src/main.tsx?v=1");
+      assert.equal(netFetchMock.mock.calls[0]?.[1]?.credentials, "omit");
       const forwardedHeaders = new Headers(netFetchMock.mock.calls[0]?.[1]?.headers);
-      assert.equal(forwardedHeaders.get("accept"), "application/json");
+      assert.equal(forwardedHeaders.get("accept"), "text/javascript");
+      assert.isNull(forwardedHeaders.get("cookie"));
       assert.isNull(forwardedHeaders.get("origin"));
       assert.isNull(forwardedHeaders.get("referer"));
       assert.isNull(forwardedHeaders.get("sec-fetch-site"));
