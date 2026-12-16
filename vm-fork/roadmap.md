@@ -84,6 +84,10 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 - **seccomp/Landlock sandbox for the RTC sidecar** (`f10-rtc-peer`). It runs with an empty
   environment, `/` as its working directory and `PR_SET_NO_NEW_PRIVS`, but no syscall or file
   restrictions.
+- **Re-pairing an RTC device ("Replace") leaves its old session authorized.** Have the replacement
+  pair-offer carry the old kid with an old-key signature so the host revokes it.
+- **`f10 pair --rtc` links take 8–14 s to pair** (10 s reconcile timer). Have the CLI nudge the
+  running server, or shorten the timer while a CLI link is open.
 
 ## Speed, last
 
