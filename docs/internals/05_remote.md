@@ -157,6 +157,32 @@ previews, device hub) for that peer's session.
   port to compare; off Linux, direct requests compare only that), and device WebRTC streams answer 501
   (`x-t3-rtc-unsupported`): they need ICE reachability to the host. MJPEG and AVCC work.
 
+### On the client
+
+The page holds the channel ([`httpExecutor.ts`](../../packages/client-runtime/src/rtc/httpExecutor.ts)),
+and the environment's HTTP base URL is the app's own prefix `/__f10/env/<id>/`. A Service Worker
+([`f10-sw.js`](../../apps/web/public/f10-sw.js), page side in
+[`serviceWorkerBridge.ts`](../../apps/web/src/rtc/serviceWorkerBridge.ts)) serves the browser's loads
+there by handing each one to a window with a channel for that environment; workers can't hold a
+peer.
+
+- **Env content is same-origin with the app under the prefix.** The worker forces
+  `Content-Security-Policy: sandbox` (on top of the server's) on every document it serves and strips
+  `Set-Cookie` and `Service-Worker-Allowed`, so nothing the environment serves runs as the app.
+  Servers, Vite and desktop answer 404 under `/__f10/`, so a load the worker missed never gets the SPA.
+- **Sandboxed documents can't use it.** A `sandbox`-attribute frame, and the subresources of a
+  CSP-sandboxed document, bypass the worker in every engine, so agent HTML (renders, HTML file
+  previews, MCP apps) stays labelled on web routes over RTC.
+- **HTTP counts as available only once the worker controls the page** and answered a ping with the
+  page's protocol version. A hard reload leaves the page uncontrolled until it asks the worker to
+  claim it; an old worker after an update answers mismatched pages 503 until it is replaced.
+  Without a worker (insecure origin, disabled, purged) the route keeps the unavailable labels.
+- **Responses are pulled.** The page reads one chunk per worker pull and the executor grants channel
+  credit only as it reads, so a paused video holds the server instead of buffering the file. While
+  worker requests are open the page posts a keepalive every 10 s: Firefox otherwise ends a worker's
+  streams about 30 s after its last event, without an error. The executor errors a body shorter than
+  its `Content-Length` (or `Content-Range`), so truncation is never silent.
+
 ## Desktop previews tunnel loopback
 
 A desktop webview for a remote environment keeps `localhost` URLs and tunnels loopback connections

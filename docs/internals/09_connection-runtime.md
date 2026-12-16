@@ -34,19 +34,30 @@ sockets whose access token nears expiry renew in place on the same session so op
 not interrupted. Session listings retain unrevoked connected sessions after credential expiry so
 active connections stay manageable without extending the credential's lifetime.
 
-## RTC routes have no HTTP
+## HTTP on RTC routes
 
-An [end-to-end encrypted route](./05_remote.md#end-to-end-encrypted-route) carries only the RPC
-socket. Its prepared connection marks HTTP unavailable, so the
+An [end-to-end encrypted route](./05_remote.md#end-to-end-encrypted-route) prepares without HTTP
+and gains it while its peer's "http" channel is open and, on the page, the Service Worker answers
+(see [HTTP channel](./05_remote.md#http-channel)): the supervisor republishes the prepared connection
+with HTTP available, so gates that read `preparedHttpAvailable` follow it. `lease.prepared` stays
+without HTTP, so host and descriptor checks never go over the channel. While HTTP is off, the
 [HTTP helper](../../packages/client-runtime/src/state/environmentHttpAuth.ts) fails at once with
-`RemoteEnvironmentHttpUnavailableError` and features label themselves instead of reporting a
-failure. Nothing may fall back to HTTP on such a route. The shell skips its HTTP snapshot and asks the
-socket for one; with no descriptor on the route, that subscription waits for initial configuration
-instead of pipelining with it. Code that reads an HTTP base URL directly must check
-`preparedHttpAvailable` first, because the route's base URL is a reserved name that reaches nothing.
-Session permissions and client revocation have RPC twins (`auth.getSession`, `auth.revoke*`) that
-only RTC routes use: a direct route keeps HTTP because hosts older than these RPCs still serve it,
-and every host with an RTC route has them.
+`RemoteEnvironmentHttpUnavailableError` and features label themselves; nothing falls back to a
+network address. Over the channel the route still has no WebSocket routes and, on the web, no agent
+HTML: those features check `preparedRtcLimited`.
+
+- **The base URL names the app, not the environment.** It is the app's same-origin prefix
+  `/__f10/env/<id>/`, so hostname checks read `preparedHostname` (null on RTC) and URL builders keep
+  the prefix (`environmentEndpointUrl`). Reading the hostname would call an RTC environment local
+  whenever the web app runs on localhost.
+- **First-party requests skip the Service Worker.** The HTTP helper and uploads call the route's
+  `RtcHttpLink` directly (`FetchHttpClient.Fetch` is the link's `fetch`); only the browser's own
+  loads (img, video, frames, downloads) go through the worker. Firefox gives a worker no request body
+  stream, so an upload through it would sit whole in memory first.
+- **Losing "http" while "rpc" stays up is a connection failure**, so the normal reconnect dials a
+  peer with both. A server whose sidecar never opens "http" leaves HTTP off without reconnecting.
+- Session permissions and client revocation keep their RPC twins (`auth.getSession`,
+  `auth.revoke*`): they work whether or not the channel's HTTP is up.
 
 ## Transport health and data freshness are separate
 
