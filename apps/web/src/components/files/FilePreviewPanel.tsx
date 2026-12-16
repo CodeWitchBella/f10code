@@ -115,6 +115,7 @@ import {
 } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 
 import type { AttachPreviewFile } from "../media/mediaContent";
 import { AttachmentFilePreview } from "./AttachmentFilePreview";
@@ -2076,8 +2077,12 @@ function FilePreviewPanelContent({
                     showsLargeText ||
                     isDocument ||
                     file.readError?.failure === "binary_file")))) ||
-              // Rendered HTML loads its own files, which an RTC route can't serve to it.
-              (rtcLimited && absolutePath && isHtml && renderBrowserFile)) ? (
+              // Rendered HTML loads its own files, which only desktop serves it over RTC.
+              (rtcLimited &&
+                !desktopRenderFramesSupported() &&
+                absolutePath &&
+                isHtml &&
+                renderBrowserFile)) ? (
             <FileSurfaceFailure message={m(HTTP_UNAVAILABLE_MESSAGE)} />
           ) : relativePath && attachment ? (
             <AttachmentFilePreview

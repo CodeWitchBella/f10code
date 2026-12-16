@@ -67,7 +67,9 @@ export function HtmlRenderFrame(props: {
   };
   // The frame keeps the first URL it loads, so later mints do not reload the page.
   const [loaded, setLoaded] = useState<{ src: string; expiresAt: number } | null>(null);
-  const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource);
+  const assetUrl = useLongLivedAssetUrl(loaded === null ? props.environmentId : null, resource, {
+    renderFrame: true,
+  });
   if (loaded === null && assetUrl._tag === "Success") {
     setLoaded({ src: assetUrl.url, expiresAt: assetUrl.expiresAt });
   }

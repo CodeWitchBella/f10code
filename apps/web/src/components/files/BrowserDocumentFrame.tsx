@@ -38,6 +38,7 @@ import {
   useState,
 } from "react";
 import { isElectron } from "~/env";
+import { renderFrameUrl } from "~/rtc/desktopRenderFrames";
 import { FileSurfaceLoading } from "./fileSurfaceChrome";
 import type { PdfViewState } from "./PdfViewer";
 
@@ -277,7 +278,7 @@ function FileDocument(props: {
           <iframe
             key={revision.key}
             ref={revision === next ? nextFrame : shownFrame}
-            src={revision.src}
+            src={renderFrameUrl(revision.src)}
             title={props.title}
             className="absolute inset-0 size-full border-0"
             style={{ backgroundColor: "Canvas" }}
@@ -324,7 +325,7 @@ export function HtmlRenderDocument(props: {
   const frameRef = props.frameRef ?? internalFrameRef;
   const [src] = useState(
     () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+      `${renderFrameUrl(props.src).split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);

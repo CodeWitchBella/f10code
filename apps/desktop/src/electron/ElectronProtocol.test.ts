@@ -33,6 +33,7 @@ vi.mock("electron", () => ({
 }));
 
 import * as ElectronProtocol from "./ElectronProtocol.ts";
+import { forwardRenderFrameRequest } from "./ElectronRenderProtocol.ts";
 import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
@@ -78,6 +79,23 @@ describe("ElectronProtocol", () => {
         ["f10code", "f10code-dev"],
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("render frames take GET and HEAD only, and need the app window", () =>
+    Effect.gen(function* () {
+      const postMessage = vi.fn();
+      const window = { isDestroyed: () => false, postMessage } as unknown as Electron.WebContents;
+      for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+        const request = new Request("f10render://0123/doc.html", { method });
+        const response = yield* Effect.promise(() => forwardRenderFrameRequest(request, window));
+        assert.equal(response.status, 405, method);
+      }
+      assert.equal(postMessage.mock.calls.length, 0);
+      const orphan = yield* Effect.promise(() =>
+        forwardRenderFrameRequest(new Request("f10render://0123/doc.html"), undefined),
+      );
+      assert.equal(orphan.status, 503);
+    }),
   );
 
   it.effect("serves the bundled client from disk without a backend", () =>

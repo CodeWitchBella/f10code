@@ -10,6 +10,8 @@ import type {
 } from "@t3tools/contracts";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 
+import { DESKTOP_RENDER_FRAME_MESSAGE } from "@t3tools/shared/devProxy";
+
 import * as IpcChannels from "./ipc/channels.ts";
 import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
@@ -67,6 +69,13 @@ const syncHtmlFullscreen = () => {
 syncHtmlFullscreen();
 document.addEventListener("fullscreenchange", syncHtmlFullscreen);
 
+// The window can't receive a port through contextBridge; main's render-frame requests arrive here.
+ipcRenderer.on(IpcChannels.RENDER_FRAME_REQUEST_CHANNEL, (event, request: unknown) => {
+  const port = event.ports[0];
+  if (port === undefined) return;
+  window.postMessage({ [DESKTOP_RENDER_FRAME_MESSAGE]: request }, window.location.origin, [port]);
+});
+
 let primaryPasteEnabled = true;
 try {
   primaryPasteEnabled =
@@ -105,6 +114,7 @@ let cachedLocalEnvironmentEnabled: boolean | undefined;
 
 contextBridge.exposeInMainWorld("desktopBridge", {
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
+  supportsRenderFrames: () => true,
   restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),
   chooseCustomFrontend: () => ipcRenderer.invoke(IpcChannels.CHOOSE_CUSTOM_FRONTEND_CHANNEL),
   getDatabaseMigrationProgress: () =>

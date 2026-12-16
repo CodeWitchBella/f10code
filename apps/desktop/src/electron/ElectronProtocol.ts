@@ -11,7 +11,7 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 
-import { isAppReservedPath } from "@t3tools/shared/devProxy";
+import { DESKTOP_RENDER_FRAME_SCHEME, isAppReservedPath } from "@t3tools/shared/devProxy";
 import { DESKTOP_URL_SCHEME } from "@t3tools/shared/distribution";
 
 import type { CustomFrontendSource } from "../app/DesktopCustomFrontend.ts";
@@ -89,7 +89,7 @@ function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInpu
     "style-src 'self' 'unsafe-inline'",
     `font-src 'self' ${input.scheme}: data:`,
     "worker-src 'self' blob:",
-    "frame-src 'self' blob: http: https:",
+    `frame-src 'self' blob: http: https: ${DESKTOP_RENDER_FRAME_SCHEME}:`,
     "object-src 'self' blob: http: https:",
     "form-action 'self'",
   ].join("; ");
@@ -129,6 +129,11 @@ function registerDesktopSchemePrivilegesSync(): void {
         stream: true,
         allowServiceWorkers: true,
       },
+    },
+    {
+      // Agent HTML over RTC (ElectronRenderProtocol): one opaque origin per asset grant.
+      scheme: DESKTOP_RENDER_FRAME_SCHEME,
+      privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
     },
   ]);
 }

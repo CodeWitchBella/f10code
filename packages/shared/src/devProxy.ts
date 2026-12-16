@@ -7,6 +7,10 @@ export const DEV_PROXIED_PATH_PREFIXES = ["/api", "/oauth", "/.well-known", "/ws
  */
 const APP_RESERVED_PATH_PREFIX = "/__f10/";
 export const RTC_ENV_HTTP_PATH_PREFIX = "/__f10/env/";
+/** Desktop serves agent HTML over RTC from `f10render://<grantId>/`, one opaque origin per grant. */
+export const DESKTOP_RENDER_FRAME_SCHEME = "f10render";
+/** Tags the preload's `window.postMessage` that hands the app window a render request and its port. */
+export const DESKTOP_RENDER_FRAME_MESSAGE = "f10:render-frame-request";
 
 export function isAppReservedPath(pathname: string): boolean {
   return pathname === "/__f10" || pathname.startsWith(APP_RESERVED_PATH_PREFIX);

@@ -43,6 +43,7 @@ import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
+import * as ElectronRenderProtocol from "../electron/ElectronRenderProtocol.ts";
 import * as ElectronSafeStorage from "../electron/ElectronSafeStorage.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -163,6 +164,9 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         }),
       )
       .pipe(
+        Effect.provideService(ElectronRenderProtocol.ElectronRenderProtocol, {
+          register: Effect.void,
+        }),
         Effect.provideService(ElectronProtocol.ElectronProtocol, {
           registerDesktopProtocol: () => Effect.void,
         } as unknown as ElectronProtocol.ElectronProtocol["Service"]),

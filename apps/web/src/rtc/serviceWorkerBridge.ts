@@ -1,10 +1,17 @@
 // The page's half of public/f10-sw.js: the worker can't hold an RTC channel, so it hands each
 // browser load under /__f10/env/<id>/ to a window that has one, and this runs it on the executor.
 // First-party requests don't come here: they call the route's RtcHttpLink directly.
-import type { EnvironmentId } from "@t3tools/contracts";
+import type {
+  DesktopRenderFrameControl,
+  DesktopRenderFrameReply,
+  DesktopRenderFrameRequest,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import { RtcHttpBridge, type RtcHttpExecutor } from "@t3tools/client-runtime/rtc";
-import { RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
+import { DESKTOP_RENDER_FRAME_MESSAGE, RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
 import * as Layer from "effect/Layer";
+
+import { desktopRenderFramesSupported, renderFrameTarget } from "./desktopRenderFrames";
 
 /** Must equal PROTOCOL in public/f10-sw.js; an older worker then answers 503 until replaced. */
 const PROTOCOL = 1;
@@ -249,6 +256,84 @@ function onWorkerMessage(event: MessageEvent) {
   }
 }
 
+const RENDER_FRAME_HEADER = /^(?:accept|accept-language|range|if-[a-z-]+)$/;
+
+/**
+ * Serves one `f10render://` load (desktop main forwards it with a port) from its grant only.
+ * Chunks are copied, not transferred: Electron's main-process ports drop transferred buffers.
+ */
+function serveRenderFrame(request: DesktopRenderFrameRequest, port: MessagePort) {
+  const reply = (message: DesktopRenderFrameReply) => port.postMessage(message);
+  const target = renderFrameTarget(request);
+  const executor = typeof target === "number" ? undefined : executors.get(target.environmentId);
+  if (typeof target === "number" || executor === undefined || executor.closed()) {
+    reply({ type: "head", status: typeof target === "number" ? target : 503, headers: [] });
+    reply({ type: "end" });
+    port.close();
+    return;
+  }
+  const abort = new AbortController();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const finish = () => {
+    abort.abort();
+    void reader?.cancel().catch(() => undefined);
+    port.close();
+  };
+  port.onmessage = (event: MessageEvent<DesktopRenderFrameControl>) => {
+    if (event.data.type === "cancel") return finish();
+    if (event.data.type !== "pull" || reader === undefined) return;
+    reader.read().then(
+      ({ done, value }) => {
+        if (done) {
+          reply({ type: "end" });
+          port.close();
+        } else reply({ type: "chunk", chunk: value.slice() });
+      },
+      () => {
+        reply({ type: "failed" });
+        port.close();
+      },
+    );
+  };
+  executor
+    .request({
+      method: request.method,
+      path: target.path,
+      headers: request.headers.filter(([name]) => RENDER_FRAME_HEADER.test(name)),
+      body: undefined,
+      signal: abort.signal,
+    })
+    .then(
+      (response) => {
+        if (abort.signal.aborted) return void response.body?.cancel().catch(() => undefined);
+        reader = response.body?.getReader();
+        reply({ type: "head", status: response.status, headers: [...response.headers] });
+        if (reader !== undefined) return;
+        reply({ type: "end" });
+        port.close();
+      },
+      () => {
+        reply({ type: "failed" });
+        port.close();
+      },
+    );
+}
+
+let renderFramesListening = false;
+
+/** Only the preload posts these: it is the window itself, and frames are other sources. */
+function listenForRenderFrames() {
+  if (renderFramesListening || !desktopRenderFramesSupported()) return;
+  renderFramesListening = true;
+  window.addEventListener("message", (event) => {
+    const port = event.ports[0];
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    const request = (event.data as Record<string, unknown> | null)?.[DESKTOP_RENDER_FRAME_MESSAGE];
+    if (port === undefined || typeof request !== "object" || request === null) return;
+    serveRenderFrame(request as DesktopRenderFrameRequest, port);
+  });
+}
+
 const bridge = RtcHttpBridge.of({
   baseUrl: (environmentId) =>
     new URL(
@@ -256,6 +341,7 @@ const bridge = RtcHttpBridge.of({
       window.location.href,
     ).toString(),
   attach: (environmentId, executor, onReady) => {
+    listenForRenderFrames();
     executors.set(environmentId, executor);
     readyListeners.set(environmentId, onReady);
     void ensurePrepared().then((ready) => onReady(ready));

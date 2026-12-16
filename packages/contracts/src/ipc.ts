@@ -1124,8 +1124,35 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+/**
+ * A load of `f10render://<grantId>/…` (agent HTML over an RTC route on desktop): main forwards it
+ * to the app window with a port, and the window answers with a head, then one chunk per `pull`
+ * (copied: Electron's main-process ports drop transferred buffers).
+ */
+export interface DesktopRenderFrameRequest {
+  readonly grantId: string;
+  readonly method: "GET" | "HEAD";
+  /** Path and query under the grant, as the frame asked for them. */
+  readonly path: string;
+  readonly headers: ReadonlyArray<readonly [string, string]>;
+}
+
+export type DesktopRenderFrameReply =
+  | {
+      readonly type: "head";
+      readonly status: number;
+      readonly headers: ReadonlyArray<readonly [string, string]>;
+    }
+  | { readonly type: "chunk"; readonly chunk: Uint8Array }
+  | { readonly type: "end" }
+  | { readonly type: "failed" };
+
+export type DesktopRenderFrameControl = { readonly type: "pull" } | { readonly type: "cancel" };
+
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
+  /** True when main serves `f10render://` frames (`DesktopRenderFrameRequest`). */
+  supportsRenderFrames?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;
   getAppBranding: () => DesktopAppBranding | null;
