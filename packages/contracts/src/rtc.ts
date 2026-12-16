@@ -338,3 +338,32 @@ export class RtcSignalingError extends Schema.TaggedError<RtcSignalingError>()(
     return `RTC signaling failed: ${this.reason}`;
   }
 }
+
+// HTTP over a peer's "http" data channel. The framing and its rules are in
+// `@t3tools/shared/rtc/httpChannelFrames`.
+
+/** Request head (REQ): method, path with query, headers, and whether it is a WebSocket upgrade. */
+export const RtcHttpRequestHead = Schema.Struct({
+  m: Schema.String.check(Schema.isPattern(/^[A-Z]{1,16}$/)),
+  p: Schema.String.check(Schema.isPattern(/^\/[^\s#]*$/)),
+  h: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+  ws: Schema.optionalKey(Schema.Boolean),
+});
+export type RtcHttpRequestHead = typeof RtcHttpRequestHead.Type;
+
+/** Response head (RES): status and headers. A WebSocket upgrade that succeeded answers 101. */
+export const RtcHttpResponseHead = Schema.Struct({
+  s: Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 599 })),
+  h: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+});
+export type RtcHttpResponseHead = typeof RtcHttpResponseHead.Type;
+
+export const RtcHttpResetCode = Schema.Literals([
+  "cancel",
+  "refused",
+  "too_large",
+  "timeout",
+  "protocol",
+  "internal",
+]);
+export type RtcHttpResetCode = typeof RtcHttpResetCode.Type;

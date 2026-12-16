@@ -763,6 +763,10 @@
     "./rtc/dataChannelSocket": {
       "types": "./src/rtc/dataChannelSocket.ts",
       "import": "./src/rtc/dataChannelSocket.ts"
+    },
+    "./rtc/httpChannelFrames": {
+      "types": "./src/rtc/httpChannelFrames.ts",
+      "import": "./src/rtc/httpChannelFrames.ts"
     }
   },
   "scripts": {
