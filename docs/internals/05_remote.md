@@ -129,7 +129,9 @@ previews, device hub) for that peer's session.
   streams); a separate channel alone left RPC 12-13 ms behind bulk in Chromium.
 - **Stream rules.** Only the client opens streams; ids increase and are never reused. Each side may
   send DATA up to its credit (256 KiB per stream, plus every CREDIT received) and grants credit as
-  it consumes, so memory per stream is bounded whatever the other side does. A stream ends when
+  it consumes, in batches of half that. Response bodies are read only as credit opens, and a
+  WebSocket route that queues more than 8 MiB the client hasn't taken is reset `too_large`, so
+  memory per stream is bounded whatever the other side does. A stream ends when
   both sides sent END, or either sent RESET; frames for an ended stream are ignored. Malformed
   frames, a non-increasing REQ id, a frame the sender's role may not send, and an id never opened
   close the channel; a frame breaking only its stream's rules (DATA past credit or after END) resets
@@ -142,16 +144,17 @@ previews, device hub) for that peer's session.
 - **Auth.** The channel's session authorizes every request, with its grant re-read per request
   (revoked or expired answers 401; revoke also closes the peer through `/ws`). Cookies,
   `Authorization`, DPoP, host and forwarding headers are dropped (headers are allowlisted), and only
-  first-party route prefixes are reachable; credential-minting routes (`/oauth/*`, browser-session,
+  first-party route prefixes are reachable (compared as the router matches: any case, decoded, cut
+  at `;`); credential-minting routes (`/oauth/*`, browser-session,
   websocket-ticket), outside callers (MCP, guest and peer links, webhooks) and browser traces 404
-  before dispatch. Requests are remote for every network check, but uploads get the direct 2 GiB
+  before dispatch. Requests are remote for every network check (their host is `rtc.invalid`), but uploads get the direct 2 GiB
   limit (the RTC `/ws` advertises it too): there is no relay body limit to respect.
 - **The server owns the timeouts.** Node's HTTP server timeouts don't apply; a request body that
   sends nothing for 60 s while it has credit is reset `timeout`. Responses wait on credit
   indefinitely (a paused video holds its stream); the client resets what it no longer needs.
-- **Routes that read Node's socket** go through `upgradeTransport`. Over the channel the preview
-  tunnel refuses every port this process listens on, read live from `/proc` (any of them, such as
-  MCP or voice, would trust a loopback client), and device WebRTC streams answer 501
+- **Routes that read Node's socket** go through `upgradeTransport`. The preview tunnel refuses
+  every port this process listens on, read live from `/proc` (a channel request has no arrival
+  port to compare; off Linux, direct requests compare only that), and device WebRTC streams answer 501
   (`x-t3-rtc-unsupported`): they need ICE reachability to the host. MJPEG and AVCC work.
 
 ## Desktop previews tunnel loopback

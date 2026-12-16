@@ -37,7 +37,10 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import { RtcChannelRequest, type UpgradeTransport } from "./RtcChannelRequest.ts";
 import { RtcHttpChannel } from "./RtcHttpChannel.ts";
 
-/** Never a loopback name: hostname checks must not treat a channel request as local. */
+/**
+ * Never a loopback name: hostname checks must not treat a channel request as local. Also sent as
+ * Host, since `toURL` falls back to `localhost` without one.
+ */
 const CHANNEL_ORIGIN = "http://rtc.invalid";
 /** Below the send window, so a stream waiting on it resumes with room for a few frames. */
 const LOW_WATER_BYTES = SEND_WINDOW_BYTES / 2;
@@ -48,6 +51,13 @@ const STALL_SWEEP = Duration.seconds(5);
 const MAX_WS_MESSAGE_BYTES = 1024 * 1024;
 /** No client grants more; a larger total is a broken or hostile peer. */
 const MAX_SEND_CREDIT = 2 ** 31;
+/** Credit is granted back once this much is consumed, not per DATA frame. */
+const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
+/**
+ * Messages a route sent on an upgraded socket that the client hasn't taken. Effect's WebSocket
+ * writer never waits, so a client that stops granting credit would otherwise grow this forever.
+ */
+const MAX_WS_OUTBOX_BYTES = 8 * 1024 * 1024;
 
 // First-party routes only. Credential-minting routes (/oauth/*, /api/auth/browser-session,
 // /api/auth/websocket-ticket*), outside callers (MCP, guest and peer links, webhooks), browser
@@ -105,8 +115,17 @@ const isChannelRoute = (pathname: string) => {
   // The router collapses repeated slashes and may decode an escaped one; a path that relies on
   // either could match a route other than the one checked here.
   if (pathname.includes("//") || /%(2f|5c)/i.test(pathname)) return false;
-  if (BLOCKED_PATHS.has(pathname)) return false;
-  return ALLOWED_PATHS.has(pathname) || ALLOWED_PREFIXES.some((p) => pathname.startsWith(p));
+  // Checked as the router matches: cut at `;`, decoded, one trailing slash ignored, any case.
+  let path = pathname.split(";", 1)[0]!;
+  try {
+    path = decodeURI(path);
+  } catch {
+    return false;
+  }
+  if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
+  path = path.toLowerCase();
+  if (BLOCKED_PATHS.has(path)) return false;
+  return ALLOWED_PATHS.has(path) || ALLOWED_PREFIXES.some((p) => path.startsWith(p));
 };
 
 /** The URL and headers a request head reaches the router with, or undefined when it may not. */
@@ -124,6 +143,7 @@ const channelRequestTarget = (head: RtcHttpRequestHead) => {
     const lower = name.toLowerCase();
     if (FORWARDED_HEADERS.has(lower) || lower.startsWith("x-t3-")) headers.append(lower, value);
   }
+  headers.set("host", url.host);
   if (head.ws === true) {
     headers.set("upgrade", "websocket");
     headers.set("connection", "Upgrade");
@@ -253,6 +273,8 @@ class ChannelWebSocket {
   /** The route took the upgrade: answer 101; messages may flow from now on. */
   accept() {
     if (this.readyState !== CONNECTING) return;
+    // The client gave up before the route upgraded: the socket starts closed, so the route ends.
+    if (this.stream.clientEnded) return this.stream.mux.resetStream(this.stream, "cancel");
     if (!this.stream.mux.respond(this.stream, 101, [])) {
       this.readyState = CLOSED;
       return;
@@ -295,7 +317,7 @@ class ChannelWebSocket {
   }
 
   private grant() {
-    if (this.paused || this.owedCredit === 0) return;
+    if (this.paused || this.owedCredit < CREDIT_BATCH_BYTES) return;
     const bytes = this.owedCredit;
     this.owedCredit = 0;
     this.stream.inboundCredit += bytes;
@@ -306,6 +328,9 @@ class ChannelWebSocket {
     if (this.readyState !== OPEN) return;
     const text = typeof data === "string";
     this.stream.enqueue(text ? new TextEncoder().encode(data) : data, text);
+    if (this.stream.outboxBytes > MAX_WS_OUTBOX_BYTES) {
+      this.stream.mux.resetStream(this.stream, "too_large");
+    }
   }
 
   /** Also after the client closed: its END is answered with ours. */
@@ -464,7 +489,8 @@ class ChannelMux {
   private onEnd(stream: ChannelStream, payload: Uint8Array) {
     if (stream.clientEnded) return this.resetStream(stream, "protocol");
     stream.clientEnded = true;
-    if (stream.socket !== undefined) {
+    // Before the upgrade, `accept` sees `clientEnded` instead: nothing listens for close yet.
+    if (stream.socket !== undefined && stream.socket.readyState !== CONNECTING) {
       const close = decodeWsClose(payload);
       if (close === undefined) return this.resetStream(stream, "protocol");
       stream.socket.onClosed(close.code, close.reason);
@@ -484,6 +510,7 @@ class ChannelMux {
 
   /** Reads the request body for a web `Request`; credit is granted as the route consumes it. */
   body(stream: ChannelStream): ReadableStream<Uint8Array> {
+    let owed = 0;
     const pull = (controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> =>
       new Promise((resolve) => {
         const step = () => {
@@ -494,9 +521,11 @@ class ChannelMux {
           const chunk = stream.inbound.shift();
           if (chunk !== undefined) {
             controller.enqueue(chunk);
-            if (!stream.clientEnded) {
-              stream.inboundCredit += chunk.byteLength;
-              this.control(encodeCredit(stream.id, chunk.byteLength));
+            owed += chunk.byteLength;
+            if (!stream.clientEnded && owed >= CREDIT_BATCH_BYTES) {
+              stream.inboundCredit += owed;
+              this.control(encodeCredit(stream.id, owed));
+              owed = 0;
             }
             return resolve();
           }
@@ -617,6 +646,14 @@ class ChannelMux {
   }
 }
 
+/** Closes a file response's stream; a no-op once it was read to the end. */
+const destroyRaw = (response: HttpServerResponse.HttpServerResponse) => {
+  const raw = response.body._tag === "Raw" ? response.body.body : undefined;
+  if (typeof raw === "object" && raw !== null && "destroy" in raw) {
+    (raw as { destroy: () => void }).destroy();
+  }
+};
+
 const responseHeaders = (response: HttpServerResponse.HttpServerResponse) => {
   const headers: Array<[string, string]> = [];
   for (const [name, value] of Object.entries(response.headers)) {
@@ -642,11 +679,7 @@ const writeResponse = (
   response: HttpServerResponse.HttpServerResponse,
 ): Effect.Effect<void> => {
   const raw = response.body._tag === "Raw" ? response.body.body : undefined;
-  const discard = Effect.sync(() => {
-    if (typeof raw === "object" && raw !== null && "destroy" in raw) {
-      (raw as { destroy: () => void }).destroy();
-    }
-  });
+  const discard = Effect.sync(() => destroyRaw(response));
   // An upgraded socket closes with the request scope, right after this.
   if (stream.socket !== undefined && stream.socket.readyState !== CONNECTING) return discard;
   if (!stream.mux.respond(stream, response.status, responseHeaders(response))) return discard;
@@ -781,11 +814,15 @@ export const make = Effect.gen(function* () {
     }
     // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- The router's own type; toHandled turns every failure into a response.
     app ??= router.asHttpEffect();
-    // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- As above.
-    const handled = HttpEffect.toHandled(app, (req, response) =>
-      writeResponse(stream, req.method, response),
+    // A RESET between the route returning and the write starting would leak a file's descriptor.
+    let response: HttpServerResponse.HttpServerResponse | undefined;
+    const handled = HttpEffect.toHandled(
+      // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- As above.
+      app.pipe(Effect.tap((returned) => Effect.sync(() => (response = returned)))),
+      (req, out) => writeResponse(stream, req.method, out),
     );
     yield* handled.pipe(
+      Effect.ensuring(Effect.sync(() => response !== undefined && destroyRaw(response))),
       Effect.provideContext(
         Context.add(
           Context.add(routeContext, HttpServerRequest.HttpServerRequest, request),

@@ -123,7 +123,7 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
       const writeToClient = yield* client.writer;
       const writeToUpstream = yield* upstream.writer;
       return yield* Effect.raceFirst(
-        pumpFrames(upstream, writeToClient),
+        pumpFrames(upstream, writeToClient, transport.drained(SEND_HIGH_WATER_BYTES)),
         pumpFrames(client, writeToUpstream),
       );
     }),
@@ -134,12 +134,20 @@ const proxyWebSocket = Effect.fn("DeviceHubProxy.proxyWebSocket")(function* (
   return HttpServerResponse.empty();
 });
 
+/** Effect's WebSocket writer never waits, so the client's transport paces the upstream instead. */
+const SEND_HIGH_WATER_BYTES = 1024 * 1024;
+
 const pumpFrames =
   /* Frame pumping runs continuously; a span per frame stream adds no diagnostic value. */
-  Effect.fnUntraced(function* (source: Socket.Socket, sink: Socket.Writer) {
+  Effect.fnUntraced(function* (
+    source: Socket.Socket,
+    sink: Socket.Writer,
+    backpressure: Effect.Effect<void> = Effect.void,
+  ) {
     const { pull } = yield* source.reader;
     while (true) {
       yield* sink.writeAll(yield* pull);
+      yield* backpressure;
     }
   });
 

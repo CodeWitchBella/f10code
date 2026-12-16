@@ -34,6 +34,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -52,6 +53,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import { requestUrl } from "../requestUrl.ts";
 import * as RtcHttpServer from "./RtcHttpServer.ts";
 import * as RtcPeers from "./RtcPeers.ts";
 import { type ChannelResponse, FakeChannel, makeClient } from "./RtcHttpChannel.testkit.ts";
@@ -111,7 +113,7 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
         cookie: request.headers.cookie ?? null,
         authorization: request.headers.authorization ?? null,
         forwarded: request.headers["x-forwarded-for"] ?? null,
-        url: request.originalUrl,
+        url: Option.getOrUndefined(requestUrl(request))?.href ?? null,
       });
     }).pipe(Effect.catch(deny)),
   );
@@ -156,6 +158,19 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
     "GET",
     "/api/orchestration/big",
     Effect.succeed(HttpServerResponse.uint8Array(new Uint8Array(4 * SEND_WINDOW_BYTES))),
+  );
+  // Sends on an upgraded socket as fast as it can, as Effect's writer does whatever the client takes.
+  yield* router.add(
+    "GET",
+    "/api/orchestration/flood",
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const socket = yield* request.upgrade;
+      yield* socket.reader;
+      const writer = yield* socket.writer;
+      const chunk = new Uint8Array(1024 * 1024);
+      while (true) yield* writer.write(chunk);
+    }).pipe(Effect.scoped, Effect.orDie),
   );
   yield* router.add(
     "GET",
@@ -232,6 +247,7 @@ describe("RtcHttpServer", () => {
         assert.isNull(body.cookie);
         assert.isNull(body.authorization);
         assert.isNull(body.forwarded);
+        // What routes see, so no hostname check takes a channel request for a local one.
         assert.strictEqual(body.url, "http://rtc.invalid/api/projects?keep=1");
       }),
     ),
@@ -267,6 +283,11 @@ describe("RtcHttpServer", () => {
           get("/api/guest/thread"),
           get("/"),
           get("/api/voice/cloud/openrouter/callback"),
+          // The router ignores case and a trailing slash, cuts at `;`, and decodes.
+          get("/api/voice/cloud/openrouter/callback/"),
+          get("/api/voice/cloud/OpenRouter/callback"),
+          get("/api/voice/cloud/openrouter/callback;x"),
+          get("/api/voice/cloud/openrouter/c%61llback"),
           get("/api/assets/../../oauth/token"),
           get("/api/assets/%2e%2e/%2e%2e/oauth/token"),
           get("/api//auth/browser-session"),
@@ -380,6 +401,24 @@ describe("RtcHttpServer", () => {
     ),
   );
 
+  it.effect("resets a WebSocket whose client stops granting credit instead of queueing", () =>
+    withChannel(
+      Effect.gen(function* () {
+        const { client } = yield* open();
+        const id = client.request({ m: "GET", p: "/api/orchestration/flood", h: [], ws: true });
+        let frame = yield* client.take(id);
+        assert.deepStrictEqual(frame.type === "res" ? frame.head.s : frame.type, 101);
+        let received = 0;
+        do {
+          frame = yield* client.take(id);
+          if (frame.type === "data") received += frame.data.byteLength;
+        } while (frame.type === "data");
+        assert.deepStrictEqual(frame, { type: "reset", stream: id, code: "too_large" });
+        assert.strictEqual(received, INITIAL_CREDIT);
+      }),
+    ),
+  );
+
   it.effect("interrupts the route when the client cancels", () =>
     withChannel(
       Effect.gen(function* () {
@@ -397,9 +436,8 @@ describe("RtcHttpServer", () => {
       Effect.gen(function* () {
         const { client } = yield* open();
         const id = client.request({ m: "POST", p: "/api/attachments/upload/x", h: [] });
+        // The route reads it, then waits on the client, which still has credit.
         client.send(encodeData(id, new Uint8Array(10)));
-        // Granted back once the route read it; its next read then waits on the client.
-        assert.deepStrictEqual(yield* client.take(id), { type: "credit", stream: id, bytes: 10 });
         for (let second = 0; second < 70; second += 5) yield* TestClock.adjust("5 seconds");
         assert.deepStrictEqual(yield* client.take(id), {
           type: "reset",
