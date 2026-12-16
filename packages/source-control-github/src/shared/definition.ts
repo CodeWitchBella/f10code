@@ -73,6 +73,13 @@ const NEW_TOKEN_PARAMS = new URLSearchParams({
   administration: "write",
 }).toString();
 
+// `repo` covers contents, pull requests, issues, statuses, Actions and creating repositories;
+// `read:org` lets gh list organization repositories and teams.
+const NEW_CLASSIC_TOKEN_PARAMS = new URLSearchParams({
+  description: PRODUCT_NAME,
+  scopes: "repo,workflow,read:org",
+}).toString();
+
 export const settings = makeProviderSettingsSchema(hostCredentialSettingsFields);
 export type GitHubSettings = typeof settings.Type;
 
@@ -90,6 +97,7 @@ export const definition = defineSourceControl({
     tokenAccess: "read and write access to pull requests and contents",
     newTokenUrl: (host) =>
       `https://${host}/settings/personal-access-tokens/new?${NEW_TOKEN_PARAMS}`,
+    newClassicTokenUrl: (host) => `https://${host}/settings/tokens/new?${NEW_CLASSIC_TOKEN_PARAMS}`,
     appSignIn: APP_SIGN_IN,
   },
   changeRequest: {

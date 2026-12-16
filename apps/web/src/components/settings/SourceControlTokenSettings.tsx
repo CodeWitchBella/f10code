@@ -131,6 +131,23 @@ export function SourceControlTokenSettings({
               <ExternalLinkIcon aria-hidden className="size-3" />
             </InlineButton>
           ) : null}
+          {credentials.newClassicTokenUrl && (normalizedHost || defaultHost) ? (
+            <>
+              {" "}
+              <InlineButton
+                render={
+                  <a
+                    href={credentials.newClassicTokenUrl(normalizedHost || defaultHost)}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  />
+                }
+              >
+                <T>Create a classic token</T>
+                <ExternalLinkIcon aria-hidden className="size-3" />
+              </InlineButton>
+            </>
+          ) : null}
         </p>
         <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
           <div className="grid gap-1.5">

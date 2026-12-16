@@ -23451,5 +23451,6 @@
   "26bf510fa6bab631": "El transporte cifrado se está iniciando…",
   "8e3cc1d00a0aac8f": "Resolver nombres de la red local (mDNS)",
   "996e45782f8892ab": "Los navegadores ocultan las direcciones LAN tras nombres .local aleatorios. Para resolverlos, este servidor envía consultas DNS multicast en su red. Si está desactivado, las conexiones dependen de que el navegador llegue primero a este servidor, lo que funciona en una LAN, en Tailscale o con una dirección pública.",
-  "1f7ee0b2f5a7fdab": "No disponible hasta que el transporte cifrado funcione (consulta el estado arriba)."
+  "1f7ee0b2f5a7fdab": "No disponible hasta que el transporte cifrado funcione (consulta el estado arriba).",
+  "29e94dc907ef83d8": "Crear un token clásico"
 }

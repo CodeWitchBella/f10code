@@ -640,6 +640,7 @@ function SourceControlTokenForm(props: {
     definition.kind,
   );
   const defaultHost = definition.publicHost ?? "";
+  const { newClassicTokenUrl } = credentials;
   const [host, setHost] = useState(defaultHost);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -704,6 +705,13 @@ function SourceControlTokenForm(props: {
             icon="arrow.up.right"
             title={m(msg("Create a token"))}
             onPress={() => openUrl(credentials.newTokenUrl(target || defaultHost))}
+          />
+        ) : null}
+        {newClassicTokenUrl && (target || defaultHost) ? (
+          <ActionLine
+            icon="arrow.up.right"
+            title={m(msg("Create a classic token"))}
+            onPress={() => openUrl(newClassicTokenUrl(target || defaultHost))}
           />
         ) : null}
         {saved ? (

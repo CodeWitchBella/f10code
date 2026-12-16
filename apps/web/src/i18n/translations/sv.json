@@ -23297,5 +23297,6 @@
   "26bf510fa6bab631": "Krypterad transport startar…",
   "8e3cc1d00a0aac8f": "Slå upp lokala nätverksnamn (mDNS)",
   "996e45782f8892ab": "Webbläsare döljer LAN-adresser bakom slumpmässiga .local-namn. För att slå upp dem skickar den här servern multicast-DNS-frågor i sitt nätverk. Avstängt förlitar sig anslutningar på att webbläsaren når den här servern först, vilket fungerar på ett LAN, via Tailscale eller med en publik adress.",
-  "1f7ee0b2f5a7fdab": "Inte tillgängligt förrän den krypterade transporten körs (se status ovan)."
+  "1f7ee0b2f5a7fdab": "Inte tillgängligt förrän den krypterade transporten körs (se status ovan).",
+  "29e94dc907ef83d8": "Skapa en klassisk token"
 }

@@ -23486,5 +23486,6 @@
   "26bf510fa6bab631": "Verschlüsselter Transport startet…",
   "8e3cc1d00a0aac8f": "Lokale Netzwerknamen auflösen (mDNS)",
   "996e45782f8892ab": "Browser verbergen LAN-Adressen hinter zufälligen .local-Namen. Um sie aufzulösen, sendet dieser Server Multicast-DNS-Anfragen in sein Netzwerk. Ist es aus, müssen Verbindungen darauf bauen, dass der Browser diesen Server zuerst erreicht – das klappt im LAN, über Tailscale oder an einer öffentlichen Adresse.",
-  "1f7ee0b2f5a7fdab": "Nicht verfügbar, bis der verschlüsselte Transport läuft (siehe Status oben)."
+  "1f7ee0b2f5a7fdab": "Nicht verfügbar, bis der verschlüsselte Transport läuft (siehe Status oben).",
+  "29e94dc907ef83d8": "Klassisches Token erstellen"
 }

@@ -25077,5 +25077,6 @@
   "26bf510fa6bab631": "Uruchamianie szyfrowanego transportu…",
   "8e3cc1d00a0aac8f": "Rozwiązuj nazwy sieci lokalnej (mDNS)",
   "996e45782f8892ab": "Przeglądarki ukrywają adresy LAN za losowymi nazwami .local. Aby je rozwiązać, ten serwer wysyła zapytania multicast DNS w swojej sieci. Po wyłączeniu połączenia zależą od tego, czy przeglądarka pierwsza dotrze do tego serwera, co działa w sieci LAN, przez Tailscale lub pod adresem publicznym.",
-  "1f7ee0b2f5a7fdab": "Niedostępne, dopóki szyfrowany transport nie działa (zobacz stan powyżej)."
+  "1f7ee0b2f5a7fdab": "Niedostępne, dopóki szyfrowany transport nie działa (zobacz stan powyżej).",
+  "29e94dc907ef83d8": "Utwórz klasyczny token"
 }

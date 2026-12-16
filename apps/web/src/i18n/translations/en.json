@@ -23172,5 +23172,6 @@
   "26bf510fa6bab631": "Encrypted transport is starting…",
   "8e3cc1d00a0aac8f": "Resolve local network names (mDNS)",
   "996e45782f8892ab": "Browsers hide LAN addresses behind random .local names. Resolving them sends multicast DNS queries on this server's network. When off, connections rely on the browser reaching this server first, which works on a LAN, Tailscale or a public address.",
-  "1f7ee0b2f5a7fdab": "Unavailable until the encrypted transport runs (see status above)."
+  "1f7ee0b2f5a7fdab": "Unavailable until the encrypted transport runs (see status above).",
+  "29e94dc907ef83d8": "Create a classic token"
 }
