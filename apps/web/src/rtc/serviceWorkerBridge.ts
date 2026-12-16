@@ -25,7 +25,9 @@ type WorkerMessage = {
 };
 
 const executors = new Map<EnvironmentId, RtcHttpExecutor>();
+const readyListeners = new Map<EnvironmentId, (ready: boolean) => void>();
 let prepared: Promise<boolean> | undefined;
+let preparing = false;
 let inFlight = 0;
 let keepalive: ReturnType<typeof setInterval> | undefined;
 
@@ -70,6 +72,7 @@ async function prepare(): Promise<boolean> {
   const container = navigator.serviceWorker as ServiceWorkerContainer | undefined;
   if (container === undefined) return false;
   container.addEventListener("message", onWorkerMessage);
+  container.addEventListener("controllerchange", onControllerChange);
   container.startMessages();
   const registration = await container.register(SCRIPT_URL, {
     scope: "/",
@@ -90,18 +93,46 @@ async function prepare(): Promise<boolean> {
 }
 
 const ensurePrepared = () => {
-  prepared ??= prepare().then(
+  if (prepared !== undefined) return prepared;
+  preparing = true;
+  prepared = prepare().then(
     (ready) => {
+      preparing = false;
       if (!ready) prepared = undefined;
       return ready;
     },
     () => {
+      preparing = false;
       prepared = undefined;
       return false;
     },
   );
   return prepared;
 };
+
+/** Another tab's app update installed a new worker here: loads are off until it answers. */
+function onControllerChange() {
+  if (preparing) return;
+  prepared = undefined;
+  for (const onReady of readyListeners.values()) onReady(false);
+  void ensurePrepared().then((ready) => {
+    for (const onReady of readyListeners.values()) onReady(ready);
+  });
+}
+
+/**
+ * Without an RTC environment the worker only costs a start per app load (where static routing
+ * is missing), so the last removed pairing takes it down; the next pairing registers it again.
+ */
+export async function unregisterWorker() {
+  const registration = await navigator.serviceWorker?.getRegistration("/");
+  const scriptUrl = (registration?.active ?? registration?.waiting ?? registration?.installing)
+    ?.scriptURL;
+  if (registration === undefined || scriptUrl === undefined) return;
+  if (new URL(scriptUrl).pathname !== SCRIPT_URL) return;
+  prepared = undefined;
+  await registration.unregister();
+}
 
 const trackInFlight = (delta: 1 | -1) => {
   inFlight += delta;
@@ -206,8 +237,12 @@ function onWorkerMessage(event: MessageEvent) {
   const port = event.ports[0];
   if (!isWorkerMessage(data) || port === undefined) return;
   if (data.type === "probe") {
-    const executor = executors.get(data.environmentId);
-    port.postMessage({ protocol: PROTOCOL, has: executor !== undefined && !executor.closed() });
+    const servedIds = [...executors].flatMap(([id, executor]) => (executor.closed() ? [] : [id]));
+    port.postMessage({
+      protocol: PROTOCOL,
+      has: servedIds.includes(data.environmentId),
+      environmentIds: servedIds,
+    });
     port.close();
   } else if (data.type === "request") {
     serve(data, port);
@@ -222,9 +257,12 @@ const bridge = RtcHttpBridge.of({
     ).toString(),
   attach: (environmentId, executor, onReady) => {
     executors.set(environmentId, executor);
+    readyListeners.set(environmentId, onReady);
     void ensurePrepared().then((ready) => onReady(ready));
     return () => {
-      if (executors.get(environmentId) === executor) executors.delete(environmentId);
+      if (executors.get(environmentId) !== executor) return;
+      executors.delete(environmentId);
+      readyListeners.delete(environmentId);
     };
   },
 });

@@ -4,6 +4,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { unregisterWorker } from "./serviceWorkerBridge";
+
 // Values are `RtcKeys` as structured clones: the private `CryptoKey`s stay non-extractable.
 const DATABASE_NAME = "f10:rtc-keys";
 const DATABASE_VERSION = 1;
@@ -78,6 +80,14 @@ const make = RtcClientKeyStore.RtcClientKeyStore.of({
       (store) => store.delete(connectionId),
       () => undefined,
     );
+    const remaining = yield* withStore(
+      "remove",
+      "readonly",
+      (store) => store.count(),
+      (result) => result as number,
+    );
+    // The Service Worker only serves RTC environments; keep it off the app's loads without one.
+    if (remaining === 0) yield* Effect.promise(() => unregisterWorker().catch(() => undefined));
   }),
 });
 

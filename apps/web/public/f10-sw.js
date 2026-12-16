@@ -4,11 +4,32 @@
 // Page and worker speak PROTOCOL; an old worker answers a newer page 503 until it is replaced.
 const PROTOCOL = 1;
 const PREFIX = "/__f10/env/";
-const PROBE_TIMEOUT_MS = 3000;
+/** Only a frozen or busy window stays silent; the registry below keeps probes rare. */
+const PROBE_TIMEOUT_MS = 1500;
+const HEAD_TIMEOUT_MS = 30_000;
+const LIVENESS_MS = 2000;
 const CHUNK_BYTES = 64 * 1024;
 const DOCUMENT_DESTINATIONS = new Set(["document", "iframe", "frame", "embed", "object"]);
+/** clientId -> environment ids that window serves, as of its last probe answer. Lost on restart. */
+const served = new Map();
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  // Static routing (Chromium 123+): the app's own loads skip this worker, so it never starts for
+  // them. Elsewhere every load dispatches a fetch event that returns early.
+  const routes = () =>
+    event.addRoutes({
+      condition: { not: { urlPattern: new URLPattern({ pathname: `${PREFIX}*` }) } },
+      source: "network",
+    });
+  if (typeof event.addRoutes === "function" && typeof URLPattern === "function") {
+    event.waitUntil(
+      Promise.resolve()
+        .then(routes)
+        .catch(() => undefined),
+    );
+  }
+});
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("message", (event) => {
@@ -46,32 +67,77 @@ async function respond(event, url) {
   } catch {
     return plain(404, "Not Found");
   }
-  const client = await pickClient(event.clientId, environmentId);
-  if (client === undefined) return plain(503, "No open connection to this environment.");
-  try {
-    return await forward(event.request, client, environmentId, `${rest.slice(slash)}${url.search}`);
-  } catch {
-    return plain(502, "The request to the environment failed.");
+  const envPrefix = `${PREFIX}${rest.slice(0, slash)}/`;
+  const path = `${rest.slice(slash)}${url.search}`;
+  const retryable = event.request.method === "GET" || event.request.method === "HEAD";
+  let gone;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const client = await pickClient(event.clientId, environmentId, gone);
+    if (client === undefined) return plain(503, "No open connection to this environment.");
+    try {
+      return await forward(event.request, client, environmentId, envPrefix, path);
+    } catch (error) {
+      // The serving window closed before answering: another window may hold a channel.
+      if (error !== CLIENT_GONE || !retryable) break;
+      gone = client.id;
+    }
   }
+  return plain(502, "The request to the environment failed.");
 }
 
-/** Asks the requesting window first, then every other window; the first with a channel serves. */
-async function pickClient(clientId, environmentId) {
-  const windows = await self.clients.matchAll({ type: "window" });
+const CLIENT_GONE = new Error("The serving window went away.");
+
+/**
+ * Rejects with CLIENT_GONE if `client` disappears first: a MessagePort never reports that the page
+ * holding its other end closed, navigated or crashed.
+ */
+function whileAlive(client, promise) {
+  let timer;
+  const gone = new Promise((_, reject) => {
+    timer = setInterval(() => {
+      void self.clients.get(client.id).then((current) => {
+        if (current === undefined) reject(CLIENT_GONE);
+      });
+    }, LIVENESS_MS);
+  });
+  return Promise.race([promise, gone]).finally(() => clearInterval(timer));
+}
+
+/**
+ * Asks the windows known to serve the environment, then every other window, requesting window
+ * first; the first with a channel serves. Answers refresh the registry.
+ */
+async function pickClient(clientId, environmentId, exclude) {
+  const windows = (await self.clients.matchAll({ type: "window" })).filter(
+    (candidate) => candidate.id !== exclude,
+  );
+  const live = new Set(windows.map((candidate) => candidate.id));
+  for (const id of served.keys()) if (!live.has(id)) served.delete(id);
   const ordered = [
     ...windows.filter((candidate) => candidate.id === clientId),
     ...windows.filter((candidate) => candidate.id !== clientId),
   ];
-  if (ordered.length === 0) return undefined;
+  const known = ordered.filter((candidate) => served.get(candidate.id)?.has(environmentId));
+  const found = known.length > 0 ? await probe(known, environmentId) : undefined;
+  if (found !== undefined) return found;
+  const rest = ordered.filter((candidate) => !known.includes(candidate));
+  return rest.length > 0 ? probe(rest, environmentId) : undefined;
+}
+
+function probe(candidates, environmentId) {
   return new Promise((resolve) => {
-    let unanswered = ordered.length;
+    let unanswered = candidates.length;
     const timer = setTimeout(() => resolve(undefined), PROBE_TIMEOUT_MS);
-    for (const candidate of ordered) {
+    for (const candidate of candidates) {
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = (event) => {
         port1.close();
         unanswered -= 1;
-        if (event.data?.protocol === PROTOCOL && event.data.has === true) {
+        const answer = event.data;
+        if (answer?.protocol === PROTOCOL && Array.isArray(answer.environmentIds)) {
+          served.set(candidate.id, new Set(answer.environmentIds));
+        }
+        if (answer?.protocol === PROTOCOL && answer.has === true) {
           clearTimeout(timer);
           resolve(candidate);
         } else if (unanswered === 0) {
@@ -107,7 +173,7 @@ async function requestBody(request) {
  * One MessageChannel per request. The page sends the head, then one body chunk per "pull", so the
  * channel is read only as fast as the browser consumes the response (a paused video stops it).
  */
-async function forward(request, client, environmentId, path) {
+async function forward(request, client, environmentId, envPrefix, path) {
   const body = await requestBody(request);
   const { port1, port2 } = new MessageChannel();
   let onHead;
@@ -157,7 +223,17 @@ async function forward(request, client, environmentId, path) {
     },
     [port2],
   );
-  const answer = await head;
+  const headTimeout = setTimeout(
+    () => onHead.reject(new Error("No response head.")),
+    HEAD_TIMEOUT_MS,
+  );
+  let answer;
+  try {
+    answer = await whileAlive(client, head).finally(() => clearTimeout(headTimeout));
+  } catch (error) {
+    cancel();
+    throw error;
+  }
   const headers = new Headers(answer.headers);
   // The env's content is same-origin with the app under this prefix: it must never run as the app,
   // set the app's cookies, or widen this worker's scope.
@@ -169,6 +245,21 @@ async function forward(request, client, environmentId, path) {
     headers.set("content-security-policy", policy ? `${policy}, sandbox` : "sandbox");
   }
   const status = answer.status >= 200 && answer.status <= 599 ? answer.status : 502;
+  // A redirect is followed under the app's origin: keep it only inside this environment's prefix.
+  if (status >= 300 && status < 400 && status !== 304) {
+    let target;
+    try {
+      target = new URL(headers.get("location") ?? "", request.url);
+    } catch {}
+    if (
+      headers.get("location") === null ||
+      target?.origin !== self.location.origin ||
+      !target.pathname.startsWith(envPrefix)
+    ) {
+      cancel();
+      return plain(502, "The environment redirected outside itself.");
+    }
+  }
   const nullBody = request.method === "HEAD" || [204, 205, 304].includes(status);
   if (nullBody) {
     port1.postMessage({ type: "cancel" });
@@ -178,12 +269,22 @@ async function forward(request, client, environmentId, path) {
   const stream = new ReadableStream(
     {
       pull: async (controller) => {
-        const next = await new Promise((resolve, reject) => {
-          if (failure !== undefined) return reject(failure);
-          onChunk = { resolve, reject };
-          port1.postMessage({ type: "pull" });
-        });
-        onChunk = undefined;
+        let next;
+        try {
+          next = await whileAlive(
+            client,
+            new Promise((resolve, reject) => {
+              if (failure !== undefined) return reject(failure);
+              onChunk = { resolve, reject };
+              port1.postMessage({ type: "pull" });
+            }),
+          );
+        } catch (error) {
+          cancel();
+          throw error;
+        } finally {
+          onChunk = undefined;
+        }
         if (next.type === "end") {
           controller.close();
           port1.close();

@@ -168,7 +168,12 @@ peer.
 
 - **Env content is same-origin with the app under the prefix.** The worker forces
   `Content-Security-Policy: sandbox` (on top of the server's) on every document it serves and strips
-  `Set-Cookie` and `Service-Worker-Allowed`, so nothing the environment serves runs as the app.
+  `Set-Cookie` and `Service-Worker-Allowed`, so nothing the environment serves runs as the app. A
+  redirect is kept only if it stays under the same environment's prefix; any other becomes 502,
+  since the browser would follow it on the app's origin.
+- **The worker stays off the app's own loads.** Where static routing exists (Chromium) it routes
+  everything outside the prefix to the network at install; elsewhere each app load still starts it.
+  Removing the last RTC pairing unregisters it, so only RTC users pay that.
   Servers, Vite and desktop answer 404 under `/__f10/`, so a load the worker missed never gets the SPA.
 - **Sandboxed documents can't use it.** A `sandbox`-attribute frame, and the subresources of a
   CSP-sandboxed document, bypass the worker in every engine, so agent HTML (renders, HTML file
@@ -182,6 +187,10 @@ peer.
   worker requests are open the page posts a keepalive every 10 s: Firefox otherwise ends a worker's
   streams about 30 s after its last event, without an error. The executor errors a body shorter than
   its `Content-Length` (or `Content-Range`), so truncation is never silent.
+- **A MessagePort never reports that its page went away.** While it waits on a head or a body pull
+  the worker checks that the serving window still exists, and a head times out, so closing the tab
+  that serves another window's loads fails them (a GET retries on another window) instead of
+  stalling.
 
 ## Desktop previews tunnel loopback
 
