@@ -33,8 +33,10 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   FolderSearchIcon,
+  BoxIcon,
   KeyRoundIcon,
   PlusIcon,
+  ShieldIcon,
   SmartphoneIcon,
   TerminalIcon,
 } from "lucide-react";
@@ -80,7 +82,11 @@ import {
 import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
-import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import {
+  type EnvironmentPresentation,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
 import {
   isDriverOffered,
   isDriverUnsupported,
@@ -103,6 +109,13 @@ import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import {
+  useVmAvailabilityStatuses,
+  VmAvailabilityList,
+  VmCheckAgainButton,
+  vmCheckAgainIds,
+} from "../settings/VmIsolationSettings";
+import { offersVmIsolation } from "../settings/VmIsolationSettings.logic";
+import {
   AppSshKeyContent,
   AppSshKeyDescription,
   HostSshAgentContent,
@@ -120,6 +133,7 @@ import {
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
 import { ACPRegistryIcon } from "../Icons";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -166,6 +180,9 @@ export function WelcomePage({
   const isPrimary = primaryEnvironmentId === environmentId;
   // A sandboxed server has no ~/.ssh, so Git over SSH needs the app key or the host agent.
   const sandboxed = useAtomValue(serverEnvironment.configValueAtom(environmentId))?.sandboxMode;
+  // The sandbox's agent history is its own and starts empty, and any folder it named would be
+  // outside the sandbox anyway, so a sandboxed server offers no import.
+  const offersImport = sandboxed !== true;
   const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWriteAccess = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const showPhone = welcomeOffersPhone({
@@ -182,7 +199,7 @@ export function WelcomePage({
   const [scanRequested, setScanRequested] = useState(
     () => storedSelection !== null || reviewProjects,
   );
-  const scans = useProjectScans(scanRequested ? [environmentId] : []);
+  const scans = useProjectScans(scanRequested && offersImport ? [environmentId] : []);
   // The page keeps its own copy, so a failed write (a full quota) cannot undo a choice.
   const [importSelection, setImportSelectionState] = useState(storedSelection);
   const setImportSelection = (next: WelcomeImportSelection | null) => {
@@ -286,7 +303,8 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, or while the projects are hidden, starting skips them.
-  const selected = projectImport.canWrite && projectsOpen ? projectImport.selected : [];
+  const selected =
+    projectImport.canWrite && projectsOpen && offersImport ? projectImport.selected : [];
   const newCount = selected.filter(projectImport.isNew).length;
   const start = () => {
     keepChoicesRef.current =
@@ -319,7 +337,11 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            {projectsOpen ? (
+            {environment !== undefined &&
+            offersVmIsolation(environment.serverConfig?.vmAvailability) ? (
+              <VmSection environment={environment} />
+            ) : null}
+            {projectsOpen && offersImport ? (
               <div id={`projects:${environmentId}`}>
                 {scanRequested ? (
                   <ProjectsSection
@@ -350,7 +372,7 @@ export function WelcomePage({
             ) : null}
             {projectsOpen && showPhone ? <PhoneSection /> : null}
             <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
+              {projectsOpen || !offersImport ? (
                 <span />
               ) : (
                 <span className="text-sm text-muted-foreground/60">
@@ -736,6 +758,7 @@ function AgentsSection({
           ) : null
         }
       />
+      {serverConfig?.sandboxMode === true ? <SandboxNotice /> : null}
       <div className="mt-10 border-t border-border/60">
         <WelcomeSection title={gt`Agents`}>
           {firstClass.map((provider) => (
@@ -878,6 +901,25 @@ function AgentsSection({
         </WelcomeSection>
       </div>
     </>
+  );
+}
+
+// Users with Claude already set up expect it to be found; the sandbox can't see it.
+function SandboxNotice() {
+  return (
+    <Alert variant="info" role="note" className="mt-6">
+      <ShieldIcon aria-hidden />
+      <AlertTitle>
+        <T>F10 Code runs in the Flatpak sandbox</T>
+      </AlertTitle>
+      <AlertDescription>
+        <T>
+          It can't see the Claude installed on your computer, or its sign-in and settings in
+          ~/.claude. Install Claude and sign in here; F10 Code keeps its own copy inside the
+          sandbox. Agents run only in VM threads.
+        </T>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -1043,13 +1085,19 @@ function ProjectsSection({
     );
   }
   if (candidates.length === 0) {
-    return scan.data?.truncated ? (
+    return (
       <WelcomeSection title={gt`Projects`}>
-        <p className="text-xs leading-10 text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
+        <p className="text-sm leading-10 text-muted-foreground" role="status">
+          {scan.data?.truncated ? (
+            m(SCAN_LIMIT_MESSAGE)
+          ) : (
+            <T>
+              No projects found in your <Var>{importSourcesLabel}</Var> history.
+            </T>
+          )}
         </p>
       </WelcomeSection>
-    ) : null;
+    );
   }
 
   const allKeys = candidates.map((candidate) => candidate.key);
@@ -1190,6 +1238,8 @@ function SshSection({
   const [open, setOpen] = useState(false);
   const { allowed, state } = useAppSshKey(environmentId);
   const key = state.kind === "ready" ? state.key : null;
+  // The app key alone can't tell whether a Git host trusts it; a connected host agent can sign.
+  const connected = key?.hostAgentConnected === true;
   return (
     <WelcomeSection title={gt`SSH`}>
       <Collapsible open={open} onOpenChange={setOpen}>
@@ -1197,11 +1247,21 @@ function SshSection({
           <RowIcon>
             <KeyRoundIcon className="size-4" />
           </RowIcon>
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            <T>Use Git and SSH with your keys</T>
-          </span>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Use Git and SSH with your keys</T>
+            </span>
+            {connected ? (
+              <div className="text-xs leading-relaxed text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <ReadyMark />
+                  <span>· {gt`Your SSH agent`}</span>
+                </span>
+              </div>
+            ) : null}
+          </div>
           <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
-            {open ? gt`Hide` : gt`Set up`}
+            {open ? gt`Hide` : connected ? gt`Details` : gt`Set up`}
             <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
           </CollapsibleTrigger>
         </div>
@@ -1226,6 +1286,52 @@ function SshSection({
               </SetupStep>
             )}
           </ol>
+        </CollapsiblePanel>
+      </Collapsible>
+    </WelcomeSection>
+  );
+}
+
+function VmSection({ environment }: { readonly environment: EnvironmentPresentation }) {
+  const gt = useGT();
+  const [open, setOpen] = useState(false);
+  const statuses = useVmAvailabilityStatuses([environment]);
+  const ready = statuses.every((status) => status.reason === null);
+  const checkAgainIds = vmCheckAgainIds(statuses);
+  return (
+    <WelcomeSection title={gt`VMs`}>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex min-h-10 items-center gap-3 py-1">
+          <RowIcon>
+            <BoxIcon className="size-4" />
+          </RowIcon>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Run agents in isolated VMs</T>
+            </span>
+            {ready ? (
+              <div className="text-xs leading-relaxed text-muted-foreground">
+                <ReadyMark />
+              </div>
+            ) : null}
+          </div>
+          <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
+            {open ? gt`Hide` : ready ? gt`Details` : gt`Set up`}
+            <ChevronDownIcon className={cn("size-3.5", open && "rotate-180")} />
+          </CollapsibleTrigger>
+        </div>
+        <CollapsiblePanel>
+          <div className="flex flex-col items-start gap-3 pt-2 pb-3 pl-8 text-sm text-muted-foreground">
+            <VmAvailabilityList statuses={statuses} />
+            <div className="flex flex-wrap items-center gap-2">
+              {checkAgainIds.length > 0 ? (
+                <VmCheckAgainButton environmentIds={checkAgainIds} />
+              ) : null}
+              <Button size="sm" variant="ghost-muted" render={<Link to="/settings/vm-threads" />}>
+                <T>More VM settings</T>
+              </Button>
+            </div>
+          </div>
         </CollapsiblePanel>
       </Collapsible>
     </WelcomeSection>

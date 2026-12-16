@@ -288,6 +288,8 @@ export class VmRuntimeConfig extends Context.Service<
     readonly settings: Effect.Effect<VmSettings>;
     /** How long the server stop waits for VMs to hibernate (15 seconds by default). */
     readonly shutdownLimit?: Duration.Duration;
+    /** The server's release track, whose apt suite the VM launcher comes from; unset, stable. */
+    readonly aptSuite?: "stable" | "nightly";
   }
 >()("@t3tools/vm-firecracker/VmRuntime/VmRuntimeConfig") {}
 

@@ -34,6 +34,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -329,6 +330,7 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
         return {
           baseDir: config.baseDir,
           stateDir: config.stateDir,
+          aptSuite: cliReleaseChannelOf(packageJson.version) === "nightly" ? "nightly" : "stable",
           settings: settings.getSettings.pipe(
             Effect.map((current) =>
               Option.match(idleSeconds, {

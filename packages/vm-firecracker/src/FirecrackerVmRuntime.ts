@@ -534,6 +534,7 @@ const make = Effect.gen(function* () {
         launcherSearched: found.searched,
         systemLauncherRejected: found.systemRejected,
         freeSubids: freeSubidRange(subids),
+        aptSuite: config.aptSuite,
       });
       const launch: VmLaunch = {
         launcher: found.launcher,

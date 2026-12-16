@@ -13327,6 +13327,8 @@
   ],
   "7f07dbeb56cf7789": ["Projekte konnten nicht erneut geprüft werden. ", ["error"]],
   "54b4538e3ee77fb7": "SSH",
+  "942a467214d386e8": "Dein SSH-Agent",
+  "96f01b980b411688": "VMs",
   "37594e7aadec2c39": "Smartphone",
   "a561dea696a57dbd": "T3-Code-App für iPhone und Android",
   "cbd74fb932556cd7": "Prüfe den Befehl und drücke dann Enter, um ihn auszuführen.",
@@ -13393,6 +13395,8 @@
   "97082f08542437a3": "Hier noch nicht unterstützt",
   "41c978af6006ea19": "Weitere Agenten in der ACP Registry",
   "2e2db5059c528f47": "Durchsuchen",
+  "54a8a89aa7dd9d6c": "F10 Code läuft in der Flatpak-Sandbox",
+  "a474896cb7efb09c": "Es sieht das auf deinem Computer installierte Claude nicht, ebenso wenig dessen Anmeldung und Einstellungen in ~/.claude. Installiere Claude und melde dich hier an; F10 Code behält eine eigene Kopie in der Sandbox. Agents laufen nur in VM-Threads.",
   "53d6f3510e1d2505": "Bring deine Projekte mit",
   "01c6bbc1f4d6794d": [
     "T3 Code kann deinen ",
@@ -13412,6 +13416,14 @@
     },
     "-Verlauf…"
   ],
+  "ae5e2a1bd63c1dc6": [
+    "Keine Projekte im Verlauf von ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gefunden."
+  ],
   "987ff891b1715764": [
     "Aus deinem ",
     {
@@ -13421,6 +13433,8 @@
     "-Verlauf"
   ],
   "c8d876b256b9e178": "Git und SSH mit deinen Schlüsseln nutzen",
+  "749661faa18fdb21": "Agents in isolierten VMs ausführen",
+  "f4fdd309ec4d2e28": "Weitere VM-Einstellungen",
   "0070a15f6b693068": "T3 Code auf dem Smartphone nutzen",
   "419e202d4109b507": "Scanne mit deinem Smartphone, um die T3 Code App zu holen.",
   "bdd46be6689bfacb": "Erstelle in den Einstellungen einen Link und scanne dann seinen QR-Code in der App unter „Stattdessen lokal verbinden“.",
@@ -18886,9 +18900,6 @@
   "14fd2a7af80a6998": "Der Kopplungslink konnte nicht erstellt werden.",
   "43095f2635761bf7": "Aus.",
   "c6cb3fbf2ad6aaa3": "Nicht eingerichtet: Füge die ntfy-URL und das Token hinzu.",
-  "ae137c296e5353f8": "Verschlüsselte Verbindungen brauchen einen Linux-Server (x64 oder arm64).",
-  "4993841183dea7bc": "Verschlüsselter Transport konnte nicht starten.",
-  "26bf510fa6bab631": "Verschlüsselter Transport startet…",
   "ed45acd1eac026ab": "Verbinde mit ntfy…",
   "f03c5ea18df4044b": ["Aktiv. Offene verschlüsselte Verbindungen: ", ["count"], "."],
   "9d6892cd94755d29": ["Neuer Versuch: ", ["failure"], "."],
@@ -18927,13 +18938,10 @@
   "0dac4fdc381b0fe8": "Web-App-URL",
   "a7d9bf1a76569a63": "Aus der HTTPS-Adresse dieser Umgebung vorgeschlagen und mit deiner ersten Änderung hier gespeichert. Kopplungslinks öffnen sich dort.",
   "a65e487c37e31950": "Die selbst gehostete F10 Code Web-App, die Kopplungslinks öffnet. HTTPS oder http zu diesem Rechner.",
-  "8e3cc1d00a0aac8f": "Lokale Netzwerknamen auflösen (mDNS)",
-  "996e45782f8892ab": "Browser verbergen LAN-Adressen hinter zufälligen .local-Namen. Um sie aufzulösen, sendet dieser Server Multicast-DNS-Anfragen in sein Netzwerk. Ist es aus, müssen Verbindungen darauf bauen, dass der Browser diesen Server zuerst erreicht – das klappt im LAN, über Tailscale oder an einer öffentlichen Adresse.",
   "8b448e4af5d0808b": "Signalisierung testen",
   "8fddf8c93d18d4a6": "Prüft den gespeicherten ntfy-Server, das Token und die Zugriffsregeln, auch wenn verschlüsselte Verbindungen aus sind.",
   "d0efadf4a27f8c97": "Speichern Sie zuerst den ntfy-Server und sein Token.",
   "25b93acb997e0268": "Gerät koppeln",
-  "1f7ee0b2f5a7fdab": "Nicht verfügbar, bis der verschlüsselte Transport läuft (siehe Status oben).",
   "f4b2d4dc764b8fc5": "Erstellt einen einmaligen Link und QR-Code für ein anderes Gerät.",
   "208257c288599b35": "Verfügbar, sobald die Signalisierung aktiv ist.",
   "0322b6c5382f3cc5": "ntfy-Ratenlimit erreicht, warte eine Minute, bevor du erneut testest. Prüfungen, die es getroffen hat, erscheinen als fehlgeschlagen.",
@@ -21165,13 +21173,13 @@
   "507c30ab0f4115a7": "Gib einen anderen Header-Namen als Host, Content-Length oder einen Verbindungs-Header ein.",
   "a96765a8f5b8e25b": "VMs laufen nie eingeschränkt als dein Benutzer: jede läuft isoliert, mit eigener Benutzer-ID. Schaltet sich von selbst ein, sobald VMs isoliert laufen können. Solange es an ist und sie das nicht können, schlägt jeder VM-Start fehl.",
   "61f3784ed8bad79a": "Isolation für VMs verlangen",
+  "9deef382499d2dfa": "Bereit, VM-Threads auszuführen.",
   "f6f220ef8abe9009": "VM-Einrichtung entfernen",
   "9b25517df75de7c8": ["VM-Einrichtung auf ", ["label"], " entfernen"],
   "abae8df70165a58e": "VM-Einstellungen gelten für eine ganze Umgebung. Wähle eine aus, um fortzufahren.",
   "44febf656b192df0": "Diese Umgebung kann keine VM-Threads ausführen.",
   "e796c428f6934b8b": "Verfügbarkeit",
   "3c9ff94c844ffe1a": "Ob dieser Server jetzt VM-Threads starten kann. Wird nach einer Einstellungsänderung, beim Verbinden einer App und beim Aktualisieren der Anbieter erneut geprüft.",
-  "9deef382499d2dfa": "Bereit, VM-Threads auszuführen.",
   "5de4581e17706065": "Kein Agent auf diesem Server läuft außerhalb einer VM, egal wer ihn startet: diese App, die mobile App, Agenten, Workflows und geplante Aufgaben. Neue Worktrees starten als VM-Threads, Threads im Projektordner oder in einem Host-Worktree können keine Nachrichten senden, und ein Start schlägt fehl, wenn Server, Projekt oder Anbieter keine VM ausführen können.",
   "44daee72bea9d0b9": "Agenten nur in VM-Threads ausführen",
   "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
@@ -23472,5 +23480,11 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "ae137c296e5353f8": "Verschlüsselte Verbindungen brauchen einen Linux-Server (x64 oder arm64).",
+  "4993841183dea7bc": "Verschlüsselter Transport konnte nicht starten.",
+  "26bf510fa6bab631": "Verschlüsselter Transport startet…",
+  "8e3cc1d00a0aac8f": "Lokale Netzwerknamen auflösen (mDNS)",
+  "996e45782f8892ab": "Browser verbergen LAN-Adressen hinter zufälligen .local-Namen. Um sie aufzulösen, sendet dieser Server Multicast-DNS-Anfragen in sein Netzwerk. Ist es aus, müssen Verbindungen darauf bauen, dass der Browser diesen Server zuerst erreicht – das klappt im LAN, über Tailscale oder an einer öffentlichen Adresse.",
+  "1f7ee0b2f5a7fdab": "Nicht verfügbar, bis der verschlüsselte Transport läuft (siehe Status oben)."
 }

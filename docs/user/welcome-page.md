@@ -26,6 +26,10 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 
 Projects and the phone open once one agent is ready. Click **Start** then, or **Start without an agent** to enter the app immediately.
 
+## VMs
+
+On a computer that can run [VM threads](./vm-threads.md), **VMs** shows whether it can start them now and, if not, what to install or fix. In the [Flatpak](./flatpak.md), agents run only in VMs, so set this up first. **More VM settings** opens **Settings → VM threads**.
+
 ## Phone
 
 Select **Set up** and scan the QR code to get the T3 Code app for iOS or Android. Then pair it with this computer:

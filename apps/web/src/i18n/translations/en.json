@@ -13037,6 +13037,8 @@
   ],
   "7f07dbeb56cf7789": ["Could not check projects again. ", ["error"]],
   "54b4538e3ee77fb7": "SSH",
+  "942a467214d386e8": "Your SSH agent",
+  "96f01b980b411688": "VMs",
   "37594e7aadec2c39": "Phone",
   "a561dea696a57dbd": "T3 Code app for iPhone and Android",
   "cbd74fb932556cd7": "Review the command, then press Enter to run it.",
@@ -13098,6 +13100,8 @@
   "97082f08542437a3": "Not supported here yet",
   "41c978af6006ea19": "More agents in the ACP Registry",
   "2e2db5059c528f47": "Browse",
+  "54a8a89aa7dd9d6c": "F10 Code runs in the Flatpak sandbox",
+  "a474896cb7efb09c": "It can't see the Claude installed on your computer, or its sign-in and settings in ~/.claude. Install Claude and sign in here; F10 Code keeps its own copy inside the sandbox. Agents run only in VM threads.",
   "53d6f3510e1d2505": "Bring in your projects",
   "01c6bbc1f4d6794d": [
     "T3 Code can read your ",
@@ -13117,6 +13121,14 @@
     },
     " history…"
   ],
+  "ae5e2a1bd63c1dc6": [
+    "No projects found in your ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " history."
+  ],
   "987ff891b1715764": [
     "From your ",
     {
@@ -13126,6 +13138,8 @@
     " history"
   ],
   "c8d876b256b9e178": "Use Git and SSH with your keys",
+  "749661faa18fdb21": "Run agents in isolated VMs",
+  "f4fdd309ec4d2e28": "More VM settings",
   "0070a15f6b693068": "Use T3 Code on your phone",
   "419e202d4109b507": "Scan with your phone to get the T3 Code app.",
   "bdd46be6689bfacb": "Create a link in Settings, then scan its QR code in the app under Connect locally instead.",
@@ -18660,9 +18674,6 @@
   "14fd2a7af80a6998": "The pairing link could not be created.",
   "43095f2635761bf7": "Off.",
   "c6cb3fbf2ad6aaa3": "Not set up: add the ntfy URL and token.",
-  "ae137c296e5353f8": "Encrypted connections need a Linux server (x64 or arm64).",
-  "4993841183dea7bc": "Encrypted transport could not start.",
-  "26bf510fa6bab631": "Encrypted transport is starting…",
   "ed45acd1eac026ab": "Connecting to ntfy…",
   "f03c5ea18df4044b": ["Live. Encrypted connections open: ", ["count"], "."],
   "9d6892cd94755d29": ["Retrying: ", ["failure"], "."],
@@ -18697,13 +18708,10 @@
   "0dac4fdc381b0fe8": "Web app URL",
   "a7d9bf1a76569a63": "Suggested from this environment's HTTPS address and saved with your first change here. Pairing links open there.",
   "a65e487c37e31950": "The self-hosted F10 Code web app that opens pairing links. HTTPS, or http to this machine.",
-  "8e3cc1d00a0aac8f": "Resolve local network names (mDNS)",
-  "996e45782f8892ab": "Browsers hide LAN addresses behind random .local names. Resolving them sends multicast DNS queries on this server's network. When off, connections rely on the browser reaching this server first, which works on a LAN, Tailscale or a public address.",
   "8b448e4af5d0808b": "Test signaling",
   "8fddf8c93d18d4a6": "Checks the saved ntfy server, token and access rules, also while encrypted connections are off.",
   "d0efadf4a27f8c97": "Save the ntfy server and its token first.",
   "25b93acb997e0268": "Pair a device",
-  "1f7ee0b2f5a7fdab": "Unavailable until the encrypted transport runs (see status above).",
   "f4b2d4dc764b8fc5": "Creates a one-time link and QR code for another device.",
   "208257c288599b35": "Available once signaling is live.",
   "0322b6c5382f3cc5": "ntfy rate limit hit, wait a minute before testing again. Checks that hit it show as failed.",
@@ -20898,13 +20906,13 @@
   "507c30ab0f4115a7": "Enter a header name other than Host, Content-Length or a connection header.",
   "a96765a8f5b8e25b": "VMs never run contained, as your user: each runs isolated, as a user ID of its own. Turns on by itself once VMs can run isolated. While it's on and they can't, every VM start fails.",
   "61f3784ed8bad79a": "Require isolation for VMs",
+  "9deef382499d2dfa": "Ready to run VM threads.",
   "f6f220ef8abe9009": "Remove VM setup",
   "9b25517df75de7c8": ["Remove VM setup on ", ["label"]],
   "abae8df70165a58e": "VM settings apply to a whole environment. Choose one to continue.",
   "44febf656b192df0": "This environment can't run VM threads.",
   "e796c428f6934b8b": "Availability",
   "3c9ff94c844ffe1a": "Whether this server can start VM threads now. It checks again after a settings change, when an app connects, and when providers are refreshed.",
-  "9deef382499d2dfa": "Ready to run VM threads.",
   "5de4581e17706065": "No agent on this server runs outside a VM, whoever starts it: this app, the mobile app, agents, workflows and scheduled tasks. New worktrees start as VM threads, threads in the project folder or a host worktree can't send messages, and a launch fails when the server, project or provider can't run a VM.",
   "44daee72bea9d0b9": "Run agents only in VM threads",
   "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
@@ -23158,5 +23166,11 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "ae137c296e5353f8": "Encrypted connections need a Linux server (x64 or arm64).",
+  "4993841183dea7bc": "Encrypted transport could not start.",
+  "26bf510fa6bab631": "Encrypted transport is starting…",
+  "8e3cc1d00a0aac8f": "Resolve local network names (mDNS)",
+  "996e45782f8892ab": "Browsers hide LAN addresses behind random .local names. Resolving them sends multicast DNS queries on this server's network. When off, connections rely on the browser reaching this server first, which works on a LAN, Tailscale or a public address.",
+  "1f7ee0b2f5a7fdab": "Unavailable until the encrypted transport runs (see status above)."
 }

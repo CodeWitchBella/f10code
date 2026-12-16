@@ -14309,6 +14309,8 @@
   ],
   "7f07dbeb56cf7789": ["Nie udało się ponownie sprawdzić projektów. ", ["error"]],
   "54b4538e3ee77fb7": "SSH",
+  "942a467214d386e8": "Twój agent SSH",
+  "96f01b980b411688": "VM",
   "37594e7aadec2c39": "Telefon",
   "a561dea696a57dbd": "Aplikacja T3 Code na iPhone'a i Androida",
   "cbd74fb932556cd7": "Sprawdź polecenie, a następnie naciśnij Enter, aby je uruchomić.",
@@ -14394,6 +14396,8 @@
   "97082f08542437a3": "Jeszcze nieobsługiwane tutaj",
   "41c978af6006ea19": "Więcej agentów w rejestrze ACP",
   "2e2db5059c528f47": "Przeglądaj",
+  "54a8a89aa7dd9d6c": "F10 Code działa w piaskownicy Flatpak",
+  "a474896cb7efb09c": "Nie widzi Claude zainstalowanego na twoim komputerze ani jego logowania i ustawień w ~/.claude. Zainstaluj Claude i zaloguj się tutaj; F10 Code trzyma własną kopię wewnątrz piaskownicy. Agenci działają tylko w wątkach VM.",
   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
   "01c6bbc1f4d6794d": [
     "T3 Code może odczytać historię sesji ",
@@ -14413,6 +14417,14 @@
     },
     " w poszukiwaniu projektów w Twojej historii…"
   ],
+  "ae5e2a1bd63c1dc6": [
+    "Nie znaleziono projektów w historii ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "987ff891b1715764": [
     "Z Twojej historii ",
     {
@@ -14422,6 +14434,8 @@
     " "
   ],
   "c8d876b256b9e178": "Używaj Git i SSH ze swoimi kluczami",
+  "749661faa18fdb21": "Uruchamiaj agentów w izolowanych VM",
+  "f4fdd309ec4d2e28": "Więcej ustawień VM",
   "0070a15f6b693068": "Korzystaj z T3 Code na telefonie",
   "419e202d4109b507": "Zeskanuj telefonem, aby pobrać aplikację T3 Code.",
   "bdd46be6689bfacb": "Utwórz link w Ustawieniach, a potem zeskanuj jego kod QR w aplikacji w sekcji „Zamiast tego połącz lokalnie”.",
@@ -20277,9 +20291,6 @@
   "14fd2a7af80a6998": "Nie udało się utworzyć linku parowania.",
   "43095f2635761bf7": "Wyłączone.",
   "c6cb3fbf2ad6aaa3": "Nieskonfigurowane: dodaj adres URL i token ntfy.",
-  "ae137c296e5353f8": "Szyfrowane połączenia wymagają serwera z Linuksem (x64 lub arm64).",
-  "4993841183dea7bc": "Nie udało się uruchomić szyfrowanego transportu.",
-  "26bf510fa6bab631": "Uruchamianie szyfrowanego transportu…",
   "ed45acd1eac026ab": "Łączenie z ntfy…",
   "f03c5ea18df4044b": ["Aktywne. Otwarte szyfrowane połączenia: ", ["count"], "."],
   "9d6892cd94755d29": ["Ponawianie: ", ["failure"], "."],
@@ -20314,13 +20325,10 @@
   "0dac4fdc381b0fe8": "Adres URL aplikacji webowej",
   "a7d9bf1a76569a63": "Zaproponowany na podstawie adresu HTTPS tego środowiska i zapisany przy pierwszej zmianie tutaj. Tam otwierają się linki parowania.",
   "a65e487c37e31950": "Samodzielnie hostowana aplikacja webowa F10 Code, która otwiera linki parowania. HTTPS lub http do tego komputera.",
-  "8e3cc1d00a0aac8f": "Rozwiązuj nazwy sieci lokalnej (mDNS)",
-  "996e45782f8892ab": "Przeglądarki ukrywają adresy LAN za losowymi nazwami .local. Aby je rozwiązać, ten serwer wysyła zapytania multicast DNS w swojej sieci. Po wyłączeniu połączenia zależą od tego, czy przeglądarka pierwsza dotrze do tego serwera, co działa w sieci LAN, przez Tailscale lub pod adresem publicznym.",
   "8b448e4af5d0808b": "Testuj sygnalizację",
   "8fddf8c93d18d4a6": "Sprawdza zapisany serwer ntfy, token i reguły dostępu, także gdy połączenia szyfrowane są wyłączone.",
   "d0efadf4a27f8c97": "Najpierw zapisz serwer ntfy i jego token.",
   "25b93acb997e0268": "Sparuj urządzenie",
-  "1f7ee0b2f5a7fdab": "Niedostępne, dopóki szyfrowany transport nie działa (zobacz stan powyżej).",
   "f4b2d4dc764b8fc5": "Tworzy jednorazowy link i kod QR dla innego urządzenia.",
   "208257c288599b35": "Dostępne, gdy sygnalizacja będzie aktywna.",
   "0322b6c5382f3cc5": "Osiągnięto limit zapytań ntfy, odczekaj minutę przed kolejnym testem. Sprawdzenia, których to dotyczy, są oznaczone jako nieudane.",
@@ -22605,13 +22613,13 @@
   "507c30ab0f4115a7": "Wpisz nazwę nagłówka inną niż Host, Content-Length lub nagłówek połączenia.",
   "a96765a8f5b8e25b": "Maszyny wirtualne nigdy nie działają ograniczone, jako twój użytkownik: każda działa w izolacji, z własnym identyfikatorem użytkownika. Włącza się samo, gdy VM mogą działać w izolacji. Dopóki jest włączone, a nie mogą, każde uruchomienie VM kończy się błędem.",
   "61f3784ed8bad79a": "Wymagaj izolacji dla VM",
+  "9deef382499d2dfa": "Gotowy do uruchamiania wątków VM.",
   "f6f220ef8abe9009": "Usuń konfigurację VM",
   "9b25517df75de7c8": ["Usuń konfigurację VM na ", ["label"]],
   "abae8df70165a58e": "Ustawienia maszyn wirtualnych dotyczą całego środowiska. Wybierz je, aby kontynuować.",
   "44febf656b192df0": "To środowisko nie może uruchamiać wątków VM.",
   "e796c428f6934b8b": "Dostępność",
   "3c9ff94c844ffe1a": "Czy ten serwer może teraz uruchamiać wątki VM. Sprawdzane ponownie po zmianie ustawień, po połączeniu aplikacji i po odświeżeniu dostawców.",
-  "9deef382499d2dfa": "Gotowy do uruchamiania wątków VM.",
   "5de4581e17706065": "Żaden agent na tym serwerze nie działa poza VM, niezależnie od tego, kto go uruchamia: ta aplikacja, aplikacja mobilna, agenci, przepływy pracy czy zaplanowane zadania. Nowe worktree startują jako wątki VM, wątki w folderze projektu lub w worktree hosta nie mogą wysyłać wiadomości, a uruchomienie kończy się niepowodzeniem, gdy serwer, projekt lub dostawca nie może uruchomić VM.",
   "44daee72bea9d0b9": "Uruchamiaj agentów tylko w wątkach VM",
   "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
@@ -25063,5 +25071,11 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "ae137c296e5353f8": "Szyfrowane połączenia wymagają serwera z Linuksem (x64 lub arm64).",
+  "4993841183dea7bc": "Nie udało się uruchomić szyfrowanego transportu.",
+  "26bf510fa6bab631": "Uruchamianie szyfrowanego transportu…",
+  "8e3cc1d00a0aac8f": "Rozwiązuj nazwy sieci lokalnej (mDNS)",
+  "996e45782f8892ab": "Przeglądarki ukrywają adresy LAN za losowymi nazwami .local. Aby je rozwiązać, ten serwer wysyła zapytania multicast DNS w swojej sieci. Po wyłączeniu połączenia zależą od tego, czy przeglądarka pierwsza dotrze do tego serwera, co działa w sieci LAN, przez Tailscale lub pod adresem publicznym.",
+  "1f7ee0b2f5a7fdab": "Niedostępne, dopóki szyfrowany transport nie działa (zobacz stan powyżej)."
 }

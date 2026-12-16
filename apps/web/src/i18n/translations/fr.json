@@ -13287,6 +13287,8 @@
   ],
   "7f07dbeb56cf7789": ["Impossible de vérifier à nouveau les projets. ", ["error"]],
   "54b4538e3ee77fb7": "SSH",
+  "942a467214d386e8": "Votre agent SSH",
+  "96f01b980b411688": "VM",
   "37594e7aadec2c39": "Téléphone",
   "a561dea696a57dbd": "App T3 Code pour iPhone et Android",
   "cbd74fb932556cd7": "Vérifiez la commande, puis appuyez sur Enter pour l’exécuter.",
@@ -13348,6 +13350,8 @@
   "97082f08542437a3": "Pas encore pris en charge ici",
   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
   "2e2db5059c528f47": "Parcourir",
+  "54a8a89aa7dd9d6c": "F10 Code s'exécute dans le bac à sable Flatpak",
+  "a474896cb7efb09c": "Il ne voit pas le Claude installé sur votre ordinateur, ni sa connexion et ses réglages dans ~/.claude. Installez Claude et connectez-vous ici ; F10 Code garde sa propre copie dans le bac à sable. Les agents s'exécutent uniquement dans des threads VM.",
   "53d6f3510e1d2505": "Importez vos projets",
   "01c6bbc1f4d6794d": [
     "T3 Code peut lire votre historique de sessions ",
@@ -13367,6 +13371,14 @@
     },
     "…"
   ],
+  "ae5e2a1bd63c1dc6": [
+    "Aucun projet trouvé dans votre historique ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "987ff891b1715764": [
     "Depuis votre historique ",
     {
@@ -13375,6 +13387,8 @@
     }
   ],
   "c8d876b256b9e178": "Utiliser Git et SSH avec vos clés",
+  "749661faa18fdb21": "Exécuter les agents dans des VM isolées",
+  "f4fdd309ec4d2e28": "Plus de réglages VM",
   "0070a15f6b693068": "Utilisez T3 Code sur votre téléphone",
   "419e202d4109b507": "Scannez avec votre téléphone pour obtenir l’app T3 Code.",
   "bdd46be6689bfacb": "Créez un lien dans les paramètres, puis scannez son code QR dans l’app, sous « Se connecter en local ».",
@@ -18933,9 +18947,6 @@
   "14fd2a7af80a6998": "Le lien d’appairage n’a pas pu être créé.",
   "43095f2635761bf7": "Désactivé.",
   "c6cb3fbf2ad6aaa3": "Non configuré : ajoutez l’URL et le jeton ntfy.",
-  "ae137c296e5353f8": "Les connexions chiffrées nécessitent un serveur Linux (x64 ou arm64).",
-  "4993841183dea7bc": "Le transport chiffré n’a pas pu démarrer.",
-  "26bf510fa6bab631": "Le transport chiffré démarre…",
   "ed45acd1eac026ab": "Connexion à ntfy…",
   "f03c5ea18df4044b": ["Actif. Connexions chiffrées ouvertes : ", ["count"], "."],
   "9d6892cd94755d29": ["Nouvelle tentative : ", ["failure"], "."],
@@ -18970,13 +18981,10 @@
   "0dac4fdc381b0fe8": "URL de l’application web",
   "a7d9bf1a76569a63": "Suggérée d’après l’adresse HTTPS de cet environnement et enregistrée avec votre première modification ici. Les liens d’appairage s’y ouvrent.",
   "a65e487c37e31950": "L’application web F10 Code auto-hébergée qui ouvre les liens d’appairage. HTTPS, ou http vers cette machine.",
-  "8e3cc1d00a0aac8f": "Résoudre les noms du réseau local (mDNS)",
-  "996e45782f8892ab": "Les navigateurs masquent les adresses LAN derrière des noms .local aléatoires. Pour les résoudre, ce serveur envoie des requêtes DNS multicast sur son réseau. Désactivé, les connexions comptent sur le navigateur pour joindre ce serveur en premier, ce qui fonctionne sur un LAN, via Tailscale ou avec une adresse publique.",
   "8b448e4af5d0808b": "Tester la signalisation",
   "8fddf8c93d18d4a6": "Vérifie le serveur ntfy, le jeton et les règles d'accès enregistrés, même quand les connexions chiffrées sont désactivées.",
   "d0efadf4a27f8c97": "Enregistrez d'abord le serveur ntfy et son jeton.",
   "25b93acb997e0268": "Appairer un appareil",
-  "1f7ee0b2f5a7fdab": "Indisponible tant que le transport chiffré ne fonctionne pas (voir l’état ci-dessus).",
   "f4b2d4dc764b8fc5": "Crée un lien à usage unique et un code QR pour un autre appareil.",
   "208257c288599b35": "Disponible dès que la signalisation est active.",
   "0322b6c5382f3cc5": "Limite de débit ntfy atteinte, attendez une minute avant de tester à nouveau. Les vérifications concernées apparaissent en échec.",
@@ -21216,13 +21224,13 @@
   "507c30ab0f4115a7": "Saisissez un nom d’en-tête autre que Host, Content-Length ou un en-tête de connexion.",
   "a96765a8f5b8e25b": "Les VM ne s'exécutent jamais confinées, sous ton utilisateur : chacune s'exécute isolée, sous son propre ID utilisateur. S'active tout seul dès que les VM peuvent s'exécuter isolées. Tant qu'il est activé et qu'elles ne le peuvent pas, chaque démarrage de VM échoue.",
   "61f3784ed8bad79a": "Exiger l'isolation pour les VM",
+  "9deef382499d2dfa": "Prêt à exécuter des fils en VM.",
   "f6f220ef8abe9009": "Supprimer la configuration VM",
   "9b25517df75de7c8": ["Supprimer la configuration VM sur ", ["label"]],
   "abae8df70165a58e": "Les réglages des VM s’appliquent à tout un environnement. Choisissez-en un pour continuer.",
   "44febf656b192df0": "Cet environnement ne peut pas exécuter de fils en VM.",
   "e796c428f6934b8b": "Disponibilité",
   "3c9ff94c844ffe1a": "Indique si ce serveur peut démarrer des fils en VM maintenant. La vérification est refaite après une modification des paramètres, quand une app se connecte et quand les fournisseurs sont actualisés.",
-  "9deef382499d2dfa": "Prêt à exécuter des fils en VM.",
   "5de4581e17706065": "Aucun agent de ce serveur ne s’exécute hors d’une VM, quelle que soit l’origine du lancement : cette app, l’app mobile, les agents, les workflows et les tâches planifiées. Les nouveaux worktrees démarrent comme fils en VM, les fils du dossier du projet ou d’un worktree de l’hôte ne peuvent pas envoyer de messages, et un lancement échoue si le serveur, le projet ou le fournisseur ne peut pas exécuter de VM.",
   "44daee72bea9d0b9": "Exécuter les agents uniquement dans des fils en VM",
   "2704b21debb9206b": "Every new worktree that apps without VM threads (such as the mobile app), agents, workflows and scheduled tasks ask this server for starts as a VM thread. Worktrees you start here stay on the host unless you choose New VM. A launch fails when the server, project or provider can't run a VM.",
@@ -23522,5 +23530,11 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "ae137c296e5353f8": "Les connexions chiffrées nécessitent un serveur Linux (x64 ou arm64).",
+  "4993841183dea7bc": "Le transport chiffré n’a pas pu démarrer.",
+  "26bf510fa6bab631": "Le transport chiffré démarre…",
+  "8e3cc1d00a0aac8f": "Résoudre les noms du réseau local (mDNS)",
+  "996e45782f8892ab": "Les navigateurs masquent les adresses LAN derrière des noms .local aléatoires. Pour les résoudre, ce serveur envoie des requêtes DNS multicast sur son réseau. Désactivé, les connexions comptent sur le navigateur pour joindre ce serveur en premier, ce qui fonctionne sur un LAN, via Tailscale ou avec une adresse publique.",
+  "1f7ee0b2f5a7fdab": "Indisponible tant que le transport chiffré ne fonctionne pas (voir l’état ci-dessus)."
 }
