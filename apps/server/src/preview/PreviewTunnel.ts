@@ -3,6 +3,7 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { allowsPreviewTunnel, AuthTerminalOperateScope } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -133,9 +134,9 @@ const SEND_HIGH_WATER_BYTES = 1024 * 1024;
 const LISTEN_STATE = "0A";
 
 /**
- * Whether this process has a TCP listener on `port`, read live from /proc (RTC runs on Linux
- * only). An RTC request has no socket whose port could be compared, and any listener here (MCP,
- * voice, a preview of this app) would trust a loopback client. Unreadable counts as yes.
+ * Whether this process has a TCP listener on `port`, read live from /proc. An RTC request has no
+ * arrival port to compare, and any listener here (a preview of this app, say) may trust a loopback
+ * client. Unreadable counts as yes.
  */
 export const listensInThisProcess = Effect.fn("PreviewTunnel.listensInThisProcess")(function* (
   port: number,
@@ -199,10 +200,17 @@ const handler = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const tunnel = yield* PreviewTunnel;
   const transport = yield* upgradeTransport(request);
-  const ownPort =
+  const arrivedOn =
     (yield* RtcChannelRequest) === undefined
-      ? port === NodeHttpServerRequest.toIncomingMessage(request).socket.localPort
-      : yield* listensInThisProcess(port);
+      ? NodeHttpServerRequest.toIncomingMessage(request).socket.localPort
+      : undefined;
+  // Off Linux only the arrival port is known: the HTTP server, MCP and voice included, is the one
+  // listener here that trusts a loopback client. An RTC request (Linux only) then refuses all.
+  const ownPort =
+    port === arrivedOn ||
+    ((yield* HostProcess.Platform) === "linux"
+      ? yield* listensInThisProcess(port)
+      : arrivedOn === undefined);
   return yield* Effect.gen(function* () {
     const turnedOff = yield* tunnel.watchTurnedOff;
     // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
