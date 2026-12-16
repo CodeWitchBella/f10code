@@ -71,6 +71,12 @@ describe("ElectronProtocol", () => {
       for (const { scheme, privileges } of schemes) {
         assert.notOk(privileges.corsEnabled, scheme);
       }
+      assert.deepEqual(
+        schemes
+          .filter((entry) => entry.privileges.allowServiceWorkers)
+          .map((entry) => entry.scheme),
+        ["f10code", "f10code-dev"],
+      );
     }).pipe(Effect.scoped),
   );
 
@@ -80,6 +86,7 @@ describe("ElectronProtocol", () => {
       const directory = yield* fileSystem.makeTempDirectoryScoped();
       yield* fileSystem.writeFileString(`${directory}/index.html`, "<html>app</html>");
       yield* fileSystem.writeFileString(`${directory}/app.js`, "export default 1;");
+      yield* fileSystem.writeFileString(`${directory}/f10-sw.js`, "self.x = 1;");
       let handler: ((request: Request) => Promise<Response>) | undefined;
       handleMock.mockImplementation((_scheme, nextHandler) => {
         handler = nextHandler;
@@ -105,6 +112,12 @@ describe("ElectronProtocol", () => {
       assert.equal(yield* Effect.promise(() => script.text()), "export default 1;");
       assert.include(script.headers.get("content-type") ?? "", "javascript");
 
+      const worker = yield* request("/f10-sw.js");
+      assert.equal(worker.headers.get("cache-control"), "no-cache");
+      // The Service Worker's prefix never falls back to index.html.
+      for (const path of ["/__f10/env/e1/api/assets/x", "/__f10"]) {
+        assert.equal((yield* request(path, { headers: { accept: "text/html" } })).status, 404);
+      }
       assert.equal((yield* request("/missing.js")).status, 404);
       assert.equal((yield* request("/%2e%2e%2fsecret.txt")).status, 404);
       assert.equal((yield* request("/%invalid")).status, 400);

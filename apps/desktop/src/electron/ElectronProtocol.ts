@@ -11,6 +11,7 @@ import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
 
+import { isAppReservedPath } from "@t3tools/shared/devProxy";
 import { DESKTOP_URL_SCHEME } from "@t3tools/shared/distribution";
 
 import type { CustomFrontendSource } from "../app/DesktopCustomFrontend.ts";
@@ -18,6 +19,7 @@ import { unavailableHtml } from "../window/DesktopFrontendPages.ts";
 import { proxyRequest } from "./FrontendServer.ts";
 
 const DESKTOP_HOST = "app";
+const SERVICE_WORKER_PATH = "/f10-sw.js";
 const DESKTOP_PRODUCTION_SCHEME = DESKTOP_URL_SCHEME;
 const DESKTOP_DEVELOPMENT_SCHEME = `${DESKTOP_URL_SCHEME}-dev`;
 
@@ -93,13 +95,12 @@ function makeDesktopContentSecurityPolicy(input: DesktopProtocolRegistrationInpu
   ].join("; ");
 }
 
-function withContentSecurityPolicy(response: Response, policy: string): Response {
-  const headers = new Headers(response.headers);
-  headers.set("Content-Security-Policy", policy);
+// net.fetch responses have immutable headers.
+function withMutableHeaders(response: Response): Response {
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
-    headers,
+    headers: new Headers(response.headers),
   });
 }
 
@@ -114,6 +115,7 @@ function registerDesktopSchemePrivilegesSync(): void {
         secure: true,
         supportFetchAPI: true,
         stream: true,
+        allowServiceWorkers: true,
         // Custom schemes must opt into V8 caching; dev URLs serve changing code.
         codeCache: true,
       },
@@ -125,6 +127,7 @@ function registerDesktopSchemePrivilegesSync(): void {
         secure: true,
         supportFetchAPI: true,
         stream: true,
+        allowServiceWorkers: true,
       },
     },
   ]);
@@ -207,6 +210,10 @@ export const make = Effect.gen(function* () {
         Effect.try({
           try: () => {
             Electron.protocol.handle(input.scheme, async (request) => {
+              const url = new URL(request.url);
+              // The Service Worker serves /__f10/; a load it missed (Force Reload, sandboxed
+              // frames) must not get the SPA.
+              if (isAppReservedPath(url.pathname)) return new Response(null, { status: 404 });
               const custom = input.custom();
               const source = custom ?? input;
               const response = await runPromise(
@@ -237,11 +244,13 @@ export const make = Effect.gen(function* () {
                   },
                 });
               }
-              if ("assetDirectory" in source) {
-                response.headers.set("Content-Security-Policy", contentSecurityPolicy);
-                return response;
+              const served = "assetDirectory" in source ? response : withMutableHeaders(response);
+              served.headers.set("Content-Security-Policy", contentSecurityPolicy);
+              // An app update must reach the worker on its next update check.
+              if (url.pathname === SERVICE_WORKER_PATH) {
+                served.headers.set("Cache-Control", "no-cache");
               }
-              return withContentSecurityPolicy(response, contentSecurityPolicy);
+              return served;
             });
           },
           catch: (cause) => new ElectronProtocolRegistrationError({ scheme: input.scheme, cause }),
