@@ -47,6 +47,7 @@ import { FetchHttpClient } from "effect/http";
 import { APP_VERSION } from "../branding";
 import * as RtcKeyStore from "../rtc/rtcKeyStore";
 import * as RtcPeerLayer from "../rtc/rtcPeerLayer";
+import * as RtcServiceWorkerBridge from "../rtc/serviceWorkerBridge";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import {
@@ -878,7 +879,8 @@ type ConnectionPlatformLayerSource =
   | typeof layerEnvironmentOwnedDataCleanup
   | typeof layerRpcRequestObserver
   | typeof RtcKeyStore.layer
-  | typeof RtcPeerLayer.layer;
+  | typeof RtcPeerLayer.layer
+  | typeof RtcServiceWorkerBridge.layer;
 
 export const layer: Layer.Layer<
   Layer.Success<ConnectionPlatformLayerSource>,
@@ -894,4 +896,5 @@ export const layer: Layer.Layer<
   layerRpcRequestObserver,
   RtcKeyStore.layer,
   RtcPeerLayer.layer,
+  RtcServiceWorkerBridge.layer,
 );

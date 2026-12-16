@@ -6,7 +6,7 @@ import {
   EnvironmentHttpApi,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
-import { isDevProxiedPath } from "@t3tools/shared/devProxy";
+import { isAppReservedPath, isDevProxiedPath } from "@t3tools/shared/devProxy";
 import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
@@ -922,6 +922,11 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
 
     if (Option.isNone(url)) {
       return HttpServerResponse.text("Bad Request", { status: 400 });
+    }
+
+    // The app's Service Worker serves these; an uncontrolled load must not get the SPA.
+    if (isAppReservedPath(url.value.pathname)) {
+      return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
     const config = yield* ServerConfig.ServerConfig;
