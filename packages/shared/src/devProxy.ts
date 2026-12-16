@@ -5,7 +5,7 @@ export const DEV_PROXIED_PATH_PREFIXES = ["/api", "/oauth", "/.well-known", "/ws
  * The app's own paths: environment HTTP over RTC lives under `RTC_ENV_HTTP_PATH_PREFIX`, served by
  * the app's Service Worker. Servers answer 404 here, so an uncontrolled load never gets the SPA.
  */
-export const APP_RESERVED_PATH_PREFIX = "/__f10/";
+const APP_RESERVED_PATH_PREFIX = "/__f10/";
 export const RTC_ENV_HTTP_PATH_PREFIX = "/__f10/env/";
 
 export function isAppReservedPath(pathname: string): boolean {
