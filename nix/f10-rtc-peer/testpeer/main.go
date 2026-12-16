@@ -4,7 +4,8 @@
 // per stdout line. Binary data and SDP are base64. Exits when stdin closes.
 //
 // Flags: -loopback (offer 127.0.0.1/::1 candidates), -tamper-offer (flip a digit of the offer's
-// DTLS fingerprint), -early TEXT (send TEXT as soon as the channel opens), -unordered.
+// DTLS fingerprint), -early TEXT (send TEXT as soon as the channel opens), -unordered, -label L
+// (the channel's label, default "rpc"), -http (also open a reliable "http" channel).
 //
 // Commands:
 //
@@ -15,11 +16,14 @@
 //	                      buffered until 256 KiB, then print "bulk-sent <bytes> <ms>"
 //	expect <bytes>        count messages instead of printing them; at <bytes> received print
 //	                      "received <bytes> <messages> <ms>"
-//	channel2              open a second channel; prints "channel2-closed" when it closes
+//	channel2 [label]      open another channel (label "second" by default); prints
+//	                      "channel2-closed" when it closes
+//	http-send-str <b64>   send on the "http" channel; http-send-bin <b64> binary
+//	http-close            close the "http" channel
 //	close                 close the connection
 //
 // Events: open, msg-str <b64>, msg-bin <b64>, closed (the channel), state <connection state>,
-// error <text>.
+// error <text>; the "http" channel's are http-open, http-msg-str, http-msg-bin and http-closed.
 package main
 
 import (
@@ -146,6 +150,8 @@ func main() {
 	tamperOffer := flag.Bool("tamper-offer", false, "flip a digit of the offer's fingerprint")
 	early := flag.String("early", "", "text to send when the channel opens")
 	unordered := flag.Bool("unordered", false, "open an unordered channel")
+	label := flag.String("label", "rpc", "the channel's label")
+	withHTTP := flag.Bool("http", false, "also open an \"http\" channel")
 	flag.Parse()
 
 	var se webrtc.SettingEngine
@@ -158,9 +164,24 @@ func main() {
 		fail(err)
 	}
 	ordered := !*unordered
-	dc, err := pc.CreateDataChannel("t3", &webrtc.DataChannelInit{Ordered: &ordered})
+	dc, err := pc.CreateDataChannel(*label, &webrtc.DataChannelInit{Ordered: &ordered})
 	if err != nil {
 		fail(err)
+	}
+	var http *webrtc.DataChannel
+	if *withHTTP {
+		if http, err = pc.CreateDataChannel("http", nil); err != nil {
+			fail(err)
+		}
+		http.OnOpen(func() { event("http-open") })
+		http.OnMessage(func(m webrtc.DataChannelMessage) {
+			if m.IsString {
+				event("http-msg-str %s", base64.StdEncoding.EncodeToString(m.Data))
+			} else {
+				event("http-msg-bin %s", base64.StdEncoding.EncodeToString(m.Data))
+			}
+		})
+		http.OnClose(func() { event("http-closed") })
 	}
 	var recv receiver
 	dc.OnOpen(func() {
@@ -233,8 +254,29 @@ func main() {
 			recv.mu.Lock()
 			recv.expect, recv.got, recv.messages, recv.start = atoi(arg(1)), 0, 0, time.Now()
 			recv.mu.Unlock()
+		case "http-send-str", "http-send-bin":
+			if http == nil {
+				fail(fmt.Errorf("%s needs -http", fields[0]))
+			}
+			if fields[0] == "http-send-str" {
+				err = http.SendText(string(decode(arg(1))))
+			} else {
+				err = http.Send(decode(arg(1)))
+			}
+			if err != nil {
+				fail(err)
+			}
+		case "http-close":
+			if http == nil {
+				fail(fmt.Errorf("http-close needs -http"))
+			}
+			http.Close()
 		case "channel2":
-			second, err := pc.CreateDataChannel("second", nil)
+			name := "second"
+			if len(fields) > 1 {
+				name = fields[1]
+			}
+			second, err := pc.CreateDataChannel(name, nil)
 			if err != nil {
 				fail(err)
 			}

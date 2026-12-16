@@ -2,12 +2,15 @@
 // `Socket.fromWebSocket` reads, so the `/ws` RPC protocol runs unchanged over WebRTC.
 import * as Schema from "effect/Schema";
 
-/** The W3C surface of a browser data channel, which the server's RTC peer sidecar channel also implements. */
+/**
+ * The W3C surface of a browser data channel, which the server's RTC peer sidecar channel also
+ * implements. Binary messages arrive as `ArrayBuffer` (browsers need `binaryType` set for that).
+ */
 export interface DataChannelLike {
   readonly readyState: string;
   readonly bufferedAmount: number;
   bufferedAmountLowThreshold: number;
-  send(data: string): void;
+  send(data: string | Uint8Array<ArrayBuffer>): void;
   close(): void;
   addEventListener(
     type: "open" | "message" | "close" | "error" | "bufferedamountlow",

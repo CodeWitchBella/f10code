@@ -45,6 +45,7 @@ import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { layer as layerEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
+import { RtcHttpChannel } from "./RtcHttpChannel.ts";
 import {
   RtcPeerError,
   RtcPeers,
@@ -191,6 +192,7 @@ const makeHarness = Effect.gen(function* () {
             channel: Deferred.await(unansweredGiveUp).pipe(
               Effect.andThen(new RtcPeerError({ stage: "connect", reason: "timeout" })),
             ),
+            http: new FakeChannel(),
           };
         }
         const channel = new FakeChannel();
@@ -198,8 +200,19 @@ const makeHarness = Effect.gen(function* () {
         return {
           answerSdp: "v=0\r\nanswer",
           channel: Effect.succeed(new DataChannelWebSocket(channel)),
+          http: new FakeChannel(),
         };
       }),
+  });
+  /** Session ids whose "http" channel was handed over, and whose handling ended. */
+  const httpServed = yield* Queue.unbounded<string>();
+  const httpEnded = yield* Queue.unbounded<string>();
+  const httpChannel = Layer.succeed(RtcHttpChannel, {
+    serve: (_channel, session) =>
+      Queue.offer(httpServed, session.sessionId).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() => Queue.offer(httpEnded, session.sessionId)),
+      ),
   });
   const route: WsRpcRoute["Service"] = {
     serve: (_request, authenticate) =>
@@ -223,6 +236,7 @@ const makeHarness = Effect.gen(function* () {
     Layer.provideMerge(layerEnvironmentKeys),
     Layer.provideMerge(layerAuth),
     Layer.provide(peers),
+    Layer.provide(httpChannel),
     Layer.provide(environment),
     Layer.provideMerge(SecretResolver.layer),
     Layer.provideMerge(ServerSettingsService.layer.pipe(Layer.provide(ManagedPolicy.layerTest()))),
@@ -246,6 +260,8 @@ const makeHarness = Effect.gen(function* () {
     mdnsModes,
     peersClosed,
     served,
+    httpServed,
+    httpEnded,
     transport,
     routeEnds,
     /** Every pending peer that never connects times out. */
@@ -444,6 +460,12 @@ describe("RtcSignaling", () => {
           assert.strictEqual((yield* Queue.take(harness.served)).sessionId, paired.sessionId);
           assert.deepStrictEqual(harness.mdnsModes, ["query-only", "off"]);
 
+          // Each peer's "http" channel is served as its session, in the peer's scope.
+          assert.deepStrictEqual(
+            [yield* Queue.take(harness.httpServed), yield* Queue.take(harness.httpServed)],
+            [paired.sessionId, paired.sessionId],
+          );
+
           yield* Deferred.succeed(harness.routeEnds, undefined);
           const closed = [
             yield* Queue.take(harness.peersClosed),
@@ -452,6 +474,10 @@ describe("RtcSignaling", () => {
           assert.deepStrictEqual(
             closed.map((channel) => channel.readyState),
             ["closed", "closed"],
+          );
+          assert.deepStrictEqual(
+            [yield* Queue.take(harness.httpEnded), yield* Queue.take(harness.httpEnded)],
+            [paired.sessionId, paired.sessionId],
           );
         }).pipe(Effect.provide(harness.layer));
       }),

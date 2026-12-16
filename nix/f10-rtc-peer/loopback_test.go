@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,14 +64,14 @@ func startSidecar(t *testing.T) *harness {
 	}()
 	t.Cleanup(func() { inW.Close() })
 	f := h.next(5 * time.Second)
-	if f.t != tHello || f.peer != 0 || len(f.payload) != 4 || binary.BigEndian.Uint32(f.payload) != protocolVersion {
+	if f.t != tHello || f.peer != 0 || f.ch != chanPeer || len(f.payload) != 4 || binary.BigEndian.Uint32(f.payload) != protocolVersion {
 		t.Fatalf("first frame %d/%d %x is not HELLO", f.t, f.peer, f.payload)
 	}
 	return h
 }
 
-func (h *harness) send(t byte, peer uint32, payload []byte) {
-	if _, err := h.in.Write(appendFrame(nil, t, peer, payload)); err != nil {
+func (h *harness) send(t byte, peer uint32, ch byte, payload []byte) {
+	if _, err := h.in.Write(appendFrame(nil, t, peer, ch, payload)); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -101,19 +102,20 @@ func (h *harness) next(timeout time.Duration) frame {
 	return frame{}
 }
 
-func (h *harness) expect(t byte, peer uint32) frame {
+func (h *harness) expect(t byte, peer uint32, ch byte) frame {
 	h.t.Helper()
 	f := h.next(30 * time.Second)
-	if f.t != t || f.peer != peer {
-		h.t.Fatalf("got frame %d for peer %d (%q), want %d for peer %d", f.t, f.peer, f.payload, t, peer)
+	if f.t != t || f.peer != peer || f.ch != ch {
+		h.t.Fatalf("got frame %d for peer %d/%d (%q), want %d for peer %d/%d", f.t, f.peer, f.ch, f.payload, t, peer, ch)
 	}
 	return f
 }
 
 type testPeer struct {
-	t     *testing.T
-	stdin io.WriteCloser
-	lines chan string
+	t      *testing.T
+	stdin  io.WriteCloser
+	lines  chan string
+	opened map[string]bool
 }
 
 func startTestPeer(t *testing.T, args ...string) (*testPeer, string) {
@@ -130,7 +132,7 @@ func startTestPeer(t *testing.T, args ...string) (*testPeer, string) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	p := &testPeer{t: t, stdin: stdin, lines: make(chan string, 64)}
+	p := &testPeer{t: t, stdin: stdin, lines: make(chan string, 64), opened: map[string]bool{}}
 	go func() {
 		s := bufio.NewScanner(stdout)
 		s.Buffer(make([]byte, 1024*1024), 1024*1024)
@@ -157,9 +159,13 @@ func (p *testPeer) command(format string, args ...any) {
 	}
 }
 
-// waitFor returns the first line starting with prefix, skipping connection state lines.
+// waitFor returns the first line starting with prefix, skipping connection state lines and
+// channel opens: either channel may open first, so a skipped open satisfies a later wait for it.
 func (p *testPeer) waitFor(prefix string) string {
 	p.t.Helper()
+	if p.opened[prefix] {
+		return prefix
+	}
 	timeout := time.After(30 * time.Second)
 	for {
 		select {
@@ -167,8 +173,14 @@ func (p *testPeer) waitFor(prefix string) string {
 			if !ok {
 				p.t.Fatalf("test peer exited waiting for %q", prefix)
 			}
+			if line == "open" || line == "http-open" {
+				p.opened[line] = true
+			}
 			if strings.HasPrefix(line, prefix) {
 				return line
+			}
+			if p.opened[line] {
+				continue
 			}
 			if !strings.HasPrefix(line, "state ") {
 				p.t.Fatalf("test peer said %q waiting for %q", line, prefix)
@@ -182,13 +194,16 @@ func (p *testPeer) waitFor(prefix string) string {
 // connect offers from a new test peer as peer id and returns once both ends are open.
 func connect(h *harness, id uint32, flags byte, args ...string) *testPeer {
 	p, sdp := startTestPeer(h.t, args...)
-	h.send(tOffer, id, append([]byte{flags}, sdp...))
-	answer := h.expect(tAnswer, id)
+	h.send(tOffer, id, chanPeer, append([]byte{flags}, sdp...))
+	answer := h.expect(tAnswer, id, chanPeer)
 	if strings.Contains(string(answer.payload), ".local") {
 		h.t.Fatal("the answer announces an mDNS name")
 	}
 	p.command("answer %s", base64.StdEncoding.EncodeToString(answer.payload))
 	p.waitFor("open")
+	if slices.Contains(args, "-http") {
+		p.waitFor("http-open")
+	}
 	return p
 }
 
@@ -197,13 +212,13 @@ func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) 
 func TestOpenEarlyMessageAndClose(t *testing.T) {
 	h := startSidecar(t)
 	p := connect(h, 1, 0, "-early", "hello-early")
-	h.expect(tOpen, 1)
-	if f := h.expect(tMsgStr, 1); string(f.payload) != "hello-early" {
+	h.expect(tOpen, 1, chanRPC)
+	if f := h.expect(tMsgStr, 1, chanRPC); string(f.payload) != "hello-early" {
 		t.Fatalf("early message %q", f.payload)
 	}
 
-	h.send(tSendStr, 1, []byte("from server"))
-	h.send(tSendBin, 1, []byte{0, 1, 2})
+	h.send(tSendStr, 1, chanRPC, []byte("from server"))
+	h.send(tSendBin, 1, chanRPC, []byte{0, 1, 2})
 	if line := p.waitFor("msg-"); line != "msg-str "+b64("from server") {
 		t.Fatal(line)
 	}
@@ -217,15 +232,15 @@ func TestOpenEarlyMessageAndClose(t *testing.T) {
 		}
 	}
 
-	h.send(tClose, 1, nil)
+	h.send(tClose, 1, chanPeer, nil)
 	for f := h.next(10 * time.Second); f.t != tClosed; f = h.next(10 * time.Second) {
 		if f.t != tDrained {
 			t.Fatalf("frame %d before CLOSED", f.t)
 		}
 	}
 	p.waitFor("closed")
-	h.send(tClose, 1, nil)
-	h.send(tSendStr, 1, []byte("late"))
+	h.send(tClose, 1, chanPeer, nil)
+	h.send(tSendStr, 1, chanRPC, []byte("late"))
 	select {
 	case f := <-h.frames:
 		t.Fatalf("frame %d after CLOSED", f.t)
@@ -236,17 +251,17 @@ func TestOpenEarlyMessageAndClose(t *testing.T) {
 func TestBulkBothWays(t *testing.T) {
 	h := startSidecar(t)
 	p := connect(h, 5, offerNoMDNS)
-	h.expect(tOpen, 5)
+	h.expect(tOpen, 5, chanRPC)
 
 	const total = 8 * 1024 * 1024
 	const part = 16 * 1024
 	low := uint64(128 * 1024)
-	h.send(tSetLow, 5, binary.BigEndian.AppendUint32(nil, uint32(low)))
+	h.send(tSetLow, 5, chanRPC, binary.BigEndian.AppendUint32(nil, uint32(low)))
 	p.command("expect %d", total)
 	chunk := []byte(strings.Repeat("y", part))
 	var written, drained uint64
 	readDrained := func() {
-		f := h.expect(tDrained, 5)
+		f := h.expect(tDrained, 5, chanRPC)
 		v := binary.BigEndian.Uint64(f.payload)
 		if v <= drained || v > written {
 			t.Fatalf("DRAINED %d after %d with %d written", v, drained, written)
@@ -257,7 +272,7 @@ func TestBulkBothWays(t *testing.T) {
 		for written-drained > 1024*1024 {
 			readDrained()
 		}
-		h.send(tSendStr, 5, chunk)
+		h.send(tSendStr, 5, chanRPC, chunk)
 		written += part
 	}
 	p.waitFor("received ")
@@ -269,7 +284,7 @@ func TestBulkBothWays(t *testing.T) {
 	p.command("bulk %d %d", total, part)
 	got := 0
 	for got < total {
-		f := h.expect(tMsgStr, 5)
+		f := h.expect(tMsgStr, 5, chanRPC)
 		got += len(f.payload)
 	}
 	if got != total {
@@ -281,50 +296,117 @@ func TestBulkBothWays(t *testing.T) {
 func TestTamperedFingerprintFailsClosed(t *testing.T) {
 	h := startSidecar(t)
 	p, sdp := startTestPeer(t, "-tamper-offer")
-	h.send(tOffer, 2, append([]byte{offerNoMDNS}, sdp...))
-	answer := h.expect(tAnswer, 2)
+	h.send(tOffer, 2, chanPeer, append([]byte{offerNoMDNS}, sdp...))
+	answer := h.expect(tAnswer, 2, chanPeer)
 	p.command("answer %s", base64.StdEncoding.EncodeToString(answer.payload))
-	if f := h.expect(tClosed, 2); f.payload[0] != closedFailed {
+	if f := h.expect(tClosed, 2, chanPeer); f.payload[0] != closedFailed {
 		t.Fatalf("closed with reason %d", f.payload[0])
 	}
 }
 
-func TestOnlyOneReliableChannel(t *testing.T) {
+// expectOpens reads the OPEN of both channels, in either order.
+func (h *harness) expectOpens(id uint32) {
+	h.t.Helper()
+	seen := map[byte]bool{}
+	for range 2 {
+		f := h.next(30 * time.Second)
+		if f.t != tOpen || f.peer != id || f.ch == chanPeer || seen[f.ch] {
+			h.t.Fatalf("got frame %d for peer %d/%d, want both channels' OPEN for %d", f.t, f.peer, f.ch, id)
+		}
+		seen[f.ch] = true
+	}
+}
+
+func TestHTTPChannelBothWays(t *testing.T) {
 	h := startSidecar(t)
-	p := connect(h, 3, 0)
-	h.expect(tOpen, 3)
-	p.command("channel2")
-	p.waitFor("channel2-closed")
-	p.command("send-str %s", b64("still here"))
-	if f := h.expect(tMsgStr, 3); string(f.payload) != "still here" {
+	p := connect(h, 1, 0, "-http")
+	p.waitFor("http-open")
+	h.expectOpens(1)
+	p.command("http-send-bin %s", b64("request"))
+	if f := h.expect(tMsgBin, 1, chanHTTP); string(f.payload) != "request" {
 		t.Fatalf("got %q", f.payload)
 	}
+	h.send(tSendBin, 1, chanHTTP, []byte("response"))
+	if line := p.waitFor("http-msg-"); line != "http-msg-bin "+b64("response") {
+		t.Fatal(line)
+	}
+
+	// Closing one channel leaves the other up; closing the peer ends both.
+	h.send(tClose, 1, chanHTTP, nil)
+	if f := h.expect(tClosed, 1, chanHTTP); f.payload[0] != closedByServer {
+		t.Fatalf("closed with reason %d", f.payload[0])
+	}
+	p.waitFor("http-closed")
+	h.send(tSendBin, 1, chanHTTP, []byte("late"))
+	p.command("send-str %s", b64("still here"))
+	if f := h.expect(tMsgStr, 1, chanRPC); string(f.payload) != "still here" {
+		t.Fatalf("got %q", f.payload)
+	}
+	h.send(tClose, 1, chanPeer, nil)
+	h.expect(tClosed, 1, chanPeer)
+	p.waitFor("closed")
+}
+
+func TestBrowserClosesOneChannel(t *testing.T) {
+	h := startSidecar(t)
+	p := connect(h, 2, 0, "-http")
+	p.waitFor("http-open")
+	h.expectOpens(2)
+	p.command("http-close")
+	if f := h.expect(tClosed, 2, chanHTTP); f.payload[0] != closedChannel {
+		t.Fatalf("closed with reason %d", f.payload[0])
+	}
+	p.command("send-str %s", b64("still here"))
+	if f := h.expect(tMsgStr, 2, chanRPC); string(f.payload) != "still here" {
+		t.Fatalf("got %q", f.payload)
+	}
+}
+
+func TestChannelsAdoptedByLabelOnce(t *testing.T) {
+	h := startSidecar(t)
+	p := connect(h, 3, 0)
+	h.expect(tOpen, 3, chanRPC)
+	p.command("channel2")
+	p.waitFor("channel2-closed")
+	p.command("channel2 rpc")
+	p.waitFor("channel2-closed")
+	p.command("send-str %s", b64("still here"))
+	if f := h.expect(tMsgStr, 3, chanRPC); string(f.payload) != "still here" {
+		t.Fatalf("got %q", f.payload)
+	}
+	// Closed by the server before the browser opened it: refused when it does.
+	h.send(tClose, 3, chanHTTP, nil)
+	h.expect(tClosed, 3, chanHTTP)
+	p.command("channel2 http")
+	p.waitFor("channel2-closed")
 
 	unordered, sdp := startTestPeer(t, "-unordered")
-	h.send(tOffer, 4, append([]byte{0}, sdp...))
-	unordered.command("answer %s", base64.StdEncoding.EncodeToString(h.expect(tAnswer, 4).payload))
-	if f := h.expect(tClosed, 4); f.payload[0] != closedChannel {
+	h.send(tOffer, 4, chanPeer, append([]byte{0}, sdp...))
+	unordered.command("answer %s", base64.StdEncoding.EncodeToString(h.expect(tAnswer, 4, chanPeer).payload))
+	unordered.waitFor("closed")
+	h.send(tClose, 4, chanPeer, nil)
+	if f := h.expect(tClosed, 4, chanPeer); f.payload[0] != closedByServer {
 		t.Fatalf("closed with reason %d", f.payload[0])
 	}
 }
 
 func TestRejectedOffer(t *testing.T) {
 	h := startSidecar(t)
-	h.send(tOffer, 3, []byte("\x00v=0\r\nnot sdp"))
-	if f := h.expect(tError, 3); f.payload[0] != errRejectedOffer {
+	h.send(tOffer, 3, chanPeer, []byte("\x00v=0\r\nnot sdp"))
+	if f := h.expect(tError, 3, chanPeer); f.payload[0] != errRejectedOffer {
 		t.Fatalf("bad SDP: %d", f.payload[0])
 	}
 	// An ended peer's id is free again.
 	_, sdp := startTestPeer(t)
-	h.send(tOffer, 3, append([]byte{0}, sdp...))
-	h.expect(tAnswer, 3)
+	h.send(tOffer, 3, chanPeer, append([]byte{0}, sdp...))
+	h.expect(tAnswer, 3, chanPeer)
 }
 
 func TestOfferForLivePeerEndsEverything(t *testing.T) {
 	h := startSidecar(t)
 	_, sdp := startTestPeer(t)
-	h.send(tOffer, 4, append([]byte{0}, sdp...))
-	h.send(tOffer, 4, append([]byte{0}, sdp...))
+	h.send(tOffer, 4, chanPeer, append([]byte{0}, sdp...))
+	h.send(tOffer, 4, chanPeer, append([]byte{0}, sdp...))
 	f := h.next(10 * time.Second)
 	if f.t == tAnswer {
 		f = h.next(10 * time.Second)
@@ -338,10 +420,10 @@ func TestOfferForLivePeerEndsEverything(t *testing.T) {
 func TestInputEOFClosesEveryPeer(t *testing.T) {
 	h := startSidecar(t)
 	p := connect(h, 9, 0)
-	h.expect(tOpen, 9)
+	h.expect(tOpen, 9, chanRPC)
 	h.in.Close()
 	h.expectExit(io.EOF)
-	if f := h.expect(tClosed, 9); f.payload[0] != closedByServer {
+	if f := h.expect(tClosed, 9, chanPeer); f.payload[0] != closedByServer {
 		t.Fatalf("closed with reason %d", f.payload[0])
 	}
 	p.waitFor("closed")
@@ -358,7 +440,7 @@ func rawPeer(h *harness, id uint32) *webrtc.DataChannel {
 		h.t.Fatal(err)
 	}
 	h.t.Cleanup(func() { pc.Close() })
-	dc, err := pc.CreateDataChannel("t3", nil)
+	dc, err := pc.CreateDataChannel("rpc", nil)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -373,24 +455,24 @@ func rawPeer(h *harness, id uint32) *webrtc.DataChannel {
 		h.t.Fatal(err)
 	}
 	<-gathered
-	h.send(tOffer, id, append([]byte{offerNoMDNS}, pc.LocalDescription().SDP...))
+	h.send(tOffer, id, chanPeer, append([]byte{offerNoMDNS}, pc.LocalDescription().SDP...))
 	answer := regexp.MustCompile(`a=max-message-size:\d+`).
-		ReplaceAllString(string(h.expect(tAnswer, id).payload), "a=max-message-size:67108864")
+		ReplaceAllString(string(h.expect(tAnswer, id, chanPeer).payload), "a=max-message-size:67108864")
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
 		h.t.Fatal(err)
 	}
 	<-open
-	h.expect(tOpen, id)
+	h.expect(tOpen, id, chanRPC)
 	return dc
 }
 
-func TestMessageOverTheCapEndsThePeer(t *testing.T) {
+func TestMessageOverTheCapEndsTheChannel(t *testing.T) {
 	h := startSidecar(t)
 	dc := rawPeer(h, 6)
 	if err := dc.SendText(strings.Repeat("z", 300*1024)); err != nil {
 		t.Fatal(err)
 	}
-	if f := h.expect(tClosed, 6); f.payload[0] != closedChannel {
+	if f := h.expect(tClosed, 6, chanRPC); f.payload[0] != closedChannel {
 		t.Fatalf("closed with reason %d", f.payload[0])
 	}
 }
@@ -411,8 +493,8 @@ func TestMessageOverTheReceiveBufferStallsThePeer(t *testing.T) {
 		t.Fatalf("frame %d (%d bytes) from a stalled peer", f.t, len(f.payload))
 	case <-time.After(time.Second):
 	}
-	h.send(tClose, 7, nil)
-	if f := h.expect(tClosed, 7); f.payload[0] != closedByServer {
+	h.send(tClose, 7, chanPeer, nil)
+	if f := h.expect(tClosed, 7, chanPeer); f.payload[0] != closedByServer {
 		t.Fatalf("closed with reason %d", f.payload[0])
 	}
 }

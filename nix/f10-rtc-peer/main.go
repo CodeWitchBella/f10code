@@ -1,39 +1,45 @@
-// f10-rtc-peer answers WebRTC offers for the F10 Code server and relays one data channel per peer
+// f10-rtc-peer answers WebRTC offers for the F10 Code server and relays each peer's two data channels
 // over stdin/stdout. The server keeps every secret, signature, cap and SDP filter; this process sees
 // only offer SDP and application bytes after DTLS.
 //
-// Frame (both directions): u32 BE n | u8 type | u32 BE peer | payload, where n = 5 + len(payload)
-// and n <= 5 + 256 KiB. Peer 0 is the process itself; the server picks every other peer id.
+// Frame (both directions): u32 BE n | u8 type | u32 BE peer | u8 channel | payload, where
+// n = 6 + len(payload) and n <= 6 + 256 KiB. Peer 0 is the process itself; the server picks every
+// other peer id. Channel 0 is the peer as a whole; channel 1 is the browser's "rpc" channel and 2
+// its "http" channel. HELLO, OFFER, ANSWER and ERROR name channel 0; CLOSE and CLOSED name 0 or a
+// channel; every other type names a channel.
 //
 // Sidecar -> server:
 //
 //	HELLO    0  peer 0, u32 protocol version. Always the first frame.
 //	ANSWER   2  answer SDP, ICE gathering complete (no trickle).
 //	ERROR    9  u8 code (errRejectedOffer, errAnswer). Ends the peer.
-//	OPEN    10  the channel is open. Always precedes the peer's first MSG.
+//	OPEN    10  the channel is open. Always precedes the channel's first MSG.
 //	MSG_STR 11  a text message (UTF-8 bytes); MSG_BIN 12 a binary one. At most 256 KiB.
 //	DRAINED 13  u64 cumulative bytes sent from the channel's buffer. Never decreases.
-//	CLOSED  14  u8 reason (closedChannel, closedFailed, closedByServer). Ends the peer.
+//	CLOSED  14  u8 reason (closedChannel, closedFailed, closedByServer). On channel 0 it ends the
+//	            peer and both channels; on a channel it ends only that channel.
 //
 // Server -> sidecar:
 //
 //	OFFER    1  u8 flags | offer SDP. Flag offerNoMDNS turns off mDNS, which is otherwise
 //	            query-only (resolves the browser's .local candidates, never announces any).
 //	            Other flags must be 0, and the peer must not be live. Answered by ANSWER, or ERROR.
-//	SEND_STR 3  text to send (UTF-8); SEND_BIN 4 binary. Ignored before OPEN and after the end.
-//	CLOSE    5  close the peer; CLOSED follows unless the peer already ended.
-//	SET_LOW  6  u32 buffered-amount-low threshold (default 256 KiB).
+//	SEND_STR 3  text to send (UTF-8); SEND_BIN 4 binary. Ignored unless the channel is open.
+//	CLOSE    5  close the peer (channel 0) or one channel; CLOSED follows unless it already ended.
+//	SET_LOW  6  u32 buffered-amount-low threshold for the channel (default 256 KiB).
 //
-// Every OFFER ends with exactly one ERROR or CLOSED, after which no frame names that peer. The
-// server's bufferedAmount is bytes it sent minus the latest DRAINED, so bytes still in the pipe
-// count as buffered. DRAINED follows any SEND that leaves the buffer at or below the threshold and
-// every crossing to it, so below the threshold it may lag by up to the threshold until the next
-// SEND. The first channel the browser opens is the peer's; later ones are closed, and so is a first
-// one that is unordered or may drop messages. A message over 256 KiB from the browser ends the peer
-// with CLOSED closedChannel, except one over SCTP's 1 MiB receive buffer: it never completes, so
-// the channel stalls, with bounded memory, until the server closes it. A malformed frame from the
-// server (including an OFFER it may not send), or EOF on stdin, ends every peer with CLOSED
-// closedByServer and exits.
+// Every OFFER ends with exactly one ERROR or CLOSED on channel 0, after which no frame names that
+// peer; a channel gets at most one CLOSED, and no frame names it after that. The server's
+// bufferedAmount (per channel) is bytes it sent minus the latest DRAINED, so bytes still in the
+// pipe count as buffered. DRAINED follows any SEND that leaves the buffer at or below the threshold
+// and every crossing to it, so below the threshold it may lag by up to the threshold until the
+// next SEND. The browser's channels are adopted by label, once each: a channel with another label,
+// a second one with a label already seen (or one the server closed first), and one that is
+// unordered or may drop messages are closed without a frame. A message over 256 KiB from the
+// browser ends its channel with CLOSED closedChannel, except one over SCTP's 1 MiB receive buffer:
+// it never completes, so the peer stalls, with bounded memory, until the server closes it. A
+// malformed frame from the server (including an OFFER it may not send), or EOF on stdin, ends
+// every peer with CLOSED closedByServer and exits.
 package main
 
 import (
@@ -47,7 +53,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const protocolVersion = 1
+const protocolVersion = 2
 
 const maxPayload = 256 * 1024
 
@@ -70,6 +76,15 @@ const (
 const offerNoMDNS = 1
 
 const (
+	chanPeer = 0
+	chanRPC  = 1
+	chanHTTP = 2
+)
+
+// Labels of the channels a peer adopts, by channel id.
+var channelLabels = map[string]byte{"rpc": chanRPC, "http": chanHTTP}
+
+const (
 	errRejectedOffer = 1
 	errAnswer        = 2
 )
@@ -83,31 +98,35 @@ const (
 type frame struct {
 	t       byte
 	peer    uint32
+	ch      byte
 	payload []byte
 }
+
+const headerSize = 10
 
 var errFrame = errors.New("malformed frame")
 
 func readFrame(r io.Reader) (frame, error) {
-	var h [9]byte
+	var h [headerSize]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
 		return frame{}, err
 	}
 	n := binary.BigEndian.Uint32(h[0:])
-	if n < 5 || n > 5+maxPayload {
+	if n < headerSize-4 || n > headerSize-4+maxPayload {
 		return frame{}, errFrame
 	}
-	f := frame{t: h[4], peer: binary.BigEndian.Uint32(h[5:]), payload: make([]byte, n-5)}
+	f := frame{t: h[4], peer: binary.BigEndian.Uint32(h[5:]), ch: h[9], payload: make([]byte, n-(headerSize-4))}
 	if _, err := io.ReadFull(r, f.payload); err != nil {
 		return frame{}, errFrame
 	}
 	return f, nil
 }
 
-func appendFrame(b []byte, t byte, peer uint32, payload []byte) []byte {
-	b = binary.BigEndian.AppendUint32(b, uint32(5+len(payload)))
+func appendFrame(b []byte, t byte, peer uint32, ch byte, payload []byte) []byte {
+	b = binary.BigEndian.AppendUint32(b, uint32(headerSize-4+len(payload)))
 	b = append(b, t)
 	b = binary.BigEndian.AppendUint32(b, peer)
+	b = append(b, ch)
 	return append(b, payload...)
 }
 

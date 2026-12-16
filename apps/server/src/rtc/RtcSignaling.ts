@@ -84,13 +84,14 @@ import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { RtcEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
+import { RtcHttpChannel } from "./RtcHttpChannel.ts";
 import { RtcPeers } from "./RtcPeers.ts";
 import { runSignalingChecks } from "./signalingChecks.ts";
 
 /** Peers answered but not yet connected, across all clients. */
 const MAX_PENDING_PEERS = 16;
-/** Pending and live channels of one session. */
-const MAX_CHANNELS_PER_SESSION = 4;
+/** Pending and live peers of one session: each tab keeps its own (`rpc` and `http` channels). */
+const MAX_PEERS_PER_SESSION = 8;
 /** Frames being opened and answered at once; more are dropped (ntfy rate limits senders too). */
 const MAX_FRAMES_IN_FLIGHT = 32;
 /** Picks up pairing links another process (`t3 pair --rtc`) wrote to the database. */
@@ -271,6 +272,7 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
   const environmentKeys = yield* RtcEnvironmentKeys;
   const peers = yield* RtcPeers;
+  const httpChannel = yield* RtcHttpChannel;
   const httpClient = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
 
@@ -414,7 +416,7 @@ const make = Effect.gen(function* () {
   const reserveChannel = (key: string) => {
     if (pendingPeers >= MAX_PENDING_PEERS) return false;
     const count = channelsPerSession.get(key) ?? 0;
-    if (count >= MAX_CHANNELS_PER_SESSION) return false;
+    if (count >= MAX_PEERS_PER_SESSION) return false;
     pendingPeers += 1;
     channelsPerSession.set(key, count + 1);
     return true;
@@ -444,9 +446,10 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * Answers, authorizes, publishes the sealed answer, waits for the channel and runs `/ws` on it.
-   * The caller has reserved a slot under `reservation`; it is released on every path. Everything
-   * lives in one scope: when the route ends (socket closed, session revoked) the peer closes.
+   * Answers, authorizes, publishes the sealed answer, waits for the "rpc" channel and runs `/ws` on
+   * it, and hands the "http" channel to `RtcHttpChannel`. The caller has reserved a slot under
+   * `reservation`; it is released on every path. Everything lives in one scope: when the route ends
+   * (socket closed, session revoked) the peer and both channels close.
    */
   const connectPeer = Effect.fn("RtcSignaling.connectPeer")(function* <Admitted>(input: {
     readonly context: Active;
@@ -496,7 +499,7 @@ const make = Effect.gen(function* () {
       if (sessionId !== reservation) {
         // Resuming picks the kid's newest session, which may already hold its share of channels.
         const count = channelsPerSession.get(sessionId) ?? 0;
-        if (count >= MAX_CHANNELS_PER_SESSION) {
+        if (count >= MAX_PEERS_PER_SESSION) {
           yield* authorized.undo;
           return yield* drop("busy");
         }
@@ -504,6 +507,8 @@ const make = Effect.gen(function* () {
         channelsPerSession.set(sessionId, count + 1);
         reservation = sessionId;
       }
+      // Attached before the answer goes out, so nothing the client sends on it is missed.
+      yield* Effect.forkScoped(httpChannel.serve(peer.http, authorized.session));
       yield* withHttp(publish(input.context.config.ntfy, input.offer.reply, authorized.frame)).pipe(
         Effect.onError(() => authorized.undo),
       );

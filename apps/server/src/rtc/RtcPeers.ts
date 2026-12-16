@@ -54,8 +54,13 @@ export class RtcPeerError extends Schema.TaggedError<RtcPeerError>()("RtcPeerErr
 export interface RtcPeer {
   /** Host candidates only, filtered for size. */
   readonly answerSdp: string;
-  /** The client's data channel once it is open, wrapped from the moment the peer existed. */
+  /** The client's "rpc" channel once it is open, wrapped from the moment the peer existed. */
   readonly channel: Effect.Effect<DataChannelWebSocket, RtcPeerError>;
+  /**
+   * The client's "http" channel: `connecting` until the client opens it, which may be after
+   * "rpc". Closing it leaves the peer up; it closes with the peer.
+   */
+  readonly http: DataChannelLike;
 }
 
 export interface RtcAnswerOptions {
@@ -93,10 +98,9 @@ const GATHER_TIMEOUT = Duration.seconds(5);
 /** From the answer until the client's channel opens. */
 const CONNECT_TIMEOUT = Duration.seconds(30);
 /**
- * An open channel that receives nothing this long is closed. The web client pings after 10 s
- * without inbound frames and the server heartbeats every 20 s, so a live client is never silent
- * this long, even with hidden-tab timer throttling. It catches peers that wedge, such as one that
- * sent a message over SCTP's 1 MiB receive buffer (see the sidecar's protocol comment).
+ * Per peer, since "http" may idle: "rpc" pings after 10 s without inbound frames, so a live client
+ * is never silent this long, even with hidden-tab throttling. It catches peers that wedge, such as
+ * one that sent a message over SCTP's 1 MiB receive buffer (see the sidecar's protocol comment).
  */
 const IDLE_TIMEOUT = Duration.seconds(60);
 const HELLO_TIMEOUT = Duration.seconds(5);
@@ -110,9 +114,10 @@ const CRASH_LOOP = 3;
 /** Logged on a crash, so the process must never write SDP or secrets there (Pion logging stays off). */
 const STDERR_TAIL_BYTES = 4096;
 
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 const MAX_PAYLOAD = 256 * 1024;
-const HEADER = 9;
+/** u32 length | u8 type | u32 peer | u8 channel; the length counts everything after itself. */
+const HEADER = 10;
 
 const T_HELLO = 0;
 const T_OFFER = 1;
@@ -127,6 +132,10 @@ const T_MSG_STR = 11;
 const T_MSG_BIN = 12;
 const T_DRAINED = 13;
 const T_CLOSED = 14;
+
+const CH_PEER = 0;
+const CH_RPC = 1;
+const CH_HTTP = 2;
 
 const OFFER_NO_MDNS = 1;
 const CLOSED_FAILED = 2;
@@ -213,26 +222,21 @@ const errnoCode = (error: unknown): SpawnFailure =>
     ? error.code
     : "spawn_failed";
 
-/** One peer's channel as the W3C `RTCDataChannel` surface `DataChannelWebSocket` reads. */
+/** One channel of a peer as the W3C `RTCDataChannel` surface `DataChannelWebSocket` reads. */
 class SidecarChannel implements DataChannelLike {
   readyState: "connecting" | "open" | "closing" | "closed" = "connecting";
-  readonly answered = Deferred.makeUnsafe<string, RtcPeerError>();
-  /** Set when the process reported ICE or DTLS failure, including a fingerprint mismatch. */
-  failed = false;
   sawOpen = false;
-  lastReceivedNanos: bigint;
   private sent = 0;
   private drained = 0;
   private low = 0;
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
 
-  private readonly sidecar: Sidecar;
+  private readonly peer: SidecarPeer;
   readonly id: number;
 
-  constructor(sidecar: Sidecar, id: number) {
-    this.sidecar = sidecar;
+  constructor(peer: SidecarPeer, id: number) {
+    this.peer = peer;
     this.id = id;
-    this.lastReceivedNanos = sidecar.clock.monotonicTimeNanosUnsafe();
   }
 
   /** Bytes sent minus the latest DRAINED: bytes still in the pipe count as buffered. */
@@ -249,7 +253,7 @@ class SidecarChannel implements DataChannelLike {
     if (this.readyState === "closed") return;
     const payload = Buffer.allocUnsafe(4);
     payload.writeUInt32BE(this.low, 0);
-    this.sidecar.write(T_SET_LOW, this.id, payload);
+    this.peer.sidecar.write(T_SET_LOW, this.peer.id, this.id, payload);
   }
 
   addEventListener(type: string, listener: (event: unknown) => void) {
@@ -269,7 +273,8 @@ class SidecarChannel implements DataChannelLike {
     const size = typeof data === "string" ? Buffer.byteLength(data, "utf8") : data.byteLength;
     // Over the limit the process would see a malformed frame and end every peer.
     if (size > MAX_PAYLOAD) throw new TypeError("The message exceeds the maximum message size.");
-    this.sidecar.write(typeof data === "string" ? T_SEND_STR : T_SEND_BIN, this.id, data, size);
+    const type = typeof data === "string" ? T_SEND_STR : T_SEND_BIN;
+    this.peer.sidecar.write(type, this.peer.id, this.id, data, size);
     this.sent += size;
   }
 
@@ -278,7 +283,7 @@ class SidecarChannel implements DataChannelLike {
     this.readyState = "closing";
     // `close` follows from CLOSED, never synchronously: DataChannelWebSocket finishes with its
     // own code right after calling this.
-    if (!this.sidecar.write(T_CLOSE, this.id)) queueMicrotask(() => this.end());
+    if (!this.peer.sidecar.write(T_CLOSE, this.peer.id, this.id)) queueMicrotask(() => this.end());
   }
 
   /** After `close()` the process may still report OPEN and messages it sent before reading CLOSE. */
@@ -286,13 +291,13 @@ class SidecarChannel implements DataChannelLike {
     this.sawOpen = true;
     if (this.readyState !== "connecting") return;
     this.readyState = "open";
-    this.lastReceivedNanos = this.sidecar.clock.monotonicTimeNanosUnsafe();
+    this.peer.touch();
     this.emit("open");
   }
 
   onMessage(data: string | ArrayBuffer) {
     if (this.readyState !== "open") return;
-    this.lastReceivedNanos = this.sidecar.clock.monotonicTimeNanosUnsafe();
+    this.peer.touch();
     this.emit("message", { data });
   }
 
@@ -306,21 +311,64 @@ class SidecarChannel implements DataChannelLike {
     return true;
   }
 
-  /** The peer is gone: the answer it never gave fails and the channel closes. */
   end() {
-    Deferred.doneUnsafe(
-      this.answered,
-      Effect.fail(new RtcPeerError({ stage: "answer", reason: "failed" })),
-    );
     if (this.readyState === "closed") return;
     this.readyState = "closed";
     this.emit("close");
   }
 }
 
+/** One client peer in the process: its answer and its two channels, which close with it. */
+class SidecarPeer {
+  readonly answered = Deferred.makeUnsafe<string, RtcPeerError>();
+  /** Set when the process reported ICE or DTLS failure, including a fingerprint mismatch. */
+  failed = false;
+  /** When any channel last opened or received; the idle timeout is per peer. */
+  lastReceivedNanos: bigint;
+  readonly rpc: SidecarChannel;
+  readonly http: SidecarChannel;
+  private closing = false;
+
+  readonly sidecar: Sidecar;
+  readonly id: number;
+
+  constructor(sidecar: Sidecar, id: number) {
+    this.sidecar = sidecar;
+    this.id = id;
+    this.lastReceivedNanos = sidecar.clock.monotonicTimeNanosUnsafe();
+    this.rpc = new SidecarChannel(this, CH_RPC);
+    this.http = new SidecarChannel(this, CH_HTTP);
+  }
+
+  channel(id: number) {
+    return id === CH_RPC ? this.rpc : id === CH_HTTP ? this.http : undefined;
+  }
+
+  touch() {
+    this.lastReceivedNanos = this.sidecar.clock.monotonicTimeNanosUnsafe();
+  }
+
+  close() {
+    if (this.closing) return;
+    this.closing = true;
+    if (!this.sidecar.write(T_CLOSE, this.id, CH_PEER)) queueMicrotask(() => this.end());
+  }
+
+  /** The peer is gone: the answer it never gave fails and both channels close. */
+  end() {
+    this.closing = true;
+    Deferred.doneUnsafe(
+      this.answered,
+      Effect.fail(new RtcPeerError({ stage: "answer", reason: "failed" })),
+    );
+    this.rpc.end();
+    this.http.end();
+  }
+}
+
 /** One f10-rtc-peer process and every peer in it. */
 class Sidecar {
-  readonly peers = new Map<number, SidecarChannel>();
+  readonly peers = new Map<number, SidecarPeer>();
   /** Resolves on a matching HELLO; fails if the process can't start or speak the protocol. */
   readonly hello = Deferred.makeUnsafe<void, SpawnFailure>();
   readonly ended = Deferred.makeUnsafe<SidecarEnd>();
@@ -360,31 +408,38 @@ class Sidecar {
   }
 
   /** Writes one frame; false when the process is gone. */
-  write(type: number, peer: number, data: string | Uint8Array = Buffer.alloc(0), size?: number) {
+  write(
+    type: number,
+    peer: number,
+    channel: number,
+    data: string | Uint8Array = Buffer.alloc(0),
+    size?: number,
+  ) {
     if (this.dead) return false;
     const length =
       size ?? (typeof data === "string" ? Buffer.byteLength(data, "utf8") : data.byteLength);
     const frame = Buffer.allocUnsafe(HEADER + length);
-    frame.writeUInt32BE(5 + length, 0);
+    frame.writeUInt32BE(HEADER - 4 + length, 0);
     frame.writeUInt8(type, 4);
     frame.writeUInt32BE(peer, 5);
+    frame.writeUInt8(channel, 9);
     if (typeof data === "string") frame.write(data, HEADER, "utf8");
     else frame.set(data, HEADER);
     this.child.stdin.write(frame);
     return true;
   }
 
-  offer(sdp: string, flags: number): SidecarChannel {
+  offer(sdp: string, flags: number): SidecarPeer {
     const id = this.nextPeer;
     this.nextPeer = id === 0xffffffff ? 1 : id + 1;
-    const channel = new SidecarChannel(this, id);
-    this.peers.set(id, channel);
+    const peer = new SidecarPeer(this, id);
+    this.peers.set(id, peer);
     const sdpBytes = Buffer.from(sdp, "utf8");
     const payload = Buffer.allocUnsafe(1 + sdpBytes.length);
     payload.writeUInt8(flags, 0);
     payload.set(sdpBytes, 1);
-    if (!this.write(T_OFFER, id, payload)) this.end(channel);
-    return channel;
+    if (!this.write(T_OFFER, id, CH_PEER, payload)) this.end(peer);
+    return peer;
   }
 
   /** Closes stdin, so the process ends every peer and exits; kills it after a grace period. */
@@ -410,9 +465,9 @@ class Sidecar {
     }
   }
 
-  private end(channel: SidecarChannel) {
-    this.peers.delete(channel.id);
-    channel.end();
+  private end(peer: SidecarPeer) {
+    this.peers.delete(peer.id);
+    peer.end();
   }
 
   /** The process is gone or can't be trusted: every channel closes, pending answers fail. */
@@ -424,7 +479,7 @@ class Sidecar {
     Deferred.doneUnsafe(this.hello, Effect.fail(reason === "protocol" ? "protocol" : "exited"));
     const peers = [...this.peers.values()];
     this.peers.clear();
-    for (const channel of peers) channel.end();
+    for (const peer of peers) peer.end();
     Deferred.doneUnsafe(
       this.ended,
       Effect.succeed(
@@ -453,7 +508,7 @@ class Sidecar {
         this.chunks = [head];
       }
       const length = head.readUInt32BE(0);
-      if (length < 5 || length > 5 + MAX_PAYLOAD) return this.die("protocol");
+      if (length < HEADER - 4 || length > HEADER - 4 + MAX_PAYLOAD) return this.die("protocol");
       const total = 4 + length;
       if (this.size < total) return;
       if (head.length < total) {
@@ -462,19 +517,25 @@ class Sidecar {
       }
       const type = head.readUInt8(4);
       const peer = head.readUInt32BE(5);
+      const channel = head.readUInt8(9);
       const payload = head.subarray(HEADER, total);
       const rest = head.subarray(total);
       this.chunks.shift();
       if (rest.length > 0) this.chunks.unshift(rest);
       this.size -= total;
-      if (!this.handle(type, peer, payload)) return this.die("protocol");
+      if (!this.handle(type, peer, channel, payload)) return this.die("protocol");
     }
   }
 
   /** Applies one frame; false for anything the protocol does not allow. */
-  private handle(type: number, peer: number, payload: Buffer): boolean {
-    if (peer === 0) {
-      if (type !== T_HELLO || payload.length !== 4 || Deferred.isDoneUnsafe(this.hello)) {
+  private handle(type: number, id: number, channelId: number, payload: Buffer): boolean {
+    if (id === 0) {
+      if (
+        type !== T_HELLO ||
+        channelId !== CH_PEER ||
+        payload.length !== 4 ||
+        Deferred.isDoneUnsafe(this.hello)
+      ) {
         return false;
       }
       const version = payload.readUInt32BE(0);
@@ -486,15 +547,28 @@ class Sidecar {
       Deferred.doneUnsafe(this.hello, Effect.void);
       return true;
     }
-    const channel = this.peers.get(peer);
+    const peer = this.peers.get(id);
+    if (peer === undefined) return false;
+    if (channelId === CH_PEER) {
+      switch (type) {
+        case T_ANSWER:
+          return Deferred.doneUnsafe(peer.answered, Effect.succeed(payload.toString("utf8")));
+        case T_ERROR:
+          if (payload.length !== 1) return false;
+          this.end(peer);
+          return true;
+        case T_CLOSED:
+          if (payload.length !== 1) return false;
+          peer.failed = payload.readUInt8(0) === CLOSED_FAILED;
+          this.end(peer);
+          return true;
+        default:
+          return false;
+      }
+    }
+    const channel = peer.channel(channelId);
     if (channel === undefined) return false;
     switch (type) {
-      case T_ANSWER:
-        return Deferred.doneUnsafe(channel.answered, Effect.succeed(payload.toString("utf8")));
-      case T_ERROR:
-        if (payload.length !== 1) return false;
-        this.end(channel);
-        return true;
       case T_OPEN:
         if (payload.length !== 0 || channel.sawOpen) return false;
         channel.onOpen();
@@ -510,8 +584,7 @@ class Sidecar {
         return payload.length === 8 && channel.onDrained(Number(payload.readBigUInt64BE(0)));
       case T_CLOSED:
         if (payload.length !== 1) return false;
-        channel.failed = payload.readUInt8(0) === CLOSED_FAILED;
-        this.end(channel);
+        channel.end();
         return true;
       default:
         return false;
@@ -799,16 +872,16 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   );
   yield* Effect.addFinalizer(() => stop);
 
-  /** Closes the socket once its channel has received nothing for `IDLE_TIMEOUT`. */
+  /** Closes the "rpc" socket once the peer has received nothing for `IDLE_TIMEOUT`. */
   const closeWhenIdle = Effect.fn("RtcPeers.closeWhenIdle")(function* (
-    channel: SidecarChannel,
+    peer: SidecarPeer,
     socket: DataChannelWebSocket,
   ) {
     const idleNanos = Duration.toNanosUnsafe(IDLE_TIMEOUT);
-    while (channel.readyState === "open") {
-      const remaining = channel.lastReceivedNanos + idleNanos - clock.monotonicTimeNanosUnsafe();
+    while (peer.rpc.readyState === "open") {
+      const remaining = peer.lastReceivedNanos + idleNanos - clock.monotonicTimeNanosUnsafe();
       if (remaining <= 0n) {
-        yield* Effect.logDebug("RTC peer closed an idle channel");
+        yield* Effect.logDebug("RTC peer closed an idle peer");
         socket.close(1001, "idle");
         return;
       }
@@ -822,31 +895,31 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       // Same filter as the client's: an unreachable candidate in a verified offer is only noise.
       const offer = filterCandidates(offerSdp, Number.POSITIVE_INFINITY);
       const flags = answerOptions?.mdns === "off" ? OFFER_NO_MDNS : 0;
-      const channel = yield* Effect.acquireRelease(
+      const peer = yield* Effect.acquireRelease(
         Effect.sync(() => sidecar.offer(offer, flags)),
-        (channel) => Effect.sync(() => channel.close()),
+        (peer) => Effect.sync(() => peer.close()),
       );
       // Wrapped now, not once `opened` resumes a fiber: the client's first frame can follow `open`
       // in the same read, and the socket holds frames until `/ws` subscribes.
-      const socket = new DataChannelWebSocket(channel);
+      const socket = new DataChannelWebSocket(peer.rpc);
       const opened = yield* Deferred.make<DataChannelWebSocket, RtcPeerError>();
       socket.addEventListener("open", () => Deferred.doneUnsafe(opened, Effect.succeed(socket)));
       socket.addEventListener("close", () =>
         Deferred.doneUnsafe(
           opened,
           Effect.fail(
-            new RtcPeerError({ stage: "connect", reason: channel.failed ? "failed" : "closed" }),
+            new RtcPeerError({ stage: "connect", reason: peer.failed ? "failed" : "closed" }),
           ),
         ),
       );
-      const answerSdp = yield* Deferred.await(channel.answered).pipe(
+      const answerSdp = yield* Deferred.await(peer.answered).pipe(
         Effect.timeoutOrElse({
           duration: GATHER_TIMEOUT,
           orElse: () => Effect.fail(new RtcPeerError({ stage: "answer", reason: "timeout" })),
         }),
       );
       yield* Deferred.await(opened).pipe(
-        Effect.andThen(closeWhenIdle(channel, socket)),
+        Effect.andThen(closeWhenIdle(peer, socket)),
         Effect.ignore,
         Effect.forkScoped,
       );
@@ -858,6 +931,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
             orElse: () => Effect.fail(new RtcPeerError({ stage: "connect", reason: "timeout" })),
           }),
         ),
+        http: peer.http,
       } satisfies RtcPeer;
     },
   );

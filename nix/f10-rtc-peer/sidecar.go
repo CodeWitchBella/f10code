@@ -40,13 +40,13 @@ func newOutput(w io.Writer) *output {
 	return o
 }
 
-func (o *output) emit(t byte, peer uint32, payload []byte) {
+func (o *output) emit(t byte, peer uint32, ch byte, payload []byte) {
 	o.mu.Lock()
 	for len(o.pending) >= outputLimit && !o.failed {
 		o.room.Wait()
 	}
 	if !o.failed {
-		o.pending = appendFrame(o.pending, t, peer, payload)
+		o.pending = appendFrame(o.pending, t, peer, ch, payload)
 	}
 	o.mu.Unlock()
 	select {
@@ -108,7 +108,7 @@ func run(in io.Reader, w io.Writer, opts options) error {
 		},
 		peers: map[uint32]*peer{},
 	}
-	s.out.emit(tHello, 0, binary.BigEndian.AppendUint32(nil, protocolVersion))
+	s.out.emit(tHello, 0, chanPeer, binary.BigEndian.AppendUint32(nil, protocolVersion))
 	for {
 		f, err := readFrame(in)
 		if err == nil {
@@ -150,32 +150,60 @@ func (s *sidecar) handle(f frame) error {
 	if f.peer == 0 {
 		return errFrame
 	}
-	switch f.t {
-	case tOffer:
+	if f.t == tOffer {
 		// Only this goroutine adds peers, so a peer absent here is still absent in offer.
-		if len(f.payload) < 1 || f.payload[0]&^offerNoMDNS != 0 || s.lookup(f.peer) != nil {
+		if f.ch != chanPeer || len(f.payload) < 1 || f.payload[0]&^offerNoMDNS != 0 || s.lookup(f.peer) != nil {
 			return errFrame
 		}
 		s.offer(f.peer, f.payload[0], string(f.payload[1:]))
-	case tSendStr, tSendBin:
-		if p := s.lookup(f.peer); p != nil {
-			p.send(f.t == tSendStr, f.payload)
-		}
-	case tSetLow:
-		if len(f.payload) != 4 {
-			return errFrame
-		}
-		if p := s.lookup(f.peer); p != nil {
-			p.setLow(uint64(binary.BigEndian.Uint32(f.payload)))
-		}
-	case tClose:
+		return nil
+	}
+	if f.t == tClose && f.ch == chanPeer {
 		if p := s.lookup(f.peer); p != nil {
 			p.end(tClosed, closedByServer)
 		}
-	default:
+		return nil
+	}
+	if f.ch != chanRPC && f.ch != chanHTTP {
 		return errFrame
 	}
+	if f.t == tSetLow && len(f.payload) != 4 {
+		return errFrame
+	}
+	if f.t != tSendStr && f.t != tSendBin && f.t != tSetLow && f.t != tClose {
+		return errFrame
+	}
+	p := s.lookup(f.peer)
+	if p == nil {
+		return nil
+	}
+	c := &p.chans[f.ch]
+	switch f.t {
+	case tSendStr, tSendBin:
+		p.send(c, f.t == tSendStr, f.payload)
+	case tSetLow:
+		p.setLow(c, uint64(binary.BigEndian.Uint32(f.payload)))
+	case tClose:
+		p.endChannel(c, closedByServer)
+	}
 	return nil
+}
+
+type channel struct {
+	id byte
+
+	// Guarded by peer.mu. taken: adopted, or closed before the browser opened it.
+	dc    *webrtc.DataChannel
+	low   uint64
+	taken bool
+
+	// Guarded by peer.ev.
+	opened  bool
+	ended   bool
+	drained uint64
+
+	// Written only by the input goroutine.
+	accepted atomic.Uint64
 }
 
 type peer struct {
@@ -185,18 +213,15 @@ type peer struct {
 	done chan struct{}
 
 	// Never held across a send, or taken in Pion's buffered-amount callback.
-	mu  sync.Mutex
-	dc  *webrtc.DataChannel
-	low uint64
+	mu sync.Mutex
 
-	// Orders this peer's frames: OPEN before any MSG, nothing after its ERROR or CLOSED.
-	ev      sync.Mutex
-	opened  bool
-	ended   bool
-	drained uint64
+	// Orders this peer's frames: OPEN before a channel's MSG, nothing after its CLOSED or the
+	// peer's ERROR or CLOSED.
+	ev    sync.Mutex
+	ended bool
 
-	// Written only by the input goroutine.
-	accepted atomic.Uint64
+	// Indexed by channel id; chans[chanPeer] is unused.
+	chans [3]channel
 }
 
 func (s *sidecar) offer(id uint32, flags byte, sdp string) {
@@ -204,10 +229,14 @@ func (s *sidecar) offer(id uint32, flags byte, sdp string) {
 	pc, err := s.apis[flags&offerNoMDNS].NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		s.mu.Unlock()
-		s.out.emit(tError, id, []byte{errAnswer})
+		s.out.emit(tError, id, chanPeer, []byte{errAnswer})
 		return
 	}
-	p := &peer{id: id, s: s, pc: pc, done: make(chan struct{}), low: defaultLow}
+	p := &peer{id: id, s: s, pc: pc, done: make(chan struct{})}
+	for i := range p.chans {
+		p.chans[i].id = byte(i)
+		p.chans[i].low = defaultLow
+	}
 	s.peers[id] = p
 	s.mu.Unlock()
 
@@ -241,57 +270,61 @@ func (p *peer) answer(sdp string) {
 	}
 	select {
 	case <-gathered:
-		p.event(tAnswer, []byte(p.pc.LocalDescription().SDP))
+		p.event(nil, tAnswer, []byte(p.pc.LocalDescription().SDP))
 	case <-p.done:
 	}
 }
 
 func (p *peer) adopt(dc *webrtc.DataChannel) {
 	reliable := dc.Ordered() && dc.MaxRetransmits() == nil && dc.MaxPacketLifeTime() == nil
+	id, known := channelLabels[dc.Label()]
+	var c *channel
 	p.mu.Lock()
-	first := p.dc == nil
-	adopted := first && reliable
-	if adopted {
-		p.dc = dc
-		dc.SetBufferedAmountLowThreshold(p.low)
+	if known && reliable && !p.chans[id].taken {
+		c = &p.chans[id]
+		c.taken = true
+		c.dc = dc
+		dc.SetBufferedAmountLowThreshold(c.low)
 	}
 	p.mu.Unlock()
-	if !adopted {
+	if c == nil {
 		dc.Close()
-		if first {
-			p.end(tClosed, closedChannel)
-		}
 		return
 	}
-	dc.OnOpen(func() { p.event(tOpen, nil) })
+	dc.OnOpen(func() { p.event(c, tOpen, nil) })
 	dc.OnMessage(func(m webrtc.DataChannelMessage) {
 		if m.IsString {
-			p.event(tMsgStr, m.Data)
+			p.event(c, tMsgStr, m.Data)
 		} else {
-			p.event(tMsgBin, m.Data)
+			p.event(c, tMsgBin, m.Data)
 		}
 	})
-	dc.OnBufferedAmountLow(func() { p.reportDrained(dc) })
-	dc.OnClose(func() { p.end(tClosed, closedChannel) })
+	dc.OnBufferedAmountLow(func() { p.reportDrained(c, dc) })
+	dc.OnClose(func() { p.endChannel(c, closedChannel) })
 }
 
-// event emits a frame unless the peer has ended, with OPEN first if a message beats OnOpen.
-func (p *peer) event(t byte, payload []byte) {
+// event emits a frame for the peer (c nil) or a channel unless that has ended, with the channel's
+// OPEN first if a message beats OnOpen.
+func (p *peer) event(c *channel, t byte, payload []byte) {
 	p.ev.Lock()
 	defer p.ev.Unlock()
 	if p.ended {
 		return
 	}
-	if t == tOpen || t == tMsgStr || t == tMsgBin {
-		if !p.opened {
-			p.opened = true
-			p.s.out.emit(tOpen, p.id, nil)
-		}
-		if t == tOpen {
-			return
-		}
+	if c == nil {
+		p.s.out.emit(t, p.id, chanPeer, payload)
+		return
 	}
-	p.s.out.emit(t, p.id, payload)
+	if c.ended {
+		return
+	}
+	if !c.opened {
+		c.opened = true
+		p.s.out.emit(tOpen, p.id, c.id, nil)
+	}
+	if t != tOpen {
+		p.s.out.emit(t, p.id, c.id, payload)
+	}
 }
 
 func (p *peer) end(t byte, code byte) {
@@ -314,15 +347,37 @@ func (p *peer) finish(t byte, code byte) bool {
 		delete(p.s.peers, p.id)
 	}
 	p.s.mu.Unlock()
-	p.s.out.emit(t, p.id, []byte{code})
+	p.s.out.emit(t, p.id, chanPeer, []byte{code})
 	close(p.done)
 	return true
 }
 
-func (p *peer) send(text bool, payload []byte) {
+// endChannel emits the channel's CLOSED unless it or the peer already ended, and closes it. A
+// channel the browser has not opened yet is refused when it does.
+func (p *peer) endChannel(c *channel, code byte) {
+	p.ev.Lock()
+	emitted := !p.ended && !c.ended
+	if emitted {
+		c.ended = true
+		p.s.out.emit(tClosed, p.id, c.id, []byte{code})
+	}
+	p.ev.Unlock()
+	if !emitted {
+		return
+	}
 	p.mu.Lock()
-	dc := p.dc
-	low := p.low
+	c.taken = true
+	dc := c.dc
+	p.mu.Unlock()
+	if dc != nil {
+		go dc.Close()
+	}
+}
+
+func (p *peer) send(c *channel, text bool, payload []byte) {
+	p.mu.Lock()
+	dc := c.dc
+	low := c.low
 	p.mu.Unlock()
 	if dc == nil || dc.ReadyState() != webrtc.DataChannelStateOpen {
 		return
@@ -334,27 +389,27 @@ func (p *peer) send(text bool, payload []byte) {
 		err = dc.Send(payload)
 	}
 	if err != nil {
-		// A message the browser never gets breaks the ordered stream, so the peer ends.
-		p.end(tClosed, closedChannel)
+		// A message the browser never gets breaks the ordered stream, so the channel ends.
+		p.endChannel(c, closedChannel)
 		return
 	}
-	p.accepted.Add(uint64(len(payload)))
+	c.accepted.Add(uint64(len(payload)))
 	if dc.BufferedAmount() <= low {
-		p.reportDrained(dc)
+		p.reportDrained(c, dc)
 	}
 }
 
-func (p *peer) setLow(low uint64) {
+func (p *peer) setLow(c *channel, low uint64) {
 	p.mu.Lock()
-	p.low = low
-	if p.dc != nil {
-		p.dc.SetBufferedAmountLowThreshold(low)
+	c.low = low
+	if c.dc != nil {
+		c.dc.SetBufferedAmountLowThreshold(low)
 	}
 	p.mu.Unlock()
 }
 
-func (p *peer) reportDrained(dc *webrtc.DataChannel) {
-	accepted := p.accepted.Load()
+func (p *peer) reportDrained(c *channel, dc *webrtc.DataChannel) {
+	accepted := c.accepted.Load()
 	buffered := dc.BufferedAmount()
 	if buffered > accepted {
 		return
@@ -362,9 +417,9 @@ func (p *peer) reportDrained(dc *webrtc.DataChannel) {
 	value := accepted - buffered
 	p.ev.Lock()
 	defer p.ev.Unlock()
-	if p.ended || value <= p.drained {
+	if p.ended || c.ended || value <= c.drained {
 		return
 	}
-	p.drained = value
-	p.s.out.emit(tDrained, p.id, binary.BigEndian.AppendUint64(nil, value))
+	c.drained = value
+	p.s.out.emit(tDrained, p.id, c.id, binary.BigEndian.AppendUint64(nil, value))
 }

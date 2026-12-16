@@ -105,8 +105,9 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   It sees only offer SDP and bytes after DTLS: keys, signatures, caps and both candidate filters stay
   in Node. It must never disable DTLS fingerprint verification or get ICE servers. Its only environment
   variable is `GOMAXPROCS=2`, so a flooding device can use at most ~2 cores; if it dies, every RTC
-  channel closes like a revoke. Node closes a channel that receives nothing for a minute, since a
-  browser message over SCTP's 1 MiB receive buffer stalls it.
+  channel closes like a revoke. Each peer carries an `rpc` channel (`/ws`) and an `http` channel in
+  one scope, so revoke, idle and sidecar death end both. Node closes a peer that receives nothing on
+  either channel for a minute, since a browser message over SCTP's 1 MiB receive buffer stalls it.
   Packaged servers download it when RTC is turned on, and never run a file that doesn't match the
   sha256 their bundle pins ([host files](../operations/06_f10-release.md#host-files)).
 - **`/pair` must take an RTC link before cookie pairing.** The link's host is only the web app, so

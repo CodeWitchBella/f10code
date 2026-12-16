@@ -200,15 +200,59 @@ describe("RtcPeers over the Pion sidecar", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("closes a channel that receives nothing for a minute", () =>
+  it.effect(
+    "opens the http channel beside rpc, carries binary both ways, and closes with the peer",
+    () =>
+      withPeers(
+        Effect.gen(function* () {
+          const testPeer = yield* startTestPeer(["-http"]);
+          yield* Effect.gen(function* () {
+            const peers = yield* RtcPeers.RtcPeers;
+            const peer = yield* peers.answer(testPeer.offer);
+            const http = peer.http;
+            const opened = yield* Deferred.make<void>();
+            const received = yield* Deferred.make<unknown>();
+            http.addEventListener("open", () => Deferred.doneUnsafe(opened, Effect.void));
+            http.addEventListener("message", (event) =>
+              Deferred.doneUnsafe(received, Effect.succeed((event as MessageEvent).data)),
+            );
+            yield* testPeer.command(`answer ${b64(peer.answerSdp)}`);
+            yield* peer.channel;
+            yield* Deferred.await(opened);
+            yield* testPeer.next("http-open");
+            yield* testPeer.command(`http-send-bin ${b64("request")}`);
+            const data = yield* Deferred.await(received);
+            assert.instanceOf(data, ArrayBuffer);
+            assert.strictEqual(Buffer.from(data as ArrayBuffer).toString("utf8"), "request");
+            http.send(new Uint8Array(Buffer.from("response")));
+            assert.strictEqual(yield* testPeer.next("http-msg-bin "), b64("response"));
+          }).pipe(Effect.scoped);
+          // The peer's scope closed: both channels end, in either order.
+          const ended = new Set<string>();
+          while (ended.size < 2) {
+            const line = yield* testPeer.next("");
+            if (line === "closed" || line === "http-closed") ended.add(line);
+          }
+        }),
+      ),
+  );
+
+  it.effect("closes a peer that receives nothing on either channel for a minute", () =>
     withPeers(
       Effect.gen(function* () {
-        const { testPeer, peer } = yield* connect();
+        const { testPeer, peer } = yield* connect(["-http"]);
         const socket = yield* peer.channel;
         const socketClosed = yield* closed(socket);
-        yield* TestClock.adjust("59 seconds");
+        const received = yield* Queue.unbounded<void>();
+        peer.http.addEventListener("message", () => Queue.offerUnsafe(received, undefined));
+        yield* testPeer.next("http-open");
+        yield* TestClock.adjust("50 seconds");
+        // Only the http channel hears from the client: the peer stays up.
+        yield* testPeer.command(`http-send-bin ${b64("ping")}`);
+        yield* Queue.take(received);
+        yield* TestClock.adjust("50 seconds");
         assert.strictEqual(socket.readyState, WebSocket.OPEN);
-        yield* TestClock.adjust("1 second");
+        yield* TestClock.adjust("10 seconds");
         yield* Deferred.await(socketClosed);
         yield* testPeer.next("closed");
       }),
@@ -309,9 +353,9 @@ describe("RtcPeers over the Pion sidecar", () => {
       const { dir, path } = yield* scriptedSidecar(
         (dir) =>
           `echo >> '${dir}/spawns'\n` +
-          `printf '\\000\\000\\000\\011\\000\\000\\000\\000\\000\\000\\000\\000\\001'\n` +
+          `printf '\\000\\000\\000\\012\\000\\000\\000\\000\\000\\000\\000\\000\\000\\002'\n` +
           `head -c 1 > /dev/null\n` +
-          `printf '\\000\\000\\000\\005\\143\\000\\000\\000\\001'\n` +
+          `printf '\\000\\000\\000\\006\\143\\000\\000\\000\\001\\000'\n` +
           `exec cat > /dev/null`,
       );
       const spawns = () => NodeFS.readFileSync(NodePath.join(dir, "spawns"), "utf8").length;
@@ -333,7 +377,7 @@ describe("RtcPeers over the Pion sidecar", () => {
     "kills a process still starting when RTC turns off, and a crash loop is unavailable",
     () =>
       Effect.gen(function* () {
-        const HELLO = `printf '\\000\\000\\000\\011\\000\\000\\000\\000\\000\\000\\000\\000\\001'`;
+        const HELLO = `printf '\\000\\000\\000\\012\\000\\000\\000\\000\\000\\000\\000\\000\\000\\002'`;
         // The first process signals on a FIFO and never says HELLO; the FIFO reaches EOF when it
         // dies. Later ones say HELLO and exit on the first offer byte.
         const { dir, path } = yield* scriptedSidecar(

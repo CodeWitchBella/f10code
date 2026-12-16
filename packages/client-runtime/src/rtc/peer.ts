@@ -3,9 +3,15 @@ import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-/** One client peer per dial: it offers, with one reliable, ordered channel. */
+/** One client peer per dial: it offers, with two reliable, ordered channels. */
 export interface RtcPeer {
+  /** "rpc", for `/ws`: the peer is ready once it is open. */
   readonly channel: DataChannelLike;
+  /**
+   * "http", binary (`ArrayBuffer` messages). It may open after "rpc"; see its `readyState`. The
+   * environment may close it alone; it closes with the peer.
+   */
+  readonly httpChannel: DataChannelLike;
   /** Sets the local offer and returns its SDP once ICE gathering completes. */
   readonly createOffer: () => Promise<string>;
   readonly acceptAnswer: (sdp: string) => Promise<void>;
@@ -34,7 +40,10 @@ interface PeerConnectionLike {
   readonly iceGatheringState: string;
   readonly connectionState: string;
   readonly sctp: { readonly transport: DtlsTransportLike } | null;
-  createDataChannel(label: string, init: { readonly ordered: boolean }): DataChannelLike;
+  createDataChannel(
+    label: string,
+    init: { readonly ordered: boolean },
+  ): DataChannelLike & { binaryType: string };
   createOffer(): Promise<{ readonly type: string; readonly sdp?: string }>;
   setLocalDescription(description: { readonly type: string; readonly sdp?: string }): Promise<void>;
   setRemoteDescription(description: {
@@ -57,9 +66,13 @@ const GATHER_TIMEOUT_MS = 5_000;
 /** Wraps the W3C `RTCPeerConnection`. No STUN or TURN in phase 1: host candidates only. */
 const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer => {
   const pc = new RTCPeerConnection({ iceServers: [] });
+  // Both before the offer, so they need no renegotiation.
   const channel = pc.createDataChannel("rpc", { ordered: true });
+  const httpChannel = pc.createDataChannel("http", { ordered: true });
+  httpChannel.binaryType = "arraybuffer";
   return {
     channel,
+    httpChannel,
     createOffer: async () => {
       await pc.setLocalDescription(await pc.createOffer());
       if (pc.iceGatheringState !== "complete") {
