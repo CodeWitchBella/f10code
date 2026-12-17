@@ -144,6 +144,10 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/preload.ts"],
+      // A sandboxed preload can require only electron.
+      deps: {
+        alwaysBundle: (id) => id === "@t3tools/shared/devProxy",
+      },
     },
     {
       format: "cjs",
