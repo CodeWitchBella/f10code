@@ -16,6 +16,7 @@ import * as ElectronWindow from "./ElectronWindow.ts";
 
 const HEAD_TIMEOUT_MS = 30_000;
 const FORWARDED_HEADER = /^(?:accept|accept-language|range|if-[a-z-]+)$/;
+const RENDER_FRAME_SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-downloads";
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 type Reply = DesktopRenderFrameReply | null;
@@ -92,6 +93,8 @@ export async function forwardRenderFrameRequest(
   }
   const headers = new Headers(head.headers as Array<[string, string]>);
   headers.delete("set-cookie");
+  // The frames' own sandbox, again for a render loaded top-level (no allow-same-origin either way).
+  headers.append("content-security-policy", RENDER_FRAME_SANDBOX);
   const status = head.status;
   // Env-relative redirects would resolve outside the grant.
   if (status < 200 || status > 599 || (status >= 300 && status < 400 && status !== 304)) {
