@@ -29,6 +29,8 @@ describe("httpChannelFrames", () => {
       head: { s: 206, h: [["a", "b"]] },
     });
     const body = new Uint8Array(MAX_DATA_BYTES).fill(9);
+    // A full DATA frame fits a peer's default 64 KiB SCTP max-message-size.
+    assert.strictEqual(encodeData(1, body).byteLength, 64 * 1024);
     const data = decodeFrame(encodeData(0xffffffff, body));
     assert.strictEqual(data?.type, "data");
     assert.strictEqual(data?.stream, 0xffffffff);

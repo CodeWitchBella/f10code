@@ -58,6 +58,8 @@ const settled = async () => {
 };
 
 const bytes = (length: number) => new Uint8Array(length).fill(7);
+/** Divides the credit window evenly, unlike MAX_DATA_BYTES. */
+const CHUNK = INITIAL_CREDIT / 8;
 
 describe("makeRtcHttpExecutor", () => {
   it("grants response credit only as the body is read, and errors a short body", async () => {
@@ -75,24 +77,22 @@ describe("makeRtcHttpExecutor", () => {
       h: [["range", "bytes=0-"]],
     });
 
-    const total = INITIAL_CREDIT + MAX_DATA_BYTES;
+    const total = INITIAL_CREDIT + 2 * CHUNK;
     server.deliver(encodeResponse(1, { s: 206, h: [["content-length", String(total)]] }));
     const response = await pending;
     expect(response.status).toBe(206);
-    for (let sent = 0; sent < INITIAL_CREDIT; sent += MAX_DATA_BYTES) {
-      server.deliver(encodeData(1, bytes(MAX_DATA_BYTES)));
+    for (let sent = 0; sent < INITIAL_CREDIT; sent += CHUNK) {
+      server.deliver(encodeData(1, bytes(CHUNK)));
     }
     // Nothing read yet: the server must wait, however long the reader pauses.
     expect(server.ofType("credit")).toEqual([]);
 
     const reader = response.body!.getReader();
-    await reader.read();
-    await reader.read();
+    for (let read = 0; read < 4; read += 1) await reader.read();
     expect(server.ofType("credit")).toEqual([
       { type: "credit", stream: 1, bytes: INITIAL_CREDIT / 2 },
     ]);
-    await reader.read();
-    await reader.read();
+    for (let read = 0; read < 4; read += 1) await reader.read();
     // The last 64 KiB of the promised length never comes.
     server.deliver(encodeEnd(1));
     await expect(reader.read()).rejects.toThrow("ended after 262144 of 327680 bytes");
@@ -110,18 +110,25 @@ describe("makeRtcHttpExecutor", () => {
     await settled();
     expect(server.ofType("data")).toEqual([]);
 
+    const sentOn = (stream: number) =>
+      server
+        .ofType("data")
+        .filter((frame) => frame.stream === stream)
+        .reduce((total, frame) => total + frame.data.byteLength, 0);
     server.drain();
     await vi.waitFor(() => expect(server.ofType("data").length).toBe(4));
     expect(server.ofType("data").map((frame) => frame.stream)).toEqual([1, 2, 1, 2]);
     server.drain();
-    await vi.waitFor(() => expect(server.ofType("data").length).toBe(6));
+    await vi.waitFor(() => expect(sentOn(1)).toBe(INITIAL_CREDIT));
     expect(server.ofType("end").map((frame) => frame.stream)).toEqual([2]);
 
     // Stream 1 spent its initial credit; more arrives.
+    const spent = server.ofType("data").length;
     server.drain();
-    expect(server.ofType("data").length).toBe(6);
+    expect(server.ofType("data").length).toBe(spent);
     server.deliver(encodeCredit(1, INITIAL_CREDIT));
-    await vi.waitFor(() => expect(server.ofType("data").length).toBe(10));
+    server.drain();
+    await vi.waitFor(() => expect(sentOn(1)).toBe(INITIAL_CREDIT * 2));
     expect(server.ofType("end").map((frame) => frame.stream)).toEqual([2, 1]);
   });
 
@@ -227,16 +234,16 @@ describe("RTC channel sockets", () => {
     expect(socket.bufferedAmount).toBe(0);
 
     socket.pause();
-    for (let index = 0; index < 4; index += 1) {
-      server.deliver(encodeWsData(1, false, false, bytes(MAX_DATA_BYTES - 1)));
+    for (let index = 0; index < 8; index += 1) {
+      server.deliver(encodeWsData(1, false, false, bytes(CHUNK - 1)));
     }
     expect(server.ofType("credit")).toEqual([]);
     socket.resume();
     expect(server.ofType("credit")).toEqual([{ type: "credit", stream: 1, bytes: INITIAL_CREDIT }]);
     // Past the credit it granted, the server broke the rules: the stream resets.
     socket.pause();
-    for (let index = 0; index < 5; index += 1) {
-      server.deliver(encodeWsData(1, false, false, bytes(MAX_DATA_BYTES - 1)));
+    for (let index = 0; index < 9; index += 1) {
+      server.deliver(encodeWsData(1, false, false, bytes(CHUNK - 1)));
     }
     expect(server.ofType("reset")).toEqual([{ type: "reset", stream: 1, code: "protocol" }]);
     await settled();

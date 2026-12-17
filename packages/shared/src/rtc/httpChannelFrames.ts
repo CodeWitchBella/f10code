@@ -19,7 +19,9 @@ const FRAME_CREDIT = 5;
 const FRAME_RESET = 6;
 
 const FRAME_HEADER_BYTES = 5;
-export const MAX_DATA_BYTES = 64 * 1024;
+/** Any frame, header included: a peer's default SCTP max-message-size (RFC 8841) is 64 KiB. */
+export const MAX_FRAME_BYTES = 64 * 1024;
+export const MAX_DATA_BYTES = MAX_FRAME_BYTES - FRAME_HEADER_BYTES;
 export const MAX_REQUEST_HEAD_BYTES = 16 * 1024;
 /** Credit each side starts with, per stream and direction. */
 export const INITIAL_CREDIT = 256 * 1024;
@@ -141,7 +143,7 @@ export const decodeWsClose = (
 /** Undefined for a malformed frame. `data` views `bytes`, which must not be reused. */
 export const decodeFrame = (bytes: Uint8Array): HttpChannelFrame | undefined => {
   if (bytes.byteLength < FRAME_HEADER_BYTES) return undefined;
-  if (bytes.byteLength > FRAME_HEADER_BYTES + MAX_DATA_BYTES) return undefined;
+  if (bytes.byteLength > MAX_FRAME_BYTES) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const stream = view.getUint32(1);
   if (stream === 0) return undefined;
