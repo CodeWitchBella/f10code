@@ -565,9 +565,9 @@ export function createDeviceStreamClient(
     const error = () => {
       if (released) return;
       const failure = resolve(msg("Could not receive the device stream. Reconnect to try again."));
-      // An <img> cannot read the 409 that a WebRTC-only serve-sim answers with.
-      if (!webRtcPossible) fail(failure);
-      else void switchToWebRtc(failure, false);
+      // An <img> cannot read the 409 that a WebRTC-only serve-sim answers with. Where WebRTC
+      // can't run, this fails with the label that says why.
+      void switchToWebRtc(failure, false);
     };
     image.addEventListener("load", check);
     image.addEventListener("error", error);
