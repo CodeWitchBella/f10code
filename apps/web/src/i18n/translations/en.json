@@ -9520,7 +9520,7 @@
     ". It passes messages along but can't read the connection."
   ],
   "cce5e012d609e7f7": "This device's name",
-  "1a08ae402bba75da": "Shown in the environment's Sharing & access list.",
+  "15e99498305b6dc5": "Used when the pairing link has no label.",
   "47ae944bcaf9f3a6": "If the environment already accepted this link, ask for a new one before retrying.",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],

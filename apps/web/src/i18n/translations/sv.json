@@ -9604,7 +9604,7 @@
     ". Den vidarebefordrar meddelanden men kan inte läsa anslutningen."
   ],
   "cce5e012d609e7f7": "Den här enhetens namn",
-  "1a08ae402bba75da": "Visas i miljöns lista Delning och åtkomst.",
+  "15e99498305b6dc5": "Används när parkopplingslänken saknar etikett.",
   "47ae944bcaf9f3a6": "Om miljön redan har godtagit länken, be om en ny innan du försöker igen.",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],

@@ -10591,7 +10591,7 @@
     ". Przekazuje wiadomości, ale nie może odczytać połączenia."
   ],
   "cce5e012d609e7f7": "Nazwa tego urządzenia",
-  "1a08ae402bba75da": "Wyświetlana na liście Udostępnianie i dostęp środowiska.",
+  "15e99498305b6dc5": "Używana, gdy link parowania nie ma etykiety.",
   "47ae944bcaf9f3a6": "Jeśli środowisko już przyjęło ten link, poproś o nowy przed ponowną próbą.",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],

@@ -494,7 +494,7 @@ export function AddEnvironmentDialog({
           spellCheck={false}
         />
         <span className="mt-1 block text-2xs text-muted-foreground">
-          <T>Shown in the environment's Sharing & access list.</T>
+          <T>Used when the pairing link has no label.</T>
         </span>
       </label>
     </div>

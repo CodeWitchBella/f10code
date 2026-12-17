@@ -328,8 +328,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const admin = yield* serverAuth.issueSession({ label: "Owner" });
         const { publicKeys: keys } = yield* generateRtcKeys();
         const dpopKey = makeDpopKey();
-        const pairRtc = (credential: string) =>
-          serverAuth.pairRtcDevice({ credential, keys, label: "Firefox on Linux" });
+        const pairRtc = (credential: string, label = "Firefox on Linux") =>
+          serverAuth.pairRtcDevice({ credential, keys, label });
 
         const refusals = {
           startup: (yield* serverAuth.issueStartupPairingCredential()).credential,
@@ -386,7 +386,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           (yield* serverAuth.listClientSessions(admin.sessionId)).find(
             (session) => session.sessionId === paired.session.sessionId,
           ),
-        ).toMatchObject({ transport: "rtc", client: { label: "Firefox on Linux" } });
+        ).toMatchObject({ transport: "rtc", client: { label: "Link label" } });
         expect(
           (yield* serverAuth.listRtcPairingLinks()).some((candidate) => candidate.id === link.id),
         ).toBe(false);
@@ -394,6 +394,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           _tag: "ServerAuthRtcPairingRefusedError",
           reason: "invalid_credential",
         });
+
+        const unlabelled = yield* serverAuth.issuePairingCredential({ label: "\u200b\u202e" });
+        expect(unlabelled.label).toBeUndefined();
+        const named = yield* pairRtc(unlabelled.credential, " a\u202eb\u200bc ");
+        expect(
+          (yield* serverAuth.listClientSessions(admin.sessionId)).find(
+            (session) => session.sessionId === named.session.sessionId,
+          ),
+        ).toMatchObject({ client: { label: "abc" } });
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 

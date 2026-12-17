@@ -106,6 +106,11 @@ const RTC_REVOKED_REPLY_WINDOW = Duration.days(30);
 /** A reconnect moves the expiry only once it has slipped this far, so reconnects don't all write. */
 const RTC_RESUME_EXTENSION_STEP = Duration.hours(1);
 const RTC_CLIENT_LABEL_MAX_LENGTH = 80;
+
+/** Drops control and format characters (bidi overrides, zero-width) a label could disguise itself with. */
+const cleanLabel = (label: string | undefined): string | undefined =>
+  clampLength(label?.replace(/[\p{Cc}\p{Cf}]/gu, "").trim() ?? "", RTC_CLIENT_LABEL_MAX_LENGTH) ||
+  undefined;
 const PAIRING_LINK_SUBJECT = "one-time-token";
 
 export interface McpClientSession {
@@ -1207,9 +1212,8 @@ export const make = Effect.gen(function* () {
               }),
         ),
       );
-      const offeredLabel = clampLength(label?.trim() ?? "", RTC_CLIENT_LABEL_MAX_LENGTH);
-      // The name typed on the device wins; the link's label is the fallback.
-      const clientLabel = offeredLabel || grant.label;
+      // The admin's link label wins; the name typed on the device names an unlabelled link's device.
+      const clientLabel = cleanLabel(grant.label) ?? cleanLabel(label);
       // The token it mints is dropped: an RTC device holds keys, not a bearer credential.
       const issued = yield* sessions
         .issue({
@@ -1304,11 +1308,12 @@ export const make = Effect.gen(function* () {
   const issuePairingLink = Effect.fn("EnvironmentAuth.issuePairingLink")(
     function* (input: Parameters<EnvironmentAuth["Service"]["createPairingLink"]>[0]) {
       const createdAt = yield* DateTime.now;
+      const label = cleanLabel(input?.label);
       const issued = yield* bootstrapCredentials.issueOneTimeToken({
         scopes: input?.scopes ?? AuthStandardClientScopes,
         subject: input?.subject ?? "one-time-token",
         ...(input?.ttl ? { ttl: input.ttl } : {}),
-        ...(input?.label ? { label: input.label } : {}),
+        ...(label ? { label } : {}),
         ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
         ...(input?.purpose ? { purpose: input.purpose } : {}),
         ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),

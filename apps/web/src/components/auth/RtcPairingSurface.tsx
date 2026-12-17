@@ -150,7 +150,7 @@ export function RtcPairingSurface({
             value={label}
           />
           <p className="text-xs text-muted-foreground">
-            <T>Shown in the environment's Sharing & access list.</T>
+            <T>Used when the pairing link has no label.</T>
           </p>
         </div>
       ) : null}

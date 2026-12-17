@@ -9694,7 +9694,7 @@
     ". Il relaie les messages mais ne peut pas lire la connexion."
   ],
   "cce5e012d609e7f7": "Nom de cet appareil",
-  "1a08ae402bba75da": "Affiché dans la liste Partage et accès de l’environnement.",
+  "15e99498305b6dc5": "Utilisé lorsque le lien d’appairage n’a pas de libellé.",
   "47ae944bcaf9f3a6": "Si l’environnement a déjà accepté ce lien, demandez-en un nouveau avant de réessayer.",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],

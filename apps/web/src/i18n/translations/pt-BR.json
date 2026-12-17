@@ -9701,7 +9701,7 @@
     ". Ele repassa as mensagens, mas não consegue ler a conexão."
   ],
   "cce5e012d609e7f7": "Nome deste dispositivo",
-  "1a08ae402bba75da": "Aparece na lista Compartilhamento e acesso do ambiente.",
+  "15e99498305b6dc5": "Usado quando o link de pareamento não tem rótulo.",
   "47ae944bcaf9f3a6": "Se o ambiente já aceitou este link, peça um novo antes de tentar de novo.",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "min ", ["seconds"], "s"],

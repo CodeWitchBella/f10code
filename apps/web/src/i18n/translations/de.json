@@ -9706,7 +9706,7 @@
     ". Er leitet Nachrichten weiter, kann die Verbindung aber nicht lesen."
   ],
   "cce5e012d609e7f7": "Name dieses Geräts",
-  "1a08ae402bba75da": "Wird in der Liste „Freigabe & Zugriff“ der Umgebung angezeigt.",
+  "15e99498305b6dc5": "Wird verwendet, wenn der Kopplungslink keine Bezeichnung hat.",
   "47ae944bcaf9f3a6": "Hat die Umgebung diesen Link bereits angenommen, fordere vor dem erneuten Versuch einen neuen an.",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " Min. ", ["seconds"], " s"],

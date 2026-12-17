@@ -9654,7 +9654,7 @@
     ". Transmite los mensajes, pero no puede leer la conexión."
   ],
   "cce5e012d609e7f7": "Nombre de este dispositivo",
-  "1a08ae402bba75da": "Se muestra en la lista Compartir y acceso del entorno.",
+  "15e99498305b6dc5": "Se usa cuando el enlace de emparejamiento no tiene etiqueta.",
   "47ae944bcaf9f3a6": "Si el entorno ya aceptó este enlace, pide uno nuevo antes de reintentar.",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
