@@ -1016,9 +1016,36 @@ export interface DesktopPreviewTunnelAccessRequest {
 
 export const DesktopPreviewTunnelAccessResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
-  /** The environment's tunnel WebSocket URL with its ticket, or null when it cannot be reached. */
+  /**
+   * The environment's tunnel WebSocket URL with its ticket, `DESKTOP_PREVIEW_PIPE_ACCESS` when the
+   * window carries the connection itself (an RTC route, `DesktopPreviewPipeRequest`), or null when
+   * it cannot be reached.
+   */
   url: Schema.NullOr(Schema.String),
 });
+
+/** The access answer for a window that pipes tunnel connections over its RTC channel. */
+export const DESKTOP_PREVIEW_PIPE_ACCESS = "f10-pipe:";
+
+/**
+ * One tunnel connection main hands the app window with a `MessagePort`: the window opens
+ * `/api/preview/tunnel?port=` on the environment's RTC channel and pipes bytes through the port.
+ */
+export interface DesktopPreviewPipeRequest {
+  readonly environmentId: EnvironmentId;
+  readonly port: number;
+}
+
+/**
+ * Both directions of a pipe's port. `ack` returns `data` bytes the other side has passed on, so
+ * each side keeps a bounded window in flight. Chunks are copied: main's ports drop transfers.
+ */
+export type DesktopPreviewPipeMessage =
+  | { readonly type: "open" }
+  | { readonly type: "refused" }
+  | { readonly type: "data"; readonly chunk: Uint8Array }
+  | { readonly type: "ack"; readonly bytes: number }
+  | { readonly type: "end" };
 
 /** A loopback port of another environment, reachable on this machine's 127.0.0.1. */
 export const DesktopPortForwardSchema = Schema.Struct({

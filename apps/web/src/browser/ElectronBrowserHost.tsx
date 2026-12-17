@@ -1,4 +1,5 @@
-import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { preparedHttpAvailable } from "@t3tools/client-runtime/connection";
+import { environmentEndpointUrl, parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   AuthPreviewOperateScope,
   type DesktopPreviewBridge,
@@ -23,7 +24,8 @@ import {
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { previewEnvironment } from "~/state/preview";
 import { readPreviewTunnelUrl } from "~/state/previewTunnel";
-import { useEnvironmentScope } from "~/state/session";
+import { listenForPreviewPipes } from "~/rtc/desktopPreviewPipe";
+import { readPreparedConnection, useEnvironmentScope } from "~/state/session";
 
 import { readPreviewAnnotationTheme } from "./annotationTheme";
 import { useBrowserDefaults } from "./browserDefaults";
@@ -120,6 +122,15 @@ export function startElectronBrowserHost(): () => void {
       useBrowserPointerStore.getState().apply(event);
     }),
     preview.onOpenLink(openLinkInPreview),
+    listenForPreviewPipes((environmentId, remotePort) => {
+      const prepared = readPreparedConnection(environmentId);
+      if (prepared === null || !preparedHttpAvailable(prepared)) return null;
+      const url = environmentEndpointUrl(
+        prepared.httpBaseUrl,
+        `/api/preview/tunnel?port=${remotePort}`,
+      );
+      return prepared.rtcHttp?.webSocket(url) ?? null;
+    }),
     preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
       void readPreviewTunnelUrl(environmentId).then((url) =>
         preview.resolveTunnelAccess(requestId, url),

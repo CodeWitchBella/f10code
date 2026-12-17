@@ -11,6 +11,8 @@ export const RTC_ENV_HTTP_PATH_PREFIX = "/__f10/env/";
 export const DESKTOP_RENDER_FRAME_SCHEME = "f10render";
 /** Tags the preload's `window.postMessage` that hands the app window a render request and its port. */
 export const DESKTOP_RENDER_FRAME_MESSAGE = "f10:render-frame-request";
+/** Tags the preload's `window.postMessage` that hands the app window a preview tunnel pipe. */
+export const DESKTOP_PREVIEW_PIPE_MESSAGE = "f10:preview-pipe";
 
 export function isAppReservedPath(pathname: string): boolean {
   return pathname === "/__f10" || pathname.startsWith(APP_RESERVED_PATH_PREFIX);

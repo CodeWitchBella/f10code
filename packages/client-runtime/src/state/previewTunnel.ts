@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { DESKTOP_PREVIEW_PIPE_ACCESS, type EnvironmentId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -31,8 +31,13 @@ export function createPreviewTunnelUrlReader<R, E>(input: {
         const prepared = Option.getOrNull(get(input.preparedConnectionAtom(environmentId)));
         // Mid-reconnect, wait for the connection rather than refuse the page; the read times out.
         if (prepared === null) return Effect.never;
+        if (!preparedHttpAvailable(prepared)) return Effect.succeed(null);
+        // The window carries each connection on its channel, which needs no ticket.
+        if (prepared.rtcHttp !== undefined) {
+          return Effect.succeed({ url: DESKTOP_PREVIEW_PIPE_ACCESS, expiresAtMillis: Infinity });
+        }
         // The proxy cannot send cookies, so only ticketed connections tunnel.
-        if (!preparedHttpAvailable(prepared) || prepared.httpAuthorization === null) {
+        if (prepared.httpAuthorization === null) {
           return Effect.succeed(null);
         }
         return mintMediaTicket(prepared).pipe(

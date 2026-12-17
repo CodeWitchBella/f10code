@@ -1,14 +1,15 @@
-// Renders another environment's localhost pages in a local webview: the partition's loopback
-// traffic goes to a SOCKS5 listener here, and each connection rides one WebSocket to the
-// environment's /api/preview/tunnel. The page keeps its localhost origin. Forwarded ports take
-// the same route from a plain listener, for any client on this machine.
+// Renders another environment's localhost pages in a local webview: loopback traffic goes to a
+// SOCKS5 listener here, and each connection rides one WebSocket to the environment's
+// /api/preview/tunnel, or on an RTC route the app window's channel (RendererPipe.ts). Forwarded
+// ports take the same route from a plain listener, for any client on this machine.
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import * as NodeSocketServer from "@effect/platform-node/NodeSocketServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
-import type {
-  DesktopPortForward,
-  DesktopPreviewTunnelAccessRequest,
-  EnvironmentId,
+import {
+  DESKTOP_PREVIEW_PIPE_ACCESS,
+  type DesktopPortForward,
+  type DesktopPreviewTunnelAccessRequest,
+  type EnvironmentId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -28,9 +29,11 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as Socket from "effect/socket/Socket";
+import * as Electron from "electron";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL } from "../ipc/channels.ts";
+import { PREVIEW_PIPE_CHANNEL, PREVIEW_TUNNEL_ACCESS_REQUEST_CHANNEL } from "../ipc/channels.ts";
+import { dialRendererPipe, type PipeHost, type PipePort } from "./RendererPipe.ts";
 
 const ACCESS_TIMEOUT = "15 seconds";
 const PROBE_TIMEOUT = "3 seconds";
@@ -143,11 +146,36 @@ const isTunnelEndpoint = (tunnelUrl: string, port: number) => {
 /** Set by the environment's /api/preview/tunnel when it reached the port and nothing listens. */
 const PORT_REFUSED_HEADER = "x-t3-tunnel-port-refused";
 
+/** What the window answered for one connection; `pipe` serves `DESKTOP_PREVIEW_PIPE_ACCESS`. */
+interface TunnelAccess {
+  readonly environmentId: EnvironmentId;
+  readonly url: string;
+  readonly pipe: PipeHost;
+}
+
+const windowPipeHost = (window: Electron.BrowserWindow): PipeHost => ({
+  channel: () => {
+    const { port1, port2 } = new Electron.MessageChannelMain();
+    return { local: port1 as unknown as PipePort, remote: port2 };
+  },
+  post: (request, remote) => {
+    if (window.isDestroyed()) return false;
+    window.webContents.postMessage(PREVIEW_PIPE_CHANNEL, request, [
+      remote as Electron.MessagePortMain,
+    ]);
+    return true;
+  },
+});
+
 const dialDestination = Effect.fn("LoopbackTunnel.dialDestination")(function* (
-  tunnelUrl: string,
+  access: TunnelAccess,
   port: number,
   onPortRefused?: () => void,
 ) {
+  const tunnelUrl = access.url;
+  if (tunnelUrl === DESKTOP_PREVIEW_PIPE_ACCESS) {
+    return yield* dialRendererPipe(access.pipe, access.environmentId, port, onPortRefused);
+  }
   if (isTunnelEndpoint(tunnelUrl, port)) {
     const endpoint = yield* NodeSocket.makeNet({
       ...tunnelEndpoint(tunnelUrl),
@@ -370,11 +398,18 @@ const make = Effect.gen(function* () {
       requestId,
       environmentId,
     } as DesktopPreviewTunnelAccessRequest);
-    return yield* Deferred.await(answer).pipe(
+    const url = yield* Deferred.await(answer).pipe(
       Effect.timeoutOption(ACCESS_TIMEOUT),
       Effect.map(Option.getOrNull),
       Effect.ensuring(Effect.sync(() => pending.delete(requestId))),
     );
+    if (url === null) return null;
+    // The pipe goes to the window that answered, which holds that environment's channel.
+    return {
+      environmentId: environmentId as EnvironmentId,
+      url,
+      pipe: windowPipeHost(window.value),
+    } satisfies TunnelAccess;
   });
 
   /** What the command printed, or nothing when it could not run or took too long. */
@@ -439,9 +474,9 @@ const make = Effect.gen(function* () {
         const request = yield* readSocksRequest(pull, writer);
         if (request === undefined) return;
         if ("refusal" in request) return yield* writer.write(socksReply(request.refusal));
-        const tunnelUrl = yield* requestAccess(environmentId);
-        if (tunnelUrl === null) return yield* writer.write(socksReply(REPLY_FAILURE));
-        const destination = yield* dialDestination(tunnelUrl, request.port).pipe(Effect.option);
+        const access = yield* requestAccess(environmentId);
+        if (access === null) return yield* writer.write(socksReply(REPLY_FAILURE));
+        const destination = yield* dialDestination(access, request.port).pipe(Effect.option);
         if (Option.isNone(destination)) return yield* writer.write(socksReply(REPLY_FAILURE));
         yield* writer.write(socksReply(REPLY_SUCCEEDED));
         return yield* Effect.raceFirst(
@@ -466,9 +501,9 @@ const make = Effect.gen(function* () {
         active++;
         yield* Effect.addFinalizer(() => Effect.sync(() => active--));
         if (!(yield* isOwnConnection())) return;
-        const tunnelUrl = yield* requestAccess(environmentId);
-        if (tunnelUrl === null) return;
-        const destination = yield* dialDestination(tunnelUrl, port);
+        const access = yield* requestAccess(environmentId);
+        if (access === null) return;
+        const destination = yield* dialDestination(access, port);
         return yield* Effect.raceFirst(
           pump(pull, destination.writer.writeAll),
           pump(destination.pull, writer.writeAll),
@@ -486,10 +521,10 @@ const make = Effect.gen(function* () {
   const sharesLoopback = Effect.fn("LoopbackTunnel.sharesLoopback")(function* (
     environmentId: string,
   ) {
-    const tunnelUrl = yield* requestAccess(environmentId);
+    const access = yield* requestAccess(environmentId);
     // Without access the answer is unknown, not "another machine": a forward could loop later.
-    if (tunnelUrl === null) return yield* new LoopbackTunnelUnavailableError({ environmentId });
-    return yield* probeLoopback(environmentId, tunnelUrl);
+    if (access === null) return yield* new LoopbackTunnelUnavailableError({ environmentId });
+    return yield* probeLoopback(environmentId, access);
   });
 
   /**
@@ -497,7 +532,7 @@ const make = Effect.gen(function* () {
    * was reached and nothing listens on the probe port there. Anything else is unknown.
    */
   const probeLoopback = Effect.fn("LoopbackTunnel.probeLoopback")(
-    function* (environmentId: string, tunnelUrl: string) {
+    function* (environmentId: string, access: TunnelAccess) {
       const unavailable = new LoopbackTunnelUnavailableError({ environmentId });
       const nonce = new TextEncoder().encode(yield* random.uuidV4());
       const arrived = yield* Deferred.make<void>();
@@ -522,7 +557,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.forkScoped);
       let portRefused = false;
       const destination = yield* dialDestination(
-        tunnelUrl,
+        access,
         (probe.address as NetAddress.InetAddress).port,
         () => {
           portRefused = true;

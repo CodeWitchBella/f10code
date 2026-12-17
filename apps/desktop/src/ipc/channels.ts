@@ -163,3 +163,4 @@ export const IS_CUSTOM_FRONTEND_CHANNEL = "desktop:is-custom-frontend";
 export const RESTORE_BUNDLED_FRONTEND_CHANNEL = "desktop:restore-bundled-frontend";
 export const CHOOSE_CUSTOM_FRONTEND_CHANNEL = "desktop:choose-custom-frontend";
 export const RENDER_FRAME_REQUEST_CHANNEL = "desktop:render-frame-request";
+export const PREVIEW_PIPE_CHANNEL = "desktop:preview-pipe";
