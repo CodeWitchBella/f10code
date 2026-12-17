@@ -20,7 +20,7 @@ const FRAME_RESET = 6;
 
 const FRAME_HEADER_BYTES = 5;
 /** Any frame, header included: a peer's default SCTP max-message-size (RFC 8841) is 64 KiB. */
-export const MAX_FRAME_BYTES = 64 * 1024;
+const MAX_FRAME_BYTES = 64 * 1024;
 export const MAX_DATA_BYTES = MAX_FRAME_BYTES - FRAME_HEADER_BYTES;
 export const MAX_REQUEST_HEAD_BYTES = 16 * 1024;
 /** Credit each side starts with, per stream and direction. */
