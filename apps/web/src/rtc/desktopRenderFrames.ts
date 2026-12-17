@@ -5,7 +5,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { DESKTOP_RENDER_FRAME_SCHEME, RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
 
-/** Old grants go first; their tokens expire within the hour anyway. */
+/** The least recently used grant goes first; its token expires within the hour anyway. */
 const MAX_GRANTS = 256;
 const ASSET_PATH = /^\/api\/assets\/([^/]+)\/(.*)$/;
 // Encoded separators or dots could become a new path segment in the server's router.
@@ -21,6 +21,15 @@ const grantIds = new Map<string, string>();
 
 export function desktopRenderFramesSupported(): boolean {
   return typeof window !== "undefined" && window.desktopBridge?.supportsRenderFrames?.() === true;
+}
+
+/** Moves a grant to the newest end, so a render that still loads files keeps it. */
+function touchGrant(grantId: string): RenderGrant | undefined {
+  const grant = grants.get(grantId);
+  if (grant === undefined) return undefined;
+  grants.delete(grantId);
+  grants.set(grantId, grant);
+  return grant;
 }
 
 function newGrantId() {
@@ -50,7 +59,9 @@ export function renderFrameUrl(src: string): string {
   const prefix = `/api/assets/${asset[1]}/`;
   const key = `${environmentId}\n${prefix}`;
   let grantId = grantIds.get(key);
-  if (grantId === undefined) {
+  if (grantId !== undefined) {
+    touchGrant(grantId);
+  } else {
     grantId = newGrantId();
     grantIds.set(key, grantId);
     grants.set(grantId, { environmentId, prefix });
@@ -70,8 +81,9 @@ export function renderFrameTarget(request: {
   readonly path: string;
 }): { readonly environmentId: EnvironmentId; readonly path: string } | number {
   if (request.method !== "GET" && request.method !== "HEAD") return 405;
-  const grant = grants.get(request.grantId);
-  if (grant === undefined || !request.path.startsWith("/")) return 404;
+  if (!request.path.startsWith("/")) return 404;
+  const grant = touchGrant(request.grantId);
+  if (grant === undefined) return 404;
   const query = request.path.indexOf("?");
   const pathname = query < 0 ? request.path : request.path.slice(0, query);
   if (UNSAFE_PATH.test(pathname)) return 404;
