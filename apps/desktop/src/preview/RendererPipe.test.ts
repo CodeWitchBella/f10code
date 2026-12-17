@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
   dialRendererPipe,
@@ -74,6 +75,18 @@ it.effect("refuses the connection when there is no window, or it never opens the
     assert.isTrue(Exit.isFailure(yield* Fiber.join(fiber)));
     expect(portRefused).toBe(true);
     expect(refusing.isClosed()).toBe(true);
+
+    // A port posted during a reload is never answered: the open wait gives up.
+    const silent = fakeWindow();
+    const waiting = yield* dialRendererPipe(silent.host, environmentId, 5173).pipe(
+      Effect.scoped,
+      Effect.exit,
+      Effect.forkChild({ startImmediately: true }),
+    );
+    yield* TestClock.adjust("30 seconds");
+    assert.isTrue(Exit.isFailure(yield* Fiber.join(waiting)));
+    expect(sent(silent.received, "end")).toHaveLength(1);
+    expect(silent.isClosed()).toBe(true);
   }),
 );
 

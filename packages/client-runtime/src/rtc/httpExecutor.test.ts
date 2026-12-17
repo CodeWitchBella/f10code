@@ -15,7 +15,7 @@ import {
 } from "@t3tools/shared/rtc/httpChannelFrames";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { makeRtcHttpExecutor } from "./httpExecutor.ts";
+import { makeRtcHttpExecutor, SOCKET_POOL_SIZES } from "./httpExecutor.ts";
 
 /** The server's end: what the client sent, decoded, and a way to answer. */
 const fakeChannel = () => {
@@ -239,6 +239,7 @@ describe("RTC channel sockets", () => {
       server.deliver(encodeWsData(1, false, false, bytes(MAX_DATA_BYTES - 1)));
     }
     expect(server.ofType("reset")).toEqual([{ type: "reset", stream: 1, code: "protocol" }]);
+    await settled();
     expect(socket.readyState).toBe(3);
   });
 
@@ -248,6 +249,7 @@ describe("RTC channel sockets", () => {
     const refused = executor.socket("/api/preview/tunnel?port=1");
     const refusedEvents = events(refused);
     server.deliver(encodeResponse(1, { s: 502, h: [["x-t3-tunnel-port-refused", "1"]] }));
+    await settled();
     expect(refusedEvents).toEqual(["error", "close:1006"]);
     expect(refused.refusal?.headers.get("x-t3-tunnel-port-refused")).toBe("1");
     expect(server.ofType("reset")).toEqual([{ type: "reset", stream: 1, code: "cancel" }]);
@@ -255,12 +257,17 @@ describe("RTC channel sockets", () => {
     const cancelled = executor.socket("/ws/voice");
     const cancelledEvents = events(cancelled);
     cancelled.close();
+    // Queued like a browser's, never dispatched from inside close().
+    expect(cancelledEvents).toEqual([]);
+    expect(cancelled.readyState).toBe(2);
+    await settled();
     expect(cancelledEvents).toEqual(["error", "close:1006"]);
     expect(server.ofType("reset").at(-1)).toEqual({ type: "reset", stream: 2, code: "cancel" });
 
     const open = executor.socket("/ws/voice");
     const openEvents = events(open);
     server.deliver(encodeResponse(3, { s: 101, h: [] }));
+    expect(() => open.close(1001)).toThrow(expect.objectContaining({ name: "InvalidAccessError" }));
     open.close(1000);
     expect(server.ofType("end").at(-1)).toEqual({
       type: "end",
@@ -270,7 +277,50 @@ describe("RTC channel sockets", () => {
     const lost = executor.socket("/ws/voice");
     const lostEvents = events(lost);
     server.channel.close();
+    await settled();
     expect(openEvents).toEqual(["open", "error", "close:1006"]);
     expect(lostEvents).toEqual(["error", "close:1006"]);
+  });
+
+  it("resets a socket whose upgrade or close handshake goes unanswered", async () => {
+    vi.useFakeTimers();
+    try {
+      const server = fakeChannel();
+      const executor = makeRtcHttpExecutor(server.channel);
+      const neverUpgraded = executor.socket("/ws/voice");
+      const closing = executor.socket("/ws/voice");
+      const closingEvents = events(closing);
+      server.deliver(encodeResponse(2, { s: 101, h: [] }));
+      closing.close(1000);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(server.ofType("reset")).toEqual([
+        { type: "reset", stream: 1, code: "cancel" },
+        { type: "reset", stream: 2, code: "cancel" },
+      ]);
+      expect(neverUpgraded.readyState).toBe(3);
+      expect(closingEvents).toEqual(["open", "error", "close:1006"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps preview-tunnel pipes to their own pool, so they can't starve the app's sockets", async () => {
+    const server = fakeChannel();
+    const executor = makeRtcHttpExecutor(server.channel);
+    const pipes = Array.from({ length: SOCKET_POOL_SIZES.pipe }, () =>
+      executor.socket("/api/preview/tunnel?port=5173", undefined, "pipe"),
+    );
+    const overCap = executor.socket("/api/preview/tunnel?port=5173", undefined, "pipe");
+    const voice = executor.socket("/ws/voice");
+    await settled();
+    expect(overCap.readyState).toBe(3);
+    expect(voice.readyState).toBe(0);
+    expect(server.ofType("req").at(-1)!.head.p).toBe("/ws/voice");
+    // A pipe that ends frees its slot.
+    pipes[0]!.close();
+    await settled();
+    expect(executor.socket("/api/preview/tunnel?port=5173", undefined, "pipe").readyState).toBe(0);
+    await settled();
+    expect(server.ofType("req")).toHaveLength(SOCKET_POOL_SIZES.pipe + 2);
   });
 });

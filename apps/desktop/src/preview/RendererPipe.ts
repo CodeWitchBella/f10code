@@ -8,10 +8,13 @@ import type {
 } from "@t3tools/contracts";
 import type { NonEmptyReadonlyArray } from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Socket from "effect/socket/Socket";
 
 /** Unacknowledged bytes in flight each way, like the socket buffers of a direct tunnel. */
 export const PIPE_WINDOW_BYTES = 1024 * 1024;
+/** A port posted while the window reloads is never answered, and nothing reports it lost. */
+const OPEN_TIMEOUT = "30 seconds";
 
 /** The `MessagePortMain` surface used here. */
 export interface PipePort {
@@ -102,7 +105,7 @@ export const dialRendererPipe = Effect.fn("LoopbackTunnel.dialRendererPipe")(fun
       onOpen = undefined;
       resume(Effect.succeed(value));
     };
-  });
+  }).pipe(Effect.timeoutOption(OPEN_TIMEOUT), Effect.map(Option.getOrElse(() => false)));
   if (!ok) return yield* closed();
 
   const pull: Effect.Effect<

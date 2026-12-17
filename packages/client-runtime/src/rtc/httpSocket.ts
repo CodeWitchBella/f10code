@@ -23,6 +23,11 @@ const CLOSING = 2;
 const CLOSED = 3;
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
 const CHUNK_BYTES = MAX_DATA_BYTES - 1;
+/**
+ * For the upgrade, and for the server's END after close(): a route stuck writing to its target
+ * never answers, so the stream is reset (the server interrupts the route) and the socket closes 1006.
+ */
+const HANDSHAKE_TIMEOUT_MS = 30_000;
 
 const encoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
@@ -98,12 +103,24 @@ export class RtcChannelSocket extends EventTarget {
   private remoteEnded = false;
   private done = false;
   private closeCode: { readonly code: number; readonly reason: string } | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private failing = false;
 
   constructor(host: RtcSocketHost, id: number, url: string) {
     super();
     this.host = host;
     this.id = id;
     this.url = url;
+    this.startTimer();
+  }
+
+  private startTimer() {
+    clearTimeout(this.timer);
+    // oxlint-disable-next-line effecttsgo/global-timers -- a browser WebSocket API, outside any Effect runtime.
+    this.timer = setTimeout(() => {
+      this.reset("cancel");
+      this.fail();
+    }, HANDSHAKE_TIMEOUT_MS);
   }
 
   get bufferedAmount() {
@@ -137,6 +154,12 @@ export class RtcChannelSocket extends EventTarget {
   }
 
   close(code?: number, reason?: string) {
+    if (code !== undefined && code !== 1000 && !(code >= 3000 && code <= 4999)) {
+      throw new DOMException(`The close code ${code} is not allowed.`, "InvalidAccessError");
+    }
+    if (reason !== undefined && encoder.encode(reason).byteLength > 123) {
+      throw new DOMException("The close reason is longer than 123 bytes.", "SyntaxError");
+    }
     if (this.readyState >= CLOSING) return;
     if (this.readyState === CONNECTING) {
       // The upgrade is abandoned: the server resets the stream, or drops it unanswered.
@@ -147,6 +170,7 @@ export class RtcChannelSocket extends EventTarget {
       return;
     }
     this.readyState = CLOSING;
+    this.startTimer();
     this.endLocal(code === undefined ? new Uint8Array(0) : encodeWsClose(code, reason));
   }
 
@@ -230,6 +254,7 @@ export class RtcChannelSocket extends EventTarget {
   }
 
   private onOpen() {
+    clearTimeout(this.timer);
     this.opened = true;
     this.readyState = OPEN;
     this.dispatchEvent(new Event("open"));
@@ -337,6 +362,7 @@ export class RtcChannelSocket extends EventTarget {
   private finish() {
     if (this.done) return;
     this.done = true;
+    clearTimeout(this.timer);
     this.outbox = [];
     this.queuedBytes = 0;
     this.parts = [];
@@ -344,13 +370,20 @@ export class RtcChannelSocket extends EventTarget {
     this.host.release(this);
   }
 
-  /** The abrupt end a browser reports: `error`, then `close` with 1006 (or the local code). */
+  /**
+   * The abrupt end a browser reports: `error`, then `close` with 1006 (or the local code), queued
+   * like a browser's so close() and send() never call handlers re-entrantly.
+   */
   private fail() {
-    if (this.readyState === CLOSED) return;
-    this.readyState = CLOSED;
-    this.dispatchEvent(new Event("error"));
-    const { code, reason } = this.closeCode ?? { code: 1006, reason: "" };
-    this.dispatchEvent(withProps(new Event("close"), { code, reason, wasClean: false }));
+    if (this.readyState === CLOSED || this.failing) return;
+    this.failing = true;
+    this.readyState = CLOSING;
+    queueMicrotask(() => {
+      this.readyState = CLOSED;
+      this.dispatchEvent(new Event("error"));
+      const { code, reason } = this.closeCode ?? { code: 1006, reason: "" };
+      this.dispatchEvent(withProps(new Event("close"), { code, reason, wasClean: false }));
+    });
   }
 }
 
