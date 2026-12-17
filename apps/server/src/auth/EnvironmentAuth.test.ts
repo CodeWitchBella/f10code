@@ -403,6 +403,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             (session) => session.sessionId === named.session.sessionId,
           ),
         ).toMatchObject({ client: { label: "abc" } });
+        expect(
+          (yield* serverAuth.issuePairingCredential({ label: " \u{1F469}\u200D\u{1F4BB} " })).label,
+        ).toBe("\u{1F469}\u200D\u{1F4BB}");
+        expect(
+          (yield* serverAuth.issuePairingCredential({ label: `${"a".repeat(79)} b` })).label,
+        ).toBe("a".repeat(79));
       }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
     );
 

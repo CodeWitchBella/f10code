@@ -107,10 +107,15 @@ const RTC_REVOKED_REPLY_WINDOW = Duration.days(30);
 const RTC_RESUME_EXTENSION_STEP = Duration.hours(1);
 const RTC_CLIENT_LABEL_MAX_LENGTH = 80;
 
-/** Drops control and format characters (bidi overrides, zero-width) a label could disguise itself with. */
+/**
+ * Drops control and format characters (bidi overrides, zero-width space, BOM) a label could
+ * disguise itself with, keeping ZWJ/ZWNJ and emoji tags that emoji sequences and scripts need.
+ */
 const cleanLabel = (label: string | undefined): string | undefined =>
-  clampLength(label?.replace(/[\p{Cc}\p{Cf}]/gu, "").trim() ?? "", RTC_CLIENT_LABEL_MAX_LENGTH) ||
-  undefined;
+  clampLength(
+    label?.replace(/(?![\u200C\u200D\u{E0020}-\u{E007F}])[\p{Cc}\p{Cf}]/gu, "").trim() ?? "",
+    RTC_CLIENT_LABEL_MAX_LENGTH,
+  ).trimEnd() || undefined;
 const PAIRING_LINK_SUBJECT = "one-time-token";
 
 export interface McpClientSession {
