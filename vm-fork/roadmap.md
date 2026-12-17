@@ -95,6 +95,12 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   show the "not available over this connection" label, since their media needs a network path to
   the host. Carrying the hub's WebRTC signaling over the encrypted channel would lift it; it needs
   its own security review first.
+- **Speech-model downloads fail** for Piper, Parakeet and the transcript-cleanup model: Hugging Face
+  now redirects downloads to its CDN and the server refuses redirects ("unexpected redirect").
+- **Settings → Voice shows no error when Parakeet's download fails**; the row stays "Not
+  downloaded" (Piper's row does show one).
+- **Relative files 404 in an HTML preview opened from a draft thread** (CSS, images, scripts), over
+  direct HTTP too: the absolute path gets a single-file asset token, so sibling files aren't served.
 
 ## Speed, last
 
