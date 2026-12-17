@@ -11,6 +11,7 @@ import {
   encodeEnd,
   encodeReset,
   encodeResponse,
+  fitsFrame,
   encodeWsClose,
   encodeWsData,
   INITIAL_CREDIT,
@@ -411,9 +412,16 @@ class ChannelMux {
     }
   }
 
+  /** False when the body must not follow: the stream ended, or the head became a 502. */
   respond(stream: ChannelStream, status: number, headers: Array<[string, string]>): boolean {
     if (stream.ended) return false;
-    return this.control(encodeResponse(stream.id, { s: status, h: headers }));
+    const head = encodeResponse(stream.id, { s: status, h: headers });
+    if (fitsFrame(head)) return this.control(head);
+    // A route's headers (a long Content-Disposition, say) must not close every stream.
+    if (this.control(encodeResponse(stream.id, { s: 502, h: [["content-length", "0"]] }))) {
+      stream.end();
+    }
+    return false;
   }
 
   onMessage(data: unknown) {

@@ -157,6 +157,11 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
   );
   yield* router.add(
     "GET",
+    "/api/orchestration/huge-head",
+    Effect.succeed(HttpServerResponse.text("body", { headers: { link: "x".repeat(70_000) } })),
+  );
+  yield* router.add(
+    "GET",
     "/api/orchestration/big",
     Effect.succeed(HttpServerResponse.uint8Array(new Uint8Array(4 * SEND_WINDOW_BYTES))),
   );
@@ -423,6 +428,20 @@ describe("RtcHttpServer", () => {
           code: "protocol",
         });
         yield* Deferred.succeed(releaseUpload, undefined);
+      }),
+    ),
+  );
+
+  it.effect("answers 502 for a response head too big for a frame and keeps the channel", () =>
+    withChannel(
+      Effect.gen(function* () {
+        const { channel, client } = yield* open();
+        const huge = yield* client.response(client.request(get("/api/orchestration/huge-head")));
+        assert.strictEqual(huge.status, 502);
+        assert.strictEqual(huge.body.byteLength, 0);
+        assert.strictEqual(channel.readyState, "open");
+        const next = yield* client.response(client.request(get("/api/projects")));
+        assert.strictEqual(next.status, 200);
       }),
     ),
   );

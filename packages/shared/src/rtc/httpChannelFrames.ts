@@ -86,6 +86,9 @@ export const encodeRequest = (stream: number, head: RtcHttpRequestHead) =>
 export const encodeResponse = (stream: number, head: RtcHttpResponseHead) =>
   withPayload(FRAME_RES, stream, encoder.encode(JSON.stringify(head)));
 
+/** A larger frame is malformed to the peer, which closes the channel. */
+export const fitsFrame = (bytes: Uint8Array) => bytes.byteLength <= MAX_FRAME_BYTES;
+
 /** `data` must be at most MAX_DATA_BYTES. */
 export const encodeData = (stream: number, data: Uint8Array) =>
   withPayload(FRAME_DATA, stream, data);
