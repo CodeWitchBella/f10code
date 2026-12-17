@@ -18697,7 +18697,7 @@
   "50c0b8e15e4edaf2": "Could not copy commands",
   "93d9146defc055e3": "Could not test signaling",
   "b3d0bcac7d6df719": "The test did not run.",
-  "4648279c99f9e54a": "Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats, terminals, files and images work; browser previews, voice and agent HTML still need a direct address.",
+  "94158ca57245db97": "Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats, terminals, files and images work; browser previews and voice still need a direct address, and so does agent HTML in the web app.",
   "360f04158e2770a2": "Allow encrypted connections",
   "1c0f2bb184fe4991": "Allow end-to-end encrypted connections",
   "18ab8983202b97d0": "ntfy server",

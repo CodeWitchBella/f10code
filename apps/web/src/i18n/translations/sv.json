@@ -18787,7 +18787,7 @@
   "50c0b8e15e4edaf2": "Kunde inte kopiera kommandona",
   "93d9146defc055e3": "Kunde inte testa signaleringen",
   "b3d0bcac7d6df719": "Testet kördes inte.",
-  "4648279c99f9e54a": "Nå den här miljön från parkopplade enheter via en direkt krypterad anslutning, som sätts upp via din egen ntfy-server. Chattar, terminaler, filer och bilder fungerar; webbläsarförhandsvisningar, röst och agenters HTML behöver fortfarande en direkt adress.",
+  "94158ca57245db97": "Nå den här miljön från parkopplade enheter via en direkt krypterad anslutning, som sätts upp via din egen ntfy-server. Chattar, terminaler, filer och bilder fungerar; webbläsarförhandsvisningar och röst behöver fortfarande en direkt adress, liksom agenters HTML i webbappen.",
   "360f04158e2770a2": "Tillåt krypterade anslutningar",
   "1c0f2bb184fe4991": "Tillåt end-to-end-krypterade anslutningar",
   "18ab8983202b97d0": "ntfy-server",
