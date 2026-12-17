@@ -15656,7 +15656,7 @@
   "b8202934a70c3f04": "Parkoppla en annan miljö med den här klienten.",
   "6376c778fad07067": "Ange en backend-värd och en parkopplingskod.",
   "b9ef8b708adba03c": "Använd lokal SSH-konfiguration, agent och tunnlar för backenden.",
-  "2a6c3fd365abfec2": [
+  "1c944cd0d835d005": [
     "End-to-end-krypterad parkoppling. Signaleringen går via ",
     {
       "t": "span",
@@ -15666,7 +15666,7 @@
         "v": "v"
       }
     },
-    ", som inte kan läsa anslutningen. Filer, bilder och förhandsvisningar är inte tillgängliga över den ännu."
+    ", som inte kan läsa anslutningen. Webbläsarförhandsvisningar och röst är inte tillgängliga över den ännu."
   ],
   "e147ee6a5a38e6cd": "Värd",
   "5e11277c0af743da": "Klistra in en fullständig parkopplings-URL här för att fylla i båda fälten automatiskt.",

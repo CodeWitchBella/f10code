@@ -15772,7 +15772,7 @@
   "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
   "6376c778fad07067": "Informe o host do backend e um código de pareamento.",
   "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
-  "2a6c3fd365abfec2": [
+  "1c944cd0d835d005": [
     "Pareamento criptografado de ponta a ponta. A sinalização passa por ",
     {
       "t": "span",
@@ -15782,7 +15782,7 @@
         "v": "v"
       }
     },
-    ", que não consegue ler a conexão. Arquivos, imagens e prévias ainda não estão disponíveis por ela."
+    ", que não consegue ler a conexão. Prévias do navegador e voz ainda não estão disponíveis por ela."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Cole uma URL de pareamento completa aqui para preencher os dois campos automaticamente.",

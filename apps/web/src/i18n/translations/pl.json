@@ -17061,7 +17061,7 @@
   "b8202934a70c3f04": "Sparuj inne środowisko z tym klientem.",
   "6376c778fad07067": "Wprowadź host backendu i kod parowania.",
   "b9ef8b708adba03c": "Użyj lokalnej konfiguracji SSH, agenta i tuneli dla backendu.",
-  "2a6c3fd365abfec2": [
+  "1c944cd0d835d005": [
     "Parowanie szyfrowane end-to-end. Sygnalizacja przechodzi przez ",
     {
       "t": "span",
@@ -17071,7 +17071,7 @@
         "v": "v"
       }
     },
-    ", który nie może odczytać połączenia. Pliki, obrazy i podglądy nie są jeszcze przez nie dostępne."
+    ", który nie może odczytać połączenia. Podglądy przeglądarki i głos nie są jeszcze przez nie dostępne."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Wklej tutaj pełny adres URL parowania, aby wypełnić oba pola automatycznie.",

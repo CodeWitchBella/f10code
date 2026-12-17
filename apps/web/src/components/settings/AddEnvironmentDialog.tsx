@@ -469,7 +469,7 @@ export function AddEnvironmentDialog({
             <span className="font-medium text-foreground">
               <Var>{ntfyHost}</Var>
             </span>
-            , which can't read the connection. Files, images, and previews are not available over it
+            , which can't read the connection. Browser previews and voice are not available over it
             yet.
           </T>
         </p>

@@ -15756,7 +15756,7 @@
   "b8202934a70c3f04": "Eine weitere Umgebung mit diesem Client koppeln.",
   "6376c778fad07067": "Gib einen Backend-Host und einen Kopplungscode ein.",
   "b9ef8b708adba03c": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
-  "2a6c3fd365abfec2": [
+  "1c944cd0d835d005": [
     "Ende-zu-Ende-verschlüsselte Kopplung. Die Signalisierung läuft über ",
     {
       "t": "span",
@@ -15766,7 +15766,7 @@
         "v": "v"
       }
     },
-    ", der die Verbindung nicht lesen kann. Dateien, Bilder und Vorschauen sind darüber noch nicht verfügbar."
+    ", der die Verbindung nicht lesen kann. Browser-Vorschauen und Sprache sind darüber noch nicht verfügbar."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Füge hier eine vollständige Kopplungs-URL ein, um beide Felder automatisch auszufüllen.",

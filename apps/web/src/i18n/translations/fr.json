@@ -15784,7 +15784,7 @@
   "b8202934a70c3f04": "Appairez un autre environnement à ce client.",
   "6376c778fad07067": "Saisissez un hôte de backend et un code d’appairage.",
   "b9ef8b708adba03c": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
-  "2a6c3fd365abfec2": [
+  "1c944cd0d835d005": [
     "Appairage chiffré de bout en bout. La signalisation passe par ",
     {
       "t": "span",
@@ -15794,7 +15794,7 @@
         "v": "v"
       }
     },
-    ", qui ne peut pas lire la connexion. Les fichiers, images et aperçus ne sont pas encore disponibles par ce biais."
+    ", qui ne peut pas lire la connexion. Les aperçus du navigateur et la voix ne sont pas encore disponibles par ce biais."
   ],
   "e147ee6a5a38e6cd": "Hôte",
   "5e11277c0af743da": "Collez ici une URL d’appairage complète pour remplir automatiquement les deux champs.",

@@ -15555,7 +15555,7 @@
   "b8202934a70c3f04": "Pair another environment to this client.",
   "6376c778fad07067": "Enter a backend host and pairing code.",
   "b9ef8b708adba03c": "Use local SSH config, agent, and tunnels for the backend.",
-  "2a6c3fd365abfec2": [
+  "1c944cd0d835d005": [
     "End-to-end encrypted pairing. Signaling goes through",
     " ",
     {
@@ -15566,7 +15566,7 @@
         "v": "v"
       }
     },
-    ", which can't read the connection. Files, images, and previews are not available over it yet."
+    ", which can't read the connection. Browser previews and voice are not available over it yet."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Paste a full pairing URL here to fill both fields automatically.",

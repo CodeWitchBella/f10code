@@ -15730,7 +15730,7 @@
   "b8202934a70c3f04": "Empareja otro entorno con este cliente.",
   "6376c778fad07067": "Introduce un host de backend y un código de emparejamiento.",
   "b9ef8b708adba03c": "Usa la configuración SSH local, el agente y los túneles para el backend.",
-  "2a6c3fd365abfec2": [
+  "1c944cd0d835d005": [
     "Emparejamiento cifrado de extremo a extremo. La señalización pasa por ",
     {
       "t": "span",
@@ -15740,7 +15740,7 @@
         "v": "v"
       }
     },
-    ", que no puede leer la conexión. Los archivos, imágenes y vistas previas aún no están disponibles por esta vía."
+    ", que no puede leer la conexión. Las vistas previas del navegador y la voz aún no están disponibles por esta vía."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Pega aquí una URL de emparejamiento completa para rellenar ambos campos automáticamente.",
