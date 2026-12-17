@@ -132,3 +132,60 @@ it.effect("serves desktop render frames only from their grant, GET and HEAD only
     expect(requests).toEqual([{ method: "GET", path: "/api/assets/tok.sig/css/site.css?v=2" }]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
+
+it.effect("refuses non-GET navigations and still lets the app frame documents", () =>
+  Effect.gen(function* () {
+    const methods: Array<string> = [];
+    const documentExecutor: RtcHttpExecutor = {
+      closed: () => false,
+      socket: executor.socket,
+      request: async ({ method }) => {
+        methods.push(method);
+        return new Response("<!doctype html><iframe></iframe>", {
+          headers: { "content-type": "text/html" },
+        });
+      },
+    };
+    const bridge = yield* RtcHttpBridge;
+    const ready = Promise.withResolvers<boolean>();
+    yield* Effect.acquireRelease(
+      Effect.sync(() => bridge.attach(environmentId, documentExecutor, ready.resolve)),
+      (detach) => Effect.sync(detach),
+    );
+    expect(yield* Effect.promise(() => ready.promise)).toBe(true);
+    const base = bridge.baseUrl(environmentId);
+    const element = <K extends keyof HTMLElementTagNameMap>(tag: K) =>
+      Effect.acquireRelease(
+        Effect.sync(() => document.body.appendChild(document.createElement(tag))),
+        (created) => Effect.sync(() => created.remove()),
+      );
+    const loaded = (frame: HTMLIFrameElement, start: () => void) =>
+      Effect.promise(
+        () =>
+          new Promise<void>((resolve) => {
+            // A srcdoc that submits a form loads twice; a sandboxed document's location throws.
+            frame.addEventListener("load", () => {
+              try {
+                if (frame.contentWindow?.location.href === "about:srcdoc") return;
+              } catch {}
+              resolve();
+            });
+            start();
+          }),
+      );
+
+    // What a cross-site page's auto-submitted form does; the worker can't tell it from the app's.
+    const target = yield* element("iframe");
+    yield* loaded(target, () => {
+      target.srcdoc = `<form method="post" action="${base}api/auth/clients/revoke-others"></form><script>document.forms[0].submit()</script>`;
+    });
+    expect(target.contentDocument?.body.textContent).toBe("Method Not Allowed");
+    expect(methods).toEqual([]);
+
+    // `frame-ancestors 'self'` still lets the app frame it (a rendered one shows its child frame).
+    const own = yield* element("iframe");
+    yield* loaded(own, () => (own.src = `${base}doc.html`));
+    expect(own.contentWindow?.length).toBe(1);
+    expect(methods).toEqual(["GET"]);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);

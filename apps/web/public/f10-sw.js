@@ -2,7 +2,7 @@
 // "http" channel, which only a page can hold. Each request goes to a window that has the channel
 // (apps/web/src/rtc/serviceWorkerBridge.ts runs it); everything else passes through untouched.
 // Page and worker speak PROTOCOL; an old worker answers a newer page 503 until it is replaced.
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const PREFIX = "/__f10/env/";
 /** Only a frozen or busy window stays silent; the registry below keeps probes rare. */
 const PROBE_TIMEOUT_MS = 1500;
@@ -10,6 +10,11 @@ const HEAD_TIMEOUT_MS = 30_000;
 const LIVENESS_MS = 2000;
 const CHUNK_BYTES = 64 * 1024;
 const DOCUMENT_DESTINATIONS = new Set(["document", "iframe", "frame", "embed", "object"]);
+/**
+ * Some device hub GETs act upstream (WebRTC offer/close), and the app only fetches it: never a
+ * navigation. Matched decoded and in any case, as the server's router does.
+ */
+const NAVIGATION_REFUSED_PREFIX = /^\/api\/device-hub(?:[/;]|$)/i;
 /** clientId -> environment ids that window serves, as of its last probe answer. Lost on restart. */
 const served = new Map();
 
@@ -57,6 +62,25 @@ const plain = (status, text) =>
     headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
   });
 
+const isNavigation = (request) =>
+  request.mode === "navigate" || DOCUMENT_DESTINATIONS.has(request.destination);
+
+const navigationRefused = (path) => {
+  try {
+    return NAVIGATION_REFUSED_PREFIX.test(decodeURI(path));
+  } catch {
+    return true;
+  }
+};
+
+const fromAnotherSite = (request) => {
+  try {
+    return request.referrer !== "" && new URL(request.referrer).origin !== self.location.origin;
+  } catch {
+    return true;
+  }
+};
+
 async function respond(event, url) {
   const rest = url.pathname.slice(PREFIX.length);
   const slash = rest.indexOf("/");
@@ -70,12 +94,20 @@ async function respond(event, url) {
   const envPrefix = `${PREFIX}${rest.slice(0, slash)}/`;
   const path = `${rest.slice(slash)}${url.search}`;
   const retryable = event.request.method === "GET" || event.request.method === "HEAD";
+  // Any site can navigate here (a form POST, a link, a frame), and the channel authorizes as this
+  // device with no cookie to withhold: navigations only read, and only from the app's own pages.
+  // A referrer can be stripped, so the method rule is what stops a cross-site POST.
+  const navigation = isNavigation(event.request);
+  if (navigation && !retryable) return plain(405, "Method Not Allowed");
+  if (navigation && (fromAnotherSite(event.request) || navigationRefused(rest.slice(slash)))) {
+    return plain(403, "Forbidden");
+  }
   let gone;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const client = await pickClient(event.clientId, environmentId, gone);
     if (client === undefined) return plain(503, "No open connection to this environment.");
     try {
-      return await forward(event.request, client, environmentId, envPrefix, path);
+      return await forward(event.request, client, environmentId, envPrefix, path, navigation);
     } catch (error) {
       // The serving window closed before answering: another window may hold a channel.
       if (error !== CLIENT_GONE || !retryable) break;
@@ -173,7 +205,7 @@ async function requestBody(request) {
  * One MessageChannel per request. The page sends the head, then one body chunk per "pull", so the
  * channel is read only as fast as the browser consumes the response (a paused video stops it).
  */
-async function forward(request, client, environmentId, envPrefix, path) {
+async function forward(request, client, environmentId, envPrefix, path, navigation) {
   const body = await requestBody(request);
   const { port1, port2 } = new MessageChannel();
   let onHead;
@@ -220,6 +252,7 @@ async function forward(request, client, environmentId, envPrefix, path) {
       path,
       headers: [...request.headers],
       hasBody: body !== undefined,
+      navigation,
     },
     [port2],
   );
@@ -237,9 +270,11 @@ async function forward(request, client, environmentId, envPrefix, path) {
   const headers = new Headers(answer.headers);
   // The env's content is same-origin with the app under this prefix: it must never run as the app.
   // The window already dropped cookie and scope headers (`envResponseHeaders`).
-  if (request.mode === "navigate" || DOCUMENT_DESTINATIONS.has(request.destination)) {
+  // Only the app may frame it: elsewhere it could be clickjacked or shown as another site's page.
+  if (navigation) {
     const policy = headers.get("content-security-policy");
-    headers.set("content-security-policy", policy ? `${policy}, sandbox` : "sandbox");
+    const ours = "sandbox; frame-ancestors 'self'";
+    headers.set("content-security-policy", policy ? `${policy}, ${ours}` : ours);
   }
   const status = answer.status >= 200 && answer.status <= 599 ? answer.status : 502;
   // A redirect is followed under the app's origin: keep it only inside this environment's prefix.

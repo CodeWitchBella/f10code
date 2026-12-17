@@ -18,7 +18,7 @@ import * as Layer from "effect/Layer";
 import { desktopRenderFramesSupported, renderFrameTarget } from "./desktopRenderFrames";
 
 /** Must equal PROTOCOL in public/f10-sw.js; an older worker then answers 503 until replaced. */
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const SCRIPT_URL = "/f10-sw.js";
 const ANSWER_TIMEOUT_MS = 5_000;
 /** Firefox ends a worker's response streams about 30 s after the worker's last event. */
@@ -33,6 +33,8 @@ type WorkerMessage = {
   readonly path?: string;
   readonly headers?: ReadonlyArray<[string, string]>;
   readonly hasBody?: boolean;
+  /** A top-level or frame load, which any site can start; the worker refuses non-GET ones too. */
+  readonly navigation?: boolean;
 };
 
 const executors = new Map<EnvironmentId, RtcHttpExecutor>();
@@ -160,7 +162,13 @@ const trackInFlight = (delta: 1 | -1) => {
 /** Runs one worker request: head, then a body chunk per "pull" so the reader paces the channel. */
 function serve(message: WorkerMessage, port: MessagePort) {
   const executor = executors.get(message.environmentId);
-  if (executor === undefined || message.protocol !== PROTOCOL || message.path === undefined) {
+  const method = message.method ?? "GET";
+  if (
+    executor === undefined ||
+    message.protocol !== PROTOCOL ||
+    message.path === undefined ||
+    (message.navigation !== false && method !== "GET" && method !== "HEAD")
+  ) {
     port.postMessage({ type: "failed" });
     return;
   }
@@ -229,7 +237,7 @@ function serve(message: WorkerMessage, port: MessagePort) {
 
   executor
     .request({
-      method: message.method ?? "GET",
+      method,
       path: message.path,
       headers: message.headers ?? [],
       body: message.hasBody === true ? requestBody() : undefined,

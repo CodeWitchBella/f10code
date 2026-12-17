@@ -152,7 +152,8 @@ previews, device hub) for that peer's session.
   first-party route prefixes are reachable (compared as the router matches: any case, decoded, cut
   at `;`); credential-minting routes (`/oauth/*`, browser-session,
   websocket-ticket), outside callers (MCP, guest and peer links, webhooks) and browser traces 404
-  before dispatch. Requests are remote for every network check (their host is `rtc.invalid`), but uploads get the direct 2 GiB
+  before dispatch, and an allowed path no route matches 404s instead of reaching the static app.
+  Requests are remote for every network check (their host is `rtc.invalid`), but uploads get the direct 2 GiB
   limit (the RTC `/ws` advertises it too): there is no relay body limit to respect.
 - **The server owns the timeouts.** Node's HTTP server timeouts don't apply; a request body that
   sends nothing for 60 s while it has credit is reset `timeout`. Responses wait on credit
@@ -177,6 +178,11 @@ peer.
   answers share that filter), so nothing the environment serves runs as the app. A
   redirect is kept only if it stays under the same environment's prefix; any other becomes 502,
   since the browser would follow it on the app's origin.
+- **Navigations only read.** Any site can navigate to the prefix (a form POST, a link, a frame),
+  and the channel authorizes as the device with no cookie to withhold, so a forwarded navigation is
+  a CSRF. The worker (and the window, again) refuses non-GET/HEAD navigations with 405, and
+  refuses navigations whose referrer is another origin (a strippable extra layer) or that target
+  the device hub (some of its GETs act upstream; the app only fetches it). Documents also get `frame-ancestors 'self'`: the app frames them.
 - **The worker stays off the app's own loads.** Where static routing exists (Chromium) it routes
   everything outside the prefix to the network at install; elsewhere each app load still starts it.
   Removing the last RTC pairing unregisters it, so only RTC users pay that.
