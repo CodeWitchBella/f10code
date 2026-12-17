@@ -225,11 +225,14 @@ export const proxyRequest = Effect.fn("desktop.protocol.proxyRequest")(function*
   targetUrl.pathname = requestUrl.pathname;
   targetUrl.search = requestUrl.search;
   // The renderer reaches the backend directly with its bearer token. Any document in the default
-  // session can load this scheme, so it must never front the backend or carry cookies.
+  // session can load this scheme, so it must never front the backend or carry cookies. Vite's
+  // editor launcher acts on a blind GET (Connect mounts it case-insensitively, as a prefix); `/@fs/`
+  // stays because workspace packages load through it.
   if (
     !(request.method === "GET" || (request.method === "HEAD" && !source.identity)) ||
     isDevProxiedPath(targetUrl.pathname) ||
-    targetUrl.pathname === DESKTOP_FRONTEND_WATCH_PATH
+    targetUrl.pathname === DESKTOP_FRONTEND_WATCH_PATH ||
+    targetUrl.pathname.toLowerCase().startsWith("/__open-in-editor")
   ) {
     return new Response(null, { status: 404 });
   }
