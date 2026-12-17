@@ -1208,7 +1208,8 @@ export const make = Effect.gen(function* () {
         ),
       );
       const offeredLabel = clampLength(label?.trim() ?? "", RTC_CLIENT_LABEL_MAX_LENGTH);
-      const clientLabel = grant.label ?? (offeredLabel || undefined);
+      // The name typed on the device wins; the link's label is the fallback.
+      const clientLabel = offeredLabel || grant.label;
       // The token it mints is dropped: an RTC device holds keys, not a bearer credential.
       const issued = yield* sessions
         .issue({

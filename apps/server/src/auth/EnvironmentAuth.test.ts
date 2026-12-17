@@ -359,7 +359,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           { proofKeyThumbprint: dpopKey.thumbprint },
         );
 
-        const link = yield* serverAuth.issuePairingCredential({ scopes: ["orchestration:read"] });
+        const link = yield* serverAuth.issuePairingCredential({
+          scopes: ["orchestration:read"],
+          label: "Link label",
+        });
         const [pairingLink] = (yield* serverAuth.listRtcPairingLinks()).filter(
           (candidate) => candidate.id === link.id,
         );
