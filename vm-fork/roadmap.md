@@ -91,6 +91,10 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
 - **Agent HTML can't `fetch()` its own files**, over direct HTTP or an encrypted connection (tags
   such as script, link and img work). Allow it once a safe CORS path exists, e.g. the server sending
   `Access-Control-Allow-Origin: null` on HTML-grant assets, for direct HTTP and `f10render` alike.
+- **Device-hub WebRTC streams over an encrypted connection.** Hosts that stream only over WebRTC
+  show the "not available over this connection" label, since their media needs a network path to
+  the host. Carrying the hub's WebRTC signaling over the encrypted channel would lift it; it needs
+  its own security review first.
 
 ## Speed, last
 
