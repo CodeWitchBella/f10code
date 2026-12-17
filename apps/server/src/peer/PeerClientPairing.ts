@@ -11,6 +11,7 @@ import {
   PeerLinkError,
   type PeerLinkLinkPairingInput,
 } from "@t3tools/contracts";
+import { clampLength } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -135,12 +136,16 @@ const makeIssuer = Effect.gen(function* () {
         message: "The client holds no access a pairing could carry.",
       });
     }
-    const clientLabel = Array.from(request.clientLabel).slice(0, CLIENT_LABEL_MAX_LENGTH).join("");
+    const suffix = ` · via ${via}`;
+    const clientLabel = clampLength(
+      request.clientLabel,
+      Math.max(0, CLIENT_LABEL_MAX_LENGTH - suffix.length),
+    );
     const issued = yield* auth
       .createPairingLink({
         scopes,
         ttl: CLIENT_PAIRING_TTL,
-        label: `${clientLabel} · via ${via}`,
+        label: `${clientLabel}${suffix}`,
       })
       .pipe(Effect.catchTags({ ManagedPolicyRefusedError: refusedByPolicy }));
     return { credential: issued.credential, expiresAt: issued.expiresAt };
