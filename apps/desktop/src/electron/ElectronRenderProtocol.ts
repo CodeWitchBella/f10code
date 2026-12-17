@@ -3,7 +3,7 @@ import type {
   DesktopRenderFrameReply,
   DesktopRenderFrameRequest,
 } from "@t3tools/contracts";
-import { DESKTOP_RENDER_FRAME_SCHEME } from "@t3tools/shared/devProxy";
+import { DESKTOP_RENDER_FRAME_SCHEME, envResponseHeaders } from "@t3tools/shared/devProxy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -91,8 +91,7 @@ export async function forwardRenderFrameRequest(
     cancel();
     return empty(head === null ? 503 : 502);
   }
-  const headers = new Headers(head.headers as Array<[string, string]>);
-  headers.delete("set-cookie");
+  const headers = new Headers(envResponseHeaders(head.headers as Array<[string, string]>));
   // The frames' own sandbox, again for a render loaded top-level (no allow-same-origin either way).
   headers.append("content-security-policy", RENDER_FRAME_SANDBOX);
   const status = head.status;

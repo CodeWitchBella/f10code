@@ -169,8 +169,9 @@ there by handing each one to a window with a channel for that environment; worke
 peer.
 
 - **Env content is same-origin with the app under the prefix.** The worker forces
-  `Content-Security-Policy: sandbox` (on top of the server's) on every document it serves and strips
-  `Set-Cookie` and `Service-Worker-Allowed`, so nothing the environment serves runs as the app. A
+  `Content-Security-Policy: sandbox` (on top of the server's) on every document it serves, and the
+  window drops `Set-Cookie` and `Service-Worker-Allowed` before answering it (desktop's `f10render`
+  answers share that filter), so nothing the environment serves runs as the app. A
   redirect is kept only if it stays under the same environment's prefix; any other becomes 502,
   since the browser would follow it on the app's origin.
 - **The worker stays off the app's own loads.** Where static routing exists (Chromium) it routes

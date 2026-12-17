@@ -8,7 +8,11 @@ import type {
   EnvironmentId,
 } from "@t3tools/contracts";
 import { RtcHttpBridge, type RtcHttpExecutor } from "@t3tools/client-runtime/rtc";
-import { DESKTOP_RENDER_FRAME_MESSAGE, RTC_ENV_HTTP_PATH_PREFIX } from "@t3tools/shared/devProxy";
+import {
+  DESKTOP_RENDER_FRAME_MESSAGE,
+  envResponseHeaders,
+  RTC_ENV_HTTP_PATH_PREFIX,
+} from "@t3tools/shared/devProxy";
 import * as Layer from "effect/Layer";
 
 import { desktopRenderFramesSupported, renderFrameTarget } from "./desktopRenderFrames";
@@ -233,7 +237,11 @@ function serve(message: WorkerMessage, port: MessagePort) {
     })
     .then((response) => {
       if (finished) return void response.body?.cancel().catch(() => undefined);
-      port.postMessage({ type: "head", status: response.status, headers: [...response.headers] });
+      port.postMessage({
+        type: "head",
+        status: response.status,
+        headers: envResponseHeaders(response.headers),
+      });
       if (response.body === null) return finish();
       reader = response.body.getReader();
     }, fail);
@@ -307,7 +315,11 @@ function serveRenderFrame(request: DesktopRenderFrameRequest, port: MessagePort)
       (response) => {
         if (abort.signal.aborted) return void response.body?.cancel().catch(() => undefined);
         reader = response.body?.getReader();
-        reply({ type: "head", status: response.status, headers: [...response.headers] });
+        reply({
+          type: "head",
+          status: response.status,
+          headers: envResponseHeaders(response.headers),
+        });
         if (reader !== undefined) return;
         reply({ type: "end" });
         port.close();

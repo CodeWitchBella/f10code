@@ -14,6 +14,23 @@ export const DESKTOP_RENDER_FRAME_MESSAGE = "f10:render-frame-request";
 /** Tags the preload's `window.postMessage` that hands the app window a preview tunnel pipe. */
 export const DESKTOP_PREVIEW_PIPE_MESSAGE = "f10:preview-pipe";
 
+// Environment content is same-origin with the app under the RTC prefix: it must never set the
+// app's cookies or widen the Service Worker's scope.
+const DROPPED_ENV_RESPONSE_HEADERS = new Set([
+  "set-cookie",
+  "set-cookie2",
+  "service-worker-allowed",
+]);
+
+/** An environment response's headers as the app's Service Worker or a render frame may serve them. */
+export function envResponseHeaders(
+  headers: Iterable<readonly [string, string]>,
+): Array<[string, string]> {
+  return Array.from(headers, ([name, value]): [string, string] => [name, value]).filter(
+    ([name]) => !DROPPED_ENV_RESPONSE_HEADERS.has(name.toLowerCase()),
+  );
+}
+
 export function isAppReservedPath(pathname: string): boolean {
   return pathname === "/__f10" || pathname.startsWith(APP_RESERVED_PATH_PREFIX);
 }

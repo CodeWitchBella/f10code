@@ -235,11 +235,8 @@ async function forward(request, client, environmentId, envPrefix, path) {
     throw error;
   }
   const headers = new Headers(answer.headers);
-  // The env's content is same-origin with the app under this prefix: it must never run as the app,
-  // set the app's cookies, or widen this worker's scope.
-  headers.delete("set-cookie");
-  headers.delete("set-cookie2");
-  headers.delete("service-worker-allowed");
+  // The env's content is same-origin with the app under this prefix: it must never run as the app.
+  // The window already dropped cookie and scope headers (`envResponseHeaders`).
   if (request.mode === "navigate" || DOCUMENT_DESTINATIONS.has(request.destination)) {
     const policy = headers.get("content-security-policy");
     headers.set("content-security-policy", policy ? `${policy}, sandbox` : "sandbox");
