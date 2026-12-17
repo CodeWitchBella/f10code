@@ -11,10 +11,11 @@ const LIVENESS_MS = 2000;
 const CHUNK_BYTES = 64 * 1024;
 const DOCUMENT_DESTINATIONS = new Set(["document", "iframe", "frame", "embed", "object"]);
 /**
- * Some device hub GETs act upstream (WebRTC offer/close), and the app only fetches it: never a
- * navigation. Matched decoded and in any case, as the server's router does.
+ * The only paths the app opens in a tab or frame (assets, preview downloads); every other
+ * navigation is refused. Matched on the raw path, as literal as the app writes it. The window's
+ * NAVIGABLE_PATH in serviceWorkerBridge.ts must be the same (its browser test checks).
  */
-const NAVIGATION_REFUSED_PREFIX = /^\/api\/device-hub(?:[/;]|$)/i;
+const NAVIGABLE_PATH = /^\/api\/(?:assets\/|preview-stream\/download$)/;
 /** clientId -> environment ids that window serves, as of its last probe answer. Lost on restart. */
 const served = new Map();
 
@@ -65,14 +66,6 @@ const plain = (status, text) =>
 const isNavigation = (request) =>
   request.mode === "navigate" || DOCUMENT_DESTINATIONS.has(request.destination);
 
-const navigationRefused = (path) => {
-  try {
-    return NAVIGATION_REFUSED_PREFIX.test(decodeURI(path));
-  } catch {
-    return true;
-  }
-};
-
 const fromAnotherSite = (request) => {
   try {
     return request.referrer !== "" && new URL(request.referrer).origin !== self.location.origin;
@@ -95,11 +88,11 @@ async function respond(event, url) {
   const path = `${rest.slice(slash)}${url.search}`;
   const retryable = event.request.method === "GET" || event.request.method === "HEAD";
   // Any site can navigate here (a form POST, a link, a frame), and the channel authorizes as this
-  // device with no cookie to withhold: navigations only read, and only from the app's own pages.
+  // device with no cookie to withhold: navigations only read what the app itself opens, from its pages.
   // A referrer can be stripped, so the method rule is what stops a cross-site POST.
   const navigation = isNavigation(event.request);
   if (navigation && !retryable) return plain(405, "Method Not Allowed");
-  if (navigation && (fromAnotherSite(event.request) || navigationRefused(rest.slice(slash)))) {
+  if (navigation && (fromAnotherSite(event.request) || !NAVIGABLE_PATH.test(rest.slice(slash)))) {
     return plain(403, "Forbidden");
   }
   let gone;

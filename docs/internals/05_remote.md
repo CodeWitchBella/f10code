@@ -180,9 +180,11 @@ peer.
   since the browser would follow it on the app's origin.
 - **Navigations only read.** Any site can navigate to the prefix (a form POST, a link, a frame),
   and the channel authorizes as the device with no cookie to withhold, so a forwarded navigation is
-  a CSRF. The worker (and the window, again) refuses non-GET/HEAD navigations with 405, and
-  refuses navigations whose referrer is another origin (a strippable extra layer) or that target
-  the device hub (some of its GETs act upstream; the app only fetches it). Documents also get `frame-ancestors 'self'`: the app frames them.
+  a CSRF. The worker (and the window, again) refuses non-GET/HEAD navigations with 405. It
+  refuses with 403 navigations whose referrer is another origin (a strippable extra layer) and,
+  in the window too, any navigation outside the paths the app opens in a tab or frame (assets,
+  preview downloads), so a GET added later is never navigable by accident. Documents also get
+  `frame-ancestors 'self'`: the app frames them.
 - **The worker stays off the app's own loads.** Where static routing exists (Chromium) it routes
   everything outside the prefix to the network at install; elsewhere each app load still starts it.
   Removing the last RTC pairing unregisters it, so only RTC users pay that.

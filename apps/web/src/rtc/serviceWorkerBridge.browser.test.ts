@@ -10,7 +10,7 @@ import { DESKTOP_RENDER_FRAME_MESSAGE } from "@t3tools/shared/devProxy";
 import { vi } from "vite-plus/test";
 
 import { renderFrameUrl } from "./desktopRenderFrames";
-import { layer } from "./serviceWorkerBridge";
+import { layer, NAVIGABLE_PATH } from "./serviceWorkerBridge";
 
 const environmentId = EnvironmentId.make("sw-test-env");
 
@@ -43,7 +43,7 @@ it.effect("opens an environment's document sandboxed, without its cookies", () =
       (detach) => Effect.sync(detach),
     );
     expect(yield* Effect.promise(() => ready.promise)).toBe(true);
-    const url = `${bridge.baseUrl(environmentId)}page.html`;
+    const url = `${bridge.baseUrl(environmentId)}api/assets/tok.sig/page.html`;
     const text = yield* Effect.promise(() => browserLoad(url));
     expect(text).toContain("env document");
 
@@ -133,7 +133,7 @@ it.effect("serves desktop render frames only from their grant, GET and HEAD only
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
-it.effect("refuses non-GET navigations and still lets the app frame documents", () =>
+it.effect("refuses navigations the app never makes and still lets it frame assets", () =>
   Effect.gen(function* () {
     const methods: Array<string> = [];
     const documentExecutor: RtcHttpExecutor = {
@@ -182,10 +182,21 @@ it.effect("refuses non-GET navigations and still lets the app frame documents", 
     expect(target.contentDocument?.body.textContent).toBe("Method Not Allowed");
     expect(methods).toEqual([]);
 
+    // A GET the app only fetches is never a navigation, even from the app's own page.
+    const json = yield* element("iframe");
+    yield* loaded(json, () => (json.src = `${base}api/orchestration/snapshot`));
+    expect(json.contentDocument?.body.textContent).toBe("Forbidden");
+    expect(methods).toEqual([]);
+
     // `frame-ancestors 'self'` still lets the app frame it (a rendered one shows its child frame).
     const own = yield* element("iframe");
-    yield* loaded(own, () => (own.src = `${base}doc.html`));
+    yield* loaded(own, () => (own.src = `${base}api/assets/tok.sig/doc.html`));
     expect(own.contentWindow?.length).toBe(1);
     expect(methods).toEqual(["GET"]);
+
+    // The worker can't import the window's rule, so it carries the same one.
+    const worker = yield* Effect.promise(() => browserLoad("/f10-sw.js"));
+    expect(worker).toContain(`const NAVIGABLE_PATH = ${NAVIGABLE_PATH};`);
+    expect(NAVIGABLE_PATH.test("/api/preview-stream/download")).toBe(true);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );

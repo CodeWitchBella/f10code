@@ -23,6 +23,8 @@ const SCRIPT_URL = "/f10-sw.js";
 const ANSWER_TIMEOUT_MS = 5_000;
 /** Firefox ends a worker's response streams about 30 s after the worker's last event. */
 const KEEPALIVE_INTERVAL_MS = 10_000;
+/** What the app opens in a tab or frame; must equal NAVIGABLE_PATH in public/f10-sw.js. */
+export const NAVIGABLE_PATH = /^\/api\/(?:assets\/|preview-stream\/download$)/;
 
 type WorkerMessage = {
   readonly f10: "sw";
@@ -33,7 +35,7 @@ type WorkerMessage = {
   readonly path?: string;
   readonly headers?: ReadonlyArray<[string, string]>;
   readonly hasBody?: boolean;
-  /** A top-level or frame load, which any site can start; the worker refuses non-GET ones too. */
+  /** A top-level or frame load, which any site can start; refused unless GET of a NAVIGABLE_PATH. */
   readonly navigation?: boolean;
 };
 
@@ -167,7 +169,9 @@ function serve(message: WorkerMessage, port: MessagePort) {
     executor === undefined ||
     message.protocol !== PROTOCOL ||
     message.path === undefined ||
-    (message.navigation !== false && method !== "GET" && method !== "HEAD")
+    (message.navigation !== false &&
+      ((method !== "GET" && method !== "HEAD") ||
+        !NAVIGABLE_PATH.test(message.path.split("?", 1)[0]!)))
   ) {
     port.postMessage({ type: "failed" });
     return;
