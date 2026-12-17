@@ -88,6 +88,9 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   pair-offer carry the old kid with an old-key signature so the host revokes it.
 - **`f10 pair --rtc` links take 8–14 s to pair** (10 s reconcile timer). Have the CLI nudge the
   running server, or shorten the timer while a CLI link is open.
+- **Agent HTML can't `fetch()` its own files**, over direct HTTP or an encrypted connection (tags
+  such as script, link and img work). Allow it once a safe CORS path exists, e.g. the server sending
+  `Access-Control-Allow-Origin: null` on HTML-grant assets, for direct HTTP and `f10render` alike.
 
 ## Speed, last
 
