@@ -15768,6 +15768,8 @@
     },
     ", der die Verbindung nicht lesen kann."
   ],
+  "af181f3778113cf3": "Darüber noch nicht verfügbar: MCP-Apps und Gerätestreams, die nur WebRTC anbieten.",
+  "d03470d367ca5778": "Darüber noch nicht verfügbar: HTML-Renderings und HTML-Dateivorschauen, MCP-Apps und Gerätestreams, die nur WebRTC anbieten.",
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Füge hier eine vollständige Kopplungs-URL ein, um beide Felder automatisch auszufüllen.",
   "5cb52026e1ff75f1": "SSH-Host oder Alias",
@@ -18927,7 +18929,7 @@
   "50c0b8e15e4edaf2": "Befehle konnten nicht kopiert werden",
   "93d9146defc055e3": "Signalisierung konnte nicht getestet werden",
   "b3d0bcac7d6df719": "Der Test lief nicht.",
-  "c233d668dd6e5505": "Erreiche diese Umgebung von gekoppelten Geräten über eine direkte verschlüsselte Verbindung, eingerichtet über deinen eigenen ntfy-Server. Chats, Terminals, Dateien, Bilder, Browser-Vorschauen und Sprache funktionieren; Agenten-HTML in der Web-App braucht weiterhin eine direkte Adresse.",
+  "2a056b691046f937": "Erreiche diese Umgebung von gekoppelten Geräten über eine direkte verschlüsselte Verbindung, eingerichtet über deinen eigenen ntfy-Server. Chats, Terminals, Dateien, Bilder, Browser-Vorschauen und Sprache funktionieren. MCP-Apps und Gerätestreams, die nur WebRTC anbieten, brauchen weiterhin eine direkte Adresse, ebenso Agenten-HTML in der Web-App.",
   "360f04158e2770a2": "Verschlüsselte Verbindungen erlauben",
   "1c0f2bb184fe4991": "Ende-zu-Ende-verschlüsselte Verbindungen erlauben",
   "18ab8983202b97d0": "ntfy-Server",

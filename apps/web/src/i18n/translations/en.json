@@ -15568,6 +15568,8 @@
     },
     ", which can't read the connection."
   ],
+  "af181f3778113cf3": "Not available over it yet: MCP apps and device streams that only offer WebRTC.",
+  "d03470d367ca5778": "Not available over it yet: HTML renders and HTML file previews, MCP apps, and device streams that only offer WebRTC.",
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Paste a full pairing URL here to fill both fields automatically.",
   "5cb52026e1ff75f1": "SSH host or alias",
@@ -18697,7 +18699,7 @@
   "50c0b8e15e4edaf2": "Could not copy commands",
   "93d9146defc055e3": "Could not test signaling",
   "b3d0bcac7d6df719": "The test did not run.",
-  "c233d668dd6e5505": "Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats, terminals, files, images, browser previews and voice work; agent HTML in the web app still needs a direct address.",
+  "2a056b691046f937": "Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats, terminals, files, images, browser previews and voice work. MCP apps and device streams that only offer WebRTC still need a direct address, and so does agent HTML in the web app.",
   "360f04158e2770a2": "Allow encrypted connections",
   "1c0f2bb184fe4991": "Allow end-to-end encrypted connections",
   "18ab8983202b97d0": "ntfy server",

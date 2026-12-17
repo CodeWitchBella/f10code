@@ -520,7 +520,7 @@ export function RtcRemoteAccessSettings({
           <T>Experimental</T>
         </Badge>
       }
-      description={gt`Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats, terminals, files, images, browser previews and voice work; agent HTML in the web app still needs a direct address.`}
+      description={gt`Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. Chats, terminals, files, images, browser previews and voice work. MCP apps and device streams that only offer WebRTC still need a direct address, and so does agent HTML in the web app.`}
     >
       <SettingsRow
         title={gt`Allow encrypted connections`}

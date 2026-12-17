@@ -70,6 +70,7 @@ import {
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { savedEncryptedPairingLabel } from "~/rtc/rtcRepair";
+import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 
 const SSH_PROTOCOL_NAME = "SSH";
 const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
@@ -470,7 +471,15 @@ export function AddEnvironmentDialog({
               <Var>{ntfyHost}</Var>
             </span>
             , which can't read the connection.
-          </T>
+          </T>{" "}
+          {desktopRenderFramesSupported() ? (
+            <T>Not available over it yet: MCP apps and device streams that only offer WebRTC.</T>
+          ) : (
+            <T>
+              Not available over it yet: HTML renders and HTML file previews, MCP apps, and device
+              streams that only offer WebRTC.
+            </T>
+          )}
         </p>
       </div>
       <label className="block">

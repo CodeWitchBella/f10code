@@ -17073,6 +17073,8 @@
     },
     ", który nie może odczytać połączenia."
   ],
+  "af181f3778113cf3": "Jeszcze niedostępne przez to połączenie: aplikacje MCP i strumienie urządzeń oferujące tylko WebRTC.",
+  "d03470d367ca5778": "Jeszcze niedostępne przez to połączenie: renderowany HTML i podglądy plików HTML, aplikacje MCP oraz strumienie urządzeń oferujące tylko WebRTC.",
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Wklej tutaj pełny adres URL parowania, aby wypełnić oba pola automatycznie.",
   "5cb52026e1ff75f1": "Host SSH lub alias",
@@ -20314,7 +20316,7 @@
   "50c0b8e15e4edaf2": "Nie udało się skopiować poleceń",
   "93d9146defc055e3": "Nie udało się przetestować sygnalizacji",
   "b3d0bcac7d6df719": "Test się nie uruchomił.",
-  "c233d668dd6e5505": "Łącz się z tym środowiskiem ze sparowanych urządzeń przez bezpośrednie szyfrowane połączenie, zestawiane przez Twój własny serwer ntfy. Czaty, terminale, pliki, obrazy, podglądy przeglądarki i głos działają; HTML agentów w aplikacji webowej nadal wymaga bezpośredniego adresu.",
+  "2a056b691046f937": "Łącz się z tym środowiskiem ze sparowanych urządzeń przez bezpośrednie szyfrowane połączenie, zestawiane przez Twój własny serwer ntfy. Czaty, terminale, pliki, obrazy, podglądy przeglądarki i głos działają. Aplikacje MCP i strumienie urządzeń oferujące tylko WebRTC nadal wymagają bezpośredniego adresu, podobnie jak HTML agentów w aplikacji webowej.",
   "360f04158e2770a2": "Zezwalaj na szyfrowane połączenia",
   "1c0f2bb184fe4991": "Zezwalaj na połączenia szyfrowane end-to-end",
   "18ab8983202b97d0": "Serwer ntfy",

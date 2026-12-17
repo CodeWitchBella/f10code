@@ -15668,6 +15668,8 @@
     },
     ", som inte kan läsa anslutningen."
   ],
+  "af181f3778113cf3": "Ännu inte tillgängligt via den: MCP-appar och enhetsströmmar som bara erbjuder WebRTC.",
+  "d03470d367ca5778": "Ännu inte tillgängligt via den: HTML-renderingar och förhandsvisningar av HTML-filer, MCP-appar och enhetsströmmar som bara erbjuder WebRTC.",
   "e147ee6a5a38e6cd": "Värd",
   "5e11277c0af743da": "Klistra in en fullständig parkopplings-URL här för att fylla i båda fälten automatiskt.",
   "5cb52026e1ff75f1": "SSH-värd eller alias",
@@ -18787,7 +18789,7 @@
   "50c0b8e15e4edaf2": "Kunde inte kopiera kommandona",
   "93d9146defc055e3": "Kunde inte testa signaleringen",
   "b3d0bcac7d6df719": "Testet kördes inte.",
-  "c233d668dd6e5505": "Nå den här miljön från parkopplade enheter via en direkt krypterad anslutning, som sätts upp via din egen ntfy-server. Chattar, terminaler, filer, bilder, webbläsarförhandsvisningar och röst fungerar; agenters HTML i webbappen behöver fortfarande en direkt adress.",
+  "2a056b691046f937": "Nå den här miljön från parkopplade enheter via en direkt krypterad anslutning, som sätts upp via din egen ntfy-server. Chattar, terminaler, filer, bilder, webbläsarförhandsvisningar och röst fungerar. MCP-appar och enhetsströmmar som bara erbjuder WebRTC behöver fortfarande en direkt adress, liksom agenters HTML i webbappen.",
   "360f04158e2770a2": "Tillåt krypterade anslutningar",
   "1c0f2bb184fe4991": "Tillåt end-to-end-krypterade anslutningar",
   "18ab8983202b97d0": "ntfy-server",
