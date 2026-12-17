@@ -165,6 +165,9 @@ jobs:
       - name: Build JS bundle
         run: vp run build:desktop:bundle
 
+      - name: Verify preload bundle output
+        run: node apps/desktop/scripts/verify-preload-bundle.mjs
+
       - name: Stage web asset manifest
         run: |
           manifest=apps/server/dist/client/.vite/manifest.json
