@@ -178,6 +178,17 @@ peer.
 - **Sandboxed documents can't use it.** A `sandbox`-attribute frame, and the subresources of a
   CSP-sandboxed document, bypass the worker in every engine, so agent HTML (renders, HTML file
   previews, MCP apps) stays labelled on web routes over RTC.
+- **Desktop runs the same worker.** `f10code`/`f10code-dev` allow Service Workers, so env HTTP needs
+  no extra scheme. A separate `f10env` scheme was rejected: Electron 44 skips CORS on `corsEnabled`
+  `protocol.handle` schemes, so any page in the session could read it. For the same reason no
+  desktop scheme is `corsEnabled` (the dev proxy also serves only GET/HEAD, never backend paths).
+- **Desktop renders agent HTML from `f10render://<grantId>/`** ([`ElectronRenderProtocol.ts`](../../apps/desktop/src/electron/ElectronRenderProtocol.ts),
+  [`desktopRenderFrames.ts`](../../apps/web/src/rtc/desktopRenderFrames.ts)). Main forwards each
+  GET/HEAD over a `MessageChannelMain` port to the app window, which serves it on the channel. A
+  grant id is random and stands for one environment and one asset token's prefix, so a frame
+  reaches only its own files and never sees the token. Frames stay opaque (no
+  `allow-same-origin`) and the scheme is not `corsEnabled`, so frames and other pages can't read
+  each other's grants or the app. MCP apps keep their label.
 - **HTTP counts as available only once the worker controls the page** and answered a ping with the
   page's protocol version. A hard reload leaves the page uncontrolled until it asks the worker to
   claim it; an old worker after an update answers mismatched pages 503 until it is replaced.
