@@ -118,6 +118,7 @@ import { useComposerHandleContext } from "~/composerHandleContext";
 import { fileAttachmentTooLargeMessage } from "@t3tools/client-runtime/state/attachments";
 import { observeResize } from "~/lib/observeResize";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { startEnvironmentFileSave } from "~/lib/saveEnvironmentFile";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 type SavedCaptureArtifact = Pick<
@@ -160,12 +161,17 @@ function ServerTabFileNotShown(props: {
     <PreviewFileNotShown
       url={props.url}
       fileName={props.download.fileName}
-      downloadUrl={
+      onDownload={
         access
-          ? previewStreamDownloadUrl(
-              { access, threadId: props.threadRef.threadId, tabId: props.tabId },
-              props.download.id,
-            )
+          ? () =>
+              startEnvironmentFileSave(
+                props.threadRef.environmentId,
+                previewStreamDownloadUrl(
+                  { access, threadId: props.threadRef.threadId, tabId: props.tabId },
+                  props.download.id,
+                ),
+                props.download.fileName,
+              )
           : null
       }
       onOpen={() => void localApi?.shell.openExternal(props.url).catch(() => undefined)}
