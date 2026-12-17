@@ -10,14 +10,18 @@ import {
   encodeReset,
   INITIAL_CREDIT,
   MAX_DATA_BYTES,
+  MAX_OPEN_REQUESTS,
   MAX_OPEN_STREAMS,
   SEND_WINDOW_BYTES,
 } from "@t3tools/shared/rtc/httpChannelFrames";
 import type { RtcHttpResetCode } from "@t3tools/contracts";
 
+import { RtcChannelSocket } from "./httpSocket.ts";
+
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
 const BLOB_READ_BYTES = 256 * 1024;
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
+const MAX_OPEN_SOCKETS = MAX_OPEN_STREAMS - MAX_OPEN_REQUESTS;
 
 /** Never a `ReadableStream` handed to `fetch`: Firefox sends "[object ReadableStream]". */
 export type RtcHttpBody = Uint8Array<ArrayBuffer> | Blob | AsyncIterable<Uint8Array>;
@@ -36,6 +40,11 @@ export interface RtcHttpRequest {
 export interface RtcHttpExecutor {
   /** Like `fetch`: rejects with a TypeError when the request fails before its response head. */
   readonly request: (request: RtcHttpRequest) => Promise<Response>;
+  /**
+   * Opens a WebSocket route (path and query, starting with `/`) as a WebSocket-like object. No
+   * ticket: the channel's session authorizes it. Past the socket cap it fails at once.
+   */
+  readonly socket: (path: string, url?: string) => RtcChannelSocket;
   readonly closed: () => boolean;
 }
 
@@ -106,6 +115,7 @@ const expectedLength = (method: string, status: number, headers: Headers) => {
  */
 export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor => {
   const streams = new Map<number, StreamState>();
+  const sockets = new Map<number, RtcChannelSocket>();
   const waitingForSlot: Array<() => void> = [];
   let nextId = 1;
   let rotation = 0;
@@ -131,6 +141,7 @@ export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor =
     if (closed && streams.size === 0 && waitingForSlot.length === 0) return;
     closed = true;
     for (const stream of streams.values()) finish(stream, failure("the channel closed"));
+    for (const socket of sockets.values()) socket.onChannelClosed();
     for (const start of waitingForSlot.splice(0)) start();
   };
 
@@ -197,14 +208,20 @@ export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor =
     );
   };
 
-  /** Sends body DATA round-robin, one frame per stream per turn, while the window has room. */
+  /** Sends DATA round-robin, one frame per stream per turn, while the window has room. */
   const pump = () => {
     while (!closed && channel.bufferedAmount < SEND_WINDOW_BYTES) {
-      const ready = [...streams.values()].filter(
+      const ready: Array<StreamState | RtcChannelSocket> = [...streams.values()].filter(
         (stream) => stream.pending !== undefined && stream.sendCredit > 0 && !stream.localEnded,
       );
+      for (const socket of sockets.values()) if (socket.wantsToSend) ready.push(socket);
       if (ready.length === 0) return;
       const stream = ready[rotation++ % ready.length]!;
+      if (stream instanceof RtcChannelSocket) {
+        const frame = stream.nextFrame();
+        if (frame !== undefined) send(frame);
+        continue;
+      }
       const pending = stream.pending!;
       const size = Math.min(pending.byteLength, MAX_DATA_BYTES, stream.sendCredit);
       send(encodeData(stream.id, pending.subarray(0, size)));
@@ -287,6 +304,8 @@ export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor =
     if (!(data instanceof ArrayBuffer)) return fail();
     const frame = decodeFrame(new Uint8Array(data));
     if (frame === undefined || frame.type === "req" || frame.stream >= nextId) return fail();
+    const socket = sockets.get(frame.stream);
+    if (socket !== undefined) return void socket.onFrame(frame);
     const stream = streams.get(frame.stream);
     // An ended stream's frames were in flight.
     if (stream === undefined || stream.done) return;
@@ -372,11 +391,31 @@ export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor =
     else fill(stream);
   };
 
+  const socketHost = {
+    send,
+    pump,
+    release: (socket: RtcChannelSocket) => {
+      sockets.delete(socket.id);
+    },
+  };
+
+  const openSocket = (path: string, url = path) => {
+    const socket = new RtcChannelSocket(socketHost, nextId++, url);
+    if (closed || sockets.size >= MAX_OPEN_SOCKETS) {
+      queueMicrotask(() => socket.onChannelClosed());
+      return socket;
+    }
+    sockets.set(socket.id, socket);
+    send(encodeRequest(socket.id, { m: "GET", p: path, h: [], ws: true }));
+    return socket;
+  };
+
   return {
     closed: () => closed,
+    socket: openSocket,
     request: (request) =>
       new Promise<Response>((resolve, reject) => {
-        if (streams.size < MAX_OPEN_STREAMS || closed) return start(request, resolve, reject);
+        if (streams.size < MAX_OPEN_REQUESTS || closed) return start(request, resolve, reject);
         const queued = () => {
           request.signal?.removeEventListener("abort", onAbort);
           start(request, resolve, reject);

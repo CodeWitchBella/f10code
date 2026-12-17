@@ -6,6 +6,7 @@ import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 
 import { makeRtcHttpExecutor, type RtcHttpBody, type RtcHttpExecutor } from "./httpExecutor.ts";
+import { RtcChannelSocket } from "./httpSocket.ts";
 import type { RtcPeer } from "./peer.ts";
 
 export class RtcHttpBridge extends Context.Service<
@@ -37,6 +38,11 @@ export interface RtcHttpLink {
     readonly signal?: AbortSignal | undefined;
     readonly onUploadProgress?: ((sentBytes: number) => void) | undefined;
   }) => Promise<Response>;
+  /**
+   * A WebSocket route under the base URL (`ws:`/`wss:` or `http:`/`https:`), carried on the channel
+   * without a ticket. Without an open channel the socket fails at once, like an unreachable host.
+   */
+  readonly webSocket: (url: string) => RtcChannelSocket;
   /** The "http" channel is open and the host's bridge is ready. */
   readonly available: () => boolean;
   readonly subscribe: (listener: () => void) => () => void;
@@ -93,6 +99,9 @@ export const makeRtcHttpLink = (input: {
 
   const pathOf = (url: string) => {
     const parsed = new URL(url, base);
+    if (parsed.protocol === "ws:" || parsed.protocol === "wss:") {
+      parsed.protocol = parsed.protocol === "wss:" ? "https:" : "http:";
+    }
     if (parsed.origin !== base.origin || !parsed.pathname.startsWith(base.pathname)) {
       throw new TypeError("RTC HTTP: the URL is not under this environment's base URL");
     }
@@ -144,6 +153,17 @@ export const makeRtcHttpLink = (input: {
         upload.signal,
         upload.onUploadProgress,
       ),
+    webSocket: (url) => {
+      const current = executor;
+      if (current !== undefined && !current.closed()) return current.socket(pathOf(url), url);
+      const socket = new RtcChannelSocket(
+        { send: () => undefined, pump: () => undefined, release: () => undefined },
+        0,
+        url,
+      );
+      queueMicrotask(() => socket.onChannelClosed());
+      return socket;
+    },
     available: () => ready && executor !== undefined && !executor.closed(),
     subscribe: (listener) => {
       listeners.add(listener);
@@ -197,3 +217,15 @@ export const makeRtcHttpLink = (input: {
 
   return { link, attach };
 };
+
+/**
+ * A WebSocket to an environment route: on an RTC route, a stream on its "http" channel (no
+ * ticket); otherwise the browser's own WebSocket.
+ */
+export const openEnvironmentWebSocket = (
+  prepared: { readonly rtcHttp?: RtcHttpLink | undefined },
+  url: string,
+): WebSocket =>
+  prepared.rtcHttp === undefined
+    ? new WebSocket(url)
+    : (prepared.rtcHttp.webSocket(url) as unknown as WebSocket);

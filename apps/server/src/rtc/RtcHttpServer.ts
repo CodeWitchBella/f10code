@@ -16,6 +16,8 @@ import {
   INITIAL_CREDIT,
   MAX_DATA_BYTES,
   MAX_OPEN_STREAMS,
+  MAX_WS_MESSAGE_BYTES,
+  MAX_WS_OUTBOX_BYTES,
   SEND_WINDOW_BYTES,
   WS_FLAG_MORE,
   WS_FLAG_TEXT,
@@ -47,17 +49,10 @@ const LOW_WATER_BYTES = SEND_WINDOW_BYTES / 2;
 /** A request body that stops arriving while it has credit; Node's server timeouts don't apply. */
 const STALL_TIMEOUT = Duration.seconds(60);
 const STALL_SWEEP = Duration.seconds(5);
-/** A WebSocket message from the client, reassembled. Clients split larger payloads. */
-const MAX_WS_MESSAGE_BYTES = 1024 * 1024;
 /** No client grants more; a larger total is a broken or hostile peer. */
 const MAX_SEND_CREDIT = 2 ** 31;
 /** Credit is granted back once this much is consumed, not per DATA frame. */
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
-/**
- * Messages a route sent on an upgraded socket that the client hasn't taken. Effect's WebSocket
- * writer never waits, so a client that stops granting credit would otherwise grow this forever.
- */
-const MAX_WS_OUTBOX_BYTES = 8 * 1024 * 1024;
 
 // First-party routes only. Credential-minting routes (/oauth/*, /api/auth/browser-session,
 // /api/auth/websocket-ticket*), outside callers (MCP, guest and peer links, webhooks), browser

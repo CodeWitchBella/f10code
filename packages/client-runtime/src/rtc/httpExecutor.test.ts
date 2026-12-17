@@ -5,6 +5,9 @@ import {
   encodeData,
   encodeEnd,
   encodeResponse,
+  encodeWsClose,
+  encodeWsData,
+  decodeWsClose,
   type HttpChannelFrame,
   INITIAL_CREDIT,
   MAX_DATA_BYTES,
@@ -152,5 +155,122 @@ describe("makeRtcHttpExecutor", () => {
     server.channel.close();
     await expect(pending).rejects.toThrow("the channel closed");
     await expect(executor.request({ method: "GET", path: "/b" })).rejects.toThrow("closed");
+  });
+});
+
+describe("RTC channel sockets", () => {
+  const events = (socket: EventTarget) => {
+    const seen: Array<string> = [];
+    for (const type of ["open", "message", "error", "close"]) {
+      socket.addEventListener(type, (event) => {
+        const { data, code } = event as Event & { data?: unknown; code?: number };
+        seen.push(
+          type === "message"
+            ? `message:${typeof data === "string" ? data : new Uint8Array(data as ArrayBuffer).join(",")}`
+            : type === "close"
+              ? `close:${code}`
+              : type,
+        );
+      });
+    }
+    return seen;
+  };
+
+  it("upgrades, reassembles messages both ways, and closes with the server's code", () => {
+    const server = fakeChannel();
+    const executor = makeRtcHttpExecutor(server.channel);
+    const socket = executor.socket("/ws/voice");
+    socket.binaryType = "arraybuffer";
+    const seen = events(socket);
+    expect(server.ofType("req")[0]!.head).toEqual({ m: "GET", p: "/ws/voice", h: [], ws: true });
+    expect(() => socket.send("early")).toThrow();
+
+    server.deliver(encodeResponse(1, { s: 101, h: [] }));
+    server.deliver(encodeWsData(1, true, true, new TextEncoder().encode("hel")));
+    server.deliver(encodeWsData(1, true, false, new TextEncoder().encode("lo")));
+    server.deliver(encodeWsData(1, false, false, Uint8Array.of(1, 2)));
+    socket.send("hi");
+    socket.send(Uint8Array.of(3));
+    expect(server.ofType("data").map((frame) => [...frame.data])).toEqual([
+      [1, 104, 105],
+      [0, 3],
+    ]);
+
+    server.deliver(encodeEnd(1, encodeWsClose(4401, "revoked")));
+    expect(seen).toEqual(["open", "message:hello", "message:1,2", "close:4401"]);
+    // The close handshake answers with the server's code.
+    expect(decodeWsClose(server.ofType("end")[0]!.data)).toEqual({ code: 4401, reason: "" });
+    expect(socket.readyState).toBe(3);
+  });
+
+  it("sends a large message within credit and grants credit only as messages are taken", async () => {
+    const server = fakeChannel();
+    const executor = makeRtcHttpExecutor(server.channel);
+    const socket = executor.socket("/api/preview/tunnel?port=5173");
+    server.deliver(encodeResponse(1, { s: 101, h: [] }));
+    socket.send(bytes(INITIAL_CREDIT + 1000));
+    server.drain();
+    server.drain();
+    server.drain();
+    server.drain();
+    server.drain();
+    // Credit counts each DATA payload, its flags byte included.
+    const sent = () => server.ofType("data").reduce((total, frame) => total + frame.data.length, 0);
+    expect(sent()).toBe(INITIAL_CREDIT);
+    expect(server.ofType("data").every((frame) => frame.data[0] === 2)).toBe(true);
+    server.deliver(encodeCredit(1, 4096));
+    const frames = server.ofType("data");
+    expect(frames.reduce((total, frame) => total + frame.data.length - 1, 0)).toBe(
+      INITIAL_CREDIT + 1000,
+    );
+    expect(frames.at(-1)!.data[0]).toBe(0);
+    expect(socket.bufferedAmount).toBe(0);
+
+    socket.pause();
+    for (let index = 0; index < 4; index += 1) {
+      server.deliver(encodeWsData(1, false, false, bytes(MAX_DATA_BYTES - 1)));
+    }
+    expect(server.ofType("credit")).toEqual([]);
+    socket.resume();
+    expect(server.ofType("credit")).toEqual([{ type: "credit", stream: 1, bytes: INITIAL_CREDIT }]);
+    // Past the credit it granted, the server broke the rules: the stream resets.
+    socket.pause();
+    for (let index = 0; index < 5; index += 1) {
+      server.deliver(encodeWsData(1, false, false, bytes(MAX_DATA_BYTES - 1)));
+    }
+    expect(server.ofType("reset")).toEqual([{ type: "reset", stream: 1, code: "protocol" }]);
+    expect(socket.readyState).toBe(3);
+  });
+
+  it("reports a refused upgrade, a cancelled one, and a closed channel as 1006", async () => {
+    const server = fakeChannel();
+    const executor = makeRtcHttpExecutor(server.channel);
+    const refused = executor.socket("/api/preview/tunnel?port=1");
+    const refusedEvents = events(refused);
+    server.deliver(encodeResponse(1, { s: 502, h: [["x-t3-tunnel-port-refused", "1"]] }));
+    expect(refusedEvents).toEqual(["error", "close:1006"]);
+    expect(refused.refusal?.headers.get("x-t3-tunnel-port-refused")).toBe("1");
+    expect(server.ofType("reset")).toEqual([{ type: "reset", stream: 1, code: "cancel" }]);
+
+    const cancelled = executor.socket("/ws/voice");
+    const cancelledEvents = events(cancelled);
+    cancelled.close();
+    expect(cancelledEvents).toEqual(["error", "close:1006"]);
+    expect(server.ofType("reset").at(-1)).toEqual({ type: "reset", stream: 2, code: "cancel" });
+
+    const open = executor.socket("/ws/voice");
+    const openEvents = events(open);
+    server.deliver(encodeResponse(3, { s: 101, h: [] }));
+    open.close(1000);
+    expect(server.ofType("end").at(-1)).toEqual({
+      type: "end",
+      stream: 3,
+      data: encodeWsClose(1000),
+    });
+    const lost = executor.socket("/ws/voice");
+    const lostEvents = events(lost);
+    server.channel.close();
+    expect(openEvents).toEqual(["open", "error", "close:1006"]);
+    expect(lostEvents).toEqual(["error", "close:1006"]);
   });
 });

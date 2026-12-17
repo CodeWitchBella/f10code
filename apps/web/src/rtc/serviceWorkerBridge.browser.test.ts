@@ -16,6 +16,9 @@ const environmentId = EnvironmentId.make("sw-test-env");
 
 const executor: RtcHttpExecutor = {
   closed: () => false,
+  socket: () => {
+    throw new Error("not used");
+  },
   // Not a Response: its constructor would drop the Set-Cookie before the worker could.
   request: async () =>
     ({
@@ -68,6 +71,7 @@ it.effect("serves desktop render frames only from their grant, GET and HEAD only
     const requests: Array<{ readonly method: string; readonly path: string }> = [];
     const renderExecutor: RtcHttpExecutor = {
       closed: () => false,
+      socket: executor.socket,
       request: async ({ method, path }) => {
         requests.push({ method, path });
         return new Response("body{}", { headers: { "content-type": "text/css" } });
