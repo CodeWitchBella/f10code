@@ -135,9 +135,11 @@ previews, device hub) for that peer's session.
   both sides sent END, or either sent RESET; frames for an ended stream are ignored. Malformed
   frames, a non-increasing REQ id, a frame the sender's role may not send, and an id never opened
   close the channel; a frame breaking only its stream's rules (DATA past credit or after END) resets
-  it `protocol`. At most 32 open streams per channel (`refused` past that). When the server ENDs
-  first, the client stops sending and ENDs too. WebSocket upgrades are streams with `ws: true`: RES
-  101, then one message per DATA (`u8 flags`, text and more-follows), END carries the close code.
+  it `protocol`. At most 128 open streams per channel (`refused` past that); the client keeps
+  plain requests to 32 so long-lived sockets (preview tunnel connections) can't starve them. When
+  the server ENDs first, the client stops sending and ENDs too. WebSocket upgrades are streams with
+  `ws: true`: RES 101, then one message per DATA (`u8 flags`, text and more-follows), END carries
+  the close code. Credit counts the flags byte.
 - **In-process dispatch, never loopback.** Requests run through the server's own router with a
   context reference (`RtcChannelRequest`) that `EnvironmentAuth` answers before any credential, so
   every route's scope check applies unchanged. A loopback hop would make every request look local.
@@ -189,6 +191,11 @@ peer.
   reaches only its own files and never sees the token. Frames stay opaque (no
   `allow-same-origin`) and the scheme is not `corsEnabled`, so frames and other pages can't read
   each other's grants or the app. MCP apps keep their label.
+- **WebSockets never touch the worker** (it can't intercept them). Voice, the server browser stream
+  and the device hub open their routes as streams on the page's own channel
+  ([`httpSocket.ts`](../../packages/client-runtime/src/rtc/httpSocket.ts)), with no ticket: the
+  channel's session authorizes them. They still count as unavailable while HTTP does, so one flag
+  gates every RTC feature.
 - **HTTP counts as available only once the worker controls the page** and answered a ping with the
   page's protocol version. A hard reload leaves the page uncontrolled until it asks the worker to
   claim it; an old worker after an update answers mismatched pages 503 until it is replaced.
@@ -218,6 +225,14 @@ through `/api/preview/tunnel` on the environment's own origin:
   listeners serve only connections the system attributes to the current OS user (`/proc/net/tcp`
   on Linux, `lsof` on macOS), and a connection whose owner cannot be read is refused. On Windows
   the listeners do not check the owner.
+- **Over RTC the app window carries each connection.** Main can't reach an RTC environment, so the
+  window answers the access request with a pipe marker and main hands it a `MessageChannelMain`
+  port per connection ([`RendererPipe.ts`](../../apps/desktop/src/preview/RendererPipe.ts),
+  [`desktopPreviewPipe.ts`](../../apps/web/src/rtc/desktopPreviewPipe.ts)); the window opens the
+  tunnel as a socket on its channel. Bytes are copied (main's ports drop transfers), and each side
+  keeps at most 1 MiB unacknowledged, so a slow page or environment holds the other end back as
+  the direct tunnel's socket does. No window means the connection is refused. Port forwards and
+  the same-machine probe take the same path.
 
 ## Access and process ownership are separate
 

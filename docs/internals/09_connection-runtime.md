@@ -43,8 +43,8 @@ with HTTP available, so gates that read `preparedHttpAvailable` follow it. `leas
 without HTTP, so host and descriptor checks never go over the channel. While HTTP is off, the
 [HTTP helper](../../packages/client-runtime/src/state/environmentHttpAuth.ts) fails at once with
 `RemoteEnvironmentHttpUnavailableError` and features label themselves; nothing falls back to a
-network address. Over the channel the route still has no WebSocket routes and, on the web, no agent
-HTML: those features check `preparedRtcLimited`.
+network address. WebSocket routes open on the channel too (`rtcHttp.webSocket`, no ticket); only
+agent HTML on the web stays out, behind `connectionRtcLimited`.
 
 - **The base URL names the app, not the environment.** It is the app's same-origin prefix
   `/__f10/env/<id>/`, so hostname checks read `preparedHostname` (null on RTC) and URL builders keep
