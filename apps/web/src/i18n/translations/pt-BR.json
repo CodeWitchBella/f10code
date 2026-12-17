@@ -15772,7 +15772,7 @@
   "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
   "6376c778fad07067": "Informe o host do backend e um código de pareamento.",
   "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
-  "1c944cd0d835d005": [
+  "2c6defeabc6fb938": [
     "Pareamento criptografado de ponta a ponta. A sinalização passa por ",
     {
       "t": "span",
@@ -15782,7 +15782,7 @@
         "v": "v"
       }
     },
-    ", que não consegue ler a conexão. Prévias do navegador e voz ainda não estão disponíveis por ela."
+    ", que não consegue ler a conexão."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Cole uma URL de pareamento completa aqui para preencher os dois campos automaticamente.",
@@ -18928,7 +18928,7 @@
   "50c0b8e15e4edaf2": "Não foi possível copiar os comandos",
   "93d9146defc055e3": "Não foi possível testar a sinalização",
   "b3d0bcac7d6df719": "O teste não foi executado.",
-  "94158ca57245db97": "Acesse este ambiente a partir de dispositivos pareados por uma conexão direta criptografada, estabelecida pelo seu próprio servidor ntfy. Chats, terminais, arquivos e imagens funcionam; prévias do navegador e voz ainda precisam de um endereço direto, assim como o HTML de agentes no app web.",
+  "c233d668dd6e5505": "Acesse este ambiente a partir de dispositivos pareados por uma conexão direta criptografada, estabelecida pelo seu próprio servidor ntfy. Chats, terminais, arquivos, imagens, prévias do navegador e voz funcionam; o HTML de agentes no app web ainda precisa de um endereço direto.",
   "360f04158e2770a2": "Permitir conexões criptografadas",
   "1c0f2bb184fe4991": "Permitir conexões criptografadas de ponta a ponta",
   "18ab8983202b97d0": "Servidor ntfy",

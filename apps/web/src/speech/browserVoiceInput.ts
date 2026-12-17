@@ -12,6 +12,7 @@ import {
   type VoiceTranscriptionOptions,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import { openEnvironmentWebSocket } from "@t3tools/client-runtime/rtc";
 import type {
   SpeechTranscriptionOptions,
   SpeechStreamText,
@@ -138,6 +139,7 @@ export function createBrowserVoiceInputPlatform(input: {
       transcribe: transcribeRecording,
       streaming: openSpeechStream({
         url,
+        createSocket: (socketUrl) => openEnvironmentWebSocket(input.prepared, socketUrl),
         canSend: input.hasAudioConsent,
         options: recordingOptions,
         audioEncoding: status.supportsStreamPcm16 ? "pcm16" : "float32",

@@ -214,12 +214,10 @@ export function preparedHostname(
 }
 
 /**
- * An RTC route's HTTP covers plain requests only: WebSocket routes (browser previews, voice, the
- * device hub) and agent HTML on the web stay unavailable on it, like on a route with no HTTP.
+ * A route without HTTP, or an RTC route: agent HTML on the web (sandboxed frames, whose loads skip
+ * the Service Worker) stays unavailable on it. Everything else needs only `preparedHttpAvailable`.
  */
-export function preparedRtcLimited(
-  prepared: Pick<PreparedConnection, "http" | "rtcHttp">,
-): boolean {
+function preparedRtcLimited(prepared: Pick<PreparedConnection, "http" | "rtcHttp">): boolean {
   return !preparedHttpAvailable(prepared) || prepared.rtcHttp !== undefined;
 }
 

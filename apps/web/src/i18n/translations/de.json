@@ -15756,7 +15756,7 @@
   "b8202934a70c3f04": "Eine weitere Umgebung mit diesem Client koppeln.",
   "6376c778fad07067": "Gib einen Backend-Host und einen Kopplungscode ein.",
   "b9ef8b708adba03c": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
-  "1c944cd0d835d005": [
+  "2c6defeabc6fb938": [
     "Ende-zu-Ende-verschlüsselte Kopplung. Die Signalisierung läuft über ",
     {
       "t": "span",
@@ -15766,7 +15766,7 @@
         "v": "v"
       }
     },
-    ", der die Verbindung nicht lesen kann. Browser-Vorschauen und Sprache sind darüber noch nicht verfügbar."
+    ", der die Verbindung nicht lesen kann."
   ],
   "e147ee6a5a38e6cd": "Host",
   "5e11277c0af743da": "Füge hier eine vollständige Kopplungs-URL ein, um beide Felder automatisch auszufüllen.",
@@ -18927,7 +18927,7 @@
   "50c0b8e15e4edaf2": "Befehle konnten nicht kopiert werden",
   "93d9146defc055e3": "Signalisierung konnte nicht getestet werden",
   "b3d0bcac7d6df719": "Der Test lief nicht.",
-  "94158ca57245db97": "Erreiche diese Umgebung von gekoppelten Geräten über eine direkte verschlüsselte Verbindung, eingerichtet über deinen eigenen ntfy-Server. Chats, Terminals, Dateien und Bilder funktionieren; Browser-Vorschauen und Sprache brauchen weiterhin eine direkte Adresse, ebenso Agenten-HTML in der Web-App.",
+  "c233d668dd6e5505": "Erreiche diese Umgebung von gekoppelten Geräten über eine direkte verschlüsselte Verbindung, eingerichtet über deinen eigenen ntfy-Server. Chats, Terminals, Dateien, Bilder, Browser-Vorschauen und Sprache funktionieren; Agenten-HTML in der Web-App braucht weiterhin eine direkte Adresse.",
   "360f04158e2770a2": "Verschlüsselte Verbindungen erlauben",
   "1c0f2bb184fe4991": "Ende-zu-Ende-verschlüsselte Verbindungen erlauben",
   "18ab8983202b97d0": "ntfy-Server",

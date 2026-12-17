@@ -149,8 +149,8 @@ export function readEnvironmentHttpUnavailable(environmentId: EnvironmentId): bo
 }
 
 /**
- * True on a route without HTTP or an RTC route, whose HTTP carries plain requests only: browser
- * previews, voice, the device hub and agent HTML label themselves there.
+ * True on a route without HTTP or an RTC route: agent HTML on the web labels itself there, since
+ * a sandboxed frame's loads never reach the Service Worker that carries RTC HTTP.
  */
 export function useEnvironmentRtcLimited(environmentId: EnvironmentId | null): boolean {
   return useAtomValue(
@@ -158,12 +158,6 @@ export function useEnvironmentRtcLimited(environmentId: EnvironmentId | null): b
       ? EMPTY_PREPARED_CONNECTION_ATOM
       : environmentSession.preparedConnectionValueAtom(environmentId),
     connectionRtcLimited,
-  );
-}
-
-export function readEnvironmentRtcLimited(environmentId: EnvironmentId): boolean {
-  return connectionRtcLimited(
-    appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
   );
 }
 

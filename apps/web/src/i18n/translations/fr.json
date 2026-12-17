@@ -15784,7 +15784,7 @@
   "b8202934a70c3f04": "Appairez un autre environnement à ce client.",
   "6376c778fad07067": "Saisissez un hôte de backend et un code d’appairage.",
   "b9ef8b708adba03c": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
-  "1c944cd0d835d005": [
+  "2c6defeabc6fb938": [
     "Appairage chiffré de bout en bout. La signalisation passe par ",
     {
       "t": "span",
@@ -15794,7 +15794,7 @@
         "v": "v"
       }
     },
-    ", qui ne peut pas lire la connexion. Les aperçus du navigateur et la voix ne sont pas encore disponibles par ce biais."
+    ", qui ne peut pas lire la connexion."
   ],
   "e147ee6a5a38e6cd": "Hôte",
   "5e11277c0af743da": "Collez ici une URL d’appairage complète pour remplir automatiquement les deux champs.",
@@ -18970,7 +18970,7 @@
   "50c0b8e15e4edaf2": "Impossible de copier les commandes",
   "93d9146defc055e3": "Impossible de tester la signalisation",
   "b3d0bcac7d6df719": "Le test ne s’est pas exécuté.",
-  "94158ca57245db97": "Accédez à cet environnement depuis des appareils appairés via une connexion directe chiffrée, établie par votre propre serveur ntfy. Les discussions, terminaux, fichiers et images fonctionnent ; les aperçus du navigateur et la voix nécessitent encore une adresse directe, tout comme le HTML des agents dans l’application web.",
+  "c233d668dd6e5505": "Accédez à cet environnement depuis des appareils appairés via une connexion directe chiffrée, établie par votre propre serveur ntfy. Les discussions, terminaux, fichiers, images, aperçus du navigateur et la voix fonctionnent ; le HTML des agents dans l’application web nécessite encore une adresse directe.",
   "360f04158e2770a2": "Autoriser les connexions chiffrées",
   "1c0f2bb184fe4991": "Autoriser les connexions chiffrées de bout en bout",
   "18ab8983202b97d0": "Serveur ntfy",

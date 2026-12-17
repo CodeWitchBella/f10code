@@ -469,8 +469,7 @@ export function AddEnvironmentDialog({
             <span className="font-medium text-foreground">
               <Var>{ntfyHost}</Var>
             </span>
-            , which can't read the connection. Browser previews and voice are not available over it
-            yet.
+            , which can't read the connection.
           </T>
         </p>
       </div>

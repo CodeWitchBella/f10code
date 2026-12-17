@@ -1,5 +1,9 @@
-// oxlint-disable effecttsgo/global-timers, effecttsgo/global-fetch -- This browser and WebView transport runs without an Effect runtime.
-import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
+// oxlint-disable effecttsgo/global-timers -- This browser and WebView transport runs without an Effect runtime.
+import {
+  type DeviceHubAccess,
+  openDeviceHubSocket,
+  withDeviceHubQuery,
+} from "../device/hubAccess.ts";
 import {
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
@@ -124,6 +128,8 @@ export interface PreviewStreamFileChooser {
   /** POST multipart `file` parts here; an empty form cancels the page's picker. */
   readonly uploadUrl: string;
   readonly credentials: boolean;
+  /** On an RTC route, the channel's fetch. */
+  readonly fetch?: typeof globalThis.fetch;
 }
 
 const previewStreamUploadUrl = (
@@ -145,7 +151,7 @@ export async function uploadPreviewStreamFiles(
 ): Promise<void> {
   const body = new FormData();
   for (const file of files) body.append("file", file, file.name ?? "file");
-  const response = await fetch(chooser.uploadUrl, {
+  const response = await (chooser.fetch ?? fetch)(chooser.uploadUrl, {
     method: "POST",
     body,
     credentials: chooser.credentials ? "include" : "omit",
@@ -305,7 +311,7 @@ export function createPreviewStreamClient(
     if (stopped) return;
     const connectedPaused = paused;
     frameCapSupported = false;
-    const ws = new WebSocket(streamUrl());
+    const ws = openDeviceHubSocket(target.access, streamUrl());
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
@@ -378,6 +384,7 @@ export function createPreviewStreamClient(
           accept,
           uploadUrl: previewStreamUploadUrl(target, id),
           credentials: target.access.credentials,
+          ...(target.access.rtc === undefined ? {} : { fetch: target.access.rtc.fetch }),
         });
       } else if (
         type === "selectMenu" &&
