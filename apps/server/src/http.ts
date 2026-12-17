@@ -924,8 +924,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       return HttpServerResponse.text("Bad Request", { status: 400 });
     }
 
-    // The app's Service Worker serves these; an uncontrolled load must not get the SPA.
-    if (isAppReservedPath(url.value.pathname)) {
+    // The app's Service Worker serves these; an uncontrolled load must not get the SPA. A channel
+    // request lands here only when its allowlisted path matched no route: the app isn't served there.
+    if (isAppReservedPath(url.value.pathname) || (yield* RtcChannelRequest) !== undefined) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 

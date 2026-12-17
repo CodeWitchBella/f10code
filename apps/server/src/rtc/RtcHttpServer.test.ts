@@ -51,6 +51,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ServerHttp from "../http.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -220,13 +221,12 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
 });
 
 /** A channel served as a fresh session with read and operate scopes. */
-const open = Effect.fn("open")(function* () {
+const serveChannel = Effect.fn("serveChannel")(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const issued = yield* sessions.issue({
     subject: "rtc-device",
     scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
   });
-  const routes = yield* addRoutes();
   const frames = yield* Queue.unbounded<HttpChannelFrame>();
   const channel = new FakeChannel(frames);
   const server = yield* RtcHttpServer.make;
@@ -238,11 +238,45 @@ const open = Effect.fn("open")(function* () {
   };
   yield* Effect.forkScoped(server.serve(channel, session), { startImmediately: true });
   const client = makeClient((bytes) => channel.deliver(bytes), frames);
-  return { channel, client, session, sessions, ...routes };
+  return { channel, client, session, sessions };
+});
+
+const open = Effect.fn("open")(function* () {
+  const routes = yield* addRoutes();
+  return { ...(yield* serveChannel()), ...routes };
 });
 
 const withChannel = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.scoped, Effect.provide(layer));
+
+const layerStaticConfig = Layer.effect(
+  ServerConfig.ServerConfig,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const staticDir = yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-rtc-static-"));
+        NodeFS.writeFileSync(NodePath.join(dir, "index.html"), "<!doctype html>app");
+        return dir;
+      }),
+      (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+    );
+    return { ...config, staticDir };
+  }).pipe(Effect.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-rtc-static-test-" }))),
+).pipe(Layer.provideMerge(NodeServices.layer));
+
+/** The real static app route, serving a built index.html, in place of the cases' routes. */
+const layerStaticApp = Layer.mergeAll(
+  layerAuth,
+  ServerHttp.layerStaticAndDevRoute.pipe(
+    HttpRouter.provideRequest(layerStaticConfig),
+    Layer.provideMerge(HttpRouter.layer),
+  ),
+  NodeHttpPlatform.layer,
+).pipe(
+  Layer.provideMerge(layerStaticConfig),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
 describe("RtcHttpServer", () => {
   it.effect("answers as the channel's session whatever credentials the request carries", () =>
@@ -315,6 +349,16 @@ describe("RtcHttpServer", () => {
         assert.deepStrictEqual(reached, { minted: 0, blocked: 0 });
       }),
     ),
+  );
+
+  it.effect("answers 404 where an allowlisted path matches no route, never the static app", () =>
+    Effect.gen(function* () {
+      const { client } = yield* serveChannel();
+      for (const head of [get("/api/auth/clients/revoke-others"), get("/api/projects/nope")]) {
+        const response = yield* client.response(client.request(head));
+        assert.strictEqual(response.status, 404, head.p);
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerStaticApp)),
   );
 
   it.effect("streams a file with Range and takes an upload larger than the credit window", () =>
