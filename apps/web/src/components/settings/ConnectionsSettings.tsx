@@ -50,7 +50,11 @@ import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
-import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
+import {
+  type AddEnvironmentPrefill,
+  addEnvironmentPrefillAtom,
+  addRouteTargetAtom,
+} from "~/state/linkedThreadView";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
@@ -378,6 +382,10 @@ function ConnectionsSettingsContent({
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
   // Set by a read-only linked thread whose machine this client is about to pair with.
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
+  // Set by a banner elsewhere, such as "Pair again…" on a removed device's environment.
+  const [requestedRouteTargetId, setRequestedRouteTargetId] = useAtom(addRouteTargetAtom);
+  const requestedRouteTarget =
+    savedEnvironments.find(({ environmentId }) => environmentId === requestedRouteTargetId) ?? null;
   const handleAddBackendDialogOpenChange = (open: boolean) => {
     setAddBackendDialogOpen(open);
     if (open) {
@@ -385,6 +393,7 @@ function ConnectionsSettingsContent({
     } else {
       setSavedBackendError(null);
       setAddPrefill(null);
+      setRequestedRouteTargetId(null);
     }
   };
   const openAddRoute = (target: EnvironmentPresentation) => {
@@ -1824,9 +1833,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             {/* Actions on several machines at once, such as linking several, go here. */}
             <AddEnvironmentDialog
               key={addPrefill?.environmentId ?? "any"}
-              open={addBackendDialogOpen || addPrefill !== null}
+              open={addBackendDialogOpen || addPrefill !== null || requestedRouteTarget !== null}
               prefill={addPrefill}
-              routeTarget={routeTarget}
+              routeTarget={routeTarget ?? requestedRouteTarget}
               error={savedBackendError}
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}

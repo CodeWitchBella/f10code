@@ -5,7 +5,7 @@ import { m } from "~/i18n/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { type EnvironmentId } from "@t3tools/contracts";
 import { type EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -13,9 +13,11 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { WifiOffIcon } from "lucide-react";
+import { AsyncResult } from "effect/reactivity";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
+import { addRouteTargetAtom } from "../../state/linkedThreadView";
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
 import {
   useEnvironmentDisconnectDelay,
@@ -216,18 +218,16 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
         actions: (
           <>
             {disconnectAction}
-            <Button
-              size="xs"
-              variant="ghost"
+            <ReconnectAction
+              environmentId={activeEnvironmentUnavailableState.environmentId}
+              reconnecting={environmentReconnecting}
               disabled={unavailableConnection.phase === "connecting"}
-              onClick={() =>
+              onReconnect={() =>
                 void handleReconnectActiveEnvironmentStable(
                   activeEnvironmentUnavailableState.environmentId,
                 )
               }
-            >
-              {environmentReconnecting ? gt`Retry now` : gt`Reconnect`}
-            </Button>
+            />
           </>
         ),
       });
@@ -288,4 +288,44 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     if (autoBalanceUpdateBanner) items.push(autoBalanceUpdateBanner);
     return items;
   })() as ComposerBannerStackItem[];
+}
+
+/** Reconnecting cannot help a device the environment removed; it offers to pair again instead. */
+function ReconnectAction({
+  environmentId,
+  reconnecting,
+  disabled,
+  onReconnect,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly reconnecting: boolean;
+  readonly disabled: boolean;
+  readonly onReconnect: () => void;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const setAddRouteTarget = useAtomSet(addRouteTargetAtom);
+  const connectionState = useAtomValue(environmentCatalog.stateAtom(environmentId));
+  const removed =
+    AsyncResult.isSuccess(connectionState) &&
+    connectionState.value.lastFailure?.failureCause === "rtc_revoked";
+  if (removed) {
+    return (
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() => {
+          setAddRouteTarget(environmentId);
+          void navigate({ to: "/settings/connections" });
+        }}
+      >
+        <T>Pair again…</T>
+      </Button>
+    );
+  }
+  return (
+    <Button size="xs" variant="ghost" disabled={disabled} onClick={onReconnect}>
+      {reconnecting ? gt`Retry now` : gt`Reconnect`}
+    </Button>
+  );
 }

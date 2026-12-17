@@ -167,6 +167,11 @@ export const addEnvironmentPrefillAtom = Atom.make<AddEnvironmentPrefill | null>
   Atom.withLabel("add-environment-prefill"),
 );
 
+/** A saved environment Settings → Environments opens the add-route dialog for, such as to pair again. */
+export const addRouteTargetAtom = Atom.make<EnvironmentId | null>(null).pipe(
+  Atom.withLabel("add-route-target"),
+);
+
 export type LinkedEnvironmentConnectState =
   | { readonly phase: "idle" | "connecting" }
   | { readonly phase: "unreachable"; readonly label: string }

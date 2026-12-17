@@ -303,15 +303,13 @@ export function SavedBackendListRow({
               )}
             />
           </button>
-          <span aria-hidden className="shrink-0">
-            ·
-          </span>
+          {/* The chevron already ends "Routes"; a dot after it reads as a doubled separator. */}
           <button
             type="button"
             aria-expanded={permissionsOpen}
             aria-controls={`remote-permissions-${environmentId}`}
             onClick={() => setPermissionsOpen((open) => !open)}
-            className="inline-flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+            className="ml-1 inline-flex shrink-0 items-center gap-0.5 rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <T>Permissions</T>
             <ChevronRightIcon

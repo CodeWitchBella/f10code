@@ -509,7 +509,11 @@ export function AddEnvironmentDialog({
       >
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
-            <T>Host</T>
+            {rtcPairingLink._tag === "NotRtc" ? (
+              <T>Host or pairing link</T>
+            ) : (
+              <T>Encrypted pairing link</T>
+            )}
           </span>
           <Input
             value={savedBackendHost}
@@ -739,7 +743,7 @@ export function AddEnvironmentDialog({
               {renderConnectionModeCard({
                 mode: "remote",
                 title: gt`Remote link`,
-                description: gt`Enter a backend host and pairing code.`,
+                description: gt`Enter a host and pairing code, or paste a pairing link.`,
                 icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
               })}
               {desktopBridge
