@@ -10,8 +10,6 @@ import {
   encodeReset,
   INITIAL_CREDIT,
   MAX_DATA_BYTES,
-  MAX_OPEN_REQUESTS,
-  MAX_OPEN_STREAMS,
   SEND_WINDOW_BYTES,
 } from "@t3tools/shared/rtc/httpChannelFrames";
 import type { RtcHttpResetCode } from "@t3tools/contracts";
@@ -21,7 +19,12 @@ import { RtcChannelSocket } from "./httpSocket.ts";
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
 const BLOB_READ_BYTES = 256 * 1024;
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
-const MAX_OPEN_SOCKETS = MAX_OPEN_STREAMS - MAX_OPEN_REQUESTS;
+// The client's split of the server's 128 streams (MAX_OPEN_STREAMS). Tunnel pipes follow a
+// preview page's connections, so they get their own pool and can't starve requests or the app's
+// own sockets.
+const MAX_OPEN_REQUESTS = 32;
+export const SOCKET_POOL_SIZES = { app: 32, pipe: 64 } as const;
+export type RtcSocketPool = keyof typeof SOCKET_POOL_SIZES;
 
 /** Never a `ReadableStream` handed to `fetch`: Firefox sends "[object ReadableStream]". */
 export type RtcHttpBody = Uint8Array<ArrayBuffer> | Blob | AsyncIterable<Uint8Array>;
@@ -42,9 +45,9 @@ export interface RtcHttpExecutor {
   readonly request: (request: RtcHttpRequest) => Promise<Response>;
   /**
    * Opens a WebSocket route (path and query, starting with `/`) as a WebSocket-like object. No
-   * ticket: the channel's session authorizes it. Past the socket cap it fails at once.
+   * ticket: the channel's session authorizes it. Past its pool's cap it fails at once.
    */
-  readonly socket: (path: string, url?: string) => RtcChannelSocket;
+  readonly socket: (path: string, url?: string, pool?: RtcSocketPool) => RtcChannelSocket;
   readonly closed: () => boolean;
 }
 
@@ -116,6 +119,8 @@ const expectedLength = (method: string, status: number, headers: Headers) => {
 export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor => {
   const streams = new Map<number, StreamState>();
   const sockets = new Map<number, RtcChannelSocket>();
+  const socketPools = new Map<number, RtcSocketPool>();
+  const poolOpen: Record<RtcSocketPool, number> = { app: 0, pipe: 0 };
   const waitingForSlot: Array<() => void> = [];
   let nextId = 1;
   let rotation = 0;
@@ -395,17 +400,21 @@ export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor =
     send,
     pump,
     release: (socket: RtcChannelSocket) => {
-      sockets.delete(socket.id);
+      if (!sockets.delete(socket.id)) return;
+      poolOpen[socketPools.get(socket.id)!] -= 1;
+      socketPools.delete(socket.id);
     },
   };
 
-  const openSocket = (path: string, url = path) => {
+  const openSocket = (path: string, url = path, pool: RtcSocketPool = "app") => {
     const socket = new RtcChannelSocket(socketHost, nextId++, url);
-    if (closed || sockets.size >= MAX_OPEN_SOCKETS) {
+    if (closed || poolOpen[pool] >= SOCKET_POOL_SIZES[pool]) {
       queueMicrotask(() => socket.onChannelClosed());
       return socket;
     }
     sockets.set(socket.id, socket);
+    socketPools.set(socket.id, pool);
+    poolOpen[pool] += 1;
     send(encodeRequest(socket.id, { m: "GET", p: path, h: [], ws: true }));
     return socket;
   };

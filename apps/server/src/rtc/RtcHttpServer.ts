@@ -16,6 +16,7 @@ import {
   INITIAL_CREDIT,
   MAX_DATA_BYTES,
   MAX_OPEN_STREAMS,
+  MAX_WS_CHANNEL_OUTBOX_BYTES,
   MAX_WS_MESSAGE_BYTES,
   MAX_WS_OUTBOX_BYTES,
   SEND_WINDOW_BYTES,
@@ -326,6 +327,7 @@ class ChannelWebSocket {
     if (this.stream.outboxBytes > MAX_WS_OUTBOX_BYTES) {
       this.stream.mux.resetStream(this.stream, "too_large");
     }
+    this.stream.mux.enforceWsBudget();
   }
 
   /** Also after the client closed: its END is answered with ours. */
@@ -619,6 +621,21 @@ class ChannelMux {
     stream.notifyDrained();
     this.wake(stream);
     stream.fiber?.interruptUnsafe();
+  }
+
+  /** Resets the WebSocket streams with the most unsent output until the channel is within budget. */
+  enforceWsBudget() {
+    for (;;) {
+      let total = 0;
+      let fullest: ChannelStream | undefined;
+      for (const stream of this.streams.values()) {
+        if (!stream.ws) continue;
+        total += stream.outboxBytes;
+        if (fullest === undefined || stream.outboxBytes > fullest.outboxBytes) fullest = stream;
+      }
+      if (total <= MAX_WS_CHANNEL_OUTBOX_BYTES || fullest === undefined) return;
+      this.resetStream(fullest, "too_large");
+    }
   }
 
   /** Resets streams whose request body stalled while the client had credit to send it. */

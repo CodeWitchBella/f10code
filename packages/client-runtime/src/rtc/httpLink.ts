@@ -5,7 +5,12 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 
-import { makeRtcHttpExecutor, type RtcHttpBody, type RtcHttpExecutor } from "./httpExecutor.ts";
+import {
+  makeRtcHttpExecutor,
+  type RtcHttpBody,
+  type RtcHttpExecutor,
+  type RtcSocketPool,
+} from "./httpExecutor.ts";
 import { RtcChannelSocket } from "./httpSocket.ts";
 import type { RtcPeer } from "./peer.ts";
 
@@ -41,8 +46,9 @@ export interface RtcHttpLink {
   /**
    * A WebSocket route under the base URL (`ws:`/`wss:` or `http:`/`https:`), carried on the channel
    * without a ticket. Without an open channel the socket fails at once, like an unreachable host.
+   * Desktop preview-tunnel pipes pass `"pipe"`, the app's own sockets the default `"app"`.
    */
-  readonly webSocket: (url: string) => RtcChannelSocket;
+  readonly webSocket: (url: string, pool?: RtcSocketPool) => RtcChannelSocket;
   /** The "http" channel is open and the host's bridge is ready. */
   readonly available: () => boolean;
   readonly subscribe: (listener: () => void) => () => void;
@@ -153,9 +159,9 @@ export const makeRtcHttpLink = (input: {
         upload.signal,
         upload.onUploadProgress,
       ),
-    webSocket: (url) => {
+    webSocket: (url, pool) => {
       const current = executor;
-      if (current !== undefined && !current.closed()) return current.socket(pathOf(url), url);
+      if (current !== undefined && !current.closed()) return current.socket(pathOf(url), url, pool);
       const socket = new RtcChannelSocket(
         { send: () => undefined, pump: () => undefined, release: () => undefined },
         0,

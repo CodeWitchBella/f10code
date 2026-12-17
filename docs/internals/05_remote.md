@@ -130,13 +130,16 @@ previews, device hub) for that peer's session.
 - **Stream rules.** Only the client opens streams; ids increase and are never reused. Each side may
   send DATA up to its credit (256 KiB per stream, plus every CREDIT received) and grants credit as
   it consumes, in batches of half that. Response bodies are read only as credit opens, and a
-  WebSocket route that queues more than 8 MiB the client hasn't taken is reset `too_large`, so
-  memory per stream is bounded whatever the other side does. A stream ends when
+  WebSocket route that queues more than 8 MiB the client hasn't taken is reset `too_large` (and past
+  64 MiB across a channel's sockets, the fullest one is), so memory is bounded whatever the other
+  side does. A stream ends when
   both sides sent END, or either sent RESET; frames for an ended stream are ignored. Malformed
   frames, a non-increasing REQ id, a frame the sender's role may not send, and an id never opened
   close the channel; a frame breaking only its stream's rules (DATA past credit or after END) resets
-  it `protocol`. At most 128 open streams per channel (`refused` past that); the client keeps
-  plain requests to 32 so long-lived sockets (preview tunnel connections) can't starve them. When
+  it `protocol`. The server allows 128 open streams per channel (`refused` past that). The client
+  splits them into pools: 32 plain requests (the rest wait), 32 for the app's own sockets and 64
+  for desktop preview-tunnel pipes, so a preview page's many connections can't starve the app (a
+  socket past its pool fails at once). When
   the server ENDs first, the client stops sending and ENDs too. WebSocket upgrades are streams with
   `ws: true`: RES 101, then one message per DATA (`u8 flags`, text and more-follows), END carries
   the close code. Credit counts the flags byte.
@@ -196,7 +199,8 @@ peer.
   and the device hub open their routes as streams on the page's own channel
   ([`httpSocket.ts`](../../packages/client-runtime/src/rtc/httpSocket.ts)), with no ticket: the
   channel's session authorizes them. They still count as unavailable while HTTP does, so one flag
-  gates every RTC feature.
+  gates every RTC feature. An upgrade or a close the server doesn't answer in 30 s resets the
+  stream, since a route stuck writing to its target never sees the close.
 - **HTTP counts as available only once the worker controls the page** and answered a ping with the
   page's protocol version. A hard reload leaves the page uncontrolled until it asks the worker to
   claim it; an old worker after an update answers mismatched pages 503 until it is replaced.

@@ -129,7 +129,7 @@ export function startElectronBrowserHost(): () => void {
         prepared.httpBaseUrl,
         `/api/preview/tunnel?port=${remotePort}`,
       );
-      return prepared.rtcHttp?.webSocket(url) ?? null;
+      return prepared.rtcHttp?.webSocket(url, "pipe") ?? null;
     }),
     preview.onTunnelAccessRequest(({ requestId, environmentId }) => {
       void readPreviewTunnelUrl(environmentId).then((url) =>

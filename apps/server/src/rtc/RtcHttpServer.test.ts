@@ -172,6 +172,22 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
       while (true) yield* writer.write(chunk);
     }).pipe(Effect.scoped, Effect.orDie),
   );
+  // Queues `mib` MiB on an upgraded socket, then holds it open.
+  const filled = yield* Queue.unbounded<number>();
+  yield* router.add(
+    "GET",
+    "/api/orchestration/fill",
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const mib = Number(new URL(request.url, "http://x").searchParams.get("mib"));
+      const socket = yield* request.upgrade;
+      yield* socket.reader;
+      const writer = yield* socket.writer;
+      for (let i = 0; i < mib; i++) yield* writer.write(new Uint8Array(1024 * 1024));
+      Queue.offerUnsafe(filled, mib);
+      return yield* Effect.never;
+    }).pipe(Effect.scoped, Effect.orDie),
+  );
   yield* router.add(
     "GET",
     "/api/orchestration/hang",
@@ -200,7 +216,7 @@ const addRoutes = Effect.fn("addRoutes")(function* () {
       return HttpServerResponse.text("reached");
     }),
   );
-  return { reached, interrupted, releaseUpload };
+  return { reached, interrupted, releaseUpload, filled };
 });
 
 /** A channel served as a fresh session with read and operate scopes. */
@@ -415,6 +431,27 @@ describe("RtcHttpServer", () => {
         } while (frame.type === "data");
         assert.deepStrictEqual(frame, { type: "reset", stream: id, code: "too_large" });
         assert.strictEqual(received, INITIAL_CREDIT);
+      }),
+    ),
+  );
+
+  it.effect("resets the fullest WebSocket once the channel's sockets queue past the budget", () =>
+    withChannel(
+      Effect.gen(function* () {
+        const { client, filled } = yield* open();
+        const ws = (mib: number) =>
+          client.request({ m: "GET", p: `/api/orchestration/fill?mib=${mib}`, h: [], ws: true });
+        // 8 + 16 × 4 MiB is over 64 MiB; whenever it crosses, the 8 MiB socket is the fullest.
+        const big = ws(8);
+        const small = Array.from({ length: 16 }, () => ws(4));
+        for (let done = 0; done < small.length;) if ((yield* Queue.take(filled)) === 4) done++;
+        let frame = yield* client.take(big);
+        while (frame.type !== "reset") frame = yield* client.take(big);
+        assert.strictEqual(frame.code, "too_large");
+        for (const id of small) {
+          for (const queued of yield* client.queued(id))
+            assert.notStrictEqual(queued.type, "reset");
+        }
       }),
     ),
   );

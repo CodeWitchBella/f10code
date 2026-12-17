@@ -116,5 +116,12 @@ export const makeClient = (
       body: Buffer.concat(chunks),
     } satisfies ChannelResponse;
   });
-  return { request, response, take, send, nextId: () => nextId++ };
+  /** Frames already received for `stream` that `take` hasn't returned. */
+  const queued = Effect.fn("client.queued")(function* (stream: number) {
+    for (const frame of yield* Queue.clear(frames)) {
+      pending.set(frame.stream, [...(pending.get(frame.stream) ?? []), frame]);
+    }
+    return pending.get(stream) ?? [];
+  });
+  return { request, response, take, queued, send, nextId: () => nextId++ };
 };

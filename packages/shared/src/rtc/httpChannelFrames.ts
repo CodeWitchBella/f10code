@@ -25,8 +25,6 @@ export const MAX_REQUEST_HEAD_BYTES = 16 * 1024;
 export const INITIAL_CREDIT = 256 * 1024;
 /** Per channel, requests and WebSockets together; the server resets a REQ over it `refused`. */
 export const MAX_OPEN_STREAMS = 128;
-/** Plain requests a client keeps open at once; the rest of MAX_OPEN_STREAMS is for WebSockets. */
-export const MAX_OPEN_REQUESTS = 32;
 /** Above this the next frame to send waits: "rpc" shares the association and must not queue far behind. */
 export const SEND_WINDOW_BYTES = 256 * 1024;
 
@@ -40,6 +38,8 @@ export const MAX_WS_MESSAGE_BYTES = 1024 * 1024;
  * message a client accepts. Effect's WebSocket writer never waits, so this bounds it.
  */
 export const MAX_WS_OUTBOX_BYTES = 8 * 1024 * 1024;
+/** The same across a channel's WebSocket streams; past it the server resets the fullest one. */
+export const MAX_WS_CHANNEL_OUTBOX_BYTES = 64 * 1024 * 1024;
 
 /** Wire order is the code: index 0 is u8 1. */
 const RESET_CODES: ReadonlyArray<RtcHttpResetCode> = [
