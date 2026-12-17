@@ -1892,13 +1892,18 @@ export default function ChatView(props: ChatViewProps) {
   const sendQueuesBehindSetup =
     isServerThread && (activeRunPreparing || activeActivityRun?.status === "starting");
   const [setupQueueSendThreadKey, setSetupQueueSendThreadKey] = useState<string | null>(null);
+  // Over RTC a save fetches the whole file first, so a repeat click must not start another.
+  const downloadingAttachmentIdsRef = useRef(new Set<string>());
   const downloadFileAttachment = async (attachment: ChatFileAttachment) => {
+    const downloading = downloadingAttachmentIdsRef.current;
+    if (downloading.has(attachment.id)) return;
+    const connection = readHttpPreparedConnection(environmentId);
+    if (!connection) {
+      toastManager.add({ type: "error", title: gt`The environment is not connected.` });
+      return;
+    }
+    downloading.add(attachment.id);
     try {
-      const connection = readHttpPreparedConnection(environmentId);
-      if (!connection) {
-        toastManager.add({ type: "error", title: gt`The environment is not connected.` });
-        return;
-      }
       const url = await resolveFileAttachmentUrl({
         attachment,
         environmentId,
@@ -1913,6 +1918,7 @@ export default function ChatView(props: ChatViewProps) {
         description: thrownErrorMessage(error, m) ?? gt`The attachment is unavailable.`,
       });
     }
+    downloading.delete(attachment.id);
   };
   const downloadFileAttachmentStable = useStableCallback(downloadFileAttachment);
   const openFileAttachment = (attachment: ChatFileAttachment) => {

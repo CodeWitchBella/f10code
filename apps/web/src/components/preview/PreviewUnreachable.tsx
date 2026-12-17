@@ -21,10 +21,15 @@ export function PreviewFileNotShown({
 }: {
   url: string;
   fileName: string;
-  onDownload: (() => void) | null;
+  onDownload: (() => Promise<void>) | null;
   onOpen: () => void;
 }) {
   const host = safeHost(url) ?? url;
+  const [downloading, setDownloading] = useState(false);
+  const download = (start: () => Promise<void>) => {
+    setDownloading(true);
+    void start().finally(() => setDownloading(false));
+  };
   return (
     <div className="scrollbar-gutter-both relative flex h-full min-h-0 w-full overflow-y-auto bg-background">
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-8 py-12 sm:py-16">
@@ -46,7 +51,12 @@ export function PreviewFileNotShown({
             <T>Open in browser</T>
           </Button>
           {onDownload ? (
-            <Button type="button" size="sm" onClick={onDownload}>
+            <Button
+              type="button"
+              size="sm"
+              disabled={downloading}
+              onClick={() => download(onDownload)}
+            >
               <T context="verb">Download</T>
             </Button>
           ) : null}

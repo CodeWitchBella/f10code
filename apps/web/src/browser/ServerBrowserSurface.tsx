@@ -187,7 +187,7 @@ function offerDownload(environmentId: EnvironmentId, download: PreviewStreamDown
       children: m(msg({ context: "verb, saves a downloaded file" })`Save`),
       onClick: () => {
         toastManager.close(id);
-        startEnvironmentFileSave(environmentId, download.url, download.fileName);
+        void startEnvironmentFileSave(environmentId, download.url, download.fileName);
       },
     },
   });

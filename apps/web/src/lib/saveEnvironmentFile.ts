@@ -33,17 +33,17 @@ export async function saveEnvironmentFile(
   clickDownload(blobUrl, fileName);
 }
 
-/** `saveEnvironmentFile` for a click handler: a failure becomes a toast. */
+/** `saveEnvironmentFile` for a click handler: a failure becomes a toast, so this never rejects. */
 export function startEnvironmentFileSave(
   environmentId: EnvironmentId,
   url: string,
   fileName: string,
-): void {
-  void saveEnvironmentFile(environmentId, url, fileName).catch((cause: unknown) =>
+): Promise<void> {
+  return saveEnvironmentFile(environmentId, url, fileName).catch((cause: unknown) => {
     toastManager.add({
       type: "error",
       title: m(msg`Could not save file`),
       description: thrownErrorMessage(cause, m) ?? m(msg`Please try again.`),
-    }),
-  );
+    });
+  });
 }
