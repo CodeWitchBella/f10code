@@ -1,5 +1,5 @@
 // An RTC route's HTTP: the current peer's executor, whether HTTP is usable, and a `fetch` for URLs
-// under the route's base URL. First-party requests call it directly; the host's bridge (the web
+// under the route's base URL; also the current peer's network path. First-party requests call it directly; the host's bridge (the web
 // Service Worker) serves the browser's own loads (img, video, frames) from the same executor.
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -12,7 +12,7 @@ import {
   type RtcSocketPool,
 } from "./httpExecutor.ts";
 import { RtcChannelSocket } from "./httpSocket.ts";
-import type { RtcPeer } from "./peer.ts";
+import type { RtcPath, RtcPeer } from "./peer.ts";
 
 export class RtcHttpBridge extends Context.Service<
   RtcHttpBridge,
@@ -51,6 +51,8 @@ export interface RtcHttpLink {
   readonly webSocket: (url: string, pool?: RtcSocketPool) => RtcChannelSocket;
   /** The "http" channel is open and the host's bridge is ready. */
   readonly available: () => boolean;
+  /** How the open peer reaches the environment; undefined until read, or when it can't be told. */
+  readonly path: () => RtcPath | undefined;
   readonly subscribe: (listener: () => void) => () => void;
 }
 
@@ -99,6 +101,7 @@ export const makeRtcHttpLink = (input: {
   const listeners = new Set<() => void>();
   let executor: RtcHttpExecutor | undefined;
   let ready = false;
+  let path: RtcPath | undefined;
   const notify = () => {
     for (const listener of listeners) listener();
   };
@@ -171,6 +174,7 @@ export const makeRtcHttpLink = (input: {
       return socket;
     },
     available: () => ready && executor !== undefined && !executor.closed(),
+    path: () => path,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -191,12 +195,19 @@ export const makeRtcHttpLink = (input: {
       if (detached) return;
       detached = true;
       detachBridge?.();
-      if (opened) {
+      if (opened || path !== undefined) {
         executor = undefined;
         ready = false;
+        path = undefined;
         notify();
       }
     };
+    // Once per peer: the selected pair rarely changes, and polling stats costs every second.
+    void peer.path().then((read) => {
+      if (detached || read === undefined) return;
+      path = read;
+      notify();
+    });
     if (channel === undefined) return detach;
     const onOpen = () => {
       if (detached || opened) return;

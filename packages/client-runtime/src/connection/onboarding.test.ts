@@ -620,6 +620,7 @@ describe("connection onboarding", () => {
       },
       remoteCertificates: () => "unsupported",
       onFailed: () => {},
+      path: async () => undefined,
       close: () => {},
     };
     const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];

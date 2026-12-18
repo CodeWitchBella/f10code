@@ -23,13 +23,86 @@ export interface RtcPeer {
   readonly remoteCertificates: () => ReadonlyArray<ArrayBuffer> | "unsupported";
   /** Runs once when ICE or DTLS fails, or the connection closes. */
   readonly onFailed: (listener: () => void) => void;
+  /** The connected pair's path, read once from `getStats`; undefined when it can't be told. */
+  readonly path: () => Promise<RtcPath | undefined>;
   readonly close: () => void;
+}
+
+/** `nat-traversal`: one side reached the other at an address its NAT mapped (found via STUN). */
+export type RtcPath = "direct" | "nat-traversal";
+
+export interface RtcPeerConfig {
+  /** A checked `stun:host[:port]` URL (`isRtcStunUrl`); without it, host candidates only. */
+  readonly stun?: string | undefined;
 }
 
 export class RtcPeerFactory extends Context.Service<
   RtcPeerFactory,
-  { readonly create: () => RtcPeer }
+  { readonly create: (config: RtcPeerConfig) => RtcPeer }
 >()("@t3tools/client-runtime/rtc/peer/RtcPeerFactory") {}
+
+type RtcStat = Readonly<Record<string, unknown>>;
+
+const PRIVATE_IPV4 = [
+  [10, 0, 8],
+  [127, 0, 8],
+  [169, 254, 16],
+  [172, 16, 12],
+  [192, 168, 16],
+  [100, 64, 10], // CGNAT, and Tailscale's addresses
+] as const;
+
+const isPublicAddress = (address: string) => {
+  // Empty (redacted) or an mDNS name: a host candidate on this network.
+  if (address === "" || address.endsWith(".local")) return false;
+  if (address.includes(":")) {
+    const head = Number.parseInt(address.split(":")[0] || "0", 16);
+    // ::, ::1, fe80::/10 link-local, fc00::/7 unique local (Tailscale's fd7a:… too).
+    return !(head === 0 || (head & 0xffc0) === 0xfe80 || (head & 0xfe00) === 0xfc00);
+  }
+  const octets = address.split(".").map(Number);
+  if (octets.length !== 4) return false;
+  const value = octets.reduce((sum, octet) => sum * 256 + octet, 0);
+  return !PRIVATE_IPV4.some(([a, b, bits]) => {
+    const base = (a * 256 + b) * 65_536;
+    const size = 2 ** (32 - bits);
+    return value >= base && value < base + size;
+  });
+};
+
+const candidateAddress = (candidate: RtcStat) =>
+  String(candidate.address ?? candidate.ip ?? "").replace(/^\[|\]$/g, "");
+
+/**
+ * NAT traversal iff either selected candidate is srflx (or relay), or prflx at a public address:
+ * a prflx candidate on a LAN or tailnet is still a direct path. `transport.selectedCandidatePairId`
+ * first; Firefox may lack it, so then `selected`, then a nominated, succeeded pair.
+ */
+export const rtcPathOf = (stats: Iterable<RtcStat>): RtcPath | undefined => {
+  const byId = new Map<string, RtcStat>();
+  for (const stat of stats) if (typeof stat.id === "string") byId.set(stat.id, stat);
+  const values = [...byId.values()];
+  const selectedId = values.find(
+    (stat) => stat.type === "transport" && typeof stat.selectedCandidatePairId === "string",
+  )?.selectedCandidatePairId as string | undefined;
+  const pairs = values.filter((stat) => stat.type === "candidate-pair");
+  const pair =
+    (selectedId === undefined ? undefined : byId.get(selectedId)) ??
+    pairs.find((stat) => stat.selected === true) ??
+    pairs.find((stat) => stat.nominated === true && stat.state === "succeeded");
+  if (pair === undefined) return undefined;
+  const ends = [pair.localCandidateId, pair.remoteCandidateId].map((id) =>
+    typeof id === "string" ? byId.get(id) : undefined,
+  );
+  if (ends.some((end) => end === undefined)) return undefined;
+  return ends.some((end) => {
+    const type = end!.candidateType;
+    if (type === "srflx" || type === "relay") return true;
+    return type === "prflx" && isPublicAddress(candidateAddress(end!));
+  })
+    ? "nat-traversal"
+    : "direct";
+};
 
 // Structural slices of the W3C API, so this module compiles without DOM types (React Native).
 interface DtlsTransportLike {
@@ -54,18 +127,35 @@ interface PeerConnectionLike {
     type: "icegatheringstatechange" | "connectionstatechange",
     listener: () => void,
   ): void;
+  getStats(): Promise<{ values(): Iterable<RtcStat> }>;
   close(): void;
 }
 type PeerConnectionConstructor = new (config: {
-  readonly iceServers: ReadonlyArray<never>;
+  readonly iceServers: ReadonlyArray<{ readonly urls: string }>;
 }) => PeerConnectionLike;
 
 /** Like the environment's bound: past it the offer goes out with the candidates gathered so far. */
 const GATHER_TIMEOUT_MS = 5_000;
 
-/** Wraps the W3C `RTCPeerConnection`. No STUN or TURN in phase 1: host candidates only. */
-const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer => {
-  const pc = new RTCPeerConnection({ iceServers: [] });
+const openPeerConnection = (
+  RTCPeerConnection: PeerConnectionConstructor,
+  config: RtcPeerConfig,
+): PeerConnectionLike => {
+  if (config.stun === undefined) return new RTCPeerConnection({ iceServers: [] });
+  try {
+    return new RTCPeerConnection({ iceServers: [{ urls: config.stun }] });
+  } catch {
+    // A URL this platform refuses costs only the srflx candidates, never the dial.
+    return new RTCPeerConnection({ iceServers: [] });
+  }
+};
+
+/** Wraps the W3C `RTCPeerConnection`: host candidates, plus srflx ones with a STUN server. */
+const makeW3cRtcPeer = (
+  RTCPeerConnection: PeerConnectionConstructor,
+  config: RtcPeerConfig,
+): RtcPeer => {
+  const pc = openPeerConnection(RTCPeerConnection, config);
   // Before the offer, so the offer has a data section. A v1 sidecar adopts whichever channel
   // opens first, so "http" waits for "rpc"; once SCTP is up, a new channel needs no renegotiation.
   const channel = pc.createDataChannel("rpc", { ordered: true });
@@ -108,6 +198,13 @@ const makeW3cRtcPeer = (RTCPeerConnection: PeerConnectionConstructor): RtcPeer =
         listener();
       });
     },
+    path: async () => {
+      try {
+        return rtcPathOf((await pc.getStats()).values());
+      } catch {
+        return undefined;
+      }
+    },
     close: () => pc.close(),
   };
 };
@@ -131,5 +228,5 @@ export const w3cPeerConnection = (): Option.Option<PeerConnectionConstructor> =>
 export const layerW3c = (RTCPeerConnection: PeerConnectionConstructor) =>
   Layer.succeed(
     RtcPeerFactory,
-    RtcPeerFactory.of({ create: () => makeW3cRtcPeer(RTCPeerConnection) }),
+    RtcPeerFactory.of({ create: (config) => makeW3cRtcPeer(RTCPeerConnection, config) }),
   );

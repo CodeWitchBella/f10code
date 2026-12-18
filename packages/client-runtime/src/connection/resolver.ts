@@ -3,6 +3,7 @@ import { translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthClientPresentationMetadata,
   ExecutionEnvironmentDescriptor,
+  RtcEnvironmentPins,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -267,6 +268,9 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
   const httpBridge = yield* Effect.serviceOption(RtcHttpBridge);
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
+  const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
+  // Pins saved from answers since the catalog loaded, which the registry's entry doesn't show.
+  const answeredPins = new Map<string, RtcEnvironmentPins>();
 
   return Effect.fn("clientRuntime.connection.broker.rtc")(function* (
     entry: ConnectionCatalogEntry & { readonly target: RtcConnectionTarget },
@@ -317,7 +321,22 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
       undefined,
       yield* readClientOwnerParams,
     );
-    const pins = profile.rtc;
+    const answered = answeredPins.get(target.connectionId);
+    // A new pairing (new keys) replaces whatever an answer to the old one said.
+    let pins = answered?.clientKid === profile.rtc.clientKid ? answered : profile.rtc;
+    const saveStun = (stun: string | undefined) => {
+      const { stun: _previous, ...rest } = pins;
+      pins = stun === undefined ? rest : { ...rest, stun };
+      answeredPins.set(target.connectionId, pins);
+      const { connectionId, environmentId, label } = profile;
+      return profiles
+        .put(new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins }))
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not save the environment's STUN server.", { error }),
+          ),
+        );
+    };
     const httpBaseUrl = Option.match(httpBridge, {
       onNone: () => RTC_HTTP_BASE_URL,
       onSome: (bridge) => bridge.baseUrl(target.environmentId),
@@ -345,6 +364,7 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
               pins,
               keys: keys.value,
               query: new URL(url).search.replace(/^\?/, ""),
+              saveStun,
             },
             http.attach,
           ),

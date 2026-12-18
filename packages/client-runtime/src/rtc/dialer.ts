@@ -3,6 +3,7 @@
 // rather than fatal, so injected junk can't abort a dial, and are reported when the dial times out.
 import {
   type EnvironmentId,
+  isRtcStunUrl,
   type RtcEnvironmentPins,
   type RtcAnswer,
   type RtcAnswerRefusal,
@@ -260,8 +261,8 @@ const openAnswer = (
         signer: mode.recipient,
       });
 
-/** One offer, one verified answer, then a verified, open channel. The caller owns the peer. */
-const exchange = Effect.fn("RtcDialer.exchange")(function* (input: {
+/** One offer and its verified answer. The caller owns the peer. */
+const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
   readonly environmentId: EnvironmentId;
   readonly ntfy: NtfyMailboxConfig;
   readonly mailbox: RtcMailboxTopic;
@@ -335,20 +336,31 @@ const exchange = Effect.fn("RtcDialer.exchange")(function* (input: {
       );
     }),
   );
-  yield* tryPeer(() => peer.acceptAnswer(answer.sdp));
-  yield* awaitOpen(peer);
-  yield* verifyCertificate(peer, answer.sdp);
   return answer;
 });
 
-const createPeer = Effect.gen(function* () {
+/** Applies a verified answer, then waits for a verified, open channel. */
+const connect = Effect.fn("RtcDialer.connect")(function* (peer: RtcPeer, answerSdp: string) {
+  yield* tryPeer(() => peer.acceptAnswer(answerSdp));
+  yield* awaitOpen(peer);
+  yield* verifyCertificate(peer, answerSdp);
+});
+
+/** A saved or answered STUN URL the platform may use; anything else means none. */
+const usableStun = (stun: string | undefined) =>
+  stun !== undefined && isRtcStunUrl(stun) ? stun : undefined;
+
+const createPeer = Effect.fn("RtcDialer.createPeer")(function* (stun: string | undefined) {
   const factory = yield* RtcPeerFactory;
-  return yield* Effect.try({ try: () => factory.create(), catch: peerFailed });
+  return yield* Effect.try({ try: () => factory.create({ stun }), catch: peerFailed });
 });
 
 /** Runs `use` with a fresh peer, closing it when `use` fails or is interrupted. */
-const withPeer = <A, E, R>(use: (peer: RtcPeer) => Effect.Effect<A, E, R>) =>
-  Effect.flatMap(createPeer, (peer) =>
+const withPeer = <A, E, R>(
+  stun: string | undefined,
+  use: (peer: RtcPeer) => Effect.Effect<A, E, R>,
+) =>
+  Effect.flatMap(createPeer(stun), (peer) =>
     use(peer).pipe(Effect.onError(() => Effect.sync(peer.close))),
   );
 
@@ -358,12 +370,22 @@ export interface RtcDialInput {
   readonly keys: RtcKeys;
   /** The `/ws` query string, without `?`. */
   readonly query: string;
+  /** Saves the STUN server a verified answer named, when it differs from the pins'. */
+  readonly saveStun?: (stun: string | undefined) => Effect.Effect<void>;
 }
 
-/** Reconnects to a paired environment through its device mailbox; the caller closes the peer. */
+/**
+ * Reconnects to a paired environment through its device mailbox; the caller closes the peer.
+ * An answer naming another STUN server than the offer was gathered with closes that attempt at
+ * once and dials again, once, with the answer's: its candidates would miss the srflx ones the
+ * environment expects, and a fresh dial needs no new message type (no ICE restart).
+ */
 export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) {
-  return yield* withPeer((peer) =>
-    exchange({
+  let peer: RtcPeer | undefined;
+  const attempt = Effect.fnUntraced(function* (stun: string | undefined) {
+    peer?.close();
+    peer = yield* createPeer(stun);
+    return yield* negotiate({
       environmentId: input.environmentId,
       ntfy: { baseUrl: input.pins.nt },
       mailbox: input.pins.mailbox,
@@ -371,8 +393,26 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
       query: input.query,
       mode: { _tag: "reconnect", recipient: input.pins.keys },
       peer,
-    }).pipe(Effect.as(peer)),
-  );
+    });
+  });
+  let saved = input.pins.stun;
+  const save = (stun: string | undefined) => {
+    if (stun === saved || input.saveStun === undefined) return Effect.void;
+    saved = stun;
+    return input.saveStun(stun);
+  };
+  return yield* Effect.gen(function* () {
+    const offered = usableStun(input.pins.stun);
+    let answer = yield* attempt(offered);
+    yield* save(answer.stun);
+    const answered = usableStun(answer.stun);
+    if (answered !== offered) {
+      answer = yield* attempt(answered);
+      yield* save(answer.stun);
+    }
+    yield* connect(peer!, answer.sdp);
+    return peer!;
+  }).pipe(Effect.onError(() => Effect.sync(() => peer?.close())));
 });
 
 /**
@@ -433,8 +473,9 @@ export interface RtcPairing {
 
 /**
  * Pairs with the environment the link names, sealing only to the keys the link pins: a pair-offer
- * in PSK mode, a verified pair-answer, then a verified channel, which is closed (the supervisor
- * dials afresh).
+ * in PSK mode, then a verified pair-answer, which ends pairing. The peer closes unconnected and the
+ * supervisor dials afresh with the answer's STUN server, which the pair-offer could not use: a
+ * network path that fails later is a connection failure, not a pairing failure.
  */
 export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
   readonly link: Extract<RtcPairingLinkParse, { readonly _tag: "Valid" }>;
@@ -446,8 +487,8 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
 }) {
   const { link, keys } = input;
   const { fragment } = link;
-  const answer = yield* withPeer((peer) =>
-    exchange({
+  const answer = yield* withPeer(undefined, (peer) =>
+    negotiate({
       environmentId: fragment.env,
       ntfy: { baseUrl: fragment.nt },
       mailbox: fragment.mb,
@@ -470,6 +511,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
       mailbox: answer.mb,
       keys: { sig: link.keys.sig, kem: link.keys.kem },
       clientKid: keys.kid,
+      ...(answer.stun === undefined ? {} : { stun: answer.stun }),
       ...(answer.turn === undefined ? {} : { turn: answer.turn }),
     },
     keys,

@@ -37,6 +37,7 @@ const NTFY_URL = "https://ntfy.test";
 const DEVICE_MAILBOX: RtcMailboxTopic = `f10-in-test-${"D".repeat(22)}`;
 const PAIRING_MAILBOX: RtcMailboxTopic = `f10-in-test-${"P".repeat(22)}`;
 const CODE = "ABCDEFGHJKMN";
+const STUN = "stun:stun.test:3478";
 const SERVER = { op: ORCHESTRATION_PROTOCOL_VERSION, sv: "1.0.0" };
 const CERTIFICATE = new Uint8Array([48, 1, 2, 3]).buffer;
 const OTHER_CERTIFICATE = new Uint8Array([48, 9, 9, 9]).buffer;
@@ -97,6 +98,8 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
 /** A peer whose channel opens once an answer is applied, presenting `certificate`. */
 function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE) {
   const applied: Array<string> = [];
+  const created: Array<string | undefined> = [];
+  let closed = 0;
   const openListeners: Array<(event: unknown) => void> = [];
   const channel = {
     readyState: "connecting",
@@ -119,9 +122,18 @@ function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE) {
     },
     remoteCertificates: () => (certificate === "unsupported" ? certificate : [certificate]),
     onFailed: () => {},
-    close: () => {},
+    path: async () => undefined,
+    close: () => {
+      closed += 1;
+    },
   };
-  return { peer, applied, layer: Layer.succeed(RtcPeerFactory, { create: () => peer }) };
+  const layer = Layer.succeed(RtcPeerFactory, {
+    create: ({ stun }) => {
+      created.push(stun);
+      return peer;
+    },
+  });
+  return { peer, applied, created, closed: () => closed, layer };
 }
 
 /** Counts replies the dialer ignored, so a test can close the reply window after them. */
@@ -168,6 +180,7 @@ const sealAnswer = (
     readonly sdp: string;
     readonly error?: string;
     readonly op?: number;
+    readonly stun?: string;
   },
 ) =>
   sealMessage({
@@ -183,6 +196,7 @@ const sealAnswer = (
             re: fields.re,
             sdp: fields.sdp,
             srv: SERVER,
+            ...(fields.stun === undefined ? {} : { stun: fields.stun }),
           }
         : {
             v: 1,
@@ -315,6 +329,71 @@ describe("RtcDialer", () => {
   );
 
   it.effect.each([
+    { case: "names a STUN server the pins lack", pinned: undefined, answered: STUN },
+    { case: "names another STUN server", pinned: "stun:old.test:3478", answered: STUN },
+    { case: "has no STUN server any more", pinned: STUN, answered: undefined },
+  ])("an answer that $case re-dials once with it and saves it", ({ pinned, answered }) =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      let offers = 0;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          offers += 1;
+          const offer = yield* openOffer(frame, environment, client);
+          yield* ntfy.deliver(
+            offer.reply,
+            yield* sealAnswer(environment, client, {
+              re: offer.nonce,
+              sdp: yield* answerSdp(`answer-${offers}`),
+              ...(answered === undefined ? {} : { stun: answered }),
+            }),
+          );
+        }),
+      );
+      const { applied, created, closed, layer: peers } = makePeer();
+      const saved: Array<string | undefined> = [];
+      yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins: pinned === undefined ? pins : { ...pins, stun: pinned },
+        keys: client,
+        query: "",
+        saveStun: (stun) => Effect.sync(() => saved.push(stun)),
+      }).pipe(Effect.provide([ntfy.layer, peers]));
+      expect(created).toEqual([pinned, answered]);
+      expect(closed()).toBe(1);
+      // The first answer is never applied: its peer offered without the environment's srflx peer.
+      expect(applied).toEqual([yield* answerSdp("answer-2")]);
+      expect(saved).toEqual([answered]);
+    }),
+  );
+
+  it.effect("ignores a saved STUN URL this client cannot use", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          const offer = yield* openOffer(frame, environment, client);
+          yield* ntfy.deliver(
+            offer.reply,
+            yield* sealAnswer(environment, client, { re: offer.nonce, sdp: yield* answerSdp("a") }),
+          );
+        }),
+      );
+      const { created, layer: peers } = makePeer();
+      yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins: { ...pins, stun: "turn:relay.test" },
+        keys: client,
+        query: "",
+      }).pipe(Effect.provide([ntfy.layer, peers]));
+      // No STUN on either side: one dial, no re-dial.
+      expect(created).toEqual([undefined]);
+    }),
+  );
+
+  it.effect.each([
     { case: "is not the signed one", certificate: OTHER_CERTIFICATE, refused: true },
     {
       case: "cannot be read (no getRemoteCertificates)",
@@ -408,7 +487,7 @@ describe("RtcDialer", () => {
     }),
   );
 
-  it.effect("pairs with the keys the link pins, re-sending the offer until it is answered", () =>
+  it.effect("pairs with the keys the link pins at the verified answer, re-sending the offer", () =>
     Effect.gen(function* () {
       const { environment, attacker } = yield* makeParties;
       const compressed = (key: string) => Option.getOrThrow(compressPublicKey(key));
@@ -451,6 +530,7 @@ describe("RtcDialer", () => {
                   keys: sender.publicKeys,
                   mb: DEVICE_MAILBOX,
                   srv: SERVER,
+                  stun: STUN,
                 },
                 sender,
                 recipient: offer.keys,
@@ -465,7 +545,7 @@ describe("RtcDialer", () => {
           yield* ntfy.deliver(offer.reply, yield* pairAnswer(environment));
         }),
       );
-      const { layer: peers } = makePeer();
+      const { applied, created, closed, layer: peers } = makePeer();
       const { ignored, layer: logs } = yield* ignoredReplies;
       const pairing = yield* Effect.gen(function* () {
         const keys = yield* RtcDialer.generateKeys;
@@ -487,7 +567,12 @@ describe("RtcDialer", () => {
         mailbox: DEVICE_MAILBOX,
         keys: environment.publicKeys,
         clientKid: pairing.keys.kid,
+        stun: STUN,
       });
+      // Pairing never waits for the channel; the supervisor's dial connects, with STUN.
+      expect(created).toEqual([undefined]);
+      expect(applied).toEqual([]);
+      expect(closed()).toBe(1);
     }),
   );
 });

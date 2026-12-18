@@ -33,7 +33,10 @@ const fakeHttpChannel = () => {
 
 const setup = () => {
   const http = fakeHttpChannel();
-  const peer = { httpChannel: () => http.channel } as unknown as RtcPeer;
+  const peer = {
+    httpChannel: () => http.channel,
+    path: async () => undefined,
+  } as unknown as RtcPeer;
   const ready: Array<(ready: boolean) => void> = [];
   const bridge: RtcHttpBridge["Service"] = {
     baseUrl: () => BASE_URL,
