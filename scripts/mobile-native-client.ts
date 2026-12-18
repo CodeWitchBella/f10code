@@ -788,6 +788,13 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
   ).pipe(Effect.asVoid);
   if (platform === "ios" && !(yield* hasXcode)) return yield* buildIosOnEas(staging);
   if (platform === "android") {
+    // The RTC module's CMake build links only the pinned native library this puts in place.
+    yield* command(
+      yield* HostProcess.ExecutablePath,
+      ["scripts/mobile-rtc-native.ts", ...(abi ? [abi] : [])],
+      true,
+      repo,
+    );
     yield* prebuildAndroid(app, prebuild);
     const android = path.join(app, "android");
     yield* command(

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://nitro.margelo.com/nitro.schema.json",
+  "cxxNamespace": ["f10rtc"],
+  "ios": {
+    "iosModuleName": "F10RtcNative"
+  },
+  "android": {
+    "androidNamespace": ["f10rtc"],
+    "androidCxxLibName": "f10rtc"
+  },
+  "autolinking": {
+    "F10Rtc": {
+      "all": {
+        "language": "c++",
+        "implementationClassName": "HybridF10Rtc"
+      }
+    }
+  },
+  "ignorePaths": ["node_modules", "prebuilt"]
+}

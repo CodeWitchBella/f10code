@@ -14,6 +14,8 @@ if (!majorVersion) {
 
 module.exports = {
   nativeModuleSourceType: "files",
+  // Fetched per ABI by `vp run mobile:rtc-native` and identified by its prebuilt.json pin.
+  ignorePaths: ["modules/f10-rtc/prebuilt/**"],
   extraSources: [
     { type: "contents", id: "appMajorVersion", contents: majorVersion },
     // Expo skips symlinks when hashing local modules.
