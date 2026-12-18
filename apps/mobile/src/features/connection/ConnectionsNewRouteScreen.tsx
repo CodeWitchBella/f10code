@@ -62,6 +62,8 @@ type ConnectionsNewRouteParams = {
   readonly pairAgain?: string;
   /** A linked machine this app chose to pair with; its details come from app state, never the link. */
   readonly linked?: string;
+  /** When a link refused here last landed on the open form. */
+  readonly refusedAt?: number | string;
 };
 
 const readPairAgainCause = (value: string | undefined): PairAgainCause | null =>
@@ -86,16 +88,22 @@ export function ConnectionsNewRouteScreen({
   // Never from a link, in any build: another app can claim the scheme and read the link's code.
   const refusedLink = isRtcPairingLink(linkedPairingUrl) ? linkedPairingUrl : null;
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
-  const routePairingUrl = pairingLinksAllowed() && refusedLink === null ? linkedPairingUrl : "";
+  const allowedPairingUrl = pairingLinksAllowed() ? linkedPairingUrl : "";
+  // A new prefill link replaces whatever the form held; a refused one leaves it, prefill included.
+  const [routePairingUrl, setRoutePairingUrl] = useState(
+    refusedLink === null ? allowedPairingUrl : "",
+  );
+  if (refusedLink === null && allowedPairingUrl !== routePairingUrl) {
+    setRoutePairingUrl(allowedPairingUrl);
+  }
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
   const routeFor = params.routeFor ?? linked?.environmentId;
-  // A new prefill link replaces whatever the form held; a refused one leaves it as it is.
   return (
     <PairingForm
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       routePairingUrl={routePairingUrl}
-      refusedLink={refusedLink}
+      refusedLink={refusedLink === null ? null : `${params.refusedAt ?? ""}:${refusedLink}`}
       routeFor={routeFor}
       pairAgain={routeFor === undefined ? null : readPairAgainCause(params.pairAgain)}
       linked={linked}
@@ -105,7 +113,7 @@ export function ConnectionsNewRouteScreen({
 
 type PairingFormProps = {
   readonly routePairingUrl: string;
-  /** An encrypted pairing link that arrived through a deep link, which the form never uses. */
+  /** Each arrival of an encrypted pairing link through a deep link, which the form never uses. */
   readonly refusedLink: string | null;
   readonly routeFor: EnvironmentId | undefined;
   readonly pairAgain: PairAgainCause | null;
@@ -161,7 +169,10 @@ function PairingForm({
       : null) ??
     autoConnect.error ??
     (encrypted?._tag === "Invalid" ? messages(INVALID_ENCRYPTED_PAIRING_LINK) : null);
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  // Pair again opens the scanner on arrival, asking for the camera if it may.
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions({
+    request: pairAgain !== null,
+  });
   const screenFocused = useIsFocused();
   const mountedRef = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records unmount so a pairing that settles after this form is gone does not update or navigate
@@ -175,10 +186,18 @@ function PairingForm({
   // Park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(false);
   const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Pair again opens the scanner on arrival, asking for the camera if it may
+  // Whether something else was copied after the held link was pasted.
+  const clipboardChangedRef = useRef(false);
+  const holdsPastedLink = encryptedLink?.pasted === true;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- watches the system clipboard while it may still hold the pasted link
   useEffect(() => {
-    if (pairAgain !== null) void requestCameraPermission();
-  }, [pairAgain, requestCameraPermission]);
+    if (!holdsPastedLink) return;
+    // iOS reports only changes made while this app is in the foreground.
+    const subscription = Clipboard.addClipboardListener(() => {
+      clipboardChangedRef.current = true;
+    });
+    return () => subscription.remove();
+  }, [holdsPastedLink]);
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -195,6 +214,7 @@ function PairingForm({
 
   const holdEncryptedLink = (link: string, pasted: boolean) => {
     setEncryptedLink({ link: link.trim(), pasted });
+    clipboardChangedRef.current = false;
     setHostInput("");
     setCodeInput("");
     clearError();
@@ -317,8 +337,12 @@ function PairingForm({
       ...(replaceRtcPairing ? { replaceRtcPairing } : {}),
     });
     // The clipboard held this link moments ago, and its one-time code may now be spent: don't
-    // leave it for other apps. Never read it back first, which iOS asks the user to allow.
-    if (pasted) void Clipboard.setStringAsync("").catch(() => false);
+    // leave it for other apps, unless something else was copied since. Never read it back,
+    // which iOS asks the user to allow.
+    if (pasted && !clipboardChangedRef.current) {
+      clipboardChangedRef.current = true;
+      void Clipboard.setStringAsync("").catch(() => false);
+    }
     finish(outcome);
   };
 

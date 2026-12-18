@@ -76,21 +76,26 @@ async function connect(pairingUrl: string) {
 }
 
 /**
- * `routeFor` makes a pairing an "Add route" to a saved environment, which skips the guard against
- * a pairing taking over that environment's id, and `pairAgain` replaces its encrypted pairing
- * without asking. Only in-app navigation may set them, never a link.
+ * `routeFor` (or `linked`, which names it) makes a pairing an "Add route" to a saved environment,
+ * which skips the guard against a pairing taking over that environment's id, and `pairAgain`
+ * replaces its encrypted pairing without asking. Only in-app navigation may set them, never a link.
  */
 export function withoutPairingTarget(
   state: PartialState<NavigationState> | undefined,
 ): PartialState<NavigationState> | undefined {
   return updateLinkedRoute(state, PAIRING_FORM_ROUTES, (route) => {
     if (route.params === undefined) return route;
-    if (!("routeFor" in route.params) && !("pairAgain" in route.params)) return route;
+    if (!["routeFor", "pairAgain", "linked"].some((name) => name in route.params!)) return route;
     const {
       routeFor: _routeFor,
       pairAgain: _pairAgain,
+      linked: _linked,
       ...params
-    } = route.params as { readonly routeFor?: unknown; readonly pairAgain?: unknown };
+    } = route.params as {
+      readonly routeFor?: unknown;
+      readonly pairAgain?: unknown;
+      readonly linked?: unknown;
+    };
     return { ...route, params };
   });
 }
@@ -140,15 +145,20 @@ export function pairingFormLinkAction(
   const linked = findLinkedRoute(link, PAIRING_FORM_ROUTES);
   const open = current?.routes[current.index];
   if (!linked || !current || !open || !PAIRING_FORM_ROUTES.includes(open.name)) return undefined;
-  const params = (linked.params ?? {}) as { readonly pairingUrl?: unknown };
-  // The form refuses an encrypted link from a link, so it only says so: what the user entered,
-  // and an in-app Pair again or Add route target, stay.
+  const params = (linked.params ?? {}) as {
+    readonly pairingUrl?: unknown;
+    readonly autoConnect?: unknown;
+  };
   const refused =
     typeof params.pairingUrl === "string" && isRtcPairingLink(params.pairingUrl.trim());
+  // Only the link's own params change: an in-app Pair again or Add route target stays. A refused
+  // link is stamped so the form says so again even when the same link arrives twice.
   return {
-    ...(refused
-      ? CommonActions.setParams({ pairingUrl: params.pairingUrl })
-      : CommonActions.replaceParams(params)),
+    ...CommonActions.setParams({
+      pairingUrl: params.pairingUrl,
+      autoConnect: params.autoConnect,
+      refusedAt: refused ? Date.now() : undefined,
+    }),
     source: open.key,
     target: current.key,
   };

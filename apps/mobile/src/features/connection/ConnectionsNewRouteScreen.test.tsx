@@ -24,6 +24,7 @@ const { Children, harness } = vi.hoisted(() => ({
     haptics: vi.fn(async () => {}),
     readClipboard: vi.fn(async () => ""),
     writeClipboard: vi.fn(async (_text: string) => true),
+    clipboardListeners: new Set<() => void>(),
   },
 }));
 
@@ -58,6 +59,10 @@ vi.mock("../../connection/catalog", () => ({
 vi.mock("expo-clipboard", () => ({
   getStringAsync: harness.readClipboard,
   setStringAsync: harness.writeClipboard,
+  addClipboardListener: (listener: () => void) => {
+    harness.clipboardListeners.add(listener);
+    return { remove: () => harness.clipboardListeners.delete(listener) };
+  },
 }));
 vi.mock("expo-device", () => ({ modelName: "Pixel 8" }));
 vi.mock("expo-camera", () => ({
@@ -188,7 +193,7 @@ it("pairs from the whole encrypted link and asks before replacing a pairing, exc
   vi.stubGlobal("__DEV__", false);
   harness.pendingConnectionError = null;
   const environmentId = "6f1d2c3b-4a59-4e8d-9c7b-0a1b2c3d4e5f";
-  const paste = async (params: Record<string, string> | undefined) => {
+  const paste = async (params: Record<string, string> | undefined, copyAfterPaste = false) => {
     const container = document.createElement("div");
     const root = createRoot(container);
     act(() => root.render(<ConnectionsNewRouteScreen route={{ params }} />));
@@ -203,6 +208,7 @@ it("pairs from the whole encrypted link and asks before replacing a pairing, exc
     // The address and code are gone, so the link's keys can't be dropped by splitting it.
     expect(container.querySelector('input[aria-label="Address"]')).toBeNull();
     expect(container.querySelector('input[aria-label="Code"]')).toBeNull();
+    if (copyAfterPaste) for (const listener of harness.clipboardListeners) listener();
     await act(async () => {
       container.querySelector<HTMLButtonElement>('button[aria-label="submit"]')!.click();
     });
@@ -219,6 +225,12 @@ it("pairs from the whole encrypted link and asks before replacing a pairing, exc
     // The pasted link's code may be spent even though pairing failed; iOS asks before a read.
     expect(harness.writeClipboard).toHaveBeenLastCalledWith("");
     expect(harness.readClipboard).not.toHaveBeenCalled();
+
+    // Something copied since the paste is the user's, not the link: it stays.
+    harness.writeClipboard.mockClear();
+    await paste(undefined, true);
+    expect(harness.pairEncrypted).toHaveBeenCalledTimes(2);
+    expect(harness.writeClipboard).not.toHaveBeenCalled();
 
     harness.catalogEntries.set(environmentId, {
       target: { _tag: "RtcConnectionTarget", environmentId, label: "Desk" },
