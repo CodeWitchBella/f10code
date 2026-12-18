@@ -2821,6 +2821,7 @@
     " från den här enheten."
   ],
   "c39d2aae158282fd": "Båda enheterna behöver en nätverksväg till varandra: samma LAN, Tailscale eller publik IPv6.",
+  "b05f25fff8580280": "Strikt NAT, vanligt i mobildata och vissa företagsnätverk, kan blockera direkta anslutningar, och reläer stöds inte än.",
   "6dd7045228d8fb85": [
     "Försök igen. Om det fortsätter att misslyckas kan något mellan den här enheten och ",
     ["host"],
@@ -18805,7 +18806,7 @@
   "17589a38ac947851": "Rensa ntfy-token",
   "7d8510d39a181d44": "STUN-server",
   "dc7faa473b6b45df": "Låter enheter bakom hemroutrar ansluta direkt. Standardservern drivs av F10-teamet. En STUN-server ser de offentliga IP-adresserna för den här miljön och dess enheter och när de ansluter, men inget inuti anslutningen. Lämna tomt för ingen: enheterna ansluter då bara via ett LAN, Tailscale eller en offentlig adress.",
-  "7cf14d0b90dea954": "Ange stun:värd eller stun:värd:port.",
+  "7cf14d0b90dea954": "Ange stun:host eller stun:host:port.",
   "66abb2330f9b2c18": "Det sparade värdet är ingen stun:-URL, så ingen STUN-server används.",
   "184ebf2a3c707cb4": "Ingen",
   "0dac4fdc381b0fe8": "Webbappens URL",

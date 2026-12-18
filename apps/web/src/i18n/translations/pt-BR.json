@@ -2814,6 +2814,7 @@
     " deste dispositivo."
   ],
   "c39d2aae158282fd": "Os dois dispositivos precisam de um caminho de rede entre si: a mesma LAN, Tailscale ou IPv6 público.",
+  "b05f25fff8580280": "NAT restrito, comum em dados móveis e em algumas redes corporativas, pode bloquear conexões diretas, e relays ainda não são suportados.",
   "6dd7045228d8fb85": [
     "Tente de novo. Se continuar falhando, algo entre este dispositivo e ",
     ["host"],
@@ -17060,7 +17061,7 @@
   "3403172ce10beda5": ["Remover a rota ", ["route"], "?\n", ["address"]],
   "2f45714dd2e114a0": ["Rotas para ", ["environment"], ", preferida primeiro"],
   "b658eeb3af4c1a16": "Direta",
-  "63551cdd4a1db145": "Via NAT traversal",
+  "63551cdd4a1db145": "Via travessia de NAT",
   "e0714695efb14842": "encontrada automaticamente",
   "e61af87abfb993fc": ["Reordenar ", ["route"], ", posição ", ["position"]],
   "7b7075fbefa09a51": ["Remover a rota ", ["route"]],
@@ -18946,7 +18947,7 @@
   "17589a38ac947851": "Apagar o token do ntfy",
   "7d8510d39a181d44": "Servidor STUN",
   "dc7faa473b6b45df": "Permite que dispositivos atrás de roteadores domésticos se conectem diretamente. O servidor padrão é mantido pela equipe do F10. Um servidor STUN vê os endereços IP públicos deste ambiente e de seus dispositivos e quando eles se conectam, mas nada dentro da conexão. Deixe vazio para não usar nenhum: os dispositivos então se conectam apenas por uma LAN, pelo Tailscale ou por um endereço público.",
-  "7cf14d0b90dea954": "Digite stun:host ou stun:host:porta.",
+  "7cf14d0b90dea954": "Digite stun:host ou stun:host:port.",
   "66abb2330f9b2c18": "O valor salvo não é uma URL stun:, então nenhum servidor STUN é usado.",
   "184ebf2a3c707cb4": "Nenhum",
   "0dac4fdc381b0fe8": "URL do aplicativo web",

@@ -215,6 +215,11 @@ function steps(
             "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
           ),
         ),
+        resolve(
+          msg(
+            "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
+          ),
+        ),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
     case "rtc_certificate_mismatch":

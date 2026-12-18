@@ -7266,6 +7266,7 @@
     " från den här enheten."
   ],
   "c39d2aae158282fd": "Båda enheterna behöver en nätverksväg till varandra: samma LAN, Tailscale eller publik IPv6.",
+  "b05f25fff8580280": "Strikt NAT, vanligt i mobildata och vissa företagsnätverk, kan blockera direkta anslutningar, och reläer stöds inte än.",
   "6dd7045228d8fb85": [
     "Försök igen. Om det fortsätter att misslyckas kan något mellan den här enheten och ",
     ["host"],

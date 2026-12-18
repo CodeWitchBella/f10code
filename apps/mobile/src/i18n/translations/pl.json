@@ -8052,6 +8052,7 @@
     " z tego urządzenia."
   ],
   "c39d2aae158282fd": "Oba urządzenia potrzebują ścieżki sieciowej do siebie: tej samej sieci LAN, Tailscale lub publicznego IPv6.",
+  "b05f25fff8580280": "Ścisły NAT, częsty w danych komórkowych i niektórych sieciach firmowych, może blokować połączenia bezpośrednie, a przekaźniki nie są jeszcze obsługiwane.",
   "6dd7045228d8fb85": [
     "Spróbuj ponownie. Jeśli nadal się nie udaje, coś między tym urządzeniem a ",
     ["host"],

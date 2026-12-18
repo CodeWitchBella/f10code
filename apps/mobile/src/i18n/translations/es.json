@@ -7316,6 +7316,7 @@
     " de este dispositivo."
   ],
   "c39d2aae158282fd": "Ambos dispositivos necesitan una ruta de red entre sí: la misma LAN, Tailscale o IPv6 pública.",
+  "b05f25fff8580280": "El NAT estricto, habitual en datos móviles y en algunas redes corporativas, puede bloquear las conexiones directas, y los relés aún no son compatibles.",
   "6dd7045228d8fb85": [
     "Vuelve a intentarlo. Si sigue fallando, algo entre este dispositivo y ",
     ["host"],

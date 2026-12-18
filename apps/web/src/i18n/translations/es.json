@@ -2825,6 +2825,7 @@
     " de este dispositivo."
   ],
   "c39d2aae158282fd": "Ambos dispositivos necesitan una ruta de red entre sí: la misma LAN, Tailscale o IPv6 pública.",
+  "b05f25fff8580280": "El NAT estricto, habitual en datos móviles y en algunas redes corporativas, puede bloquear las conexiones directas, y los relés aún no son compatibles.",
   "6dd7045228d8fb85": [
     "Vuelve a intentarlo. Si sigue fallando, algo entre este dispositivo y ",
     ["host"],
@@ -18920,7 +18921,7 @@
   "17589a38ac947851": "Borrar el token de ntfy",
   "7d8510d39a181d44": "Servidor STUN",
   "dc7faa473b6b45df": "Permite que los dispositivos detrás de routers domésticos se conecten directamente. El servidor predeterminado lo gestiona el equipo de F10. Un servidor STUN ve las direcciones IP públicas de este entorno y de sus dispositivos y cuándo se conectan, pero nada del interior de la conexión. Déjalo vacío para no usar ninguno: los dispositivos solo se conectarán por una LAN, Tailscale o una dirección pública.",
-  "7cf14d0b90dea954": "Introduce stun:host o stun:host:puerto.",
+  "7cf14d0b90dea954": "Introduce stun:host o stun:host:port.",
   "66abb2330f9b2c18": "El valor guardado no es una URL stun:, así que no se usa ningún servidor STUN.",
   "184ebf2a3c707cb4": "Ninguno",
   "0dac4fdc381b0fe8": "URL de la aplicación web",
