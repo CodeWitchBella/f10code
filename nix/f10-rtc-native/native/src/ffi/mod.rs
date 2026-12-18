@@ -8,6 +8,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+mod bridge;
+mod crypto;
+
+pub use bridge::*;
+pub use crypto::*;
+
 use crate::peer::{
     CandidateType, FailReason, PathEnd, Peer, PeerError, PeerEvent, PeerOptions, SelectedPath,
 };
@@ -22,6 +28,14 @@ pub const F10_ERR_TOO_BIG: i32 = -6;
 pub const F10_ERR_STATE: i32 = -7;
 pub const F10_ERR_ANSWER: i32 = -8;
 pub const F10_ERR_IO: i32 = -9;
+/// A crypto operation failed: a bad key, signature input or ciphertext. Deliberately unspecific.
+pub const F10_ERR_CRYPTO: i32 = -10;
+/// No key slot with that handle.
+pub const F10_ERR_NO_KEYS: i32 = -11;
+/// Too many key slots or bridge secrets are live.
+pub const F10_ERR_FULL: i32 = -12;
+/// No bridge request (or secret) with that id: it ended, was cancelled, or the bridge stopped.
+pub const F10_ERR_NO_REQUEST: i32 = -13;
 
 pub const F10_EVENT_GATHER: u8 = 1;
 pub const F10_EVENT_CHANNEL_OPEN: u8 = 2;

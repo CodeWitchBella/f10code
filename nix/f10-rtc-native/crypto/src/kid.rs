@@ -31,7 +31,8 @@ pub fn pairing_psk(code: &str) -> PairingPsk {
     }
 }
 
-fn base64url(bytes: &[u8]) -> String {
+/// Base64url without padding.
+pub fn base64url(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {

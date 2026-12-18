@@ -5,9 +5,25 @@
   description = "F10 Code's reproducible third-party binaries";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  # Rust's standard library for the Android targets, which nixpkgs' rustc lacks.
+  inputs.rust-overlay = {
+    url = "github:oxalica/rust-overlay/7fa794cf6ea35b7d64455be9972fdd967d5748d5";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
+  # RustSec advisories for the sandboxed audit of f10-rtc-native's Cargo.lock; `nix flake update
+  # advisory-db` bumps it. The `audit` app checks against the live database.
+  inputs.advisory-db = {
+    url = "github:rustsec/advisory-db";
+    flake = false;
+  };
 
   outputs =
-    { nixpkgs, ... }:
+    {
+      nixpkgs,
+      rust-overlay,
+      advisory-db,
+      ...
+    }:
     let
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
       inherit (pkgs) lib;
@@ -281,6 +297,275 @@
           touch $out
         '';
 
+      # The mobile app's native RTC library (nix/f10-rtc-native: str0m data channels, signaling
+      # crypto, the loopback bridge), a static library per Android ABI that the app's Nitro module
+      # links. Built with the official Rust std for Android (same version as nixpkgs' rustc) and
+      # the NDK react-native pins; aws-lc-sys builds its bundled C with the NDK clang through its
+      # cc builder and pregenerated bindings (no CMake, bindgen or NASM).
+      rtcNativeVersion = (lib.importTOML ./f10-rtc-native/native/Cargo.toml).package.version;
+      rtcNativeSrc = lib.fileset.toSource {
+        root = ./f10-rtc-native;
+        fileset = lib.fileset.difference (lib.fileset.unions [
+          ./f10-rtc-native/Cargo.toml
+          ./f10-rtc-native/Cargo.lock
+          ./f10-rtc-native/deny.toml
+          ./f10-rtc-native/crypto
+          ./f10-rtc-native/native
+        ]) (lib.fileset.maybeMissing ./f10-rtc-native/native/target);
+      };
+      rtcNativeLock = ./f10-rtc-native/Cargo.lock;
+      rtcNativeVendor = pkgs.rustPlatform.importCargoLock { lockFile = rtcNativeLock; };
+      awsLcEnv = {
+        AWS_LC_SYS_USE_SYSTEM = "0";
+        AWS_LC_SYS_CMAKE_BUILDER = "0";
+        AWS_LC_SYS_EXTERNAL_BINDGEN = "0";
+      };
+      rustAndroid =
+        (pkgs.extend rust-overlay.overlays.default).rust-bin.stable.${pkgs.rustc.version}.minimal.override
+          {
+            targets = [
+              "aarch64-linux-android"
+              "x86_64-linux-android"
+            ];
+          };
+      # Unfree NDK, its licence accepted only in this package set.
+      androidPkgs = import nixpkgs {
+        system = "x86_64-linux";
+        config = {
+          android_sdk.accept_license = true;
+          allowUnfree = true;
+        };
+      };
+      # = react-native's rootProject.ext.ndkVersion, so the app links with the same toolchain.
+      ndkVersion = "27.1.12297006";
+      ndk = "${
+        (androidPkgs.androidenv.composeAndroidPackages {
+          includeNDK = true;
+          ndkVersions = [ ndkVersion ];
+          platformVersions = [ ];
+          buildToolsVersions = [ ];
+          includeEmulator = false;
+          includeSystemImages = false;
+          includeSources = false;
+        }).androidsdk
+      }/libexec/android-sdk/ndk/${ndkVersion}";
+      ndkBin = "${ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin";
+      # apps/mobile's minSdkVersion.
+      androidApi = "24";
+      androidAbis = {
+        "arm64-v8a" = "aarch64-linux-android";
+        "x86_64" = "x86_64-linux-android";
+      };
+      # Crates that ship no licence file: the str0m repository's crates, under its licence.
+      rtcNativeNoticeFallback = {
+        "is" = "str0m";
+        "str0m-proto" = "str0m";
+        "str0m-aws-lc-rs" = "str0m";
+      };
+
+      # Host build and every test: crypto vectors, the Pion sidecar interop (the production
+      # sidecar plays the server), str0m interop, STUN, bridge (incl. curl), panic and leak tests;
+      # plus rustfmt, clippy, the committed header being cbindgen's output, and cargo-deny.
+      f10-rtc-native-host = pkgs.rustPlatform.buildRustPackage {
+        pname = "f10-rtc-native";
+        version = rtcNativeVersion;
+        src = rtcNativeSrc;
+        cargoLock.lockFile = rtcNativeLock;
+        cargoBuildFlags = [
+          "-p"
+          "f10-rtc-native"
+        ];
+        cargoTestFlags = [ "--workspace" ];
+        # The release profile's fat LTO would make every test binary slow to link.
+        checkType = "debug";
+        nativeBuildInputs = [
+          pkgs.clippy
+          pkgs.rustfmt
+          pkgs.rust-cbindgen
+          pkgs.cargo-deny
+        ];
+        nativeCheckInputs = [ pkgs.curl ];
+        dontCargoUseSystemLibs = true;
+        env = awsLcEnv // {
+          F10_RTC_PEER = "${f10-rtc-peer}";
+          CARGO_NET_OFFLINE = "true";
+        };
+        preCheck = ''
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --offline -- -D warnings
+          (cd native && cbindgen --config cbindgen.toml --output "$TMPDIR/f10_rtc.h" 2>/dev/null)
+          diff -u native/include/f10_rtc.h "$TMPDIR/f10_rtc.h" || {
+            echo "native/include/f10_rtc.h is stale: run cbindgen (see native/cbindgen.toml)" >&2
+            exit 1
+          }
+          cargo deny --offline check bans licenses sources
+        '';
+        installPhase = ''
+          runHook preInstall
+          install -Dm0644 target/x86_64-unknown-linux-gnu/release/libf10_rtc_native.a $out/lib/libf10_rtc_native.a
+          install -Dm0644 native/include/f10_rtc.h $out/include/f10_rtc.h
+          runHook postInstall
+        '';
+      };
+
+      # Cargo.lock (dev-dependencies too) against the pinned RustSec database: cargo-auditable's
+      # list doesn't reach a static library.
+      rtcNativeAudit =
+        pkgs.runCommand "f10-rtc-native-audit" { nativeBuildInputs = [ pkgs.cargo-audit ]; }
+          ''
+            export HOME=$TMPDIR
+            cargo-audit audit --db ${advisory-db} --no-fetch --no-yanked --stale \
+              ${lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)} \
+              -f ${rtcNativeLock}
+            touch $out
+          '';
+
+      # lib/<abi>/libf10_rtc_native.a, include/f10_rtc.h and NOTICES.txt. The build fails when a
+      # test-only feature or symbol reaches a library, when a library linked into a shared object
+      # the way the app links it (16 KB pages, --exclude-libs) has a LOAD segment aligned below
+      # 16 KiB or exports more than its own entry point, or when a linked crate has no notice.
+      f10-rtc-native-android = pkgs.stdenv.mkDerivation {
+        pname = "f10-rtc-native-android";
+        version = rtcNativeVersion;
+        src = rtcNativeSrc;
+        cargoDeps = rtcNativeVendor;
+        nativeBuildInputs = [
+          rustAndroid
+          pkgs.rustPlatform.cargoSetupHook
+          pkgs.cargo-ndk
+        ];
+        env = awsLcEnv // {
+          ANDROID_NDK_HOME = ndk;
+          CARGO_NET_OFFLINE = "true";
+        };
+        # Else cargoSetupHook exports AWS_LC_SYS_USE_SYSTEM=1.
+        dontCargoUseSystemLibs = true;
+        buildPhase = ''
+          runHook preBuild
+          export CARGO_HOME=$TMPDIR/cargo-home
+          mkdir -p "$CARGO_HOME"
+          cargo ndk ${lib.concatMapStringsSep " " (abi: "-t ${abi}") (lib.attrNames androidAbis)} \
+            --platform ${androidApi} build --release --offline --locked -p f10-rtc-native
+          ${lib.concatStrings (
+            lib.mapAttrsToList (abi: triple: ''
+              features=$(cargo tree -p f10-rtc-native -e normal,build,features --target ${triple} --offline)
+              if grep -qE 'test-vectors|test-hooks' <<<"$features"; then
+                echo "A test-only feature is on in the ${abi} build" >&2
+                exit 1
+              fi
+              mkdir -p out/lib/${abi} check/${abi}
+              cp target/${triple}/release/libf10_rtc_native.a out/lib/${abi}/
+              if ${ndkBin}/llvm-nm out/lib/${abi}/libf10_rtc_native.a 2>/dev/null \
+                  | grep -E 'seal_with_ephemeral|open_with_scalar|test_vectors|f10_test_|panic_in_reactor'; then
+                echo "A test-only symbol is in the ${abi} library" >&2
+                exit 1
+              fi
+            '') androidAbis
+          )}
+          runHook postBuild
+        '';
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          # A shared object that references every function of the header, linked as the app's
+          # Nitro module links the library: the header and the library agree, nothing but the
+          # entry point is exported, and every LOAD segment is 16 KiB aligned.
+          names=$(grep -E '^(int32_t|uint64_t|void) f10_' native/include/f10_rtc.h \
+            | sed -E 's/^[a-z0-9_]+ (f10_[a-z0-9_]+)\(.*/\1/')
+          [ "$(wc -l <<<"$names")" -ge 30 ] || { echo "Found too few functions in f10_rtc.h:" $names >&2; exit 1; }
+          {
+            echo '#include "f10_rtc.h"'
+            echo '__attribute__((visibility("default"))) const void *const f10_rtc_entry_points[] = {'
+            for name in $names; do echo "  (const void *)$name,"; done
+            echo '};'
+          } > check/shim.c
+          ${lib.concatStrings (
+            lib.mapAttrsToList (abi: triple: ''
+              so=check/${abi}/libf10rtc.so
+              ${ndkBin}/${triple}${androidApi}-clang -shared -fPIC -O2 -fvisibility=hidden \
+                -Inative/include -o $so check/shim.c out/lib/${abi}/libf10_rtc_native.a \
+                -llog -ldl -lm -lc -Wl,--no-undefined -Wl,--gc-sections -Wl,--exclude-libs,ALL \
+                -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--build-id=sha1
+              ${ndkBin}/llvm-readelf -lW $so > check/${abi}/readelf.txt
+              awk '$1 == "LOAD" { n++; if (strtonum($NF) < 16384) bad = 1 } END { exit bad || !n }' \
+                check/${abi}/readelf.txt || {
+                cat check/${abi}/readelf.txt
+                echo "A LOAD segment of the ${abi} test library is aligned below 16 KiB" >&2
+                exit 1
+              }
+              exported=$(${ndkBin}/llvm-nm -D --defined-only $so | awk '{ print $3 }')
+              if [ "$exported" != f10_rtc_entry_points ]; then
+                echo "The ${abi} test library exports more than its entry point:" $exported >&2
+                exit 1
+              fi
+            '') androidAbis
+          )}
+          runHook postCheck
+        '';
+        installPhase = ''
+          runHook preInstall
+          mkdir -p $out/include
+          cp -r out/lib $out/
+          cp native/include/f10_rtc.h $out/include/
+          # The notices of every crate the libraries link (proc-macros and build scripts excluded),
+          # from the licence files of their sources.
+          vendor=${rtcNativeVendor}
+          {
+            echo "Third-party notices for libf10_rtc_native (F10 Code's mobile RTC library)."
+            echo "It links these Rust crates, each under the licence below."
+          } > $out/NOTICES.txt
+          missing=""
+          for triple in ${lib.concatStringsSep " " (lib.attrValues androidAbis)}; do
+            cargo tree -p f10-rtc-native -e normal,no-proc-macro --target $triple --offline \
+              --prefix none --format '{p}'
+          done | sed 's/ (\*)$//' | grep -v ' (/' | LC_ALL=C sort -u > check/linked.txt
+          while read -r name version; do
+            version=''${version#v}
+            dir="$vendor/$name-$version"
+            source=$name
+            case "$name" in
+              ${lib.concatStrings (
+                lib.mapAttrsToList (crate: from: ''
+                  ${crate}) source=${from}; dir=$(ls -d "$vendor"/${from}-[0-9]*) ;;
+                '') rtcNativeNoticeFallback
+              )}
+            esac
+            # The trailing slash follows the vendor directory's symlink to the crate; REUSE-style
+            # crates keep theirs in LICENSES/.
+            files=$( {
+              find "$dir/" -maxdepth 1 -type f -iregex '.*/\(licen[cs]e\|copying\|notice\|unlicense\)[^/]*'
+              find "$dir/" -mindepth 2 -maxdepth 2 -type f -path '*/LICENSES/*'
+            } | LC_ALL=C sort)
+            if [ -z "$files" ]; then
+              missing="$missing $name"
+              continue
+            fi
+            printf '\n==== %s %s%s ====\n' "$name" "$version" "$([ "$source" = "$name" ] || echo " (licence of $source)")" >> $out/NOTICES.txt
+            for file in $files; do
+              printf '\n--- %s ---\n\n' "$(basename "$file")" >> $out/NOTICES.txt
+              cat "$file" >> $out/NOTICES.txt
+            done
+          done < check/linked.txt
+          if [ -n "$missing" ]; then
+            echo "No licence file for:$missing (add it to rtcNativeNoticeFallback in nix/flake.nix with its source)" >&2
+            exit 1
+          fi
+          runHook postInstall
+        '';
+        dontStrip = true;
+        dontFixup = true;
+      };
+      # The published files: each library zstd-compressed (deterministic, single-threaded), and
+      # the notices.
+      rtcNativeArchive =
+        abi:
+        pkgs.runCommand "f10-rtc-native-${abi}" { nativeBuildInputs = [ pkgs.zstd ]; } ''
+          zstd -19 -T1 -q -c ${f10-rtc-native-android}/lib/${abi}/libf10_rtc_native.a > $out
+        '';
+      f10-rtc-native-notices = pkgs.runCommand "f10-rtc-native-notices" { } ''
+        install -m 0644 ${f10-rtc-native-android}/NOTICES.txt $out
+      '';
+
       # RustSec advisories that don't apply to the binaries, each with the reason.
       auditIgnores = { };
       # Go advisories (GO-YYYY-NNNN) that govulncheck finds called but don't apply, each with the
@@ -288,8 +573,9 @@
       govulncheckIgnores = { };
 
       # Checks the binaries given against the advisory DBs: Rust ones against RustSec, from the
-      # dependency list cargo-auditable embeds, and Go ones with govulncheck, from their build info
-      # and symbols. A sandboxed check could not fetch the DBs, so this is an app.
+      # dependency list cargo-auditable embeds (or a Cargo.lock given instead), and Go ones with
+      # govulncheck, from their build info and symbols. A sandboxed check could not fetch the DBs,
+      # so this is an app.
       audit = pkgs.writeShellApplication {
         name = "audit";
         runtimeInputs = [
@@ -300,9 +586,15 @@
         ];
         text = ''
           rust=()
+          locks=()
           findings=$(mktemp)
           trap 'rm -f "$findings"' EXIT
           for file in "$@"; do
+            # A static library carries no cargo-auditable list, so its Cargo.lock is audited.
+            if [[ "$file" == *Cargo.lock ]]; then
+              locks+=("$file")
+              continue
+            fi
             sections=$(readelf -S "$file")
             if grep -q '\.go\.buildinfo' <<<"$sections"; then
               govulncheck -mode=binary -format json "$file" >"$findings"
@@ -345,6 +637,11 @@
               lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
             } bin "''${rust[@]}"
           fi
+          for lock in "''${locks[@]}"; do
+            cargo-audit audit ${
+              lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
+            } -f "$lock"
+          done
         '';
       };
     in
@@ -355,9 +652,15 @@
         inherit f10-vm-launch;
         inherit bwrap;
         inherit f10-rtc-peer f10-rtc-peer-arm64 f10-rtc-peer-testpeer;
+        inherit f10-rtc-native-host f10-rtc-native-android f10-rtc-native-notices;
+        f10-rtc-native-arm64-v8a = rtcNativeArchive "arm64-v8a";
+        f10-rtc-native-x86_64 = rtcNativeArchive "x86_64";
       };
 
       checks.x86_64-linux.f10-rtc-peer-notices = rtcPeerNotices;
+      checks.x86_64-linux.f10-rtc-native = f10-rtc-native-host;
+      checks.x86_64-linux.f10-rtc-native-android = f10-rtc-native-android;
+      checks.x86_64-linux.f10-rtc-native-audit = rtcNativeAudit;
 
       checks.x86_64-linux.f10-rtc-peer = rtcPeerModule {
         pname = "f10-rtc-peer-check";

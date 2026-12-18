@@ -18,6 +18,20 @@ const RTC_PEER_FILE_NAMES = ["f10-rtc-peer", "f10-rtc-peer-arm64"] as const;
 export type RtcPeerFileName = (typeof RTC_PEER_FILE_NAMES)[number];
 export const HOST_FILE_NAMES = [...VM_HOST_FILE_NAMES, ...RTC_PEER_FILE_NAMES] as const;
 export type HostFileName = (typeof HOST_FILE_NAMES)[number];
+/**
+ * The mobile app's native RTC library (nix/f10-rtc-native) per Android ABI, zstd-compressed, and
+ * its notices. Published and pinned with the host files, but no server reads them: they are not
+ * host files, so dev records and release bundles leave them out.
+ */
+export const RTC_NATIVE_FILE_NAMES = [
+  "f10-rtc-native-arm64-v8a",
+  "f10-rtc-native-x86_64",
+  "f10-rtc-native-notices",
+] as const;
+export type RtcNativeFileName = (typeof RTC_NATIVE_FILE_NAMES)[number];
+/** Everything CI builds and publishes for one build of `nix/`. */
+export const PUBLISHED_FILE_NAMES = [...HOST_FILE_NAMES, ...RTC_NATIVE_FILE_NAMES] as const;
+export type PublishedFileName = (typeof PUBLISHED_FILE_NAMES)[number];
 
 const HostFile = Schema.Struct({ sha256: Schema.String, size: Schema.Number });
 export const VmHostFiles = Schema.Struct({
@@ -31,6 +45,9 @@ export const HostFiles = Schema.Struct({
   ...VmHostFiles.fields,
   "f10-rtc-peer": HostFile,
   "f10-rtc-peer-arm64": HostFile,
+  "f10-rtc-native-arm64-v8a": Schema.optionalKey(HostFile),
+  "f10-rtc-native-x86_64": Schema.optionalKey(HostFile),
+  "f10-rtc-native-notices": Schema.optionalKey(HostFile),
 });
 export type HostFiles = typeof HostFiles.Type;
 
@@ -46,7 +63,7 @@ export const HostFilesManifest = Schema.Struct({ nixHash: Schema.String, files: 
 export const VM_HOST_FILES_BASE_URL = `${WEBSITE_URL}/vm/host`;
 
 /** Where F10 Code downloads a host file: content-addressed, so f10code.app serves it immutably. */
-export const vmHostFileUrl = (name: HostFileName, sha256: string) =>
+export const vmHostFileUrl = (name: PublishedFileName, sha256: string) =>
   `${WEBSITE_URL}/deps/${sha256}/${name}`;
 
 /**

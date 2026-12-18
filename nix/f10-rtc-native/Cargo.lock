@@ -443,9 +443,11 @@ name = "f10-rtc-native"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "f10-rtc-crypto",
  "f10-rtc-native",
  "libc",
  "str0m",
+ "zeroize",
 ]
 
 [[package]]

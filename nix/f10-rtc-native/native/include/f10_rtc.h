@@ -26,6 +26,18 @@
 
 #define F10_ERR_IO -9
 
+// A crypto operation failed: a bad key, signature input or ciphertext. Deliberately unspecific.
+#define F10_ERR_CRYPTO -10
+
+// No key slot with that handle.
+#define F10_ERR_NO_KEYS -11
+
+// Too many key slots or bridge secrets are live.
+#define F10_ERR_FULL -12
+
+// No bridge request (or secret) with that id: it ended, was cancelled, or the bridge stopped.
+#define F10_ERR_NO_REQUEST -13
+
 #define F10_EVENT_GATHER 1
 
 #define F10_EVENT_CHANNEL_OPEN 2
@@ -79,6 +91,33 @@
 
 #define F10_CANDIDATE_RELAY 4
 
+#define F10_BRIDGE_REQUEST 1
+
+#define F10_BRIDGE_PULL 2
+
+#define F10_BRIDGE_CANCEL 3
+
+#define F10_BRIDGE_GET 1
+
+#define F10_BRIDGE_HEAD 2
+
+#define F10_BRIDGE_KIND_ENV 1
+
+#define F10_BRIDGE_KIND_RENDER 2
+
+// A secret's characters plus the NUL `f10_bridge_register` writes.
+#define F10_BRIDGE_SECRET_BUF 23
+
+#define F10_KEY_BLOB_LEN 97
+
+#define F10_PUBLIC_KEY_LEN 97
+
+#define F10_SIGNATURE_LEN 96
+
+#define F10_DIGEST_SHA256 1
+
+#define F10_DIGEST_SHA384 2
+
 // A peer event. `data`/`len` (a message's bytes) are valid only during the callback. A text
 // message is valid UTF-8 (invalid sequences arrive as U+FFFD, as in a browser).
 typedef struct F10Event {
@@ -119,6 +158,41 @@ typedef struct F10Path {
 // The selected pair: `status` 0 with `path` (valid only during the call; null before the first
 // stats tick after connecting), or a negative `F10_ERR_*` when the peer ended.
 typedef void (*F10PathCb)(void *ctx, int32_t status, const struct F10Path *path);
+
+// UTF-8 text valid only during the callback; `ptr` is null when absent. Not NUL-terminated.
+typedef struct F10Str {
+  const char *ptr;
+  size_t len;
+} F10Str;
+
+// `F10_BRIDGE_REQUEST` carries everything; `PULL` and `CANCEL` only `kind` and `req`.
+typedef struct F10BridgeEvent {
+  // `F10_BRIDGE_REQUEST`, `F10_BRIDGE_PULL` or `F10_BRIDGE_CANCEL`.
+  uint8_t kind;
+  // `F10_BRIDGE_GET` or `F10_BRIDGE_HEAD`.
+  uint8_t method;
+  // `F10_BRIDGE_KIND_*` of the secret the request came under.
+  uint8_t secret_kind;
+  uint64_t req;
+  // The scope given to `f10_bridge_register` (an environment id or a render grant's key).
+  struct F10Str scope;
+  // Path and query after the secret, percent-encoded as received; starts with `/`.
+  struct F10Str path;
+  struct F10Str range;
+  struct F10Str if_none_match;
+  struct F10Str if_modified_since;
+  struct F10Str accept;
+} F10BridgeEvent;
+
+// Called on bridge threads, possibly several at once: copy what you keep, only enqueue, and
+// never call `f10_bridge_stop` from it.
+typedef void (*F10BridgeCb)(void *ctx, const struct F10BridgeEvent *ev);
+
+// Bytes Rust allocated for the caller, freed (and zeroed) by `f10_bytes_free`.
+typedef struct F10Bytes {
+  uint8_t *ptr;
+  size_t len;
+} F10Bytes;
 
 // Creates a peer whose reactor thread delivers events to `cb`. `stun_url` is null or a validated
 // `stun:host[:port]` (UTF-8) for server-reflexive candidates; one that doesn't parse or resolve
@@ -183,5 +257,147 @@ int32_t f10_peer_close(uint64_t peer);
 // another thread (that call's return joins). Blocks: never call it on the JS thread or from the
 // peer's own callback. The event `ctx` may be freed only once `F10_EVENT_CLOSED` was delivered.
 void f10_peer_free(uint64_t peer);
+
+// Starts listening on 127.0.0.1 (the port of the previous start if it is still free) and writes
+// the port. Already running: writes the port and keeps the first callback.
+//
+// # Safety
+// `port` must be writable; `ctx` must stay valid, and usable from any thread, until
+// `f10_bridge_stop` returns.
+int32_t f10_bridge_start(F10BridgeCb cb, void *ctx, uint16_t *port);
+
+// Closes the listener and every connection. `F10_BRIDGE_CANCEL` for each open request is
+// delivered before it returns and no callback follows. Blocks briefly while bridge threads exit.
+// Secrets stay registered for the next start.
+int32_t f10_bridge_stop(void);
+
+// Registers a new random 128-bit secret (`kind` `F10_BRIDGE_KIND_*`) whose requests carry
+// `scope` (UTF-8, NUL-terminated, at most 512 bytes) and writes it, NUL-terminated, to
+// `secret_out`. URLs are `http://127.0.0.1:<port>/<secret>/<path>`. Never log the secret.
+//
+// # Safety
+// `scope` must be NUL-terminated; `secret_out` writable for 23 bytes.
+int32_t f10_bridge_register(uint8_t kind, const char *scope, char *secret_out);
+
+// Forgets a secret: later requests under it get 404; ones in flight finish.
+//
+// # Safety
+// `secret` must be NUL-terminated.
+int32_t f10_bridge_unregister(const char *secret);
+
+// Answers a request with its status (200–599) and headers (`name: value` lines, CRLF-separated,
+// `len` bytes). The bridge owns framing, connection and referrer headers and drops the
+// embedder's; a render grant's responses also get the sandbox CSP. A body follows through
+// `F10_BRIDGE_PULL`/`f10_bridge_chunk`, unless the request was HEAD or the status has none
+// (then `F10_BRIDGE_CANCEL` follows).
+//
+// # Safety
+// `headers` must be valid for `len` bytes.
+int32_t f10_bridge_respond(uint64_t req, uint16_t status, const char *headers, size_t len);
+
+// Answers one `F10_BRIDGE_PULL` with the next body bytes (at most 1 MiB); the bridge pulls again
+// once they are written to the socket.
+//
+// # Safety
+// `data` must be valid for `len` bytes.
+int32_t f10_bridge_chunk(uint64_t req, const uint8_t *data, size_t len);
+
+// Ends a request: the body is complete, or with `error` non-zero it breaks off (before
+// `f10_bridge_respond`, the client gets 502). No `F10_BRIDGE_CANCEL` follows.
+int32_t f10_bridge_end(uint64_t req, uint8_t error);
+
+// Generates a signing and an HPKE key pair into a new slot of process memory.
+//
+// # Safety
+// `slot` must be writable.
+int32_t f10_keys_generate(uint32_t *slot);
+
+// The slot's public keys, each an uncompressed P-384 point.
+//
+// # Safety
+// `sig_pub` and `kem_pub` must each be writable for 97 bytes.
+int32_t f10_keys_public(uint32_t slot, uint8_t *sig_pub, uint8_t *kem_pub);
+
+// The slot's private scalars as the 97-byte vault blob. For the platform key vault only: the
+// embedder writes it to the Keychain/Keystore-wrapped file and zeroes `out`; never pass it to JS.
+//
+// # Safety
+// `out` must be writable for 97 bytes.
+int32_t f10_keys_export_blob(uint32_t slot, uint8_t *out);
+
+// Loads a vault blob into a new slot. A blob of another version or with an invalid scalar returns
+// `F10_ERR_CRYPTO`.
+//
+// # Safety
+// `blob` must be valid for `len` bytes; `slot` must be writable.
+int32_t f10_keys_import_blob(const uint8_t *blob, size_t len, uint32_t *slot);
+
+// Drops the slot; an operation already running on it finishes first.
+void f10_keys_free(uint32_t slot);
+
+// ES384 over `msg`, IEEE P1363 (`r ‖ s`), as WebCrypto signs.
+//
+// # Safety
+// `msg` must be valid for `len` bytes; `sig` writable for 96 bytes.
+int32_t f10_sign(uint32_t slot, const uint8_t *msg, size_t len, uint8_t *sig);
+
+// 1 when `sig` (P1363) is `pub_key`'s ES384 signature of `msg`, 0 when not (also for a malformed
+// key or signature).
+//
+// # Safety
+// `pub_key` must be valid for 97 bytes, `msg` for `len`, `sig` for 96.
+int32_t f10_verify(const uint8_t *pub_key, const uint8_t *msg, size_t len, const uint8_t *sig);
+
+// HPKE single-shot seal (DHKEM(P-384, HKDF-SHA384), HKDF-SHA384, AES-256-GCM, empty AAD) to
+// `kem_pub`: base mode when `psk` and `psk_id` are both empty, PSK mode when both are set.
+// Writes the 97-byte encapsulated key to `enc` and the ciphertext to `ct` (free it with
+// `f10_bytes_free`).
+//
+// # Safety
+// `kem_pub` valid for 97 bytes; each `(ptr, len)` valid; `enc` writable for 97; `ct` writable.
+int32_t f10_hpke_seal(const uint8_t *kem_pub,
+                      const uint8_t *info,
+                      size_t info_len,
+                      const uint8_t *psk_key,
+                      size_t psk_len,
+                      const uint8_t *psk_id,
+                      size_t psk_id_len,
+                      const uint8_t *pt,
+                      size_t pt_len,
+                      uint8_t *enc,
+                      struct F10Bytes *ct);
+
+// Opens an `f10_hpke_seal` (or `@hpke/core`) ciphertext with the slot's KEM key. Any failure
+// (wrong key, PSK, info, tampered bytes) is `F10_ERR_CRYPTO`. Free `pt` with `f10_bytes_free`.
+//
+// # Safety
+// `enc` valid for 97 bytes; each `(ptr, len)` valid; `pt` writable.
+int32_t f10_hpke_open(uint32_t slot,
+                      const uint8_t *enc,
+                      const uint8_t *info,
+                      size_t info_len,
+                      const uint8_t *psk_key,
+                      size_t psk_len,
+                      const uint8_t *psk_id,
+                      size_t psk_id_len,
+                      const uint8_t *ct,
+                      size_t ct_len,
+                      struct F10Bytes *pt);
+
+// Zeroes and frees bytes Rust returned. A zeroed `F10Bytes` is fine.
+void f10_bytes_free(struct F10Bytes b);
+
+// SHA-256 (`alg` 1, 32 bytes out) or SHA-384 (2, 48 bytes) of `data`.
+//
+// # Safety
+// `data` must be valid for `len` bytes; `out` writable for the digest's length.
+int32_t f10_digest(uint8_t alg, const uint8_t *data, size_t len, uint8_t *out);
+
+// SHA-256 of the sorted addresses this device could gather host candidates on (the same filter,
+// uncapped). Equal values mean no network change worth a re-dial.
+//
+// # Safety
+// `out` must be writable for 32 bytes.
+int32_t f10_net_fingerprint(uint8_t *out);
 
 #endif  /* F10_RTC_H */

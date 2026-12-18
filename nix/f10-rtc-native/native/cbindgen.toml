@@ -15,6 +15,11 @@ exclude = [
   "CHAN_RPC",
   "CHAN_HTTP",
   "MAX_MESSAGE",
+  "MAX_CONNECTIONS",
+  "MAX_CHUNK",
+  "SECRET_LEN",
+  "MAX_HEAD",
+  "BLOB_LEN",
 ]
 
 [fn]

@@ -1,0 +1,34 @@
+# cargo-deny for what the mobile library links (dev-dependencies excluded): licences, bans and
+# sources. Advisories come from cargo-audit on Cargo.lock (nix/flake.nix), which also covers the
+# dev-dependencies.
+
+[graph]
+targets = ["aarch64-linux-android", "x86_64-linux-android", "x86_64-unknown-linux-gnu"]
+exclude-dev = true
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "ISC", "BSD-3-Clause", "Unicode-3.0"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# The workspace's own path dependency (both crates are unpublished).
+allow-wildcard-paths = true
+# Each would add a crate tree for what this library does in a few hundred lines (design §1.2);
+# hpke and p384 are test oracles only.
+deny = [
+  { crate = "tokio" },
+  { crate = "if-addrs" },
+  { crate = "stun" },
+  { crate = "hpke" },
+  { crate = "p384" },
+  { crate = "openssl" },
+  { crate = "openssl-sys" },
+  { crate = "ring" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
