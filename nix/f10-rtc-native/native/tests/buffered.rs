@@ -44,8 +44,8 @@ fn counts_each_send_synchronously_and_drains_to_zero() {
         total += PART as u64;
         assert_eq!(native.buffered(F10_CHAN_RPC), total);
     }
-    // An empty message counts 0 and still drains.
-    assert_eq!(native.send(F10_CHAN_RPC, false, b""), F10_OK);
+    // An empty message is refused and counts nothing.
+    assert_eq!(native.send(F10_CHAN_RPC, false, b""), F10_ERR_INVALID);
     assert_eq!(native.buffered(F10_CHAN_RPC), total);
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(native.buffered(F10_CHAN_RPC), total, "nothing acknowledged");
@@ -95,4 +95,33 @@ fn more_than_16_mib_queued_fails_the_peer() {
         assert_eq!(rc, F10_ERR_CLOSED);
     }
     assert_eq!(native.send(F10_CHAN_RPC, true, b"x"), F10_ERR_CLOSED);
+}
+
+/// An empty send is refused before it reaches str0m, whose stream would stall on it, so the
+/// messages after it still arrive.
+#[test]
+fn empty_message_is_refused_and_the_stream_keeps_flowing() {
+    let (native, answerer) = connected();
+    for binary in [false, true] {
+        assert_eq!(native.send(F10_CHAN_RPC, binary, b""), F10_ERR_INVALID);
+        assert_eq!(
+            unsafe {
+                f10_peer_send(
+                    native.handle,
+                    F10_CHAN_RPC,
+                    binary as u8,
+                    std::ptr::null(),
+                    0,
+                )
+            },
+            F10_ERR_INVALID
+        );
+    }
+    assert_eq!(native.buffered(F10_CHAN_RPC), 0);
+    assert_eq!(native.send(F10_CHAN_RPC, false, b"after"), F10_OK);
+    let got = answerer.expect(|e| matches!(e, AEv::Data(..)), WAIT);
+    assert!(
+        matches!(&got, Some(AEv::Data(label, data)) if label == "rpc" && data == b"after"),
+        "{got:?}"
+    );
 }

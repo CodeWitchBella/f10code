@@ -75,14 +75,14 @@ pub(crate) enum Response {
     Malformed,
 }
 
-/// Parses a Binding response. XOR-MAPPED-ADDRESS wins over MAPPED-ADDRESS.
+/// Parses a Binding response. The first XOR-MAPPED-ADDRESS wins over MAPPED-ADDRESS.
 pub(crate) fn parse_response(buf: &[u8]) -> Response {
     let Some(id) = txn_of(buf) else {
         return Response::Malformed;
     };
     let kind = u16::from_be_bytes([buf[0], buf[1]]);
     let len = u16::from_be_bytes([buf[2], buf[3]]) as usize;
-    if !len.is_multiple_of(4) || HEADER + len > buf.len() {
+    if !len.is_multiple_of(4) || HEADER + len != buf.len() {
         return Response::Malformed;
     }
     match kind {
@@ -106,11 +106,15 @@ pub(crate) fn parse_response(buf: &[u8]) -> Response {
         let value = &attrs[4..4 + l];
         match t {
             ATTR_XOR_MAPPED_ADDRESS => match address(value, Some(&id)) {
-                Some(a) => xor_mapped = Some(a),
+                Some(a) => {
+                    xor_mapped.get_or_insert(a);
+                }
                 None => return Response::Malformed,
             },
             ATTR_MAPPED_ADDRESS => match address(value, None) {
-                Some(a) => mapped = Some(a),
+                Some(a) => {
+                    mapped.get_or_insert(a);
+                }
                 None => return Response::Malformed,
             },
             _ => {}
@@ -120,6 +124,28 @@ pub(crate) fn parse_response(buf: &[u8]) -> Response {
     match xor_mapped.or(mapped) {
         Some(a) => Response::Mapped(a),
         None => Response::Malformed,
+    }
+}
+
+/// An address a NAT can map us to: unicast, not loopback or link-local, with a port.
+fn is_mappable(addr: SocketAddr) -> bool {
+    if addr.port() == 0 {
+        return false;
+    }
+    match addr.ip() {
+        IpAddr::V4(v4) => {
+            !(v4.octets()[0] == 0
+                || v4.is_loopback()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_link_local())
+        }
+        IpAddr::V6(v6) => {
+            !(v6.is_unspecified()
+                || v6.is_loopback()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xFFC0) == 0xFE80)
+        }
     }
 }
 
@@ -277,7 +303,11 @@ impl StunClient {
         let out = match parse_response(buf) {
             Response::Malformed => return Demux::Consumed,
             Response::Refused => Demux::Consumed,
-            Response::Mapped(mapped) if mapped.is_ipv4() != base.is_ipv4() => Demux::Consumed,
+            Response::Mapped(mapped)
+                if mapped.is_ipv4() != base.is_ipv4() || !is_mappable(mapped) =>
+            {
+                Demux::Consumed
+            }
             Response::Mapped(mapped) => {
                 let new = mapped != base && !self.mappings.iter().any(|&(m, _)| m == mapped);
                 self.mappings.push((mapped, base));
@@ -460,6 +490,21 @@ pub(crate) mod tests {
             parse_response(&both),
             Response::Mapped(sa("198.51.100.1:5"))
         );
+        // A second XOR-MAPPED-ADDRESS doesn't override the first.
+        let second = success(&id, sa("203.0.113.66:7"), true)[24..].to_vec();
+        let two = message(
+            BINDING_SUCCESS,
+            &id,
+            &[
+                (ATTR_XOR_MAPPED_ADDRESS, xor[24..].to_vec()),
+                (ATTR_XOR_MAPPED_ADDRESS, second),
+            ],
+        );
+        assert_eq!(parse_response(&two), Response::Mapped(sa("198.51.100.1:5")));
+        // Bytes past the declared length.
+        let mut trailing = xor.clone();
+        trailing.extend([0; 4]);
+        assert_eq!(parse_response(&trailing), Response::Malformed);
         // Truncated attribute, unknown family, no address at all, wrong class, bad length.
         let mut truncated = xor.clone();
         truncated[3] += 4;
@@ -577,6 +622,44 @@ pub(crate) mod tests {
             c.demux(t0, 0, server, &success(&id, mapped, true)),
             Demux::NotOurs
         );
+    }
+
+    #[test]
+    fn ignores_mappings_that_are_not_unicast_or_lack_a_port() {
+        let t0 = Instant::now();
+        let server4 = sa("192.0.2.7:3478");
+        let server6 = sa("[2001:db8::7]:3478");
+        for bad in [
+            "0.0.0.0:6000",
+            "0.1.2.3:6000",
+            "127.0.0.1:6000",
+            "224.0.0.1:6000",
+            "255.255.255.255:6000",
+            "169.254.1.1:6000",
+            "203.0.113.4:0",
+            "[::]:6000",
+            "[::1]:6000",
+            "[ff02::1]:6000",
+            "[fe80::1]:6000",
+            "[2001:db8::4]:0",
+        ] {
+            let mapped = sa(bad);
+            let (server, base) = if mapped.is_ipv4() {
+                (server4, sa("10.0.0.2:5000"))
+            } else {
+                (server6, sa("[fd00::2]:5000"))
+            };
+            let mut c = StunClient::new(t0, true);
+            let sends = c.resolved(t0, &[server], &[base]);
+            let id: TxnId = sends[0].bytes[8..].try_into().unwrap();
+            assert_eq!(
+                c.demux(t0, 0, server, &success(&id, mapped, true)),
+                Demux::Consumed,
+                "{bad}"
+            );
+            assert!(c.mappings.is_empty(), "{bad}");
+            assert!(c.is_complete(), "{bad}");
+        }
     }
 
     #[test]

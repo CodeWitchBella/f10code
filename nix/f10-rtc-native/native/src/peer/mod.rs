@@ -76,6 +76,9 @@ pub enum PeerError {
     /// The peer has ended (failed or closed).
     Closed,
     BadChannel,
+    /// An empty message: str0m 0.26 can't send one (no PPID 56/57 with a 0 byte; its stream would
+    /// stall), so `send` refuses it.
+    Empty,
     /// The channel isn't open.
     NotOpen,
     TooBig,
@@ -227,6 +230,9 @@ impl Peer {
     pub fn send(&self, chan: u8, binary: bool, data: &[u8]) -> Result<(), PeerError> {
         if chan != CHAN_RPC && chan != CHAN_HTTP {
             return Err(PeerError::BadChannel);
+        }
+        if data.is_empty() {
+            return Err(PeerError::Empty);
         }
         if data.len() > MAX_MESSAGE {
             return Err(PeerError::TooBig);

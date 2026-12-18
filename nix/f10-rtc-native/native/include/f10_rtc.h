@@ -214,7 +214,8 @@ int32_t f10_peer_start_gathering(uint64_t peer);
 // candidates gathered so far).
 //
 // # Safety
-// `ctx` must stay valid until `cb` is called (exactly once, also if the peer ends first).
+// When this returns `F10_OK`, `cb` is called exactly once (also if the peer ends first) and `ctx`
+// must stay valid until then; otherwise `cb` is never called.
 int32_t f10_peer_finish_offer(uint64_t peer, F10SdpCb cb, void *ctx);
 
 // Applies the answer (UTF-8, `len` bytes). One without exactly one `a=fingerprint:sha-256` line
@@ -227,27 +228,31 @@ int32_t f10_peer_accept_answer(uint64_t peer, const char *sdp, size_t len);
 // Opens the "http" channel (`chan` must be `F10_CHAN_HTTP`) once "rpc" is open.
 int32_t f10_peer_open_channel(uint64_t peer, uint8_t chan);
 
-// Queues one message (at most 256 KiB) on an open channel; `binary` 0 sends text. One that takes
-// the channel's buffered amount past 18 MiB fails the peer (`F10_FAIL_OVERFLOW`) and returns
-// `F10_ERR_CLOSED`.
+// Queues one message (1 byte to 256 KiB) on an open channel; `binary` 0 sends text. One that
+// takes the channel's buffered amount past 18 MiB fails the peer (`F10_FAIL_OVERFLOW`) and returns
+// `F10_ERR_CLOSED`. An empty message returns `F10_ERR_INVALID`: the SCTP stack can't send RFC
+// 8831's empty form, so the embedder must not send one (receiving one from a browser works).
 //
 // # Safety
 // `data` must be valid for `len` bytes.
 int32_t f10_peer_send(uint64_t peer, uint8_t chan, uint8_t binary, const uint8_t *data, size_t len);
 
 // Bytes `f10_peer_send` accepted on `chan` that have not left the SCTP buffer yet. Includes a
-// message as soon as `f10_peer_send` returns. 0 for an unknown peer or channel.
+// message as soon as `f10_peer_send` returns. Like a browser's `bufferedAmount`, it doesn't reset
+// when the channel or peer closes. 0 for an unknown peer or channel.
 uint64_t f10_peer_buffered(uint64_t peer, uint8_t chan);
 
 // `F10_EVENT_BUFFERED_LOW` fires on `chan` when its buffered amount falls from above `bytes` to
-// at or below it (default 0).
+// at or below it (default 0). Applied asynchronously on the peer's thread: a crossing before then
+// is judged against the previous threshold.
 int32_t f10_peer_set_low_threshold(uint64_t peer, uint8_t chan, uint64_t bytes);
 
 // The selected candidate pair with each end typed, through `cb` on the peer's thread (from the
 // stats str0m reports every second).
 //
 // # Safety
-// `ctx` must stay valid until `cb` is called (exactly once, also if the peer ends first).
+// When this returns `F10_OK`, `cb` is called exactly once (also if the peer ends first) and `ctx`
+// must stay valid until then; otherwise `cb` is never called.
 int32_t f10_peer_selected_path(uint64_t peer, F10PathCb cb, void *ctx);
 
 // Asynchronous; `F10_EVENT_CHANNEL_CLOSED` per open channel and `F10_EVENT_CLOSED` follow.
@@ -256,6 +261,8 @@ int32_t f10_peer_close(uint64_t peer);
 // Closes the peer if needed and joins its thread, unless a call on the same peer is running on
 // another thread (that call's return joins). Blocks: never call it on the JS thread or from the
 // peer's own callback. The event `ctx` may be freed only once `F10_EVENT_CLOSED` was delivered.
+// A STUN server name still resolving keeps a detached thread (and two pipe fds) alive until
+// getaddrinfo returns.
 void f10_peer_free(uint64_t peer);
 
 // Starts listening on 127.0.0.1 (the port of the previous start if it is still free) and writes

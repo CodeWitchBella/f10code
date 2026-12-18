@@ -28,29 +28,21 @@ pub(crate) const MAX_BUFFERED: u64 = MAX_OVERFLOW + SCTP_MAX_BUFFERED as u64;
 pub(crate) struct Accounting {
     /// Our bytes written into str0m that have not left it yet.
     in_str0m: u64,
-    /// str0m's buffered amount at the last settle, plus what we wrote since.
-    expected: u64,
     pub(crate) threshold: u64,
 }
 
 impl Accounting {
     pub(crate) fn wrote(&mut self, n: u64) {
         self.in_str0m += n;
-        self.expected += n;
     }
 
     /// Accounts for what left str0m's buffer, given its amount now: the counter before the
     /// `fetch_sub`, the bytes subtracted, and whether that crossed from above the threshold to at or
     /// below it (fire `BufferedLow`).
     pub(crate) fn settle(&mut self, counter: &AtomicU64, current: u64) -> Option<Released> {
-        // str0m's count can differ from ours (an empty message); never release more than we wrote,
-        // and everything once str0m is empty.
-        let left = if current == 0 {
-            self.in_str0m
-        } else {
-            self.expected.saturating_sub(current).min(self.in_str0m)
-        };
-        self.expected = current;
+        // str0m's amount also counts its own DCEP messages, so at most `current` of it is ours: a
+        // release is never early, only late until those leave too. No state survives a settle.
+        let left = self.in_str0m.saturating_sub(current);
         if left == 0 {
             return None;
         }
@@ -148,6 +140,7 @@ impl Channels {
     pub(crate) fn settle(&mut self, rtc: &mut Rtc, counters: &[AtomicU64; 3]) -> [bool; 3] {
         let mut fired = [false; 3];
         for (n, chan) in [(CHAN_RPC, &mut self.rpc), (CHAN_HTTP, &mut self.http)] {
+            // Stateless, so skipping a channel with nothing of ours in str0m loses nothing.
             if chan.acct.in_str0m == 0 {
                 continue;
             }
@@ -197,9 +190,8 @@ mod tests {
             std::thread::spawn(move || {
                 let mut rng = XorShift(0x9E37_79B9_7F4A_7C15);
                 for _ in 0..SENDS {
-                    // Include empty messages (str0m may count them differently).
                     let len = match rng.next() % 10 {
-                        0 => 0,
+                        0 => 1,
                         1 => 256 * 1024,
                         _ => rng.next() % 70_000,
                     };
@@ -220,8 +212,9 @@ mod tests {
             ..Default::default()
         };
         let mut overflow: VecDeque<u64> = VecDeque::new();
-        // Bytes str0m holds, as str0m counts them (an empty message counts 1 there).
-        let mut str0m: u64 = 0;
+        // Bytes str0m holds, ours and (at the start) a DCEP message of its own.
+        let mut str0m: u64 = 12;
+        let mut dcep: u64 = 12;
         let mut fired = 0usize;
         let mut crossings = 0usize;
         let mut received = 0usize;
@@ -240,17 +233,19 @@ mod tests {
                 received += 1;
             }
             while let Some(&len) = overflow.front() {
-                let counted = len.max(1);
-                if str0m + counted > CAP {
+                if str0m + len > CAP {
                     break;
                 }
-                str0m += counted;
+                str0m += len;
                 acct.wrote(len);
                 overflow.pop_front();
             }
+            // FIFO: str0m's own message leaves first.
             let release = rng.next() % (str0m + 1);
             str0m -= release;
+            dcep = dcep.saturating_sub(release);
             settle(&mut acct, str0m);
+            assert!(acct.in_str0m >= str0m - dcep, "released early");
             if received == SENDS && overflow.is_empty() {
                 str0m = 0;
                 settle(&mut acct, str0m);
@@ -300,6 +295,27 @@ mod tests {
         acct.wrote(100);
         assert!(!acct.settle(&counter, 0).unwrap().low, "500 → 400");
         assert_eq!(counter.load(Ordering::Acquire), 400);
+    }
+
+    #[test]
+    fn str0m_bytes_of_its_own_never_release_ours_early() {
+        let counter = AtomicU64::new(0);
+        let mut acct = Accounting::default();
+        // A 12-byte DCEP message still in str0m when we write 100: nothing of ours left yet.
+        counter.fetch_add(100, Ordering::AcqRel);
+        acct.wrote(100);
+        assert!(acct.settle(&counter, 112).is_none());
+        // The DCEP message left; ours is all there.
+        assert!(acct.settle(&counter, 100).is_none());
+        assert_eq!(acct.settle(&counter, 40).unwrap().left, 60);
+        assert_eq!(acct.settle(&counter, 0).unwrap().left, 40);
+        // DCEP bytes drained while none of ours were in str0m leave nothing stale behind.
+        assert!(acct.settle(&counter, 12).is_none());
+        assert!(acct.settle(&counter, 0).is_none());
+        counter.fetch_add(50, Ordering::AcqRel);
+        acct.wrote(50);
+        assert!(acct.settle(&counter, 50).is_none());
+        assert_eq!(counter.load(Ordering::Acquire), 50);
     }
 
     #[test]

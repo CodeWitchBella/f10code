@@ -43,15 +43,24 @@ pub(crate) fn is_private(ip: IpAddr) -> bool {
 }
 
 /// `mappings`: every (mapped, base) a STUN server reported. `remote_candidates`: the answer's.
+/// A private base talking to a public remote goes through a NAT whether or not STUN saw the mapping
+/// (STUN off, unanswered or late), as a browser would show it with a prflx candidate; only a
+/// mapping equal to the base says otherwise.
 pub(crate) fn type_pair(
     local: SocketAddr,
     remote: SocketAddr,
     mappings: &[(SocketAddr, SocketAddr)],
     remote_candidates: &[(SocketAddr, CandidateType)],
 ) -> SelectedPath {
-    let natted = mappings
+    let mut seen = mappings
         .iter()
-        .any(|&(mapped, base)| base == local && mapped != base);
+        .filter(|&&(_, base)| base == local)
+        .peekable();
+    let natted = if seen.peek().is_some() {
+        seen.any(|&(mapped, base)| mapped != base)
+    } else {
+        is_private(local.ip())
+    };
     let local_kind = if natted && !is_private(remote.ip()) {
         CandidateType::Srflx
     } else {
@@ -130,15 +139,19 @@ mod tests {
             kinds(type_pair(other, public, &mappings, &answer)),
             (Host, Host)
         );
-        // A base without any srflx.
+        // A private base without a mapping (STUN off or late) still goes through a NAT.
+        for mappings in [&mappings[..], &[]] {
+            assert_eq!(
+                kinds(type_pair(sa("192.168.1.6:5000"), public, mappings, &answer)),
+                (Srflx, Host)
+            );
+        }
+        // A public base without a NAT: direct, unless the remote is the one behind a NAT.
+        let ours = sa("198.51.100.2:5000");
+        assert_eq!(kinds(type_pair(ours, public, &[], &answer)), (Host, Host));
         assert_eq!(
-            kinds(type_pair(
-                sa("192.168.1.6:5000"),
-                public,
-                &mappings,
-                &answer
-            )),
-            (Host, Host)
+            kinds(type_pair(ours, sa("203.0.113.8:9000"), &[], &answer)),
+            (Host, Prflx)
         );
         // Private remotes are reached without the mapping: same LAN, CGNAT/Tailscale, ULA, loopback.
         for remote in [

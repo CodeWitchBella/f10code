@@ -576,6 +576,8 @@ impl Reactor {
                 if let Some(chan) = self.chans.by_id(id) {
                     let c = self.chans.get(chan);
                     // Also a channel the other side refused before it opened.
+                    // The buffered amount keeps what never left (and later sends that raced the
+                    // close): like a browser's `bufferedAmount`, it doesn't reset on close.
                     if !c.closed {
                         c.closed = true;
                         c.overflow.clear();

@@ -64,6 +64,17 @@ fn round_trip(native: &mut Native, sidecar: &mut Sidecar) {
                 data: vec![9, 8],
             }
         });
+        // Pion sends empty messages as RFC 8831 says (PPID 56/57, one 0 byte); they arrive empty.
+        for (t, binary) in [(T_SEND_STR, false), (T_SEND_BIN, true)] {
+            sidecar.write(t, chan, b"");
+            native.expect(|e| {
+                *e == Ev::Msg {
+                    chan,
+                    binary,
+                    data: Vec::new(),
+                }
+            });
+        }
     }
 }
 
