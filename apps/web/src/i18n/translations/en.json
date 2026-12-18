@@ -18716,6 +18716,7 @@
   "17589a38ac947851": "Clear the ntfy token",
   "7d8510d39a181d44": "STUN server",
   "dc7faa473b6b45df": "Lets devices behind home routers connect directly. The default is run by the F10 team. A STUN server sees the public IP addresses of this environment and its devices and when they connect, nothing inside the connection. Leave it empty for none: devices then connect only over a LAN, Tailscale or a public address.",
+  "78cd9c3504fbe051": "Devices on other networks can't reach a STUN server on this machine or at localhost. Enter one they can reach.",
   "7cf14d0b90dea954": "Enter stun:host or stun:host:port.",
   "66abb2330f9b2c18": "The saved value is not a stun: URL, so no STUN server is used.",
   "184ebf2a3c707cb4": "None",

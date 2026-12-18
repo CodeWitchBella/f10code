@@ -20333,6 +20333,7 @@
   "17589a38ac947851": "Usuń token ntfy",
   "7d8510d39a181d44": "Serwer STUN",
   "dc7faa473b6b45df": "Pozwala urządzeniom za domowymi routerami łączyć się bezpośrednio. Domyślny serwer prowadzi zespół F10. Serwer STUN widzi publiczne adresy IP tego środowiska i jego urządzeń oraz moment połączenia, ale nic z wnętrza połączenia. Zostaw puste, aby nie używać żadnego: urządzenia będą się wtedy łączyć tylko przez sieć LAN, Tailscale lub adres publiczny.",
+  "78cd9c3504fbe051": "Urządzenia w innych sieciach nie dotrą do serwera STUN na tym komputerze ani pod localhost. Wpisz taki, do którego mogą dotrzeć.",
   "7cf14d0b90dea954": "Wpisz stun:host lub stun:host:port.",
   "66abb2330f9b2c18": "Zapisana wartość nie jest adresem URL stun:, więc żaden serwer STUN nie jest używany.",
   "184ebf2a3c707cb4": "Brak",

@@ -102,21 +102,25 @@ const isLocalOnlyHost = (host: string) => {
 };
 
 /**
- * `stun:<host>[:<port>]` (RFC 7064): a DNS name, a dotted IPv4 address or a bracketed IPv6
- * address, port 1–65535. No `stuns:`, query, user info or zone id: Pion and browsers both take it.
- * Local-only hosts are refused.
+ * Why `value` is not a usable STUN URL, or undefined when it is. `stun:<host>[:<port>]` (RFC 7064):
+ * a DNS name, a dotted IPv4 address or a bracketed IPv6 address, port 1–65535. No `stuns:`, query,
+ * user info or zone id: Pion and browsers both take it. `local`: a well-formed URL naming a
+ * local-only host, which is refused.
  */
-export function isRtcStunUrl(value: string): boolean {
+export function rtcStunUrlProblem(value: string): "format" | "local" | undefined {
   const match = /^stun:(\[[0-9A-Fa-f:.]+\]|[^:[\]]+)(?::([1-9]\d{0,4}))?$/.exec(value);
   const host = match?.[1];
   const port = match?.[2];
-  if (host === undefined) return false;
-  if (port !== undefined && Number(port) > 65_535) return false;
-  if (host.startsWith("[")) {
-    return host.includes(":") && URL.canParse(`http://${host}/`) && !isLocalOnlyHost(host);
-  }
-  return (isIpv4(host) || isDnsName(host)) && !isLocalOnlyHost(host);
+  if (host === undefined) return "format";
+  if (port !== undefined && Number(port) > 65_535) return "format";
+  const wellFormed = host.startsWith("[")
+    ? host.includes(":") && URL.canParse(`http://${host}/`)
+    : isIpv4(host) || isDnsName(host);
+  if (!wellFormed) return "format";
+  return isLocalOnlyHost(host) ? "local" : undefined;
 }
+
+export const isRtcStunUrl = (value: string): boolean => rtcStunUrlProblem(value) === undefined;
 
 export const RtcStunUrl = Schema.String.check(
   Schema.makeFilter(isRtcStunUrl, { expected: "a stun:host[:port] URL" }),

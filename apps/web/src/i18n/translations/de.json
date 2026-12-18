@@ -18946,6 +18946,7 @@
   "17589a38ac947851": "ntfy-Token löschen",
   "7d8510d39a181d44": "STUN-Server",
   "dc7faa473b6b45df": "Ermöglicht Geräten hinter Heimroutern eine direkte Verbindung. Den Standardserver betreibt das F10-Team. Ein STUN-Server sieht die öffentlichen IP-Adressen dieser Umgebung und ihrer Geräte und wann sie sich verbinden, aber nichts innerhalb der Verbindung. Leer lassen für keinen: Geräte verbinden sich dann nur über ein LAN, Tailscale oder eine öffentliche Adresse.",
+  "78cd9c3504fbe051": "Geräte in anderen Netzwerken erreichen keinen STUN-Server auf diesem Rechner oder unter localhost. Gib einen ein, den sie erreichen können.",
   "7cf14d0b90dea954": "Gib stun:host oder stun:host:port ein.",
   "66abb2330f9b2c18": "Der gespeicherte Wert ist keine stun:-URL, daher wird kein STUN-Server verwendet.",
   "184ebf2a3c707cb4": "Keiner",

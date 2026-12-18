@@ -18806,6 +18806,7 @@
   "17589a38ac947851": "Rensa ntfy-token",
   "7d8510d39a181d44": "STUN-server",
   "dc7faa473b6b45df": "Låter enheter bakom hemroutrar ansluta direkt. Standardservern drivs av F10-teamet. En STUN-server ser de offentliga IP-adresserna för den här miljön och dess enheter och när de ansluter, men inget inuti anslutningen. Lämna tomt för ingen: enheterna ansluter då bara via ett LAN, Tailscale eller en offentlig adress.",
+  "78cd9c3504fbe051": "Enheter i andra nätverk når inte en STUN-server på den här datorn eller på localhost. Ange en som de kan nå.",
   "7cf14d0b90dea954": "Ange stun:host eller stun:host:port.",
   "66abb2330f9b2c18": "Det sparade värdet är ingen stun:-URL, så ingen STUN-server används.",
   "184ebf2a3c707cb4": "Ingen",

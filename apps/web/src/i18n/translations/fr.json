@@ -18989,6 +18989,7 @@
   "17589a38ac947851": "Effacer le jeton ntfy",
   "7d8510d39a181d44": "Serveur STUN",
   "dc7faa473b6b45df": "Permet aux appareils situés derrière une box ou un routeur domestique de se connecter directement. Le serveur par défaut est géré par l’équipe F10. Un serveur STUN voit les adresses IP publiques de cet environnement et de ses appareils, et le moment où ils se connectent, mais rien de ce qui passe dans la connexion. Laissez vide pour n’en utiliser aucun : les appareils se connectent alors uniquement via un réseau local, Tailscale ou une adresse publique.",
+  "78cd9c3504fbe051": "Les appareils d’autres réseaux ne peuvent pas joindre un serveur STUN sur cette machine ou sur localhost. Saisissez-en un qu’ils peuvent joindre.",
   "7cf14d0b90dea954": "Saisissez stun:host ou stun:host:port.",
   "66abb2330f9b2c18": "La valeur enregistrée n’est pas une URL stun:, aucun serveur STUN n’est donc utilisé.",
   "184ebf2a3c707cb4": "Aucun",

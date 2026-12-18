@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
-import { DEFAULT_RTC_STUN_URL, isAllowedRtcServiceUrl } from "./rtc.ts";
+import { DEFAULT_RTC_STUN_URL, isAllowedRtcServiceUrl, rtcStunUrlProblem } from "./rtc.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -414,5 +414,16 @@ describe("RTC STUN URL", () => {
     const decode = () => decodeServerSettingsPatch({ rtcSignaling: { stunUrl } });
     if (accepted) expect(decode().rtcSignaling?.stunUrl).toBe(stunUrl);
     else expect(decode).toThrow();
+  });
+
+  it.each([
+    ["stun:localhost", "local"],
+    ["stun:[::1]:3478", "local"],
+    ["stun:0.0.0.0", "local"],
+    ["stun:localhost:99999", "format"],
+    ["turn:localhost", "format"],
+    ["stun:stun.example", undefined],
+  ] as const)("%s: %s", (stunUrl, problem) => {
+    expect(rtcStunUrlProblem(stunUrl)).toBe(problem);
   });
 });

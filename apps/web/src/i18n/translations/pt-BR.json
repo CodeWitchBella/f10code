@@ -18947,6 +18947,7 @@
   "17589a38ac947851": "Apagar o token do ntfy",
   "7d8510d39a181d44": "Servidor STUN",
   "dc7faa473b6b45df": "Permite que dispositivos atrás de roteadores domésticos se conectem diretamente. O servidor padrão é mantido pela equipe do F10. Um servidor STUN vê os endereços IP públicos deste ambiente e de seus dispositivos e quando eles se conectam, mas nada dentro da conexão. Deixe vazio para não usar nenhum: os dispositivos então se conectam apenas por uma LAN, pelo Tailscale ou por um endereço público.",
+  "78cd9c3504fbe051": "Dispositivos em outras redes não conseguem alcançar um servidor STUN nesta máquina ou em localhost. Digite um que eles consigam alcançar.",
   "7cf14d0b90dea954": "Digite stun:host ou stun:host:port.",
   "66abb2330f9b2c18": "O valor salvo não é uma URL stun:, então nenhum servidor STUN é usado.",
   "184ebf2a3c707cb4": "Nenhum",

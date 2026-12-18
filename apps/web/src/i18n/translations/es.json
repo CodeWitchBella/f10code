@@ -18921,6 +18921,7 @@
   "17589a38ac947851": "Borrar el token de ntfy",
   "7d8510d39a181d44": "Servidor STUN",
   "dc7faa473b6b45df": "Permite que los dispositivos detrás de routers domésticos se conecten directamente. El servidor predeterminado lo gestiona el equipo de F10. Un servidor STUN ve las direcciones IP públicas de este entorno y de sus dispositivos y cuándo se conectan, pero nada del interior de la conexión. Déjalo vacío para no usar ninguno: los dispositivos solo se conectarán por una LAN, Tailscale o una dirección pública.",
+  "78cd9c3504fbe051": "Los dispositivos de otras redes no pueden llegar a un servidor STUN en esta máquina o en localhost. Introduce uno al que puedan llegar.",
   "7cf14d0b90dea954": "Introduce stun:host o stun:host:port.",
   "66abb2330f9b2c18": "El valor guardado no es una URL stun:, así que no se usa ningún servidor STUN.",
   "184ebf2a3c707cb4": "Ninguno",
