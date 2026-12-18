@@ -1,6 +1,6 @@
 {
-  "nixInputsHash": "01f431f2ea66c48994f22bc7c098c699806398e3547f7274e6139d74bc381922",
-  "header": { "sha256": "a72fc7931e5ce3f58f9e1b69096b9081d3b3df1e98df7bb76842f3bb67594137" },
+  "nixInputsHash": "add43c87999d7bfece5fb2ece7f25e08cf6bf96ec75b817abdc3945c94ecc88f",
+  "header": { "sha256": "93c6e4e7e7e9795702f2d65b371f268a74e2b810fc94df96ec76594948431b91" },
   "notices": {
     "sha256": "b29018e4c834bd67e3ea1e9ad1948adc45651ed013cb76584bf19c7c343d7718",
     "size": 746534
@@ -8,22 +8,22 @@
   "abis": {
     "arm64-v8a": {
       "archive": {
-        "sha256": "99b02dc527312116b63c58365d51519a42ec4fdcb0b0a58e55ae5e25e17de48e",
-        "size": 28625043
+        "sha256": "664222ea155cc8dda5c46bd53349d17cb4c06011b045f830614a42704ff921c4",
+        "size": 28627581
       },
       "library": {
-        "sha256": "5369ca66f53a238a3d00d3b4f6367c6d71787efa208a2848cbdd53f79f396413",
-        "size": 308253084
+        "sha256": "64686d6634625d671a10bc12f10ecca12af752e0f55665e9d31c144ee2ae055d",
+        "size": 308426374
       }
     },
     "x86_64": {
       "archive": {
-        "sha256": "379fa4339f01d7e01301e6f99ac4a8051f49604d6a65ad73ac37baa3cc3554bf",
-        "size": 28594454
+        "sha256": "b129ef9186b9542b9ae2e97e94923498b9fdd0fe0996fbb3e613850741b371fd",
+        "size": 28545535
       },
       "library": {
-        "sha256": "7d0da89695eacbeea34c36d9dcbf248a4aeb4f44b342152f90e5fd0c31c32d6b",
-        "size": 306070698
+        "sha256": "e16ee6ac0229d2f9b5b6582e13ebfd78a4608b696e1c52febf8959b266d8f731",
+        "size": 306239902
       }
     }
   }
