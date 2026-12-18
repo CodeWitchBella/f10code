@@ -97,6 +97,8 @@ export class RtcDialError extends Schema.TaggedError<RtcDialError>()("RtcDialErr
   srv: Schema.optionalKey(RtcServerInfo),
   category: Schema.optionalKey(RtcSignalingFailureCategory),
   httpStatus: Schema.optionalKey(Schema.Int),
+  /** `peer_failed` on a dial that used no STUN server, so only host candidates were tried. */
+  withoutStun: Schema.optionalKey(Schema.Literal(true)),
 }) {
   override get message() {
     return `RTC dial failed: ${this.reason}`;
@@ -411,7 +413,14 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
       answer = yield* attempt(answered);
       yield* save(usableStun(answer.stun));
     }
-    yield* connect(peer!, answer.sdp);
+    const stun = usableStun(answer.stun);
+    yield* connect(peer!, answer.sdp).pipe(
+      Effect.mapError((error) =>
+        error.reason === "peer_failed" && stun === undefined
+          ? new RtcDialError({ reason: "peer_failed", withoutStun: true })
+          : error,
+      ),
+    );
     return peer!;
   }).pipe(Effect.onError(() => Effect.sync(() => peer?.close())));
 });

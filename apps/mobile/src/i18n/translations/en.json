@@ -7218,6 +7218,12 @@
     " from this device."
   ],
   "c39d2aae158282fd": "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
+  "ed7a26da5f2cb20d": [
+    ["host"],
+    " has no STUN server set, so devices behind home routers can't connect directly. Set one in ",
+    ["host"],
+    "'s Settings → Sharing & access."
+  ],
   "b05f25fff8580280": "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
   "6dd7045228d8fb85": [
     "Retry. If it keeps failing, something between this device and ",

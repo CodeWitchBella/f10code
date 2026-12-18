@@ -126,7 +126,8 @@ export function rtcDialConnectionError(
           msg`Could not open the encrypted connection to ${{ host }}. No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified.`,
         ),
         hop: "server",
-        failureCause: "rtc_peer_failed",
+        failureCause:
+          error.withoutStun === true ? "rtc_peer_failed_without_stun" : "rtc_peer_failed",
       });
     case "certificate_mismatch":
       return new ConnectionTransientError({

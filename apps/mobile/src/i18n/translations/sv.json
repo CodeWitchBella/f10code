@@ -7266,6 +7266,12 @@
     " från den här enheten."
   ],
   "c39d2aae158282fd": "Båda enheterna behöver en nätverksväg till varandra: samma LAN, Tailscale eller publik IPv6.",
+  "ed7a26da5f2cb20d": [
+    ["host"],
+    " har ingen STUN-server angiven, så enheter bakom hemroutrar kan inte ansluta direkt. Ange en i Inställningar → Delning och åtkomst på ",
+    ["host"],
+    "."
+  ],
   "b05f25fff8580280": "Strikt NAT, vanligt i mobildata och vissa företagsnätverk, kan blockera direkta anslutningar, och reläer stöds inte än.",
   "6dd7045228d8fb85": [
     "Försök igen. Om det fortsätter att misslyckas kan något mellan den här enheten och ",

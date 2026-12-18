@@ -394,6 +394,43 @@ describe("RtcDialer", () => {
   );
 
   it.effect.each([
+    { case: "without a STUN server says so", answered: undefined, withoutStun: true },
+    { case: "with a STUN server", answered: STUN, withoutStun: undefined },
+  ])("a failed connection $case", ({ answered, withoutStun }) =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          const offer = yield* openOffer(frame, environment, client);
+          yield* ntfy.deliver(
+            offer.reply,
+            yield* sealAnswer(environment, client, {
+              re: offer.nonce,
+              sdp: yield* answerSdp("a"),
+              ...(answered === undefined ? {} : { stun: answered }),
+            }),
+          );
+        }),
+      );
+      const { peer } = makePeer();
+      const peers = Layer.succeed(RtcPeerFactory, {
+        create: () => ({ ...peer, acceptAnswer: () => Promise.reject(new Error("ICE failed")) }),
+      });
+      const error = yield* Effect.flip(
+        RtcDialer.dial({
+          environmentId: ENV,
+          pins: answered === undefined ? pins : { ...pins, stun: answered },
+          keys: client,
+          query: "",
+        }).pipe(Effect.provide([ntfy.layer, peers])),
+      );
+      expect(error.reason).toBe("peer_failed");
+      expect(error.withoutStun).toBe(withoutStun);
+    }),
+  );
+
+  it.effect.each([
     { case: "is not the signed one", certificate: OTHER_CERTIFICATE, refused: true },
     {
       case: "cannot be read (no getRemoteCertificates)",

@@ -7333,6 +7333,12 @@
     " de cet appareil."
   ],
   "c39d2aae158282fd": "Les deux appareils doivent pouvoir se joindre par le réseau : même LAN, Tailscale ou IPv6 publique.",
+  "ed7a26da5f2cb20d": [
+    ["host"],
+    " n’a pas de serveur STUN configuré, donc les appareils derrière une box ne peuvent pas se connecter directement. Configurez-en un dans Paramètres → Partage et accès de ",
+    ["host"],
+    "."
+  ],
   "b05f25fff8580280": "Un NAT strict, courant sur les données mobiles et certains réseaux d’entreprise, peut bloquer les connexions directes, et les relais ne sont pas encore pris en charge.",
   "6dd7045228d8fb85": [
     "Réessayez. Si l’échec persiste, quelque chose entre cet appareil et ",

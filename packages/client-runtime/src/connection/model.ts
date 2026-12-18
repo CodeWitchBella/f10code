@@ -101,6 +101,8 @@ export const ConnectionFailureCause = Schema.Literals([
   "rtc_refused",
   "rtc_revoked",
   "rtc_peer_failed",
+  /** `rtc_peer_failed` on a dial without a STUN server. */
+  "rtc_peer_failed_without_stun",
   "rtc_certificate_mismatch",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;

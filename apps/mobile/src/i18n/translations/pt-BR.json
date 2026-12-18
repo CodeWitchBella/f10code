@@ -7302,6 +7302,12 @@
     " deste dispositivo."
   ],
   "c39d2aae158282fd": "Os dois dispositivos precisam de um caminho de rede entre si: a mesma LAN, Tailscale ou IPv6 público.",
+  "ed7a26da5f2cb20d": [
+    ["host"],
+    " não tem um servidor STUN definido, então dispositivos atrás de roteadores domésticos não conseguem se conectar diretamente. Defina um em Configurações → Compartilhamento e acesso de ",
+    ["host"],
+    "."
+  ],
   "b05f25fff8580280": "NAT restrito, comum em dados móveis e em algumas redes corporativas, pode bloquear conexões diretas, e relays ainda não são suportados.",
   "6dd7045228d8fb85": [
     "Tente de novo. Se continuar falhando, algo entre este dispositivo e ",

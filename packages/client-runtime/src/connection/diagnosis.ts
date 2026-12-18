@@ -105,6 +105,7 @@ function headline(
     case "rtc_revoked":
       return resolve(msg`This device was removed from ${{ host }}. Pair again.`);
     case "rtc_peer_failed":
+    case "rtc_peer_failed_without_stun":
       return resolve(msg`This device could not open the encrypted connection to ${{ host }}`);
     case "rtc_certificate_mismatch":
       return resolve(msg`The connection to ${{ host }} failed its security check`);
@@ -209,12 +210,20 @@ function steps(
         ),
       ];
     case "rtc_peer_failed":
+    case "rtc_peer_failed_without_stun":
       return [
         resolve(
           msg(
             "Both devices need a network path to each other: the same LAN, Tailscale, or public IPv6.",
           ),
         ),
+        ...(located.cause === "rtc_peer_failed_without_stun"
+          ? [
+              resolve(
+                msg`${{ host }} has no STUN server set, so devices behind home routers can't connect directly. Set one in ${{ host }}'s Settings → Sharing & access.`,
+              ),
+            ]
+          : []),
         resolve(
           msg(
             "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
