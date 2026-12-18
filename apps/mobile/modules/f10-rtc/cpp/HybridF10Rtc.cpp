@@ -1,5 +1,6 @@
 #include "HybridF10Rtc.hpp"
 
+#include <atomic>
 #include <mutex>
 #include <unordered_set>
 
@@ -33,16 +34,21 @@ namespace {
     }
 
     // A new JS runtime (reload) takes the bridge over: the old one's unanswered requests end
-    // (502) and its queued events go, or the new runtime would never be notified.
-    void setOnReady(const std::function<void()>& onReady) {
+    // (502) and its queued events go, or the new runtime would never be notified. Its secrets go
+    // too: nothing would ever unregister them, and they would pile up to the registry's cap.
+    void setOnReady(const std::function<void()>& onReady, uint64_t owner) {
       std::unordered_set<uint64_t> stale;
+      bool takeover;
       {
         std::lock_guard lock(_mutex);
+        takeover = _owner != 0 && _owner != owner;
+        _owner = owner;
         _onReady = onReady;
         _queue.clear();
         _notified = false;
         stale.swap(_open);
       }
+      if (takeover) f10_bridge_unregister_all();
       for (uint64_t request : stale) f10_bridge_end(request, 1);
     }
 
@@ -114,6 +120,7 @@ namespace {
     // Requests neither ended by JS nor cancelled by the bridge.
     std::unordered_set<uint64_t> _open;
     std::function<void()> _onReady;
+    uint64_t _owner = 0;
   };
 
   std::string hex(const uint8_t* data, size_t size) {
@@ -314,9 +321,14 @@ std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> HybridF10Rtc::digest(F10R
   });
 }
 
+uint64_t HybridF10Rtc::nextBridgeOwner() {
+  static std::atomic<uint64_t> next{1};
+  return next.fetch_add(1);
+}
+
 double HybridF10Rtc::bridgeStart(const std::function<void()>& onEventsReady) {
   auto& events = BridgeEvents::shared();
-  events.setOnReady(onEventsReady);
+  events.setOnReady(onEventsReady, _bridgeOwner);
   uint16_t port = 0;
   check("bridgeStart", f10_bridge_start(&BridgeEvents::onEvent, &events, &port));
   return port;

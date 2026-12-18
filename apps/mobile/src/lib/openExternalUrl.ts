@@ -41,10 +41,21 @@ function externalUrlMetadata(url: string): { readonly scheme: string; readonly h
   }
 }
 
+let isPrivateUrl: (url: string) => boolean = () => false;
+
+/**
+ * URLs never handed to another app, whoever asks: the RTC loopback bridge's, whose secret would
+ * let that app load through it. Set by the bridge when it's created, before any such URL exists.
+ */
+export function refuseExternalUrls(check: (url: string) => boolean) {
+  isPrivateUrl = check;
+}
+
 export async function tryOpenExternalUrl(
   url: string,
   target: ExternalUrlTarget = "external-link",
 ): Promise<boolean> {
+  if (isPrivateUrl(url)) return false;
   try {
     await Linking.openURL(url);
     return true;

@@ -12,6 +12,7 @@ const SECRET = "A".repeat(22);
 function fakeRtc() {
   let onReady = () => {};
   let secrets = 0;
+  let port = 4100;
   const queue: Array<F10BridgeEvent> = [];
   const responded: Array<{ request: number; status: number; headers: string }> = [];
   const chunks: Array<string> = [];
@@ -19,7 +20,7 @@ function fakeRtc() {
   const rtc = {
     bridgeStart: vi.fn((ready: () => void) => {
       onReady = ready;
-      return 4100;
+      return port;
     }),
     bridgeStop: vi.fn(async () => undefined),
     bridgeTakeEvents: vi.fn(() => queue.splice(0)),
@@ -37,7 +38,10 @@ function fakeRtc() {
     queue.push(...(events as Array<F10BridgeEvent>));
     onReady();
   };
-  return { rtc: rtc as unknown as F10Rtc, fns: rtc, emit, responded, chunks, ended };
+  const setPort = (value: number) => {
+    port = value;
+  };
+  return { rtc: rtc as unknown as F10Rtc, fns: rtc, emit, responded, chunks, ended, setPort };
 }
 
 function fakeExecutor(body: string, headers: Record<string, string>, status = 200) {
@@ -232,6 +236,60 @@ describe("makeLoopbackBridge", () => {
     await settle();
     expect(fns.bridgeStop).toHaveBeenCalledTimes(3);
     expect(fns.bridgeStart).toHaveBeenCalledTimes(3);
+  });
+
+  it("forgets every secret and re-dials if the port ever changes", async () => {
+    const { bridge, fns, setForeground, setPort } = setup();
+    const base = bridge.service.baseUrl(ENV);
+    const onReady = vi.fn();
+    const onLost = vi.fn();
+    bridge.service.attach(ENV, fakeExecutor("", {}).executor, onReady, onLost);
+    await settle();
+    const render = bridge.renderUrl(`${base}api/assets/tok/index.html`);
+    setForeground(false);
+    await settle();
+    setPort(4200);
+    setForeground(true);
+    await settle();
+    expect(onReady.mock.calls.map(([ready]) => ready)).toEqual([true, false]);
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(fns.bridgeUnregister.mock.calls.map(([secret]) => secret).toSorted()).toEqual([
+      SECRET,
+      "B".repeat(22),
+    ]);
+    expect(bridge.environmentOf(`${base}api/assets/x`)).toBeUndefined();
+    expect(bridge.isBridgeUrl(render)).toBe(false);
+    expect(bridge.service.baseUrl(ENV)).toBe(`http://127.0.0.1:4200/${"C".repeat(22)}/`);
+  });
+
+  it("ends a request native still holds when answering it fails", async () => {
+    const { bridge, emit, ended, fns } = setup();
+    bridge.service.baseUrl(ENV);
+    bridge.service.attach(ENV, fakeExecutor("x", {}).executor, () => {});
+    await settle();
+    fns.bridgeRespond.mockImplementationOnce(() => {
+      throw new Error("invalid header");
+    });
+    emit({ kind: "request", request: 7, secretKind: "env", scope: ENV, path: "/api/assets/t/a" });
+    await settle();
+    expect(ended).toEqual([{ request: 7, error: true }]);
+  });
+
+  it("recognizes its port on loopback under any spelling", () => {
+    const { bridge } = setup();
+    expect(bridge.isBridgeUrl("http://127.0.0.1:4100/x")).toBe(false);
+    bridge.service.baseUrl(ENV);
+    for (const url of [
+      `http://127.0.0.1:4100/${SECRET}/page.html`,
+      "HTTP://127.1:4100/anything",
+      "http://localhost:4100/",
+      "https://0.0.0.0:4100/x",
+    ]) {
+      expect(bridge.isBridgeUrl(url), url).toBe(true);
+    }
+    for (const url of ["http://127.0.0.1:4101/x", "https://example.com:4100/x", "about:blank"]) {
+      expect(bridge.isBridgeUrl(url), url).toBe(false);
+    }
   });
 });
 

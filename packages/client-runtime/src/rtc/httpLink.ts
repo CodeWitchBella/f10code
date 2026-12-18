@@ -22,12 +22,14 @@ export class RtcHttpBridge extends Context.Service<
     readonly baseUrl: (environmentId: EnvironmentId) => string;
     /**
      * Serves the browser's loads under `baseUrl` with `executor` until the returned function runs.
-     * `onReady(true)` once those loads work (the Service Worker controls the page).
+     * `onReady(true)` once those loads work (the Service Worker controls the page); `onLost` when
+     * URLs from `baseUrl` stopped working for good, so the route re-dials for new ones.
      */
     readonly attach: (
       environmentId: EnvironmentId,
       executor: RtcHttpExecutor,
       onReady: (ready: boolean) => void,
+      onLost?: () => void,
     ) => () => void;
     /** Where the platform's `Response` can't carry a stream (React Native). */
     readonly makeResponse?: RtcResponseFactory | undefined;
@@ -39,13 +41,15 @@ export interface RtcHttpLink {
   readonly fetch: typeof globalThis.fetch;
   /**
    * `fetch` with upload progress, for a body read in slices as the channel takes it: a Blob, or
-   * chunks of a known total size (React Native, whose Blob can't be read).
+   * chunks with their total size when known (React Native, whose Blob can't be read).
    */
   readonly upload: (input: {
     readonly url: string;
     readonly method: string;
     readonly headers: HeadersInit;
-    readonly body: Blob | { readonly chunks: AsyncIterable<Uint8Array>; readonly size: number };
+    readonly body:
+      | Blob
+      | { readonly chunks: AsyncIterable<Uint8Array>; readonly size: number | undefined };
     readonly signal?: AbortSignal | undefined;
     readonly onUploadProgress?: ((sentBytes: number) => void) | undefined;
   }) => Promise<Response>;
@@ -243,11 +247,20 @@ export const makeRtcHttpLink = (input: {
       });
       executor = current;
       if (Option.isNone(input.bridge)) return;
-      detachBridge = input.bridge.value.attach(input.environmentId, current, (isReady) => {
-        if (detached || executor !== current || ready === isReady) return;
-        ready = isReady;
-        notify();
-      });
+      detachBridge = input.bridge.value.attach(
+        input.environmentId,
+        current,
+        (isReady) => {
+          if (detached || executor !== current || ready === isReady) return;
+          ready = isReady;
+          notify();
+        },
+        () => {
+          if (detached || executor !== current) return;
+          detach();
+          onLost();
+        },
+      );
     };
     if (channel.readyState === "open") onOpen();
     else channel.addEventListener("open", onOpen);

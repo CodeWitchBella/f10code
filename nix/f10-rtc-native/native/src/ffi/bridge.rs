@@ -1,7 +1,7 @@
-//! The loopback bridge's C ABI: one bridge per process (see `crate::bridge`).
+//! The loopback bridge's C ABI: one bridge per process (see `crate::bridge`), bound on the first
+//! start and never unbound, so its port and the URLs under it stay ours.
 
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use super::{
@@ -78,8 +78,11 @@ fn registry() -> &'static Arc<Registry> {
     REGISTRY.get_or_init(Default::default)
 }
 
-static BRIDGE: Mutex<Option<Bridge>> = Mutex::new(None);
-static LAST_PORT: AtomicU16 = AtomicU16::new(0);
+static BRIDGE: Mutex<Option<Arc<Bridge>>> = Mutex::new(None);
+
+fn current() -> Option<Arc<Bridge>> {
+    BRIDGE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 fn bridge_code(e: BridgeError) -> i32 {
     match e {
@@ -92,12 +95,9 @@ fn bridge_code(e: BridgeError) -> i32 {
 }
 
 fn with_bridge(body: impl FnOnce(&Bridge) -> Result<(), BridgeError>) -> i32 {
-    guard(|| {
-        let bridge = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
-        match bridge.as_ref() {
-            Some(b) => body(b).map_or_else(bridge_code, |()| F10_OK),
-            None => F10_ERR_NO_REQUEST,
-        }
+    guard(|| match current() {
+        Some(b) => body(&b).map_or_else(bridge_code, |()| F10_OK),
+        None => F10_ERR_NO_REQUEST,
     })
 }
 
@@ -138,12 +138,13 @@ fn handler(
     })
 }
 
-/// Starts listening on 127.0.0.1 (the port of the previous start if it is still free) and writes
-/// the port. Already running: writes the port and keeps the first callback.
+/// Serves on 127.0.0.1 with this callback from now on and writes the port. The first call binds a
+/// free port; later ones (after `f10_bridge_stop`, or from a new runtime taking over) resume on
+/// the same port.
 ///
 /// # Safety
-/// `port` must be writable; `ctx` must stay valid, and usable from any thread, until
-/// `f10_bridge_stop` returns.
+/// `port` must be writable; `ctx` must stay valid, and usable from any thread, for the rest of
+/// the process (a callback replaced while a request is in flight may still be called once).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f10_bridge_start(
     cb: F10BridgeCb,
@@ -157,39 +158,48 @@ pub unsafe extern "C" fn f10_bridge_start(
         if port.is_null() {
             return F10_ERR_INVALID;
         }
+        let handler = handler(cb, SharedCtx(ctx));
         let mut bridge = BRIDGE.lock().unwrap_or_else(|e| e.into_inner());
-        if bridge.is_none() {
-            match Bridge::start(
-                registry().clone(),
-                handler(cb, SharedCtx(ctx)),
-                LAST_PORT.load(Ordering::Relaxed),
-            ) {
+        let bound = match bridge.as_ref() {
+            Some(b) => {
+                b.resume(handler);
+                b.port()
+            }
+            None => match Bridge::start(registry().clone(), handler, 0) {
                 Ok(b) => {
-                    LAST_PORT.store(b.port(), Ordering::Relaxed);
-                    *bridge = Some(b);
+                    let bound = b.port();
+                    *bridge = Some(Arc::new(b));
+                    bound
                 }
                 Err(_) => return F10_ERR_IO,
-            }
-        }
-        let Some(b) = bridge.as_ref() else {
-            return F10_ERR_IO;
+            },
         };
         // SAFETY: checked non-null; the caller provides a writable u16.
-        unsafe { *port = b.port() };
+        unsafe { *port = bound };
         F10_OK
     })
 }
 
-/// Closes the listener and every connection. `F10_BRIDGE_CANCEL` for each open request is
-/// delivered before it returns and no callback follows. Blocks briefly while bridge threads exit.
-/// Secrets stay registered for the next start.
+/// Stops serving: closes every connection, and later ones are closed unread until the next
+/// `f10_bridge_start`. The port stays bound, so no other app can take it and receive the URLs
+/// loaders still hold. `F10_BRIDGE_CANCEL` for each open request is delivered before it returns
+/// and no callback follows. Blocks briefly while connection threads exit. Secrets stay
+/// registered.
 #[unsafe(no_mangle)]
 pub extern "C" fn f10_bridge_stop() -> i32 {
     guard(|| {
-        let bridge = BRIDGE.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(b) = bridge {
-            b.stop();
+        if let Some(b) = current() {
+            b.pause();
         }
+        F10_OK
+    })
+}
+
+/// Forgets every secret, for a new runtime whose predecessor's secrets nothing will unregister.
+#[unsafe(no_mangle)]
+pub extern "C" fn f10_bridge_unregister_all() -> i32 {
+    guard(|| {
+        registry().clear();
         F10_OK
     })
 }
