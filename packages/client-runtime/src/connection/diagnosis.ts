@@ -30,6 +30,8 @@ export interface ConnectionDiagnosisInput {
   readonly state: SupervisorConnectionState;
   readonly clientVersion?: string | undefined;
   readonly serverVersion?: string | null | undefined;
+  /** Only mobile reports this, from its network type; it changes what a failed direct path means. */
+  readonly networkType?: "cellular" | undefined;
 }
 
 interface Located {
@@ -131,6 +133,7 @@ function steps(
   host: string,
   located: Located,
   failure: ConnectionAttemptError | null,
+  networkType: ConnectionDiagnosisInput["networkType"],
   resolve: M,
 ): string[] {
   switch (located.cause) {
@@ -224,11 +227,17 @@ function steps(
               ),
             ]
           : []),
-        resolve(
-          msg(
-            "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
-          ),
-        ),
+        networkType === "cellular" && located.cause === "rtc_peer_failed"
+          ? resolve(
+              msg(
+                "Mobile networks often block direct connections. Try Wi-Fi or Tailscale, or enable IPv6 on the computer's network.",
+              ),
+            )
+          : resolve(
+              msg(
+                "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
+              ),
+            ),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),
       ];
     case "rtc_certificate_mismatch":
@@ -339,7 +348,7 @@ export function presentConnectionDiagnosis(
   return {
     headline: headline(host, located, failure, input.state.attempt, resolve),
     hops,
-    steps: steps(host, located, failure, resolve),
+    steps: steps(host, located, failure, input.networkType, resolve),
     facts,
   };
 }

@@ -7225,6 +7225,7 @@
     ["host"],
     "'s Settings → Sharing & access."
   ],
+  "32343207b1253821": "Mobile networks often block direct connections. Try Wi-Fi or Tailscale, or enable IPv6 on the computer's network.",
   "b05f25fff8580280": "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
   "6dd7045228d8fb85": [
     "Retry. If it keeps failing, something between this device and ",
@@ -10927,6 +10928,8 @@
       "t": "s"
     }
   },
+  "db4804c2122ac711": "Pair again",
+  "c58aa238eb28e2e4": "Remove from this device",
   "30da3cd3e5597bc9": "What to try",
   "4bd35765a78a3771": ["Manage ", ["environment"]],
   "561f8e3097bf9636": ["Collapse details for ", ["environment"]],
@@ -10940,12 +10943,33 @@
   "2b9745f9017f252d": "Long press to copy the trace ID",
   "ce40c21be0818962": "Copies the trace ID",
   "c084c4ddc415080e": ["Copy trace ID ", ["traceId"]],
-  "5cfe84c84ebab779": ["Connect to ", ["environment"]],
+  "eaf615b6e98bb847": ["Replace the encrypted pairing for ", ["environment"], "?"],
+  "c76fa1f1ef6f427a": "Replace",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " removed this device. Create a new encrypted pairing link in its Settings → Sharing & access, then scan or paste it here. It replaces this device's old pairing."
+  ],
   "063bcb497a48e505": [
     "Create a pairing code on ",
     ["environment"],
     ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
   ],
+  "b3889e6f5281125d": ["Pair again with ", ["environment"]],
+  "5cfe84c84ebab779": ["Connect to ", ["environment"]],
+  "5695814315137930": "End-to-end encrypted pairing",
+  "eff726a6c3595077": "Or paste the new pairing link",
+  "312d43de0a0a1388": "Name",
+  "53f3bf8d21a2f7cc": "This device's name",
+  "6aa8b7d5d695bb7a": "Link",
+  "aa4516afb65cdb33": "Paste the new pairing link",
+  "4d6fda9ce422a781": [
+    "Signaling goes through ",
+    ["host"],
+    ", which can't read the connection. Not available over it yet: live browser previews, device streams and MCP apps."
+  ],
+  "ae8b5e11f89eb380": "Encrypted pairing link",
+  "83f70f97cf0fd509": ["Environment ", ["id"]],
+  "ba6031d19d34a651": "Clear the pairing link",
   "7faad0b047fe4aa9": "Scan QR code",
   "5aecefdf7630f733": "Tap to scan",
   "5883004554464d02": "Close environments",
@@ -11024,6 +11048,8 @@
   "db1e3734340dd332": "Could not save pull request routing permission",
   "f7b7925a1f069786": "Try again before leaving this screen.",
   "126e9cbfa92cec84": "Choose environments you trust to share PR data and use each other's source control access. Enable both environments. This applies only to this client.",
+  "64c29ae2cf6fb887": "Scan the QR code or paste the link in the app.",
+  "8c8e7894072a2e4a": "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
   "98ea6718b81be04d": ["Permissions have changed for ", ["environment"]],
   "84e3d9146dd3e79f": "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
   "c3aeaa45820bf6e8": "Got it",
@@ -11767,6 +11793,8 @@
   "d1df54e97a50d299": [["scope"], ": Allowed"],
   "25f9f18dceae075d": [["scope"], ": Not granted"],
   "b7839c9072cf0aa7": "Add route",
+  "b658eeb3af4c1a16": "Direct",
+  "63551cdd4a1db145": "Via NAT traversal",
   "9baafd679777cbfd": "The host refused this device's sign-in. Pair this address again with Add route.",
   "7b7075fbefa09a51": ["Remove ", ["route"], " route"],
   "8b2c656056276495": "Found automatically",

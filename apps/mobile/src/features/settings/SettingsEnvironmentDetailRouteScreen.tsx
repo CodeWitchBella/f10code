@@ -229,6 +229,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 onToggle={() => setConnectionExpanded((value) => !value)}
                 onReconnect={connections.onReconnectEnvironment}
                 onRemove={connections.onRemoveEnvironmentPress}
+                onPairAgain={() =>
+                  navigation.navigate("SettingsEnvironmentNew", {
+                    routeFor: environmentId,
+                    pairAgain: "1",
+                  })
+                }
                 onSetEnabled={connections.onSetEnvironmentEnabled}
                 onSetPinned={connections.onSetEnvironmentPinned}
                 onUpdate={connections.onUpdateEnvironment}

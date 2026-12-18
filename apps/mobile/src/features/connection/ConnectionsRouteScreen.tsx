@@ -31,6 +31,8 @@ export function ConnectionsRouteScreen() {
   const insets = useSafeAreaInsets();
   const [expandedId, setExpandedId] = useState<EnvironmentId | null>(null);
   const [draftUrls, setDraftUrls] = useState<Readonly<Partial<Record<EnvironmentId, string>>>>({});
+  const pairAgain = (environmentId: EnvironmentId) =>
+    navigation.navigate("ConnectionsNew", { routeFor: environmentId, pairAgain: "1" });
   const handleToggle = (environmentId: EnvironmentId) => {
     setExpandedId((prev) => (prev === environmentId ? null : environmentId));
   };
@@ -86,6 +88,7 @@ export function ConnectionsRouteScreen() {
                 onToggle={handleToggle}
                 onReconnect={onReconnectEnvironment}
                 onRemove={onRemoveEnvironmentPress}
+                onPairAgain={pairAgain}
                 onSetEnabled={onSetEnvironmentEnabled}
                 onSetPinned={onSetEnvironmentPinned}
                 onUpdate={onUpdateEnvironment}
@@ -112,6 +115,7 @@ export function ConnectionsRouteScreen() {
                 onToggle={handleToggle}
                 onReconnect={onReconnectEnvironment}
                 onRemove={onRemoveEnvironmentPress}
+                onPairAgain={pairAgain}
                 onSetEnabled={onSetEnvironmentEnabled}
                 onSetPinned={onSetEnvironmentPinned}
                 onUpdate={onUpdateEnvironment}

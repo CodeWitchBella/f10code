@@ -10,7 +10,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { pairEnvironment } from "../../state/use-remote-environment-registry";
-import { ENCRYPTED_PAIRING_LINK_REFUSED } from "./pairing";
+import { ENCRYPTED_PAIRING_LINK_SCAN_ONLY } from "./pairing";
 
 export type DevAutoConnectAttempt =
   | { readonly pairingUrl: string; readonly status: "connecting" }
@@ -50,7 +50,7 @@ async function connect(pairingUrl: string) {
   const attempt: DevAutoConnectAttempt = { pairingUrl, status: "connecting" };
   appAtomRegistry.set(devAutoConnectAttemptAtom, attempt);
   const outcome = isRtcPairingLink(pairingUrl)
-    ? { ok: false, error: m(ENCRYPTED_PAIRING_LINK_REFUSED) }
+    ? { ok: false, error: m(ENCRYPTED_PAIRING_LINK_SCAN_ONLY) }
     : await pairEnvironment(pairingUrl);
   // A later link replaced or cleared this attempt; its result belongs to no open form.
   if (appAtomRegistry.get(devAutoConnectAttemptAtom) !== attempt) return;
@@ -77,14 +77,20 @@ async function connect(pairingUrl: string) {
 
 /**
  * `routeFor` makes a pairing an "Add route" to a saved environment, which skips the guard against
- * a pairing taking over that environment's id. Only in-app navigation may set it, never a link.
+ * a pairing taking over that environment's id, and `pairAgain` replaces its encrypted pairing
+ * without asking. Only in-app navigation may set them, never a link.
  */
 export function withoutPairingTarget(
   state: PartialState<NavigationState> | undefined,
 ): PartialState<NavigationState> | undefined {
   return updateLinkedRoute(state, PAIRING_FORM_ROUTES, (route) => {
-    if (route.params === undefined || !("routeFor" in route.params)) return route;
-    const { routeFor: _routeFor, ...params } = route.params as { readonly routeFor?: unknown };
+    if (route.params === undefined) return route;
+    if (!("routeFor" in route.params) && !("pairAgain" in route.params)) return route;
+    const {
+      routeFor: _routeFor,
+      pairAgain: _pairAgain,
+      ...params
+    } = route.params as { readonly routeFor?: unknown; readonly pairAgain?: unknown };
     return { ...route, params };
   });
 }

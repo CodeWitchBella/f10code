@@ -7323,6 +7323,7 @@
     ["host"],
     "."
   ],
+  "32343207b1253821": "Las redes móviles suelen bloquear las conexiones directas. Prueba con Wi-Fi o Tailscale, o activa IPv6 en la red del ordenador.",
   "b05f25fff8580280": "El NAT estricto, habitual en datos móviles y en algunas redes corporativas, puede bloquear las conexiones directas, y los relés aún no son compatibles.",
   "6dd7045228d8fb85": [
     "Vuelve a intentarlo. Si sigue fallando, algo entre este dispositivo y ",
@@ -11111,6 +11112,8 @@
       "t": "s"
     }
   },
+  "db4804c2122ac711": "Volver a emparejar",
+  "c58aa238eb28e2e4": "Quitar de este dispositivo",
   "30da3cd3e5597bc9": "Qué probar",
   "4bd35765a78a3771": ["Gestionar ", ["environment"]],
   "561f8e3097bf9636": ["Contraer los detalles de ", ["environment"]],
@@ -11124,12 +11127,33 @@
   "2b9745f9017f252d": "Mantén pulsado para copiar el ID de traza",
   "ce40c21be0818962": "Copia el ID de traza",
   "c084c4ddc415080e": ["Copiar ID de traza ", ["traceId"]],
-  "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
+  "eaf615b6e98bb847": ["¿Reemplazar el emparejamiento cifrado de ", ["environment"], "?"],
+  "c76fa1f1ef6f427a": "Reemplazar",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " eliminó este dispositivo. Crea un nuevo enlace de emparejamiento cifrado en sus Ajustes → Compartir y acceso y luego escanéalo o pégalo aquí. Reemplaza el emparejamiento anterior de este dispositivo."
+  ],
   "063bcb497a48e505": [
     "Crea un código de emparejamiento en ",
     ["environment"],
     ", en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí."
   ],
+  "b3889e6f5281125d": ["Volver a emparejar con ", ["environment"]],
+  "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
+  "5695814315137930": "Emparejamiento cifrado de extremo a extremo",
+  "eff726a6c3595077": "O pega el nuevo enlace de emparejamiento",
+  "312d43de0a0a1388": "Nombre",
+  "53f3bf8d21a2f7cc": "Nombre de este dispositivo",
+  "6aa8b7d5d695bb7a": "Enlace",
+  "aa4516afb65cdb33": "Pega el nuevo enlace de emparejamiento",
+  "4d6fda9ce422a781": [
+    "La señalización pasa por ",
+    ["host"],
+    ", que no puede leer la conexión. Aún no disponible por esta conexión: vistas previas del navegador en vivo, transmisiones de dispositivos y apps MCP."
+  ],
+  "ae8b5e11f89eb380": "Enlace de emparejamiento cifrado",
+  "83f70f97cf0fd509": ["Entorno ", ["id"]],
+  "ba6031d19d34a651": "Borrar el enlace de emparejamiento",
   "7faad0b047fe4aa9": "Escanear código QR",
   "5aecefdf7630f733": "Toca para escanear",
   "5883004554464d02": "Cerrar entornos",
@@ -11208,6 +11232,8 @@
   "db1e3734340dd332": "No se pudo guardar el permiso de enrutamiento de pull requests",
   "f7b7925a1f069786": "Vuelve a intentarlo antes de salir de esta pantalla.",
   "126e9cbfa92cec84": "Elige los entornos en los que confías para compartir datos de PR y usar el acceso al control de versiones de los demás. Activa ambos entornos. Solo se aplica a este cliente.",
+  "64c29ae2cf6fb887": "Escanea el código QR o pega el enlace en la app.",
+  "8c8e7894072a2e4a": "Este enlace de emparejamiento cifrado de extremo a extremo está incompleto o dañado. Copia el enlace completo de nuevo.",
   "98ea6718b81be04d": ["Los permisos de ", ["environment"], " han cambiado"],
   "84e3d9146dd3e79f": "Esta conexión aún usa los permisos anteriores, así que puede que algunas acciones ya no estén disponibles. Vuelve a emparejar con un enlace nuevo que tenga los permisos que necesitas.",
   "c3aeaa45820bf6e8": "Entendido",
@@ -11945,6 +11971,8 @@
   "d1df54e97a50d299": [["scope"], ": permitido"],
   "25f9f18dceae075d": [["scope"], ": no concedido"],
   "b7839c9072cf0aa7": "Añadir ruta",
+  "b658eeb3af4c1a16": "Directa",
+  "63551cdd4a1db145": "Mediante NAT traversal",
   "9baafd679777cbfd": "El host rechazó el inicio de sesión de este dispositivo. Vuelve a emparejar esta dirección con Añadir ruta.",
   "7b7075fbefa09a51": ["Quitar la ruta ", ["route"]],
   "8b2c656056276495": "Encontrada automáticamente",

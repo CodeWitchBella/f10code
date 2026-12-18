@@ -2850,6 +2850,7 @@
     ["host"],
     " fest."
   ],
+  "32343207b1253821": "Mobilfunknetze blockieren oft direkte Verbindungen. Versuche es mit WLAN oder Tailscale, oder aktiviere IPv6 im Netzwerk des Computers.",
   "b05f25fff8580280": "Striktes NAT, verbreitet bei mobilen Daten und in manchen Firmennetzen, kann direkte Verbindungen blockieren, und Relays werden noch nicht unterstützt.",
   "6dd7045228d8fb85": [
     "Erneut versuchen. Schlägt es weiter fehl, fängt möglicherweise etwas zwischen diesem Gerät und ",

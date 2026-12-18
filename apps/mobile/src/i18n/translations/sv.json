@@ -7273,6 +7273,7 @@
     ["host"],
     "."
   ],
+  "32343207b1253821": "Mobilnät blockerar ofta direkta anslutningar. Prova Wi-Fi eller Tailscale, eller slå på IPv6 i datorns nätverk.",
   "b05f25fff8580280": "Strikt NAT, vanligt i mobildata och vissa företagsnätverk, kan blockera direkta anslutningar, och reläer stöds inte än.",
   "6dd7045228d8fb85": [
     "Försök igen. Om det fortsätter att misslyckas kan något mellan den här enheten och ",
@@ -11007,6 +11008,8 @@
       "t": "s"
     }
   },
+  "db4804c2122ac711": "Parkoppla igen",
+  "c58aa238eb28e2e4": "Ta bort från den här enheten",
   "30da3cd3e5597bc9": "Vad du kan prova",
   "4bd35765a78a3771": ["Hantera ", ["environment"]],
   "561f8e3097bf9636": ["Fäll ihop detaljer för ", ["environment"]],
@@ -11020,12 +11023,33 @@
   "2b9745f9017f252d": "Tryck länge för att kopiera spårnings-id:t",
   "ce40c21be0818962": "Kopierar spårnings-id:t",
   "c084c4ddc415080e": ["Kopiera spårnings-id ", ["traceId"]],
-  "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
+  "eaf615b6e98bb847": ["Ersätta den krypterade parkopplingen för ", ["environment"], "?"],
+  "c76fa1f1ef6f427a": "Ersätt",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " tog bort den här enheten. Skapa en ny krypterad parkopplingslänk i dess Inställningar → Delning och åtkomst och skanna eller klistra sedan in den här. Den ersätter enhetens gamla parkoppling."
+  ],
   "063bcb497a48e505": [
     "Skapa en parkopplingskod på ",
     ["environment"],
     ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
   ],
+  "b3889e6f5281125d": ["Parkoppla igen med ", ["environment"]],
+  "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
+  "5695814315137930": "End-to-end-krypterad parkoppling",
+  "eff726a6c3595077": "Eller klistra in den nya parkopplingslänken",
+  "312d43de0a0a1388": "Namn",
+  "53f3bf8d21a2f7cc": "Den här enhetens namn",
+  "6aa8b7d5d695bb7a": "Länk",
+  "aa4516afb65cdb33": "Klistra in den nya parkopplingslänken",
+  "4d6fda9ce422a781": [
+    "Signaleringen går via ",
+    ["host"],
+    ", som inte kan läsa anslutningen. Ännu inte tillgängligt via den: liveförhandsvisningar i webbläsaren, enhetsströmmar och MCP-appar."
+  ],
+  "ae8b5e11f89eb380": "Krypterad parkopplingslänk",
+  "83f70f97cf0fd509": ["Miljö ", ["id"]],
+  "ba6031d19d34a651": "Rensa parkopplingslänken",
   "7faad0b047fe4aa9": "Skanna QR-kod",
   "5aecefdf7630f733": "Tryck för att skanna",
   "5883004554464d02": "Stäng miljöer",
@@ -11104,6 +11128,8 @@
   "db1e3734340dd332": "Kunde inte spara behörigheten för routning av pull requests",
   "f7b7925a1f069786": "Försök igen innan du lämnar den här skärmen.",
   "126e9cbfa92cec84": "Välj miljöer du litar på för att dela PR-data och använda varandras åtkomst till versionshantering. Aktivera båda miljöerna. Gäller bara den här klienten.",
+  "64c29ae2cf6fb887": "Skanna QR-koden eller klistra in länken i appen.",
+  "8c8e7894072a2e4a": "Den här end-to-end-krypterade parkopplingslänken är ofullständig eller skadad. Kopiera hela länken igen.",
   "98ea6718b81be04d": ["Behörigheterna har ändrats för ", ["environment"]],
   "84e3d9146dd3e79f": "Den här anslutningen använder fortfarande de gamla behörigheterna, så vissa åtgärder kanske inte längre är tillgängliga. Parkoppla igen med en ny länk med de behörigheter du behöver.",
   "c3aeaa45820bf6e8": "Uppfattat",
@@ -11825,6 +11851,8 @@
   "d1df54e97a50d299": [["scope"], ": Tillåtet"],
   "25f9f18dceae075d": [["scope"], ": Inte beviljat"],
   "b7839c9072cf0aa7": "Lägg till rutt",
+  "b658eeb3af4c1a16": "Direkt",
+  "63551cdd4a1db145": "Via NAT-traversering",
   "9baafd679777cbfd": "Värden nekade den här enhetens inloggning. Parkoppla adressen igen med Lägg till rutt.",
   "7b7075fbefa09a51": ["Ta bort rutten ", ["route"]],
   "8b2c656056276495": "Hittad automatiskt",

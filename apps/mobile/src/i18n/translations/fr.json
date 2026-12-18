@@ -7340,6 +7340,7 @@
     ["host"],
     "."
   ],
+  "32343207b1253821": "Les réseaux mobiles bloquent souvent les connexions directes. Essayez le Wi-Fi ou Tailscale, ou activez IPv6 sur le réseau de l’ordinateur.",
   "b05f25fff8580280": "Un NAT strict, courant sur les données mobiles et certains réseaux d’entreprise, peut bloquer les connexions directes, et les relais ne sont pas encore pris en charge.",
   "6dd7045228d8fb85": [
     "Réessayez. Si l’échec persiste, quelque chose entre cet appareil et ",
@@ -11132,6 +11133,8 @@
       "t": "s"
     }
   },
+  "db4804c2122ac711": "Appairer à nouveau",
+  "c58aa238eb28e2e4": "Retirer de cet appareil",
   "30da3cd3e5597bc9": "À essayer",
   "4bd35765a78a3771": ["Gérer ", ["environment"]],
   "561f8e3097bf9636": ["Réduire les détails de ", ["environment"]],
@@ -11145,12 +11148,33 @@
   "2b9745f9017f252d": "Appuyez longuement pour copier l’ID de trace",
   "ce40c21be0818962": "Copie l’ID de trace",
   "c084c4ddc415080e": ["Copier l’ID de trace ", ["traceId"]],
-  "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
+  "eaf615b6e98bb847": ["Remplacer l'appairage chiffré de ", ["environment"], " ?"],
+  "c76fa1f1ef6f427a": "Remplacer",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " a retiré cet appareil. Créez un nouveau lien d’appairage chiffré dans ses Paramètres → Partage et accès, puis scannez-le ou collez-le ici. Il remplace l’ancien appairage de cet appareil."
+  ],
   "063bcb497a48e505": [
     "Créez un code d’appairage sur ",
     ["environment"],
     ", dans ses Paramètres → Partage et accès ou avec `t3 auth pairing create`, puis saisissez-le ici."
   ],
+  "b3889e6f5281125d": ["Appairer à nouveau avec ", ["environment"]],
+  "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
+  "5695814315137930": "Appairage chiffré de bout en bout",
+  "eff726a6c3595077": "Ou collez le nouveau lien d’appairage",
+  "312d43de0a0a1388": "Nom",
+  "53f3bf8d21a2f7cc": "Nom de cet appareil",
+  "6aa8b7d5d695bb7a": "Lien",
+  "aa4516afb65cdb33": "Collez le nouveau lien d’appairage",
+  "4d6fda9ce422a781": [
+    "La signalisation passe par ",
+    ["host"],
+    ", qui ne peut pas lire la connexion. Pas encore disponible par cette connexion : les aperçus de navigateur en direct, les flux d’appareils et les applications MCP."
+  ],
+  "ae8b5e11f89eb380": "Lien d’appairage chiffré",
+  "83f70f97cf0fd509": ["Environnement ", ["id"]],
+  "ba6031d19d34a651": "Effacer le lien d’appairage",
   "7faad0b047fe4aa9": "Scanner un code QR",
   "5aecefdf7630f733": "Touchez pour scanner",
   "5883004554464d02": "Fermer les environnements",
@@ -11228,6 +11252,8 @@
   "db1e3734340dd332": "Impossible d’enregistrer l’autorisation de routage des pull requests",
   "f7b7925a1f069786": "Réessayez avant de quitter cet écran.",
   "126e9cbfa92cec84": "Choisissez les environnements auxquels vous faites confiance pour partager les données des PR et utiliser l’accès à la gestion de versions des uns et des autres. Activez les deux environnements. Ne s’applique qu’à ce client.",
+  "64c29ae2cf6fb887": "Scannez le code QR ou collez le lien dans l’app.",
+  "8c8e7894072a2e4a": "Ce lien d’appairage chiffré de bout en bout est incomplet ou endommagé. Copiez de nouveau le lien entier.",
   "98ea6718b81be04d": ["Les autorisations ont changé pour ", ["environment"]],
   "84e3d9146dd3e79f": "Cette connexion utilise encore les anciennes autorisations ; certaines actions peuvent donc ne plus être disponibles. Appairez-la à nouveau avec un nouveau lien qui a les autorisations nécessaires.",
   "c3aeaa45820bf6e8": "Compris",
@@ -11965,6 +11991,8 @@
   "d1df54e97a50d299": [["scope"], " : autorisé"],
   "25f9f18dceae075d": [["scope"], " : non accordé"],
   "b7839c9072cf0aa7": "Ajouter une route",
+  "b658eeb3af4c1a16": "Directe",
+  "63551cdd4a1db145": "Via traversée de NAT",
   "9baafd679777cbfd": "L’hôte a refusé la connexion de cet appareil. Appairez à nouveau cette adresse avec Ajouter une route.",
   "7b7075fbefa09a51": ["Supprimer la route ", ["route"]],
   "8b2c656056276495": "Trouvée automatiquement",

@@ -2827,6 +2827,7 @@
     ["host"],
     "."
   ],
+  "32343207b1253821": "Mobilnät blockerar ofta direkta anslutningar. Prova Wi-Fi eller Tailscale, eller slå på IPv6 i datorns nätverk.",
   "b05f25fff8580280": "Strikt NAT, vanligt i mobildata och vissa företagsnätverk, kan blockera direkta anslutningar, och reläer stöds inte än.",
   "6dd7045228d8fb85": [
     "Försök igen. Om det fortsätter att misslyckas kan något mellan den här enheten och ",

@@ -8059,6 +8059,7 @@
     ["host"],
     " → Udostępnianie i dostęp."
   ],
+  "32343207b1253821": "Sieci komórkowe często blokują połączenia bezpośrednie. Spróbuj Wi-Fi lub Tailscale albo włącz IPv6 w sieci komputera.",
   "b05f25fff8580280": "Ścisły NAT, częsty w danych komórkowych i niektórych sieciach firmowych, może blokować połączenia bezpośrednie, a przekaźniki nie są jeszcze obsługiwane.",
   "6dd7045228d8fb85": [
     "Spróbuj ponownie. Jeśli nadal się nie udaje, coś między tym urządzeniem a ",
@@ -12096,6 +12097,8 @@
       "t": "s"
     }
   },
+  "db4804c2122ac711": "Sparuj ponownie",
+  "c58aa238eb28e2e4": "Usuń z tego urządzenia",
   "30da3cd3e5597bc9": "Co spróbować",
   "4bd35765a78a3771": ["Zarządzaj ", ["environment"]],
   "561f8e3097bf9636": ["Zwiń szczegóły ", ["environment"]],
@@ -12109,12 +12112,33 @@
   "2b9745f9017f252d": "Przytrzymaj długo, aby skopiować identyfikator trace'a",
   "ce40c21be0818962": "Kopiuje identyfikator trace'a",
   "c084c4ddc415080e": ["Skopiuj identyfikator trace'a ", ["traceId"]],
-  "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
+  "eaf615b6e98bb847": ["Zastąpić szyfrowane parowanie z ", ["environment"], "?"],
+  "c76fa1f1ef6f427a": "Zastąp",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " usunęło to urządzenie. Utwórz nowy szyfrowany link parowania w jego Ustawieniach → Udostępnianie i dostęp, a potem zeskanuj go lub wklej tutaj. Zastąpi on stare parowanie tego urządzenia."
+  ],
   "063bcb497a48e505": [
     "Utwórz kod parowania na ",
     ["environment"],
     ", w jego Ustawieniach → Udostępnianie i dostęp albo poleceniem `t3 auth pairing create`, i wpisz go tutaj."
   ],
+  "b3889e6f5281125d": ["Sparuj ponownie z ", ["environment"]],
+  "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
+  "5695814315137930": "Parowanie szyfrowane end-to-end",
+  "eff726a6c3595077": "Albo wklej nowy link parowania",
+  "312d43de0a0a1388": "Nazwa",
+  "53f3bf8d21a2f7cc": "Nazwa tego urządzenia",
+  "6aa8b7d5d695bb7a": "Link",
+  "aa4516afb65cdb33": "Wklej nowy link parowania",
+  "4d6fda9ce422a781": [
+    "Sygnalizacja przechodzi przez ",
+    ["host"],
+    ", który nie może odczytać połączenia. Jeszcze niedostępne przez to połączenie: podglądy przeglądarki na żywo, strumienie urządzeń i aplikacje MCP."
+  ],
+  "ae8b5e11f89eb380": "Szyfrowany link parowania",
+  "83f70f97cf0fd509": ["Środowisko ", ["id"]],
+  "ba6031d19d34a651": "Wyczyść link parowania",
   "7faad0b047fe4aa9": "Zeskanuj kod QR",
   "5aecefdf7630f733": "Dotknij, aby zeskanować",
   "5883004554464d02": "Zamknij środowiska",
@@ -12197,6 +12221,8 @@
   "db1e3734340dd332": "Nie udało się zapisać uprawnienia routingu pull requestów",
   "f7b7925a1f069786": "Spróbuj ponownie przed opuszczeniem tego ekranu.",
   "126e9cbfa92cec84": "Wybieraj środowiska, którym ufasz, aby udostępniać dane PR i korzystać z dostępu do kontroli wersji drugiej strony. Włącz oba środowiska. Dotyczy to tylko tego klienta.",
+  "64c29ae2cf6fb887": "Zeskanuj kod QR lub wklej link w aplikacji.",
+  "8c8e7894072a2e4a": "Ten link parowania szyfrowanego end-to-end jest niekompletny lub uszkodzony. Skopiuj cały link ponownie.",
   "98ea6718b81be04d": ["Uprawnienia dla ", ["environment"], " uległy zmianie"],
   "84e3d9146dd3e79f": "To połączenie nadal używa starych uprawnień, więc niektóre akcje mogą już być niedostępne. Sparuj ponownie nowym łączem z potrzebnymi Ci uprawnieniami.",
   "c3aeaa45820bf6e8": "Rozumiem",
@@ -12967,6 +12993,8 @@
   "d1df54e97a50d299": [["scope"], ": Dozwolone"],
   "25f9f18dceae075d": [["scope"], ": Nieprzyznane"],
   "b7839c9072cf0aa7": "Dodaj trasę",
+  "b658eeb3af4c1a16": "Bezpośrednio",
+  "63551cdd4a1db145": "Przez przechodzenie NAT",
   "9baafd679777cbfd": "Host odmówił logowania tego urządzenia. Sparuj ten adres ponownie przez Dodaj trasę.",
   "7b7075fbefa09a51": ["Usuń trasę ", ["route"]],
   "8b2c656056276495": "Znaleziono automatycznie",

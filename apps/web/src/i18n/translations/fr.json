@@ -2836,6 +2836,7 @@
     ["host"],
     "."
   ],
+  "32343207b1253821": "Les réseaux mobiles bloquent souvent les connexions directes. Essayez le Wi-Fi ou Tailscale, ou activez IPv6 sur le réseau de l’ordinateur.",
   "b05f25fff8580280": "Un NAT strict, courant sur les données mobiles et certains réseaux d’entreprise, peut bloquer les connexions directes, et les relais ne sont pas encore pris en charge.",
   "6dd7045228d8fb85": [
     "Réessayez. Si l’échec persiste, quelque chose entre cet appareil et ",

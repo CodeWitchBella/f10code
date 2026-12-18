@@ -14,6 +14,7 @@ import {
   isLearned,
   pendingRouteOrder,
 } from "@t3tools/client-runtime/connection";
+import type { RtcHttpLink } from "@t3tools/client-runtime/rtc";
 import { type EnvironmentId, sessionGrantsScope } from "@t3tools/contracts";
 import {
   AUTH_SCOPE_OPTIONS,
@@ -21,7 +22,7 @@ import {
 } from "@t3tools/shared/authScopeOptions";
 import { AsyncResult } from "effect/reactivity";
 import * as Option from "effect/Option";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, View } from "react-native";
 import Reanimated, { ReduceMotion, useAnimatedStyle, withTiming } from "react-native-reanimated";
 
@@ -48,9 +49,16 @@ const ROUTE_ICONS: Record<ConnectionRouteKind, AppSymbolName> = {
   vpn: { ios: "lock.shield", android: "lock" },
   public: "globe",
   ssh: "terminal",
-  // RTC routes are not supported on mobile yet; only web and desktop pair them.
   rtc: { ios: "lock.shield", android: "lock" },
 };
+
+const noSubscription = () => () => {};
+const noPath = () => undefined;
+
+/** The open encrypted peer's path, read when it connected and once shortly after. */
+function useRtcPath(link: RtcHttpLink | undefined) {
+  return useSyncExternalStore(link?.subscribe ?? noSubscription, link?.path ?? noPath);
+}
 
 export function EnvironmentRoutesSection({
   environmentId,
@@ -86,6 +94,9 @@ export function EnvironmentRoutesSection({
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(() => new Map());
   // Remount dropped rows so data order and cleared drag offsets change together without flashing.
   const [drops, setDrops] = useState(0);
+  const rtcPath = useRtcPath(
+    connected && Option.isSome(prepared) ? prepared.value.rtcHttp : undefined,
+  );
   if (entry === undefined) return null;
 
   const byId = new Map(saved.map((route) => [connectionRouteId(route.target), route]));
@@ -210,6 +221,7 @@ export function EnvironmentRoutesSection({
             position={index + 1}
             count={routes.length}
             inUse={id === activeRouteId}
+            path={id === activeRouteId ? rtcPath : undefined}
             refused={refusedRouteIds.includes(id)}
             editing={editing}
             offset={index === dragFrom ? (drag?.translation ?? 0) : shift}
@@ -241,6 +253,8 @@ function RouteRow(props: {
   readonly position: number;
   readonly count: number;
   readonly inUse: boolean;
+  /** How the encrypted route in use reaches its environment; undefined for other routes. */
+  readonly path: ReturnType<RtcHttpLink["path"]>;
   readonly refused: boolean;
   readonly editing: boolean;
   readonly offset: number;
@@ -257,6 +271,15 @@ function RouteRow(props: {
   const { route, lifted, offset } = props;
   const label = connectionRouteLabelText(route, messages);
   const address = connectionRouteAddress(route);
+  const pathLabel =
+    props.path === undefined
+      ? null
+      : props.path === "direct"
+        ? gt({ context: "how an encrypted connection reaches its environment" })`Direct`
+        : gt({
+            context:
+              "how an encrypted connection reaches its environment: through the routers' address translation, found with a STUN server",
+          })`Via NAT traversal`;
   const refusedHint =
     props.refused && address !== null
       ? gt`The host refused this device's sign-in. Pair this address again with Add route.`
@@ -302,6 +325,7 @@ function RouteRow(props: {
           address,
           isLearned(route) ? gt`Found automatically` : null,
           props.inUse ? gt`In use` : null,
+          pathLabel,
           props.refused ? gt`Sign-in refused` : null,
           gt`Route ${{ position: props.position }} of ${{ count: props.count }}`,
           refusedHint,
@@ -336,6 +360,11 @@ function RouteRow(props: {
           {address !== null ? (
             <Text numberOfLines={1} className="text-sm text-foreground-muted">
               {isLearned(route) ? gt`${{ address }} · found automatically` : address}
+            </Text>
+          ) : null}
+          {pathLabel !== null ? (
+            <Text numberOfLines={1} className="text-sm text-foreground-muted">
+              {pathLabel}
             </Text>
           ) : null}
           {refusedHint !== null ? (

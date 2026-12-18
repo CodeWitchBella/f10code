@@ -7309,6 +7309,7 @@
     ["host"],
     "."
   ],
+  "32343207b1253821": "Redes móveis costumam bloquear conexões diretas. Tente Wi-Fi ou Tailscale, ou ative o IPv6 na rede do computador.",
   "b05f25fff8580280": "NAT restrito, comum em dados móveis e em algumas redes corporativas, pode bloquear conexões diretas, e relays ainda não são suportados.",
   "6dd7045228d8fb85": [
     "Tente de novo. Se continuar falhando, algo entre este dispositivo e ",
@@ -11089,6 +11090,8 @@
       "t": "s"
     }
   },
+  "db4804c2122ac711": "Parear novamente",
+  "c58aa238eb28e2e4": "Remover deste dispositivo",
   "30da3cd3e5597bc9": "O que tentar",
   "4bd35765a78a3771": ["Gerenciar ", ["environment"]],
   "561f8e3097bf9636": ["Recolher detalhes de ", ["environment"]],
@@ -11102,12 +11105,33 @@
   "2b9745f9017f252d": "Mantenha pressionado para copiar o ID do trace",
   "ce40c21be0818962": "Copia o ID do trace",
   "c084c4ddc415080e": ["Copiar ID do trace ", ["traceId"]],
-  "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
+  "eaf615b6e98bb847": ["Substituir o pareamento criptografado de ", ["environment"], "?"],
+  "c76fa1f1ef6f427a": "Substituir",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " removeu este dispositivo. Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e depois escaneie ou cole aqui. Ele substitui o pareamento antigo deste dispositivo."
+  ],
   "063bcb497a48e505": [
     "Crie um código de pareamento em ",
     ["environment"],
     ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
   ],
+  "b3889e6f5281125d": ["Parear novamente com ", ["environment"]],
+  "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
+  "5695814315137930": "Pareamento criptografado de ponta a ponta",
+  "eff726a6c3595077": "Ou cole o novo link de pareamento",
+  "312d43de0a0a1388": "Nome",
+  "53f3bf8d21a2f7cc": "Nome deste dispositivo",
+  "6aa8b7d5d695bb7a": "Link",
+  "aa4516afb65cdb33": "Cole o novo link de pareamento",
+  "4d6fda9ce422a781": [
+    "A sinalização passa por ",
+    ["host"],
+    ", que não consegue ler a conexão. Ainda não disponível por esta conexão: prévias do navegador ao vivo, transmissões de dispositivos e apps MCP."
+  ],
+  "ae8b5e11f89eb380": "Link de pareamento criptografado",
+  "83f70f97cf0fd509": ["Ambiente ", ["id"]],
+  "ba6031d19d34a651": "Limpar o link de pareamento",
   "7faad0b047fe4aa9": "Escanear QR code",
   "5aecefdf7630f733": "Toque para escanear",
   "5883004554464d02": "Fechar ambientes",
@@ -11185,6 +11209,8 @@
   "db1e3734340dd332": "Não foi possível salvar a permissão de roteamento de pull requests",
   "f7b7925a1f069786": "Tente novamente antes de sair desta tela.",
   "126e9cbfa92cec84": "Escolha os ambientes em que você confia para compartilhar dados de PRs e usar o acesso ao controle de versão uns dos outros. Ative nos dois ambientes. Isso vale só para este cliente.",
+  "64c29ae2cf6fb887": "Escaneie o código QR ou cole o link no app.",
+  "8c8e7894072a2e4a": "Este link de pareamento criptografado de ponta a ponta está incompleto ou danificado. Copie o link inteiro de novo.",
   "98ea6718b81be04d": ["As permissões de ", ["environment"], " mudaram"],
   "84e3d9146dd3e79f": "Esta conexão ainda usa as permissões antigas, então algumas ações podem não estar mais disponíveis. Pareie novamente usando um novo link com as permissões de que você precisa.",
   "c3aeaa45820bf6e8": "Entendi",
@@ -11922,6 +11948,8 @@
   "d1df54e97a50d299": [["scope"], ": permitido"],
   "25f9f18dceae075d": [["scope"], ": não concedido"],
   "b7839c9072cf0aa7": "Adicionar rota",
+  "b658eeb3af4c1a16": "Direta",
+  "63551cdd4a1db145": "Via travessia de NAT",
   "9baafd679777cbfd": "O host recusou o login deste dispositivo. Pareie este endereço novamente com Adicionar rota.",
   "7b7075fbefa09a51": ["Remover a rota ", ["route"]],
   "8b2c656056276495": "Encontrada automaticamente",

@@ -28,6 +28,23 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
     ),
 });
 
+/**
+ * Pairs over end-to-end encrypted signaling. Fails `unsupported` until the native RTC services
+ * (`RtcPeerFactory`, `RtcClientKeyStore`) are provided in this app's runtime.
+ */
+export const connectRtcPairing = createRuntimeCommand(connectionAtomRuntime, {
+  label: "mobile:connection:connect-rtc-pairing",
+  scheduler: onboardingScheduler,
+  concurrency: {
+    mode: "singleFlight",
+    key: (input: ConnectionOnboarding.RtcPairingInput) => input.pairingLink,
+  },
+  execute: (input: ConnectionOnboarding.RtcPairingInput) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.registerRtcPairing(input)),
+    ),
+});
+
 export const updateBearerConnection = createRuntimeCommand(connectionAtomRuntime, {
   label: "mobile:connection:update-bearer",
   scheduler: onboardingScheduler,
