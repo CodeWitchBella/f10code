@@ -1,3 +1,4 @@
+import { RtcUnavailableNotice, useConnectionRtcLimited } from "../../rtc/RtcUnavailable";
 import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -94,7 +95,15 @@ function storedToolCall(
 }
 
 /** WebViews reload when moved; tear down inline before opening fullscreen and recreate it on return. */
-export function ThreadMcpApp(props: {
+export function ThreadMcpApp(props: Parameters<typeof ThreadMcpAppOverHttp>[0]) {
+  return useConnectionRtcLimited(props.environmentId) ? (
+    <RtcUnavailableNotice />
+  ) : (
+    <ThreadMcpAppOverHttp {...props} />
+  );
+}
+
+function ThreadMcpAppOverHttp(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly conversationThreadId: ThreadId;

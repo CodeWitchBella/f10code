@@ -139,7 +139,7 @@ export const makeNativeRtcPeer = (rtc: F10Rtc, config: RtcPeer.RtcPeerConfig): R
         for (const listener of gatherListeners) listener();
         return;
       case "open":
-        channel?.opened();
+        // Before announcing "rpc": the dial resumes inside that dispatch and reads `httpChannel()`.
         if (channel === rpc && http === undefined && !ended) {
           try {
             native!.openChannel(HTTP);
@@ -152,6 +152,7 @@ export const makeNativeRtcPeer = (rtc: F10Rtc, config: RtcPeer.RtcPeerConfig): R
           // event reaches httpLink, whose `onLost` closes "rpc" and so the peer.
           http = new NativeChannel(native!, HTTP, () => http?.closed("async"));
         }
+        channel?.opened();
         return;
       case "message":
         if (channel?.readyState === "open") {

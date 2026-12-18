@@ -78,6 +78,10 @@ vi.mock("expo-image", () => ({
     return <img alt="" />;
   },
 }));
+vi.mock("../../rtc/environmentFetch", async () => {
+  const { fetch } = await import("expo/fetch");
+  return { environmentFetch: () => fetch };
+});
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("react-native-svg", () => ({ parse: vi.fn(), SvgAst: () => null }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));

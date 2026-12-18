@@ -1,7 +1,12 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import type { AssetUrlState as SharedAssetUrlState } from "@t3tools/client-runtime/state/assets";
 
-export type AssetUrlFailureReason = "disconnected" | "failed" | "missing-file-access";
+/** `http-unavailable`: an RTC route whose HTTP isn't up yet. */
+export type AssetUrlFailureReason =
+  | "disconnected"
+  | "failed"
+  | "missing-file-access"
+  | "http-unavailable";
 
 export type AssetUrlState =
   | { readonly _tag: "Loading" }
@@ -35,9 +40,7 @@ export function deriveAssetUrlState(input: {
       return input.shared._tag === "Failure"
         ? {
             _tag: "Failure",
-            // Mobile has no RTC routes, so "http-unavailable" never reaches it.
-            reason:
-              input.shared.reason === "missing-file-access" ? "missing-file-access" : "failed",
+            reason: input.shared.reason ?? "failed",
           }
         : { _tag: "Loading" };
   }
