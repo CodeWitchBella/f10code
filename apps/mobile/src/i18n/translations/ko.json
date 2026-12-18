@@ -7045,9 +7045,8 @@
   ],
   "f2d73ef5339dd048": ["검증에 실패한 응답을 ", ["count"], "개 받았습니다."],
   "213fab71c2696e5b": [
-    "Could not open the encrypted connection to ",
     ["host"],
-    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
+    "에 대한 암호화된 연결을 열 수 없습니다. 작동하는 직접 네트워크 경로가 없습니다. 두 네트워크 모두 직접 연결을 차단하고 있을 수 있으며, 서버를 통한 중계는 아직 지원되지 않습니다. 또는 연결을 확인할 수 없습니다."
   ],
   "dc3efbc60cefa2fe": [["host"], "이(가) 제시한 인증서가 서명된 응답과 일치하지 않습니다."],
   "2e5ce60e94b0f4e9": "연결의 인증서를 읽을 수 없어 확인할 수 없습니다. 다시 시도하세요. 계속 실패하면 이 브라우저를 업데이트하거나 데스크톱 앱을 사용하세요.",

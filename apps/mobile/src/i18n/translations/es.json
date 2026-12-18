@@ -7567,9 +7567,9 @@
     " respuestas que no superaron la verificación."
   ],
   "213fab71c2696e5b": [
-    "Could not open the encrypted connection to ",
+    "No se pudo abrir la conexión cifrada con ",
     ["host"],
-    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
+    ". Ninguna ruta de red directa funcionó: es posible que ambas redes bloqueen las conexiones directas, y la retransmisión a través de un servidor aún no es compatible. O no se pudo verificar la conexión."
   ],
   "dc3efbc60cefa2fe": [
     "El certificado que presentó ",

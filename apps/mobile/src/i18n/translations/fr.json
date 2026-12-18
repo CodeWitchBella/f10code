@@ -7584,9 +7584,9 @@
   ],
   "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
   "213fab71c2696e5b": [
-    "Could not open the encrypted connection to ",
+    "Impossible d'ouvrir la connexion chiffrée vers ",
     ["host"],
-    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
+    ". Aucun chemin réseau direct n'a fonctionné : les deux réseaux bloquent peut-être les connexions directes, et le relais par un serveur n'est pas encore pris en charge. Ou la connexion n'a pas pu être vérifiée."
   ],
   "dc3efbc60cefa2fe": [
     "Le certificat présenté par ",

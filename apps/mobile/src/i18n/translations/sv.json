@@ -7495,9 +7495,9 @@
   ],
   "f2d73ef5339dd048": ["Tog emot ", ["count"], " svar som inte klarade verifieringen."],
   "213fab71c2696e5b": [
-    "Could not open the encrypted connection to ",
+    "Det gick inte att öppna den krypterade anslutningen till ",
     ["host"],
-    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
+    ". Ingen direkt nätverksväg fungerade: båda nätverken kan blockera direkta anslutningar, och vidarebefordran via en server stöds inte än. Eller så kunde anslutningen inte verifieras."
   ],
   "dc3efbc60cefa2fe": ["Certifikatet som ", ["host"], " visade matchar inte dess signerade svar."],
   "2e5ce60e94b0f4e9": "Anslutningens certifikat kunde inte läsas, så det går inte att verifiera. Försök igen; om det fortsätter att misslyckas, uppdatera webbläsaren eller använd skrivbordsappen.",

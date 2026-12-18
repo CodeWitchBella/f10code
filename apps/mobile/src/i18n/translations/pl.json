@@ -8301,9 +8301,9 @@
   ],
   "f2d73ef5339dd048": ["Odebrane odpowiedzi, które nie przeszły weryfikacji: ", ["count"], "."],
   "213fab71c2696e5b": [
-    "Could not open the encrypted connection to ",
+    "Nie udało się otworzyć szyfrowanego połączenia z ",
     ["host"],
-    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
+    ". Żadna bezpośrednia ścieżka sieciowa nie zadziałała: obie sieci mogą blokować połączenia bezpośrednie, a przekazywanie przez serwer nie jest jeszcze obsługiwane. Albo nie udało się zweryfikować połączenia."
   ],
   "dc3efbc60cefa2fe": [
     "Certyfikat przedstawiony przez ",

@@ -8279,9 +8279,9 @@
   ],
   "f2d73ef5339dd048": ["Получено ответов, не прошедших проверку: ", ["count"], "."],
   "213fab71c2696e5b": [
-    "Could not open the encrypted connection to ",
+    "Не удалось открыть зашифрованное соединение с ",
     ["host"],
-    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
+    ". Ни один прямой сетевой путь не сработал: обе сети могут блокировать прямые соединения, а ретрансляция через сервер пока не поддерживается. Или соединение не удалось проверить."
   ],
   "dc3efbc60cefa2fe": [
     "Сертификат, предъявленный ",
