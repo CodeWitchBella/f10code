@@ -32,7 +32,7 @@ import {
   sealMessage,
   type VerifiedRtcPublicKeys,
 } from "@t3tools/shared/rtc/protocol";
-import { filterCandidates, sdpFingerprints } from "@t3tools/shared/rtc/sdp";
+import { fitSdp, sdpFingerprints } from "@t3tools/shared/rtc/sdp";
 import { clampLength } from "@t3tools/shared/String";
 import * as Clock from "effect/Clock";
 import type * as Context from "effect/Context";
@@ -272,7 +272,7 @@ const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
   readonly peer: RtcPeer;
 }) {
   const { environmentId, keys, mode, peer } = input;
-  const sdp = filterCandidates(yield* tryPeer(() => peer.createOffer()));
+  const sdp = yield* tryPeer(() => peer.createOffer());
   const reply = newReplyTopic();
   const answer = yield* Effect.scoped(
     Effect.gen(function* () {
@@ -291,18 +291,18 @@ const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
       const frame = yield* (
         mode._tag === "pair"
           ? sealMessage({
-              payload: {
+              payload: fitSdp({
                 ...base,
                 typ: "pair-offer",
                 keys: keys.publicKeys,
                 ...(mode.label === undefined ? {} : { label: mode.label }),
-              },
+              }),
               sender: keys,
               recipient: mode.recipient,
               pairingCode: mode.pairingCode,
             })
           : sealMessage({
-              payload: { ...base, typ: "offer" },
+              payload: fitSdp({ ...base, typ: "offer" }),
               sender: keys,
               recipient: mode.recipient,
             })

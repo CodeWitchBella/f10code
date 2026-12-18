@@ -8,7 +8,7 @@ import * as NodeChildProcess from "node:child_process";
 import { hasRtcSignalingSettings, rtcStunUrlOf, type RtcStunUrl } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
-import { filterCandidates, RTC_CANDIDATES_UNCAPPED } from "@t3tools/shared/rtc/sdp";
+import { filterCandidates, RTC_MAX_REMOTE_CANDIDATES } from "@t3tools/shared/rtc/sdp";
 import {
   bundledRtcPeerFile,
   DEV_RTC_PEER,
@@ -52,7 +52,7 @@ export class RtcPeerError extends Schema.TaggedError<RtcPeerError>()("RtcPeerErr
 }
 
 export interface RtcPeer {
-  /** Host candidates, and srflx ones when the environment has a STUN server, filtered for size. */
+  /** Host candidates, and srflx ones with a STUN server; the signaling fits it to the message. */
   readonly answerSdp: string;
   /** The STUN server the answer was gathered with, which the answer tells the client. */
   readonly stun: RtcStunUrl | undefined;
@@ -926,8 +926,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   const answer: RtcPeers["Service"]["answer"] = Effect.fn("RtcPeers.answer")(
     function* (offerSdp, answerOptions) {
       const sidecar = yield* acquire;
-      // Same filter as the client's: an unreachable candidate in a verified offer is only noise.
-      const offer = filterCandidates(offerSdp, RTC_CANDIDATES_UNCAPPED);
+      // Same ranking as the client's, capped: a paired device picks the addresses this peer checks.
+      const offer = filterCandidates(offerSdp, { count: RTC_MAX_REMOTE_CANDIDATES });
       const flags = answerOptions?.mdns === "off" ? OFFER_NO_MDNS : 0;
       // The process reads offers and CONFIGs in order, so this is what it answers with.
       const offeredWith = stun;
@@ -960,7 +960,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
         Effect.forkScoped,
       );
       return {
-        answerSdp: filterCandidates(answerSdp),
+        answerSdp,
         stun: offeredWith,
         channel: Deferred.await(opened).pipe(
           Effect.timeoutOrElse({

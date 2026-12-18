@@ -44,6 +44,7 @@ import {
   type RtcKeys,
   type VerifiedRtcPublicKeys,
 } from "@t3tools/shared/rtc/protocol";
+import { fitSdp } from "@t3tools/shared/rtc/sdp";
 import {
   SOCKET_ACK_WINDOW_QUERY_PARAM,
   SOCKET_FRAME_PARTS_QUERY_PARAM,
@@ -610,7 +611,7 @@ const make = Effect.gen(function* () {
               RTC_ENVIRONMENT_NAME_MAX_LENGTH,
             ).trim();
             return yield* sealMessage({
-              payload: {
+              payload: fitSdp({
                 ...fields,
                 typ: "pair-answer",
                 sdp,
@@ -618,7 +619,7 @@ const make = Effect.gen(function* () {
                 keys: context.keys.publicKeys,
                 mb,
                 ...(name === "" ? {} : { name }),
-              },
+              }),
               sender: context.keys,
               recipient: offer.keys,
               pairingCode: code,
@@ -674,7 +675,7 @@ const make = Effect.gen(function* () {
     ) {
       const fields = yield* answerFields(context, offer);
       const answer = yield* sealMessage({
-        payload: { ...fields, typ: "answer", sdp, ...(stun === undefined ? {} : { stun }) },
+        payload: fitSdp({ ...fields, typ: "answer", sdp, ...(stun === undefined ? {} : { stun }) }),
         sender: context.keys,
         recipient: device.keys,
       });

@@ -121,10 +121,16 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   doesn't have yet, so the client saves the environment then and lets the supervisor dial with the
   answer's STUN server. Waiting for the pairing peer's channel failed every pairing across two NATs
   after the code was spent.
-- **Candidates are capped per type, by priority** ([`sdp.ts`](../../packages/shared/src/rtc/sdp.ts),
-  both directions): host 4, srflx 2, relay 2, UDP only, component 1. The sealed body has a fixed
-  ceiling, and neither Pion nor browsers order candidates by priority, so an SDP-order cap drops the
-  srflx candidates that make NAT traversal work.
+- **Candidates fill a byte budget, not a count** ([`sdp.ts`](../../packages/shared/src/rtc/sdp.ts)).
+  `fitSdp` measures the message being sealed without its SDP and keeps candidates, in rank order,
+  while the sealed body stays under ntfy's limit: srflx, then relay, then hosts (LAN, Tailscale and
+  public IPv4 before other IPv6, likely virtual bridges and extra addresses of one /64 last, each
+  tier alternating address families). Fixed per-type caps dropped useful hosts on dual-stack
+  laptops with Wi-Fi, Ethernet and Tailscale; neither Pion nor browsers order candidates by
+  priority, so position-based cuts drop the srflx ones. Pair-answers carry the most besides SDP, so
+  they keep the fewest. Lines lose attributes peers ignore (`generation`, `ufrag`, `network-*`).
+  The environment also re-ranks a received offer and keeps a fixed number, since a paired device
+  otherwise chooses every address the sidecar sends checks to.
 - **`/pair` must take an RTC link before cookie pairing.** The link's host is only the web app, so
   cookie pairing would send the one-time code to the page's own server.
   [`rtcPairingGate`](../../apps/web/src/rtc/rtcPairingGate.ts) strips it from the URL first, and the

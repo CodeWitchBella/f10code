@@ -52,6 +52,9 @@ const PSK_ID = "f10-pairing/v1";
 const SIGNATURE_BYTES = 96;
 /** Encapsulated key size of the suite; swapping the KEM changes this and `suite`. */
 const ENC_BYTES = 97;
+const AEAD_TAG_BYTES = 16;
+/** The largest payload JSON (UTF-8) whose sealed frame still fits one ntfy body. */
+export const MAX_PAYLOAD_BYTES = MAX_FRAME_BYTES - 1 - ENC_BYTES - AEAD_TAG_BYTES - SIGNATURE_BYTES;
 const ECDSA = { name: "ECDSA", namedCurve: "P-384" } as const;
 const ECDH = { name: "ECDH", namedCurve: "P-384" } as const;
 const SIGN = { name: "ECDSA", hash: "SHA-384" } as const;

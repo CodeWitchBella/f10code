@@ -146,12 +146,7 @@ describe("RtcPeers over the Pion sidecar", () => {
     withPeers(
       Effect.gen(function* () {
         const { testPeer, peer } = yield* connect(["-early", "hello-early"]);
-        assert.isTrue(
-          peer.answerSdp
-            .split("\r\n")
-            .filter((line) => line.startsWith("a=candidate:"))
-            .every((line) => line.split(" ")[1] === "1"),
-        );
+        assert.include(peer.answerSdp, "a=candidate:");
         assert.include(peer.answerSdp, "a=max-message-size:262144");
         const socket = yield* peer.channel;
         yield* testPeer.next("open");
