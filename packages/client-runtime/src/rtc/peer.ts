@@ -44,6 +44,19 @@ export class RtcPeerFactory extends Context.Service<
   { readonly create: (config: RtcPeerConfig) => RtcPeer }
 >()("@t3tools/client-runtime/rtc/peer/RtcPeerFactory") {}
 
+/**
+ * Where the OS suspends a backgrounded app (mobile), a dial can't finish there and would spend
+ * the device's ntfy budget, so dials wait for the foreground. Absent on web and desktop.
+ */
+export class RtcDialGate extends Context.Service<
+  RtcDialGate,
+  {
+    readonly isForeground: () => boolean;
+    /** Returns the unsubscribe. */
+    readonly onChange: (listener: (foreground: boolean) => void) => () => void;
+  }
+>()("@t3tools/client-runtime/rtc/peer/RtcDialGate") {}
+
 type RtcStat = Readonly<Record<string, unknown>>;
 
 const PRIVATE_IPV4 = [
