@@ -94,6 +94,10 @@ vi.mock("expo-file-system", () => ({
     }
   },
 }));
+vi.mock("../../rtc/environmentFetch", async () => {
+  const { fetch } = await import("expo/fetch");
+  return { environmentFetch: () => fetch };
+});
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
