@@ -8,7 +8,14 @@ usize_is_size_t = true
 documentation_style = "c99"
 
 [export]
-exclude = ["f10_test_peer_new_loopback", "f10_test_peer_panic", "FailReason", "CHAN_RPC", "CHAN_HTTP", "MAX_MESSAGE"]
+exclude = [
+  "f10_test_peer_new_loopback",
+  "f10_test_peer_panic",
+  "FailReason",
+  "CHAN_RPC",
+  "CHAN_HTTP",
+  "MAX_MESSAGE",
+]
 
 [fn]
 sort_by = "None"
