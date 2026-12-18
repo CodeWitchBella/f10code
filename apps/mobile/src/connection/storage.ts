@@ -17,11 +17,14 @@ import {
   PullRequestRoutingPermissions,
   makePullRequestRoutingPermissions,
 } from "@t3tools/client-runtime/connection";
+import { RtcClientKeyStore } from "@t3tools/client-runtime/rtc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { nativeRtc } from "../rtc/nativeRtc";
+import { removeOrphanRtcKeys } from "../rtc/rtcKeyVault";
 import { mobileThreadTriageOutboxStore } from "../state/thread-triage-outbox-storage";
 import * as CatalogStore from "./catalog-store";
 
@@ -43,9 +46,35 @@ function targetPersistenceError(
   });
 }
 
+/**
+ * Only after the catalog loaded, and never against an empty one: a catalog that failed to load or
+ * was discarded would otherwise cost every pairing its keys.
+ */
+const removeOrphanRtcKeysOnLaunch = Effect.fn("mobile.connectionStorage.removeOrphanRtcKeys")(
+  function* (read: CatalogStore.CatalogStore["read"]) {
+    const rtc = nativeRtc();
+    if (rtc === undefined) return;
+    const { profiles } = yield* read;
+    if (profiles.length === 0) return;
+    const removed = yield* Effect.tryPromise({
+      try: () =>
+        removeOrphanRtcKeys(
+          rtc,
+          profiles.map((profile) => profile.connectionId),
+        ),
+      catch: (cause) => new RtcClientKeyStore.RtcKeyStoreError({ operation: "remove", cause }),
+    });
+    if (removed.length > 0) {
+      yield* Effect.logInfo("Removed orphan RTC keys.", { count: removed.length });
+    }
+  },
+  Effect.catch((error) => Effect.logWarning("Could not remove orphan RTC keys.", { error })),
+);
+
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const catalog = yield* CatalogStore.make();
+    yield* Effect.forkScoped(removeOrphanRtcKeysOnLaunch(catalog.read));
     const githubRoutingPermissions = yield* makePullRequestRoutingPermissions({
       read: catalog.read.pipe(Effect.map((document) => document.githubRoutingPermissions ?? [])),
       write: (githubRoutingPermissions) =>

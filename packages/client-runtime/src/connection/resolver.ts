@@ -57,6 +57,7 @@ import { rtcKeysMissingError, rtcUnsupportedError } from "../rtc/failures.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { makeRtcHttpLink, RtcHttpBridge } from "../rtc/httpLink.ts";
 import { RtcPeerFactory } from "../rtc/peer.ts";
+import { RtcCrypto } from "@t3tools/shared/rtc/rtcCrypto";
 
 export class ConnectionResolver extends Context.Service<
   ConnectionResolver,
@@ -301,6 +302,8 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
   const keyStore = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
   const peers = yield* Effect.serviceOption(RtcPeerFactory);
   const httpBridge = yield* Effect.serviceOption(RtcHttpBridge);
+  // The socket dials outside this context; a platform's native crypto must go with it.
+  const crypto = yield* RtcCrypto;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
   const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
@@ -346,6 +349,7 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
     }
     const context = Context.make(RtcPeerFactory, peers.value).pipe(
       Context.add(HttpClient.HttpClient, httpClient),
+      Context.add(RtcCrypto, crypto),
     );
     const socketUrl = new URL("/ws", RTC_HTTP_BASE_URL.replace(/^https:/, "wss:"));
     appendClientConnectionParams(
