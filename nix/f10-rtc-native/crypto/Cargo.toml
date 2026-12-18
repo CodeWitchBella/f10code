@@ -1,0 +1,26 @@
+[package]
+name = "f10-rtc-crypto"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "P-384 ES384/ECDH and RFC 9180 HPKE over aws-lc-rs for F10 Code's encrypted remote access"
+publish = false
+
+[features]
+# Fixed-ephemeral sealing and the non-product suites, for cross-language vectors only. Off in every
+# shipped build; the crate's own tests turn it on through the self dev-dependency below.
+test-vectors = []
+
+[dependencies]
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
+zeroize = "=1.9.2"
+
+[dev-dependencies]
+f10-rtc-crypto = { path = ".", features = ["test-vectors"] }
+hpke = { version = "=0.15.3", default-features = false, features = [
+  "alloc",
+  "getrandom",
+  "nistp",
+  "aes",
+] }
+serde_json = "=1.0.157"
