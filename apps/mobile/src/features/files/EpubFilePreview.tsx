@@ -1,19 +1,33 @@
 import { epubPreviewUrl } from "@t3tools/shared/filePreview";
-import { useGT } from "gt-react-native";
+import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
 import { tryOpenWebLink } from "../../lib/openExternalUrl";
+import { mobileLoopbackBridge } from "../../rtc/mobileLoopbackBridge";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
 
 export function EpubFilePreview(props: { readonly uri: string | null; readonly name: string }) {
   const gt = useGT();
+  const m = useMessages();
   const header = useContentTopInset();
   const bottom = useContentBottomInset();
   const url = props.uri ? epubPreviewUrl(props.uri, props.name) : null;
   const [failed, setFailed] = useState(false);
   if (!props.uri) return <FilePreviewLoading message={gt`Loading file...`} />;
+  // The reader is the web app's scripted page, which the loopback bridge neither serves nor
+  // would let run (its documents are sandboxed without scripts).
+  if (mobileLoopbackBridge()?.environmentOf(props.uri) !== undefined) {
+    return (
+      <View className="flex-1 bg-sheet" style={{ paddingTop: header }}>
+        <FilePreviewNotice title={gt`No preview for this file`}>
+          {m(HTTP_UNAVAILABLE_MESSAGE)}
+        </FilePreviewNotice>
+      </View>
+    );
+  }
   if (!url || failed) {
     return (
       <View className="flex-1 bg-sheet" style={{ paddingTop: header }}>

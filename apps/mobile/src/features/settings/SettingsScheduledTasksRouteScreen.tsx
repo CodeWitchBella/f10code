@@ -1535,8 +1535,11 @@ function WebhookScheduleDetails({
     reportFailure: false,
   });
   const preparedConnection = usePreparedConnection(environmentId);
+  // An RTC route's base URL is this phone's loopback bridge, never an address to call.
   const httpBaseUrl =
-    preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null;
+    preparedConnection._tag === "Some" && preparedConnection.value.rtcHttp === undefined
+      ? preparedConnection.value.httpBaseUrl
+      : null;
   const webhook = task?.schedule.type === "webhook" ? task.webhook : undefined;
   const resolved = webhook ? webhookAddress(webhook, httpBaseUrl, m) : null;
   return (

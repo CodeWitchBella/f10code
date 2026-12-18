@@ -1,3 +1,4 @@
+import { RtcUnavailableNotice, useConnectionRtcLimited } from "../../rtc/RtcUnavailable";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -127,7 +128,16 @@ function offerDownload(download: PreviewStreamDownload) {
 
 const MAX_REFUSALS = 3;
 
-export function PreviewStreamWebView(
+/** Over an RTC route mobile has no stream: it needs a ticketed WebSocket from the page. */
+export function PreviewStreamWebView(props: Parameters<typeof PreviewStreamWebViewOverHttp>[0]) {
+  return useConnectionRtcLimited(props.environmentId) ? (
+    <RtcUnavailableNotice />
+  ) : (
+    <PreviewStreamWebViewOverHttp {...props} />
+  );
+}
+
+function PreviewStreamWebViewOverHttp(
   props: Omit<PreviewStreamConfiguration, "access" | "labels"> &
     Omit<NativeStreamBridge, "onUnauthorized" | "onRefused"> & {
       readonly environmentId: EnvironmentId;

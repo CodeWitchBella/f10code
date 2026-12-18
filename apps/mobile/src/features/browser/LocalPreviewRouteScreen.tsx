@@ -1,3 +1,4 @@
+import { RtcUnavailableNotice, useConnectionRtcLimited } from "../../rtc/RtcUnavailable";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
@@ -37,7 +38,15 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
  * Another environment's localhost page rendered by this device's own webview, full screen or, with
  * `onMaximize`, in the inspector pane.
  */
-export function LocalPreviewScreen(props: {
+export function LocalPreviewScreen(props: Parameters<typeof LocalPreviewScreenOverHttp>[0]) {
+  return useConnectionRtcLimited(props.environmentId) ? (
+    <RtcUnavailableNotice />
+  ) : (
+    <LocalPreviewScreenOverHttp {...props} />
+  );
+}
+
+function LocalPreviewScreenOverHttp(props: {
   readonly environmentId: EnvironmentId;
   readonly url: string;
   readonly onClose: () => void;
