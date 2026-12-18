@@ -1,11 +1,21 @@
 [workspace]
-members = ["crypto"]
-resolver = "2"
+resolver = "3"
+members = ["crypto", "native"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+publish = false
 
 [profile.release]
 opt-level = "s"
 lto = "fat"
 codegen-units = 1
-# A panic in a peer must fail that peer, not kill the app: FFI entries catch_unwind.
+# A str0m or sctp-proto panic must fail one peer, not abort the app: every reactor iteration and C
+# entry point catches unwinds.
 panic = "unwind"
 debug = 1
+
+[profile.dev]
+panic = "unwind"
