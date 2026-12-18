@@ -15,24 +15,36 @@ export { createLegacyTextEncodingDetector, type LegacyTextEncoding } from "./leg
 import { parseUrl } from "./url.ts";
 import { videoMimeType } from "./video.ts";
 
-const EPUB_PREVIEW_PATH = "/epub-preview.html";
+const EPUB_READER_FILES = new Set(["/epub-preview.html", "/epub-preview-sandbox.js"]);
+
+/**
+ * Whether `path` is the EPUB reader page, its sandbox shim or a flat build asset: all an RTC route
+ * serves of the static web bundle, so mobile can open the reader under a grant of its own.
+ */
+export const isEpubReaderPath = (path: string): boolean =>
+  EPUB_READER_FILES.has(path) || /^\/assets\/\w[\w.-]*$/.test(path);
 
 export function epubPreviewRequest(url: URL): { src: string; name: string } | null {
   const params = new URLSearchParams(url.hash.slice(1));
   const path = params.get("file");
   if (!path?.startsWith("/api/assets/")) return null;
-  const asset = parseUrl(path, url.origin);
-  if (asset?.origin !== url.origin || !asset.pathname.startsWith("/api/assets/")) return null;
+  // Under the reader's own directory: mobile serves it below a secret path on RTC routes.
+  const root = new URL(".", url).href;
+  const asset = parseUrl(`.${path}`, root);
+  if (!asset?.href.startsWith(`${root}api/assets/`)) return null;
   return { src: asset.href, name: params.get("name")?.slice(0, 300) || "EPUB" };
+}
+
+/** The reader page and its fragment for `asset` (path and query), relative to where both live. */
+export function epubPreviewPath(asset: string, name: string) {
+  return `epub-preview.html#${new URLSearchParams({ file: asset, name }).toString()}`;
 }
 
 export function epubPreviewUrl(uri: string, name: string) {
   const asset = parseUrl(uri);
   if (!asset || (asset.protocol !== "https:" && asset.protocol !== "http:")) return null;
   if (!asset.pathname.startsWith("/api/assets/") || asset.username || asset.password) return null;
-  const viewer = new URL(EPUB_PREVIEW_PATH, asset.origin);
-  viewer.hash = new URLSearchParams({ file: asset.pathname + asset.search, name }).toString();
-  return viewer.href;
+  return new URL(epubPreviewPath(asset.pathname + asset.search, name), asset.origin).href;
 }
 
 export type FilePreviewKind =

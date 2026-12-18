@@ -481,6 +481,12 @@ export default defineConfig(({ command, mode }) => {
     },
     experimental: {
       bundledDev,
+      // Mobile serves the EPUB reader under a secret path prefix on RTC routes, so it and the
+      // chunks it loads use relative URLs; the app's index.html keeps absolute ones for deep links.
+      renderBuiltUrl: (filename, { hostId, hostType }) => {
+        if (hostType !== "html") return { relative: true };
+        return hostId === "epub-preview.html" ? filename : undefined;
+      },
     },
     server: {
       host,

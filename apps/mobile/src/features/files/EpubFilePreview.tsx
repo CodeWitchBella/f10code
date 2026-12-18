@@ -1,7 +1,6 @@
 import { epubPreviewUrl } from "@t3tools/shared/filePreview";
-import { HTTP_UNAVAILABLE_MESSAGE } from "@t3tools/client-runtime/rpc";
-import { useGT, useMessages } from "gt-react-native";
-import { useState } from "react";
+import { useGT } from "gt-react-native";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { WebView } from "react-native-webview";
 import { useContentBottomInset, useContentTopInset } from "../../components/ui/useBarInset";
@@ -11,23 +10,25 @@ import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
 
 export function EpubFilePreview(props: { readonly uri: string | null; readonly name: string }) {
   const gt = useGT();
-  const m = useMessages();
   const header = useContentTopInset();
   const bottom = useContentBottomInset();
-  const url = props.uri ? epubPreviewUrl(props.uri, props.name) : null;
+  const bridge = props.uri ? mobileLoopbackBridge() : undefined;
+  const rtc = props.uri !== null && bridge?.environmentOf(props.uri) !== undefined;
+  const [reader, setReader] = useState<{ readonly uri: string; readonly url: string } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Hold the RTC reader's loopback grant while the viewer shows it and revoke it on close.
+  useEffect(() => {
+    if (!rtc || !props.uri) return;
+    const grant = bridge?.openEpubReader(props.uri, props.name);
+    // oxlint-disable-next-line react/set-state-in-effect -- The grant's URL exists only once the native bridge registers it.
+    setReader({ uri: props.uri, url: grant?.url ?? "" });
+    return grant?.close;
+  }, [bridge, rtc, props.uri, props.name]);
   const [failed, setFailed] = useState(false);
   if (!props.uri) return <FilePreviewLoading message={gt`Loading file...`} />;
-  // The reader is the web app's scripted page, which the loopback bridge neither serves nor
-  // would let run (its documents are sandboxed without scripts).
-  if (mobileLoopbackBridge()?.environmentOf(props.uri) !== undefined) {
-    return (
-      <View className="flex-1 bg-sheet" style={{ paddingTop: header }}>
-        <FilePreviewNotice title={gt`No preview for this file`}>
-          {m(HTTP_UNAVAILABLE_MESSAGE)}
-        </FilePreviewNotice>
-      </View>
-    );
-  }
+  // On RTC routes the reader runs under a loopback grant that serves only it and this file.
+  const rtcUrl = reader?.uri === props.uri ? reader.url : undefined;
+  const url = rtc ? rtcUrl : epubPreviewUrl(props.uri, props.name);
+  if (url === undefined) return <FilePreviewLoading message={gt`Loading file...`} />;
   if (!url || failed) {
     return (
       <View className="flex-1 bg-sheet" style={{ paddingTop: header }}>

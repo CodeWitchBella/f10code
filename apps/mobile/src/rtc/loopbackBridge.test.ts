@@ -214,6 +214,65 @@ describe("makeLoopbackBridge", () => {
     ]);
   });
 
+  it("gives the EPUB reader a revocable grant serving only its files and one book", async () => {
+    const { bridge, emit, responded, fns } = setup();
+    const { executor, requests } = fakeExecutor("x", {
+      "content-type": "text/html",
+      "access-control-allow-origin": "*",
+    });
+    const base = bridge.service.baseUrl(ENV);
+    bridge.service.attach(ENV, executor, () => {});
+    await settle();
+    expect(bridge.openEpubReader("https://example.com/api/assets/tok/a.epub", "a")).toBeUndefined();
+    const reader = bridge.openEpubReader(`${base}api/assets/tok/Book.epub?v=1`, "Book #1.epub")!;
+    const grant = `http://127.0.0.1:4100/${"B".repeat(22)}/`;
+    expect(reader.url).toBe(
+      `${grant}epub-preview.html#file=%2Fapi%2Fassets%2Ftok%2FBook.epub%3Fv%3D1&name=Book+%231.epub`,
+    );
+
+    const scope = `${ENV}\nreader 1`;
+    expect(fns.bridgeRegister).toHaveBeenLastCalledWith("render", scope);
+    const paths = [
+      "/epub-preview.html",
+      "/epub-preview-sandbox.js",
+      "/assets/reader-AbCd1234.js",
+      "/api/assets/tok/Book.epub?v=1",
+      "/api/assets/tok/Book.epub",
+      "/api/assets/tok/other.epub?v=1",
+      "/api/projects",
+      "/api/auth/session",
+      "/assets/../api/projects",
+      "/assets/sub/x.js",
+      "/index.html",
+    ];
+    emit(
+      ...paths.map((path, index) => ({
+        kind: "request" as const,
+        request: index + 1,
+        secretKind: "render" as const,
+        scope,
+        path,
+      })),
+    );
+    await settle();
+    expect(requests.map((r) => r.path)).toEqual(paths.slice(0, 4));
+    expect(responded.filter((r) => r.status === 404).map((r) => r.request)).toEqual([
+      5, 6, 7, 8, 9, 10, 11,
+    ]);
+    const page = responded.find((r) => r.request === 1)!.headers;
+    expect(page.match(/access-control-allow-origin/gi)).toHaveLength(1);
+    expect(page).toContain("Access-Control-Allow-Origin: *");
+    expect(page).toContain(`Content-Security-Policy: default-src 'none'; script-src ${grant};`);
+
+    reader.close();
+    reader.close();
+    expect(fns.bridgeUnregister).toHaveBeenCalledTimes(1);
+    expect(fns.bridgeUnregister).toHaveBeenCalledWith("B".repeat(22));
+    emit({ kind: "request", request: 20, secretKind: "render", scope, path: "/epub-preview.html" });
+    await settle();
+    expect(responded.at(-1)).toMatchObject({ request: 20, status: 404 });
+  });
+
   it("listens only in the foreground with a route attached", async () => {
     const { bridge, fns, setForeground } = setup();
     bridge.service.baseUrl(ENV);

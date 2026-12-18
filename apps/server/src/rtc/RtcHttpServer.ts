@@ -2,6 +2,7 @@
 // @t3tools/shared/rtc/httpChannelFrames) runs through the server's own router in-process, as the
 // channel's session. Never a loopback hop: that would make every channel request look local.
 import type { RtcHttpRequestHead, RtcHttpResetCode } from "@t3tools/contracts";
+import { isEpubReaderPath } from "@t3tools/shared/filePreview";
 import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
 import {
   decodeFrame,
@@ -58,7 +59,7 @@ const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
 
 // First-party routes only. Credential-minting routes (/oauth/*, /api/auth/browser-session,
 // /api/auth/websocket-ticket*), outside callers (MCP, guest and peer links, webhooks), browser
-// traces and the static app are never reachable.
+// traces and the static app are never reachable, except the EPUB reader mobile opens in a grant.
 const ALLOWED_PATHS = new Set([
   "/api/auth/session",
   "/api/auth/pairing-token",
@@ -122,7 +123,11 @@ const isChannelRoute = (pathname: string) => {
   if (path.length > 1 && path.endsWith("/")) path = path.slice(0, -1);
   path = path.toLowerCase();
   if (BLOCKED_PATHS.has(path)) return false;
-  return ALLOWED_PATHS.has(path) || ALLOWED_PREFIXES.some((p) => path.startsWith(p));
+  return (
+    ALLOWED_PATHS.has(path) ||
+    ALLOWED_PREFIXES.some((p) => path.startsWith(p)) ||
+    isEpubReaderPath(path)
+  );
 };
 
 /** The URL and headers a request head reaches the router with, or undefined when it may not. */

@@ -262,6 +262,9 @@ const layerStaticConfig = Layer.effect(
       Effect.sync(() => {
         const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-rtc-static-"));
         NodeFS.writeFileSync(NodePath.join(dir, "index.html"), "<!doctype html>app");
+        NodeFS.writeFileSync(NodePath.join(dir, "epub-preview.html"), "<!doctype html>reader");
+        NodeFS.mkdirSync(NodePath.join(dir, "assets"));
+        NodeFS.writeFileSync(NodePath.join(dir, "assets", "reader-AbCd1234.js"), "export {}");
         return dir;
       }),
       (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
@@ -356,12 +359,28 @@ describe("RtcHttpServer", () => {
     ),
   );
 
-  it.effect("answers 404 where an allowlisted path matches no route, never the static app", () =>
+  it.effect("serves only the EPUB reader's files of the static app, never its fallback", () =>
     Effect.gen(function* () {
       const { client } = yield* serveChannel();
-      for (const head of [get("/api/auth/clients/revoke-others"), get("/api/projects/nope")]) {
-        const response = yield* client.response(client.request(head));
-        assert.strictEqual(response.status, 404, head.p);
+      for (const path of [
+        "/api/auth/clients/revoke-others",
+        "/api/projects/nope",
+        "/",
+        "/index.html",
+        "/assets/missing-AbCd1234.js",
+        "/assets/../index.html",
+        "/f10-sw.js",
+      ]) {
+        const response = yield* client.response(client.request(get(path)));
+        assert.strictEqual(response.status, 404, path);
+      }
+      for (const [path, body] of [
+        ["/epub-preview.html", "<!doctype html>reader"],
+        ["/assets/reader-AbCd1234.js", "export {}"],
+      ] as const) {
+        const response = yield* client.response(client.request(get(path)));
+        assert.strictEqual(response.status, 200, path);
+        assert.strictEqual(new TextDecoder().decode(response.body), body, path);
       }
     }).pipe(Effect.scoped, Effect.provide(layerStaticApp)),
   );

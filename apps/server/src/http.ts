@@ -18,7 +18,7 @@ import {
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
-import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
+import { hostPreviewMimeTypeFromExtension, isEpubReaderPath } from "@t3tools/shared/filePreview";
 import {
   DESKTOP_READINESS_CHALLENGE_MAX_LENGTH,
   DESKTOP_READINESS_CHALLENGE_PARAM,
@@ -925,8 +925,13 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     // The app's Service Worker serves these; an uncontrolled load must not get the SPA. A channel
-    // request lands here only when its allowlisted path matched no route: the app isn't served there.
-    if (isAppReservedPath(url.value.pathname) || (yield* RtcChannelRequest) !== undefined) {
+    // request lands here only when its allowlisted path matched no route: of the app, only the
+    // EPUB reader's files are served there, never the SPA fallback.
+    const channel = (yield* RtcChannelRequest) !== undefined;
+    if (
+      isAppReservedPath(url.value.pathname) ||
+      (channel && !isEpubReaderPath(url.value.pathname))
+    ) {
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
 
@@ -991,6 +996,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
+    if (!opened && channel) return HttpServerResponse.text("Not Found", { status: 404 });
     if (!opened) {
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);

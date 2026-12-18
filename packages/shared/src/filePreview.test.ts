@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   filePreviewKind,
   decodeFilePreviewText,
+  epubPreviewPath,
   epubPreviewRequest,
   epubPreviewUrl,
   hostPreviewMimeTypeFromExtension,
@@ -23,6 +24,14 @@ describe("workspace file previews", () => {
     expect(epubPreviewUrl("file:///user/Example.epub", "Example.epub")).toBeNull();
     viewer.hash = new URLSearchParams({ file: "/api/assets/../../admin" }).toString();
     expect(epubPreviewRequest(viewer)).toBeNull();
+    const granted = new URL(
+      `http://127.0.0.1:4100/secret/${epubPreviewPath("/api/assets/t/a.epub", "a")}`,
+    );
+    expect(epubPreviewRequest(granted)?.src).toBe(
+      "http://127.0.0.1:4100/secret/api/assets/t/a.epub",
+    );
+    granted.hash = new URLSearchParams({ file: "/api/assets/../../x/api/assets/a" }).toString();
+    expect(epubPreviewRequest(granted)).toBeNull();
   });
 
   it.each([
