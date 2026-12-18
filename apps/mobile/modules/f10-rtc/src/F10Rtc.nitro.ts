@@ -117,7 +117,7 @@ export interface F10Rtc extends HybridObject<{ ios: "c++"; android: "c++" }> {
   createPeer(stunUrl: string | undefined, onEventsReady: () => void): F10RtcPeer;
 
   generateKeys(): Promise<F10RtcKeys>;
-  /** The platform key vault (step 5b); rejects until it exists. */
+  /** This device's key vault, by alias `f10.rtc.v1.<connectionId>` (see `rtcKeyAlias`). */
   loadKeys(alias: string): Promise<F10RtcKeys | undefined>;
   storeKeys(alias: string, keys: F10RtcKeys): Promise<void>;
   deleteKeys(alias: string): Promise<void>;

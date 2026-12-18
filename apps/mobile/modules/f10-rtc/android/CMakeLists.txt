@@ -64,7 +64,7 @@ add_library(
   "${F10_RTC_ROOT}/cpp/HybridF10Rtc.cpp"
   "${F10_RTC_ROOT}/cpp/HybridF10RtcKeys.cpp"
   "${F10_RTC_ROOT}/cpp/HybridF10RtcPeer.cpp"
-  "${F10_RTC_ROOT}/cpp/KeyVaultUnavailable.cpp"
+  src/main/cpp/KeyVaultAndroid.cpp
 )
 
 include(${CMAKE_SOURCE_DIR}/../nitrogen/generated/android/f10rtc+autolinking.cmake)

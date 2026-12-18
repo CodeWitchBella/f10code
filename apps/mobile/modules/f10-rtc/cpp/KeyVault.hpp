@@ -13,8 +13,9 @@ namespace margelo::nitro::f10rtc {
 // The 97-byte private-key blob of f10_keys_export_blob; never leaves native code.
 using KeyBlob = std::array<uint8_t, F10_KEY_BLOB_LEN>;
 
-// Keeps key blobs in this device's platform store (Keychain / Keystore-wrapped file, step 5b),
-// called off the JS thread. Aliases are `f10.rtc.v1.<connectionId>`.
+// Keeps key blobs in this device's platform store, called off the JS thread: ios/KeyVaultApple.mm
+// (Keychain) and android/.../KeyVaultAndroid.cpp (F10RtcKeyVault.kt, Keystore-wrapped files).
+// Aliases are `f10.rtc.v1.<connectionId>`.
 class KeyVault {
 public:
   virtual ~KeyVault() = default;
