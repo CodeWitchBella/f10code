@@ -2,6 +2,8 @@ import { EnvironmentAuthInvalidError, EnvironmentScopeRequiredError } from "@t3t
 import { describe, expect, it } from "@effect/vitest";
 
 import { presentConnectionDiagnosis } from "./diagnosis.ts";
+import { RtcDialError } from "../rtc/dialer.ts";
+import { rtcDialConnectionError } from "../rtc/failures.ts";
 import { mapRemoteDpopEnvironmentError, mapRemoteEnvironmentError } from "./errors.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -117,5 +119,21 @@ describe("presentConnectionDiagnosis", () => {
     );
     expect(legacy?.headline).toBe("T3 Code on Mac mini did not accept this device");
     expect(legacy?.steps.join(" ")).toContain("expired or was revoked");
+  });
+
+  it("points a phone on mobile data at Wi-Fi, Tailscale or IPv6 when no direct path worked", () => {
+    const failed = backoff(
+      rtcDialConnectionError(new RtcDialError({ reason: "peer_failed" }), "Mac mini"),
+    );
+    const onCellular = presentConnectionDiagnosis({
+      hostLabel: "Mac mini",
+      state: failed,
+      networkType: "cellular",
+    });
+    expect(onCellular?.steps).toContain(
+      "Mobile networks often block direct connections. Try Wi-Fi or Tailscale, or enable IPv6 on the computer's network.",
+    );
+    expect(onCellular?.steps.join(" ")).not.toContain("relay");
+    expect(diagnose(failed)?.steps.join(" ")).not.toContain("Mobile networks");
   });
 });

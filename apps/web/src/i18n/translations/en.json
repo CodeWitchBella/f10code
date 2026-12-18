@@ -2783,6 +2783,7 @@
     ["host"],
     "'s Settings → Sharing & access."
   ],
+  "32343207b1253821": "Mobile networks often block direct connections. Try Wi-Fi or Tailscale, or enable IPv6 on the computer's network.",
   "b05f25fff8580280": "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
   "6dd7045228d8fb85": [
     "Retry. If it keeps failing, something between this device and ",

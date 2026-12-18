@@ -22,7 +22,11 @@ import { cn } from "../../lib/cn";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 import { serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
-import { ConnectionDiagnosisDetails, useConnectionDiagnosis } from "./ConnectionDiagnosisDetails";
+import {
+  ConnectionDiagnosisDetails,
+  needsEncryptedPairing,
+  useConnectionDiagnosis,
+} from "./ConnectionDiagnosisDetails";
 import { ConnectionFormField } from "./ConnectionFormField";
 import { ConnectionStatusDot } from "./ConnectionStatusDot";
 import { environmentStatusText } from "./environmentStatusText";
@@ -55,6 +59,8 @@ export function ConnectionEnvironmentRow(props: {
   readonly onToggle: () => void;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
+  /** Opens pairing for an environment that removed this device or whose keys this device lost. */
+  readonly onPairAgain?: (environmentId: EnvironmentId) => void;
   readonly onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   readonly onSetPinned?: (environmentId: EnvironmentId, pinned: boolean) => void;
   readonly draftUrl?: string | undefined;
@@ -257,6 +263,12 @@ export function ConnectionEnvironmentRow(props: {
             <ConnectionDiagnosisDetails
               hostLabel={props.environment.environmentLabel}
               diagnosis={diagnosis}
+              {...(props.onPairAgain && needsEncryptedPairing(connectionState)
+                ? {
+                    onPairAgain: () => props.onPairAgain?.(props.environment.environmentId),
+                    onRemove: () => props.onRemove(props.environment.environmentId),
+                  }
+                : {})}
             />
           ) : null}
           <ConnectionFormField

@@ -2820,6 +2820,7 @@
     ["host"],
     "."
   ],
+  "32343207b1253821": "Redes móveis costumam bloquear conexões diretas. Tente Wi-Fi ou Tailscale, ou ative o IPv6 na rede do computador.",
   "b05f25fff8580280": "NAT restrito, comum em dados móveis e em algumas redes corporativas, pode bloquear conexões diretas, e relays ainda não são suportados.",
   "6dd7045228d8fb85": [
     "Tente de novo. Se continuar falhando, algo entre este dispositivo e ",

@@ -3467,6 +3467,7 @@
     ["host"],
     " → Udostępnianie i dostęp."
   ],
+  "32343207b1253821": "Sieci komórkowe często blokują połączenia bezpośrednie. Spróbuj Wi-Fi lub Tailscale albo włącz IPv6 w sieci komputera.",
   "b05f25fff8580280": "Ścisły NAT, częsty w danych komórkowych i niektórych sieciach firmowych, może blokować połączenia bezpośrednie, a przekaźniki nie są jeszcze obsługiwane.",
   "6dd7045228d8fb85": [
     "Spróbuj ponownie. Jeśli nadal się nie udaje, coś między tym urządzeniem a ",

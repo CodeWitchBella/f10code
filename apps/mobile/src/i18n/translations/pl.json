@@ -8059,6 +8059,7 @@
     ["host"],
     " → Udostępnianie i dostęp."
   ],
+  "32343207b1253821": "Sieci komórkowe często blokują połączenia bezpośrednie. Spróbuj Wi-Fi lub Tailscale albo włącz IPv6 w sieci komputera.",
   "b05f25fff8580280": "Ścisły NAT, częsty w danych komórkowych i niektórych sieciach firmowych, może blokować połączenia bezpośrednie, a przekaźniki nie są jeszcze obsługiwane.",
   "6dd7045228d8fb85": [
     "Spróbuj ponownie. Jeśli nadal się nie udaje, coś między tym urządzeniem a ",
@@ -11201,7 +11202,7 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Podgląd",
   "72204cfcf2944f48": "Mobilna powierzchnia sterowania dla Twoich środowisk kodowania na żywo",
-  "4dff75c6cde64b6e": "T3 Code, Wątki",
+  "fe064896514117e5": "F10 Code, Wątki",
   "fef8fba3d31d6e90": ["Ponów wysyłanie ", ["name"]],
   "c487d01b5d9e8bf4": ["Wysyłanie ", ["name"], ", ", ["percent"], "%"],
   "b7fc3c8b11777d62": ["Otwórz ", ["name"]],
@@ -12063,6 +12064,11 @@
   "f85063dff043ecce": ["Adres ", ["url"], ". Pokaż kontrolki przeglądarki"],
   "c2e9b932ea44799a": "Wyjdź z obrazu w obrazie",
   "ae2afe28c1d8d481": "Obraz w obrazie",
+  "7543d3fb8af04c47": ["Zaktualizuj F10 Code na ", ["environment"]],
+  "344922fcf65a05cd": [
+    ["environment"],
+    " uruchamia wersję F10 Code, która nie może otwierać swoich stron localhost na tym urządzeniu. Zaktualizuj ją tam, a następnie spróbuj ponownie."
+  ],
   "ca6caf15eddf0fb3": "Wysyłka została odrzucona.",
   "1e1462aa94650d01": "Nie udało się zapisać pobrania",
   "e0dba26c06830eb7": "Wybierz pliki",
@@ -12091,6 +12097,8 @@
       "t": "s"
     }
   },
+  "db4804c2122ac711": "Sparuj ponownie",
+  "c58aa238eb28e2e4": "Usuń z tego urządzenia",
   "30da3cd3e5597bc9": "Co spróbować",
   "4bd35765a78a3771": ["Zarządzaj ", ["environment"]],
   "561f8e3097bf9636": ["Zwiń szczegóły ", ["environment"]],
@@ -12104,12 +12112,33 @@
   "2b9745f9017f252d": "Przytrzymaj długo, aby skopiować identyfikator trace'a",
   "ce40c21be0818962": "Kopiuje identyfikator trace'a",
   "c084c4ddc415080e": ["Skopiuj identyfikator trace'a ", ["traceId"]],
-  "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
+  "eaf615b6e98bb847": ["Zastąpić szyfrowane parowanie z ", ["environment"], "?"],
+  "c76fa1f1ef6f427a": "Zastąp",
+  "7d541387f81ff79b": [
+    ["environment"],
+    " usunęło to urządzenie. Utwórz nowy szyfrowany link parowania w jego Ustawieniach → Udostępnianie i dostęp, a potem zeskanuj go lub wklej tutaj. Zastąpi on stare parowanie tego urządzenia."
+  ],
   "063bcb497a48e505": [
     "Utwórz kod parowania na ",
     ["environment"],
     ", w jego Ustawieniach → Udostępnianie i dostęp albo poleceniem `t3 auth pairing create`, i wpisz go tutaj."
   ],
+  "b3889e6f5281125d": ["Sparuj ponownie z ", ["environment"]],
+  "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
+  "5695814315137930": "Parowanie szyfrowane end-to-end",
+  "eff726a6c3595077": "Albo wklej nowy link parowania",
+  "312d43de0a0a1388": "Nazwa",
+  "53f3bf8d21a2f7cc": "Nazwa tego urządzenia",
+  "6aa8b7d5d695bb7a": "Link",
+  "aa4516afb65cdb33": "Wklej nowy link parowania",
+  "4d6fda9ce422a781": [
+    "Sygnalizacja przechodzi przez ",
+    ["host"],
+    ", który nie może odczytać połączenia. Jeszcze niedostępne przez to połączenie: podglądy przeglądarki na żywo, strumienie urządzeń i aplikacje MCP."
+  ],
+  "ae8b5e11f89eb380": "Szyfrowany link parowania",
+  "83f70f97cf0fd509": ["Środowisko ", ["id"]],
+  "ba6031d19d34a651": "Wyczyść link parowania",
   "7faad0b047fe4aa9": "Zeskanuj kod QR",
   "5aecefdf7630f733": "Dotknij, aby zeskanować",
   "5883004554464d02": "Zamknij środowiska",
@@ -12192,6 +12221,8 @@
   "db1e3734340dd332": "Nie udało się zapisać uprawnienia routingu pull requestów",
   "f7b7925a1f069786": "Spróbuj ponownie przed opuszczeniem tego ekranu.",
   "126e9cbfa92cec84": "Wybieraj środowiska, którym ufasz, aby udostępniać dane PR i korzystać z dostępu do kontroli wersji drugiej strony. Włącz oba środowiska. Dotyczy to tylko tego klienta.",
+  "64c29ae2cf6fb887": "Zeskanuj kod QR lub wklej link w aplikacji.",
+  "8c8e7894072a2e4a": "Ten link parowania szyfrowanego end-to-end jest niekompletny lub uszkodzony. Skopiuj cały link ponownie.",
   "98ea6718b81be04d": ["Uprawnienia dla ", ["environment"], " uległy zmianie"],
   "84e3d9146dd3e79f": "To połączenie nadal używa starych uprawnień, więc niektóre akcje mogą już być niedostępne. Sparuj ponownie nowym łączem z potrzebnymi Ci uprawnieniami.",
   "c3aeaa45820bf6e8": "Rozumiem",
@@ -12319,6 +12350,11 @@
     }
   ],
   "da26d922c7e1895b": ["Wymuś zatrzymanie ", ["name"]],
+  "7c97e21bb60267ca": [
+    "Zostało ",
+    ["free"],
+    " tam, gdzie F10 Code trzyma dane i worktree. Gdy miejsce się skończy, agenci przestaną działać. Usuń niepotrzebne worktree."
+  ],
   "c4664e872a13bbbb": "Filtruj wątki według środowiska",
   "52df2c66071357de": "Filtruj wątki według projektu",
   "e0b74d6b4e32d3af": "Resetuj filtry wątków",
@@ -12378,6 +12414,7 @@
   "6fe4f3dc8564a2e4": "Wczytywanie kolejnych zgłoszeń",
   "916ef61df1b2381a": "Ponów wczytywanie kolejnych zgłoszeń",
   "ceb3277ddbff1866": "Wczytaj więcej zgłoszeń",
+  "53819457db44473e": "Zaktualizuj serwer F10 Code środowiska, aby przeglądać zgłoszenia.",
   "c0a2d58ea50122a3": "Tracker to odrzucił.",
   "f101ed3586e8039c": "Zamknij paletę poleceń",
   "fc080539514cc277": "Szukaj poleceń, projektów i wątków",
@@ -12956,6 +12993,8 @@
   "d1df54e97a50d299": [["scope"], ": Dozwolone"],
   "25f9f18dceae075d": [["scope"], ": Nieprzyznane"],
   "b7839c9072cf0aa7": "Dodaj trasę",
+  "b658eeb3af4c1a16": "Bezpośrednio",
+  "63551cdd4a1db145": "Przez przechodzenie NAT",
   "9baafd679777cbfd": "Host odmówił logowania tego urządzenia. Sparuj ten adres ponownie przez Dodaj trasę.",
   "7b7075fbefa09a51": ["Usuń trasę ", ["route"]],
   "8b2c656056276495": "Znaleziono automatycznie",
@@ -13028,7 +13067,7 @@
   "06159fe223ae0433": "Pomijaj bloki kodu",
   "95be9183d2878d55": "Zatrzymaj podgląd",
   "92d17671e6a4dff8": "Odtwórz podgląd",
-  "184c28e16922152d": "To jest T3 Code. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
+  "b029cdb90d84e609": "To jest F10 Code. Odpowiedź Twojego agenta jest gotowa do przeczytania na głos.",
   "8ed56457c94b3078": "Działa w wybranym środowisku, więc odpowiedzi są czytane bez opuszczania go.",
   "635dac88b4f0e978": ["Anuluj pobieranie ", ["name"]],
   "f3df412f1662e110": ["Pobrano ", ["percent"], "%"],
@@ -13317,6 +13356,7 @@
   "1c86fec6cd534e04": ["Przesuń ", ["item"], " dalej"],
   "7a9aecbb0df4bf6b": ["Przenieś ", ["item"], " do: ", ["line"]],
   "2c1b72057929c0eb": ["Usuń: ", ["item"]],
+  "3a05581095dafc24": "Agenci zgłaszają też samodzielnie problemy F10 Code, na które trafiają.",
   "c8c52fccfab3ed12": "Dni bezczynności",
   "bd1801b4c1402c9f": "Domyślne automatyczne dokańczanie różni się",
   "a39859173ceced06": "Składaj wątki robocze i monitorujące do Sekcji roboczej. Wracają na górę listy, gdy Cię potrzebują. Gdy to jest włączone, aktywne wątki są uporządkowane według czasu i nie można ich przenosić.",
@@ -13637,7 +13677,7 @@
     " na tym urządzeniu"
   ],
   "22061afc7cad5f74": "Adres strony, którą otworzyła przeglądarka",
-  "6a8ce5846e51d3bd": ["Wyłącz ", ["server"], " dla agentów w T3 Code"],
+  "161a7420a945ce5b": ["Wyłącz ", ["server"], " dla agentów w F10 Code"],
   "8aecbd38f1facf71": "Zatwierdź dostęp w przeglądarce. Następnie otworzy się strona, która może się nie wczytać: skopiuj adres tej strony i wklej go tutaj.",
   "4740c38b2edd194d": "Tylko do odczytu. Te subagenty nie mogą odbierać wiadomości.",
   "5a0125dd9241cdec": "Ładowanie…",
@@ -13883,6 +13923,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokenów"],
   "a2195e7a986c1341": "Oczekujące",
   "c2cd1abeed1da46d": "Kompaktowanie kontekstu",
+  "b8e7e65360982079": "Wysłane przez F10 Code",
   "c37f986818531665": "Edytuj oczekującą wiadomość",
   "de5331276861cb54": "Kopiuj wiadomość",
   "afe99176d9110617": "Forkuj z tej odpowiedzi",
@@ -14316,7 +14357,7 @@
   ],
   "1f8486f9b5a75976": "Nie udało się zapisać dostępu do użycia",
   "411d9136c9e0dae3": "Pokazać użycie agentów?",
-  "b8621dc367f22530": "T3 Code odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
+  "f8ea032d5a48df26": "F10 Code odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
   "16d1331d666983ae": "Możesz to zmienić dla każdego agenta w wersji webowej lub desktopowej: Ustawienia → Dostawcy.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Zezwól",
@@ -14549,7 +14590,7 @@
   "7b24d6356be51736": "Rozpocznij dyktowanie",
   "6cd19936ba9f9f89": "Ponów dyktowanie",
   "136e886dfbe5951a": "Rejestrator głosu nie jest gotowy. Spróbuj ponownie.",
-  "8aa3e3ac3bbc5255": "Zaktualizuj T3 Code, aby transkrybować na środowisku.",
+  "50557587149c128b": "Zaktualizuj F10 Code, aby transkrybować na środowisku.",
   "60fbd9ca94b40a70": ["Powód dla ", ["title"]],
   "5609160185fd6322": [
     "zapytano",

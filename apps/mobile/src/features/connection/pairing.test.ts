@@ -32,12 +32,15 @@ describe("buildPairingUrl", () => {
 });
 
 describe("extractPairingUrlFromQrPayload", () => {
-  it("unwraps mobile deep links that carry an encoded pairing url", () => {
-    expect(
-      extractPairingUrlFromQrPayload(
-        "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
-      ),
-    ).toBe("https://remote.example.com/pair#token=pairing-token");
+  it("unwraps this app's deep links that carry an encoded pairing url", () => {
+    const query = "pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token";
+    for (const scheme of ["f10code", "f10code-dev", "f10code-preview"]) {
+      expect(extractPairingUrlFromQrPayload(`${scheme}://pair?${query}`)).toBe(
+        "https://remote.example.com/pair#token=pairing-token",
+      );
+    }
+    // Upstream's app link is for upstream's app, so it stays as scanned.
+    expect(extractPairingUrlFromQrPayload(`t3code://pair?${query}`)).toBe(`t3code://pair?${query}`);
   });
 });
 

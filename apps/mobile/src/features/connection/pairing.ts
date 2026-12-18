@@ -8,8 +8,13 @@ import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
 
-export const ENCRYPTED_PAIRING_LINK_REFUSED = msg(
-  "This is an end-to-end encrypted pairing link. This app cannot pair with encrypted links yet.",
+/** Another app can claim a link scheme, so encrypted pairing never arrives through a link. */
+export const ENCRYPTED_PAIRING_LINK_SCAN_ONLY = msg(
+  "Scan the QR code or paste the link in the app.",
+);
+
+export const INVALID_ENCRYPTED_PAIRING_LINK = msg(
+  "This end-to-end encrypted pairing link is incomplete or damaged. Copy the whole link again.",
 );
 
 function isIpLiteral(host: string): boolean {
@@ -97,5 +102,8 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
     throw new PairingQrPayloadEmptyError({});
   }
 
-  return readPairingAppLink(trimmed) ?? trimmed;
+  // Only this app's own schemes: upstream's `t3code:` links are for upstream's app.
+  return (
+    (/^f10code(?:-dev|-preview)?:/i.test(trimmed) ? readPairingAppLink(trimmed) : null) ?? trimmed
+  );
 }

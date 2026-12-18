@@ -6,9 +6,11 @@ import {
   connectionDiagnosisText,
   presentConnectionDiagnosis,
   type EnvironmentPresentation,
+  type SupervisorConnectionState,
 } from "@t3tools/client-runtime/connection";
 import type { EnvironmentId } from "@t3tools/contracts";
 import Constants from "expo-constants";
+import { NetworkStateType, useNetworkState } from "expo-network";
 import { AsyncResult } from "effect/reactivity";
 import { View } from "react-native";
 
@@ -26,6 +28,7 @@ export function useConnectionDiagnosis(
   presentation: EnvironmentPresentation | null,
 ) {
   const messages = useMessages();
+  const networkType = useNetworkState().type;
   const state = AsyncResult.getOrElse(
     useAtomValue(environmentCatalog.stateAtom(environmentId)),
     () => AVAILABLE_CONNECTION_STATE,
@@ -39,15 +42,25 @@ export function useConnectionDiagnosis(
       state,
       clientVersion: Constants.expoConfig?.version,
       serverVersion: presentation.serverConfig?.environment.serverVersion,
+      networkType: networkType === NetworkStateType.CELLULAR ? "cellular" : undefined,
     },
     messages,
   );
   return { diagnosis, state };
 }
 
+/** The environment removed this device, or this device lost its keys: only a new pairing helps. */
+export function needsEncryptedPairing(state: SupervisorConnectionState): boolean {
+  const cause = state.lastFailure?.failureCause;
+  return cause === "rtc_revoked" || cause === "rtc_keys_missing";
+}
+
 export function ConnectionDiagnosisDetails(props: {
   readonly hostLabel: string;
   readonly diagnosis: ConnectionDiagnosis;
+  /** Both are offered together, when the environment needs a new encrypted pairing. */
+  readonly onPairAgain?: (() => void) | undefined;
+  readonly onRemove?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const { diagnosis } = props;
@@ -83,6 +96,22 @@ export function ConnectionDiagnosisDetails(props: {
       <Text selectable className="font-mono text-xs text-foreground-muted">
         {diagnosis.facts.map(([label, value]) => `${label}: ${value}`).join("\n")}
       </Text>
+      {props.onPairAgain ? (
+        <Button
+          label={gt`Pair again`}
+          tone="primary"
+          icon="qrcode.viewfinder"
+          onPress={props.onPairAgain}
+        />
+      ) : null}
+      {props.onRemove ? (
+        <Button
+          label={gt`Remove from this device`}
+          tone="danger"
+          icon="trash"
+          onPress={props.onRemove}
+        />
+      ) : null}
       <Button
         label={gt`Copy diagnostics`}
         icon="doc.on.doc"
