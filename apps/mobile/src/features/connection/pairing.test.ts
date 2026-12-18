@@ -50,6 +50,22 @@ describe("parsePairingUrl", () => {
     ).toEqual({
       host: "https://desktop.tailnet.ts.net",
       code: "pairing-token",
+      encrypted: false,
     });
+  });
+
+  it("never turns an encrypted link into a host and code for cookie pairing", () => {
+    const link = "https://f10.example.com/pair#token=23456789ABCD&env=e&sig=s&kem=k&nt=n&mb=m";
+    for (const input of [
+      link,
+      link.slice(link.indexOf("#") + 1),
+      "https://f10.example.com/?mb=m",
+    ]) {
+      expect(parsePairingUrl(input)).toEqual({ host: "", code: "", encrypted: true });
+    }
+    expect(() =>
+      resolveRemotePairingTarget({ pairingUrl: buildPairingUrl(link, "23456789ABCD") }),
+    ).toThrow("Pairing URL is invalid.");
+    expect(parsePairingUrl("mb").encrypted).toBe(false);
   });
 });

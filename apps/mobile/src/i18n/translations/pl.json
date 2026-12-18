@@ -3455,6 +3455,7 @@
   "5da8957fc626070a": ["vendored in ", ["module"]],
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
+  "d4b7437d2466b2c9": "To jest link parowania szyfrowanego end-to-end. Ta aplikacja nie może jeszcze parować się za pomocą szyfrowanych linków.",
   "6ab64ac5ef3524e8": "Zeskanowany kod QR nie zawierał adresu URL parowania.",
   "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Codziennie",

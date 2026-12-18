@@ -13,6 +13,19 @@ const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "w
 // `kh` is refused too, never handed to cookie pairing.
 const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const;
 
+/**
+ * Whether pasted or scanned text is an RTC-shaped pairing link (query, fragment, or bare fragment).
+ * Clients check this before splitting a link into host and code: rebuilding it drops the RTC
+ * parameters and would post the code to the web app's own server.
+ */
+export const isRtcPairingLink = (value: string): boolean =>
+  value.split(/[?#]/).some((part, index) => {
+    // Text before any `?` or `#` is a host (one may be named `mb`) unless it is a bare fragment.
+    if (index === 0 && !part.includes("=")) return false;
+    const params = new URLSearchParams(part);
+    return RTC_PAIRING_LINK_PARAMS.some((param) => params.has(param));
+  });
+
 const readHashParams = (url: URL): URLSearchParams =>
   new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
 
@@ -226,11 +239,7 @@ export const resolveRemotePairingTarget = (input: {
     }
     // An end-to-end encrypted (RTC) link's code is for an environment reached over ntfy; this
     // URL's host is only the web app that opens it, so it must never receive the code.
-    if (
-      RTC_PAIRING_LINK_PARAMS.some(
-        (param) => readHashParams(url).has(param) || url.searchParams.has(param),
-      )
-    ) {
+    if (isRtcPairingLink(url.href)) {
       throw new RemotePairingUrlInvalidError({});
     }
     const hostedPairingRequest = readHostedPairingRequest(url);

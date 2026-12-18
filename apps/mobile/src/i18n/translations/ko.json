@@ -3222,6 +3222,7 @@
   "5da8957fc626070a": [["module"], "에 포함됨"],
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
+  "d4b7437d2466b2c9": "종단 간 암호화 페어링 링크입니다. 이 앱은 아직 암호화된 링크로 페어링할 수 없습니다.",
   "6ab64ac5ef3524e8": "스캔한 QR 코드에 페어링 URL이 없습니다.",
   "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "매일",

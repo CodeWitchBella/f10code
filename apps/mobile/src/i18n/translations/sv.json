@@ -3295,6 +3295,7 @@
   "5da8957fc626070a": ["inkluderad i ", ["module"]],
   "eb98e651a49c646d": "bundled native library",
   "ef54905141390481": "bundled on Android",
+  "d4b7437d2466b2c9": "Det här är en end-to-end-krypterad parkopplingslänk. Den här appen kan inte parkoppla med krypterade länkar än.",
   "6ab64ac5ef3524e8": "Den skannade QR-koden innehöll ingen parkopplings-URL.",
   "7437bb452487e077": [["branch"], " · from origin"],
   "dacb40d170b2af7d": "Varje dag",

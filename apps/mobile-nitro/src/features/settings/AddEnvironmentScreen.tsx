@@ -18,7 +18,13 @@ import { cameraPermission, QrScanner, requestCameraPermission } from "../../ui/Q
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard, showAlert } from "../../ui/uikit.ts";
-import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing.ts";
+import {
+  buildPairingUrl,
+  ENCRYPTED_PAIRING_LINK_REFUSED,
+  extractPairingUrlFromQrPayload,
+  parsePairingUrl,
+  type PairingFields,
+} from "./pairing.ts";
 
 const SCAN_CARD_HEIGHT = 250;
 const SCAN_RETICLE_SIZE = 150;
@@ -45,28 +51,31 @@ export function AddEnvironmentScreen() {
   const params = useRoute().params as SettingsRoutes["AddEnvironment"];
   const linkedPairingUrl = params?.pairingUrl ?? "";
   const [prefilledFrom, setPrefilledFrom] = useState(linkedPairingUrl);
-  const [host, setHost] = useState(() => parsePairingUrl(linkedPairingUrl).host);
-  const [code, setCode] = useState(() => parsePairingUrl(linkedPairingUrl).code);
+  const [initialPairing] = useState(() => parsePairingUrl(linkedPairingUrl));
+  const [host, setHost] = useState(initialPairing.host);
+  const [code, setCode] = useState(initialPairing.code);
   // Remounts the uncontrolled fields when a scan or a pasted link fills them.
   const [fieldsKey, setFieldsKey] = useState(0);
   const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    initialPairing.encrypted ? m(ENCRYPTED_PAIRING_LINK_REFUSED) : null,
+  );
   const [cameraGranted, setCameraGranted] = useState(() => cameraPermission() === "granted");
   // Park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(false);
   const connectDisabled = connecting || host.trim() === "";
 
-  const fill = (next: { readonly host: string; readonly code: string }) => {
+  const fill = (next: PairingFields) => {
     setHost(next.host);
     setCode(next.code);
     setFieldsKey((key) => key + 1);
+    setError(next.encrypted ? m(ENCRYPTED_PAIRING_LINK_REFUSED) : null);
   };
   // A second link over the open form replaces its params; refill from it.
   if (linkedPairingUrl !== prefilledFrom) {
     setPrefilledFrom(linkedPairingUrl);
     if (linkedPairingUrl !== "") {
       fill(parsePairingUrl(linkedPairingUrl));
-      setError(null);
     }
   }
 
@@ -74,9 +83,11 @@ export function AddEnvironmentScreen() {
     // Split a pasted link only: refilling remounts the fields, which would end typing mid-link.
     const pasted = value.length - host.length > 1;
     const pairing = parsePairingUrl(value);
-    if (pasted && pairing.code) fill(pairing);
-    else setHost(value);
-    setError(null);
+    if (pasted && (pairing.code || pairing.encrypted)) fill(pairing);
+    else {
+      setHost(value);
+      setError(null);
+    }
   };
 
   const scanPress = async () => {
@@ -99,7 +110,6 @@ export function AddEnvironmentScreen() {
     try {
       fill(parsePairingUrl(extractPairingUrlFromQrPayload(data)));
       setScannerPaused(true);
-      setError(null);
     } catch (scanError) {
       setScannerPaused(true);
       void showAlert(

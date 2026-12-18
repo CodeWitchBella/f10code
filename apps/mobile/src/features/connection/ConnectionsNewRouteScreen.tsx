@@ -1,5 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { T, useGT } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -22,7 +22,12 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
-import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import {
+  buildPairingUrl,
+  ENCRYPTED_PAIRING_LINK_REFUSED,
+  extractPairingUrlFromQrPayload,
+  parsePairingUrl,
+} from "./pairing";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import {
@@ -71,6 +76,7 @@ type PairingFormProps = {
 
 function PairingForm({ routePairingUrl, routeFor, linked }: PairingFormProps) {
   const gt = useGT();
+  const messages = useMessages();
   const { connectionPairingUrl, onChangeConnectionPairingUrl, onConnectPress } =
     useRemoteConnections();
   const navigation = useNavigation();
@@ -79,7 +85,9 @@ function PairingForm({ routePairingUrl, routeFor, linked }: PairingFormProps) {
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(() =>
+    initialPairing.encrypted ? messages(ENCRYPTED_PAIRING_LINK_REFUSED) : null,
+  );
   // The user's own edit or submit dismisses the dev auto-connect report.
   const [ownAttempt, setOwnAttempt] = useState(false);
   const autoConnect = autoConnectReport(
@@ -115,13 +123,14 @@ function PairingForm({ routePairingUrl, routeFor, linked }: PairingFormProps) {
 
   const handleHostChange = (value: string) => {
     const pairing = parsePairingUrl(value);
-    if (pairing.code) {
+    if (pairing.encrypted || pairing.code) {
       setHostInput(pairing.host);
       setCodeInput(pairing.code);
     } else {
       setHostInput(value);
     }
     clearError();
+    if (pairing.encrypted) setSubmitError(messages(ENCRYPTED_PAIRING_LINK_REFUSED));
   };
 
   const handleCodeChange = (value: string) => {
@@ -155,12 +164,18 @@ function PairingForm({ routePairingUrl, routeFor, linked }: PairingFormProps) {
 
     try {
       const pairingUrl = extractPairingUrlFromQrPayload(data);
-      const { host, code } = parsePairingUrl(pairingUrl);
+      const { host, code, encrypted } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
-      onChangeConnectionPairingUrl(pairingUrl);
       setScannerPaused(true);
       setScannerLocked(false);
+      if (encrypted) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        clearError();
+        setSubmitError(messages(ENCRYPTED_PAIRING_LINK_REFUSED));
+        return;
+      }
+      onChangeConnectionPairingUrl(pairingUrl);
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Dialog.alert(
