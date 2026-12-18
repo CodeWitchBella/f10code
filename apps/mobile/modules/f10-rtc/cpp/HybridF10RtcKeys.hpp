@@ -4,7 +4,7 @@
 #include <memory>
 
 #include "HybridF10RtcKeysSpec.hpp"
-#include "F10RtcAbi.hpp"
+#include "f10_rtc.h"
 
 namespace margelo::nitro::f10rtc {
 

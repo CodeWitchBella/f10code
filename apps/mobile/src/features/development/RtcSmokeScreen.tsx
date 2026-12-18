@@ -7,6 +7,7 @@ import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import {
+  runBridgeSmoke,
   runCryptoSmoke,
   runSendSmoke,
   runVaultSmoke,
@@ -48,6 +49,7 @@ export function RtcSmokeScreen() {
       <AppBar title="RTC smoke test" onBack={() => navigation.goBack()} />
       <ScreenScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}>
         <Button label="Run crypto checks" disabled={running} onPress={() => run(runCryptoSmoke)} />
+        <Button label="Run bridge checks" disabled={running} onPress={() => run(runBridgeSmoke)} />
         <View className="flex-row flex-wrap gap-2">
           {VAULT_STEPS.map((step) => (
             <Button

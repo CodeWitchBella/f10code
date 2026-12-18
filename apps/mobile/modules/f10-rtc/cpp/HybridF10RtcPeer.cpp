@@ -1,6 +1,7 @@
 #include "HybridF10RtcPeer.hpp"
 
 #include <cstring>
+#include <system_error>
 #include <thread>
 
 #include "F10RtcSupport.hpp"
@@ -159,16 +160,17 @@ void PeerEvents::deliver(const F10Event& raw) {
       _notified = true;
       notify = true;
     }
+    // Called under the lock so dropCallback can't destroy it meanwhile; it only posts to JS.
+    if (notify && _onReady) {
+      try {
+        _onReady();
+      } catch (...) {
+        // The JS runtime is gone (reload); nobody is left to drain.
+      }
+    }
   }
   // f10_peer_close only queues a command, so it is safe on the peer's own thread.
   if (overflowNow) f10_peer_close(handle.load());
-  if (notify) {
-    try {
-      _onReady();
-    } catch (...) {
-      // The JS runtime is gone (reload); nobody is left to drain.
-    }
-  }
 }
 
 std::vector<F10RtcEvent> PeerEvents::take() {
@@ -178,6 +180,12 @@ std::vector<F10RtcEvent> PeerEvents::take() {
   _queuedBytes = 0;
   _notified = false;
   return events;
+}
+
+void PeerEvents::dropCallback() {
+  std::function<void()> onReady;
+  std::lock_guard lock(_mutex);
+  onReady.swap(_onReady);
 }
 
 std::shared_ptr<HybridF10RtcPeer> HybridF10RtcPeer::create(const std::optional<std::string>& stunUrl,
@@ -206,8 +214,14 @@ void HybridF10RtcPeer::dispose() {
 void HybridF10RtcPeer::release() {
   uint64_t handle = _handle.exchange(0);
   if (handle == 0) return;
+  _events->dropCallback();
   // f10_peer_free joins the peer's thread: never on the JS thread.
-  std::thread([handle] { f10_peer_free(handle); }).detach();
+  try {
+    std::thread([handle] { f10_peer_free(handle); }).detach();
+  } catch (const std::system_error&) {
+    // No thread to spare: close the peer and leak its handle rather than terminate.
+    f10_peer_close(handle);
+  }
 }
 
 uint64_t HybridF10RtcPeer::handle(const char* operation) const {

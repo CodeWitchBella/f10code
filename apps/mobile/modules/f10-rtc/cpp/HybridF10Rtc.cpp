@@ -1,6 +1,7 @@
 #include "HybridF10Rtc.hpp"
 
 #include <mutex>
+#include <unordered_set>
 
 #include "F10RtcSupport.hpp"
 #include "HybridF10RtcKeys.hpp"
@@ -31,9 +32,23 @@ namespace {
       }
     }
 
+    // A new JS runtime (reload) takes the bridge over: the old one's unanswered requests end
+    // (502) and its queued events go, or the new runtime would never be notified.
     void setOnReady(const std::function<void()>& onReady) {
+      std::unordered_set<uint64_t> stale;
+      {
+        std::lock_guard lock(_mutex);
+        _onReady = onReady;
+        _queue.clear();
+        _notified = false;
+        stale.swap(_open);
+      }
+      for (uint64_t request : stale) f10_bridge_end(request, 1);
+    }
+
+    void ended(uint64_t request) {
       std::lock_guard lock(_mutex);
-      _onReady = onReady;
+      _open.erase(request);
     }
 
     std::vector<margelo::nitro::f10rtc::F10BridgeEvent> take() {
@@ -78,6 +93,8 @@ namespace {
       std::function<void()> onReady;
       {
         std::lock_guard lock(_mutex);
+        if (raw.kind == F10_BRIDGE_REQUEST) _open.insert(raw.req);
+        if (raw.kind == F10_BRIDGE_CANCEL) _open.erase(raw.req);
         _queue.push_back(std::move(event));
         if (_notified) return;
         _notified = true;
@@ -94,6 +111,8 @@ namespace {
     std::mutex _mutex;
     std::vector<margelo::nitro::f10rtc::F10BridgeEvent> _queue;
     bool _notified = false;
+    // Requests neither ended by JS nor cancelled by the bridge.
+    std::unordered_set<uint64_t> _open;
     std::function<void()> _onReady;
   };
 
@@ -169,20 +188,22 @@ std::shared_ptr<Promise<std::optional<std::shared_ptr<HybridF10RtcKeysSpec>>>> H
 
 std::shared_ptr<Promise<void>> HybridF10Rtc::storeKeys(const std::string& alias,
                                                        const std::shared_ptr<HybridF10RtcKeysSpec>& keys) {
-  auto own = HybridF10RtcKeys::from("storeKeys", keys);
-  return Promise<void>::async([vault = _vault, alias, own]() {
-    KeyBlob blob{};
-    int32_t code = f10_keys_export_blob(own->slot(), blob.data());
-    if (code == F10_OK) {
-      try {
-        vault->store(alias, blob);
-      } catch (...) {
-        secureZero(blob.data(), blob.size());
-        throw;
+  return promiseOf<void>([&] {
+    auto own = HybridF10RtcKeys::from("storeKeys", keys);
+    return Promise<void>::async([vault = _vault, alias, own]() {
+      KeyBlob blob{};
+      int32_t code = f10_keys_export_blob(own->slot(), blob.data());
+      if (code == F10_OK) {
+        try {
+          vault->store(alias, blob);
+        } catch (...) {
+          secureZero(blob.data(), blob.size());
+          throw;
+        }
       }
-    }
-    secureZero(blob.data(), blob.size());
-    check("storeKeys", code);
+      secureZero(blob.data(), blob.size());
+      check("storeKeys", code);
+    });
   });
 }
 
@@ -202,27 +223,31 @@ std::string HybridF10Rtc::networkFingerprint() {
 
 std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> HybridF10Rtc::sign(
     const std::shared_ptr<HybridF10RtcKeysSpec>& keys, const std::shared_ptr<ArrayBuffer>& message) {
-  auto own = HybridF10RtcKeys::from("sign", keys);
-  auto bytes = std::make_shared<Bytes>(copyBytes("sign", message));
-  return Promise<std::shared_ptr<ArrayBuffer>>::async([own, bytes]() {
-    uint8_t signature[F10_SIGNATURE_LEN];
-    check("sign", f10_sign(own->slot(), bytes->data(), bytes->size(), signature));
-    return ArrayBuffer::copy(signature, sizeof(signature));
+  return promiseOf<std::shared_ptr<ArrayBuffer>>([&] {
+    auto own = HybridF10RtcKeys::from("sign", keys);
+    auto bytes = std::make_shared<Bytes>(copyBytes("sign", message));
+    return Promise<std::shared_ptr<ArrayBuffer>>::async([own, bytes]() {
+      uint8_t signature[F10_SIGNATURE_LEN];
+      check("sign", f10_sign(own->slot(), bytes->data(), bytes->size(), signature));
+      return ArrayBuffer::copy(signature, sizeof(signature));
+    });
   });
 }
 
 std::shared_ptr<Promise<bool>> HybridF10Rtc::verify(const std::shared_ptr<ArrayBuffer>& publicKey,
                                                     const std::shared_ptr<ArrayBuffer>& message,
                                                     const std::shared_ptr<ArrayBuffer>& signature) {
-  auto key = std::make_shared<Bytes>(copyBytes("verify", publicKey));
-  auto bytes = std::make_shared<Bytes>(copyBytes("verify", message));
-  auto sig = std::make_shared<Bytes>(copyBytes("verify", signature));
-  return Promise<bool>::async([key, bytes, sig]() {
-    // Rust reads fixed lengths: a key or signature of another size is simply not valid.
-    if (key->size() != F10_PUBLIC_KEY_LEN || sig->size() != F10_SIGNATURE_LEN) return false;
-    int32_t result = f10_verify(key->data(), bytes->data(), bytes->size(), sig->data());
-    if (result < 0) throwCode("verify", result);
-    return result == 1;
+  return promiseOf<bool>([&] {
+    auto key = std::make_shared<Bytes>(copyBytes("verify", publicKey));
+    auto bytes = std::make_shared<Bytes>(copyBytes("verify", message));
+    auto sig = std::make_shared<Bytes>(copyBytes("verify", signature));
+    return Promise<bool>::async([key, bytes, sig]() {
+      // Rust reads fixed lengths: a key or signature of another size is simply not valid.
+      if (key->size() != F10_PUBLIC_KEY_LEN || sig->size() != F10_SIGNATURE_LEN) return false;
+      int32_t result = f10_verify(key->data(), bytes->data(), bytes->size(), sig->data());
+      if (result < 0) throwCode("verify", result);
+      return result == 1;
+    });
   });
 }
 
@@ -231,18 +256,20 @@ std::shared_ptr<Promise<F10RtcSealed>> HybridF10Rtc::hpkeSeal(const std::shared_
                                                               const std::optional<std::shared_ptr<ArrayBuffer>>& psk,
                                                               const std::optional<std::shared_ptr<ArrayBuffer>>& pskId,
                                                               const std::shared_ptr<ArrayBuffer>& plaintext) {
-  auto key = std::make_shared<Bytes>(copyBytes("hpkeSeal", kemPublicKey));
-  if (key->size() != F10_PUBLIC_KEY_LEN) throwCode("hpkeSeal", F10_ERR_INVALID);
-  auto infoBytes = std::make_shared<Bytes>(copyBytes("hpkeSeal", info));
-  auto pskBytes = std::make_shared<Psk>(pskOf("hpkeSeal", psk, pskId));
-  auto pt = std::make_shared<Bytes>(copyBytes("hpkeSeal", plaintext));
-  return Promise<F10RtcSealed>::async([key, infoBytes, pskBytes, pt]() {
-    uint8_t enc[F10_PUBLIC_KEY_LEN];
-    F10Bytes ct{nullptr, 0};
-    check("hpkeSeal", f10_hpke_seal(key->data(), infoBytes->data(), infoBytes->size(), pskBytes->key.data(),
-                                    pskBytes->key.size(), pskBytes->id.data(), pskBytes->id.size(), pt->data(),
-                                    pt->size(), enc, &ct));
-    return F10RtcSealed(ArrayBuffer::copy(enc, sizeof(enc)), takeRustBytes(ct));
+  return promiseOf<F10RtcSealed>([&] {
+    auto key = std::make_shared<Bytes>(copyBytes("hpkeSeal", kemPublicKey));
+    if (key->size() != F10_PUBLIC_KEY_LEN) throwCode("hpkeSeal", F10_ERR_INVALID);
+    auto infoBytes = std::make_shared<Bytes>(copyBytes("hpkeSeal", info));
+    auto pskBytes = std::make_shared<Psk>(pskOf("hpkeSeal", psk, pskId));
+    auto pt = std::make_shared<Bytes>(copyBytes("hpkeSeal", plaintext));
+    return Promise<F10RtcSealed>::async([key, infoBytes, pskBytes, pt]() {
+      uint8_t enc[F10_PUBLIC_KEY_LEN];
+      F10Bytes ct{nullptr, 0};
+      check("hpkeSeal", f10_hpke_seal(key->data(), infoBytes->data(), infoBytes->size(), pskBytes->key.data(),
+                                      pskBytes->key.size(), pskBytes->id.data(), pskBytes->id.size(), pt->data(),
+                                      pt->size(), enc, &ct));
+      return F10RtcSealed(ArrayBuffer::copy(enc, sizeof(enc)), takeRustBytes(ct));
+    });
   });
 }
 
@@ -250,29 +277,33 @@ std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> HybridF10Rtc::hpkeOpen(
     const std::shared_ptr<HybridF10RtcKeysSpec>& keys, const std::shared_ptr<ArrayBuffer>& enc,
     const std::shared_ptr<ArrayBuffer>& info, const std::optional<std::shared_ptr<ArrayBuffer>>& psk,
     const std::optional<std::shared_ptr<ArrayBuffer>>& pskId, const std::shared_ptr<ArrayBuffer>& ciphertext) {
-  auto own = HybridF10RtcKeys::from("hpkeOpen", keys);
-  auto encBytes = std::make_shared<Bytes>(copyBytes("hpkeOpen", enc));
-  if (encBytes->size() != F10_PUBLIC_KEY_LEN) throwCode("hpkeOpen", F10_ERR_CRYPTO);
-  auto infoBytes = std::make_shared<Bytes>(copyBytes("hpkeOpen", info));
-  auto pskBytes = std::make_shared<Psk>(pskOf("hpkeOpen", psk, pskId));
-  auto ct = std::make_shared<Bytes>(copyBytes("hpkeOpen", ciphertext));
-  return Promise<std::shared_ptr<ArrayBuffer>>::async([own, encBytes, infoBytes, pskBytes, ct]() {
-    F10Bytes pt{nullptr, 0};
-    check("hpkeOpen", f10_hpke_open(own->slot(), encBytes->data(), infoBytes->data(), infoBytes->size(),
-                                    pskBytes->key.data(), pskBytes->key.size(), pskBytes->id.data(),
-                                    pskBytes->id.size(), ct->data(), ct->size(), &pt));
-    return takeRustBytes(pt);
+  return promiseOf<std::shared_ptr<ArrayBuffer>>([&] {
+    auto own = HybridF10RtcKeys::from("hpkeOpen", keys);
+    auto encBytes = std::make_shared<Bytes>(copyBytes("hpkeOpen", enc));
+    if (encBytes->size() != F10_PUBLIC_KEY_LEN) throwCode("hpkeOpen", F10_ERR_CRYPTO);
+    auto infoBytes = std::make_shared<Bytes>(copyBytes("hpkeOpen", info));
+    auto pskBytes = std::make_shared<Psk>(pskOf("hpkeOpen", psk, pskId));
+    auto ct = std::make_shared<Bytes>(copyBytes("hpkeOpen", ciphertext));
+    return Promise<std::shared_ptr<ArrayBuffer>>::async([own, encBytes, infoBytes, pskBytes, ct]() {
+      F10Bytes pt{nullptr, 0};
+      check("hpkeOpen", f10_hpke_open(own->slot(), encBytes->data(), infoBytes->data(), infoBytes->size(),
+                                      pskBytes->key.data(), pskBytes->key.size(), pskBytes->id.data(),
+                                      pskBytes->id.size(), ct->data(), ct->size(), &pt));
+      return takeRustBytes(pt);
+    });
   });
 }
 
 std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>> HybridF10Rtc::digest(F10RtcDigest algorithm,
                                                                             const std::shared_ptr<ArrayBuffer>& data) {
-  auto bytes = std::make_shared<Bytes>(copyBytes("digest", data));
-  uint8_t alg = digestAlgorithm(algorithm);
-  return Promise<std::shared_ptr<ArrayBuffer>>::async([bytes, alg]() {
-    uint8_t out[48];
-    check("digest", f10_digest(alg, bytes->data(), bytes->size(), out));
-    return ArrayBuffer::copy(out, alg == F10_DIGEST_SHA384 ? 48 : 32);
+  return promiseOf<std::shared_ptr<ArrayBuffer>>([&] {
+    auto bytes = std::make_shared<Bytes>(copyBytes("digest", data));
+    uint8_t alg = digestAlgorithm(algorithm);
+    return Promise<std::shared_ptr<ArrayBuffer>>::async([bytes, alg]() {
+      uint8_t out[48];
+      check("digest", f10_digest(alg, bytes->data(), bytes->size(), out));
+      return ArrayBuffer::copy(out, alg == F10_DIGEST_SHA384 ? 48 : 32);
+    });
   });
 }
 
@@ -321,7 +352,9 @@ void HybridF10Rtc::bridgeChunk(double request, const std::shared_ptr<ArrayBuffer
 }
 
 void HybridF10Rtc::bridgeEnd(double request, bool error) {
-  check("bridgeEnd", f10_bridge_end(wholeNumber("bridgeEnd", request), error ? 1 : 0));
+  uint64_t req = wholeNumber("bridgeEnd", request);
+  BridgeEvents::shared().ended(req);
+  check("bridgeEnd", f10_bridge_end(req, error ? 1 : 0));
 }
 
 } // namespace margelo::nitro::f10rtc

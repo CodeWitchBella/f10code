@@ -70,6 +70,8 @@ export interface F10RtcPeer extends HybridObject<{ ios: "c++"; android: "c++" }>
   /**
    * Drains the events queued since the last call. The peer's `onEventsReady` fires once when the
    * queue becomes non-empty; it fires again only after a drain, so a burst costs one JS turn.
+   * `onEventsReady` must call this first and unconditionally: if it returns or throws before
+   * draining, it is never called again and the peer fails with "receive-overflow".
    */
   takeEvents(): F10RtcEvent[];
   /** Asynchronous: "channelclosed" per open channel, then "closed", follow. */
@@ -146,8 +148,12 @@ export interface F10Rtc extends HybridObject<{ ios: "c++"; android: "c++" }> {
   ): Promise<ArrayBuffer>;
   digest(algorithm: F10RtcDigest, data: ArrayBuffer): Promise<ArrayBuffer>;
 
-  /** Listens on 127.0.0.1 and answers the port. Events drain like a peer's. */
+  /**
+   * Listens on 127.0.0.1 and answers the port. Call once per JS runtime: each call takes the
+   * bridge over, ending unanswered requests (502) and dropping undrained events.
+   */
   bridgeStart(onEventsReady: () => void): number;
+  /** Drains like a peer's `takeEvents`, with the same call-first rule. */
   bridgeTakeEvents(): F10BridgeEvent[];
   bridgeStop(): Promise<void>;
   /** A new secret for URLs `http://127.0.0.1:<port>/<secret>/…`. Never log it. */

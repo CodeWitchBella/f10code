@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "HybridF10RtcPeerSpec.hpp"
-#include "F10RtcAbi.hpp"
+#include "f10_rtc.h"
 
 namespace margelo::nitro::f10rtc {
 
@@ -26,6 +26,9 @@ public:
   static void onEvent(void* ctx, const F10Event* event);
   // On the JS thread.
   std::vector<F10RtcEvent> take();
+  // On the JS thread once JS let go of the peer: the callback (a jsi::Function) is destroyed
+  // here rather than on the peer's thread when the last reference goes with CLOSED.
+  void dropCallback();
 
   std::atomic<uint64_t> handle{0};
 

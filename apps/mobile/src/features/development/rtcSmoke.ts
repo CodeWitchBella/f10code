@@ -117,6 +117,18 @@ export async function runCryptoSmoke(report: Report) {
     expect(await rejects(base), "opened without the psk");
     return "round trip ok, base-mode open refused";
   });
+  await check(report, "bad input rejects", async () => {
+    const empty = buffer(new Uint8Array(0));
+    expect(
+      await rejects(rtc.hpkeSeal(buffer(new Uint8Array(3)), empty, undefined, undefined, empty)),
+      "short key sealed",
+    );
+    expect(
+      await rejects(rtc.hpkeOpen(keys, empty, empty, empty, undefined, empty)),
+      "psk without id opened",
+    );
+    return "rejected, not thrown";
+  });
   await check(report, "digest", async () => {
     const sha256 = hex(await rtc.digest("SHA-256", buffer(bytes("abc"))));
     expect(sha256 === "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256);
@@ -311,5 +323,63 @@ export async function runSendSmoke(report: Report, answererUrl: string) {
     });
   } finally {
     peer.dispose();
+  }
+}
+
+/**
+ * A JS reload's new runtime takes the loopback bridge over: the old runtime is simulated by a
+ * callback that never drains, holding one unanswered request.
+ */
+export async function runBridgeSmoke(report: Report) {
+  const rtc = loadRtc();
+  if (!rtc?.supported) {
+    report({ name: "module", ok: false, detail: "F10Rtc is not in this build" });
+    return;
+  }
+  let staleNotified = false;
+  const port = rtc.bridgeStart(() => {
+    staleNotified = true;
+  });
+  const secret = rtc.bridgeRegister("env", "smoke");
+  const url = `http://127.0.0.1:${port}/${secret}`;
+  try {
+    await check(report, "bridge takeover", async () => {
+      const stale = fetch(`${url}/api/assets/stale`);
+      const deadline = Date.now() + 5_000;
+      while (!staleNotified && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(staleNotified, "the first runtime was never notified");
+
+      const body = buffer(bytes("bridge ok"));
+      const paths: Array<string | undefined> = [];
+      let chunked = false;
+      rtc.bridgeStart(() => {
+        for (const event of rtc.bridgeTakeEvents()) {
+          if (event.kind === "request") {
+            paths.push(event.path);
+            rtc.bridgeRespond(event.request, 200, "content-type: text/plain");
+          } else if (event.kind === "pull" && !chunked) {
+            chunked = true;
+            rtc.bridgeChunk(event.request, body, 0, body.byteLength);
+          } else if (event.kind === "pull") {
+            rtc.bridgeEnd(event.request, false);
+          }
+        }
+      });
+      const staleResponse = await stale;
+      expect(staleResponse.status === 502, `stale request got ${staleResponse.status}`);
+      const fresh = await fetch(`${url}/api/assets/fresh`);
+      const text = await fresh.text();
+      expect(fresh.status === 200 && text === "bridge ok", `fresh got ${fresh.status} ${text}`);
+      expect(
+        paths.join() === "/api/assets/fresh",
+        `the new runtime saw ${paths.join() || "nothing"}`,
+      );
+      return "stale request ended with 502; the new runtime is notified";
+    });
+  } finally {
+    rtc.bridgeUnregister(secret);
+    await rtc.bridgeStop();
   }
 }

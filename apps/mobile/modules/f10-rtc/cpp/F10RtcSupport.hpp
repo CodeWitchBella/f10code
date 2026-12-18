@@ -1,6 +1,7 @@
 #pragma once
 
 #include <NitroModules/ArrayBuffer.hpp>
+#include <NitroModules/Promise.hpp>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -8,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "F10RtcAbi.hpp"
+#include "f10_rtc.h"
 
 namespace margelo::nitro::f10rtc {
 
@@ -52,5 +53,16 @@ uint8_t channelOf(const char* operation, double channel);
 
 // A JS number that must be a non-negative integer below 2^53.
 uint64_t wholeNumber(const char* operation, double value);
+
+// Runs `start` (which reads JS inputs, so on the JS thread) and turns what it throws into a
+// rejection: a promise-returning method never throws synchronously.
+template <typename T, typename Start>
+std::shared_ptr<Promise<T>> promiseOf(Start&& start) {
+  try {
+    return start();
+  } catch (...) {
+    return Promise<T>::rejected(std::current_exception());
+  }
+}
 
 } // namespace margelo::nitro::f10rtc

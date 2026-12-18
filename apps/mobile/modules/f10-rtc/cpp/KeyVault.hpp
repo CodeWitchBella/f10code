@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "F10RtcAbi.hpp"
+#include "f10_rtc.h"
 
 namespace margelo::nitro::f10rtc {
 
