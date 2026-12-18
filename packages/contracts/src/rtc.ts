@@ -86,9 +86,25 @@ const isDnsName = (host: string) =>
   // A numeric last label (`10.1`, `2130706433`, `0x7f000001`) is an IPv4 form, not a name.
   !/^(0x[0-9a-f]*|\d+)$/i.test(host.slice(host.lastIndexOf(".") + 1));
 
+/** Loopback, unspecified or `localhost`: never a STUN server that can report a public address. */
+const isLocalOnlyHost = (host: string) => {
+  if (host.startsWith("[")) {
+    const normalized = new URL(`http://${host}/`).hostname;
+    return /^\[(::1?|::ffff:(7f[0-9a-f]{2}:[0-9a-f]+|0:0))\]$/.test(normalized);
+  }
+  const lower = host.toLowerCase();
+  return (
+    lower === "localhost" ||
+    lower.endsWith(".localhost") ||
+    lower === "0.0.0.0" ||
+    lower.startsWith("127.")
+  );
+};
+
 /**
  * `stun:<host>[:<port>]` (RFC 7064): a DNS name, a dotted IPv4 address or a bracketed IPv6
  * address, port 1–65535. No `stuns:`, query, user info or zone id: Pion and browsers both take it.
+ * Local-only hosts are refused.
  */
 export function isRtcStunUrl(value: string): boolean {
   const match = /^stun:(\[[0-9A-Fa-f:.]+\]|[^:[\]]+)(?::([1-9]\d{0,4}))?$/.exec(value);
@@ -96,8 +112,10 @@ export function isRtcStunUrl(value: string): boolean {
   const port = match?.[2];
   if (host === undefined) return false;
   if (port !== undefined && Number(port) > 65_535) return false;
-  if (host.startsWith("[")) return host.includes(":") && URL.canParse(`http://${host}/`);
-  return isIpv4(host) || isDnsName(host);
+  if (host.startsWith("[")) {
+    return host.includes(":") && URL.canParse(`http://${host}/`) && !isLocalOnlyHost(host);
+  }
+  return (isIpv4(host) || isDnsName(host)) && !isLocalOnlyHost(host);
 }
 
 export const RtcStunUrl = Schema.String.check(

@@ -399,6 +399,17 @@ describe("RTC STUN URL", () => {
     ["stun:a.0X7F", false],
     ["stun:-bad.example", false],
     ["stun:", false],
+    ["stun:localhost:3478", false],
+    ["stun:stun.LOCALHOST", false],
+    ["stun:127.0.0.1", false],
+    ["stun:127.1.2.3:3478", false],
+    ["stun:0.0.0.0", false],
+    ["stun:[::1]", false],
+    ["stun:[0:0:0:0:0:0:0:1]:3478", false],
+    ["stun:[::]", false],
+    ["stun:[::ffff:127.0.0.1]", false],
+    ["stun:[::ffff:0.0.0.0]", false],
+    ["stun:localhost.example", true],
   ])("%s is accepted: %s", (stunUrl, accepted) => {
     const decode = () => decodeServerSettingsPatch({ rtcSignaling: { stunUrl } });
     if (accepted) expect(decode().rtcSignaling?.stunUrl).toBe(stunUrl);
