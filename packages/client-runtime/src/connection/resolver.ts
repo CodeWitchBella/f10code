@@ -3,7 +3,6 @@ import { translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthClientPresentationMetadata,
   ExecutionEnvironmentDescriptor,
-  RtcEnvironmentPins,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -82,6 +81,44 @@ export class ConnectionResolver extends Context.Service<
 const isBearerProfile = Schema.is(BearerConnectionProfile);
 const isSshProfile = Schema.is(SshConnectionProfile);
 const isRtcProfile = Schema.is(RtcConnectionProfile);
+
+/** The stored RTC profile, while it is still the pairing whose keys are `clientKid`. */
+const storedRtcProfile = Effect.fn("clientRuntime.connection.storedRtcProfile")(function* (
+  profiles: ConnectionProfileStore.ConnectionProfileStore["Service"],
+  connectionId: string,
+  clientKid: string,
+) {
+  const stored = yield* profiles.get(connectionId);
+  return Option.filter(
+    stored,
+    (profile): profile is RtcConnectionProfile =>
+      isRtcProfile(profile) && profile.rtc.clientKid === clientKid,
+  );
+});
+
+/**
+ * Saves the STUN server an answer named onto the stored profile. A replace-pairing reuses the
+ * connection id with new keys, and a removed route has no profile: neither may get these pins.
+ */
+export const saveRtcStun = Effect.fn("clientRuntime.connection.saveRtcStun")(function* (
+  profiles: ConnectionProfileStore.ConnectionProfileStore["Service"],
+  connectionId: string,
+  clientKid: string,
+  stun: string | undefined,
+) {
+  const stored = yield* storedRtcProfile(profiles, connectionId, clientKid);
+  if (Option.isNone(stored)) return;
+  const { connectionId: id, environmentId, label, rtc } = stored.value;
+  const { stun: _previous, ...rest } = rtc;
+  yield* profiles.put(
+    new RtcConnectionProfile({
+      connectionId: id,
+      environmentId,
+      label,
+      rtc: stun === undefined ? rest : { ...rest, stun },
+    }),
+  );
+});
 
 /**
  * The RTC socket's nominal origin, and the HTTP base URL where no bridge serves HTTP over the
@@ -269,8 +306,6 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
   const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
-  // Pins saved from answers since the catalog loaded, which the registry's entry doesn't show.
-  const answeredPins = new Map<string, RtcEnvironmentPins>();
 
   return Effect.fn("clientRuntime.connection.broker.rtc")(function* (
     entry: ConnectionCatalogEntry & { readonly target: RtcConnectionTarget },
@@ -321,21 +356,21 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
       undefined,
       yield* readClientOwnerParams,
     );
-    const answered = answeredPins.get(target.connectionId);
-    // A new pairing (new keys) replaces whatever an answer to the old one said.
-    let pins = answered?.clientKid === profile.rtc.clientKid ? answered : profile.rtc;
+    // The store, not the registry's entry, has the STUN server earlier answers saved.
+    const stored = yield* storedRtcProfile(
+      profiles,
+      target.connectionId,
+      profile.rtc.clientKid,
+    ).pipe(Effect.orElseSucceed(() => Option.none<RtcConnectionProfile>()));
+    let pins = Option.isSome(stored) ? stored.value.rtc : profile.rtc;
     const saveStun = (stun: string | undefined) => {
       const { stun: _previous, ...rest } = pins;
       pins = stun === undefined ? rest : { ...rest, stun };
-      answeredPins.set(target.connectionId, pins);
-      const { connectionId, environmentId, label } = profile;
-      return profiles
-        .put(new RtcConnectionProfile({ connectionId, environmentId, label, rtc: pins }))
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not save the environment's STUN server.", { error }),
-          ),
-        );
+      return saveRtcStun(profiles, target.connectionId, pins.clientKid, stun).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Could not save the environment's STUN server.", { error }),
+        ),
+      );
     };
     const httpBaseUrl = Option.match(httpBridge, {
       onNone: () => RTC_HTTP_BASE_URL,

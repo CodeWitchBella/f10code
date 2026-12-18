@@ -216,6 +216,44 @@ describe("ConnectionResolver", () => {
     }),
   );
 
+  it.effect("saves an answer's STUN server only onto the pairing it answered", () =>
+    Effect.gen(function* () {
+      const [old, replaced] = [yield* generateRtcKeys(), yield* generateRtcKeys()];
+      const connectionId = rtcConnectionId(ENVIRONMENT_ID);
+      const profileFor = (keys: RtcKeys) =>
+        new RtcConnectionProfile({
+          connectionId,
+          environmentId: ENVIRONMENT_ID,
+          label: "Desk",
+          rtc: {
+            nt: "https://ntfy.example.test",
+            mailbox: `f10-in-test-${"M".repeat(22)}`,
+            keys: keys.publicKeys,
+            clientKid: keys.kid,
+          },
+        });
+      const stored = new Map<string, ConnectionProfile>([[connectionId, profileFor(replaced)]]);
+      const profiles = ConnectionProfileStore.ConnectionProfileStore.of({
+        get: (id) => Effect.succeed(Option.fromNullishOr(stored.get(id))),
+        put: (profile) => Effect.sync(() => void stored.set(profile.connectionId, profile)),
+        remove: (id) => Effect.sync(() => void stored.delete(id)),
+      });
+      const stun = "stun:stun.example.test:443";
+
+      // An answer to the replaced pairing lands after the new one was saved.
+      yield* ConnectionResolver.saveRtcStun(profiles, connectionId, old.kid, stun);
+      expect(stored.get(connectionId)).toEqual(profileFor(replaced));
+
+      yield* ConnectionResolver.saveRtcStun(profiles, connectionId, replaced.kid, stun);
+      expect(stored.get(connectionId)).toMatchObject({ rtc: { clientKid: replaced.kid, stun } });
+
+      // A route removed meanwhile stays removed.
+      stored.delete(connectionId);
+      yield* ConnectionResolver.saveRtcStun(profiles, connectionId, replaced.kid, stun);
+      expect(stored.has(connectionId)).toBe(false);
+    }),
+  );
+
   it.effect("blocks an old host during discovery before opening orchestration RPC", () =>
     Effect.gen(function* () {
       const layerBroker = yield* makeDependencies({ descriptorProtocolVersion: null });
