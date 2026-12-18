@@ -9,6 +9,18 @@ pub(crate) struct Interface {
     pub(crate) loopback: bool,
 }
 
+impl Interface {
+    /// Whether a host candidate on this address could reach the other device. `loopback` is for
+    /// tests on a host without another reachable address.
+    pub(crate) fn is_usable(&self, loopback: bool) -> bool {
+        if self.loopback {
+            loopback && self.addr.is_loopback()
+        } else {
+            !is_unreachable(self.addr) && !is_skipped_name(&self.name)
+        }
+    }
+}
+
 /// Every up interface with an IPv4 or IPv6 address, unfiltered.
 pub(crate) fn interfaces() -> std::io::Result<Vec<Interface>> {
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();

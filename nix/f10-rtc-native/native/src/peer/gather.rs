@@ -2,7 +2,7 @@
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 
-use crate::net::ifaddrs::{self, Interface};
+use crate::net::ifaddrs::Interface;
 
 /// A phone with VPN + Wi-Fi + cellular + IPv6 privacy addresses has about 8.
 const MAX_ADDRESSES: usize = 16;
@@ -12,12 +12,7 @@ const MAX_ADDRESSES: usize = 16;
 pub(crate) fn usable_addresses(interfaces: &[Interface], loopback: bool) -> Vec<IpAddr> {
     let mut out: Vec<IpAddr> = Vec::new();
     for i in interfaces {
-        let usable = if i.loopback {
-            loopback && i.addr.is_loopback()
-        } else {
-            !ifaddrs::is_unreachable(i.addr) && !ifaddrs::is_skipped_name(&i.name)
-        };
-        if usable && !out.contains(&i.addr) {
+        if i.is_usable(loopback) && !out.contains(&i.addr) {
             out.push(i.addr);
         }
         if out.len() == MAX_ADDRESSES {

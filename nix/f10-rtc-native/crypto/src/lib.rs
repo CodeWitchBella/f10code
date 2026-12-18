@@ -11,7 +11,7 @@ mod kid;
 
 pub use ecdh::KemKey;
 pub use ecdsa::{verify, SigningKey};
-pub use kid::{kid, pairing_psk, PairingPsk, PAIRING_PSK_ID};
+pub use kid::{base64url, kid, pairing_psk, PairingPsk, PAIRING_PSK_ID};
 
 /// Uncompressed SEC1 point (`0x04 ‖ x ‖ y`), the only public key encoding accepted.
 pub const PUBLIC_KEY_LEN: usize = 97;

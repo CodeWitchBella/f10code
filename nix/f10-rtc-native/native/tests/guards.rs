@@ -34,3 +34,31 @@ fn fingerprint_verification_is_never_switched_off() {
         .collect();
     assert!(hits.is_empty(), "{forbidden} in {hits:?}");
 }
+
+/// The bridge sees secrets and paths, the peer sees addresses: nothing in this crate prints or
+/// logs. (str0m's `tracing` stays silent without a subscriber, and nothing here installs one.)
+#[test]
+fn nothing_prints_or_logs() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    sources(&root.join("src"), &mut files);
+    let forbidden = [
+        concat!("print", "ln!"),
+        concat!("eprint", "!"),
+        concat!("print", "!("),
+        concat!("dbg", "!"),
+        concat!("log", "::"),
+        concat!("tracing", "::"),
+        concat!("tracing_", "subscriber"),
+    ];
+    let hits: Vec<_> = files
+        .iter()
+        .flat_map(|(p, text)| {
+            forbidden
+                .iter()
+                .filter(|f| text.contains(*f))
+                .map(move |f| format!("{f} in {p}"))
+        })
+        .collect();
+    assert!(hits.is_empty(), "{hits:?}");
+}
