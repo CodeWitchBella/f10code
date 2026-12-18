@@ -1,6 +1,16 @@
 import { SPEECH_SYNTHESIS_AUDIO_PATH } from "@t3tools/contracts";
 
 const ORIGIN = "http://loopback.invalid";
+const BRIDGE_BASE = /^\/[A-Za-z0-9_-]{22}\/$/;
+
+/**
+ * Whether `url` is a mobile loopback bridge base (`http://127.0.0.1:<port>/<secret>/`), under
+ * which an RTC route's paths live, like the web's `/__f10/env/<id>/`.
+ *
+ * @public
+ */
+export const isLoopbackBridgeBase = (url: URL): boolean =>
+  url.protocol === "http:" && url.hostname === "127.0.0.1" && BRIDGE_BASE.test(url.pathname);
 // Escaped separators or dots, backslashes and control characters: the server's URL parsing and
 // router could resolve them to a route other than the prefix matched here.
 const AMBIGUOUS = /%(2f|5c|2e)|\\|[\u0000-\u001f\u007f]/i;
