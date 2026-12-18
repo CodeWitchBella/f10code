@@ -767,6 +767,14 @@
     "./rtc/httpChannelFrames": {
       "types": "./src/rtc/httpChannelFrames.ts",
       "import": "./src/rtc/httpChannelFrames.ts"
+    },
+    "./rtc/loopback": {
+      "types": "./src/rtc/loopback.ts",
+      "import": "./src/rtc/loopback.ts"
+    },
+    "./rtc/rtcCrypto": {
+      "types": "./src/rtc/rtcCrypto.ts",
+      "import": "./src/rtc/rtcCrypto.ts"
     }
   },
   "scripts": {
