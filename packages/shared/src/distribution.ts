@@ -6,6 +6,9 @@
  */
 export const PRODUCT_NAME = "F10 Code";
 export const UPSTREAM_PRODUCT_NAME = "T3 Code";
+/** German compounds hyphenate the name ("T3-Code-Server"). */
+const UPSTREAM_PRODUCT_COMPOUND = "T3-Code";
+const PRODUCT_COMPOUND = "F10-Code";
 export const WEBSITE_URL = "https://f10code.app";
 /** Upstream's hosted web app; thread and prompt links still accept it. */
 export const DEFAULT_HOSTED_APP_URL = "https://app.t3.codes";
@@ -68,8 +71,13 @@ const UPSTREAM_CLI_REFERENCE = new RegExp(`(?<=[\`"'])${UPSTREAM_CLI_COMMAND}(?=
 
 /** Replaces upstream's product name and command in user-facing text. */
 export const withProductName = (text: string): string =>
-  text.replaceAll(UPSTREAM_PRODUCT_NAME, PRODUCT_NAME).replace(UPSTREAM_CLI_REFERENCE, CLI_COMMAND);
+  text
+    .replaceAll(UPSTREAM_PRODUCT_NAME, PRODUCT_NAME)
+    .replaceAll(UPSTREAM_PRODUCT_COMPOUND, PRODUCT_COMPOUND)
+    .replace(UPSTREAM_CLI_REFERENCE, CLI_COMMAND);
 
 /** Whether {@link withProductName} would change `text`. */
 export const mentionsUpstream = (text: string): boolean =>
-  text.includes(UPSTREAM_PRODUCT_NAME) || new RegExp(UPSTREAM_CLI_REFERENCE.source).test(text);
+  text.includes(UPSTREAM_PRODUCT_NAME) ||
+  text.includes(UPSTREAM_PRODUCT_COMPOUND) ||
+  new RegExp(UPSTREAM_CLI_REFERENCE.source).test(text);
