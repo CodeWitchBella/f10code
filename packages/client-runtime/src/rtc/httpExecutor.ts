@@ -40,6 +40,14 @@ export interface RtcHttpRequest {
   readonly onUploadProgress?: ((sentBytes: number) => void) | undefined;
 }
 
+/** Builds a response around the streamed body; React Native passes `makeStreamResponse`. */
+export type RtcResponseFactory = (
+  body: ReadableStream<Uint8Array> | null,
+  init: { readonly status: number; readonly headers: Headers },
+) => Response;
+
+const platformResponse: RtcResponseFactory = (body, init) => new Response(body, init);
+
 export interface RtcHttpExecutor {
   /** Like `fetch`: rejects with a TypeError when the request fails before its response head. */
   readonly request: (request: RtcHttpRequest) => Promise<Response>;
@@ -116,7 +124,11 @@ const expectedLength = (method: string, status: number, headers: Headers) => {
  * One executor per open "http" channel. Requests past the server's stream cap wait for a slot;
  * response bodies are granted credit only as they are read, so an unread body holds the server.
  */
-export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor => {
+export const makeRtcHttpExecutor = (
+  channel: DataChannelLike,
+  options?: { readonly makeResponse?: RtcResponseFactory | undefined },
+): RtcHttpExecutor => {
+  const makeResponse = options?.makeResponse ?? platformResponse;
   const streams = new Map<number, StreamState>();
   const sockets = new Map<number, RtcChannelSocket>();
   const socketPools = new Map<number, RtcSocketPool>();
@@ -301,7 +313,7 @@ export const makeRtcHttpExecutor = (channel: DataChannelLike): RtcHttpExecutor =
             },
             { highWaterMark: 0 },
           );
-    head.resolve(new Response(body, { status, headers }));
+    head.resolve(makeResponse(body, { status, headers }));
   };
 
   const onMessage = (event: unknown) => {

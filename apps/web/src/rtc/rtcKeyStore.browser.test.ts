@@ -1,5 +1,5 @@
 import { RtcClientKeyStore } from "@t3tools/client-runtime/rtc";
-import { generateRtcKeys } from "@t3tools/shared/rtc/protocol";
+import { generateRtcKeys, type WebRtcKeys } from "@t3tools/shared/rtc/protocol";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -13,7 +13,7 @@ describe("IndexedDB RTC key store", () => {
       const keys = yield* generateRtcKeys();
       yield* store.put("rtc:round-trip", keys);
 
-      const stored = Option.getOrThrow(yield* store.get("rtc:round-trip"));
+      const stored = Option.getOrThrow(yield* store.get("rtc:round-trip")) as WebRtcKeys;
       expect(stored.kid).toBe(keys.kid);
       expect(stored.publicKeys).toEqual(keys.publicKeys);
       expect(stored.sig.privateKey.extractable).toBe(false);

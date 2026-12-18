@@ -19,6 +19,7 @@ import {
   sealMessage,
   type VerifiedRtcPublicKeys,
 } from "./protocol.ts";
+import type { RtcPrivateKey } from "./rtcCrypto.ts";
 
 // Derived independently with node:crypto; they lock the wire format across versions.
 const VECTOR = {
@@ -194,7 +195,7 @@ describe("rtc protocol", () => {
       const openOffer = (overrides: {
         readonly frame?: Uint8Array;
         readonly environmentId?: string;
-        readonly recipient?: CryptoKeyPair;
+        readonly recipient?: RtcPrivateKey;
         readonly signer?: RtcPublicKeys;
       }) =>
         reasonOf(

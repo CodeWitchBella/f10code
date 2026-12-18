@@ -1,8 +1,7 @@
 // Signaling frames for end-to-end encrypted remote access. ntfy is untrusted: a payload is signed
 // (ES384) over `info ‖ 0x00 ‖ payload`, then signature and payload are HPKE-sealed to the peer.
-// `info` binds protocol, environment, message type and direction. WebCrypto only, so the same
-// code runs in Node (also under ELECTRON_RUN_AS_NODE) and browsers.
-import { Aes256Gcm, CipherSuite, DhkemP384HkdfSha384, HkdfSha384 } from "@hpke/core";
+// `info` binds protocol, environment, message type and direction. The primitives come from
+// `RtcCrypto` (WebCrypto unless a platform provides its own).
 import { PAIRING_CODE_ALPHABET, PAIRING_CODE_LENGTH } from "@t3tools/contracts";
 import {
   RtcAnswer,
@@ -28,6 +27,17 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { compressP384Point, decompressP384Point } from "./p384.ts";
+import {
+  type Bytes,
+  ECDH,
+  ECDSA,
+  RtcCrypto,
+  RtcCryptoDefect,
+  type RtcCryptoService,
+  type RtcPrivateKey,
+  webKeyPair,
+  webPublicKeys,
+} from "./rtcCrypto.ts";
 
 const RTC_PROTOCOL = "f10-rtc/v1";
 /** Largest |now − iat| an opened message may have. */
@@ -50,20 +60,11 @@ const PSK_LABEL = "f10-rtc-psk/v1";
 const PSK_ID = "f10-pairing/v1";
 
 const SIGNATURE_BYTES = 96;
-/** Encapsulated key size of the suite; swapping the KEM changes this and `suite`. */
+/** Encapsulated key size of the suite; swapping the KEM changes this and `RtcCrypto`. */
 const ENC_BYTES = 97;
 const AEAD_TAG_BYTES = 16;
 /** The largest payload JSON (UTF-8) whose sealed frame still fits one ntfy body. */
 export const MAX_PAYLOAD_BYTES = MAX_FRAME_BYTES - 1 - ENC_BYTES - AEAD_TAG_BYTES - SIGNATURE_BYTES;
-const ECDSA = { name: "ECDSA", namedCurve: "P-384" } as const;
-const ECDH = { name: "ECDH", namedCurve: "P-384" } as const;
-const SIGN = { name: "ECDSA", hash: "SHA-384" } as const;
-
-const suite = new CipherSuite({
-  kem: new DhkemP384HkdfSha384(),
-  kdf: new HkdfSha384(),
-  aead: new Aes256Gcm(),
-});
 
 const DIRECTION: Record<RtcMessageType, "c2e" | "e2c"> = {
   "pair-offer": "c2e",
@@ -105,13 +106,34 @@ export class RtcKeyError extends Schema.TaggedError<RtcKeyError>()("RtcKeyError"
 }
 
 export interface RtcKeys {
-  readonly sig: CryptoKeyPair;
-  readonly kem: CryptoKeyPair;
+  readonly sig: RtcPrivateKey;
+  readonly kem: RtcPrivateKey;
   readonly publicKeys: RtcPublicKeys;
   readonly kid: RtcKeyId;
 }
 
-type Bytes = Uint8Array<ArrayBuffer>;
+/** WebCrypto keys: the environment's, and the records web keeps in IndexedDB. */
+export interface WebRtcKeys extends RtcKeys {
+  readonly sig: CryptoKeyPair;
+  readonly kem: CryptoKeyPair;
+}
+
+const isCryptoDefect = Schema.is(RtcCryptoDefect);
+
+/** Runs a provider call; its failures are `onError`, a misused provider a defect. */
+const withCrypto = Effect.fn("RtcProtocol.withCrypto")(function* <A, E>(
+  run: (provider: RtcCryptoService) => Promise<A>,
+  onError: (cause: unknown) => E,
+) {
+  const provider = yield* RtcCrypto;
+  const settled = yield* Effect.promise(() =>
+    run(provider).then(
+      (value): Effect.Effect<A, E> => Effect.succeed(value),
+      (cause: unknown) => (isCryptoDefect(cause) ? Effect.die(cause) : Effect.fail(onError(cause))),
+    ),
+  );
+  return yield* settled;
+});
 
 const utf8 = new TextEncoder();
 const label = (text: string): Bytes => utf8.encode(`${text}\0`);
@@ -135,10 +157,13 @@ const fromBase64Url = (value: string): Option.Option<Bytes> =>
 const decodePublicKey = (value: string): Bytes =>
   Option.getOrElse(fromBase64Url(value), () => new Uint8Array());
 
-const digest = (algorithm: "SHA-256" | "SHA-384", ...parts: ReadonlyArray<Uint8Array>) =>
-  Effect.promise(
-    async () => new Uint8Array(await crypto.subtle.digest(algorithm, concat(...parts))),
-  );
+const digest = Effect.fn("RtcProtocol.digest")(function* (
+  algorithm: "SHA-256" | "SHA-384",
+  ...parts: ReadonlyArray<Uint8Array>
+) {
+  const provider = yield* RtcCrypto;
+  return yield* Effect.promise(() => provider.digest(algorithm, concat(...parts)));
+});
 
 export const randomId = (bytes = 16): string =>
   Base64Url.encode(crypto.getRandomValues(new Uint8Array(bytes)));
@@ -176,32 +201,16 @@ export const pairingPsk = (pairingCode: string) =>
 const keyEffect = <A>(operation: RtcKeyError["operation"], run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => new RtcKeyError({ operation, cause }) });
 
-const exportRaw = async (key: CryptoKey) =>
-  Base64Url.encode(new Uint8Array(await crypto.subtle.exportKey("raw", key)));
-
-const withPublicKeys = Effect.fn("RtcProtocol.withPublicKeys")(function* (
-  sig: CryptoKeyPair,
-  kem: CryptoKeyPair,
-) {
-  const publicKeys = yield* keyEffect("export", async () => ({
-    sig: await exportRaw(sig.publicKey),
-    kem: await exportRaw(kem.publicKey),
-  }));
-  return { sig, kem, publicKeys, kid: yield* keyId(publicKeys.sig) } satisfies RtcKeys;
-});
-
 /** Private keys are non-extractable unless the caller must persist them (the environment). */
 export const generateRtcKeys = Effect.fn("RtcProtocol.generateRtcKeys")(function* (options?: {
   readonly extractable?: boolean;
 }) {
   const extractable = options?.extractable ?? false;
-  const [sig, kem] = yield* keyEffect("generate", () =>
-    Promise.all([
-      crypto.subtle.generateKey(ECDSA, extractable, ["sign", "verify"]),
-      crypto.subtle.generateKey(ECDH, extractable, ["deriveBits"]),
-    ]),
+  const { sig, kem, publicKeys } = yield* withCrypto(
+    (provider) => provider.generateKeys({ extractable }),
+    (cause) => new RtcKeyError({ operation: "generate", cause }),
   );
-  return yield* withPublicKeys(sig, kem);
+  return { sig, kem, publicKeys, kid: yield* keyId(publicKeys.sig) } satisfies RtcKeys;
 });
 
 const PrivateJwk = Schema.Struct({
@@ -224,8 +233,8 @@ const decodePrivateKeyJwks = Schema.decodeUnknownEffect(RtcPrivateKeyJwks);
 export const exportRtcKeys = Effect.fn("RtcProtocol.exportRtcKeys")(function* (keys: RtcKeys) {
   const jwks = yield* keyEffect("export", async () => {
     const [sig, kem] = await Promise.all([
-      crypto.subtle.exportKey("jwk", keys.sig.privateKey),
-      crypto.subtle.exportKey("jwk", keys.kem.privateKey),
+      crypto.subtle.exportKey("jwk", webKeyPair(keys.sig).privateKey),
+      crypto.subtle.exportKey("jwk", webKeyPair(keys.kem).privateKey),
     ]);
     return { sig, kem };
   });
@@ -257,7 +266,8 @@ export const importRtcKeys = Effect.fn("RtcProtocol.importRtcKeys")(function* (
   const [sig, kem] = yield* keyEffect("import", () =>
     Promise.all([importPair(jwks.sig, ECDSA), importPair(jwks.kem, ECDH)]),
   );
-  return yield* withPublicKeys(sig, kem);
+  const publicKeys = yield* keyEffect("export", () => webPublicKeys(sig, kem));
+  return { sig, kem, publicKeys, kid: yield* keyId(publicKeys.sig) } satisfies WebRtcKeys;
 });
 
 /**
@@ -322,12 +332,6 @@ const pskFor = (typ: RtcMessageType, pairingCode: string | undefined) =>
       ? Effect.succeedNone
       : Effect.asSome(pairingPsk(pairingCode));
 
-const importVerifyKey = (raw: string) =>
-  Effect.tryPromise({
-    try: () => crypto.subtle.importKey("raw", decodePublicKey(raw), ECDSA, false, ["verify"]),
-    catch: () => new RtcMessageError({ reason: "kid" }),
-  });
-
 export interface RtcOpenedPayloads {
   readonly "pair-offer": RtcPairOffer & { readonly keys: VerifiedRtcPublicKeys };
   readonly offer: RtcOffer;
@@ -371,38 +375,22 @@ const sealImpl = Effect.fn("RtcProtocol.sealMessage")(function* (input: {
   const info = messageInfo(payload.env, payload.typ);
   const payloadBytes = utf8.encode(json);
   const psk = yield* pskFor(payload.typ, input.pairingCode);
-  const sealed = yield* Effect.tryPromise({
-    try: async () => {
-      const signature = new Uint8Array(
-        await crypto.subtle.sign(
-          SIGN,
-          sender.sig.privateKey,
-          concat(info, new Uint8Array([0]), payloadBytes),
-        ),
+  const sealed = yield* withCrypto(
+    async (provider) => {
+      const signature = await provider.sign(
+        sender.sig,
+        concat(info, new Uint8Array([0]), payloadBytes),
       );
-      const recipientPublicKey = await crypto.subtle.importKey(
-        "raw",
-        decodePublicKey(input.recipient.kem),
-        ECDH,
-        true,
-        [],
-      );
-      return suite.seal(
-        {
-          recipientPublicKey,
-          info: info.buffer,
-          ...(Option.isSome(psk) ? { psk: psk.value } : {}),
-        },
-        concat(signature, payloadBytes),
-      );
+      return provider.seal({
+        recipientKem: decodePublicKey(input.recipient.kem),
+        info,
+        psk: Option.getOrUndefined(psk),
+        plaintext: concat(signature, payloadBytes),
+      });
     },
-    catch: () => new RtcMessageError({ reason: "keys" }),
-  });
-  return concat(
-    new Uint8Array([FRAME_SEALED]),
-    new Uint8Array(sealed.enc),
-    new Uint8Array(sealed.ct),
+    () => new RtcMessageError({ reason: "keys" }),
   );
+  return concat(new Uint8Array([FRAME_SEALED]), sealed.enc, sealed.ct);
 });
 
 /**
@@ -434,7 +422,7 @@ const openImpl = Effect.fn("RtcProtocol.openVerified")(function* (input: {
   readonly frame: Uint8Array;
   readonly environmentId: string;
   readonly typ: RtcMessageType;
-  readonly recipient: CryptoKeyPair;
+  readonly recipient: RtcPrivateKey;
   readonly pairingCode?: string | undefined;
   readonly signer?: RtcPublicKeys | undefined;
 }) {
@@ -445,27 +433,24 @@ const openImpl = Effect.fn("RtcProtocol.openVerified")(function* (input: {
   }
   const info = messageInfo(environmentId, typ);
   const psk = yield* pskFor(typ, input.pairingCode);
-  const plaintext = yield* Effect.tryPromise({
-    try: () =>
-      suite.open(
-        {
-          recipientKey: input.recipient,
-          enc: frame.slice(1, 1 + ENC_BYTES).buffer,
-          info: info.buffer,
-          ...(Option.isSome(psk) ? { psk: psk.value } : {}),
-        },
-        frame.slice(1 + ENC_BYTES).buffer,
-      ),
-    catch: () => new RtcMessageError({ reason: "unopened" }),
-  });
-  const plain = new Uint8Array(plaintext);
+  const plain = yield* withCrypto(
+    (provider) =>
+      provider.open({
+        key: input.recipient,
+        enc: frame.slice(1, 1 + ENC_BYTES),
+        info,
+        psk: Option.getOrUndefined(psk),
+        ct: frame.slice(1 + ENC_BYTES),
+      }),
+    () => new RtcMessageError({ reason: "unopened" }),
+  );
   const signature = plain.slice(0, SIGNATURE_BYTES);
   const payloadBytes = plain.slice(SIGNATURE_BYTES);
   const signed = concat(info, new Uint8Array([0]), payloadBytes);
   const verify = Effect.fn("RtcProtocol.verifySignature")(function* (signer: RtcPublicKeys) {
-    const verifyKey = yield* importVerifyKey(signer.sig);
-    const valid = yield* Effect.promise(() =>
-      crypto.subtle.verify(SIGN, verifyKey, signature, signed).catch(() => false),
+    const valid = yield* withCrypto(
+      (provider) => provider.verify(decodePublicKey(signer.sig), signature, signed),
+      () => new RtcMessageError({ reason: "kid" }),
     );
     if (!valid) return yield* new RtcMessageError({ reason: "signature" });
   });
@@ -518,7 +503,7 @@ export const openVerified = <T extends RtcMessageType>(
     readonly frame: Uint8Array;
     readonly environmentId: string;
     readonly typ: T;
-    readonly recipient: CryptoKeyPair;
+    readonly recipient: RtcPrivateKey;
   } & PairingCodeFor<T> &
     SignerFor<T>,
 ): Effect.Effect<RtcOpenedPayloads[T], RtcMessageError> =>
