@@ -135,6 +135,16 @@ const LAN_ENTRY: ConnectionCatalogEntry = {
   enabled: true,
 };
 
+const RTC_ENTRY: ConnectionCatalogEntry = {
+  target: new RtcConnectionTarget({
+    environmentId: TARGET.environmentId,
+    label: TARGET.label,
+    connectionId: "rtc:environment-1",
+  }),
+  profile: Option.none(),
+  enabled: true,
+};
+
 const PROBE_CAPABLE_CONFIG = {
   environment: { capabilities: { connectionProbe: true } },
 } as ServerConfig;
@@ -1776,6 +1786,79 @@ describe("EnvironmentSupervisor routes", () => {
       expect(
         routeLabel(Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target),
       ).toBe("BearerConnectionTarget");
+    }),
+  );
+
+  it.effect("re-dials an RTC route at once when the network changes", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(RTC_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 1,
+      );
+      yield* harness.wake("network-changed");
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 2,
+      );
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+      expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+    }),
+  );
+
+  it.effect.each([
+    ["LAN", LAN_ENTRY],
+    ["remote", REMOTE_ENTRY],
+  ] as const)("keeps a %s socket that answers the probe after a network change", ([, entry]) =>
+    Effect.gen(function* () {
+      const probes = yield* Ref.make(0);
+      const harness = yield* makeHarness({
+        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+        probe: () => Ref.update(probes, (count) => count + 1),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(entry, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 1,
+      );
+      yield* harness.wake("network-changed");
+      yield* TestClock.adjust("20 seconds");
+      expect(yield* Ref.get(probes)).toBe(1);
+      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
+      expect((yield* SubscriptionRef.get(supervisor.state)).generation).toBe(1);
+    }),
+  );
+
+  it.effect("re-dials an RTC route when the network changes during a resume probe", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
+        probe: (attempt) => (attempt === 1 ? Effect.never : Effect.void),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(RTC_ENTRY, {
+        initiallyDesired: true,
+      }).pipe(Effect.provide(harness.dependencies));
+
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 1,
+      );
+      yield* harness.wake("application-active");
+      yield* harness.wake("network-changed");
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 2,
+      );
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
     }),
   );
 

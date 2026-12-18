@@ -1061,6 +1061,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   const isForegroundProbe = (next: ConnectedLeaseSignal) =>
     next._tag === "Wakeup" && next.reason === "application-active";
 
+  // An RTC path is pinned to the interface it was gathered on, and the spec has no ICE restart,
+  // so a real network change (the platform only reports one) re-dials instead of probing.
+  const redialsOnNetworkChange = (
+    next: ConnectedLeaseSignal,
+    routeKind: ConnectionRouteKind | undefined,
+  ) => routeKind === "rtc" && next._tag === "Wakeup" && next.reason === "network-changed";
+
   // Ends "silent" when the host answers a fresh request while the socket
   // delivers nothing, as when iOS kills a suspended socket without a close
   // event, and "alive" once the socket delivers a frame. A slow or
@@ -1146,6 +1153,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       if (end !== undefined) {
         return end === "reset";
       }
+      if (redialsOnNetworkChange(next, routeKind)) return true;
       if (
         (next._tag === "NetworkChanged" && next.network !== "offline") ||
         (next._tag === "Wakeup" && ConnectionWakeups.resetsRetryBackoff(next.reason))
@@ -1294,6 +1302,11 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           yield* dropReplacement;
           yield* stopSilentSocketCheck;
           return endDuringProbe === "reset";
+        }
+        if (redialsOnNetworkChange(probeEvent.signal, routeKind)) {
+          yield* dropReplacement;
+          yield* stopSilentSocketCheck;
+          return true;
         }
         mobileResume ||= isMobileResume(probeEvent.signal);
         const signalTimeout = probeTimeoutFor(probeEvent.signal, routeKind);
