@@ -570,7 +570,13 @@
       auditIgnores = { };
       # Go advisories (GO-YYYY-NNNN) that govulncheck finds called but don't apply, each with the
       # reason. govulncheck has no ignore flag, so the audit filters its JSON findings.
-      govulncheckIgnores = { };
+      govulncheckIgnores = {
+        # encoding/json error blowup on malicious input, fixed in Go 1.27.5. The sidecar's only
+        # decode is parseConfig (sidecar.go) on the server's CONFIG frame from stdin; Pion's JSON
+        # methods (stats, policy enums, ICEServer) are never called, and peers' SDP/ICE isn't JSON.
+        # Drop at the nixpkgs bump that brings Go >= 1.27.5.
+        "GO-2026-7038" = "decodes only its parent's JSON";
+      };
 
       # Checks the binaries given against the advisory DBs: Rust ones against RustSec, from the
       # dependency list cargo-auditable embeds (or a Cargo.lock given instead), and Go ones with
