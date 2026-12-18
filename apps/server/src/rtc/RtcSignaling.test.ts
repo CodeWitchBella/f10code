@@ -189,6 +189,7 @@ const makeHarness = Effect.gen(function* () {
         if (sdp === UNANSWERED_SDP) {
           return {
             answerSdp: "v=0\r\nanswer",
+            stun: undefined,
             channel: Deferred.await(unansweredGiveUp).pipe(
               Effect.andThen(new RtcPeerError({ stage: "connect", reason: "timeout" })),
             ),
@@ -199,6 +200,7 @@ const makeHarness = Effect.gen(function* () {
         yield* Effect.addFinalizer(() => Queue.offer(peersClosed, channel));
         return {
           answerSdp: "v=0\r\nanswer",
+          stun: "stun:stun.example:3478",
           channel: Effect.succeed(new DataChannelWebSocket(channel)),
           http: new FakeChannel(),
         };
@@ -421,6 +423,7 @@ describe("RtcSignaling", () => {
           });
           assert.ok("mb" in answer && answer.sdp === "v=0\r\nanswer");
           assert.strictEqual(answer.name, "Build box");
+          assert.strictEqual("stun" in answer && answer.stun, "stun:stun.example:3478");
           assert.deepStrictEqual(answer.srv.op, ORCHESTRATION_PROTOCOL_VERSION);
           const paired = yield* Queue.take(harness.served);
           assert.strictEqual(paired.proofKeyThumbprint, client.kid);
@@ -457,6 +460,7 @@ describe("RtcSignaling", () => {
             signer: environment.keys,
           });
           assert.strictEqual(resumed.typ, "answer");
+          assert.strictEqual("stun" in resumed && resumed.stun, "stun:stun.example:3478");
           assert.strictEqual((yield* Queue.take(harness.served)).sessionId, paired.sessionId);
           assert.deepStrictEqual(harness.mdnsModes, ["query-only", "off"]);
 

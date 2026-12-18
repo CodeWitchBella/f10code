@@ -5,10 +5,10 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Per-chunk pipe framing to a long-lived child; Effect's spawner stream adds per-chunk work.
 import * as NodeChildProcess from "node:child_process";
 
-import { hasRtcSignalingSettings } from "@t3tools/contracts";
+import { hasRtcSignalingSettings, rtcStunUrlOf, type RtcStunUrl } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
-import { filterCandidates } from "@t3tools/shared/rtc/sdp";
+import { filterCandidates, RTC_CANDIDATES_UNCAPPED } from "@t3tools/shared/rtc/sdp";
 import {
   bundledRtcPeerFile,
   DEV_RTC_PEER,
@@ -52,8 +52,10 @@ export class RtcPeerError extends Schema.TaggedError<RtcPeerError>()("RtcPeerErr
 }
 
 export interface RtcPeer {
-  /** Host candidates only, filtered for size. */
+  /** Host candidates, and srflx ones when the environment has a STUN server, filtered for size. */
   readonly answerSdp: string;
+  /** The STUN server the answer was gathered with, which the answer tells the client. */
+  readonly stun: RtcStunUrl | undefined;
   /** The client's "rpc" channel once it is open, wrapped from the moment the peer existed. */
   readonly channel: Effect.Effect<DataChannelWebSocket, RtcPeerError>;
   /**
@@ -93,7 +95,13 @@ export class RtcPeers extends Context.Service<
   }
 >()("t3/rtc/RtcPeers") {}
 
-/** Gathering host candidates takes milliseconds; the bound only guards a stuck peer. */
+/**
+ * How long the process waits for a STUN server's reply before answering without its srflx
+ * candidate (it adds a little slack, also for a slow DNS name). Under 1.5 s, so an unreachable
+ * STUN server never costs a LAN or Tailscale connection more, nor nears `GATHER_TIMEOUT`.
+ */
+const STUN_TIMEOUT_MS = 1_200;
+/** The process answers within `STUN_TIMEOUT_MS` and a little; the bound only guards a stuck peer. */
 const GATHER_TIMEOUT = Duration.seconds(5);
 /** From the answer until the client's channel opens. */
 const CONNECT_TIMEOUT = Duration.seconds(30);
@@ -114,7 +122,7 @@ const CRASH_LOOP = 3;
 /** Logged on a crash, so the process must never write SDP or secrets there (Pion logging stays off). */
 const STDERR_TAIL_BYTES = 4096;
 
-const PROTOCOL_VERSION = 2;
+const PROTOCOL_VERSION = 3;
 const MAX_PAYLOAD = 256 * 1024;
 /** u32 length | u8 type | u32 peer | u8 channel; the length counts everything after itself. */
 const HEADER = 10;
@@ -126,6 +134,7 @@ const T_SEND_STR = 3;
 const T_SEND_BIN = 4;
 const T_CLOSE = 5;
 const T_SET_LOW = 6;
+const T_CONFIG = 7;
 const T_ERROR = 9;
 const T_OPEN = 10;
 const T_MSG_STR = 11;
@@ -429,6 +438,15 @@ class Sidecar {
     return true;
   }
 
+  /** The environment's ICE servers for offers written after this; live peers keep theirs. */
+  configure(stun: RtcStunUrl | undefined) {
+    const config = {
+      iceServers: stun === undefined ? [] : [{ urls: [stun] }],
+      stunTimeoutMs: STUN_TIMEOUT_MS,
+    };
+    this.write(T_CONFIG, 0, CH_PEER, JSON.stringify(config));
+  }
+
   offer(sdp: string, flags: number): SidecarPeer {
     const id = this.nextPeer;
     this.nextPeer = id === 0xffffffff ? 1 : id + 1;
@@ -604,6 +622,8 @@ interface RtcPeersOptions {
   readonly testLoopback?: boolean;
   /** A `true` starts the process and keeps it running; a `false` stops it. */
   readonly wanted: Stream.Stream<boolean>;
+  /** The environment's STUN server; none until the first. */
+  readonly stun: Stream.Stream<RtcStunUrl | undefined>;
   /** Undefined on an OS or architecture with no sidecar build. */
   readonly locate: Effect.Effect<string, SpawnFailure> | undefined;
 }
@@ -614,6 +634,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
   const lock = yield* Semaphore.make(1);
   let current: Sidecar | undefined;
   let wanted = true;
+  let stun: RtcStunUrl | undefined;
   /** Spawns and crashes in a row. */
   let failures = 0;
   let retryAtMillis = 0;
@@ -686,6 +707,8 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
           // Also when interrupted: RTC turned off while the process was starting.
           Effect.onError(() => Effect.sync(() => sidecar.kill())),
         );
+        // Before any offer: one can only reach the process once it is `current`.
+        sidecar.configure(stun);
         current = sidecar;
         spawnFailed = false;
         starting = false;
@@ -853,6 +876,17 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     ),
   );
 
+  yield* options.stun.pipe(
+    Stream.changes,
+    Stream.runForEach((next) =>
+      Effect.sync(() => {
+        stun = next;
+        if (current?.alive) current.configure(next);
+      }),
+    ),
+    // Ahead of `wanted`, so the first process already starts with the initial value.
+    Effect.forkIn(layerScope, { startImmediately: true }),
+  );
   yield* options.wanted.pipe(
     Stream.changes,
     Stream.runForEach((next) => {
@@ -893,8 +927,10 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
     function* (offerSdp, answerOptions) {
       const sidecar = yield* acquire;
       // Same filter as the client's: an unreachable candidate in a verified offer is only noise.
-      const offer = filterCandidates(offerSdp, Number.POSITIVE_INFINITY);
+      const offer = filterCandidates(offerSdp, RTC_CANDIDATES_UNCAPPED);
       const flags = answerOptions?.mdns === "off" ? OFFER_NO_MDNS : 0;
+      // The process reads offers and CONFIGs in order, so this is what it answers with.
+      const offeredWith = stun;
       const peer = yield* Effect.acquireRelease(
         Effect.sync(() => sidecar.offer(offer, flags)),
         (peer) => Effect.sync(() => peer.close()),
@@ -925,6 +961,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       );
       return {
         answerSdp: filterCandidates(answerSdp),
+        stun: offeredWith,
         channel: Deferred.await(opened).pipe(
           Effect.timeoutOrElse({
             duration: CONNECT_TIMEOUT,
@@ -948,15 +985,22 @@ export const layer = Layer.effect(
   RtcPeers,
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
-    const changes = yield* settings.subscribeChanges;
-    const initial = yield* settings.getSettings.pipe(Effect.option);
-    const wanted = Stream.concat(
-      Option.isSome(initial) ? Stream.make(initial.value) : Stream.empty,
-      changes,
-    ).pipe(Stream.map(hasRtcSignalingSettings));
+    // One subscription per consumer: a subscription's stream hands each change to one reader.
+    const current = Effect.fnUntraced(function* () {
+      const changes = yield* settings.subscribeChanges;
+      const initial = yield* settings.getSettings.pipe(Effect.option);
+      return Stream.concat(
+        Option.isSome(initial) ? Stream.make(initial.value) : Stream.empty,
+        changes,
+      );
+    });
     const path = yield* Path.Path;
     const downloadTo = path.join((yield* ServerConfig.ServerConfig).baseDir, "rtc");
-    return yield* makeWith({ wanted, locate: yield* rtcPeerLocator(downloadTo) });
+    return yield* makeWith({
+      wanted: (yield* current()).pipe(Stream.map(hasRtcSignalingSettings)),
+      stun: (yield* current()).pipe(Stream.map(rtcStunUrlOf)),
+      locate: yield* rtcPeerLocator(downloadTo),
+    });
   }),
 );
 
@@ -968,6 +1012,8 @@ export const layerTest = (
   options: {
     readonly testLoopback?: boolean;
     readonly wanted?: Stream.Stream<boolean>;
+    /** None unless given. */
+    readonly stun?: Stream.Stream<RtcStunUrl | undefined>;
     /** Stands in for finding the sidecar, such as a slow download. */
     readonly locate?: Effect.Effect<string, SpawnFailure>;
   } = {},
@@ -978,6 +1024,7 @@ export const layerTest = (
       return yield* makeWith({
         ...options,
         wanted: options.wanted ?? Stream.make(true),
+        stun: options.stun ?? Stream.empty,
         locate: options.locate ?? (yield* rtcPeerLocator(undefined)),
       });
     }),

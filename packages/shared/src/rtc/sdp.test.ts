@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import { encodeFrameBody, NTFY_MAX_BODY_BYTES } from "./protocol.ts";
-import { filterCandidates } from "./sdp.ts";
+import { filterCandidates, RTC_CANDIDATES_UNCAPPED } from "./sdp.ts";
 
 // Pion lists every host candidate for components 1 and 2; only component 1 is kept.
 const candidates = (address: string, index: number) =>
@@ -61,6 +61,7 @@ describe("rtc sdp", () => {
     ];
     const filtered = filterCandidates(
       sdpWith([...dropped.slice(0, 3), ...kept, ...dropped.slice(3)]),
+      RTC_CANDIDATES_UNCAPPED,
     );
     assert.deepStrictEqual(addressesOf(filtered), kept);
     assert.isTrue(candidateLines(filtered).every((line) => line.split(" ")[1] === "1"));
@@ -68,12 +69,29 @@ describe("rtc sdp", () => {
     assert.isTrue(filtered.endsWith(" generation 0\r\na=end-of-candidates\r\n"));
   });
 
-  it("caps candidates at eight in priority order", () => {
-    const addresses = Array.from({ length: 12 }, (_, index) => `10.0.0.${index + 1}`);
-    assert.deepStrictEqual(
-      addressesOf(filterCandidates(sdpWith(addresses))),
-      addresses.slice(0, 8),
-    );
+  it("caps each candidate type by priority, not SDP order, and drops TCP", () => {
+    const line = (address: string, type: string, priority: number, transport = "udp") =>
+      `a=candidate:1 1 ${transport} ${priority} ${address} 50000 typ ${type}${type === "host" ? "" : " raddr 0.0.0.0 rport 50000"}`;
+    const hosts = Array.from({ length: 6 }, (_, index) => `10.0.0.${index + 1}`);
+    const sdp = [
+      "v=0",
+      // Pion lists udp6 before udp4 at random, and an ordinary host can have many addresses.
+      line("2001:db8::9", "srflx", 1_694_498_815),
+      ...hosts.map((address, index) => line(address, "host", 2_130_706_431 - index)),
+      line("192.168.1.5", "host", 2_130_706_431, "tcp"),
+      line("198.51.100.1", "prflx", 1_853_824_767),
+      line("203.0.113.1", "srflx", 1_694_498_815),
+      line("203.0.113.2", "srflx", 1_694_498_814),
+      line("198.51.100.7", "relay", 16_777_215),
+      "",
+    ].join("\r\n");
+    assert.deepStrictEqual(addressesOf(filterCandidates(sdp)), [
+      "2001:db8::9",
+      ...hosts.slice(0, 4),
+      "203.0.113.1",
+      "198.51.100.7",
+    ]);
+    assert.lengthOf(candidateLines(filterCandidates(sdp, RTC_CANDIDATES_UNCAPPED)), 10);
   });
 
   it.effect("refuses a frame whose ntfy body would exceed the limit", () =>

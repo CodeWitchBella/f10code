@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"io"
 	"sync"
 	"sync/atomic"
@@ -81,32 +83,94 @@ func (o *output) drain() {
 	o.mu.Unlock()
 }
 
-type sidecar struct {
-	out *output
-	// Indexed by the OFFER's offerNoMDNS flag.
-	apis  [2]*webrtc.API
-	mu    sync.Mutex
-	peers map[uint32]*peer
+// Host candidates take milliseconds, so past the STUN timeout an answer waits only this long for
+// Pion's own bookkeeping, not for a STUN server's DNS name that is slow to resolve.
+const answerSlack = 300 * time.Millisecond
+
+const maxSTUNTimeout = 5 * time.Second
+
+// iceConfig is CONFIG's payload.
+type iceConfig struct {
+	ICEServers []struct {
+		URLs []string `json:"urls"`
+	} `json:"iceServers"`
+	STUNTimeoutMs int64 `json:"stunTimeoutMs"`
 }
 
-func newAPI(opts options, mdns ice.MulticastDNSMode) *webrtc.API {
+// settings is what an OFFER is answered with: the latest CONFIG.
+type settings struct {
+	// Indexed by the OFFER's offerNoMDNS flag.
+	apis       [2]*webrtc.API
+	iceServers []webrtc.ICEServer
+	answerWait time.Duration
+}
+
+type sidecar struct {
+	out  *output
+	opts options
+	mu   sync.Mutex
+	// Guarded by mu.
+	settings settings
+	peers    map[uint32]*peer
+}
+
+func newAPI(opts options, mdns ice.MulticastDNSMode, stunTimeout time.Duration) *webrtc.API {
 	var se webrtc.SettingEngine
 	se.LoggerFactory = &logging.DefaultLoggerFactory{Writer: io.Discard, DefaultLogLevel: logging.LogLevelDisabled}
 	se.SetICEMulticastDNSMode(mdns)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
 	se.SetIncludeLoopbackCandidate(opts.loopback)
 	se.SetSCTPMaxMessageSize(maxPayload)
+	// Pion's default (5 s) is the server's whole answer budget.
+	se.SetSTUNGatherTimeout(stunTimeout)
 	return webrtc.NewAPI(webrtc.WithSettingEngine(se))
+}
+
+func newSettings(opts options, servers []webrtc.ICEServer, stunTimeout time.Duration) settings {
+	return settings{
+		apis: [2]*webrtc.API{
+			newAPI(opts, ice.MulticastDNSModeQueryOnly, stunTimeout),
+			newAPI(opts, ice.MulticastDNSModeDisabled, stunTimeout),
+		},
+		iceServers: servers,
+		answerWait: stunTimeout + answerSlack,
+	}
+}
+
+// parseConfig accepts only what the server may send: stun: URLs Pion parses, and a bounded timeout.
+func parseConfig(payload []byte) ([]webrtc.ICEServer, time.Duration, error) {
+	var c iceConfig
+	d := json.NewDecoder(bytes.NewReader(payload))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil || d.More() {
+		return nil, 0, errFrame
+	}
+	timeout := time.Duration(c.STUNTimeoutMs) * time.Millisecond
+	if timeout <= 0 || timeout > maxSTUNTimeout {
+		return nil, 0, errFrame
+	}
+	servers := []webrtc.ICEServer{}
+	for _, server := range c.ICEServers {
+		if len(server.URLs) == 0 {
+			return nil, 0, errFrame
+		}
+		for _, raw := range server.URLs {
+			url, err := ice.ParseURL(raw)
+			if err != nil || url.Scheme.String() != "stun" {
+				return nil, 0, errFrame
+			}
+		}
+		servers = append(servers, webrtc.ICEServer{URLs: server.URLs})
+	}
+	return servers, timeout, nil
 }
 
 func run(in io.Reader, w io.Writer, opts options) error {
 	s := &sidecar{
-		out: newOutput(w),
-		apis: [2]*webrtc.API{
-			newAPI(opts, ice.MulticastDNSModeQueryOnly),
-			newAPI(opts, ice.MulticastDNSModeDisabled),
-		},
-		peers: map[uint32]*peer{},
+		out:      newOutput(w),
+		opts:     opts,
+		settings: newSettings(opts, nil, maxSTUNTimeout),
+		peers:    map[uint32]*peer{},
 	}
 	s.out.emit(tHello, 0, chanPeer, binary.BigEndian.AppendUint32(nil, protocolVersion))
 	for {
@@ -148,7 +212,18 @@ func (s *sidecar) lookup(id uint32) *peer {
 
 func (s *sidecar) handle(f frame) error {
 	if f.peer == 0 {
-		return errFrame
+		if f.t != tConfig || f.ch != chanPeer {
+			return errFrame
+		}
+		servers, timeout, err := parseConfig(f.payload)
+		if err != nil {
+			return err
+		}
+		next := newSettings(s.opts, servers, timeout)
+		s.mu.Lock()
+		s.settings = next
+		s.mu.Unlock()
+		return nil
 	}
 	if f.t == tOffer {
 		// Only this goroutine adds peers, so a peer absent here is still absent in offer.
@@ -226,7 +301,8 @@ type peer struct {
 
 func (s *sidecar) offer(id uint32, flags byte, sdp string) {
 	s.mu.Lock()
-	pc, err := s.apis[flags&offerNoMDNS].NewPeerConnection(webrtc.Configuration{})
+	settings := s.settings
+	pc, err := settings.apis[flags&offerNoMDNS].NewPeerConnection(webrtc.Configuration{ICEServers: settings.iceServers})
 	if err != nil {
 		s.mu.Unlock()
 		s.out.emit(tError, id, chanPeer, []byte{errAnswer})
@@ -249,10 +325,10 @@ func (s *sidecar) offer(id uint32, flags byte, sdp string) {
 			p.end(tClosed, closedChannel)
 		}
 	})
-	go p.answer(sdp)
+	go p.answer(sdp, settings.answerWait)
 }
 
-func (p *peer) answer(sdp string) {
+func (p *peer) answer(sdp string, wait time.Duration) {
 	err := p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: sdp})
 	if err != nil {
 		p.end(tError, errRejectedOffer)
@@ -268,11 +344,16 @@ func (p *peer) answer(sdp string) {
 		p.end(tError, errAnswer)
 		return
 	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	select {
 	case <-gathered:
-		p.event(nil, tAnswer, []byte(p.pc.LocalDescription().SDP))
+	case <-timer.C:
+		// Without the candidates still gathering, such as a srflx from an unreachable server.
 	case <-p.done:
+		return
 	}
+	p.event(nil, tAnswer, []byte(p.pc.LocalDescription().SDP))
 }
 
 func (p *peer) adopt(dc *webrtc.DataChannel) {

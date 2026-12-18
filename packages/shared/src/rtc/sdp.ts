@@ -1,8 +1,20 @@
 // SDP helpers for signaling. The SDP travels sealed, so filtering candidates is about size (ntfy
 // refuses bodies above 4,079 bytes), not secrecy.
 
-/** A Pion host candidate line, with ufrag, generation and CRLF, is about 100–132 bytes. */
-const RTC_MAX_CANDIDATES = 8;
+/** Candidates kept per type; any other type (or TCP) is dropped. */
+export type RtcCandidateCaps = Readonly<Record<"host" | "srflx" | "relay", number>>;
+
+/**
+ * Sized for ntfy's body limit: a host or srflx line is about 100–200 bytes. Relay is reserved for
+ * TURN, so neither side's public address can be crowded out by hosts.
+ */
+const RTC_CANDIDATE_CAPS: RtcCandidateCaps = { host: 4, srflx: 2, relay: 2 };
+/** For an incoming offer, already capped by its sender: only the reachability rules apply. */
+export const RTC_CANDIDATES_UNCAPPED: RtcCandidateCaps = {
+  host: Number.POSITIVE_INFINITY,
+  srflx: Number.POSITIVE_INFINITY,
+  relay: Number.POSITIVE_INFINITY,
+};
 
 const parseIpv4 = (address: string): ReadonlyArray<number> | undefined => {
   const parts = address.split(".");
@@ -26,25 +38,42 @@ const isUnreachableAddress = (address: string): boolean => {
 };
 
 /**
- * Drops loopback and link-local candidates, and those for a component other than 1 (RTCP, which a
- * bundled data channel never uses; Pion lists every candidate for both), then keeps at most `max`
- * of the rest in SDP order (which is priority order). LAN, Tailscale (100.64/10,
- * fd7a:115c:a1e0::/48), other private IPv6, public addresses and mDNS names stay.
+ * Drops TCP, unreachable (loopback, link-local) and non-component-1 candidates, then keeps the
+ * highest-priority `caps[type]` of each type, in SDP order. By type, not position: Pion's SDP
+ * order is not priority order, and browsers list srflx and relay last.
  */
-export const filterCandidates = (sdp: string, max = RTC_MAX_CANDIDATES): string => {
+export const filterCandidates = (sdp: string, caps = RTC_CANDIDATE_CAPS): string => {
   const newline = sdp.includes("\r\n") ? "\r\n" : "\n";
-  let kept = 0;
-  return sdp
-    .split(/\r?\n/)
-    .filter((line) => {
-      if (!line.startsWith("a=candidate:")) return true;
-      // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> …
-      const [, component, , , address] = line.split(" ");
-      if (component !== "1" || address === undefined || isUnreachableAddress(address)) return false;
-      if (kept >= max) return false;
-      kept += 1;
-      return true;
-    })
+  const lines = sdp.split(/\r?\n/);
+  const byType = new Map<string, Array<{ readonly index: number; readonly priority: number }>>();
+  lines.forEach((line, index) => {
+    if (!line.startsWith("a=candidate:")) return;
+    // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> …
+    const [, component, transport, priority, address, , typ, type] = line.split(" ");
+    if (
+      component !== "1" ||
+      transport?.toLowerCase() !== "udp" ||
+      address === undefined ||
+      isUnreachableAddress(address) ||
+      typ !== "typ" ||
+      (type !== "host" && type !== "srflx" && type !== "relay")
+    ) {
+      return;
+    }
+    const list = byType.get(type) ?? [];
+    list.push({ index, priority: Number(priority) || 0 });
+    byType.set(type, list);
+  });
+  const kept = new Set<number>();
+  for (const [type, list] of byType) {
+    const cap = caps[type as keyof RtcCandidateCaps];
+    // Stable, so equal priorities keep SDP order.
+    for (const { index } of [...list].sort((a, b) => b.priority - a.priority).slice(0, cap)) {
+      kept.add(index);
+    }
+  }
+  return lines
+    .filter((line, index) => !line.startsWith("a=candidate:") || kept.has(index))
     .join(newline);
 };
 

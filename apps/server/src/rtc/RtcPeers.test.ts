@@ -1,6 +1,7 @@
 // Runs the real f10-rtc-peer sidecar against its Go test peer, which plays the browser.
 // oxlint-disable effecttsgo/node-builtin-import -- The test peer and a PID-recording wrapper are plain subprocesses and files.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeDgram from "node:dgram";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -23,6 +24,8 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient } from "effect/http";
 import { DEV_RTC_PEER, DEV_RTC_TEST_PEER } from "@t3tools/host-files/manifest";
+
+import type { RtcStunUrl } from "@t3tools/contracts";
 
 import * as RtcPeers from "./RtcPeers.ts";
 
@@ -86,8 +89,8 @@ const closed = (socket: DataChannelWebSocket) =>
   });
 
 /** The layer spawns the sidecar as it starts, and an offer may respawn it in the caller's context. */
-const peersWith = (sidecarPath: string, wanted?: Stream.Stream<boolean>) =>
-  RtcPeers.layerTest(wanted === undefined ? {} : { wanted }).pipe(
+const peersWith = (sidecarPath: string, options: Parameters<typeof RtcPeers.layerTest>[0] = {}) =>
+  RtcPeers.layerTest(options).pipe(
     Layer.provideMerge(
       ConfigProvider.layer(ConfigProvider.fromEnvRecord({ F10_RTC_PEER_PATH: sidecarPath })),
     ),
@@ -103,6 +106,36 @@ const scriptedSidecar = Effect.fn("scriptedSidecar")(function* (body: (dir: stri
   const path = NodePath.join(dir, "f10-rtc-peer");
   NodeFS.writeFileSync(path, `#!/bin/sh\n${body(dir)}\n`, { mode: 0o700 });
   return { dir, path };
+});
+
+/** Answers every STUN Binding request on 127.0.0.1 with `mapped` as XOR-MAPPED-ADDRESS. */
+const stunServer = Effect.fn("stunServer")(function* (mapped: {
+  readonly address: string;
+  readonly port: number;
+}) {
+  const socket = yield* Effect.acquireRelease(
+    Effect.callback<NodeDgram.Socket>((resume) => {
+      const socket = NodeDgram.createSocket("udp4");
+      socket.bind(0, "127.0.0.1", () => resume(Effect.succeed(socket)));
+    }),
+    (socket) => Effect.sync(() => socket.close()),
+  );
+  const cookie = 0x2112a442;
+  socket.on("message", (request, from) => {
+    if (request.length < 20 || request.readUInt16BE(0) !== 0x0001) return;
+    const response = Buffer.alloc(32);
+    response.writeUInt16BE(0x0101, 0);
+    response.writeUInt16BE(12, 2);
+    request.copy(response, 4, 4, 20);
+    response.writeUInt16BE(0x0020, 20);
+    response.writeUInt16BE(8, 22);
+    response.writeUInt16BE(0x0001, 24);
+    response.writeUInt16BE(mapped.port ^ (cookie >>> 16), 26);
+    const ip = mapped.address.split(".").reduce((value, octet) => value * 256 + Number(octet), 0);
+    response.writeUInt32BE((ip ^ cookie) >>> 0, 28);
+    socket.send(response, from.port, from.address);
+  });
+  return socket.address().port;
 });
 
 const withPeers = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -132,6 +165,34 @@ describe("RtcPeers over the Pion sidecar", () => {
         assert.strictEqual(yield* testPeer.next("msg-str "), b64("pong"));
       }),
     ),
+  );
+
+  it.effect("answers with the STUN server set when it offered; a change keeps live peers", () =>
+    Effect.gen(function* () {
+      yield* requireBinaries;
+      const port = yield* stunServer({ address: "203.0.113.5", port: 40_000 });
+      const stun = yield* SubscriptionRef.make<RtcStunUrl | undefined>(undefined);
+      yield* Effect.gen(function* () {
+        const before = yield* connect();
+        assert.isUndefined(before.peer.stun);
+        assert.notInclude(before.peer.answerSdp, "typ srflx");
+        const live = yield* before.peer.channel;
+
+        const url = `stun:127.0.0.1:${port}`;
+        yield* SubscriptionRef.set(stun, url);
+        // Spawning the test peer and reading its offer lets the change reach the process.
+        const after = yield* connect();
+        assert.strictEqual(after.peer.stun, url);
+        assert.include(after.peer.answerSdp, " 203.0.113.5 40000 typ srflx");
+        yield* after.peer.channel;
+
+        live.send("still here");
+        assert.strictEqual(yield* before.testPeer.next("msg-str "), b64("still here"));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(peersWith(SIDECAR, { stun: SubscriptionRef.changes(stun) })),
+      );
+    }).pipe(Effect.scoped),
   );
 
   it.effect("moves bulk data both ways with backpressure, with mDNS off", () =>
@@ -349,12 +410,13 @@ describe("RtcPeers over the Pion sidecar", () => {
 
   it.effect("a frame the protocol does not allow ends its peers, and the sidecar respawns", () =>
     Effect.gen(function* () {
-      // HELLO, then for the first offer byte read a frame of unknown type 99 for peer 1.
+      // HELLO, then after CONFIG (48 bytes) and the first offer byte a frame of unknown type 99
+      // for peer 1.
       const { dir, path } = yield* scriptedSidecar(
         (dir) =>
           `echo >> '${dir}/spawns'\n` +
-          `printf '\\000\\000\\000\\012\\000\\000\\000\\000\\000\\000\\000\\000\\000\\002'\n` +
-          `head -c 1 > /dev/null\n` +
+          `printf '\\000\\000\\000\\012\\000\\000\\000\\000\\000\\000\\000\\000\\000\\003'\n` +
+          `head -c 49 > /dev/null\n` +
           `printf '\\000\\000\\000\\006\\143\\000\\000\\000\\001\\000'\n` +
           `exec cat > /dev/null`,
       );
@@ -377,9 +439,9 @@ describe("RtcPeers over the Pion sidecar", () => {
     "kills a process still starting when RTC turns off, and a crash loop is unavailable",
     () =>
       Effect.gen(function* () {
-        const HELLO = `printf '\\000\\000\\000\\012\\000\\000\\000\\000\\000\\000\\000\\000\\000\\002'`;
+        const HELLO = `printf '\\000\\000\\000\\012\\000\\000\\000\\000\\000\\000\\000\\000\\000\\003'`;
         // The first process signals on a FIFO and never says HELLO; the FIFO reaches EOF when it
-        // dies. Later ones say HELLO and exit on the first offer byte.
+        // dies. Later ones say HELLO and exit on the first offer byte, after CONFIG (48 bytes).
         const { dir, path } = yield* scriptedSidecar(
           (dir) =>
             `echo >> '${dir}/spawns'\n` +
@@ -387,7 +449,7 @@ describe("RtcPeers over the Pion sidecar", () => {
             `  exec 3> '${dir}/fifo'; echo s >&3; exec sleep 1000\n` +
             `fi\n` +
             `${HELLO}\n` +
-            `head -c 1 > /dev/null\n` +
+            `head -c 49 > /dev/null\n` +
             `exit 1`,
         );
         const fifoPath = NodePath.join(dir, "fifo");
@@ -438,7 +500,10 @@ describe("RtcPeers over the Pion sidecar", () => {
             Stream.filter((state) => state === "ok"),
             Stream.runHead,
           );
-        }).pipe(Effect.scoped, Effect.provide(peersWith(path, SubscriptionRef.changes(wanted))));
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(peersWith(path, { wanted: SubscriptionRef.changes(wanted) })),
+        );
       }).pipe(Effect.scoped),
   );
 });

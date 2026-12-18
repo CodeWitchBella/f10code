@@ -85,7 +85,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import { RtcEnvironmentKeys } from "./RtcEnvironmentKeys.ts";
 import { RtcHttpChannel } from "./RtcHttpChannel.ts";
-import { RtcPeers } from "./RtcPeers.ts";
+import { type RtcPeer, RtcPeers } from "./RtcPeers.ts";
 import { runSignalingChecks } from "./signalingChecks.ts";
 
 /** Peers answered but not yet connected, across all clients. */
@@ -471,7 +471,7 @@ const make = Effect.gen(function* () {
     >;
     /** Runs once the answer SDP exists, so nothing is granted for an offer the peer rejects. */
     readonly authorize: (
-      answerSdp: string,
+      answer: Pick<RtcPeer, "answerSdp" | "stun">,
       admitted: Admitted,
     ) => Effect.Effect<
       {
@@ -502,7 +502,7 @@ const make = Effect.gen(function* () {
       const peer = yield* peers.answer(input.offer.sdp, {
         mdns: resolveMdns ? "query-only" : "off",
       });
-      const authorized = yield* input.authorize(peer.answerSdp, admitted);
+      const authorized = yield* input.authorize(peer, admitted);
       const { sessionId } = authorized.session;
       if (sessionId !== reservation) {
         // Resuming picks the kid's newest session, which may already hold its share of peers.
@@ -589,7 +589,7 @@ const make = Effect.gen(function* () {
       }),
     );
     if (!admitted) return;
-    const authorize = (sdp: string) =>
+    const authorize = ({ answerSdp: sdp, stun }: Pick<RtcPeer, "answerSdp" | "stun">) =>
       Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const paired = yield* auth.pairRtcDevice({
@@ -614,6 +614,7 @@ const make = Effect.gen(function* () {
                 ...fields,
                 typ: "pair-answer",
                 sdp,
+                ...(stun === undefined ? {} : { stun }),
                 keys: context.keys.publicKeys,
                 mb,
                 ...(name === "" ? {} : { name }),
@@ -668,12 +669,12 @@ const make = Effect.gen(function* () {
     // Resumed before the peer is built, so a revoked device's offer builds none.
     const admit = auth.resumeRtcSession({ kid: device.kid, keys: device.keys });
     const authorize = Effect.fn("RtcSignaling.answerDevice")(function* (
-      sdp: string,
+      { answerSdp: sdp, stun }: Pick<RtcPeer, "answerSdp" | "stun">,
       session: EnvironmentAuth.AuthenticatedSession,
     ) {
       const fields = yield* answerFields(context, offer);
       const answer = yield* sealMessage({
-        payload: { ...fields, typ: "answer", sdp },
+        payload: { ...fields, typ: "answer", sdp, ...(stun === undefined ? {} : { stun }) },
         sender: context.keys,
         recipient: device.keys,
       });

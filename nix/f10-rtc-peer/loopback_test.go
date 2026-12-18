@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -496,5 +497,72 @@ func TestMessageOverTheReceiveBufferStallsThePeer(t *testing.T) {
 	h.send(tClose, 7, chanPeer, nil)
 	if f := h.expect(tClosed, 7, chanPeer); f.payload[0] != closedByServer {
 		t.Fatalf("closed with reason %d", f.payload[0])
+	}
+}
+
+// stunServer answers every Binding request with mapped as XOR-MAPPED-ADDRESS, or, silent, never.
+func stunServer(t *testing.T, mapped *net.UDPAddr, silent bool) string {
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := conn.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			// Binding request: type 0x0001, magic cookie 0x2112A442, 12-byte transaction id.
+			if silent || n < 20 || binary.BigEndian.Uint16(buf) != 0x0001 {
+				continue
+			}
+			const cookie = 0x2112A442
+			attr := binary.BigEndian.AppendUint16(nil, 0x0020)
+			attr = binary.BigEndian.AppendUint16(attr, 8)
+			attr = append(attr, 0, 1)
+			attr = binary.BigEndian.AppendUint16(attr, uint16(mapped.Port)^(cookie>>16))
+			attr = binary.BigEndian.AppendUint32(attr, binary.BigEndian.Uint32(mapped.IP.To4())^cookie)
+			res := binary.BigEndian.AppendUint16(nil, 0x0101)
+			res = binary.BigEndian.AppendUint16(res, uint16(len(attr)))
+			res = append(append(res, buf[4:20]...), attr...)
+			conn.WriteToUDP(res, from)
+		}
+	}()
+	return conn.LocalAddr().String()
+}
+
+func configure(h *harness, stun string, timeoutMs int) {
+	h.send(tConfig, 0, chanPeer, []byte(fmt.Sprintf(`{"iceServers":[{"urls":["stun:%s"]}],"stunTimeoutMs":%d}`, stun, timeoutMs)))
+}
+
+func TestConfigGathersSrflx(t *testing.T) {
+	h := startSidecar(t)
+	configure(h, stunServer(t, &net.UDPAddr{IP: net.IPv4(203, 0, 113, 5), Port: 40000}, false), 1200)
+	p, sdp := startTestPeer(t)
+	h.send(tOffer, 1, chanPeer, append([]byte{0}, sdp...))
+	answer := h.expect(tAnswer, 1, chanPeer).payload
+	if !strings.Contains(string(answer), " 203.0.113.5 40000 typ srflx") {
+		t.Fatalf("no srflx candidate in %q", answer)
+	}
+	// The unreachable srflx is only one more candidate: the host pair still connects.
+	p.command("answer %s", base64.StdEncoding.EncodeToString(answer))
+	p.waitFor("open")
+	h.expect(tOpen, 1, chanRPC)
+}
+
+func TestSilentSTUNServerBoundsTheAnswer(t *testing.T) {
+	h := startSidecar(t)
+	configure(h, stunServer(t, nil, true), 400)
+	_, sdp := startTestPeer(t)
+	start := time.Now()
+	h.send(tOffer, 1, chanPeer, append([]byte{0}, sdp...))
+	answer := h.expect(tAnswer, 1, chanPeer)
+	if elapsed := time.Since(start); elapsed > 400*time.Millisecond+answerSlack+500*time.Millisecond {
+		t.Fatalf("answered after %v", elapsed)
+	}
+	if !strings.Contains(string(answer.payload), "typ host") || strings.Contains(string(answer.payload), "typ srflx") {
+		t.Fatalf("answer %q", answer.payload)
 	}
 }

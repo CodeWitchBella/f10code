@@ -52,11 +52,33 @@ func TestRunRejectsBadInput(t *testing.T) {
 		"SET_LOW to the peer":   appendFrame(nil, tSetLow, 1, chanPeer, []byte{0, 0, 0, 1}),
 		"unknown channel":       appendFrame(nil, tSendBin, 1, 3, []byte("x")),
 		"CLOSE unknown channel": appendFrame(nil, tClose, 1, 3, nil),
+		"CONFIG to a peer":      appendFrame(nil, tConfig, 1, chanPeer, []byte(`{"stunTimeoutMs":1}`)),
+		"CONFIG on a channel":   appendFrame(nil, tConfig, 0, chanRPC, []byte(`{"stunTimeoutMs":1}`)),
+		"CONFIG not JSON":       appendFrame(nil, tConfig, 0, chanPeer, []byte("stun:a")),
+		"CONFIG unknown field":  appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"stunTimeoutMs":1,"x":1}`)),
+		"CONFIG no timeout":     appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"iceServers":[]}`)),
+		"CONFIG long timeout":   appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"stunTimeoutMs":5001}`)),
+		"CONFIG no URLs":        appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"iceServers":[{}],"stunTimeoutMs":1}`)),
+		"CONFIG turn:": appendFrame(nil, tConfig, 0, chanPeer,
+			[]byte(`{"iceServers":[{"urls":["turn:t.example"]}],"stunTimeoutMs":1}`)),
+		"CONFIG stun query": appendFrame(nil, tConfig, 0, chanPeer,
+			[]byte(`{"iceServers":[{"urls":["stun:s.example?transport=tcp"]}],"stunTimeoutMs":1}`)),
 	}
 	for name, input := range cases {
 		var out bytes.Buffer
 		if err := run(bytes.NewReader(input), &out, options{}); !errors.Is(err, errFrame) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Every form the server's settings accept (isRtcStunUrl) parses in Pion too.
+func TestConfigAcceptsStunURLs(t *testing.T) {
+	for _, url := range []string{"stun:stun.f10code.app:3478", "stun:s.example", "stun:203.0.113.1:19302", "stun:[2001:db8::1]:3478", "stun:[::ffff:192.0.2.1]"} {
+		payload := []byte(`{"iceServers":[{"urls":["` + url + `"]}],"stunTimeoutMs":1200}`)
+		var out bytes.Buffer
+		if err := run(bytes.NewReader(appendFrame(nil, tConfig, 0, chanPeer, payload)), &out, options{}); !errors.Is(err, io.EOF) {
+			t.Errorf("%s: %v", url, err)
 		}
 	}
 }

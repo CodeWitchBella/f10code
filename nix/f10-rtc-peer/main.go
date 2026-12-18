@@ -5,13 +5,14 @@
 // Frame (both directions): u32 BE n | u8 type | u32 BE peer | u8 channel | payload, where
 // n = 6 + len(payload) and n <= 6 + 256 KiB. Peer 0 is the process itself; the server picks every
 // other peer id. Channel 0 is the peer as a whole; channel 1 is the browser's "rpc" channel and 2
-// its "http" channel. HELLO, OFFER, ANSWER and ERROR name channel 0; CLOSE and CLOSED name 0 or a
-// channel; every other type names a channel.
+// its "http" channel. HELLO, CONFIG, OFFER, ANSWER and ERROR name channel 0; CLOSE and CLOSED name
+// 0 or a channel; every other type names a channel.
 //
 // Sidecar -> server:
 //
 //	HELLO    0  peer 0, u32 protocol version. Always the first frame.
-//	ANSWER   2  answer SDP, ICE gathering complete (no trickle).
+//	ANSWER   2  answer SDP once ICE gathering completes, or with the candidates gathered so far
+//	            once the latest CONFIG's stunTimeoutMs plus answerSlack has passed (no trickle).
 //	ERROR    9  u8 code (errRejectedOffer, errAnswer). Ends the peer.
 //	OPEN    10  the channel is open. Always precedes the channel's first MSG.
 //	MSG_STR 11  a text message (UTF-8 bytes); MSG_BIN 12 a binary one. At most 256 KiB.
@@ -21,6 +22,12 @@
 //
 // Server -> sidecar:
 //
+//	CONFIG   7  peer 0, JSON {"iceServers":[{"urls":["stun:host:port"]}],"stunTimeoutMs":1200}.
+//	            The environment's ICE servers (stun: only; no credentials) and how long a STUN
+//	            binding may take, 1-5000 ms. Sent after HELLO and again when the settings change;
+//	            each applies to OFFERs read after it, live peers keep theirs. Before the first,
+//	            peers get no ICE servers. Unknown fields, another scheme or a URL Pion can't parse
+//	            are malformed.
 //	OFFER    1  u8 flags | offer SDP. Flag offerNoMDNS turns off mDNS, which is otherwise
 //	            query-only (resolves the browser's .local candidates, never announces any).
 //	            Other flags must be 0, and the peer must not be live. Answered by ANSWER, or ERROR.
@@ -39,8 +46,8 @@
 // the peer with CLOSED closedChannel. A message over 256 KiB from the
 // browser ends its channel with CLOSED closedChannel, except one over SCTP's 1 MiB receive buffer:
 // it never completes, so the peer stalls, with bounded memory, until the server closes it. A
-// malformed frame from the server (including an OFFER it may not send), or EOF on stdin, ends
-// every peer with CLOSED closedByServer and exits.
+// malformed frame from the server (including an OFFER or CONFIG it may not send), or EOF on
+// stdin, ends every peer with CLOSED closedByServer and exits.
 package main
 
 import (
@@ -54,7 +61,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const protocolVersion = 2
+const protocolVersion = 3
 
 const maxPayload = 256 * 1024
 
@@ -66,6 +73,7 @@ const (
 	tSendBin = 4
 	tClose   = 5
 	tSetLow  = 6
+	tConfig  = 7
 	tError   = 9
 	tOpen    = 10
 	tMsgStr  = 11
