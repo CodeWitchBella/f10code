@@ -3,6 +3,7 @@
 //! is dropped, never reused.
 
 use std::io::ErrorKind;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -18,8 +19,10 @@ use str0m::{
     Candidate, Event, IceConnectionState, IceCreds, Input, Output, Rtc, RtcConfig, RtcError,
 };
 
-use super::channels::Channels;
+use super::channels::{Channels, MAX_OVERFLOW};
 use super::gather::{self, HostSocket};
+use super::path::{self, CandidateType};
+use super::stun::{self, Demux, StunClient};
 use super::{
     CHAN_HTTP, CHAN_RPC, Cmd, EventSink, FailReason, MAX_MESSAGE, PeerEvent, PeerOptions, Shared,
 };
@@ -34,6 +37,8 @@ const RECV_BATCH: usize = 64;
 const RECV_BUFFER: usize = 4096;
 /// Bounds the poll timeout so a far-off str0m timeout still re-checks the clock.
 const MAX_WAIT: Duration = Duration::from_secs(1);
+/// str0m reports the selected pair only in its periodic peer stats.
+const STATS_INTERVAL: Duration = Duration::from_secs(1);
 
 pub(super) fn spawn(
     shared: Arc<Shared>,
@@ -61,6 +66,12 @@ struct Reactor {
     next_timeout: Instant,
     disconnected_since: Option<Instant>,
     closing: bool,
+    /// Set when gathering starts and kept: its mappings type the selected path.
+    stun: Option<StunClient>,
+    gather_done: bool,
+    /// (local, remote) of the last selected pair str0m reported.
+    selected: Option<(SocketAddr, SocketAddr)>,
+    remote_candidates: Vec<(SocketAddr, CandidateType)>,
     fds: Vec<i32>,
     ready: Vec<bool>,
     buf: Vec<u8>,
@@ -84,6 +95,10 @@ fn run(shared: Arc<Shared>, options: PeerOptions, mut sink: EventSink) {
         next_timeout: Instant::now(),
         disconnected_since: None,
         closing: false,
+        stun: None,
+        gather_done: false,
+        selected: None,
+        remote_candidates: Vec::new(),
         fds: Vec::new(),
         ready: Vec::new(),
         buf: vec![0; RECV_BUFFER],
@@ -119,17 +134,19 @@ fn run(shared: Arc<Shared>, options: PeerOptions, mut sink: EventSink) {
     end(&shared, &mut sink, failure, &open);
 }
 
-/// Emits the closing events and marks the peer ended. Pending commands are dropped (an unanswered
-/// offer request learns of it through `Failed`/`Closed`).
+/// Emits the closing events and marks the peer ended. Pending offer and path requests are answered
+/// with an error; other pending commands are dropped.
 fn end(shared: &Shared, sink: &mut EventSink, failure: Option<FailReason>, open: &[u8]) {
-    shared.ended.store(true, Ordering::Release);
+    let pending = shared.end();
     shared.open.store(0, Ordering::Release);
-    let pending = shared.take_cmds();
+    let reason = failure.unwrap_or(FailReason::Internal);
     // The sink is the embedder's code; a panic there must not escape the thread either.
     let _ = catch_unwind(AssertUnwindSafe(|| {
         for cmd in pending {
-            if let Cmd::FinishOffer(reply) = cmd {
-                reply(Err(failure.unwrap_or(FailReason::Internal)));
+            match cmd {
+                Cmd::FinishOffer(reply) => reply(Err(reason)),
+                Cmd::SelectedPath(reply) => reply(Err(reason)),
+                _ => {}
             }
         }
         if let Some(reason) = failure {
@@ -168,7 +185,8 @@ fn build_rtc() -> Result<Rtc, ()> {
         .set_ice_lite(false)
         .set_sctp_max_message_size(MAX_MESSAGE as u32)
         .set_sctp_max_buffered_amount(SCTP_MAX_BUFFERED)
-        .set_local_ice_credentials(creds);
+        .set_local_ice_credentials(creds)
+        .set_stats_interval(Some(STATS_INTERVAL));
     Ok(config.build(Instant::now()))
 }
 
@@ -187,6 +205,9 @@ impl Reactor {
         let mut deadline = self.next_timeout.min(now + MAX_WAIT);
         if let Some(since) = self.disconnected_since {
             deadline = deadline.min(since + ICE_DISCONNECTED_LIMIT);
+        }
+        if let Some(at) = self.stun.as_ref().and_then(StunClient::next_wake) {
+            deadline = deadline.min(at);
         }
         self.fds.clear();
         self.fds.push(self.shared.wake.read_fd());
@@ -218,6 +239,12 @@ impl Reactor {
             }
         }
 
+        if let Some(stun) = self.stun.as_mut() {
+            let sends = stun.tick(Instant::now());
+            self.send_stun(sends);
+        }
+        self.report_gathered();
+
         self.rtc
             .handle_input(Input::Timeout(Instant::now()))
             .map_err(|e| fail_of(&e))?;
@@ -244,13 +271,19 @@ impl Reactor {
     fn apply(&mut self, cmd: Cmd) -> Result<Flow, FailReason> {
         match cmd {
             Cmd::StartGathering => {
-                if self.sockets.is_empty() {
+                if self.stun.is_none() {
                     self.gather();
+                    self.start_stun();
+                    self.report_gathered();
                 }
-                (self.sink)(PeerEvent::Gather {
-                    srflx: false,
-                    complete: true,
-                });
+            }
+            Cmd::StunResolved(servers) => {
+                if let Some(stun) = self.stun.as_mut() {
+                    let bases: Vec<SocketAddr> = self.sockets.iter().map(|s| s.local).collect();
+                    let sends = stun.resolved(Instant::now(), &servers, &bases);
+                    self.send_stun(sends);
+                    self.report_gathered();
+                }
             }
             Cmd::FinishOffer(reply) => {
                 let mut api = self.rtc.sdp_api();
@@ -276,6 +309,7 @@ impl Reactor {
             Cmd::AcceptAnswer(sdp) => {
                 let pending = self.pending.take().ok_or(FailReason::Answer)?;
                 let answer = SdpAnswer::from_sdp_string(&sdp).map_err(|_| FailReason::Answer)?;
+                self.remote_candidates = path::sdp_candidates(&sdp);
                 self.rtc
                     .sdp_api()
                     .accept_answer(pending, answer)
@@ -293,9 +327,21 @@ impl Reactor {
             }
             Cmd::Send { chan, binary, data } => {
                 let c = self.chans.get(chan);
-                if c.open && !c.closed {
-                    c.overflow.push_back((binary, data));
+                // Commands are applied in a batch before the flush; flush before calling it an
+                // overflow, so the cap counts only what str0m really refused.
+                if c.open && !c.closed && !c.queue(binary, data) {
+                    self.chans.flush(&mut self.rtc).map_err(|e| fail_of(&e))?;
+                    if self.chans.get(chan).overflow_bytes > MAX_OVERFLOW {
+                        return Err(FailReason::Overflow);
+                    }
                 }
+            }
+            Cmd::SetThreshold { chan, bytes } => self.chans.get(chan).acct.threshold = bytes,
+            Cmd::SelectedPath(reply) => {
+                let mappings = self.stun.as_ref().map_or(&[][..], |s| &s.mappings[..]);
+                reply(Ok(self.selected.map(|(local, remote)| {
+                    path::type_pair(local, remote, mappings, &self.remote_candidates)
+                })));
             }
             Cmd::Close => {
                 self.closing = true;
@@ -322,6 +368,59 @@ impl Reactor {
         }
     }
 
+    /// Starts the STUN client: a literal server address is used at once, a name resolves on a
+    /// helper thread (a slow resolver must not block the reactor) that reports back as a command.
+    fn start_stun(&mut self) {
+        let now = Instant::now();
+        let target = self.options.stun.as_deref().and_then(stun::parse_url);
+        let Some((host, port)) = target.filter(|_| !self.sockets.is_empty()) else {
+            self.stun = Some(StunClient::new(now, false));
+            return;
+        };
+        let mut client = StunClient::new(now, true);
+        if let Ok(ip) = host.parse::<IpAddr>() {
+            let bases: Vec<SocketAddr> = self.sockets.iter().map(|s| s.local).collect();
+            let sends = client.resolved(now, &[SocketAddr::new(ip, port)], &bases);
+            self.stun = Some(client);
+            self.send_stun(sends);
+            return;
+        }
+        let shared = self.shared.clone();
+        // Detached: a hung getaddrinfo keeps only this thread and `Shared` alive until it returns;
+        // a peer that ended meanwhile refuses the command.
+        let spawned = std::thread::Builder::new()
+            .name("f10-rtc-stun-dns".into())
+            .spawn(move || {
+                let servers = (host.as_str(), port)
+                    .to_socket_addrs()
+                    .map(|a| a.collect())
+                    .unwrap_or_default();
+                let _ = shared.push(Cmd::StunResolved(servers));
+            });
+        if spawned.is_err() {
+            client.resolved(now, &[], &[]);
+        }
+        self.stun = Some(client);
+    }
+
+    fn send_stun(&self, sends: Vec<stun::Send>) {
+        for s in sends {
+            // A lost request is retransmitted; a refused one costs only that srflx.
+            let _ = self.sockets[s.socket].socket.send_to(&s.bytes, s.server);
+        }
+    }
+
+    /// Emits `Gather { complete }` once, when the STUN client is done.
+    fn report_gathered(&mut self) {
+        if !self.gather_done && self.stun.as_ref().is_some_and(StunClient::is_complete) {
+            self.gather_done = true;
+            (self.sink)(PeerEvent::Gather {
+                srflx: false,
+                complete: true,
+            });
+        }
+    }
+
     fn receive(&mut self, i: usize) -> Result<(), FailReason> {
         for _ in 0..RECV_BATCH {
             let (n, source) = match self.sockets[i].socket.recv_from(&mut self.buf) {
@@ -334,6 +433,27 @@ impl Reactor {
                 // ICMP errors (ECONNREFUSED) and the like surface here; ICE copes with lost paths.
                 Err(_) => break,
             };
+            if let Some(stun) = self.stun.as_mut() {
+                match stun.demux(Instant::now(), i, source, &self.buf[..n]) {
+                    Demux::NotOurs => {}
+                    Demux::Consumed => {
+                        self.report_gathered();
+                        continue;
+                    }
+                    Demux::Srflx { mapped, base } => {
+                        if let Ok(c) = Candidate::server_reflexive(mapped, base, "udp")
+                            && self.rtc.add_local_candidate(c).is_some()
+                        {
+                            (self.sink)(PeerEvent::Gather {
+                                srflx: true,
+                                complete: false,
+                            });
+                        }
+                        self.report_gathered();
+                        continue;
+                    }
+                }
+            }
             let Ok(contents) = self.buf[..n].try_into() else {
                 continue;
             };
@@ -360,6 +480,12 @@ impl Reactor {
             match self.rtc.poll_output().map_err(|e| fail_of(&e))? {
                 Output::Timeout(t) => {
                     self.next_timeout = t;
+                    let low = self.chans.settle(&mut self.rtc, &self.shared.buffered);
+                    for chan in [CHAN_RPC, CHAN_HTTP] {
+                        if low[chan as usize] {
+                            (self.sink)(PeerEvent::BufferedLow(chan));
+                        }
+                    }
                     return Ok(());
                 }
                 Output::Transmit(t) => {
@@ -382,6 +508,11 @@ impl Reactor {
                     }
                     _ => None,
                 };
+            }
+            Event::PeerStats(stats) => {
+                if let Some(pair) = stats.selected_candidate_pair {
+                    self.selected = Some((pair.local.addr, pair.remote.addr));
+                }
             }
             Event::ChannelOpen(id, _) => match self.chans.by_id(id) {
                 Some(chan) => {
@@ -413,6 +544,7 @@ impl Reactor {
                     if !c.closed {
                         c.closed = true;
                         c.overflow.clear();
+                        c.overflow_bytes = 0;
                         self.shared.open.fetch_and(!(1 << chan), Ordering::AcqRel);
                         (self.sink)(PeerEvent::ChannelClosed(chan));
                     }

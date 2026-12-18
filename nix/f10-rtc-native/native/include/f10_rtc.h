@@ -32,7 +32,7 @@
 
 #define F10_EVENT_MESSAGE 3
 
-// Reserved for the exact buffered amount (not emitted yet).
+// The channel's buffered amount fell from above its low threshold to at or below it.
 #define F10_EVENT_BUFFERED_LOW 4
 
 #define F10_EVENT_CHANNEL_CLOSED 5
@@ -68,6 +68,17 @@
 
 #define F10_FAIL_INTERNAL 7
 
+// More than 16 MiB queued on one channel in front of the SCTP buffer.
+#define F10_FAIL_OVERFLOW 8
+
+#define F10_CANDIDATE_HOST 1
+
+#define F10_CANDIDATE_SRFLX 2
+
+#define F10_CANDIDATE_PRFLX 3
+
+#define F10_CANDIDATE_RELAY 4
+
 // A peer event. `data`/`len` (a message's bytes) are valid only during the callback.
 typedef struct F10Event {
   // `F10_EVENT_*`.
@@ -89,14 +100,36 @@ typedef void (*F10EventCb)(void *ctx, const struct F10Event *ev);
 // The offer: `status` 0 with the SDP (valid only during the call), or a negative `F10_ERR_*`.
 typedef void (*F10SdpCb)(void *ctx, int32_t status, const char *sdp, size_t len);
 
-// Creates a peer whose reactor thread delivers events to `cb`. `stun_url` (a validated
-// `stun:host[:port]`, or null) is reserved for srflx gathering and not used yet.
+// One end of the selected candidate pair.
+typedef struct F10PathEnd {
+  // `F10_CANDIDATE_*`.
+  uint8_t kind;
+  uint16_t port;
+  // The IP address as text, NUL-terminated.
+  char ip[46];
+} F10PathEnd;
+
+typedef struct F10Path {
+  struct F10PathEnd local;
+  struct F10PathEnd remote;
+} F10Path;
+
+// The selected pair: `status` 0 with `path` (valid only during the call; null before the first
+// stats tick after connecting), or a negative `F10_ERR_*` when the peer ended.
+typedef void (*F10PathCb)(void *ctx, int32_t status, const struct F10Path *path);
+
+// Creates a peer whose reactor thread delivers events to `cb`. `stun_url` is null or a validated
+// `stun:host[:port]` (UTF-8) for server-reflexive candidates; one that doesn't parse or resolve
+// costs only those candidates.
 //
 // # Safety
-// `peer` must be writable; `ctx` must stay valid until `F10_EVENT_CLOSED`.
+// `stun_url` must be null or NUL-terminated; `peer` must be writable; `ctx` must stay valid until
+// `F10_EVENT_CLOSED`.
 int32_t f10_peer_new(const char *stun_url, F10EventCb cb, void *ctx, uint64_t *peer);
 
-// Binds the host sockets; `F10_EVENT_GATHER` with `F10_FLAG_COMPLETE` follows.
+// Binds the host sockets and queries the STUN server: `F10_EVENT_GATHER` with `F10_FLAG_SRFLX`
+// follows per server-reflexive candidate added, then one with `F10_FLAG_COMPLETE` (at once
+// without STUN, at the latest 1.5 s after this call).
 int32_t f10_peer_start_gathering(uint64_t peer);
 
 // Once per peer. The reactor answers through `cb` with the offer SDP (the "rpc" channel and the
@@ -121,6 +154,21 @@ int32_t f10_peer_open_channel(uint64_t peer, uint8_t chan);
 // # Safety
 // `data` must be valid for `len` bytes.
 int32_t f10_peer_send(uint64_t peer, uint8_t chan, uint8_t binary, const uint8_t *data, size_t len);
+
+// Bytes `f10_peer_send` accepted on `chan` that have not left the SCTP buffer yet. Includes a
+// message as soon as `f10_peer_send` returns. 0 for an unknown peer or channel.
+uint64_t f10_peer_buffered(uint64_t peer, uint8_t chan);
+
+// `F10_EVENT_BUFFERED_LOW` fires on `chan` when its buffered amount falls from above `bytes` to
+// at or below it (default 0).
+int32_t f10_peer_set_low_threshold(uint64_t peer, uint8_t chan, uint64_t bytes);
+
+// The selected candidate pair with each end typed, through `cb` on the peer's thread (from the
+// stats str0m reports every second).
+//
+// # Safety
+// `ctx` must stay valid until `cb` is called (exactly once, also if the peer ends first).
+int32_t f10_peer_selected_path(uint64_t peer, F10PathCb cb, void *ctx);
 
 // Asynchronous; `F10_EVENT_CHANNEL_CLOSED` per open channel and `F10_EVENT_CLOSED` follow.
 int32_t f10_peer_close(uint64_t peer);

@@ -3,16 +3,20 @@
 mod channels;
 mod fingerprint;
 pub(crate) mod gather;
+pub(crate) mod path;
 mod reactor;
+mod stun;
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use crate::net::sys::WakePipe;
 
 use fingerprint::answer_fingerprint_ok;
+pub use path::{CandidateType, PathEnd, SelectedPath};
 
 /// Channel ids, as the sidecar numbers them.
 pub const CHAN_RPC: u8 = 1;
@@ -37,15 +41,19 @@ pub enum FailReason {
     /// The answer was refused (no sha-256 fingerprint, or str0m rejected it).
     Answer = 6,
     Internal = 7,
+    /// More than 16 MiB queued on a channel in front of str0m (a sender ignoring backpressure).
+    Overflow = 8,
 }
 
 pub enum PeerEvent<'a> {
-    /// Gathering progress. 2a gathers host candidates only, so this is one `complete`.
+    /// Gathering progress: one `srflx` per server-reflexive candidate added, then one `complete`.
     Gather {
         srflx: bool,
         complete: bool,
     },
     ChannelOpen(u8),
+    /// The channel's buffered amount fell from above its low threshold to at or below it.
+    BufferedLow(u8),
     Message {
         chan: u8,
         binary: bool,
@@ -60,6 +68,8 @@ pub enum PeerEvent<'a> {
 
 pub type EventSink = Box<dyn FnMut(PeerEvent<'_>) + Send>;
 pub type OfferReply = Box<dyn FnOnce(Result<String, FailReason>) + Send>;
+/// The typed selected pair (None before the first stats tick after connecting), or the peer ended.
+pub type PathReply = Box<dyn FnOnce(Result<Option<SelectedPath>, FailReason>) + Send>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerError {
@@ -76,10 +86,13 @@ pub enum PeerError {
     Io,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct PeerOptions {
     /// Gather loopback addresses too (tests on a host without another usable address).
     pub loopback: bool,
+    /// A `stun:host[:port]` URL for server-reflexive candidates. One that doesn't parse or resolve
+    /// costs only the srflx candidates.
+    pub stun: Option<String>,
 }
 
 pub(crate) enum Cmd {
@@ -92,6 +105,13 @@ pub(crate) enum Cmd {
         binary: bool,
         data: Vec<u8>,
     },
+    SetThreshold {
+        chan: u8,
+        bytes: u64,
+    },
+    SelectedPath(PathReply),
+    /// The STUN server's addresses (empty if the name didn't resolve).
+    StunResolved(Vec<SocketAddr>),
     Close,
     Fail(FailReason),
     #[cfg(feature = "test-hooks")]
@@ -107,23 +127,34 @@ pub(crate) struct Shared {
     offer_requested: AtomicBool,
     answered: AtomicBool,
     http_requested: AtomicBool,
+    /// The exact buffered amount per channel id (index 0 unused); see `channels.rs`.
+    buffered: [AtomicU64; 3],
 }
 
 impl Shared {
     fn push(&self, cmd: Cmd) -> Result<(), PeerError> {
-        if self.ended.load(Ordering::Acquire) {
-            return Err(PeerError::Closed);
+        {
+            // `ended` is checked under the lock `end` sets it under, so a command is either
+            // refused or seen by the reactor (a reply callback is never lost).
+            let mut cmds = self.cmds.lock().unwrap_or_else(|e| e.into_inner());
+            if self.ended.load(Ordering::Acquire) {
+                return Err(PeerError::Closed);
+            }
+            cmds.push_back(cmd);
         }
-        self.cmds
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push_back(cmd);
         self.wake.wake();
         Ok(())
     }
 
     pub(crate) fn take_cmds(&self) -> VecDeque<Cmd> {
         std::mem::take(&mut *self.cmds.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Marks the peer ended and returns the commands nobody will apply.
+    pub(crate) fn end(&self) -> VecDeque<Cmd> {
+        let mut cmds = self.cmds.lock().unwrap_or_else(|e| e.into_inner());
+        self.ended.store(true, Ordering::Release);
+        std::mem::take(&mut *cmds)
     }
 }
 
@@ -142,6 +173,7 @@ impl Peer {
             offer_requested: AtomicBool::new(false),
             answered: AtomicBool::new(false),
             http_requested: AtomicBool::new(false),
+            buffered: Default::default(),
         });
         let thread = reactor::spawn(shared.clone(), options, sink).map_err(|_| PeerError::Io)?;
         Ok(Peer {
@@ -204,11 +236,40 @@ impl Peer {
         if self.shared.open.load(Ordering::Acquire) & (1 << chan) == 0 {
             return Err(PeerError::NotOpen);
         }
-        self.shared.push(Cmd::Send {
+        // Before queueing, so a read right after `send` already includes it.
+        let len = data.len() as u64;
+        self.shared.buffered[chan as usize].fetch_add(len, Ordering::AcqRel);
+        let pushed = self.shared.push(Cmd::Send {
             chan,
             binary,
             data: data.to_vec(),
-        })
+        });
+        if pushed.is_err() {
+            // Never queued, so the reactor will never subtract it.
+            self.shared.buffered[chan as usize].fetch_sub(len, Ordering::AcqRel);
+        }
+        pushed
+    }
+
+    /// Bytes `send` accepted on `chan` that have not left str0m's buffer yet (0 for a bad channel).
+    pub fn buffered(&self, chan: u8) -> u64 {
+        match chan {
+            CHAN_RPC | CHAN_HTTP => self.shared.buffered[chan as usize].load(Ordering::Acquire),
+            _ => 0,
+        }
+    }
+
+    /// `BufferedLow` fires when the buffered amount falls from above `bytes` to at or below it.
+    pub fn set_low_threshold(&self, chan: u8, bytes: u64) -> Result<(), PeerError> {
+        if chan != CHAN_RPC && chan != CHAN_HTTP {
+            return Err(PeerError::BadChannel);
+        }
+        self.shared.push(Cmd::SetThreshold { chan, bytes })
+    }
+
+    /// The typed selected candidate pair, through `reply` on the reactor thread.
+    pub fn selected_path(&self, reply: PathReply) -> Result<(), PeerError> {
+        self.shared.push(Cmd::SelectedPath(reply))
     }
 
     /// Asynchronous: the closing events follow on the reactor thread. Closing an ended peer is a

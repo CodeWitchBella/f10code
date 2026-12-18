@@ -106,18 +106,36 @@ fn connects_with_pion_answering_passive() {
 
 #[test]
 fn moves_64_mib_each_way_in_64_kib_messages() {
-    let Some((native, mut sidecar)) = connect(AnswerSetup::Active) else {
+    let Some((mut native, mut sidecar)) = connect(AnswerSetup::Active) else {
         return;
     };
     const TOTAL: usize = 64 * 1024 * 1024;
     const PART: usize = 64 * 1024;
+    // Like JS: pause above 1 MiB buffered, resume on BufferedLow at 256 KiB.
+    const PAUSE: u64 = 1024 * 1024;
+    const LOW: u64 = 256 * 1024;
     let part = vec![b'x'; PART];
+    assert_eq!(
+        f10_peer_set_low_threshold(native.handle, F10_CHAN_RPC, LOW),
+        F10_OK
+    );
     native.count_messages(true);
     let start = Instant::now();
+    let mut pauses = 0;
     for _ in 0..TOTAL / PART {
         sidecar.write(T_SEND_BIN, F10_CHAN_RPC, &part);
+        let before = native.buffered(F10_CHAN_RPC);
         assert_eq!(native.send(F10_CHAN_RPC, true, &part), F10_OK);
+        assert!(native.buffered(F10_CHAN_RPC) <= before + PART as u64);
+        if native.buffered(F10_CHAN_RPC) > PAUSE {
+            pauses += 1;
+            // A dip below LOW while still sending fires too; that event may be the one seen here.
+            while native.buffered(F10_CHAN_RPC) > PAUSE {
+                native.expect(|e| *e == Ev::Low(F10_CHAN_RPC));
+            }
+        }
     }
+    assert!(pauses > 0);
     let mut got = 0usize;
     let deadline = Instant::now() + Duration::from_secs(120);
     while got < TOTAL {
@@ -135,6 +153,11 @@ fn moves_64_mib_each_way_in_64_kib_messages() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(native.counted(), (TOTAL as u64, (TOTAL / PART) as u64));
+    let deadline = Instant::now() + WAIT;
+    while native.buffered(F10_CHAN_RPC) != 0 {
+        assert!(Instant::now() < deadline, "buffered never drained");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     eprintln!(
         "64 MiB each way (concurrently) in {} ms",
         start.elapsed().as_millis()
