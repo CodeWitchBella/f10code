@@ -106,18 +106,16 @@ export const saveRtcStun = Effect.fn("clientRuntime.connection.saveRtcStun")(fun
   clientKid: string,
   stun: string | undefined,
 ) {
-  const stored = yield* storedRtcProfile(profiles, connectionId, clientKid);
-  if (Option.isNone(stored)) return;
-  const { connectionId: id, environmentId, label, rtc } = stored.value;
-  const { stun: _previous, ...rest } = rtc;
-  yield* profiles.put(
-    new RtcConnectionProfile({
-      connectionId: id,
-      environmentId,
-      label,
+  yield* profiles.update(connectionId, (profile) => {
+    if (!isRtcProfile(profile) || profile.rtc.clientKid !== clientKid) return profile;
+    const { stun: _previous, ...rest } = profile.rtc;
+    return new RtcConnectionProfile({
+      connectionId: profile.connectionId,
+      environmentId: profile.environmentId,
+      label: profile.label,
       rtc: stun === undefined ? rest : { ...rest, stun },
-    }),
-  );
+    });
+  });
 });
 
 /**

@@ -354,6 +354,12 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
         next.delete(connectionId);
         return next;
       }),
+    update: (connectionId, f) =>
+      Ref.update(storedProfiles, (current) => {
+        const profile = current.get(connectionId);
+        if (profile === undefined) return current;
+        return new Map(current).set(connectionId, f(profile));
+      }),
   });
   const credentialStore = ConnectionCredentialStore.ConnectionCredentialStore.of({
     get: (connectionId) =>

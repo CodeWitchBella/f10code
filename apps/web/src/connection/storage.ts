@@ -884,6 +884,13 @@ export const layer = Layer.effectContext(
             connectionId,
           ),
         })),
+      update: (connectionId, f) =>
+        catalog.update((document) => ({
+          ...document,
+          profiles: document.profiles.map((value) =>
+            value.connectionId === connectionId ? f(value) : value,
+          ),
+        })),
     });
     const credentialStore = CredentialStore.make({
       get: (connectionId) =>

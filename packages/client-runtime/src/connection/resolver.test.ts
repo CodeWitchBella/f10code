@@ -76,6 +76,11 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
     get: (connectionId) => Effect.succeed(Option.fromNullishOr(profiles.get(connectionId))),
     put: (profile) => Effect.sync(() => void profiles.set(profile.connectionId, profile)),
     remove: (connectionId) => Effect.sync(() => void profiles.delete(connectionId)),
+    update: (connectionId, f) =>
+      Effect.sync(() => {
+        const profile = profiles.get(connectionId);
+        if (profile !== undefined) profiles.set(connectionId, f(profile));
+      }),
   });
   const credentialStore = ConnectionCredentialStore.ConnectionCredentialStore.of({
     get: (connectionId) => Effect.succeed(Option.fromNullishOr(credentials.get(connectionId))),
@@ -237,6 +242,11 @@ describe("ConnectionResolver", () => {
         get: (id) => Effect.succeed(Option.fromNullishOr(stored.get(id))),
         put: (profile) => Effect.sync(() => void stored.set(profile.connectionId, profile)),
         remove: (id) => Effect.sync(() => void stored.delete(id)),
+        update: (id, f) =>
+          Effect.sync(() => {
+            const profile = stored.get(id);
+            if (profile !== undefined) stored.set(id, f(profile));
+          }),
       });
       const stun = "stun:stun.example.test:443";
 
@@ -396,6 +406,7 @@ describe("ConnectionResolver", () => {
                 savedProfile = value;
               }),
             remove: () => Effect.die("unused"),
+            update: () => Effect.die("unused"),
           },
           prepareSsh: () =>
             Effect.succeed({

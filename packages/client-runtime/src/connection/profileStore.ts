@@ -13,6 +13,11 @@ export class ConnectionProfileStore extends Context.Service<
     ) => Effect.Effect<Option.Option<ConnectionProfile>, ConnectionAttemptError>;
     readonly put: (profile: ConnectionProfile) => Effect.Effect<void, ConnectionAttemptError>;
     readonly remove: (connectionId: string) => Effect.Effect<void, ConnectionAttemptError>;
+    /** Replaces the stored profile with `f(profile)`, atomically with other writes; no-op if absent. */
+    readonly update: (
+      connectionId: string,
+      f: (profile: ConnectionProfile) => ConnectionProfile,
+    ) => Effect.Effect<void, ConnectionAttemptError>;
   }
 >()("@t3tools/client-runtime/connection/profileStore/ConnectionProfileStore") {}
 

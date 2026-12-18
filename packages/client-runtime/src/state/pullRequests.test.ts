@@ -632,6 +632,7 @@ it.effect.each(
             get: () => read,
             put: () => Effect.die("unused"),
             remove: () => Effect.die("unused"),
+            update: () => Effect.die("unused"),
           }),
         );
     expect(calls).toEqual(
