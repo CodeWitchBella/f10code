@@ -1,7 +1,9 @@
 // Dev-only checks of the F10Rtc native module (modules/f10-rtc) on a device: crypto round trips,
-// and a data-channel echo through an answerer that the developer runs (see RtcSmokeScreen).
-import type { F10Rtc, F10RtcEvent, F10RtcPeer } from "@t3tools/mobile-f10-rtc-native";
+// the key vault across restarts, and a data-channel echo through an answerer that the developer runs (see RtcSmokeScreen).
+import type { F10Rtc, F10RtcEvent, F10RtcKeys, F10RtcPeer } from "@t3tools/mobile-f10-rtc-native";
 import { NitroModules } from "react-native-nitro-modules";
+
+import { removeOrphanRtcKeys, rtcKeyAlias } from "../../rtc/rtcKeyVault";
 
 export interface SmokeResult {
   readonly name: string;
@@ -123,10 +125,83 @@ export async function runCryptoSmoke(report: Report) {
     return "SHA-256(abc) matches";
   });
   await check(report, "network fingerprint", async () => rtc.networkFingerprint().slice(0, 16));
-  await check(report, "key vault seam", async () => {
-    expect(await rejects(rtc.loadKeys("f10.rtc.v1.smoke")), "vault answered before step 5b");
-    return "rejects until step 5b";
-  });
+}
+
+// The vault checks span app restarts, so each is its own step: store, kill the app, load.
+const PERSIST_ID = "smoke-persist";
+const ORPHAN_ID = "smoke-orphan";
+const FOREIGN_ALIAS = "smoke.not-ours";
+
+/** Hex SHA-256 of the signing key: the same key gives the same value across restarts. */
+const kidOf = async (rtc: F10Rtc, keys: F10RtcKeys) =>
+  hex(await rtc.digest("SHA-256", keys.sigPublicKey)).slice(0, 32);
+
+export type VaultStep = "store" | "load" | "delete" | "plant-orphan" | "cleanup";
+
+export async function runVaultSmoke(report: Report, step: VaultStep) {
+  const rtc = loadRtc();
+  if (!rtc) {
+    report({ name: "module", ok: false, detail: "F10Rtc is not in this build" });
+    return;
+  }
+  const alias = rtcKeyAlias(PERSIST_ID);
+  switch (step) {
+    case "store":
+      await check(report, "vault store", async () => {
+        const keys = await rtc.generateKeys();
+        await rtc.storeKeys(alias, keys);
+        const loaded = await rtc.loadKeys(alias);
+        expect(loaded !== undefined, "stored keys did not load");
+        const kid = await kidOf(rtc, keys);
+        expect((await kidOf(rtc, loaded)) === kid, "loaded keys differ");
+        return `kid ${kid}`;
+      });
+      return;
+    case "load":
+      await check(report, "vault load", async () => {
+        const keys = await rtc.loadKeys(alias);
+        expect(keys !== undefined, "no stored keys");
+        const signature = await rtc.sign(keys, buffer(bytes("after restart")));
+        expect(
+          await rtc.verify(keys.sigPublicKey, buffer(bytes("after restart")), signature),
+          "loaded keys do not sign",
+        );
+        return `kid ${await kidOf(rtc, keys)}`;
+      });
+      return;
+    case "delete":
+      await check(report, "vault delete", async () => {
+        await rtc.deleteKeys(alias);
+        expect((await rtc.loadKeys(alias)) === undefined, "deleted keys still load");
+        expect(!(await rtc.listKeyAliases()).includes(alias), "deleted alias still listed");
+        await rtc.deleteKeys(alias);
+        return "gone; deleting again is a no-op";
+      });
+      return;
+    case "plant-orphan":
+      await check(report, "vault plant orphan", async () => {
+        const keys = await rtc.generateKeys();
+        await rtc.storeKeys(rtcKeyAlias(ORPHAN_ID), keys);
+        await rtc.storeKeys(FOREIGN_ALIAS, keys);
+        return `aliases: ${[...(await rtc.listKeyAliases())].sort().join(", ")}`;
+      });
+      return;
+    case "cleanup":
+      await check(report, "vault cleanup", async () => {
+        const before = await rtc.listKeyAliases();
+        const removed = await removeOrphanRtcKeys(rtc, [PERSIST_ID]);
+        const after = await rtc.listKeyAliases();
+        expect(!after.includes(rtcKeyAlias(ORPHAN_ID)), "orphan survived");
+        expect(
+          after.includes(FOREIGN_ALIAS) === before.includes(FOREIGN_ALIAS),
+          "touched a foreign alias",
+        );
+        expect(after.includes(alias) === before.includes(alias), "touched a cataloged alias");
+        await rtc.deleteKeys(FOREIGN_ALIAS);
+        return `removed [${removed.join(", ")}], kept [${[...after].sort().join(", ")}]`;
+      });
+      return;
+  }
 }
 
 /** A peer whose events are drained into waiters. */

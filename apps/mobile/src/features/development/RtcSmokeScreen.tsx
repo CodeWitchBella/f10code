@@ -6,7 +6,21 @@ import { AppBar } from "../../components/ui/AppBar";
 import { AppText, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { runCryptoSmoke, runSendSmoke, type SmokeResult } from "./rtcSmoke";
+import {
+  runCryptoSmoke,
+  runSendSmoke,
+  runVaultSmoke,
+  type SmokeResult,
+  type VaultStep,
+} from "./rtcSmoke";
+
+const VAULT_STEPS: ReadonlyArray<VaultStep> = [
+  "store",
+  "load",
+  "delete",
+  "plant-orphan",
+  "cleanup",
+];
 
 // Dev builds only (f10code-dev://dev/rtc). The send test needs an answerer that echoes every
 // message, reachable from the device (e.g. through `adb reverse`).
@@ -34,6 +48,16 @@ export function RtcSmokeScreen() {
       <AppBar title="RTC smoke test" onBack={() => navigation.goBack()} />
       <ScreenScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}>
         <Button label="Run crypto checks" disabled={running} onPress={() => run(runCryptoSmoke)} />
+        <View className="flex-row flex-wrap gap-2">
+          {VAULT_STEPS.map((step) => (
+            <Button
+              key={step}
+              label={`Vault ${step}`}
+              disabled={running}
+              onPress={() => run((report) => runVaultSmoke(report, step))}
+            />
+          ))}
+        </View>
         <AppTextInput
           value={answererUrl}
           onChangeText={setAnswererUrl}
