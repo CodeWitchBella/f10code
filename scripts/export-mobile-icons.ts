@@ -3,6 +3,7 @@
 // Renders the mobile app's icons and marks from F10 Code's icon sources (assets/f10*/icon.svg).
 // iOS masks the corners itself and rejects transparency, so its icons are full bleed and opaque.
 // Android masks a 72dp safe area inside 108dp, so its adaptive foreground is the glyph alone.
+// The welcome artwork's mark is the glyph, and its still fallback is the motion's last frame.
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -13,6 +14,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import sharp from "sharp";
 
+import { duration, layers, motion } from "../packages/client-runtime/src/welcomeMotion.ts";
+
 const ADAPTIVE_CANVAS = 432;
 const NOTIFICATION_CANVAS = 96;
 const IOS_CANVAS = 1024;
@@ -22,6 +25,10 @@ const ADAPTIVE_GLYPH_FRACTION = 0.56;
 const NOTIFICATION_GLYPH_FRACTION = 0.92;
 const DEVELOPMENT_BACKGROUND = "#347FF8";
 const OUTPUT_DIRECTORY = "apps/mobile/assets";
+const WELCOME_DIRECTORY = `${OUTPUT_DIRECTORY}/welcome-motion`;
+// welcomeMotion.ts lays out a 640-unit-wide illustration; its images are drawn at 3x.
+const WELCOME_SCALE = 3;
+const WELCOME_MARK = { width: 420, height: 324, glyphFraction: 0.8 };
 
 export class MobileIconRenderError extends Schema.TaggedError<MobileIconRenderError>()(
   "MobileIconRenderError",
@@ -52,6 +59,53 @@ const fullBleed = (icon: string) =>
   );
 
 const withoutGlyph = (icon: string) => icon.replace(/<path d="[^"]+"[^>]*\/>/, "");
+
+const gradientDefs = (icon: string) => {
+  const defs = icon.match(/<defs>[\s\S]*?<\/defs>/)?.[0];
+  if (defs === undefined) throw new Error("assets/f10/icon.svg has no gradient");
+  return defs;
+};
+
+const welcomeMarkSvg = (icon: string, d: string) => {
+  const { width, height, glyphFraction } = WELCOME_MARK;
+  const scale = (width * glyphFraction) / GLYPH.width;
+  const tx = (width - GLYPH.width * scale) / 2 - GLYPH.x * scale;
+  const ty = (height - GLYPH.height * scale) / 2 - GLYPH.y * scale;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${gradientDefs(icon)}<path d="${d}" transform="translate(${tx.toFixed(3)} ${ty.toFixed(3)}) scale(${scale.toFixed(4)})" fill="url(#g)"/></svg>`;
+};
+
+const welcomeStill = (images: Record<(typeof layers)[number]["name"], Buffer>) =>
+  Effect.tryPromise({
+    try: async () => {
+      const overlays: Array<{ input: Buffer; left: number; top: number }> = [];
+      for (const layer of layers) {
+        if (layer.name === "horizon") continue;
+        const frame = motion(layer, duration);
+        if (frame.opacity <= 0) continue;
+        const width = Math.max(1, Math.round(layer.width * frame.scaleX * WELCOME_SCALE));
+        const height = Math.max(1, Math.round(layer.height * frame.scaleY * WELCOME_SCALE));
+        const image = await sharp(images[layer.name])
+          .resize(width, height, { fit: "fill" })
+          .rotate((frame.rotation * 180) / Math.PI, { background: "#0000" })
+          .ensureAlpha()
+          .linear([1, 1, 1, frame.opacity], [0, 0, 0, 0])
+          .png()
+          .toBuffer({ resolveWithObject: true });
+        const centerX = (frame.x + layer.width / 2) * WELCOME_SCALE;
+        const centerY = (frame.y + layer.height / 2) * WELCOME_SCALE;
+        overlays.push({
+          input: image.data,
+          left: Math.round(centerX - image.info.width / 2),
+          top: Math.round(centerY - image.info.height / 2),
+        });
+      }
+      return sharp(images.horizon)
+        .composite(overlays)
+        .jpeg({ quality: 86, progressive: true })
+        .toBuffer();
+    },
+    catch: (cause) => new MobileIconRenderError({ layer: "welcome", cause }),
+  });
 
 const rasterize = (layer: string, svg: string, size: number, opaque = false) =>
   Effect.tryPromise({
@@ -85,6 +139,23 @@ const exportMobileIcons = Effect.gen(function* () {
   // A wide viewBox, as the iOS widgets draw the mark into a 3:2 frame.
   const widgetHeight = (GLYPH.width * 2) / 3;
   const widgetMark = `<svg viewBox="${GLYPH.x} ${GLYPH.y + GLYPH.height / 2 - widgetHeight / 2} ${GLYPH.width} ${widgetHeight}" fill="none" xmlns="http://www.w3.org/2000/svg">\n<path d="${d}" fill="black"/>\n</svg>\n`;
+  const welcomeMark = yield* Effect.tryPromise({
+    try: () =>
+      sharp(Buffer.from(welcomeMarkSvg(release, d)))
+        .png()
+        .toBuffer(),
+    catch: (cause) => new MobileIconRenderError({ layer: "welcome-mark", cause }),
+  });
+  const welcomeLayer = (name: string) =>
+    fs.readFile(path.join(repositoryRoot, WELCOME_DIRECTORY, name)).pipe(Effect.map(Buffer.from));
+  const welcome = yield* welcomeStill({
+    horizon: yield* welcomeLayer("horizon.jpg"),
+    orbits: yield* welcomeLayer("orbits.png"),
+    light: yield* welcomeLayer("light.png"),
+    trail: yield* welcomeLayer("trail.png"),
+    spark: yield* welcomeLayer("spark.png"),
+    mark: welcomeMark,
+  });
   const outputs = [
     ["ios-icon.png", yield* rasterize("ios", fullBleed(release), IOS_CANVAS, true)],
     ["ios-icon-nightly.png", yield* rasterize("ios-nightly", fullBleed(nightly), IOS_CANVAS, true)],
@@ -104,6 +175,8 @@ const exportMobileIcons = Effect.gen(function* () {
       ),
     ],
     ["widget/T3Mark.svg", widgetMark],
+    ["welcome-motion/mark.png", welcomeMark],
+    ["welcome.jpg", welcome],
   ] as const;
   for (const [name, contents] of outputs) {
     yield* fs.writeFile(
