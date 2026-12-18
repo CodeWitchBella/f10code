@@ -27,6 +27,8 @@ pub struct Answerer {
     pub answer: String,
     pub rx: Receiver<AEv>,
     stop: Arc<AtomicBool>,
+    /// While set the answerer reads nothing (so nothing the native peer sent is acknowledged).
+    pub paused: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -55,11 +57,14 @@ impl Answerer {
         let (tx, rx) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stop2 = stop.clone();
-        let thread = std::thread::spawn(move || run(rtc, socket, local, tx, stop2));
+        let paused = Arc::new(AtomicBool::new(false));
+        let paused2 = paused.clone();
+        let thread = std::thread::spawn(move || run(rtc, socket, local, tx, stop2, paused2));
         Answerer {
             answer,
             rx,
             stop,
+            paused,
             thread: Some(thread),
         }
     }
@@ -92,10 +97,15 @@ fn run(
     local: std::net::SocketAddr,
     tx: Sender<AEv>,
     stop: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
 ) {
     let mut buf = vec![0u8; 4096];
     let mut reported = false;
     while !stop.load(Ordering::Relaxed) {
+        if paused.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(5));
+            continue;
+        }
         let timeout = match rtc.poll_output() {
             Ok(Output::Timeout(t)) => t,
             Ok(Output::Transmit(t)) => {

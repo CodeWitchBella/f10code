@@ -5,7 +5,7 @@
 pub mod answerer;
 pub mod sidecar;
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ pub enum Ev {
         flags: u8,
     },
     Open(u8),
+    Low(u8),
     Msg {
         chan: u8,
         binary: bool,
@@ -40,6 +41,7 @@ unsafe extern "C" fn on_event(ctx: *mut c_void, ev: *const F10Event) {
     let event = match ev.kind {
         F10_EVENT_GATHER => Ev::Gather { flags: ev.flags },
         F10_EVENT_CHANNEL_OPEN => Ev::Open(ev.chan),
+        F10_EVENT_BUFFERED_LOW => Ev::Low(ev.chan),
         F10_EVENT_MESSAGE => {
             if let Some((bytes, messages)) = ctx.count.lock().unwrap().as_mut() {
                 *bytes += ev.len as u64;
@@ -75,6 +77,31 @@ unsafe extern "C" fn on_sdp(ctx: *mut c_void, status: i32, sdp: *const c_char, l
     let _ = tx.send(result);
 }
 
+/// One end of the selected pair: (F10_CANDIDATE_*, "ip:port").
+pub type End = (u8, String);
+
+unsafe extern "C" fn on_path(ctx: *mut c_void, status: i32, path: *const F10Path) {
+    let tx = unsafe { Box::from_raw(ctx as *mut Sender<Result<Option<(End, End)>, i32>>) };
+    let end = |e: &F10PathEnd| {
+        let ip = unsafe { CStr::from_ptr(e.ip.as_ptr()) }.to_str().unwrap();
+        let addr = if ip.contains(':') {
+            format!("[{ip}]:{}", e.port)
+        } else {
+            format!("{ip}:{}", e.port)
+        };
+        (e.kind, addr)
+    };
+    let result = if status != F10_OK {
+        Err(status)
+    } else if path.is_null() {
+        Ok(None)
+    } else {
+        let p = unsafe { &*path };
+        Ok(Some((end(&p.local), end(&p.remote))))
+    };
+    let _ = tx.send(result);
+}
+
 pub struct Native {
     pub handle: u64,
     rx: Receiver<Ev>,
@@ -88,13 +115,21 @@ pub const WAIT: Duration = Duration::from_secs(15);
 
 impl Native {
     pub fn new() -> Native {
+        Native::with_stun(None)
+    }
+
+    pub fn with_stun(stun: Option<&str>) -> Native {
         let (tx, rx) = channel();
+        let stun = stun.map(|s| CString::new(s).unwrap());
+        let stun_ptr = stun.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
         let ctx = Box::into_raw(Box::new(Ctx {
             tx: Mutex::new(tx),
             count: Mutex::new(None),
         }));
         let mut handle = 0;
-        let rc = unsafe { f10_test_peer_new_loopback(Some(on_event), ctx.cast(), &mut handle) };
+        let rc = unsafe {
+            f10_test_peer_new_loopback(stun_ptr, Some(on_event), ctx.cast(), &mut handle)
+        };
         assert_eq!(rc, F10_OK);
         Native {
             handle,
@@ -128,6 +163,33 @@ impl Native {
 
     pub fn send(&self, chan: u8, binary: bool, data: &[u8]) -> i32 {
         unsafe { f10_peer_send(self.handle, chan, binary as u8, data.as_ptr(), data.len()) }
+    }
+
+    pub fn buffered(&self, chan: u8) -> u64 {
+        f10_peer_buffered(self.handle, chan)
+    }
+
+    pub fn selected_path(&self) -> Result<Option<(End, End)>, i32> {
+        let (tx, rx) = channel::<Result<Option<(End, End)>, i32>>();
+        let ctx = Box::into_raw(Box::new(tx));
+        let rc = unsafe { f10_peer_selected_path(self.handle, Some(on_path), ctx.cast()) };
+        if rc != F10_OK {
+            drop(unsafe { Box::from_raw(ctx) });
+            return Err(rc);
+        }
+        rx.recv_timeout(WAIT).expect("path callback")
+    }
+
+    /// Polls `selected_path` until the first stats tick reports a pair.
+    pub fn wait_path(&self) -> (End, End) {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(p) = self.selected_path().expect("path") {
+                return p;
+            }
+            assert!(Instant::now() < deadline, "no selected pair");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     pub fn count_messages(&self, on: bool) {

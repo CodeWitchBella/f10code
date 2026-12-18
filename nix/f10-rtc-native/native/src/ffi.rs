@@ -3,12 +3,14 @@
 //! opaque u64s from a table, never pointers.
 
 use std::collections::HashMap;
-use std::ffi::{c_char, c_void};
+use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::peer::{FailReason, Peer, PeerError, PeerEvent, PeerOptions};
+use crate::peer::{
+    CandidateType, FailReason, PathEnd, Peer, PeerError, PeerEvent, PeerOptions, SelectedPath,
+};
 
 pub const F10_OK: i32 = 0;
 pub const F10_ERR_PANIC: i32 = -1;
@@ -24,7 +26,7 @@ pub const F10_ERR_IO: i32 = -9;
 pub const F10_EVENT_GATHER: u8 = 1;
 pub const F10_EVENT_CHANNEL_OPEN: u8 = 2;
 pub const F10_EVENT_MESSAGE: u8 = 3;
-/// Reserved for the exact buffered amount (not emitted yet).
+/// The channel's buffered amount fell from above its low threshold to at or below it.
 pub const F10_EVENT_BUFFERED_LOW: u8 = 4;
 pub const F10_EVENT_CHANNEL_CLOSED: u8 = 5;
 pub const F10_EVENT_FAILED: u8 = 6;
@@ -46,6 +48,13 @@ pub const F10_FAIL_REMOTE_CLOSED: u8 = 4;
 pub const F10_FAIL_PANIC: u8 = 5;
 pub const F10_FAIL_ANSWER: u8 = 6;
 pub const F10_FAIL_INTERNAL: u8 = 7;
+/// More than 16 MiB queued on one channel in front of the SCTP buffer.
+pub const F10_FAIL_OVERFLOW: u8 = 8;
+
+pub const F10_CANDIDATE_HOST: u8 = 1;
+pub const F10_CANDIDATE_SRFLX: u8 = 2;
+pub const F10_CANDIDATE_PRFLX: u8 = 3;
+pub const F10_CANDIDATE_RELAY: u8 = 4;
 
 // The header carries literals (cbindgen can't evaluate paths), so they are checked here.
 const _: () = {
@@ -58,6 +67,11 @@ const _: () = {
         F10_FAIL_PANIC == FailReason::Panic as u8 && F10_FAIL_ANSWER == FailReason::Answer as u8
     );
     assert!(F10_FAIL_INTERNAL == FailReason::Internal as u8);
+    assert!(F10_FAIL_OVERFLOW == FailReason::Overflow as u8);
+    assert!(F10_CANDIDATE_HOST == CandidateType::Host as u8);
+    assert!(F10_CANDIDATE_SRFLX == CandidateType::Srflx as u8);
+    assert!(F10_CANDIDATE_PRFLX == CandidateType::Prflx as u8);
+    assert!(F10_CANDIDATE_RELAY == CandidateType::Relay as u8);
 };
 
 /// A peer event. `data`/`len` (a message's bytes) are valid only during the callback.
@@ -82,6 +96,50 @@ pub type F10EventCb = Option<unsafe extern "C" fn(ctx: *mut c_void, ev: *const F
 /// The offer: `status` 0 with the SDP (valid only during the call), or a negative `F10_ERR_*`.
 pub type F10SdpCb =
     Option<unsafe extern "C" fn(ctx: *mut c_void, status: i32, sdp: *const c_char, len: usize)>;
+
+/// One end of the selected candidate pair.
+#[repr(C)]
+pub struct F10PathEnd {
+    /// `F10_CANDIDATE_*`.
+    pub kind: u8,
+    pub port: u16,
+    /// The IP address as text, NUL-terminated.
+    pub ip: [c_char; 46],
+}
+
+#[repr(C)]
+pub struct F10Path {
+    pub local: F10PathEnd,
+    pub remote: F10PathEnd,
+}
+
+/// The selected pair: `status` 0 with `path` (valid only during the call; null before the first
+/// stats tick after connecting), or a negative `F10_ERR_*` when the peer ended.
+pub type F10PathCb =
+    Option<unsafe extern "C" fn(ctx: *mut c_void, status: i32, path: *const F10Path)>;
+
+fn path_end(end: &PathEnd) -> F10PathEnd {
+    let mut ip = [0 as c_char; 46];
+    // At most 45 characters (an IPv4-mapped IPv6 address), so the NUL always fits.
+    for (dst, b) in ip
+        .iter_mut()
+        .zip(end.addr.ip().to_string().bytes().take(45))
+    {
+        *dst = b as c_char;
+    }
+    F10PathEnd {
+        kind: end.kind as u8,
+        port: end.addr.port(),
+        ip,
+    }
+}
+
+fn c_path(path: &SelectedPath) -> F10Path {
+    F10Path {
+        local: path_end(&path.local),
+        remote: path_end(&path.remote),
+    }
+}
 
 struct Ctx(*mut c_void);
 // SAFETY: the embedder promises its callback context may be used from the peer thread.
@@ -174,6 +232,7 @@ fn new_peer(options: PeerOptions, cb: F10EventCb, ctx: *mut c_void, out: *mut u6
                         | if complete { F10_FLAG_COMPLETE } else { 0 };
                 }
                 PeerEvent::ChannelOpen(chan) => (ev.kind, ev.chan) = (F10_EVENT_CHANNEL_OPEN, chan),
+                PeerEvent::BufferedLow(chan) => (ev.kind, ev.chan) = (F10_EVENT_BUFFERED_LOW, chan),
                 PeerEvent::Message { chan, binary, data } => {
                     (ev.kind, ev.chan) = (F10_EVENT_MESSAGE, chan);
                     ev.flags = if binary { F10_FLAG_BINARY } else { 0 };
@@ -206,11 +265,26 @@ fn new_peer(options: PeerOptions, cb: F10EventCb, ctx: *mut c_void, out: *mut u6
     })
 }
 
-/// Creates a peer whose reactor thread delivers events to `cb`. `stun_url` (a validated
-/// `stun:host[:port]`, or null) is reserved for srflx gathering and not used yet.
+/// # Safety
+/// `url` is null or a NUL-terminated string.
+unsafe fn stun_option(url: *const c_char) -> Result<Option<String>, i32> {
+    if url.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: the caller promises a NUL-terminated string.
+    let url = unsafe { CStr::from_ptr(url) };
+    url.to_str()
+        .map(|u| Some(u.to_owned()))
+        .map_err(|_| F10_ERR_INVALID)
+}
+
+/// Creates a peer whose reactor thread delivers events to `cb`. `stun_url` is null or a validated
+/// `stun:host[:port]` (UTF-8) for server-reflexive candidates; one that doesn't parse or resolve
+/// costs only those candidates.
 ///
 /// # Safety
-/// `peer` must be writable; `ctx` must stay valid until `F10_EVENT_CLOSED`.
+/// `stun_url` must be null or NUL-terminated; `peer` must be writable; `ctx` must stay valid until
+/// `F10_EVENT_CLOSED`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f10_peer_new(
     stun_url: *const c_char,
@@ -218,8 +292,21 @@ pub unsafe extern "C" fn f10_peer_new(
     ctx: *mut c_void,
     peer: *mut u64,
 ) -> i32 {
-    let _ = stun_url;
-    new_peer(PeerOptions::default(), cb, ctx, peer)
+    guard(|| {
+        // SAFETY: forwarded caller promise.
+        match unsafe { stun_option(stun_url) } {
+            Ok(stun) => new_peer(
+                PeerOptions {
+                    loopback: false,
+                    stun,
+                },
+                cb,
+                ctx,
+                peer,
+            ),
+            Err(code) => code,
+        }
+    })
 }
 
 /// Like `f10_peer_new`, also gathering loopback addresses. Tests only.
@@ -229,14 +316,31 @@ pub unsafe extern "C" fn f10_peer_new(
 #[cfg(feature = "test-hooks")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f10_test_peer_new_loopback(
+    stun_url: *const c_char,
     cb: F10EventCb,
     ctx: *mut c_void,
     peer: *mut u64,
 ) -> i32 {
-    new_peer(PeerOptions { loopback: true }, cb, ctx, peer)
+    guard(|| {
+        // SAFETY: forwarded caller promise.
+        match unsafe { stun_option(stun_url) } {
+            Ok(stun) => new_peer(
+                PeerOptions {
+                    loopback: true,
+                    stun,
+                },
+                cb,
+                ctx,
+                peer,
+            ),
+            Err(code) => code,
+        }
+    })
 }
 
-/// Binds the host sockets; `F10_EVENT_GATHER` with `F10_FLAG_COMPLETE` follows.
+/// Binds the host sockets and queries the STUN server: `F10_EVENT_GATHER` with `F10_FLAG_SRFLX`
+/// follows per server-reflexive candidate added, then one with `F10_FLAG_COMPLETE` (at once
+/// without STUN, at the latest 1.5 s after this call).
 #[unsafe(no_mangle)]
 pub extern "C" fn f10_peer_start_gathering(peer: u64) -> i32 {
     with_peer(peer, |p| p.start_gathering())
@@ -303,6 +407,50 @@ pub unsafe extern "C" fn f10_peer_send(
         return F10_ERR_INVALID;
     };
     with_peer(peer, |p| p.send(chan, binary != 0, data))
+}
+
+/// Bytes `f10_peer_send` accepted on `chan` that have not left the SCTP buffer yet. Includes a
+/// message as soon as `f10_peer_send` returns. 0 for an unknown peer or channel.
+#[unsafe(no_mangle)]
+pub extern "C" fn f10_peer_buffered(peer: u64, chan: u8) -> u64 {
+    catch_unwind(AssertUnwindSafe(|| {
+        lookup(peer).map_or(0, |p| p.buffered(chan))
+    }))
+    .unwrap_or(0)
+}
+
+/// `F10_EVENT_BUFFERED_LOW` fires on `chan` when its buffered amount falls from above `bytes` to
+/// at or below it (default 0).
+#[unsafe(no_mangle)]
+pub extern "C" fn f10_peer_set_low_threshold(peer: u64, chan: u8, bytes: u64) -> i32 {
+    with_peer(peer, |p| p.set_low_threshold(chan, bytes))
+}
+
+/// The selected candidate pair with each end typed, through `cb` on the peer's thread (from the
+/// stats str0m reports every second).
+///
+/// # Safety
+/// `ctx` must stay valid until `cb` is called (exactly once, also if the peer ends first).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn f10_peer_selected_path(peer: u64, cb: F10PathCb, ctx: *mut c_void) -> i32 {
+    let Some(cb) = cb else {
+        return F10_ERR_INVALID;
+    };
+    let ctx = Ctx(ctx);
+    with_peer(peer, move |p| {
+        p.selected_path(Box::new(move |result| {
+            let ctx = &ctx;
+            match result {
+                Ok(Some(path)) => {
+                    let path = c_path(&path);
+                    // SAFETY: the embedder's callback, with the context it registered.
+                    unsafe { cb(ctx.0, F10_OK, &path) }
+                }
+                Ok(None) => unsafe { cb(ctx.0, F10_OK, std::ptr::null()) },
+                Err(_) => unsafe { cb(ctx.0, F10_ERR_CLOSED, std::ptr::null()) },
+            }
+        }))
+    })
 }
 
 /// Asynchronous; `F10_EVENT_CHANNEL_CLOSED` per open channel and `F10_EVENT_CLOSED` follow.
