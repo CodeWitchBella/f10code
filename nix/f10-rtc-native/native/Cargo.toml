@@ -1,0 +1,22 @@
+[package]
+name = "f10-rtc-native"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# Test-only hooks (a command that panics inside the reactor or an FFI entry). Never in a shipped build.
+test-hooks = []
+
+[dependencies]
+str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys"] }
+libc = "=0.2.191"
+
+[dev-dependencies]
+f10-rtc-native = { path = ".", features = ["test-hooks"] }
