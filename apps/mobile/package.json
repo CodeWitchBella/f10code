@@ -46,7 +46,7 @@
     "sync:pierre-icons": "node scripts/sync-pierre-file-icons.mjs",
     "generate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-uniwind-themes.mts",
     "generate:highlights": "node scripts/generate-highlights.mts",
-    "generate:nitro": "cd modules/t3-highlights && nitrogen",
+    "generate:nitro": "cd modules/t3-highlights && nitrogen && cd ../f10-rtc && nitrogen",
     "eas-build-on-success": "node scripts/upload-sourcemaps.mts build",
     "test": "vp test run --project unit --project react"
   },
@@ -70,6 +70,7 @@
     "@react-navigation/native-stack": "7.21.0",
     "@t3tools/client-runtime": "workspace:*",
     "@t3tools/contracts": "workspace:*",
+    "@t3tools/mobile-f10-rtc-native": "file:./modules/f10-rtc",
     "@t3tools/mobile-highlights-native": "file:./modules/t3-highlights",
     "@t3tools/mobile-review-diff-native": "file:./modules/t3-review-diff",
     "@t3tools/mobile-source-text": "file:./modules/t3-source-text",
