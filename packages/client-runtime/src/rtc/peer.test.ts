@@ -1,6 +1,7 @@
-import { describe, expect, it } from "@effect/vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 
-import { rtcPathOf } from "./peer.ts";
+import { layerW3c, RtcPeerFactory, rtcPathOf } from "./peer.ts";
 
 const stats = (
   local: Record<string, unknown>,
@@ -67,9 +68,111 @@ describe("rtcPathOf", () => {
     },
   );
 
+  it.each([
+    ["a mapped private IPv4", "::ffff:192.168.1.20", "direct"],
+    ["a mapped public IPv4", "::ffff:203.0.113.7", "nat-traversal"],
+  ] as const)("reads prflx at %s by its IPv4", (_case, address, path) => {
+    expect(rtcPathOf(stats({ candidateType: "host" }, { candidateType: "prflx", address }))).toBe(
+      path,
+    );
+  });
+
   it("can't tell without a selected pair", () => {
     expect(rtcPathOf([{ id: "L", type: "local-candidate", candidateType: "srflx" }])).toBe(
       undefined,
     );
   });
+});
+
+const HOST = "a=candidate:1 1 udp 2122260223 192.168.1.20 50000 typ host\r\n";
+const SRFLX =
+  "a=candidate:2 1 udp 1686052607 203.0.113.7 50000 typ srflx raddr 0.0.0.0 rport 0\r\n";
+
+/** Gathers one host candidate when the offer is set; the test adds the rest. */
+class FakePeerConnection {
+  static last: FakePeerConnection | undefined;
+  localDescription: { sdp: string } | null = null;
+  iceGatheringState = "new";
+  connectionState = "new";
+  sctp = null;
+  private readonly listeners = new Map<string, Array<() => void>>();
+  constructor() {
+    FakePeerConnection.last = this;
+  }
+  createDataChannel() {
+    return { addEventListener: () => undefined, binaryType: "" } as never;
+  }
+  createOffer() {
+    return Promise.resolve({ type: "offer", sdp: "v=0\r\n" });
+  }
+  setLocalDescription() {
+    this.iceGatheringState = "gathering";
+    this.localDescription = { sdp: `v=0\r\n${HOST}` };
+    return Promise.resolve();
+  }
+  setRemoteDescription() {
+    return Promise.resolve();
+  }
+  addEventListener(type: string, listener: () => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  getStats() {
+    return Promise.resolve({ values: () => [] });
+  }
+  close() {}
+  addCandidate(line: string) {
+    this.localDescription = { sdp: `${this.localDescription!.sdp}${line}` };
+    for (const listener of this.listeners.get("icecandidate") ?? []) listener();
+  }
+}
+
+describe("createOffer", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const advance = (ms: number) => Effect.promise(() => vi.advanceTimersByTimeAsync(ms));
+  const offer = Effect.fn(function* (stun: string | undefined) {
+    const factory = yield* RtcPeerFactory;
+    const peer = factory.create({ stun });
+    let sdp: string | undefined;
+    void peer.createOffer().then((value) => {
+      sdp = value;
+    });
+    return () => sdp;
+  });
+
+  it.effect("with STUN, goes out once a srflx candidate is in, with every candidate so far", () =>
+    Effect.gen(function* () {
+      const sdp = yield* offer("stun:stun.example.org:443");
+      yield* advance(200);
+      expect(sdp()).toBeUndefined();
+      FakePeerConnection.last!.addCandidate(SRFLX);
+      yield* advance(0);
+      expect(sdp()).toBe(`v=0\r\n${HOST}${SRFLX}`);
+    }).pipe(Effect.provide(layerW3c(FakePeerConnection))),
+  );
+
+  it.effect("with an unreachable STUN server, goes out after the short bound with the hosts", () =>
+    Effect.gen(function* () {
+      const sdp = yield* offer("stun:stun.example.org:443");
+      yield* advance(1_499);
+      expect(sdp()).toBeUndefined();
+      yield* advance(1);
+      expect(sdp()).toBe(`v=0\r\n${HOST}`);
+    }).pipe(Effect.provide(layerW3c(FakePeerConnection))),
+  );
+
+  it.effect("without STUN, waits for gathering to complete", () =>
+    Effect.gen(function* () {
+      const sdp = yield* offer(undefined);
+      yield* advance(1_500);
+      expect(sdp()).toBeUndefined();
+      yield* advance(3_500);
+      expect(sdp()).toBe(`v=0\r\n${HOST}`);
+    }).pipe(Effect.provide(layerW3c(FakePeerConnection))),
+  );
 });

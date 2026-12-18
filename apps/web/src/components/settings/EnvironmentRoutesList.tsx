@@ -43,7 +43,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 const noSubscription = () => () => {};
 const noPath = () => undefined;
 
-/** The open RTC peer's path, read once when it connected. */
+/** The open RTC peer's path, read when it connected and once shortly after. */
 function useRtcPath(link: RtcHttpLink | undefined) {
   return useSyncExternalStore(link?.subscribe ?? noSubscription, link?.path ?? noPath);
 }

@@ -56,6 +56,9 @@ export interface RtcHttpLink {
   readonly subscribe: (listener: () => void) => () => void;
 }
 
+/** After the first path read on attach; one more read, not polling. */
+const PATH_RECHECK_MS = 2_000;
+
 const unavailable = () => new TypeError("RTC HTTP: not connected");
 
 const encoder = new TextEncoder();
@@ -191,9 +194,21 @@ export const makeRtcHttpLink = (input: {
     let detached = false;
     let opened = false;
     let detachBridge: (() => void) | undefined;
+    const readPath = () =>
+      void peer.path().then((read) => {
+        if (detached || read === undefined || read === path) return;
+        path = read;
+        notify();
+      });
+    // Once now and once more shortly after, in case ICE switched to a better pair; no polling,
+    // which would cost a stats read every second.
+    readPath();
+    // oxlint-disable-next-line effecttsgo/global-timers -- the link is a Promise API outside an Effect runtime, like the W3C peer it reads.
+    const recheck = setTimeout(readPath, PATH_RECHECK_MS);
     const detach = () => {
       if (detached) return;
       detached = true;
+      clearTimeout(recheck);
       detachBridge?.();
       if (opened || path !== undefined) {
         executor = undefined;
@@ -202,12 +217,6 @@ export const makeRtcHttpLink = (input: {
         notify();
       }
     };
-    // Once per peer: the selected pair rarely changes, and polling stats costs every second.
-    void peer.path().then((read) => {
-      if (detached || read === undefined) return;
-      path = read;
-      notify();
-    });
     if (channel === undefined) return detach;
     const onOpen = () => {
       if (detached || opened) return;

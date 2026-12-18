@@ -12,7 +12,10 @@ export interface RtcPeer {
    * The environment may close it alone; it closes with the peer.
    */
   readonly httpChannel: () => DataChannelLike | undefined;
-  /** Sets the local offer and returns its SDP once ICE gathering completes. */
+  /**
+   * Sets the local offer and returns its SDP once ICE gathering completes; with STUN, as soon as a
+   * srflx candidate is in it, or after a short bound with whatever has gathered.
+   */
   readonly createOffer: () => Promise<string>;
   readonly acceptAnswer: (sdp: string) => Promise<void>;
   /**
@@ -23,7 +26,7 @@ export interface RtcPeer {
   readonly remoteCertificates: () => ReadonlyArray<ArrayBuffer> | "unsupported";
   /** Runs once when ICE or DTLS fails, or the connection closes. */
   readonly onFailed: (listener: () => void) => void;
-  /** The connected pair's path, read once from `getStats`; undefined when it can't be told. */
+  /** The selected pair's path, read from `getStats`; undefined when it can't be told. */
   readonly path: () => Promise<RtcPath | undefined>;
   readonly close: () => void;
 }
@@ -52,9 +55,10 @@ const PRIVATE_IPV4 = [
   [100, 64, 10], // CGNAT, and Tailscale's addresses
 ] as const;
 
-const isPublicAddress = (address: string) => {
-  // Empty (redacted) or an mDNS name: a host candidate on this network.
-  if (address === "" || address.endsWith(".local")) return false;
+const isPublicAddress = (address: string): boolean => {
+  if (address.endsWith(".local")) return false;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  if (mapped !== null) return isPublicAddress(mapped[1]!);
   if (address.includes(":")) {
     const head = Number.parseInt(address.split(":")[0] || "0", 16);
     // ::, ::1, fe80::/10 link-local, fc00::/7 unique local (Tailscale's fd7a:… too).
@@ -74,9 +78,9 @@ const candidateAddress = (candidate: RtcStat) =>
   String(candidate.address ?? candidate.ip ?? "").replace(/^\[|\]$/g, "");
 
 /**
- * NAT traversal iff either selected candidate is srflx (or relay), or prflx at a public address:
- * a prflx candidate on a LAN or tailnet is still a direct path. `transport.selectedCandidatePairId`
- * first; Firefox may lack it, so then `selected`, then a nominated, succeeded pair.
+ * NAT traversal iff either selected candidate is srflx (or relay), or prflx at a public address.
+ * Chrome may hide a remote prflx address; then the types alone decide (srflx local end or not).
+ * `transport.selectedCandidatePairId` first; Firefox may lack it, so `selected`, then nominated.
  */
 export const rtcPathOf = (stats: Iterable<RtcStat>): RtcPath | undefined => {
   const byId = new Map<string, RtcStat>();
@@ -98,7 +102,9 @@ export const rtcPathOf = (stats: Iterable<RtcStat>): RtcPath | undefined => {
   return ends.some((end) => {
     const type = end!.candidateType;
     if (type === "srflx" || type === "relay") return true;
-    return type === "prflx" && isPublicAddress(candidateAddress(end!));
+    if (type !== "prflx") return false;
+    const address = candidateAddress(end!);
+    return address !== "" && isPublicAddress(address);
   })
     ? "nat-traversal"
     : "direct";
@@ -124,7 +130,7 @@ interface PeerConnectionLike {
     readonly sdp: string;
   }): Promise<void>;
   addEventListener(
-    type: "icegatheringstatechange" | "connectionstatechange",
+    type: "icegatheringstatechange" | "connectionstatechange" | "icecandidate",
     listener: () => void,
   ): void;
   getStats(): Promise<{ values(): Iterable<RtcStat> }>;
@@ -136,17 +142,45 @@ type PeerConnectionConstructor = new (config: {
 
 /** Like the environment's bound: past it the offer goes out with the candidates gathered so far. */
 const GATHER_TIMEOUT_MS = 5_000;
+/**
+ * With STUN, like the environment's STUN gather timeout, so an unreachable server (UDP blocked,
+ * an offline LAN or tailnet) delays each dial by this, not by `GATHER_TIMEOUT_MS`.
+ */
+const STUN_GATHER_TIMEOUT_MS = 1_500;
+
+const hasSrflx = (pc: PeerConnectionLike) =>
+  pc.localDescription?.sdp.includes(" typ srflx") ?? false;
+
+/**
+ * Host candidates are all in before any srflx: a srflx is the STUN reply to an already gathered
+ * host socket, and browsers bind every host socket in one pass when the offer is set.
+ */
+const gathered = (pc: PeerConnectionLike, stun: boolean) =>
+  new Promise<void>((resolve) => {
+    const done = () => pc.iceGatheringState === "complete" || (stun && hasSrflx(pc));
+    if (done()) return resolve();
+    // oxlint-disable-next-line effecttsgo/global-timers -- RtcPeer is a Promise API over the W3C peer, outside an Effect runtime.
+    const timer = setTimeout(resolve, stun ? STUN_GATHER_TIMEOUT_MS : GATHER_TIMEOUT_MS);
+    const check = () => {
+      if (!done()) return;
+      clearTimeout(timer);
+      resolve();
+    };
+    pc.addEventListener("icegatheringstatechange", check);
+    pc.addEventListener("icecandidate", check);
+  });
 
 const openPeerConnection = (
   RTCPeerConnection: PeerConnectionConstructor,
   config: RtcPeerConfig,
-): PeerConnectionLike => {
-  if (config.stun === undefined) return new RTCPeerConnection({ iceServers: [] });
+): { readonly pc: PeerConnectionLike; readonly stun: boolean } => {
+  if (config.stun === undefined)
+    return { pc: new RTCPeerConnection({ iceServers: [] }), stun: false };
   try {
-    return new RTCPeerConnection({ iceServers: [{ urls: config.stun }] });
+    return { pc: new RTCPeerConnection({ iceServers: [{ urls: config.stun }] }), stun: true };
   } catch {
     // A URL this platform refuses costs only the srflx candidates, never the dial.
-    return new RTCPeerConnection({ iceServers: [] });
+    return { pc: new RTCPeerConnection({ iceServers: [] }), stun: false };
   }
 };
 
@@ -155,7 +189,7 @@ const makeW3cRtcPeer = (
   RTCPeerConnection: PeerConnectionConstructor,
   config: RtcPeerConfig,
 ): RtcPeer => {
-  const pc = openPeerConnection(RTCPeerConnection, config);
+  const { pc, stun } = openPeerConnection(RTCPeerConnection, config);
   // Before the offer, so the offer has a data section. A v1 sidecar adopts whichever channel
   // opens first, so "http" waits for "rpc"; once SCTP is up, a new channel needs no renegotiation.
   const channel = pc.createDataChannel("rpc", { ordered: true });
@@ -171,17 +205,7 @@ const makeW3cRtcPeer = (
     httpChannel: () => httpChannel,
     createOffer: async () => {
       await pc.setLocalDescription(await pc.createOffer());
-      if (pc.iceGatheringState !== "complete") {
-        await new Promise<void>((resolve) => {
-          // oxlint-disable-next-line effecttsgo/global-timers -- RtcPeer is a Promise API over the W3C peer, outside an Effect runtime.
-          const timer = setTimeout(resolve, GATHER_TIMEOUT_MS);
-          pc.addEventListener("icegatheringstatechange", () => {
-            if (pc.iceGatheringState !== "complete") return;
-            clearTimeout(timer);
-            resolve();
-          });
-        });
-      }
+      await gathered(pc, stun);
       return pc.localDescription?.sdp ?? "";
     },
     acceptAnswer: (sdp) => pc.setRemoteDescription({ type: "answer", sdp }),
