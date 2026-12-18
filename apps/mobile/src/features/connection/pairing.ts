@@ -97,5 +97,8 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
     throw new PairingQrPayloadEmptyError({});
   }
 
-  return readPairingAppLink(trimmed) ?? trimmed;
+  // Only this app's own schemes: upstream's `t3code:` links are for upstream's app.
+  return (
+    (/^f10code(?:-dev|-preview)?:/i.test(trimmed) ? readPairingAppLink(trimmed) : null) ?? trimmed
+  );
 }
