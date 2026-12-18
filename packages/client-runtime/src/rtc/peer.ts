@@ -154,17 +154,24 @@ const STUN_GATHER_TIMEOUT_MS = 1_500;
 /** Past the first srflx, for host candidates still coming in. Within `STUN_GATHER_TIMEOUT_MS`. */
 const SRFLX_GRACE_MS = 100;
 
-const hasSrflx = (pc: PeerConnectionLike) =>
-  pc.localDescription?.sdp.includes(" typ srflx") ?? false;
+/** A peer's ICE gathering, as `gathered` reads it. */
+export interface RtcGatherSource {
+  readonly complete: () => boolean;
+  readonly hasSrflx: () => boolean;
+  /** Called on every candidate and gathering state change. */
+  readonly onChange: (listener: () => void) => void;
+}
 
 /**
  * Most host candidates precede any srflx, but not all: Chrome announces an mDNS host name only
  * once the name is registered, which can come after a fast STUN reply. So the offer waits a
  * little past the first srflx, or until gathering completes.
+ *
+ * @public
  */
-const gathered = (pc: PeerConnectionLike, stun: boolean) =>
+export const gathered = (source: RtcGatherSource, stun: boolean) =>
   new Promise<void>((resolve) => {
-    if (pc.iceGatheringState === "complete") return resolve();
+    if (source.complete()) return resolve();
     // oxlint-disable-next-line effecttsgo/global-timers -- RtcPeer is a Promise API over the W3C peer, outside an Effect runtime.
     const timer = setTimeout(finish, stun ? STUN_GATHER_TIMEOUT_MS : GATHER_TIMEOUT_MS);
     let grace: ReturnType<typeof setTimeout> | undefined;
@@ -174,15 +181,23 @@ const gathered = (pc: PeerConnectionLike, stun: boolean) =>
       resolve();
     }
     const check = () => {
-      if (pc.iceGatheringState === "complete") return finish();
-      if (stun && grace === undefined && hasSrflx(pc))
+      if (source.complete()) return finish();
+      if (stun && grace === undefined && source.hasSrflx())
         // oxlint-disable-next-line effecttsgo/global-timers -- As above.
         grace = setTimeout(finish, SRFLX_GRACE_MS);
     };
     check();
-    pc.addEventListener("icegatheringstatechange", check);
-    pc.addEventListener("icecandidate", check);
+    source.onChange(check);
   });
+
+const w3cGatherSource = (pc: PeerConnectionLike): RtcGatherSource => ({
+  complete: () => pc.iceGatheringState === "complete",
+  hasSrflx: () => pc.localDescription?.sdp.includes(" typ srflx") ?? false,
+  onChange: (listener) => {
+    pc.addEventListener("icegatheringstatechange", listener);
+    pc.addEventListener("icecandidate", listener);
+  },
+});
 
 const openPeerConnection = (
   RTCPeerConnection: PeerConnectionConstructor,
@@ -219,7 +234,7 @@ const makeW3cRtcPeer = (
     httpChannel: () => httpChannel,
     createOffer: async () => {
       await pc.setLocalDescription(await pc.createOffer());
-      await gathered(pc, stun);
+      await gathered(w3cGatherSource(pc), stun);
       return pc.localDescription?.sdp ?? "";
     },
     acceptAnswer: (sdp) => pc.setRemoteDescription({ type: "answer", sdp }),

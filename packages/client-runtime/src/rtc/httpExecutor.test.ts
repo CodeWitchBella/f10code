@@ -16,6 +16,7 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { makeRtcHttpExecutor, SOCKET_POOL_SIZES } from "./httpExecutor.ts";
+import { makeStreamResponse } from "./streamResponse.ts";
 
 /** The server's end: what the client sent, decoded, and a way to answer. */
 const fakeChannel = () => {
@@ -61,10 +62,13 @@ const bytes = (length: number) => new Uint8Array(length).fill(7);
 /** Divides the credit window evenly, unlike MAX_DATA_BYTES. */
 const CHUNK = INITIAL_CREDIT / 8;
 
-describe("makeRtcHttpExecutor", () => {
+describe.each([
+  { response: "the platform's Response", makeResponse: undefined },
+  { response: "the React Native stream Response", makeResponse: makeStreamResponse },
+])("makeRtcHttpExecutor with $response", ({ makeResponse }) => {
   it("grants response credit only as the body is read, and errors a short body", async () => {
     const server = fakeChannel();
-    const executor = makeRtcHttpExecutor(server.channel);
+    const executor = makeRtcHttpExecutor(server.channel, { makeResponse });
     const pending = executor.request({
       method: "GET",
       path: "/api/assets/t/v.webm",
@@ -100,7 +104,7 @@ describe("makeRtcHttpExecutor", () => {
 
   it("sends bodies round-robin within credit and the channel's window", async () => {
     const server = fakeChannel();
-    const executor = makeRtcHttpExecutor(server.channel);
+    const executor = makeRtcHttpExecutor(server.channel, { makeResponse });
     server.channel.bufferedAmount = SEND_WINDOW_BYTES;
     const upload = (length: number) =>
       executor.request({ method: "POST", path: "/api/attachments/upload/x", body: bytes(length) });
@@ -134,7 +138,7 @@ describe("makeRtcHttpExecutor", () => {
 
   it("stops uploading once the server answers, and resets an aborted request", async () => {
     const server = fakeChannel();
-    const executor = makeRtcHttpExecutor(server.channel);
+    const executor = makeRtcHttpExecutor(server.channel, { makeResponse });
     const answered = executor.request({
       method: "POST",
       path: "/a",
@@ -157,7 +161,7 @@ describe("makeRtcHttpExecutor", () => {
 
   it("fails every open request when the channel closes", async () => {
     const server = fakeChannel();
-    const executor = makeRtcHttpExecutor(server.channel);
+    const executor = makeRtcHttpExecutor(server.channel, { makeResponse });
     const pending = executor.request({ method: "GET", path: "/a" });
     server.channel.close();
     await expect(pending).rejects.toThrow("the channel closed");

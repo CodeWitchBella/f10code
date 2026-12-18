@@ -9,6 +9,7 @@ import {
   makeRtcHttpExecutor,
   type RtcHttpBody,
   type RtcHttpExecutor,
+  type RtcResponseFactory,
   type RtcSocketPool,
 } from "./httpExecutor.ts";
 import { RtcChannelSocket } from "./httpSocket.ts";
@@ -28,18 +29,23 @@ export class RtcHttpBridge extends Context.Service<
       executor: RtcHttpExecutor,
       onReady: (ready: boolean) => void,
     ) => () => void;
+    /** Where the platform's `Response` can't carry a stream (React Native). */
+    readonly makeResponse?: RtcResponseFactory | undefined;
   }
 >()("@t3tools/client-runtime/rtc/httpLink/RtcHttpBridge") {}
 
 export interface RtcHttpLink {
   /** `fetch` for URLs under the route's base URL; it never sends a `ReadableStream` body. */
   readonly fetch: typeof globalThis.fetch;
-  /** `fetch` with upload progress, for a Blob that is read in slices as the channel takes it. */
+  /**
+   * `fetch` with upload progress, for a body read in slices as the channel takes it: a Blob, or
+   * chunks of a known total size (React Native, whose Blob can't be read).
+   */
   readonly upload: (input: {
     readonly url: string;
     readonly method: string;
     readonly headers: HeadersInit;
-    readonly body: Blob;
+    readonly body: Blob | { readonly chunks: AsyncIterable<Uint8Array>; readonly size: number };
     readonly signal?: AbortSignal | undefined;
     readonly onUploadProgress?: ((sentBytes: number) => void) | undefined;
   }) => Promise<Response>;
@@ -66,7 +72,7 @@ const encoder = new TextEncoder();
 async function requestBody(
   body: BodyInit | null | undefined,
   headers: Headers,
-): Promise<RtcHttpBody | undefined> {
+): Promise<Uint8Array<ArrayBuffer> | Blob | undefined> {
   if (body === null || body === undefined) return undefined;
   const setType = (type: string) => {
     if (type !== "" && !headers.has("content-type")) headers.set("content-type", type);
@@ -92,8 +98,8 @@ async function requestBody(
   return new Uint8Array(await serialized.arrayBuffer());
 }
 
-const bodySize = (body: RtcHttpBody | undefined) =>
-  body === undefined ? 0 : body instanceof Uint8Array ? body.byteLength : (body as Blob).size;
+const bodySize = (body: Uint8Array | Blob) =>
+  body instanceof Uint8Array ? body.byteLength : body.size;
 
 export const makeRtcHttpLink = (input: {
   readonly environmentId: EnvironmentId;
@@ -125,12 +131,13 @@ export const makeRtcHttpLink = (input: {
     method: string,
     headers: Headers,
     body: RtcHttpBody | undefined,
+    size: number | undefined,
     signal: AbortSignal | undefined,
     onUploadProgress?: (sentBytes: number) => void,
   ) => {
     const current = executor;
     if (current === undefined || current.closed()) return Promise.reject(unavailable());
-    if (body !== undefined) headers.set("content-length", String(bodySize(body)));
+    if (size !== undefined) headers.set("content-length", String(size));
     return current.request({
       method,
       path: pathOf(url),
@@ -154,17 +161,27 @@ export const makeRtcHttpLink = (input: {
             ? await request.arrayBuffer()
             : undefined;
       const body = await requestBody(raw, headers);
-      return run(url, method, headers, body, init?.signal ?? request?.signal ?? undefined);
+      return run(
+        url,
+        method,
+        headers,
+        body,
+        body === undefined ? undefined : bodySize(body),
+        init?.signal ?? request?.signal ?? undefined,
+      );
     },
-    upload: (upload) =>
-      run(
+    upload: (upload) => {
+      const { body } = upload;
+      return run(
         upload.url,
         upload.method,
         new Headers(upload.headers),
-        upload.body,
+        "chunks" in body ? body.chunks : body,
+        body.size,
         upload.signal,
         upload.onUploadProgress,
-      ),
+      );
+    },
     webSocket: (url, pool) => {
       const current = executor;
       if (current !== undefined && !current.closed()) return current.socket(pathOf(url), url, pool);
@@ -221,7 +238,9 @@ export const makeRtcHttpLink = (input: {
     const onOpen = () => {
       if (detached || opened) return;
       opened = true;
-      const current = makeRtcHttpExecutor(channel);
+      const current = makeRtcHttpExecutor(channel, {
+        makeResponse: Option.getOrUndefined(input.bridge)?.makeResponse,
+      });
       executor = current;
       if (Option.isNone(input.bridge)) return;
       detachBridge = input.bridge.value.attach(input.environmentId, current, (isReady) => {
