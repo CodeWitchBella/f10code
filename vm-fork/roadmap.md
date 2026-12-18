@@ -54,6 +54,10 @@ commit records how.
   sidecar's `rtc-peer` bundle and its flake check are the pattern.
 - **Bundle the RTC sidecar (`f10-rtc-peer`) in the Flatpak** instead of downloading it at first
   use, so turning on encrypted access needs no download.
+- **EPUB over an encrypted connection without serving HTML or scripts over the channel.** Mobile
+  opens EPUBs on RTC routes by serving the web reader page, a sandbox shim and flat `/assets/*`
+  build files through a render grant. Investigate a reader bundled in the app, so only the book
+  crosses the channel.
 
 ## To look at later
 
