@@ -337,11 +337,13 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
     const keys = yield* keyStore.value.get(target.connectionId).pipe(
       Effect.tapError((error) => Effect.logWarning("Could not read RTC keys.", { error })),
       Effect.mapError((error) =>
-        error.retryable === true
+        error.retryable !== undefined
           ? new ConnectionTransientError({
               reason: "remote-unavailable",
               ...translatableDetail(
-                msg("Unlock this device to read its end-to-end encryption keys."),
+                error.retryable === "locked"
+                  ? msg("Unlock this device to read its end-to-end encryption keys.")
+                  : msg("This device's key store is busy. Trying again."),
               ),
               hop: "device",
             })

@@ -11,18 +11,25 @@ import { rtcKeyAlias, storeRtcKeys } from "./rtcKeyVault";
 type Operation = RtcClientKeyStore.RtcKeyStoreError["operation"];
 
 // KeyVaultApple.mm: the Keychain can't be read until this device is unlocked once after boot.
-const isLockedVault = (cause: unknown) =>
-  cause instanceof Error && cause.message.includes("the keychain is locked");
+// KeyVaultAndroid.cpp: a Keystore failure that kept the wrap key and every key file.
+const retryableVault = (cause: unknown) => {
+  if (!(cause instanceof Error)) return undefined;
+  if (cause.message.includes("the keychain is locked")) return "locked";
+  if (cause.message.includes("the key vault is unavailable")) return "unavailable";
+  return undefined;
+};
 
 const vault = <A>(operation: Operation, run: () => Promise<A>) =>
   Effect.tryPromise({
     try: run,
-    catch: (cause) =>
-      new RtcClientKeyStore.RtcKeyStoreError({
+    catch: (cause) => {
+      const retryable = retryableVault(cause);
+      return new RtcClientKeyStore.RtcKeyStoreError({
         operation,
         cause,
-        ...(isLockedVault(cause) ? { retryable: true } : {}),
-      }),
+        ...(retryable === undefined ? {} : { retryable }),
+      });
+    },
   });
 
 /** This device's key vault (Keychain / Keystore-wrapped files), one alias per connection. */

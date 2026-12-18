@@ -30,7 +30,9 @@ import javax.crypto.spec.GCMParameterSpec
 //
 // A wrap key the Keystore can no longer use (lost on an OS upgrade or a Keystore reset) is deleted:
 // every key file becomes unreadable (load answers null, so the app asks to pair again) and the next
-// store makes a new wrap key, instead of failing every store and load forever.
+// store makes a new wrap key, instead of failing every store and load forever. Any other Keystore
+// failure (a ProviderException while keystore2 is busy or restarting) keeps the wrap key and every
+// file and throws F10RtcVaultUnavailableException, which the app retries.
 @Keep
 @DoNotStrip
 object F10RtcKeyVault {
@@ -73,12 +75,11 @@ object F10RtcKeyVault {
         try {
           seal(plain)
         } catch (error: GeneralSecurityException) {
-          if (!isWrapKeyLost(error)) throw error
+          if (!isWrapKeyLost(error)) throw F10RtcVaultUnavailableException(error)
           dropWrapKey()
           seal(plain)
         } catch (error: ProviderException) {
-          dropWrapKey()
-          seal(plain)
+          throw F10RtcVaultUnavailableException(error)
         }
       } finally {
         plain.fill(0)
@@ -110,7 +111,7 @@ object F10RtcKeyVault {
 
   // Aliases of the readable key files. Leftover temp files (a store that died before its rename)
   // and files no key here can open (a lost wrap key, a foreign or truncated file) are removed:
-  // load() would never answer for them.
+  // load() would never answer for them. A transient Keystore failure throws before any is removed.
   @JvmStatic
   @DoNotStrip
   @Synchronized
@@ -165,7 +166,7 @@ object F10RtcKeyVault {
   }
 
   // Null when no key here opens the file: too short, it fails GCM authentication under our key, or
-  // the wrap key is gone or unusable (and then dropped).
+  // the wrap key is gone or unusable (and then dropped). Other Keystore failures are transient.
   private fun open(sealed: ByteArray): ByteArray? {
     if (sealed.size < NONCE_BYTES + TAG_BITS / 8) return null
     return try {
@@ -179,12 +180,11 @@ object F10RtcKeyVault {
     } catch (_: AEADBadTagException) {
       null
     } catch (error: GeneralSecurityException) {
-      if (!isWrapKeyLost(error)) throw error
+      if (!isWrapKeyLost(error)) throw F10RtcVaultUnavailableException(error)
       dropWrapKey()
       null
-    } catch (_: ProviderException) {
-      dropWrapKey()
-      null
+    } catch (error: ProviderException) {
+      throw F10RtcVaultUnavailableException(error)
     }
   }
 
@@ -234,3 +234,9 @@ object F10RtcKeyVault {
     }
   }
 }
+
+// KeyVaultAndroid.cpp looks this class up by name to report a retryable failure.
+@Keep
+@DoNotStrip
+class F10RtcVaultUnavailableException(cause: Throwable) :
+  IllegalStateException("F10RtcKeyVault: the Keystore is unavailable", cause)

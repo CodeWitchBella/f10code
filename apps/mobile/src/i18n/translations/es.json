@@ -7440,6 +7440,7 @@
     " no es una conexión cifrada de extremo a extremo."
   ],
   "cd78ad65438dbeb4": "Desbloquea este dispositivo para leer sus claves de cifrado de extremo a extremo.",
+  "a973b7b48865f97c": "El almacén de claves de este dispositivo está ocupado. Reintentando.",
   "be649ad42f1eb499": "Este dispositivo no pudo leer sus claves de cifrado de extremo a extremo.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Enlace remoto",

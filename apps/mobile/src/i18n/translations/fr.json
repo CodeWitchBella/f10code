@@ -7469,6 +7469,7 @@
     " n’est pas une connexion chiffrée de bout en bout."
   ],
   "cd78ad65438dbeb4": "Déverrouillez cet appareil pour lire ses clés de chiffrement de bout en bout.",
+  "a973b7b48865f97c": "Le magasin de clés de cet appareil est occupé. Nouvelle tentative.",
   "be649ad42f1eb499": "Cet appareil n’a pas pu lire ses clés de chiffrement de bout en bout.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Lien distant",

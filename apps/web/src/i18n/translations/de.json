@@ -2973,6 +2973,7 @@
     " ist keine Ende-zu-Ende-verschlüsselte Verbindung."
   ],
   "cd78ad65438dbeb4": "Entsperre dieses Gerät, damit es seine Ende-zu-Ende-Schlüssel lesen kann.",
+  "a973b7b48865f97c": "Der Schlüsselspeicher dieses Geräts ist ausgelastet. Neuer Versuch läuft.",
   "be649ad42f1eb499": "Dieses Gerät konnte seine Ende-zu-Ende-Schlüssel nicht lesen.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote-Verbindung",

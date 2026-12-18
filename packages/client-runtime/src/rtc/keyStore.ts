@@ -8,8 +8,11 @@ import * as Schema from "effect/Schema";
 export class RtcKeyStoreError extends Schema.TaggedError<RtcKeyStoreError>()("RtcKeyStoreError", {
   operation: Schema.Literals(["get", "put", "remove"]),
   cause: Schema.Defect(),
-  /** The store can't be read yet (iOS before the first unlock since boot); the keys are not lost. */
-  retryable: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The store can't be read yet and the keys are not lost: `locked` before iOS's first unlock since
+   * boot, `unavailable` while the Android Keystore fails transiently.
+   */
+  retryable: Schema.optionalKey(Schema.Literals(["locked", "unavailable"])),
 }) {
   override get message() {
     return `RTC key store ${this.operation} failed`;

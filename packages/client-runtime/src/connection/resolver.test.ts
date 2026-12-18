@@ -226,7 +226,7 @@ describe("ConnectionResolver", () => {
       const lockedError = new RtcClientKeyStore.RtcKeyStoreError({
         operation: "get",
         cause: new Error("locked"),
-        retryable: true,
+        retryable: "locked",
       });
       const locked = yield* ConnectionResolver.ConnectionResolver.pipe(
         Effect.provide(
@@ -243,6 +243,28 @@ describe("ConnectionResolver", () => {
         _tag: "ConnectionTransientError",
         hop: "device",
       });
+      // A transient Android Keystore failure: retried too, with its own copy.
+      const busy = yield* ConnectionResolver.ConnectionResolver.pipe(
+        Effect.provide(
+          yield* makeDependencies({
+            rtcKeyStore: {
+              get: () =>
+                Effect.fail(
+                  new RtcClientKeyStore.RtcKeyStoreError({
+                    operation: "get",
+                    cause: new Error("unavailable"),
+                    retryable: "unavailable",
+                  }),
+                ),
+              put: () => Effect.void,
+              remove: () => Effect.void,
+            },
+          }),
+        ),
+      );
+      const busyError = yield* Effect.flip(busy.prepare(entry));
+      expect(busyError).toMatchObject({ _tag: "ConnectionTransientError", hop: "device" });
+      expect(JSON.stringify(busyError)).toContain("key store is busy");
     }),
   );
 

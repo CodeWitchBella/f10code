@@ -7426,6 +7426,7 @@
     " não é uma conexão criptografada de ponta a ponta."
   ],
   "cd78ad65438dbeb4": "Desbloqueie este dispositivo para ler suas chaves de criptografia de ponta a ponta.",
+  "a973b7b48865f97c": "O armazenamento de chaves deste dispositivo está ocupado. Tentando novamente.",
   "be649ad42f1eb499": "Este dispositivo não conseguiu ler suas chaves de criptografia de ponta a ponta.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Link remoto",

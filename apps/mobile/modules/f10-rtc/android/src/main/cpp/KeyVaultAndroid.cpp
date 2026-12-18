@@ -15,19 +15,29 @@ namespace {
     static constexpr auto kJavaDescriptor = "Lcom/margelo/nitro/f10rtc/F10RtcKeyVault;";
   };
 
+  struct JF10RtcVaultUnavailable : jni::JavaClass<JF10RtcVaultUnavailable, jni::JThrowable> {
+    static constexpr auto kJavaDescriptor = "Lcom/margelo/nitro/f10rtc/F10RtcVaultUnavailableException;";
+  };
+
   // Vault calls run on Nitro's pool threads: WithClassLoader attaches them and finds app classes.
-  // Java's messages can name file paths, so only the operation goes into the error.
+  // Java's messages can name file paths, so only the operation goes into the error. nativeRtcKeyStore.ts
+  // matches "the key vault is unavailable" (a transient Keystore failure) to retry.
   template <typename F>
   void call(const char* operation, F&& body) {
     bool failed = false;
+    bool unavailable = false;
     jni::ThreadScope::WithClassLoader([&] {
       try {
         body();
-      } catch (const jni::JniException&) {
+      } catch (const jni::JniException& error) {
         failed = true;
+        unavailable = error.getThrowable()->isInstanceOf(JF10RtcVaultUnavailable::javaClassStatic());
       }
     });
-    if (failed) throw std::runtime_error(std::string("F10Rtc.") + operation + ": the key vault failed");
+    if (failed) {
+      throw std::runtime_error(std::string("F10Rtc.") + operation +
+                               (unavailable ? ": the key vault is unavailable" : ": the key vault failed"));
+    }
   }
 
   class AndroidKeyVault final : public KeyVault {
