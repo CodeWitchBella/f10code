@@ -11004,7 +11004,6 @@
     }
   },
   "db4804c2122ac711": "Parkoppla igen",
-  "c58aa238eb28e2e4": "Ta bort från den här enheten",
   "30da3cd3e5597bc9": "Vad du kan prova",
   "4bd35765a78a3771": ["Hantera ", ["environment"]],
   "561f8e3097bf9636": ["Fäll ihop detaljer för ", ["environment"]],
@@ -11018,11 +11017,17 @@
   "2b9745f9017f252d": "Tryck länge för att kopiera spårnings-id:t",
   "ce40c21be0818962": "Kopierar spårnings-id:t",
   "c084c4ddc415080e": ["Kopiera spårnings-id ", ["traceId"]],
+  "72e37e31c3554ecb": "Parkoppla igen kräver en end-to-end-krypterad parkopplingslänk.",
   "eaf615b6e98bb847": ["Ersätta den krypterade parkopplingen för ", ["environment"], "?"],
   "c76fa1f1ef6f427a": "Ersätt",
   "7d541387f81ff79b": [
     ["environment"],
     " tog bort den här enheten. Skapa en ny krypterad parkopplingslänk i dess Inställningar → Delning och åtkomst och skanna eller klistra sedan in den här. Den ersätter enhetens gamla parkoppling."
+  ],
+  "e08d0fa1b6012fee": [
+    "Den här enheten behöver en ny krypterad parkoppling med ",
+    ["environment"],
+    ". Skapa en ny krypterad parkopplingslänk i dess Inställningar → Delning och åtkomst och skanna eller klistra sedan in den här."
   ],
   "063bcb497a48e505": [
     "Skapa en parkopplingskod på ",

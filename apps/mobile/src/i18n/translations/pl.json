@@ -12093,7 +12093,6 @@
     }
   },
   "db4804c2122ac711": "Sparuj ponownie",
-  "c58aa238eb28e2e4": "Usuń z tego urządzenia",
   "30da3cd3e5597bc9": "Co spróbować",
   "4bd35765a78a3771": ["Zarządzaj ", ["environment"]],
   "561f8e3097bf9636": ["Zwiń szczegóły ", ["environment"]],
@@ -12107,11 +12106,17 @@
   "2b9745f9017f252d": "Przytrzymaj długo, aby skopiować identyfikator trace'a",
   "ce40c21be0818962": "Kopiuje identyfikator trace'a",
   "c084c4ddc415080e": ["Skopiuj identyfikator trace'a ", ["traceId"]],
+  "72e37e31c3554ecb": "Ponowne parowanie wymaga linku parowania szyfrowanego end-to-end.",
   "eaf615b6e98bb847": ["Zastąpić szyfrowane parowanie z ", ["environment"], "?"],
   "c76fa1f1ef6f427a": "Zastąp",
   "7d541387f81ff79b": [
     ["environment"],
     " usunęło to urządzenie. Utwórz nowy szyfrowany link parowania w jego Ustawieniach → Udostępnianie i dostęp, a potem zeskanuj go lub wklej tutaj. Zastąpi on stare parowanie tego urządzenia."
+  ],
+  "e08d0fa1b6012fee": [
+    "To urządzenie potrzebuje nowego szyfrowanego parowania z ",
+    ["environment"],
+    ". Utwórz nowy szyfrowany link parowania w jego Ustawieniach → Udostępnianie i dostęp, a potem zeskanuj go lub wklej tutaj."
   ],
   "063bcb497a48e505": [
     "Utwórz kod parowania na ",

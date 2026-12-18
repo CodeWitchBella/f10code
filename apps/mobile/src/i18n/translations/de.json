@@ -11108,7 +11108,6 @@
     }
   },
   "db4804c2122ac711": "Erneut koppeln",
-  "c58aa238eb28e2e4": "Von diesem Gerät entfernen",
   "30da3cd3e5597bc9": "Was du versuchen kannst",
   "4bd35765a78a3771": [["environment"], " verwalten"],
   "561f8e3097bf9636": ["Details für ", ["environment"], " einklappen"],
@@ -11122,11 +11121,17 @@
   "2b9745f9017f252d": "Lange drücken, um die Trace-ID zu kopieren",
   "ce40c21be0818962": "Kopiert die Trace-ID",
   "c084c4ddc415080e": ["Trace-ID ", ["traceId"], " kopieren"],
+  "72e37e31c3554ecb": "„Erneut koppeln“ braucht einen Ende-zu-Ende-verschlüsselten Kopplungslink.",
   "eaf615b6e98bb847": ["Die verschlüsselte Kopplung für ", ["environment"], " ersetzen?"],
   "c76fa1f1ef6f427a": "Ersetzen",
   "7d541387f81ff79b": [
     ["environment"],
     " hat dieses Gerät entfernt. Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und scanne ihn oder füge ihn hier ein. Er ersetzt die alte Kopplung dieses Geräts."
+  ],
+  "e08d0fa1b6012fee": [
+    "Dieses Gerät braucht eine neue verschlüsselte Kopplung mit ",
+    ["environment"],
+    ". Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und scanne ihn oder füge ihn hier ein."
   ],
   "063bcb497a48e505": [
     "Erstelle auf ",

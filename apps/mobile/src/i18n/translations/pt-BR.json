@@ -11086,7 +11086,6 @@
     }
   },
   "db4804c2122ac711": "Parear novamente",
-  "c58aa238eb28e2e4": "Remover deste dispositivo",
   "30da3cd3e5597bc9": "O que tentar",
   "4bd35765a78a3771": ["Gerenciar ", ["environment"]],
   "561f8e3097bf9636": ["Recolher detalhes de ", ["environment"]],
@@ -11100,11 +11099,17 @@
   "2b9745f9017f252d": "Mantenha pressionado para copiar o ID do trace",
   "ce40c21be0818962": "Copia o ID do trace",
   "c084c4ddc415080e": ["Copiar ID do trace ", ["traceId"]],
+  "72e37e31c3554ecb": "Parear novamente requer um link de pareamento criptografado de ponta a ponta.",
   "eaf615b6e98bb847": ["Substituir o pareamento criptografado de ", ["environment"], "?"],
   "c76fa1f1ef6f427a": "Substituir",
   "7d541387f81ff79b": [
     ["environment"],
     " removeu este dispositivo. Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e depois escaneie ou cole aqui. Ele substitui o pareamento antigo deste dispositivo."
+  ],
+  "e08d0fa1b6012fee": [
+    "Este dispositivo precisa de um novo pareamento criptografado com ",
+    ["environment"],
+    ". Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e depois escaneie ou cole aqui."
   ],
   "063bcb497a48e505": [
     "Crie um código de pareamento em ",

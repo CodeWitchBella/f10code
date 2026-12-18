@@ -140,8 +140,15 @@ export function pairingFormLinkAction(
   const linked = findLinkedRoute(link, PAIRING_FORM_ROUTES);
   const open = current?.routes[current.index];
   if (!linked || !current || !open || !PAIRING_FORM_ROUTES.includes(open.name)) return undefined;
+  const params = (linked.params ?? {}) as { readonly pairingUrl?: unknown };
+  // The form refuses an encrypted link from a link, so it only says so: what the user entered,
+  // and an in-app Pair again or Add route target, stay.
+  const refused =
+    typeof params.pairingUrl === "string" && isRtcPairingLink(params.pairingUrl.trim());
   return {
-    ...CommonActions.replaceParams(linked.params ?? {}),
+    ...(refused
+      ? CommonActions.setParams({ pairingUrl: params.pairingUrl })
+      : CommonActions.replaceParams(params)),
     source: open.key,
     target: current.key,
   };

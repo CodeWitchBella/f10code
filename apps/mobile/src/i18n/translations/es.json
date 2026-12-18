@@ -11108,7 +11108,6 @@
     }
   },
   "db4804c2122ac711": "Volver a emparejar",
-  "c58aa238eb28e2e4": "Quitar de este dispositivo",
   "30da3cd3e5597bc9": "Qué probar",
   "4bd35765a78a3771": ["Gestionar ", ["environment"]],
   "561f8e3097bf9636": ["Contraer los detalles de ", ["environment"]],
@@ -11122,11 +11121,17 @@
   "2b9745f9017f252d": "Mantén pulsado para copiar el ID de traza",
   "ce40c21be0818962": "Copia el ID de traza",
   "c084c4ddc415080e": ["Copiar ID de traza ", ["traceId"]],
+  "72e37e31c3554ecb": "Para volver a emparejar se necesita un enlace de emparejamiento cifrado de extremo a extremo.",
   "eaf615b6e98bb847": ["¿Reemplazar el emparejamiento cifrado de ", ["environment"], "?"],
   "c76fa1f1ef6f427a": "Reemplazar",
   "7d541387f81ff79b": [
     ["environment"],
     " eliminó este dispositivo. Crea un nuevo enlace de emparejamiento cifrado en sus Ajustes → Compartir y acceso y luego escanéalo o pégalo aquí. Reemplaza el emparejamiento anterior de este dispositivo."
+  ],
+  "e08d0fa1b6012fee": [
+    "Este dispositivo necesita un nuevo emparejamiento cifrado con ",
+    ["environment"],
+    ". Crea un nuevo enlace de emparejamiento cifrado en sus Ajustes → Compartir y acceso y luego escanéalo o pégalo aquí."
   ],
   "063bcb497a48e505": [
     "Crea un código de emparejamiento en ",

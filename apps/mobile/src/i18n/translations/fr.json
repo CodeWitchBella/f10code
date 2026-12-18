@@ -11129,7 +11129,6 @@
     }
   },
   "db4804c2122ac711": "Appairer à nouveau",
-  "c58aa238eb28e2e4": "Retirer de cet appareil",
   "30da3cd3e5597bc9": "À essayer",
   "4bd35765a78a3771": ["Gérer ", ["environment"]],
   "561f8e3097bf9636": ["Réduire les détails de ", ["environment"]],
@@ -11143,11 +11142,17 @@
   "2b9745f9017f252d": "Appuyez longuement pour copier l’ID de trace",
   "ce40c21be0818962": "Copie l’ID de trace",
   "c084c4ddc415080e": ["Copier l’ID de trace ", ["traceId"]],
+  "72e37e31c3554ecb": "Pour appairer à nouveau, il faut un lien d’appairage chiffré de bout en bout.",
   "eaf615b6e98bb847": ["Remplacer l'appairage chiffré de ", ["environment"], " ?"],
   "c76fa1f1ef6f427a": "Remplacer",
   "7d541387f81ff79b": [
     ["environment"],
     " a retiré cet appareil. Créez un nouveau lien d’appairage chiffré dans ses Paramètres → Partage et accès, puis scannez-le ou collez-le ici. Il remplace l’ancien appairage de cet appareil."
+  ],
+  "e08d0fa1b6012fee": [
+    "Cet appareil a besoin d’un nouvel appairage chiffré avec ",
+    ["environment"],
+    ". Créez un nouveau lien d’appairage chiffré dans ses Paramètres → Partage et accès, puis scannez-le ou collez-le ici."
   ],
   "063bcb497a48e505": [
     "Créez un code d’appairage sur ",

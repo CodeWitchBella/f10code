@@ -22,6 +22,8 @@ const { Children, harness } = vi.hoisted(() => ({
     },
     leaveSettingsPage: vi.fn(),
     haptics: vi.fn(async () => {}),
+    readClipboard: vi.fn(async () => ""),
+    writeClipboard: vi.fn(async (_text: string) => true),
   },
 }));
 
@@ -54,8 +56,8 @@ vi.mock("../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: harness.catalogAtom },
 }));
 vi.mock("expo-clipboard", () => ({
-  getStringAsync: async () => "",
-  setStringAsync: vi.fn(),
+  getStringAsync: harness.readClipboard,
+  setStringAsync: harness.writeClipboard,
 }));
 vi.mock("expo-device", () => ({ modelName: "Pixel 8" }));
 vi.mock("expo-camera", () => ({
@@ -214,6 +216,9 @@ it("pairs from the whole encrypted link and asks before replacing a pairing, exc
       label: "Pixel 8",
     });
     expect(harness.connectPress).not.toHaveBeenCalled();
+    // The pasted link's code may be spent even though pairing failed; iOS asks before a read.
+    expect(harness.writeClipboard).toHaveBeenLastCalledWith("");
+    expect(harness.readClipboard).not.toHaveBeenCalled();
 
     harness.catalogEntries.set(environmentId, {
       target: { _tag: "RtcConnectionTarget", environmentId, label: "Desk" },
@@ -223,7 +228,7 @@ it("pairs from the whole encrypted link and asks before replacing a pairing, exc
     expect(harness.confirm).toHaveBeenCalledOnce();
     expect(harness.pairEncrypted).not.toHaveBeenCalled();
 
-    await paste({ routeFor: environmentId, pairAgain: "1" });
+    await paste({ routeFor: environmentId, pairAgain: "revoked" });
     expect(harness.confirm).toHaveBeenCalledOnce();
     expect(harness.pairEncrypted).toHaveBeenLastCalledWith({
       pairingLink: ENCRYPTED_LINK,

@@ -10924,7 +10924,6 @@
     }
   },
   "db4804c2122ac711": "Pair again",
-  "c58aa238eb28e2e4": "Remove from this device",
   "30da3cd3e5597bc9": "What to try",
   "4bd35765a78a3771": ["Manage ", ["environment"]],
   "561f8e3097bf9636": ["Collapse details for ", ["environment"]],
@@ -10938,11 +10937,17 @@
   "2b9745f9017f252d": "Long press to copy the trace ID",
   "ce40c21be0818962": "Copies the trace ID",
   "c084c4ddc415080e": ["Copy trace ID ", ["traceId"]],
+  "72e37e31c3554ecb": "Pair again needs an end-to-end encrypted pairing link.",
   "eaf615b6e98bb847": ["Replace the encrypted pairing for ", ["environment"], "?"],
   "c76fa1f1ef6f427a": "Replace",
   "7d541387f81ff79b": [
     ["environment"],
     " removed this device. Create a new encrypted pairing link in its Settings → Sharing & access, then scan or paste it here. It replaces this device's old pairing."
+  ],
+  "e08d0fa1b6012fee": [
+    "This device needs a new encrypted pairing with ",
+    ["environment"],
+    ". Create a new encrypted pairing link in its Settings → Sharing & access, then scan or paste it here."
   ],
   "063bcb497a48e505": [
     "Create a pairing code on ",

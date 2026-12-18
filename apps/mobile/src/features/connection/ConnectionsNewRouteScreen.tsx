@@ -48,6 +48,7 @@ import {
   pairingLinksAllowed,
 } from "./devAutoConnect";
 import { linkedEnvironmentPrefillAtom } from "./linkedEnvironmentPrefill";
+import type { PairAgainCause } from "./ConnectionDiagnosisDetails";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { m } from "../../i18n/messages";
@@ -57,11 +58,14 @@ type ConnectionsNewRouteParams = {
   readonly pairingUrl?: string;
   readonly autoConnect?: string;
   readonly routeFor?: EnvironmentId;
-  /** `routeFor` removed this device; "1" pairs it again without asking to replace its old pairing. */
+  /** Why `routeFor` needs a new encrypted pairing; pairs again without asking to replace the old one. */
   readonly pairAgain?: string;
   /** A linked machine this app chose to pair with; its details come from app state, never the link. */
   readonly linked?: string;
 };
+
+const readPairAgainCause = (value: string | undefined): PairAgainCause | null =>
+  value === "revoked" || value === "keys-missing" ? value : null;
 
 /** Matches the dialer's limit on the name an environment lists this device under. */
 const DEVICE_NAME_MAX_LENGTH = 80;
@@ -80,20 +84,20 @@ export function ConnectionsNewRouteScreen({
   const params = route.params ?? {};
   const linkedPairingUrl = params.pairingUrl?.trim() ?? "";
   // Never from a link, in any build: another app can claim the scheme and read the link's code.
-  const encryptedLinkRefused = isRtcPairingLink(linkedPairingUrl);
+  const refusedLink = isRtcPairingLink(linkedPairingUrl) ? linkedPairingUrl : null;
   // Store builds ignore the prefill so a link can never supply an attacker-chosen host and token.
-  const routePairingUrl = pairingLinksAllowed() && !encryptedLinkRefused ? linkedPairingUrl : "";
+  const routePairingUrl = pairingLinksAllowed() && refusedLink === null ? linkedPairingUrl : "";
   const known = useAtomValue(linkedEnvironmentPrefillAtom);
   const linked = known !== null && known.environmentId === params.linked ? known : null;
   const routeFor = params.routeFor ?? linked?.environmentId;
-  // A new prefill link replaces whatever the form held.
+  // A new prefill link replaces whatever the form held; a refused one leaves it as it is.
   return (
     <PairingForm
-      key={`${routePairingUrl}:${encryptedLinkRefused}:${linked?.environmentId ?? ""}`}
+      key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       routePairingUrl={routePairingUrl}
-      encryptedLinkRefused={encryptedLinkRefused}
+      refusedLink={refusedLink}
       routeFor={routeFor}
-      pairAgain={params.pairAgain === "1" && routeFor !== undefined}
+      pairAgain={routeFor === undefined ? null : readPairAgainCause(params.pairAgain)}
       linked={linked}
     />
   );
@@ -101,15 +105,16 @@ export function ConnectionsNewRouteScreen({
 
 type PairingFormProps = {
   readonly routePairingUrl: string;
-  readonly encryptedLinkRefused: boolean;
+  /** An encrypted pairing link that arrived through a deep link, which the form never uses. */
+  readonly refusedLink: string | null;
   readonly routeFor: EnvironmentId | undefined;
-  readonly pairAgain: boolean;
+  readonly pairAgain: PairAgainCause | null;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
 };
 
 function PairingForm({
   routePairingUrl,
-  encryptedLinkRefused,
+  refusedLink,
   routeFor,
   pairAgain,
   linked,
@@ -121,7 +126,11 @@ function PairingForm({
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
-  const routeForLabel = routeFor === undefined ? null : catalog.entries.get(routeFor)?.target.label;
+  // The saved name, else the short id: a revoked environment may never have reported its name.
+  const routeForLabel =
+    routeFor === undefined
+      ? ""
+      : (catalog.entries.get(routeFor)?.target.label ?? shortEnvironmentId(routeFor));
   const [initialPairing] = useState(() => parsePairingUrl(routePairingUrl || connectionPairingUrl));
   const [hostInput, setHostInput] = useState(linked?.host ?? initialPairing.host);
   const [codeInput, setCodeInput] = useState(initialPairing.code);
@@ -134,10 +143,9 @@ function PairingForm({
   const [deviceName, setDeviceName] = useState(() => Device.modelName?.trim() ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(() =>
-    encryptedLinkRefused || initialPairing.encrypted
-      ? messages(ENCRYPTED_PAIRING_LINK_SCAN_ONLY)
-      : null,
+    initialPairing.encrypted ? messages(ENCRYPTED_PAIRING_LINK_SCAN_ONLY) : null,
   );
+  const [dismissedRefusal, setDismissedRefusal] = useState<string | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
   const [ownAttempt, setOwnAttempt] = useState(false);
   const autoConnect = autoConnectReport(
@@ -148,6 +156,9 @@ function PairingForm({
   const connecting = isSubmitting || autoConnect.connecting;
   const pairingConnectionError =
     submitError ??
+    (refusedLink !== null && refusedLink !== dismissedRefusal
+      ? messages(ENCRYPTED_PAIRING_LINK_SCAN_ONLY)
+      : null) ??
     autoConnect.error ??
     (encrypted?._tag === "Invalid" ? messages(INVALID_ENCRYPTED_PAIRING_LINK) : null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
@@ -164,6 +175,10 @@ function PairingForm({
   // Park the camera after a good scan.
   const [scannerPaused, setScannerPaused] = useState(false);
   const cameraActive = cameraPermission?.granted === true && screenFocused && !scannerPaused;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Pair again opens the scanner on arrival, asking for the camera if it may
+  useEffect(() => {
+    if (pairAgain !== null) void requestCameraPermission();
+  }, [pairAgain, requestCameraPermission]);
 
   const headerIconColor = useUniwindTheme()["--color-icon"];
 
@@ -172,8 +187,11 @@ function PairingForm({
 
   const clearError = () => {
     setSubmitError(null);
+    setDismissedRefusal(refusedLink);
     setOwnAttempt(true);
   };
+  const pairAgainNeedsEncryptedLink = () =>
+    setSubmitError(gt`Pair again needs an end-to-end encrypted pairing link.`);
 
   const holdEncryptedLink = (link: string, pasted: boolean) => {
     setEncryptedLink({ link: link.trim(), pasted });
@@ -239,6 +257,10 @@ function PairingForm({
         holdEncryptedLink(pairingUrl, false);
         return;
       }
+      if (pairAgain !== null) {
+        pairAgainNeedsEncryptedLink();
+        return;
+      }
       const { host, code } = parsePairingUrl(pairingUrl);
       setHostInput(host);
       setCodeInput(code);
@@ -281,6 +303,7 @@ function PairingForm({
   const start = () => {
     setOwnAttempt(true);
     setSubmitError(null);
+    setDismissedRefusal(refusedLink);
     setIsSubmitting(true);
   };
 
@@ -293,11 +316,9 @@ function PairingForm({
       ...(routeFor === undefined ? {} : { expectedEnvironmentId: routeFor }),
       ...(replaceRtcPairing ? { replaceRtcPairing } : {}),
     });
-    // The link's code is spent; don't leave it on the clipboard for other apps.
-    if (outcome.ok && pasted) {
-      const clipboard = await Clipboard.getStringAsync().catch(() => "");
-      if (clipboard.trim() === link) await Clipboard.setStringAsync("").catch(() => false);
-    }
+    // The clipboard held this link moments ago, and its one-time code may now be spent: don't
+    // leave it for other apps. Never read it back first, which iOS asks the user to allow.
+    if (pasted) void Clipboard.setStringAsync("").catch(() => false);
     finish(outcome);
   };
 
@@ -306,7 +327,7 @@ function PairingForm({
       if (encrypted?._tag !== "Valid") return;
       const replacing = encryptedPairingLabel(catalog.entries.get(encrypted.fragment.env));
       // Pair again is the confirmation: the user asked to replace the pairing it removed.
-      if (replacing !== null && !pairAgain) {
+      if (replacing !== null && pairAgain === null) {
         Dialog.confirm({
           title: gt`Replace the encrypted pairing for ${{ environment: replacing }}?`,
           confirmText: gt({ context: "confirm button, replaces a pairing" })`Replace`,
@@ -318,23 +339,30 @@ function PairingForm({
       await pairEncrypted(encryptedLink.link, encryptedLink.pasted, replacing !== null);
       return;
     }
+    if (pairAgain !== null) {
+      pairAgainNeedsEncryptedLink();
+      return;
+    }
     const pairingUrl = buildPairingUrl(hostInput, codeInput);
     start();
     onChangeConnectionPairingUrl(pairingUrl);
     finish(await onConnectPress(pairingUrl, routeFor));
   };
 
-  const hint = pairAgain
-    ? gt`${{ environment: routeForLabel ?? "" }} removed this device. Create a new encrypted pairing link in its Settings → Sharing & access, then scan or paste it here. It replaces this device's old pairing.`
-    : linked
-      ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-      : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`;
+  const hint =
+    pairAgain === "revoked"
+      ? gt`${{ environment: routeForLabel }} removed this device. Create a new encrypted pairing link in its Settings → Sharing & access, then scan or paste it here. It replaces this device's old pairing.`
+      : pairAgain === "keys-missing"
+        ? gt`This device needs a new encrypted pairing with ${{ environment: routeForLabel }}. Create a new encrypted pairing link in its Settings → Sharing & access, then scan or paste it here.`
+        : linked
+          ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+          : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`;
 
   return (
     <SettingsScreen
       title={
-        pairAgain
-          ? gt`Pair again with ${{ environment: routeForLabel ?? "" }}`
+        pairAgain !== null
+          ? gt`Pair again with ${{ environment: routeForLabel }}`
           : linked
             ? gt`Connect to ${{ environment: linked.label }}`
             : gt`Add environment`
@@ -343,7 +371,7 @@ function PairingForm({
         {
           accessibilityLabel: connecting
             ? gt({ context: "connection status" })`Connecting`
-            : pairAgain
+            : pairAgain !== null
               ? gt`Pair again`
               : gt`Add environment`,
           loading: connecting,
@@ -380,7 +408,7 @@ function PairingForm({
             <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
               {encryptedLink !== null
                 ? gt`End-to-end encrypted pairing`
-                : pairAgain
+                : pairAgain !== null
                   ? gt`Or paste the new pairing link`
                   : gt`Or enter the address and code`}
             </Text>
@@ -413,13 +441,17 @@ function PairingForm({
               ) : (
                 <>
                   <PairingInputRow
-                    label={pairAgain ? gt({ context: "pairing link field" })`Link` : gt`Address`}
+                    label={
+                      pairAgain !== null ? gt({ context: "pairing link field" })`Link` : gt`Address`
+                    }
                     keyboardType="url"
-                    placeholder={pairAgain ? gt`Paste the new pairing link` : "192.168.1.100:3773"}
+                    placeholder={
+                      pairAgain !== null ? gt`Paste the new pairing link` : "192.168.1.100:3773"
+                    }
                     value={hostInput}
                     onChangeText={handleHostChange}
                   />
-                  {pairAgain ? null : (
+                  {pairAgain !== null ? null : (
                     <>
                       <View className="ml-4 border-t border-border-subtle" />
                       <PairingInputRow

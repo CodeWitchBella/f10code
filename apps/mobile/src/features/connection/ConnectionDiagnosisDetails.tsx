@@ -49,18 +49,19 @@ export function useConnectionDiagnosis(
   return { diagnosis, state };
 }
 
+export type PairAgainCause = "revoked" | "keys-missing";
+
 /** The environment removed this device, or this device lost its keys: only a new pairing helps. */
-export function needsEncryptedPairing(state: SupervisorConnectionState): boolean {
+export function encryptedPairingNeed(state: SupervisorConnectionState): PairAgainCause | null {
   const cause = state.lastFailure?.failureCause;
-  return cause === "rtc_revoked" || cause === "rtc_keys_missing";
+  return cause === "rtc_revoked" ? "revoked" : cause === "rtc_keys_missing" ? "keys-missing" : null;
 }
 
 export function ConnectionDiagnosisDetails(props: {
   readonly hostLabel: string;
   readonly diagnosis: ConnectionDiagnosis;
-  /** Both are offered together, when the environment needs a new encrypted pairing. */
+  /** Offered when the environment needs a new encrypted pairing, beside the row's Remove. */
   readonly onPairAgain?: (() => void) | undefined;
-  readonly onRemove?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const { diagnosis } = props;
@@ -102,14 +103,6 @@ export function ConnectionDiagnosisDetails(props: {
           tone="primary"
           icon="qrcode.viewfinder"
           onPress={props.onPairAgain}
-        />
-      ) : null}
-      {props.onRemove ? (
-        <Button
-          label={gt`Remove from this device`}
-          tone="danger"
-          icon="trash"
-          onPress={props.onRemove}
         />
       ) : null}
       <Button

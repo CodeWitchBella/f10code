@@ -24,7 +24,8 @@ import { serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
 import {
   ConnectionDiagnosisDetails,
-  needsEncryptedPairing,
+  encryptedPairingNeed,
+  type PairAgainCause,
   useConnectionDiagnosis,
 } from "./ConnectionDiagnosisDetails";
 import { ConnectionFormField } from "./ConnectionFormField";
@@ -60,7 +61,7 @@ export function ConnectionEnvironmentRow(props: {
   readonly onReconnect: (environmentId: EnvironmentId) => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
   /** Opens pairing for an environment that removed this device or whose keys this device lost. */
-  readonly onPairAgain?: (environmentId: EnvironmentId) => void;
+  readonly onPairAgain?: (environmentId: EnvironmentId, cause: PairAgainCause) => void;
   readonly onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   readonly onSetPinned?: (environmentId: EnvironmentId, pinned: boolean) => void;
   readonly draftUrl?: string | undefined;
@@ -90,6 +91,7 @@ export function ConnectionEnvironmentRow(props: {
     props.environment.environmentId,
     presentation,
   );
+  const pairAgainCause = encryptedPairingNeed(connectionState);
   const enabled = props.environment.isEnabled && !unsupported;
   const statusLabel = connectionStatusLabel(props.environment, m);
   const statusTraceId = enabled ? props.environment.connectionErrorTraceId : null;
@@ -263,10 +265,10 @@ export function ConnectionEnvironmentRow(props: {
             <ConnectionDiagnosisDetails
               hostLabel={props.environment.environmentLabel}
               diagnosis={diagnosis}
-              {...(props.onPairAgain && needsEncryptedPairing(connectionState)
+              {...(props.onPairAgain && pairAgainCause !== null
                 ? {
-                    onPairAgain: () => props.onPairAgain?.(props.environment.environmentId),
-                    onRemove: () => props.onRemove(props.environment.environmentId),
+                    onPairAgain: () =>
+                      props.onPairAgain?.(props.environment.environmentId, pairAgainCause),
                   }
                 : {})}
             />
