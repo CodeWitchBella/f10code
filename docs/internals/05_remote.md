@@ -116,7 +116,10 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   it differs from what the offer was built with, the client drops that attempt as soon as the answer
   verifies and dials once more with it ([`dialer.ts`](../../packages/client-runtime/src/rtc/dialer.ts)):
   no ICE restart, so no new message type, sidecar renegotiation or str0m work. Never loop: one
-  re-dial per connect. TURN credentials that expire will use the same rule.
+  re-dial per connect. TURN credentials that expire will use the same rule. The dropped attempt (and
+  the pairing peer below) is never announced, so it holds a pending and a per-session slot until
+  `CONNECT_TIMEOUT` in [`RtcPeers.ts`](../../apps/server/src/rtc/RtcPeers.ts): the sidecar reports no
+  ICE or DTLS progress before a channel opens, so Node can't tell it from a slow connect.
 - **Pairing ends at the verified pair answer.** The pair-offer can't carry ICE config the client
   doesn't have yet, so the client saves the environment then and lets the supervisor dial with the
   answer's STUN server. Waiting for the pairing peer's channel failed every pairing across two NATs

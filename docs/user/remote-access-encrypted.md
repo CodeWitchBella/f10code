@@ -69,7 +69,7 @@ The first time you turn it on, the computer downloads a small helper (about 10 M
 
 ## STUN server
 
-Two devices behind their own routers can't reach each other until each learns the public address its router gives it. A STUN server tells them: both the computer and the device ask it once per connection attempt, then try each other's public addresses directly. Your traffic never goes through it.
+Two devices behind their own routers can't reach each other until each learns the public address its router gives it. A STUN server tells them: both the computer and the device ask it each time they set up a connection (twice when the device first learns which STUN server the computer uses), then try each other's public addresses directly. Your traffic never goes through it.
 
 **STUN server** in the same settings section holds its address as `stun:host` or `stun:host:port`. The default, `stun:stun.f10code.app:443`, is run by the F10 team and keeps no logs. Whichever server you use sees the public IP addresses of the computer and its devices and when they connect, nothing inside the connection, which stays end-to-end encrypted. Empty the field for no STUN at all: devices then connect only over a LAN, Tailscale or a public address. **Use default** puts the default back. Paired devices pick up a change the next time they connect.
 
@@ -88,12 +88,23 @@ simple-log
 log-file=/dev/null
 ```
 
-```sh
-podman run -d --name stun --network host --restart unless-stopped \
-  -v /etc/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro,Z \
-  docker.io/coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f \
-  -c /etc/coturn/turnserver.conf
+```ini
+# /etc/containers/systemd/stun.container (rootful Quadlet: starts at boot, restarts on failure)
+[Container]
+ContainerName=stun
+Image=docker.io/coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f
+Network=host
+Volume=/etc/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro,z
+Exec=-c /etc/coturn/turnserver.conf
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
 ```
+
+Then `systemctl daemon-reload && systemctl start stun`.
 
 Open UDP port 3478 and enter `stun:your-host:3478`. Use host networking: port publishing in rootless podman or Docker rewrites the source address, and the server would then report the wrong public address.
 
