@@ -1,11 +1,13 @@
 name: F10 host files
 
 # Builds the host files (for VMs Firecracker, the rootless launcher, bwrap and the guest kernel; for
-# RTC the f10-rtc-peer sidecar, x64 and arm64) with nix/flake.nix once per change to nix/, and
-# publishes each at f10code.app/deps/<sha256>/<name>, with their manifest at
+# RTC the f10-rtc-peer sidecar, x64 and arm64) and the mobile app's native RTC library (a
+# zstd-compressed static library per Android ABI, and its notices) with nix/flake.nix once per
+# change to nix/, and publishes each at f10code.app/deps/<sha256>/<name>, with their manifest at
 # f10code.app/vm/host/<nixHash>/ (the path predates the RTC files). Release bundles carry the
-# manifest, so f10-release.yml runs this before bundling. The weekly run audits the published
-# binaries and reruns the flake's checks.
+# manifest, so f10-release.yml runs this before bundling; the mobile app pins its library files
+# from it. The weekly run audits the published binaries and the mobile library's Cargo.lock, and
+# reruns the flake's checks.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -118,7 +120,8 @@ jobs:
           immutable="Cache-Control: public, max-age=31536000, immutable"
           manifest="$RUNNER_TEMP/host/manifest.json"
           [[ "$(jq -r .nixHash "$manifest")" == "$HASH" ]] || { echo "::error::the build is not of nix/ $HASH"; exit 1; }
-          for name in firecracker f10-vm-launch bwrap vmlinux f10-rtc-peer f10-rtc-peer-arm64; do
+          for name in firecracker f10-vm-launch bwrap vmlinux f10-rtc-peer f10-rtc-peer-arm64 \
+            f10-rtc-native-arm64-v8a f10-rtc-native-x86_64 f10-rtc-native-notices; do
             sha="$(jq -r --arg name "$name" '.files[$name].sha256' "$manifest")"
             url="https://f10code.app/deps/$sha/$name"
             # The key names the bytes, so one already there is these; rclone would refuse it for

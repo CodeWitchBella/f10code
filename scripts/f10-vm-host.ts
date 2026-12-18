@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Builds the host files (for VMs Firecracker, the rootless launcher, bwrap and the guest kernel; for
-// RTC the f10-rtc-peer sidecar) with nix/flake.nix and writes their manifest, which CI publishes at f10code.app/vm/host/<nixHash>/ and
-// release bundles carry. CI runs this from .github/workflows/f10-vm-host.yml.
+// Builds the host files (VMs' and the RTC sidecar) and the mobile RTC library for Android with
+// nix/flake.nix and writes their manifest, which CI publishes at f10code.app/vm/host/<nixHash>/
+// and release bundles carry. CI runs this from .github/workflows/f10-vm-host.yml.
 // Runbook: docs/operations/06_f10-release.md.
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { HOST_FILE_NAMES, vmHostFileUrl } from "@t3tools/host-files/manifest";
+import { HOST_FILE_NAMES, PUBLISHED_FILE_NAMES, vmHostFileUrl } from "@t3tools/host-files/manifest";
 import * as Console from "effect/Console";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -27,6 +27,7 @@ import {
   nixInputsHash,
   publishedManifest,
   readManifestFile,
+  repositoryRoot,
   VmHostFilesError,
 } from "./lib/vm-host-files.ts";
 
@@ -35,6 +36,8 @@ import {
  * build info and symbols govulncheck checks.
  */
 const AUDITED = ["firecracker", "f10-vm-launch", "f10-rtc-peer", "f10-rtc-peer-arm64"] as const;
+/** The mobile RTC library is static, which cargo-auditable doesn't reach: its lockfile is audited. */
+const AUDITED_LOCKFILES = ["nix/f10-rtc-native/Cargo.lock"] as const;
 
 const encodeManifest = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
@@ -44,9 +47,13 @@ const build = Effect.fn("vmHost.build")(function* (input: { readonly out: string
   const env = yield* HostProcess.Environment;
   const out = path.resolve(input.out);
   const nixHash = yield* nixInputsHash;
-  const files = yield* buildHostFiles(out);
+  const root = yield* repositoryRoot;
+  const files = yield* buildHostFiles(out, PUBLISHED_FILE_NAMES);
   yield* checkHostFiles;
-  yield* auditHostFiles(AUDITED.map((name) => path.join(out, name)));
+  yield* auditHostFiles([
+    ...AUDITED.map((name) => path.join(out, name)),
+    ...AUDITED_LOCKFILES.map((file) => path.join(root, file)),
+  ]);
   const runUrl =
     env.GITHUB_RUN_ID && env.GITHUB_REPOSITORY
       ? `${env.GITHUB_SERVER_URL ?? "https://github.com"}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
@@ -97,7 +104,8 @@ const auditPublished = Effect.fn("vmHost.auditPublished")(function* () {
       return file;
     }),
   );
-  yield* auditHostFiles(downloaded);
+  const root = yield* repositoryRoot;
+  yield* auditHostFiles([...downloaded, ...AUDITED_LOCKFILES.map((file) => path.join(root, file))]);
   // The notices check reads third-party-licenses.config.json, which changes outside nix/.
   yield* checkHostFiles;
 }, Effect.scoped);
@@ -136,7 +144,7 @@ const command = Command.make("f10-vm-host").pipe(
     ),
     Command.make("audit", {}, auditPublished).pipe(
       Command.withDescription(
-        "Audit the published Firecracker, launcher and RTC sidecars, and run the flake's checks.",
+        "Audit the published Firecracker, launcher and RTC sidecars and the mobile RTC library's Cargo.lock, and run the flake's checks.",
       ),
     ),
   ]),

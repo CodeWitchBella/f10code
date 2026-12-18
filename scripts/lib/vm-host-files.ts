@@ -5,6 +5,7 @@ import {
   DEV_HOST_FILES_RECORD,
   HOST_FILE_NAMES,
   type HostFiles,
+  type PublishedFileName,
   HostFilesManifest,
   VM_HOST_FILES_BASE_URL,
 } from "@t3tools/host-files/manifest";
@@ -147,13 +148,19 @@ export const nixBuildFile = Effect.fn("vmHostFiles.nixBuildFile")(function* (nam
   return (yield* fs.stat(built)).type === "Directory" ? path.join(built, "bin", name) : built;
 });
 
-/** Builds each host file with Nix into `out`, and answers their sha256s and sizes. */
-export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (out: string) {
+/**
+ * Builds each of `names` (the host files unless given) with Nix into `out`, and answers their
+ * sha256s and sizes.
+ */
+export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (
+  out: string,
+  names: ReadonlyArray<PublishedFileName> = HOST_FILE_NAMES,
+) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   yield* fs.makeDirectory(out, { recursive: true });
   const files: Record<string, { sha256: string; size: number }> = {};
-  for (const name of HOST_FILE_NAMES) {
+  for (const name of names) {
     const bytes = yield* fs.readFile(yield* nixBuildFile(name));
     yield* fs.writeFile(path.join(out, name), bytes, { mode: 0o644 });
     files[name] = { sha256: yield* sha256Hex(bytes), size: bytes.length };
@@ -162,8 +169,10 @@ export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (out: str
 });
 
 /**
- * Runs the flake's checks: the sidecar's Go tests, and that its notices list every module it links.
- * The notices live outside nix/, so this evaluates the whole checkout as the flake's source.
+ * Runs the flake's checks: the sidecar's Go tests, and that its notices list every module it
+ * links; the mobile RTC library's tests, lints, licences and bans, its Cargo.lock against the
+ * flake's pinned RustSec database, and its Android build checks. The sidecar's notices live
+ * outside nix/, so this evaluates the whole checkout as the flake's source.
  */
 export const checkHostFiles = Effect.gen(function* () {
   const root = yield* repositoryRoot;
@@ -175,6 +184,9 @@ export const checkHostFiles = Effect.gen(function* () {
       "--print-build-logs",
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-peer`,
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-peer-notices`,
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native`,
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-audit`,
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-android`,
     ],
     { inherit: true },
   );
