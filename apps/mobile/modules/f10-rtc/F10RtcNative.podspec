@@ -15,7 +15,8 @@ Pod::Spec.new do |s|
   s.author = { 'F10 Code' => 'hello@f10code.app' }
   s.platforms = { :ios => min_ios_version_supported }
   s.source = { :path => '.' }
-  s.source_files = native ? 'cpp/**/*.{cpp,hpp}' : 'cpp/**/*.{c,cpp,hpp}'
+  # The Keychain vault (ios/) needs no native library, so stub builds keep it too.
+  s.source_files = native ? ['cpp/**/*.{cpp,hpp}', 'ios/**/*.mm'] : ['cpp/**/*.{c,cpp,hpp}', 'ios/**/*.mm']
   s.public_header_files = []
   s.vendored_frameworks = xcframework if native
   s.frameworks = 'Security'
