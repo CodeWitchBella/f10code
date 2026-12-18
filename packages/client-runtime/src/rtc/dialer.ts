@@ -396,6 +396,7 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
     });
   });
   let saved = input.pins.stun;
+  // Only usable values are saved: a STUN URL this client can't parse means none.
   const save = (stun: string | undefined) => {
     if (stun === saved || input.saveStun === undefined) return Effect.void;
     saved = stun;
@@ -404,11 +405,11 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
   return yield* Effect.gen(function* () {
     const offered = usableStun(input.pins.stun);
     let answer = yield* attempt(offered);
-    yield* save(answer.stun);
     const answered = usableStun(answer.stun);
+    yield* save(answered);
     if (answered !== offered) {
       answer = yield* attempt(answered);
-      yield* save(answer.stun);
+      yield* save(usableStun(answer.stun));
     }
     yield* connect(peer!, answer.sdp);
     return peer!;
@@ -504,6 +505,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
     }).pipe(Effect.ensuring(Effect.sync(peer.close))),
   );
   if (answer.typ !== "pair-answer") return yield* new RtcDialError({ reason: "peer_failed" });
+  const stun = usableStun(answer.stun);
   return {
     environmentId: fragment.env,
     pins: {
@@ -511,7 +513,7 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
       mailbox: answer.mb,
       keys: { sig: link.keys.sig, kem: link.keys.kem },
       clientKid: keys.kid,
-      ...(answer.stun === undefined ? {} : { stun: answer.stun }),
+      ...(stun === undefined ? {} : { stun }),
       ...(answer.turn === undefined ? {} : { turn: answer.turn }),
     },
     keys,

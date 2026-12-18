@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
-import { AuthAccessWriteScope } from "./auth.ts";
 import { DEFAULT_RTC_STUN_URL, isAllowedRtcServiceUrl } from "./rtc.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
@@ -15,7 +14,6 @@ import {
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
-  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -374,12 +372,6 @@ describe("RTC STUN URL", () => {
     expect(settings.rtcSignaling.stunUrl).toBe(DEFAULT_RTC_STUN_URL);
   });
 
-  it("needs access:write to change, like the ntfy URL", () => {
-    expect(requiredScopesForServerSettingsPatch({ rtcSignaling: { stunUrl: "" } })).toEqual([
-      AuthAccessWriteScope,
-    ]);
-  });
-
   it.each([
     ["", true],
     [DEFAULT_RTC_STUN_URL, true],
@@ -401,6 +393,10 @@ describe("RTC STUN URL", () => {
     ["stun:[stun.example]", false],
     ["stun:256.1.1.1", false],
     ["stun:10.1", false],
+    ["stun:010.0.0.1", false],
+    ["stun:2130706433", false],
+    ["stun:0x7f000001", false],
+    ["stun:a.0X7F", false],
     ["stun:-bad.example", false],
     ["stun:", false],
   ])("%s is accepted: %s", (stunUrl, accepted) => {

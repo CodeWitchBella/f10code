@@ -73,16 +73,18 @@ export function isAllowedRtcServiceUrl(value: string): boolean {
 }
 
 /** Run by the F10 team; sees both sides' public addresses and timing, nothing inside a connection. */
-export const DEFAULT_RTC_STUN_URL = "stun:stun.f10code.app:3478";
+export const DEFAULT_RTC_STUN_URL = "stun:stun.f10code.app:443";
 
+// No leading zeros: some resolvers read `010` as octal.
 const isIpv4 = (host: string) =>
-  /^\d{1,3}(\.\d{1,3}){3}$/.test(host) && host.split(".").every((octet) => Number(octet) <= 255);
+  /^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(host) &&
+  host.split(".").every((octet) => Number(octet) <= 255);
 
 const isDnsName = (host: string) =>
   host.length <= 253 &&
   host.split(".").every((label) => /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) &&
-  // An all-digit last label is an IPv4 form (`10.1`), not a name.
-  !/^\d+$/.test(host.slice(host.lastIndexOf(".") + 1));
+  // A numeric last label (`10.1`, `2130706433`, `0x7f000001`) is an IPv4 form, not a name.
+  !/^(0x[0-9a-f]*|\d+)$/i.test(host.slice(host.lastIndexOf(".") + 1));
 
 /**
  * `stun:<host>[:<port>]` (RFC 7064): a DNS name, a dotted IPv4 address or a bracketed IPv6
@@ -90,17 +92,24 @@ const isDnsName = (host: string) =>
  */
 export function isRtcStunUrl(value: string): boolean {
   const match = /^stun:(\[[0-9A-Fa-f:.]+\]|[^:[\]]+)(?::([1-9]\d{0,4}))?$/.exec(value);
-  if (!match) return false;
-  const [, host, port] = match;
+  const host = match?.[1];
+  const port = match?.[2];
+  if (host === undefined) return false;
   if (port !== undefined && Number(port) > 65_535) return false;
-  if (host!.startsWith("[")) return host!.includes(":") && URL.canParse(`http://${host}/`);
-  return isIpv4(host!) || isDnsName(host!);
+  if (host.startsWith("[")) return host.includes(":") && URL.canParse(`http://${host}/`);
+  return isIpv4(host) || isDnsName(host);
 }
 
 export const RtcStunUrl = Schema.String.check(
   Schema.makeFilter(isRtcStunUrl, { expected: "a stun:host[:port] URL" }),
 );
 export type RtcStunUrl = typeof RtcStunUrl.Type;
+
+/**
+ * `stun` as answers and pins carry it: any short string, so a later, wider URL format doesn't
+ * fail the whole answer. Clients use it only if `isRtcStunUrl` accepts it.
+ */
+const RtcAnsweredStun = Schema.String.check(Schema.isMaxLength(300));
 
 /** The STUN server the environment and its clients use, or undefined for none (or a bad hand edit). */
 export const rtcStunUrlOf = (settings: {
@@ -201,7 +210,7 @@ const acceptedAnswerFields = {
    * The environment's ICE config, which the client saves with its pins and offers with: its STUN
    * server, absent when it has none. `turn` joins it later. Older clients ignore both.
    */
-  stun: Schema.optionalKey(RtcStunUrl),
+  stun: Schema.optionalKey(RtcAnsweredStun),
   turn: Schema.optionalKey(RtcTurnCredentials),
 };
 
@@ -273,7 +282,7 @@ export const RtcEnvironmentPins = Schema.Struct({
   keys: RtcPublicKeys,
   clientKid: RtcKeyId,
   /** From the latest verified answer; absent: no STUN server (or saved before phase 4). */
-  stun: Schema.optionalKey(RtcStunUrl),
+  stun: Schema.optionalKey(RtcAnsweredStun),
   turn: Schema.optionalKey(RtcTurnCredentials),
 });
 export type RtcEnvironmentPins = typeof RtcEnvironmentPins.Type;
