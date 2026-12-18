@@ -15768,15 +15768,24 @@
   "ecf6d25bd856417f": "Environnement connecté",
   "3b10ff2dab001152": [["environment"], " est maintenant joignable via SSH ", ["host"], "."],
   "21dd63edce4ce9e5": [["host"], " est prêt via un tunnel géré par SSH."],
+  "e19074f20333e2c4": "Appairage chiffré remplacé",
+  "b85cbeb6fbcc374e": [["environment"], " se connecte avec le nouvel appairage."],
   "1ccb63be368ad475": [["environment"], " dispose maintenant d’un autre moyen de connexion."],
+  "aa4516afb65cdb33": "Collez le nouveau lien d’appairage",
   "51b74d20061e5f02": "CODEAPPAIRAGE",
   "26f1c8878ff5e122": "Ajout…",
+  "db4804c2122ac711": "Appairer à nouveau",
   "b7839c9072cf0aa7": "Ajouter une route",
   "151bdbc3fd1566aa": "Ajouter un environnement",
   "f4a7346fa861118f": "Rechercher des hôtes ou saisir devbox",
+  "b3889e6f5281125d": ["Appairer à nouveau avec ", ["environment"]],
   "c1870c996d00a8f9": ["Ajouter une route vers ", ["environment"]],
   "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
   "92d06a062c5b5236": "Ajouter un environnement",
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " a retiré cet appareil. Créez un nouveau lien d’appairage chiffré dans ses Paramètres → Partage et accès, puis collez-le ici. Il remplace l’ancien appairage de cet appareil."
+  ],
   "57523972fdd8efe5": "Appairez à nouveau cette machine via une autre adresse, comme son nom Tailscale. Elle rejoint les routes existantes au lieu d’ajouter une deuxième machine.",
   "063bcb497a48e505": [
     "Créez un code d’appairage sur ",
@@ -15784,6 +15793,7 @@
     ", dans ses Paramètres → Partage et accès ou avec `t3 auth pairing create`, puis saisissez-le ici."
   ],
   "b8202934a70c3f04": "Appairez un autre environnement à ce client.",
+  "9162ca4e4a8f93f9": "Collez un lien d’appairage chiffré.",
   "f68f68f59183dff4": "Saisissez un hôte et un code d’appairage, ou collez un lien d’appairage.",
   "b9ef8b708adba03c": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
   "2c6defeabc6fb938": [

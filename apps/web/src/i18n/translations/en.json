@@ -15539,15 +15539,24 @@
   "ecf6d25bd856417f": "Environment connected",
   "3b10ff2dab001152": [["environment"], " can now be reached over SSH ", ["host"], "."],
   "21dd63edce4ce9e5": [["host"], " is ready over an SSH-managed tunnel."],
+  "e19074f20333e2c4": "Encrypted pairing replaced",
+  "b85cbeb6fbcc374e": [["environment"], " connects with the new pairing."],
   "1ccb63be368ad475": [["environment"], " now has another way to connect."],
+  "aa4516afb65cdb33": "Paste the new pairing link",
   "51b74d20061e5f02": "PAIRCODE",
   "26f1c8878ff5e122": "Adding…",
+  "db4804c2122ac711": "Pair again",
   "b7839c9072cf0aa7": "Add route",
   "151bdbc3fd1566aa": "Add environment",
   "f4a7346fa861118f": "Search hosts or type devbox",
+  "b3889e6f5281125d": ["Pair again with ", ["environment"]],
   "c1870c996d00a8f9": ["Add a route to ", ["environment"]],
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "92d06a062c5b5236": "Add Environment",
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " removed this device. Create a new encrypted pairing link in its Settings → Sharing & access and paste it here. It replaces this device's old pairing."
+  ],
   "57523972fdd8efe5": "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
   "063bcb497a48e505": [
     "Create a pairing code on ",
@@ -15555,6 +15564,7 @@
     ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
   ],
   "b8202934a70c3f04": "Pair another environment to this client.",
+  "9162ca4e4a8f93f9": "Paste an encrypted pairing link.",
   "f68f68f59183dff4": "Enter a host and pairing code, or paste a pairing link.",
   "b9ef8b708adba03c": "Use local SSH config, agent, and tunnels for the backend.",
   "2c6defeabc6fb938": [

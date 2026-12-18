@@ -83,6 +83,7 @@ export function AddEnvironmentDialog({
   open,
   prefill = null,
   routeTarget,
+  pairAgain = false,
   error,
   savedEnvironments,
   onOpenChange,
@@ -92,6 +93,8 @@ export function AddEnvironmentDialog({
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
   readonly prefill?: AddEnvironmentPrefill | null;
   readonly routeTarget: EnvironmentPresentation | null;
+  /** `routeTarget` removed this device, which pairs again with a new encrypted pairing link. */
+  readonly pairAgain?: boolean;
   readonly error: string | null;
   readonly savedEnvironments: ReadonlyArray<EnvironmentPresentation>;
   readonly onOpenChange: (open: boolean) => void;
@@ -317,17 +320,23 @@ export function AddEnvironmentDialog({
     }
     handleOpenChange(false);
     toastManager.add(
-      routeTarget
+      routeTarget && savedEncrypted !== null
         ? {
             type: "success",
-            title: gt`Route added`,
-            description: gt`${{ environment: routeTarget.label }} now has another way to connect.`,
+            title: gt`Encrypted pairing replaced`,
+            description: gt`${{ environment: routeTarget.label }} connects with the new pairing.`,
           }
-        : {
-            type: "success",
-            title: gt`Backend added`,
-            description: gt`The environment is saved and will reconnect on app startup.`,
-          },
+        : routeTarget
+          ? {
+              type: "success",
+              title: gt`Route added`,
+              description: gt`${{ environment: routeTarget.label }} now has another way to connect.`,
+            }
+          : {
+              type: "success",
+              title: gt`Backend added`,
+              description: gt`The environment is saved and will reconnect on app startup.`,
+            },
     );
     setIsAddingSavedBackend(false);
   };
@@ -509,7 +518,7 @@ export function AddEnvironmentDialog({
       >
         <label className="block">
           <span className="mb-1.5 block text-xs font-medium text-foreground">
-            {rtcPairingLink._tag === "NotRtc" ? (
+            {rtcPairingLink._tag === "NotRtc" && !pairAgain ? (
               <T>Host or pairing link</T>
             ) : (
               <T>Encrypted pairing link</T>
@@ -518,12 +527,12 @@ export function AddEnvironmentDialog({
           <Input
             value={savedBackendHost}
             onChange={(event) => handleSavedBackendHostChange(event.target.value)}
-            placeholder="backend.example.com"
+            placeholder={pairAgain ? gt`Paste the new pairing link` : "backend.example.com"}
             disabled={isAddingSavedBackend}
             spellCheck={false}
           />
         </label>
-        {rtcPairingLink._tag === "NotRtc" ? (
+        {rtcPairingLink._tag === "NotRtc" && !pairAgain ? (
           <label className="block">
             <span className="mb-1.5 block text-xs font-medium text-foreground">
               <T>Pairing code</T>
@@ -542,7 +551,7 @@ export function AddEnvironmentDialog({
         renderRtcPairingFields(new URL(rtcPairingLink.fragment.nt).host)
       ) : rtcPairingLink._tag === "Invalid" ? (
         <p className="text-xs text-destructive">{m(INVALID_RTC_PAIRING_LINK)}</p>
-      ) : (
+      ) : pairAgain ? null : (
         <div>
           <span className="mt-1 block text-2xs text-muted-foreground">
             <T>Paste a full pairing URL here to fill both fields automatically.</T>
@@ -562,7 +571,13 @@ export function AddEnvironmentDialog({
         onClick={() => void handleAddSavedBackend()}
       >
         <PlusIcon className="size-3.5" />
-        {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+        {isAddingSavedBackend
+          ? gt`Adding…`
+          : routeTarget && pairAgain
+            ? gt`Pair again`
+            : routeTarget
+              ? gt`Add route`
+              : gt`Add environment`}
       </Button>
     </div>
   );
@@ -693,7 +708,13 @@ export function AddEnvironmentDialog({
           onClick={() => void handleAddSavedBackend()}
         >
           <PlusIcon className="size-3.5" />
-          {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+          {isAddingSavedBackend
+            ? gt`Adding…`
+            : routeTarget && pairAgain
+              ? gt`Pair again`
+              : routeTarget
+                ? gt`Add route`
+                : gt`Add environment`}
         </Button>
       </div>
     </div>
@@ -723,18 +744,22 @@ export function AddEnvironmentDialog({
       <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>
-            {routeTarget
-              ? gt`Add a route to ${{ environment: routeTarget.label }}`
-              : prefill
-                ? gt`Connect to ${{ environment: prefill.label }}`
-                : gt`Add Environment`}
+            {routeTarget && pairAgain
+              ? gt`Pair again with ${{ environment: routeTarget.label }}`
+              : routeTarget
+                ? gt`Add a route to ${{ environment: routeTarget.label }}`
+                : prefill
+                  ? gt`Connect to ${{ environment: prefill.label }}`
+                  : gt`Add Environment`}
           </DialogTitle>
           <DialogDescription>
-            {routeTarget
-              ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
-              : prefill
-                ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                : gt`Pair another environment to this client.`}
+            {routeTarget && pairAgain
+              ? gt`${{ environment: routeTarget.label }} removed this device. Create a new encrypted pairing link in its Settings → Sharing & access and paste it here. It replaces this device's old pairing.`
+              : routeTarget
+                ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
+                : prefill
+                  ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+                  : gt`Pair another environment to this client.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -743,7 +768,9 @@ export function AddEnvironmentDialog({
               {renderConnectionModeCard({
                 mode: "remote",
                 title: gt`Remote link`,
-                description: gt`Enter a host and pairing code, or paste a pairing link.`,
+                description: pairAgain
+                  ? gt`Paste an encrypted pairing link.`
+                  : gt`Enter a host and pairing code, or paste a pairing link.`,
                 icon: <ChevronsLeftRightEllipsisIcon aria-hidden className="size-4" />,
               })}
               {desktopBridge

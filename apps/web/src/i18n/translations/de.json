@@ -15740,15 +15740,24 @@
   "ecf6d25bd856417f": "Umgebung verbunden",
   "3b10ff2dab001152": [["environment"], " ist jetzt über SSH ", ["host"], " erreichbar."],
   "21dd63edce4ce9e5": [["host"], " ist über einen SSH-verwalteten Tunnel bereit."],
+  "e19074f20333e2c4": "Verschlüsselte Kopplung ersetzt",
+  "b85cbeb6fbcc374e": [["environment"], " verbindet sich mit der neuen Kopplung."],
   "1ccb63be368ad475": [["environment"], " hat jetzt eine weitere Verbindungsmöglichkeit."],
+  "aa4516afb65cdb33": "Neuen Kopplungslink einfügen",
   "51b74d20061e5f02": "KOPPLUNGSCODE",
   "26f1c8878ff5e122": "Wird hinzugefügt…",
+  "db4804c2122ac711": "Erneut koppeln",
   "b7839c9072cf0aa7": "Route hinzufügen",
   "151bdbc3fd1566aa": "Umgebung hinzufügen",
   "f4a7346fa861118f": "Hosts durchsuchen oder devbox eingeben",
+  "b3889e6f5281125d": ["Erneut mit ", ["environment"], " koppeln"],
   "c1870c996d00a8f9": ["Route zu ", ["environment"], " hinzufügen"],
   "5cfe84c84ebab779": ["Mit ", ["environment"], " verbinden"],
   "92d06a062c5b5236": "Umgebung hinzufügen",
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " hat dieses Gerät entfernt. Erstelle dort unter Einstellungen → Freigabe & Zugriff einen neuen verschlüsselten Kopplungslink und füge ihn hier ein. Er ersetzt die alte Kopplung dieses Geräts."
+  ],
   "57523972fdd8efe5": "Kopple diesen Rechner erneut über eine andere Adresse, etwa seinen Tailscale-Namen. Er wird den vorhandenen Routen hinzugefügt, statt einen zweiten Rechner anzulegen.",
   "063bcb497a48e505": [
     "Erstelle auf ",
@@ -15756,6 +15765,7 @@
     " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein."
   ],
   "b8202934a70c3f04": "Eine weitere Umgebung mit diesem Client koppeln.",
+  "9162ca4e4a8f93f9": "Füge einen verschlüsselten Kopplungslink ein.",
   "f68f68f59183dff4": "Gib einen Host und einen Kopplungscode ein oder füge einen Kopplungslink ein.",
   "b9ef8b708adba03c": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
   "2c6defeabc6fb938": [

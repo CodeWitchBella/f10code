@@ -15640,15 +15640,24 @@
   "ecf6d25bd856417f": "Miljön ansluten",
   "3b10ff2dab001152": [["environment"], " kan nu nås via SSH ", ["host"], "."],
   "21dd63edce4ce9e5": [["host"], " är redo via en SSH-hanterad tunnel."],
+  "e19074f20333e2c4": "Krypterad parkoppling ersatt",
+  "b85cbeb6fbcc374e": [["environment"], " ansluter med den nya parkopplingen."],
   "1ccb63be368ad475": [["environment"], " har nu ytterligare ett sätt att ansluta."],
+  "aa4516afb65cdb33": "Klistra in den nya parkopplingslänken",
   "51b74d20061e5f02": "PARKOPPLINGSKOD",
   "26f1c8878ff5e122": "Lägger till…",
+  "db4804c2122ac711": "Parkoppla igen",
   "b7839c9072cf0aa7": "Lägg till rutt",
   "151bdbc3fd1566aa": "Lägg till miljö",
   "f4a7346fa861118f": "Sök värdar eller skriv devbox",
+  "b3889e6f5281125d": ["Parkoppla igen med ", ["environment"]],
   "c1870c996d00a8f9": ["Lägg till en rutt till ", ["environment"]],
   "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
   "92d06a062c5b5236": "Lägg till miljö",
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " tog bort den här enheten. Skapa en ny krypterad parkopplingslänk i dess Inställningar → Delning och åtkomst och klistra in den här. Den ersätter enhetens gamla parkoppling."
+  ],
   "57523972fdd8efe5": "Parkoppla den här datorn igen via en annan adress, till exempel dess Tailscale-namn. Den ansluter till de befintliga rutterna i stället för att lägga till en andra dator.",
   "063bcb497a48e505": [
     "Skapa en parkopplingskod på ",
@@ -15656,6 +15665,7 @@
     ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
   ],
   "b8202934a70c3f04": "Parkoppla en annan miljö med den här klienten.",
+  "9162ca4e4a8f93f9": "Klistra in en krypterad parkopplingslänk.",
   "f68f68f59183dff4": "Ange en värd och en parkopplingskod, eller klistra in en parkopplingslänk.",
   "b9ef8b708adba03c": "Använd lokal SSH-konfiguration, agent och tunnlar för backenden.",
   "2c6defeabc6fb938": [

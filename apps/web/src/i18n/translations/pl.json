@@ -17045,15 +17045,24 @@
     "."
   ],
   "21dd63edce4ce9e5": [["host"], " jest gotowy przez zarządzany tunel SSH."],
+  "e19074f20333e2c4": "Zastąpiono szyfrowane parowanie",
+  "b85cbeb6fbcc374e": [["environment"], " łączy się przy użyciu nowego parowania."],
   "1ccb63be368ad475": ["Środowisko ", ["environment"], " ma teraz inny sposób połączenia."],
+  "aa4516afb65cdb33": "Wklej nowy link parowania",
   "51b74d20061e5f02": "PAIRCODE",
   "26f1c8878ff5e122": "Dodawanie…",
+  "db4804c2122ac711": "Sparuj ponownie",
   "b7839c9072cf0aa7": "Dodaj trasę",
   "151bdbc3fd1566aa": "Dodaj środowisko",
   "f4a7346fa861118f": "Szukaj hostów albo wpisz devbox",
+  "b3889e6f5281125d": ["Sparuj ponownie z ", ["environment"]],
   "c1870c996d00a8f9": ["Dodaj trasę do ", ["environment"]],
   "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
   "92d06a062c5b5236": "Dodaj środowisko",
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " usunęło to urządzenie. Utwórz nowy szyfrowany link parowania w jego Ustawieniach → Udostępnianie i dostęp i wklej go tutaj. Zastąpi on stare parowanie tego urządzenia."
+  ],
   "57523972fdd8efe5": "Sparuj ten komputer ponownie przez inny adres, na przykład jego nazwę Tailscale. Dołączy do istniejących tras zamiast dodawać drugi komputer.",
   "063bcb497a48e505": [
     "Utwórz kod parowania na ",
@@ -17061,6 +17070,7 @@
     ", w jego Ustawienia → Udostępnianie i dostęp albo poleceniem `t3 auth pairing create`, i wprowadź go tutaj."
   ],
   "b8202934a70c3f04": "Sparuj inne środowisko z tym klientem.",
+  "9162ca4e4a8f93f9": "Wklej szyfrowany link parowania.",
   "f68f68f59183dff4": "Wpisz host i kod parowania albo wklej link parowania.",
   "b9ef8b708adba03c": "Użyj lokalnej konfiguracji SSH, agenta i tuneli dla backendu.",
   "2c6defeabc6fb938": [

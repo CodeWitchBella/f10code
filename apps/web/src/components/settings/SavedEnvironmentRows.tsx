@@ -69,7 +69,8 @@ type SavedBackendListRowProps = {
   onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
   onSetPinned: (environmentId: EnvironmentId, pinned: boolean) => void;
   onRemove: (environment: EnvironmentPresentation) => void;
-  onAddRoute: (environment: EnvironmentPresentation) => void;
+  /** `pairAgain`: replacing the encrypted pairing of a device the environment removed. */
+  onAddRoute: (environment: EnvironmentPresentation, pairAgain?: boolean) => void;
   /** The map's details open on a machine's routes; the list keeps them folded. */
   initialRoutesOpen?: boolean;
 };
@@ -349,7 +350,7 @@ export function SavedBackendListRow({
               onRetry={() => void retryNow(environmentId)}
               onPairAgain={
                 connectionState.lastFailure?.failureCause === "rtc_revoked"
-                  ? () => onAddRoute(environment)
+                  ? () => onAddRoute(environment, true)
                   : undefined
               }
               onRemove={

@@ -15756,15 +15756,24 @@
   "ecf6d25bd856417f": "Ambiente conectado",
   "3b10ff2dab001152": [["environment"], " agora pode ser acessado via SSH em ", ["host"], "."],
   "21dd63edce4ce9e5": [["host"], " está pronto por um túnel gerenciado via SSH."],
+  "e19074f20333e2c4": "Pareamento criptografado substituído",
+  "b85cbeb6fbcc374e": [["environment"], " se conecta com o novo pareamento."],
   "1ccb63be368ad475": [["environment"], " agora tem outra forma de conexão."],
+  "aa4516afb65cdb33": "Cole o novo link de pareamento",
   "51b74d20061e5f02": "CODIGO",
   "26f1c8878ff5e122": "Adicionando…",
+  "db4804c2122ac711": "Parear novamente",
   "b7839c9072cf0aa7": "Adicionar rota",
   "151bdbc3fd1566aa": "Adicionar ambiente",
   "f4a7346fa861118f": "Pesquise hosts ou digite devbox",
+  "b3889e6f5281125d": ["Parear novamente com ", ["environment"]],
   "c1870c996d00a8f9": ["Adicionar uma rota para ", ["environment"]],
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "92d06a062c5b5236": "Adicionar ambiente",
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " removeu este dispositivo. Crie um novo link de pareamento criptografado em Configurações → Compartilhamento e acesso dele e cole aqui. Ele substitui o pareamento antigo deste dispositivo."
+  ],
   "57523972fdd8efe5": "Pareie esta máquina novamente por outro endereço, como o nome dela no Tailscale. Ele se junta às rotas existentes em vez de adicionar uma segunda máquina.",
   "063bcb497a48e505": [
     "Crie um código de pareamento em ",
@@ -15772,6 +15781,7 @@
     ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
   ],
   "b8202934a70c3f04": "Parear outro ambiente com este cliente.",
+  "9162ca4e4a8f93f9": "Cole um link de pareamento criptografado.",
   "f68f68f59183dff4": "Digite um host e um código de pareamento, ou cole um link de pareamento.",
   "b9ef8b708adba03c": "Usa a configuração SSH local, o agent e túneis para o backend.",
   "2c6defeabc6fb938": [

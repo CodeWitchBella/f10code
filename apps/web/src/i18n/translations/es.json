@@ -15714,15 +15714,24 @@
   "ecf6d25bd856417f": "Entorno conectado",
   "3b10ff2dab001152": ["Ahora se puede acceder a ", ["environment"], " por SSH ", ["host"], "."],
   "21dd63edce4ce9e5": [["host"], " está listo mediante un túnel gestionado por SSH."],
+  "e19074f20333e2c4": "Emparejamiento cifrado reemplazado",
+  "b85cbeb6fbcc374e": [["environment"], " se conecta con el nuevo emparejamiento."],
   "1ccb63be368ad475": [["environment"], " tiene ahora otra forma de conectarse."],
+  "aa4516afb65cdb33": "Pega el nuevo enlace de emparejamiento",
   "51b74d20061e5f02": "CÓDIGO",
   "26f1c8878ff5e122": "Añadiendo…",
+  "db4804c2122ac711": "Volver a emparejar",
   "b7839c9072cf0aa7": "Añadir ruta",
   "151bdbc3fd1566aa": "Añadir entorno",
   "f4a7346fa861118f": "Busca hosts o escribe devbox",
+  "b3889e6f5281125d": ["Volver a emparejar con ", ["environment"]],
   "c1870c996d00a8f9": ["Añadir una ruta a ", ["environment"]],
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
   "92d06a062c5b5236": "Añadir entorno",
+  "b07a28fc01acbb11": [
+    ["environment"],
+    " eliminó este dispositivo. Crea un nuevo enlace de emparejamiento cifrado en sus Ajustes → Compartir y acceso y pégalo aquí. Reemplaza el emparejamiento anterior de este dispositivo."
+  ],
   "57523972fdd8efe5": "Vuelve a emparejar esta máquina con otra dirección, como su nombre de Tailscale. Se une a las rutas existentes en lugar de añadir una segunda máquina.",
   "063bcb497a48e505": [
     "Crea un código de emparejamiento en ",
@@ -15730,6 +15739,7 @@
     ", en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí."
   ],
   "b8202934a70c3f04": "Empareja otro entorno con este cliente.",
+  "9162ca4e4a8f93f9": "Pega un enlace de emparejamiento cifrado.",
   "f68f68f59183dff4": "Introduce un host y un código de emparejamiento, o pega un enlace de emparejamiento.",
   "b9ef8b708adba03c": "Usa la configuración SSH local, el agente y los túneles para el backend.",
   "2c6defeabc6fb938": [

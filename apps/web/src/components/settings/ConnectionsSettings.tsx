@@ -379,6 +379,7 @@ function ConnectionsSettingsContent({
   const [isRevokingOtherDesktopClients, setIsRevokingOtherDesktopClients] = useState(false);
   const [addBackendDialogOpen, setAddBackendDialogOpen] = useState(false);
   const [routeTarget, setRouteTarget] = useState<EnvironmentPresentation | null>(null);
+  const [routeTargetPairAgain, setRouteTargetPairAgain] = useState(false);
   const [savedBackendError, setSavedBackendError] = useState<string | null>(null);
   // Set by a read-only linked thread whose machine this client is about to pair with.
   const [addPrefill, setAddPrefill] = useAtom(addEnvironmentPrefillAtom);
@@ -396,8 +397,9 @@ function ConnectionsSettingsContent({
       setRequestedRouteTargetId(null);
     }
   };
-  const openAddRoute = (target: EnvironmentPresentation) => {
+  const openAddRoute = (target: EnvironmentPresentation, pairAgain = false) => {
     setRouteTarget(target);
+    setRouteTargetPairAgain(pairAgain);
     setSavedBackendError(null);
     setAddBackendDialogOpen(true);
   };
@@ -1836,6 +1838,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               open={addBackendDialogOpen || addPrefill !== null || requestedRouteTarget !== null}
               prefill={addPrefill}
               routeTarget={routeTarget ?? requestedRouteTarget}
+              pairAgain={
+                routeTarget === null ? requestedRouteTarget !== null : routeTargetPairAgain
+              }
               error={savedBackendError}
               savedEnvironments={savedEnvironments}
               onOpenChange={handleAddBackendDialogOpenChange}
