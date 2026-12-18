@@ -2,6 +2,7 @@
 //! one is always a socket's (base) address, so the type comes from what we gathered and what the
 //! answer listed. The shared TS `rtcPathOf` turns the result into "direct" or "via NAT traversal".
 
+use std::borrow::Cow;
 use std::net::{IpAddr, SocketAddr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,6 +110,38 @@ pub(crate) fn sdp_candidates(sdp: &str) -> Vec<(SocketAddr, CandidateType)> {
         .collect()
 }
 
+/// The SDP with each `a=candidate` line cut to what str0m needs: `raddr`/`rport` and `tcptype`
+/// kept, every other extension dropped, like the shared TS candidate filter. str0m 0.26 parses
+/// extensions only in one fixed order and silently ignores a line it can't parse, and Pion writes
+/// `ufrag` before `generation`, so an untrimmed Pion answer would leave str0m no candidates.
+pub(crate) fn normalize_candidates(sdp: &str) -> String {
+    sdp.split_inclusive('\n')
+        .map(|line| {
+            let body = line.trim_end_matches(['\r', '\n']);
+            let Some(rest) = body.strip_prefix("a=candidate:") else {
+                return Cow::Borrowed(line);
+            };
+            let fields: Vec<&str> = rest.split(' ').collect();
+            if fields.len() < 8 || fields[6] != "typ" {
+                return Cow::Borrowed(line);
+            }
+            let mut out = format!("a=candidate:{}", fields[..8].join(" "));
+            let ext = |key: &str| {
+                let (pairs, _) = fields[8..].as_chunks::<2>();
+                pairs.iter().find(|[k, _]| *k == key).map(|[_, v]| *v)
+            };
+            if let (Some(raddr), Some(rport)) = (ext("raddr"), ext("rport")) {
+                out.push_str(&format!(" raddr {raddr} rport {rport}"));
+            }
+            if let Some(tcptype) = ext("tcptype") {
+                out.push_str(&format!(" tcptype {tcptype}"));
+            }
+            out.push_str(&line[body.len()..]);
+            Cow::Owned(out)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,6 +238,27 @@ mod tests {
                 (sa("203.0.113.9:6000"), Srflx),
                 (sa("[2001:db8::9]:7000"), Relay),
             ]
+        );
+    }
+
+    #[test]
+    fn normalizes_extensions_in_any_order_to_what_str0m_parses() {
+        let sdp = "v=0\r\n\
+            a=candidate:1 1 udp 2130706431 10.0.0.9 5000 typ host ufrag abc generation 0\r\n\
+            a=candidate:2 1 udp 1694498815 203.0.113.9 6000 typ srflx network-cost 10 raddr 10.0.0.9 rport 5000 generation 0\r\n\
+            a=candidate:3 1 tcp 1 10.0.0.9 9 typ host generation 0 tcptype active\r\n\
+            a=candidate:4 1 udp 1 10.0.0.9 5001 typ host\n\
+            a=candidate:bad\r\n\
+            a=ice-ufrag:abc\r\n";
+        assert_eq!(
+            normalize_candidates(sdp),
+            "v=0\r\n\
+            a=candidate:1 1 udp 2130706431 10.0.0.9 5000 typ host\r\n\
+            a=candidate:2 1 udp 1694498815 203.0.113.9 6000 typ srflx raddr 10.0.0.9 rport 5000\r\n\
+            a=candidate:3 1 tcp 1 10.0.0.9 9 typ host tcptype active\r\n\
+            a=candidate:4 1 udp 1 10.0.0.9 5001 typ host\n\
+            a=candidate:bad\r\n\
+            a=ice-ufrag:abc\r\n"
         );
     }
 }

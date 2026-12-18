@@ -34,6 +34,34 @@ fn connect(setup: AnswerSetup) -> Option<(Native, Sidecar)> {
     Some((native, sidecar))
 }
 
+/// Pion gets the offer without candidates, as when the phone's host addresses are behind a NAT the
+/// environment can't reach (the emulator), so it learns the phone's address only from the phone's
+/// checks: ICE starts only if the phone read the candidates in Pion's untrimmed answer.
+#[test]
+fn connects_when_pion_cannot_reach_the_offered_candidates() {
+    let Some(path) = sidecar::binary() else {
+        return;
+    };
+    let mut sidecar = Sidecar::spawn(&path);
+    let mut native = Native::new();
+    let offer: String = native
+        .offer()
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("a=candidate:"))
+        .collect();
+    let answer = sidecar.answer(&offer, AnswerSetup::Active);
+    // Pion writes `ufrag` before `generation`; str0m 0.26 parses only the other order.
+    assert!(
+        answer.lines().any(|l| l.starts_with("a=candidate:")
+            && l.contains(" ufrag ")
+            && l.contains(" generation ")),
+        "{answer}"
+    );
+    assert_eq!(native.accept(&answer), F10_OK);
+    native.expect(|e| *e == Ev::Open(F10_CHAN_RPC));
+    assert_eq!(sidecar.expect(WAIT).t, T_OPEN);
+}
+
 fn round_trip(native: &mut Native, sidecar: &mut Sidecar) {
     for chan in [F10_CHAN_RPC, F10_CHAN_HTTP] {
         assert_eq!(native.send(chan, false, b"hello"), F10_OK);

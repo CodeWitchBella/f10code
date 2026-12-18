@@ -309,7 +309,8 @@ impl Reactor {
             }
             Cmd::AcceptAnswer(sdp) => {
                 let pending = self.pending.take().ok_or(FailReason::Answer)?;
-                let answer = SdpAnswer::from_sdp_string(&sdp).map_err(|_| FailReason::Answer)?;
+                let answer = SdpAnswer::from_sdp_string(&path::normalize_candidates(&sdp))
+                    .map_err(|_| FailReason::Answer)?;
                 self.remote_candidates = path::sdp_candidates(&sdp);
                 self.rtc
                     .sdp_api()
