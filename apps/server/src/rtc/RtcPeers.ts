@@ -103,8 +103,11 @@ export class RtcPeers extends Context.Service<
 const STUN_TIMEOUT_MS = 1_200;
 /** The process answers within `STUN_TIMEOUT_MS` and a little; the bound only guards a stuck peer. */
 const GATHER_TIMEOUT = Duration.seconds(5);
-/** From the answer until the client's channel opens. */
-const CONNECT_TIMEOUT = Duration.seconds(30);
+/**
+ * From the answer until the client's channel opens: the client gives up 15 s after applying the
+ * answer, plus slack for ntfy delivering it.
+ */
+const CONNECT_TIMEOUT = Duration.seconds(20);
 /**
  * Per peer, since "http" may idle: "rpc" pings after 10 s without inbound frames, so a live client
  * is never silent this long, even with hidden-tab throttling. It catches peers that wedge, such as
