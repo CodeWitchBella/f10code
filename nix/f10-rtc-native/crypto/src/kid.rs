@@ -1,4 +1,5 @@
 use aws_lc_rs::digest::{digest, Context, SHA256, SHA384};
+use zeroize::Zeroizing;
 
 const KID_LABEL: &[u8] = b"f10-rtc-kid/v1\0";
 const PSK_LABEL: &[u8] = b"f10-rtc-psk/v1\0";
@@ -16,13 +17,13 @@ pub fn kid(sig_public_key: &[u8]) -> String {
 /// The HPKE PSK for pairing messages: SHA-384("f10-rtc-psk/v1\0" ‖ code), id `f10-pairing/v1`.
 /// `code` is the canonical code (no dashes, upper case), as protocol.ts's `pairingPsk` receives it.
 pub struct PairingPsk {
-    pub key: [u8; 48],
+    pub key: Zeroizing<[u8; 48]>,
     pub id: &'static [u8],
 }
 
 pub fn pairing_psk(code: &str) -> PairingPsk {
-    let input = [PSK_LABEL, code.as_bytes()].concat();
-    let mut key = [0u8; 48];
+    let input = Zeroizing::new([PSK_LABEL, code.as_bytes()].concat());
+    let mut key = Zeroizing::new([0u8; 48]);
     key.copy_from_slice(digest(&SHA384, &input).as_ref());
     PairingPsk {
         key,

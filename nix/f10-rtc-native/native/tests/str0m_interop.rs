@@ -37,6 +37,15 @@ fn connects(version: DtlsVersion, setup: AnswerSetup, expect_version: &str) {
             }
         });
     }
+    // Text arrives UTF-8 decoded with U+FFFD for an invalid sequence, as in a browser.
+    assert_eq!(native.send(F10_CHAN_RPC, false, b"a\xffb"), F10_OK);
+    native.expect(|e| {
+        *e == Ev::Msg {
+            chan: F10_CHAN_RPC,
+            binary: false,
+            data: "a\u{FFFD}b".into(),
+        }
+    });
 }
 
 #[test]

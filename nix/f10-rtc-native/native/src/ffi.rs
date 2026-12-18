@@ -74,7 +74,8 @@ const _: () = {
     assert!(F10_CANDIDATE_RELAY == CandidateType::Relay as u8);
 };
 
-/// A peer event. `data`/`len` (a message's bytes) are valid only during the callback.
+/// A peer event. `data`/`len` (a message's bytes) are valid only during the callback. A text
+/// message is valid UTF-8 (invalid sequences arrive as U+FFFD, as in a browser).
 #[repr(C)]
 pub struct F10Event {
     /// `F10_EVENT_*`.
@@ -90,7 +91,8 @@ pub struct F10Event {
 }
 
 /// Called on the peer's thread; must copy what it keeps and must not call `f10_peer_free`. After
-/// `F10_EVENT_CLOSED` it is never called again for that peer.
+/// `F10_EVENT_CLOSED` it is never called again for that peer. Inbound messages are not paced: the
+/// callback should only enqueue, and the embedder bounds that queue (closing the peer past it).
 pub type F10EventCb = Option<unsafe extern "C" fn(ctx: *mut c_void, ev: *const F10Event)>;
 
 /// The offer: `status` 0 with the SDP (valid only during the call), or a negative `F10_ERR_*`.
@@ -284,7 +286,9 @@ unsafe fn stun_option(url: *const c_char) -> Result<Option<String>, i32> {
 ///
 /// # Safety
 /// `stun_url` must be null or NUL-terminated; `peer` must be writable; `ctx` must stay valid until
-/// `F10_EVENT_CLOSED`.
+/// `F10_EVENT_CLOSED` has been delivered. Free it only after that event, not after
+/// `f10_peer_free` returns: `f10_peer_free` does not wait for the thread while another call on the
+/// same peer is still running.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn f10_peer_new(
     stun_url: *const c_char,
@@ -390,7 +394,9 @@ pub extern "C" fn f10_peer_open_channel(peer: u64, chan: u8) -> i32 {
     with_peer(peer, |p| p.open_channel(chan))
 }
 
-/// Queues one message (at most 256 KiB) on an open channel; `binary` 0 sends text.
+/// Queues one message (at most 256 KiB) on an open channel; `binary` 0 sends text. One that takes
+/// the channel's buffered amount past 18 MiB fails the peer (`F10_FAIL_OVERFLOW`) and returns
+/// `F10_ERR_CLOSED`.
 ///
 /// # Safety
 /// `data` must be valid for `len` bytes.
@@ -462,8 +468,9 @@ pub extern "C" fn f10_peer_close(peer: u64) -> i32 {
     })
 }
 
-/// Closes the peer if needed and joins its thread. Blocks: never call it on the JS thread or from
-/// the peer's own callback.
+/// Closes the peer if needed and joins its thread, unless a call on the same peer is running on
+/// another thread (that call's return joins). Blocks: never call it on the JS thread or from the
+/// peer's own callback. The event `ctx` may be freed only once `F10_EVENT_CLOSED` was delivered.
 #[unsafe(no_mangle)]
 pub extern "C" fn f10_peer_free(peer: u64) {
     guard(|| {

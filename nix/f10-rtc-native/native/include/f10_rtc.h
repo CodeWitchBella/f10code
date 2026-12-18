@@ -79,7 +79,8 @@
 
 #define F10_CANDIDATE_RELAY 4
 
-// A peer event. `data`/`len` (a message's bytes) are valid only during the callback.
+// A peer event. `data`/`len` (a message's bytes) are valid only during the callback. A text
+// message is valid UTF-8 (invalid sequences arrive as U+FFFD, as in a browser).
 typedef struct F10Event {
   // `F10_EVENT_*`.
   uint8_t kind;
@@ -94,7 +95,8 @@ typedef struct F10Event {
 } F10Event;
 
 // Called on the peer's thread; must copy what it keeps and must not call `f10_peer_free`. After
-// `F10_EVENT_CLOSED` it is never called again for that peer.
+// `F10_EVENT_CLOSED` it is never called again for that peer. Inbound messages are not paced: the
+// callback should only enqueue, and the embedder bounds that queue (closing the peer past it).
 typedef void (*F10EventCb)(void *ctx, const struct F10Event *ev);
 
 // The offer: `status` 0 with the SDP (valid only during the call), or a negative `F10_ERR_*`.
@@ -124,7 +126,9 @@ typedef void (*F10PathCb)(void *ctx, int32_t status, const struct F10Path *path)
 //
 // # Safety
 // `stun_url` must be null or NUL-terminated; `peer` must be writable; `ctx` must stay valid until
-// `F10_EVENT_CLOSED`.
+// `F10_EVENT_CLOSED` has been delivered. Free it only after that event, not after
+// `f10_peer_free` returns: `f10_peer_free` does not wait for the thread while another call on the
+// same peer is still running.
 int32_t f10_peer_new(const char *stun_url, F10EventCb cb, void *ctx, uint64_t *peer);
 
 // Binds the host sockets and queries the STUN server: `F10_EVENT_GATHER` with `F10_FLAG_SRFLX`
@@ -149,7 +153,9 @@ int32_t f10_peer_accept_answer(uint64_t peer, const char *sdp, size_t len);
 // Opens the "http" channel (`chan` must be `F10_CHAN_HTTP`) once "rpc" is open.
 int32_t f10_peer_open_channel(uint64_t peer, uint8_t chan);
 
-// Queues one message (at most 256 KiB) on an open channel; `binary` 0 sends text.
+// Queues one message (at most 256 KiB) on an open channel; `binary` 0 sends text. One that takes
+// the channel's buffered amount past 18 MiB fails the peer (`F10_FAIL_OVERFLOW`) and returns
+// `F10_ERR_CLOSED`.
 //
 // # Safety
 // `data` must be valid for `len` bytes.
@@ -173,8 +179,9 @@ int32_t f10_peer_selected_path(uint64_t peer, F10PathCb cb, void *ctx);
 // Asynchronous; `F10_EVENT_CHANNEL_CLOSED` per open channel and `F10_EVENT_CLOSED` follow.
 int32_t f10_peer_close(uint64_t peer);
 
-// Closes the peer if needed and joins its thread. Blocks: never call it on the JS thread or from
-// the peer's own callback.
+// Closes the peer if needed and joins its thread, unless a call on the same peer is running on
+// another thread (that call's return joins). Blocks: never call it on the JS thread or from the
+// peer's own callback. The event `ctx` may be freed only once `F10_EVENT_CLOSED` was delivered.
 void f10_peer_free(uint64_t peer);
 
 #endif  /* F10_RTC_H */

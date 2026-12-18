@@ -90,7 +90,8 @@ fn more_than_16_mib_queued_fails_the_peer() {
         "{events:?}"
     );
     if let Some((i, rc)) = refused {
-        assert!(i > 18 * 4, "refused after {i} messages");
+        // `send` itself refuses the message that would end in an overflow anyway.
+        assert!(i >= 18 * 4, "refused after {i} messages");
         assert_eq!(rc, F10_ERR_CLOSED);
     }
     assert_eq!(native.send(F10_CHAN_RPC, true, b"x"), F10_ERR_CLOSED);

@@ -146,8 +146,9 @@ impl Shared {
         Ok(())
     }
 
-    pub(crate) fn take_cmds(&self) -> VecDeque<Cmd> {
-        std::mem::take(&mut *self.cmds.lock().unwrap_or_else(|e| e.into_inner()))
+    /// Moves the queued commands to the end of `into`.
+    pub(crate) fn take_cmds(&self, into: &mut VecDeque<Cmd>) {
+        into.append(&mut self.cmds.lock().unwrap_or_else(|e| e.into_inner()));
     }
 
     /// Marks the peer ended and returns the commands nobody will apply.
@@ -238,7 +239,12 @@ impl Peer {
         }
         // Before queueing, so a read right after `send` already includes it.
         let len = data.len() as u64;
-        self.shared.buffered[chan as usize].fetch_add(len, Ordering::AcqRel);
+        let prev = self.shared.buffered[chan as usize].fetch_add(len, Ordering::AcqRel);
+        if prev + len > channels::MAX_BUFFERED {
+            self.shared.buffered[chan as usize].fetch_sub(len, Ordering::AcqRel);
+            self.fail(FailReason::Overflow);
+            return Err(PeerError::Closed);
+        }
         let pushed = self.shared.push(Cmd::Send {
             chan,
             binary,

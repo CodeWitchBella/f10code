@@ -1,5 +1,6 @@
 //! Source guards. str0m verifies the DTLS certificate against the answer's fingerprint unless told
 //! not to; nothing in this crate may name that switch. (Spelled in two parts so this file passes.)
+//! Only this crate's sources are scanned; a dependency bump is reviewed by hand.
 
 use std::path::Path;
 

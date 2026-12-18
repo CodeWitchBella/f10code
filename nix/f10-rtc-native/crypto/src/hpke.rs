@@ -287,13 +287,16 @@ impl Suite {
         let kem_context = [enc, recipient_public.as_ref()].concat();
         let shared_secret = self.extract_and_expand(&dh, &kem_context)?;
         let context = self.key_schedule(&shared_secret, info, psk)?;
-        let mut buffer = ciphertext.to_vec();
-        let plaintext = Self::aead(&context)?.open_in_place(
-            Nonce::assume_unique_for_key(context.base_nonce),
-            Aad::from(aad),
-            &mut buffer,
-        )?;
-        let len = plaintext.len();
+        let mut buffer = Zeroizing::new(ciphertext.to_vec());
+        let len = Self::aead(&context)?
+            .open_in_place(
+                Nonce::assume_unique_for_key(context.base_nonce),
+                Aad::from(aad),
+                &mut buffer,
+            )?
+            .len();
+        // A failed open drops (and so zeroes) the buffer: it may hold unauthenticated plaintext.
+        let mut buffer = std::mem::take(&mut *buffer);
         buffer.truncate(len);
         Ok(buffer)
     }

@@ -54,7 +54,7 @@ fn kid_and_psk_match_protocol_test_pins() {
         "rtc1:6ZNf0itB_djHj-ucBm1y7UPvO2QjwcskGsCZJbUROLM"
     );
     assert_eq!(
-        hex(&pairing_psk("23456789ABCD").key),
+        hex(&pairing_psk("23456789ABCD").key[..]),
         "d8ac0ea214ff87756f843e7c8ad282efe894b90cc7f24702efa47e65000b13ed553e05a2aa6a377a642de1a8b8915832"
     );
     assert_eq!(PAIRING_PSK_ID, b"f10-pairing/v1");
@@ -140,7 +140,7 @@ fn hpke_matches_hpke_core_with_fixed_ephemeral_and_opens_its_seals() {
         .is_err());
         let other_code = pairing_psk("Z3456789ABCD");
         let wrong = Some(Psk {
-            key: &other_code.key,
+            key: &other_code.key[..],
             id: other_code.id,
         });
         assert!(hpke::open(
@@ -269,10 +269,10 @@ fn hpke_crate_oracle_agrees_both_ways() {
     let info = message_info("env", "pair-offer");
     for with_psk in [false, true] {
         let ours = with_psk.then_some(Psk {
-            key: &psk.key,
+            key: &psk.key[..],
             id: psk.id,
         });
-        let bundle = || PskBundle::new(&psk.key, psk.id).unwrap();
+        let bundle = || PskBundle::new(&psk.key[..], psk.id).unwrap();
         for plaintext in [&b""[..], b"hello", &[7u8; 3000]] {
             let (enc, ct) = hpke::seal(&public, &info, ours, plaintext).unwrap();
             let mode = if with_psk {

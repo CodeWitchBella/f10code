@@ -15,12 +15,12 @@ impl WakePipe {
     pub(crate) fn new() -> io::Result<Self> {
         let mut fds = [0 as libc::c_int; 2];
         // SAFETY: `fds` is a valid two-element buffer.
-        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        if unsafe { new_pipe(&mut fds) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: pipe(2) returned two fresh descriptors we now own.
+        // SAFETY: the pipe call returned two fresh descriptors we now own.
         let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        // pipe2 is missing on Apple platforms, so flags are set afterwards.
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
         for fd in [&read, &write] {
             set_flags(fd.as_raw_fd())?;
         }
@@ -50,6 +50,22 @@ impl WakePipe {
     }
 }
 
+/// Close-on-exec from the start where pipe2 exists, so a fork+exec on another thread can't inherit
+/// the descriptors.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+unsafe fn new_pipe(fds: &mut [libc::c_int; 2]) -> libc::c_int {
+    // SAFETY: `fds` is a valid two-element buffer.
+    unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) }
+}
+
+/// pipe2 is missing on Apple platforms, so the flags are set right after.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+unsafe fn new_pipe(fds: &mut [libc::c_int; 2]) -> libc::c_int {
+    // SAFETY: `fds` is a valid two-element buffer.
+    unsafe { libc::pipe(fds.as_mut_ptr()) }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn set_flags(fd: RawFd) -> io::Result<()> {
     // SAFETY: fcntl on a descriptor we own.
     unsafe {

@@ -3,6 +3,9 @@
 
 mod common;
 
+use std::ffi::c_void;
+use std::sync::mpsc::{Sender, channel};
+
 use common::*;
 use f10_rtc_native::*;
 
@@ -35,6 +38,49 @@ fn an_offer_requested_from_a_failed_peer_is_answered() {
     assert_eq!(f10_test_peer_panic(a.handle, 0), F10_OK);
     a.until_closed();
     assert_eq!(a.finish_offer(), Err(F10_ERR_CLOSED));
+}
+
+/// Requests queued in the same batch as whatever ends the reactor are still answered, once.
+fn requests_behind(end: impl Fn(u64)) {
+    for _ in 0..50 {
+        let mut peer = Native::new();
+        end(peer.handle);
+        let (offer_tx, offer_rx) = channel::<Result<String, i32>>();
+        let offer_ctx = Box::into_raw(Box::new(offer_tx));
+        let offer_rc =
+            unsafe { f10_peer_finish_offer(peer.handle, Some(on_sdp), offer_ctx.cast()) };
+        let (path_tx, path_rx) = channel::<i32>();
+        let path_ctx = Box::into_raw(Box::new(path_tx));
+        let path_rc =
+            unsafe { f10_peer_selected_path(peer.handle, Some(on_path_status), path_ctx.cast()) };
+        peer.until_closed();
+        if offer_rc == F10_OK {
+            assert_eq!(offer_rx.recv_timeout(WAIT), Ok(Err(F10_ERR_CLOSED)));
+            assert!(offer_rx.try_recv().is_err());
+        } else {
+            drop(unsafe { Box::from_raw(offer_ctx) });
+        }
+        if path_rc == F10_OK {
+            assert_eq!(path_rx.recv_timeout(WAIT), Ok(F10_ERR_CLOSED));
+        } else {
+            drop(unsafe { Box::from_raw(path_ctx) });
+        }
+    }
+}
+
+unsafe extern "C" fn on_path_status(ctx: *mut c_void, status: i32, _path: *const F10Path) {
+    let tx = unsafe { Box::from_raw(ctx as *mut Sender<i32>) };
+    let _ = tx.send(status);
+}
+
+#[test]
+fn requests_behind_a_close_are_answered() {
+    requests_behind(|h| assert_eq!(f10_peer_close(h), F10_OK));
+}
+
+#[test]
+fn requests_behind_a_reactor_panic_are_answered() {
+    requests_behind(|h| assert_eq!(f10_test_peer_panic(h, 0), F10_OK));
 }
 
 #[test]

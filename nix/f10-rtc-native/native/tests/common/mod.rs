@@ -63,7 +63,7 @@ unsafe extern "C" fn on_event(ctx: *mut c_void, ev: *const F10Event) {
     let _ = ctx.tx.lock().unwrap().send(event);
 }
 
-unsafe extern "C" fn on_sdp(ctx: *mut c_void, status: i32, sdp: *const c_char, len: usize) {
+pub unsafe extern "C" fn on_sdp(ctx: *mut c_void, status: i32, sdp: *const c_char, len: usize) {
     let tx = unsafe { Box::from_raw(ctx as *mut Sender<Result<String, i32>>) };
     let result =
         if status == F10_OK {
@@ -251,9 +251,20 @@ fn short(e: &Ev) -> String {
 
 impl Drop for Native {
     fn drop(&mut self) {
+        f10_peer_close(self.handle);
+        let deadline = Instant::now() + WAIT;
+        let closed = self.seen.contains(&Ev::Closed)
+            || std::iter::from_fn(|| {
+                let left = deadline.checked_duration_since(Instant::now())?;
+                self.rx.recv_timeout(left).ok()
+            })
+            .any(|e| e == Ev::Closed);
         f10_peer_free(self.handle);
-        // After free the thread has exited, so no callback can still use the context.
-        drop(unsafe { Box::from_raw(self.ctx) });
+        // The context may go only once `Closed` was delivered (free need not join); if it never
+        // came, leaking it beats a use-after-free.
+        if closed {
+            drop(unsafe { Box::from_raw(self.ctx) });
+        }
     }
 }
 

@@ -2,6 +2,7 @@
 name = "f10-rtc-crypto"
 version = "0.1.0"
 edition = "2021"
+rust-version.workspace = true
 license = "MIT"
 description = "P-384 ES384/ECDH and RFC 9180 HPKE over aws-lc-rs for F10 Code's encrypted remote access"
 publish = false

@@ -2,6 +2,8 @@
 //! quiescence after every input. Each iteration runs under `catch_unwind`; after a panic the `Rtc`
 //! is dropped, never reused.
 
+use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -19,7 +21,7 @@ use str0m::{
     Candidate, Event, IceConnectionState, IceCreds, Input, Output, Rtc, RtcConfig, RtcError,
 };
 
-use super::channels::{Channels, MAX_OVERFLOW};
+use super::channels::{Channels, MAX_OVERFLOW, SCTP_MAX_BUFFERED};
 use super::gather::{self, HostSocket};
 use super::path::{self, CandidateType};
 use super::stun::{self, Demux, StunClient};
@@ -30,8 +32,6 @@ use crate::net::{ifaddrs, sys};
 
 /// str0m has no "failed" ICE state; a pair that stays disconnected this long fails the peer.
 const ICE_DISCONNECTED_LIMIT: Duration = Duration::from_secs(5);
-/// Above JS's 1 MiB pause line, so `Channel::write` refuses only in a real overflow.
-const SCTP_MAX_BUFFERED: usize = 2 * 1024 * 1024;
 /// Datagrams read per socket per wake.
 const RECV_BATCH: usize = 64;
 const RECV_BUFFER: usize = 4096;
@@ -72,6 +72,9 @@ struct Reactor {
     /// (local, remote) of the last selected pair str0m reported.
     selected: Option<(SocketAddr, SocketAddr)>,
     remote_candidates: Vec<(SocketAddr, CandidateType)>,
+    /// Commands taken from the queue and not yet applied; `end` answers those left when the
+    /// reactor stops partway through a batch.
+    batch: VecDeque<Cmd>,
     fds: Vec<i32>,
     ready: Vec<bool>,
     buf: Vec<u8>,
@@ -81,8 +84,8 @@ fn run(shared: Arc<Shared>, options: PeerOptions, mut sink: EventSink) {
     let built = catch_unwind(AssertUnwindSafe(build_rtc));
     let rtc = match built {
         Ok(Ok(rtc)) => rtc,
-        Ok(Err(_)) => return end(&shared, &mut sink, Some(FailReason::Internal), &[]),
-        Err(_) => return end(&shared, &mut sink, Some(FailReason::Panic), &[]),
+        Ok(Err(_)) => return end(&shared, &mut sink, Some(FailReason::Internal), &[], []),
+        Err(_) => return end(&shared, &mut sink, Some(FailReason::Panic), &[], []),
     };
     let mut reactor = Reactor {
         shared: shared.clone(),
@@ -99,6 +102,7 @@ fn run(shared: Arc<Shared>, options: PeerOptions, mut sink: EventSink) {
         gather_done: false,
         selected: None,
         remote_candidates: Vec::new(),
+        batch: VecDeque::new(),
         fds: Vec::new(),
         ready: Vec::new(),
         buf: vec![0; RECV_BUFFER],
@@ -126,23 +130,30 @@ fn run(shared: Arc<Shared>, options: PeerOptions, mut sink: EventSink) {
         sockets,
         pending,
         chans,
+        batch,
         ..
     } = reactor;
     let _ = catch_unwind(AssertUnwindSafe(move || {
         drop((rtc, sockets, pending, chans))
     }));
-    end(&shared, &mut sink, failure, &open);
+    end(&shared, &mut sink, failure, &open, batch);
 }
 
-/// Emits the closing events and marks the peer ended. Pending offer and path requests are answered
-/// with an error; other pending commands are dropped.
-fn end(shared: &Shared, sink: &mut EventSink, failure: Option<FailReason>, open: &[u8]) {
-    let pending = shared.end();
+/// Emits the closing events and marks the peer ended. Offer and path requests nobody applied (left
+/// in `batch` or still queued) are answered with an error; other commands are dropped.
+fn end(
+    shared: &Shared,
+    sink: &mut EventSink,
+    failure: Option<FailReason>,
+    open: &[u8],
+    batch: impl IntoIterator<Item = Cmd>,
+) {
+    let queued = shared.end();
     shared.open.store(0, Ordering::Release);
     let reason = failure.unwrap_or(FailReason::Internal);
     // The sink is the embedder's code; a panic there must not escape the thread either.
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        for cmd in pending {
+        for cmd in batch.into_iter().chain(queued) {
             match cmd {
                 Cmd::FinishOffer(reply) => reply(Err(reason)),
                 Cmd::SelectedPath(reply) => reply(Err(reason)),
@@ -226,7 +237,8 @@ impl Reactor {
             self.shared.wake.drain();
         }
 
-        for cmd in self.shared.take_cmds() {
+        self.shared.take_cmds(&mut self.batch);
+        while let Some(cmd) = self.batch.pop_front() {
             if let Flow::Stop = self.apply(cmd)? {
                 return Ok(Flow::Stop);
             }
@@ -286,24 +298,13 @@ impl Reactor {
                 }
             }
             Cmd::FinishOffer(reply) => {
-                let mut api = self.rtc.sdp_api();
-                let id = api.add_channel_with_config(ChannelConfig {
-                    label: "rpc".into(),
-                    ordered: true,
-                    reliability: Reliability::Reliable,
-                    negotiated: None,
-                    protocol: String::new(),
-                });
-                match api.apply() {
-                    Some((offer, pending)) => {
-                        self.chans.rpc.id = Some(id);
-                        self.pending = Some(pending);
-                        reply(Ok(offer.to_sdp_string()));
-                    }
-                    None => {
-                        reply(Err(FailReason::Internal));
-                        return Err(FailReason::Internal);
-                    }
+                // Caught here, not by the iteration's catch_unwind, so the reply is still answered.
+                let offer = catch_unwind(AssertUnwindSafe(|| self.offer()))
+                    .unwrap_or(Err(FailReason::Panic));
+                let failed = offer.as_ref().err().copied();
+                reply(offer);
+                if let Some(reason) = failed {
+                    return Err(reason);
                 }
             }
             Cmd::AcceptAnswer(sdp) => {
@@ -339,9 +340,17 @@ impl Reactor {
             Cmd::SetThreshold { chan, bytes } => self.chans.get(chan).acct.threshold = bytes,
             Cmd::SelectedPath(reply) => {
                 let mappings = self.stun.as_ref().map_or(&[][..], |s| &s.mappings[..]);
-                reply(Ok(self.selected.map(|(local, remote)| {
-                    path::type_pair(local, remote, mappings, &self.remote_candidates)
-                })));
+                let typed = catch_unwind(AssertUnwindSafe(|| {
+                    self.selected.map(|(local, remote)| {
+                        path::type_pair(local, remote, mappings, &self.remote_candidates)
+                    })
+                }))
+                .map_err(|_| FailReason::Panic);
+                let failed = typed.is_err();
+                reply(typed);
+                if failed {
+                    return Err(FailReason::Panic);
+                }
             }
             Cmd::Close => {
                 self.closing = true;
@@ -354,6 +363,21 @@ impl Reactor {
             Cmd::Panic => panic!("test hook: panic inside the reactor"),
         }
         Ok(Flow::Continue)
+    }
+
+    fn offer(&mut self) -> Result<String, FailReason> {
+        let mut api = self.rtc.sdp_api();
+        let id = api.add_channel_with_config(ChannelConfig {
+            label: "rpc".into(),
+            ordered: true,
+            reliability: Reliability::Reliable,
+            negotiated: None,
+            protocol: String::new(),
+        });
+        let (offer, pending) = api.apply().ok_or(FailReason::Internal)?;
+        self.chans.rpc.id = Some(id);
+        self.pending = Some(pending);
+        Ok(offer.to_sdp_string())
     }
 
     fn gather(&mut self) {
@@ -502,11 +526,13 @@ impl Reactor {
     fn on_event(&mut self, event: Event) -> Result<(), FailReason> {
         match event {
             Event::IceConnectionStateChange(state) => {
+                // Only a working pair clears it: a Disconnected <-> Checking flip keeps the clock.
                 self.disconnected_since = match state {
                     IceConnectionState::Disconnected => {
                         self.disconnected_since.or(Some(Instant::now()))
                     }
-                    _ => None,
+                    IceConnectionState::Connected | IceConnectionState::Completed => None,
+                    _ => self.disconnected_since,
                 };
             }
             Event::PeerStats(stats) => {
@@ -530,10 +556,19 @@ impl Reactor {
                 if let Some(chan) = self.chans.by_id(d.id)
                     && !self.chans.get(chan).closed
                 {
+                    // A text message is UTF-8 decoded with U+FFFD for bad sequences, as a browser does.
+                    let data = if d.binary {
+                        Cow::Borrowed(&d.data[..])
+                    } else {
+                        match String::from_utf8_lossy(&d.data) {
+                            Cow::Borrowed(s) => Cow::Borrowed(s.as_bytes()),
+                            Cow::Owned(s) => Cow::Owned(s.into_bytes()),
+                        }
+                    };
                     (self.sink)(PeerEvent::Message {
                         chan,
                         binary: d.binary,
-                        data: &d.data,
+                        data: &data,
                     });
                 }
             }
