@@ -1,12 +1,13 @@
 import { RtcClientKeyStore } from "@t3tools/client-runtime/rtc";
-import type { RtcKeys } from "@t3tools/shared/rtc/protocol";
+import type { RtcKeys, WebRtcKeys } from "@t3tools/shared/rtc/protocol";
+import { webKeyPair } from "@t3tools/shared/rtc/rtcCrypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import { unregisterWorker } from "./serviceWorkerBridge";
 
-// Values are `RtcKeys` as structured clones: the private `CryptoKey`s stay non-extractable.
+// Values are `WebRtcKeys` as structured clones: the private `CryptoKey`s stay non-extractable.
 const DATABASE_NAME = "f10:rtc-keys";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "keys";
@@ -62,14 +63,19 @@ const make = RtcClientKeyStore.RtcClientKeyStore.of({
       "get",
       "readonly",
       (store) => store.get(connectionId),
-      (result) => Option.fromNullishOr(result as RtcKeys | undefined),
+      (result) => Option.fromNullishOr(result as WebRtcKeys | undefined),
     );
   }),
   put: Effect.fn("web.RtcClientKeyStore.put")(function* (connectionId: string, keys: RtcKeys) {
+    const record = yield* Effect.sync((): WebRtcKeys => ({
+      ...keys,
+      sig: webKeyPair(keys.sig),
+      kem: webKeyPair(keys.kem),
+    }));
     yield* withStore(
       "put",
       "readwrite",
-      (store) => store.put(keys, connectionId),
+      (store) => store.put(record, connectionId),
       () => undefined,
     );
   }),

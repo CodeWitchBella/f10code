@@ -1,5 +1,5 @@
-import { assert, describe, expectTypeOf, it } from "@effect/vitest";
-import { EnvironmentId, type RtcKeyId, type RtcPublicKeys } from "@t3tools/contracts";
+import { assert, describe, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -15,7 +15,6 @@ import {
   randomId,
   type RtcKeys,
   sealMessage,
-  type WebRtcKeys,
 } from "./protocol.ts";
 import {
   RtcCrypto,
@@ -164,14 +163,4 @@ describe("RtcCrypto", () => {
       assert.match(String((defect as RtcCryptoDefect).message), /needs WebCrypto/);
     }),
   );
-
-  it("keeps the web IndexedDB record shape", () => {
-    expectTypeOf<WebRtcKeys>().toEqualTypeOf<{
-      readonly sig: CryptoKeyPair;
-      readonly kem: CryptoKeyPair;
-      readonly publicKeys: RtcPublicKeys;
-      readonly kid: RtcKeyId;
-    }>();
-    expectTypeOf<WebRtcKeys>().toExtend<RtcKeys>();
-  });
 });

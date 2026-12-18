@@ -3,7 +3,7 @@ import {
   generateRtcKeys,
   importRtcKeys,
   RtcPrivateKeyJwks,
-  type RtcKeys,
+  type WebRtcKeys,
 } from "@t3tools/shared/rtc/protocol";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -38,20 +38,20 @@ export class RtcEnvironmentKeys extends Context.Service<
   RtcEnvironmentKeys,
   {
     /** Generates and stores the keys on first use (turning RTC on), then loads them. */
-    readonly get: Effect.Effect<RtcKeys, RtcEnvironmentKeysError>;
+    readonly get: Effect.Effect<WebRtcKeys, RtcEnvironmentKeysError>;
     /** Stored keys only: a CLI must not generate keys behind the running server's back. */
-    readonly load: Effect.Effect<Option.Option<RtcKeys>, RtcEnvironmentKeysError>;
+    readonly load: Effect.Effect<Option.Option<WebRtcKeys>, RtcEnvironmentKeysError>;
   }
 >()("t3/rtc/RtcEnvironmentKeys") {}
 
 const make = Effect.gen(function* () {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const lock = yield* Semaphore.make(1);
-  let cached: RtcKeys | undefined;
+  let cached: WebRtcKeys | undefined;
 
   const loadStored = Effect.gen(function* () {
     const stored = yield* secrets.get(SECRET_NAME);
-    if (Option.isNone(stored)) return Option.none<RtcKeys>();
+    if (Option.isNone(stored)) return Option.none<WebRtcKeys>();
     const jwks = yield* decodeKeysJson(new TextDecoder().decode(stored.value));
     return Option.some(yield* importRtcKeys(jwks));
   }).pipe(Effect.mapError((cause) => new RtcEnvironmentKeysError({ operation: "load", cause })));

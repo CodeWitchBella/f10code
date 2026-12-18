@@ -231,10 +231,12 @@ const decodePrivateKeyJwks = Schema.decodeUnknownEffect(RtcPrivateKeyJwks);
  * @public
  */
 export const exportRtcKeys = Effect.fn("RtcProtocol.exportRtcKeys")(function* (keys: RtcKeys) {
+  // Outside the tryPromise: a native key here is a wiring defect, not an export failure.
+  const pairs = yield* Effect.sync(() => [webKeyPair(keys.sig), webKeyPair(keys.kem)] as const);
   const jwks = yield* keyEffect("export", async () => {
     const [sig, kem] = await Promise.all([
-      crypto.subtle.exportKey("jwk", webKeyPair(keys.sig).privateKey),
-      crypto.subtle.exportKey("jwk", webKeyPair(keys.kem).privateKey),
+      crypto.subtle.exportKey("jwk", pairs[0].privateKey),
+      crypto.subtle.exportKey("jwk", pairs[1].privateKey),
     ]);
     return { sig, kem };
   });
