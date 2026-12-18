@@ -82,6 +82,7 @@ no-auth
 listening-port=3478
 no-tcp
 no-tls
+no-cli
 fingerprint
 no-stdout-log
 simple-log

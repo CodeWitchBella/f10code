@@ -16,10 +16,13 @@ coturn 4.18.0 or later (every published advisory is fixed from 4.18.0), from the
 # TURN requests are ignored: no allocations, no relay.
 stun-only
 no-auth
-listening-port=443
+# Clients reach it on UDP 443 through the redirect below.
+listening-port=3478
 # Browsers and Pion use STUN over UDP only.
 no-tcp
 no-tls
+# No admin console (coturn already skips it without cli-password; this makes it explicit).
+no-cli
 fingerprint
 no-stdout-log
 # Without simple-log coturn appends a date to log-file and opens a real file.
@@ -45,14 +48,28 @@ WantedBy=multi-user.target
 
 Then `systemctl daemon-reload && systemctl start stun`.
 
+UDP 443 reaches it through an nftables redirect, `/etc/nftables/stun.nft`:
+
+```nft
+table inet stun {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		udp dport 443 redirect to :3478
+	}
+}
+```
+
+Add `include "/etc/nftables/stun.nft"` to `/etc/sysconfig/nftables.conf` (Fedora, RHEL) or `/etc/nftables.conf` (Debian, Ubuntu), then `systemctl enable --now nftables`. Under firewalld, use `firewall-cmd --permanent --add-forward-port=port=443:proto=udp:toport=3478 && firewall-cmd --reload` instead.
+
 - **`:z`** relabels only that file, with SELinux's shared container label, so other services can still read it; `:Z` would make it private to this one container.
 - **Host networking is required.** Port publishing in rootless podman and Docker forwards through a proxy that rewrites the source address, so the server would report its gateway as everyone's public address.
-- **Port 443 as `nobody`** (the image's user) needs `net.ipv4.ip_unprivileged_port_start=443` on the host, or listen on 3478 and redirect UDP 443 to it in nftables. Passing `-c` replaces the image's default command, which would otherwise look up the external IP through public DNS resolvers.
-- **Firewall:** allow inbound UDP 443 only (and UDP 3478 if redirected). Nothing else listens.
+- **The redirect, not port 443 directly:** the image runs as `nobody`, which can't bind 443. Lowering `net.ipv4.ip_unprivileged_port_start` would also work, but with host networking it applies to the whole host, letting any local user bind 443–1023.
+- **`-c`** replaces the image's default command, which would otherwise look up the external IP through public DNS resolvers.
+- **Firewall:** allow inbound UDP 443 and 3478 (the redirect happens before the input chain, so that sees 3478). coturn listens on UDP 3478 only.
 
 ## Checking it
 
-`podman logs stun` stays empty, and `podman exec stun ls /var/log /var/tmp /tmp` shows no coturn log. A Binding request from anywhere gets a success response naming the sender's public address, for example from a browser console:
+`ss -lunpt | grep turnserver` lists UDP 3478 sockets only, no TCP. `podman logs stun` stays empty, and `podman exec stun ls /var/log /var/tmp /tmp` shows no coturn log. A Binding request from anywhere gets a success response naming the sender's public address, for example from a browser console:
 
 ```js
 const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.f10code.app:443" }] });
