@@ -30,7 +30,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as RtcDialer from "./dialer.ts";
 import { rtcDialConnectionError } from "./failures.ts";
-import { type RtcPeer, RtcPeerFactory } from "./peer.ts";
+import { RtcDialGate, type RtcPeer, RtcPeerFactory } from "./peer.ts";
 
 const ENV = EnvironmentId.make("environment-rtc");
 const NTFY_URL = "https://ntfy.test";
@@ -63,7 +63,11 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
     Effect.sync(() => {
       const message = Base64Url.encode(frame);
       for (const controller of subscribers.get(topic) ?? []) {
-        controller.enqueue(line({ id: String(++id), event: "message", topic, message }));
+        try {
+          controller.enqueue(line({ id: String(++id), event: "message", topic, message }));
+        } catch {
+          // A subscription a cancelled dial closed.
+        }
       }
     });
   const client = HttpClient.make((request, url) =>
@@ -293,6 +297,67 @@ describe("RtcDialer", () => {
           search: "?cache=no&firebase=no",
         },
       ]);
+    }),
+  );
+
+  it.effect("dials only in the foreground and cancels a dial the app leaves", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      let answering = false;
+      const offered = yield* Queue.unbounded<void>();
+      const ntfy = makeNtfy((topic, frame) =>
+        Effect.gen(function* () {
+          if (topic !== DEVICE_MAILBOX) return;
+          Queue.offerUnsafe(offered, undefined);
+          if (!answering) return;
+          const offer = yield* openOffer(frame, environment, client);
+          yield* ntfy.deliver(
+            offer.reply,
+            yield* sealAnswer(environment, client, {
+              re: offer.nonce,
+              sdp: yield* answerSdp("current"),
+            }),
+          );
+        }),
+      );
+      let foreground = false;
+      const listeners = new Set<(foreground: boolean) => void>();
+      const setForeground = (next: boolean) => {
+        foreground = next;
+        for (const listener of listeners) listener(next);
+      };
+      const gate = Layer.succeed(RtcDialGate, {
+        isForeground: () => foreground,
+        onChange: (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+      });
+      const { peer, created, closed, layer: peers } = makePeer();
+      const dialing = yield* RtcDialer.dialInForeground({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+      }).pipe(Effect.provide([ntfy.layer, peers, gate]), Effect.forkChild);
+
+      yield* TestClock.adjust("20 seconds");
+      expect(created).toEqual([]);
+      expect(ntfy.publishes).toEqual([]);
+
+      setForeground(true);
+      yield* Queue.take(offered);
+      setForeground(false);
+      yield* Effect.yieldNow;
+      expect(closed()).toBe(1);
+      const publishedBeforeResume = ntfy.publishes.length;
+      yield* TestClock.adjust("20 seconds");
+      expect(ntfy.publishes.length).toBe(publishedBeforeResume);
+
+      answering = true;
+      setForeground(true);
+      expect(yield* Fiber.join(dialing)).toBe(peer);
+      expect(created).toHaveLength(2);
     }),
   );
 

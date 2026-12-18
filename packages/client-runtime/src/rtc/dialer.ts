@@ -47,7 +47,7 @@ import * as Schema from "effect/Schema";
 import type * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
-import { type RtcPeer, RtcPeerFactory } from "./peer.ts";
+import { RtcDialGate, type RtcPeer, RtcPeerFactory } from "./peer.ts";
 
 /** Spec: a client waits this long for a valid reply before reporting what it saw. */
 const REPLY_TIMEOUT = Duration.seconds(15);
@@ -425,6 +425,39 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
   }).pipe(Effect.onError(() => Effect.sync(() => peer?.close())));
 });
 
+const awaitForeground = (gate: RtcDialGate["Service"], foreground: boolean) =>
+  Effect.callback<void>((resume) => {
+    if (gate.isForeground() === foreground) return resume(Effect.void);
+    const unsubscribe = gate.onChange((now) => {
+      if (now === foreground) resume(Effect.void);
+    });
+    return Effect.sync(unsubscribe);
+  });
+
+/**
+ * `dial`, but only in the foreground where a platform gates it: a dial the app leaves for the
+ * background is cancelled (its peer closed) and starts afresh once back, without failing, so no
+ * retry ladder runs while suspended.
+ */
+export const dialInForeground = Effect.fn("RtcDialer.dialInForeground")(function* (
+  input: RtcDialInput,
+) {
+  const gate = yield* Effect.serviceOption(RtcDialGate);
+  if (Option.isNone(gate)) return yield* dial(input);
+  for (;;) {
+    if (!gate.value.isForeground()) {
+      yield* Effect.logInfo("RTC dial waits for the app to return to the foreground.");
+      yield* awaitForeground(gate.value, true);
+    }
+    const opened = yield* Effect.raceFirst(
+      dial(input).pipe(Effect.asSome),
+      awaitForeground(gate.value, false).pipe(Effect.as(Option.none<RtcPeer>())),
+    );
+    if (Option.isSome(opened)) return opened.value;
+    yield* Effect.logInfo("RTC dial cancelled: the app went to the background.");
+  }
+});
+
 /**
  * A `WebSocket` for the RPC session that dials on construction: CONNECTING until the verified
  * channel is attached, or closed with the `RtcDialError` as its `failure`.
@@ -446,7 +479,7 @@ export const makeRtcWebSocket = (
     },
   });
   fiber = Effect.runForkWith(context)(
-    dial(input).pipe(
+    dialInForeground(input).pipe(
       Effect.matchCause({
         onSuccess: (opened) => {
           peer = opened;

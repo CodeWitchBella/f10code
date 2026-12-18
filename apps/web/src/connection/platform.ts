@@ -35,6 +35,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -99,35 +100,41 @@ const layerConnectivity = Connectivity.layer({
   ),
 });
 
+const NETWORK_PATH_SETTLE = Duration.seconds(1);
+
 interface NetworkInformationLike extends EventTarget {
   readonly type?: string;
 }
 
-// change also fires for same-network bandwidth and latency estimates; count only type changes.
-const networkPathChanges = Stream.callback<"network-changed">((queue) =>
-  Effect.acquireRelease(
-    Effect.sync(() => {
-      const connection =
-        typeof navigator === "undefined"
-          ? undefined
-          : (navigator as Navigator & { readonly connection?: NetworkInformationLike }).connection;
-      if (connection?.type === undefined) return undefined;
-      let previous = connection.type;
-      const listener = () => {
-        const type = connection.type;
-        if (type === undefined || type === previous) return;
-        previous = type;
-        Queue.offerUnsafe(queue, "network-changed");
-      };
-      connection.addEventListener("change", listener);
-      return { connection, listener };
+// change also fires for same-network bandwidth and latency estimates; count only type changes,
+// once settled: a move reports offline first, and an RTC route re-dials on every change.
+const networkPathChanges = Stream.suspend(() => {
+  const connection =
+    typeof navigator === "undefined"
+      ? undefined
+      : (navigator as Navigator & { readonly connection?: NetworkInformationLike }).connection;
+  if (connection?.type === undefined) return Stream.empty;
+  let previous = connection.type;
+  return Stream.callback<void>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const listener = () => Queue.offerUnsafe(queue, undefined);
+        connection.addEventListener("change", listener);
+        return listener;
+      }),
+      (listener) => Effect.sync(() => connection.removeEventListener("change", listener)),
+    ).pipe(Effect.asVoid),
+  ).pipe(
+    Stream.debounce(NETWORK_PATH_SETTLE),
+    Stream.filter(() => {
+      const type = connection.type;
+      if (type === undefined || type === previous) return false;
+      previous = type;
+      return true;
     }),
-    (subscription) =>
-      Effect.sync(() =>
-        subscription?.connection.removeEventListener("change", subscription.listener),
-      ),
-  ).pipe(Effect.asVoid),
-);
+    Stream.as("network-changed" as const),
+  );
+});
 
 const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(

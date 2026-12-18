@@ -15,6 +15,7 @@ import { AppState } from "react-native";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
+import { nativeRtc } from "../rtc/nativeRtc";
 import * as NativeRtcLayer from "../rtc/nativeRtcLayer";
 import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
@@ -25,6 +26,7 @@ const mobileNetworkState = createMobileNetworkState({
   getNetworkState: () => Network.getNetworkStateAsync(),
   addNetworkStateListener: (listener) => Network.addNetworkStateListener(listener),
   addAppStateListener: (listener) => AppState.addEventListener("change", listener),
+  networkFingerprint: () => nativeRtc()?.networkFingerprint(),
 });
 
 const layerConnectivity = mobileNetworkState.layerConnectivity;
