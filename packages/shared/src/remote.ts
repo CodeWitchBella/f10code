@@ -19,12 +19,16 @@ const RTC_PAIRING_LINK_PARAMS = ["env", "sig", "kem", "nt", "mb", "kh"] as const
  * parameters and would post the code to the web app's own server.
  */
 export const isRtcPairingLink = (value: string): boolean =>
-  value.split(/[?#]/).some((part, index) => {
-    // Text before any `?` or `#` is a host (one may be named `mb`) unless it is a bare fragment.
-    if (index === 0 && !part.includes("=")) return false;
-    const params = new URLSearchParams(part);
-    return RTC_PAIRING_LINK_PARAMS.some((param) => params.has(param));
-  });
+  // `new URL` drops tabs and newlines anywhere, so `e\tnv` must count as `env` here too.
+  value
+    .replace(/[\t\n\r]/g, "")
+    .split(/[?#]/)
+    .some((part, index) => {
+      // Text before any `?` or `#` is a host (one may be named `mb`) unless it is a bare fragment.
+      if (index === 0 && !part.includes("=")) return false;
+      const params = new URLSearchParams(part);
+      return RTC_PAIRING_LINK_PARAMS.some((param) => params.has(param));
+    });
 
 const readHashParams = (url: URL): URLSearchParams =>
   new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);

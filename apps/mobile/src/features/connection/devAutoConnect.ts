@@ -1,13 +1,16 @@
 import type { NavigationState, PartialState } from "@react-navigation/native";
 import { CommonActions, StackActions } from "@react-navigation/native";
+import { isRtcPairingLink } from "@t3tools/shared/remote";
 import { Atom } from "effect/reactivity";
 
 import { findLinkedRoute, updateLinkedRoute } from "../../lib/appLinking";
 import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
+import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { pairEnvironment } from "../../state/use-remote-environment-registry";
+import { ENCRYPTED_PAIRING_LINK_REFUSED } from "./pairing";
 
 export type DevAutoConnectAttempt =
   | { readonly pairingUrl: string; readonly status: "connecting" }
@@ -46,7 +49,9 @@ function isAutoConnectFlag(value: unknown): boolean {
 async function connect(pairingUrl: string) {
   const attempt: DevAutoConnectAttempt = { pairingUrl, status: "connecting" };
   appAtomRegistry.set(devAutoConnectAttemptAtom, attempt);
-  const outcome = await pairEnvironment(pairingUrl);
+  const outcome = isRtcPairingLink(pairingUrl)
+    ? { ok: false, error: m(ENCRYPTED_PAIRING_LINK_REFUSED) }
+    : await pairEnvironment(pairingUrl);
   // A later link replaced or cleared this attempt; its result belongs to no open form.
   if (appAtomRegistry.get(devAutoConnectAttemptAtom) !== attempt) return;
   if (!outcome.ok) {

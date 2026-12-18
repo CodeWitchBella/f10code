@@ -60,6 +60,9 @@ describe("parsePairingUrl", () => {
       link,
       link.slice(link.indexOf("#") + 1),
       "https://f10.example.com/?mb=m",
+      // `new URL` strips these, so `e\tnv` reaches the parser as `env`.
+      "https://w.example/pair#token=23456789ABCD&e\tnv=e&s\nig=s&k\tem=k&n\tt=n&m\rb=m",
+      extractPairingUrlFromQrPayload(`f10code://pair?pairingUrl=${encodeURIComponent(link)}`),
     ]) {
       expect(parsePairingUrl(input)).toEqual({ host: "", code: "", encrypted: true });
     }

@@ -1,10 +1,12 @@
-import { isRtcPairingLink, readHostedPairingRequest } from "@t3tools/shared/remote";
+import {
+  isRtcPairingLink,
+  readHostedPairingRequest,
+  readPairingAppLink,
+} from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
-
-const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
 
 export const ENCRYPTED_PAIRING_LINK_REFUSED = msg(
   "This is an end-to-end encrypted pairing link. This app cannot pair with encrypted links yet.",
@@ -95,15 +97,5 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
     throw new PairingQrPayloadEmptyError({});
   }
 
-  try {
-    const url = new URL(trimmed);
-    if (url.protocol === "t3code:") {
-      const pairingUrl = url.searchParams.get(MOBILE_PAIRING_URL_PARAM)?.trim() ?? "";
-      if (pairingUrl.length > 0) {
-        return pairingUrl;
-      }
-    }
-  } catch {}
-
-  return trimmed;
+  return readPairingAppLink(trimmed) ?? trimmed;
 }
