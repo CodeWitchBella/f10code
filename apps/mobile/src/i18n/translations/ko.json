@@ -7044,9 +7044,10 @@
     "이(가) 응답하지 않았습니다. 링크가 만료되었거나 이미 사용되었을 수 있습니다."
   ],
   "f2d73ef5339dd048": ["검증에 실패한 응답을 ", ["count"], "개 받았습니다."],
-  "e24c9e99fda4a570": [
+  "213fab71c2696e5b": [
+    "Could not open the encrypted connection to ",
     ["host"],
-    "에 대한 암호화된 연결을 열 수 없습니다. 네트워크 경로가 실패했거나 연결을 확인할 수 없습니다."
+    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
   ],
   "dc3efbc60cefa2fe": [["host"], "이(가) 제시한 인증서가 서명된 응답과 일치하지 않습니다."],
   "2e5ce60e94b0f4e9": "연결의 인증서를 읽을 수 없어 확인할 수 없습니다. 다시 시도하세요. 계속 실패하면 이 브라우저를 업데이트하거나 데스크톱 앱을 사용하세요.",

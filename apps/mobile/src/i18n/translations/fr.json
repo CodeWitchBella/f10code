@@ -7583,10 +7583,10 @@
     " n'a pas répondu. Le lien a peut-être expiré ou déjà été utilisé."
   ],
   "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
-  "e24c9e99fda4a570": [
-    "Impossible d'ouvrir la connexion chiffrée vers ",
+  "213fab71c2696e5b": [
+    "Could not open the encrypted connection to ",
     ["host"],
-    ". Le chemin réseau a échoué, ou la connexion n'a pas pu être vérifiée."
+    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
   ],
   "dc3efbc60cefa2fe": [
     "Le certificat présenté par ",

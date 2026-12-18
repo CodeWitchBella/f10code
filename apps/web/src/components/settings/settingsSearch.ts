@@ -1734,7 +1734,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/access",
     searchTerms: [
       msg(
-        "webrtc ntfy signaling e2e encrypted pair a device qr code topic prefix token web app url experimental",
+        "webrtc ntfy signaling e2e encrypted pair a device qr code topic prefix token web app url stun nat traversal experimental",
       ),
     ],
   },

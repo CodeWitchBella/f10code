@@ -118,7 +118,7 @@ export function RtcPairingSurface({
         }
         description={
           status === "paired"
-            ? gt`The environment is saved on this device and connects end-to-end encrypted.`
+            ? gt`The environment is saved on this device and is connecting end-to-end encrypted.`
             : status === "pairing"
               ? gt`Pairing over an end-to-end encrypted connection. This can take up to half a minute.`
               : gt`This link adds an environment to this device over an end-to-end encrypted connection. Continue only if you trust whoever sent it.`

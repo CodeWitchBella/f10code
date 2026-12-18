@@ -7,8 +7,10 @@ import {
   AuthStandardClientScopes,
   type AuthEnvironmentScope,
   type AuthGrantScope,
+  DEFAULT_RTC_STUN_URL,
   type EnvironmentId,
   isAllowedRtcServiceUrl,
+  isRtcStunUrl,
   type RtcSignalingCheck,
   type RtcSignalingCheckId,
   type RtcSignalingError,
@@ -444,6 +446,7 @@ export function RtcRemoteAccessSettings({
   const [generatedPrefix] = useState(generateRtcTopicPrefix);
   const [ntfyUrlInvalid, setNtfyUrlInvalid] = useState(false);
   const [webAppUrlInvalid, setWebAppUrlInvalid] = useState(false);
+  const [stunUrlInvalid, setStunUrlInvalid] = useState(false);
   const [testing, setTesting] = useState(false);
   const [checks, setChecks] = useState<ReadonlyArray<RtcSignalingCheck> | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
@@ -592,6 +595,51 @@ export function RtcRemoteAccessSettings({
                 onClick={() => save({ ntfyToken: "" })}
               >
                 <XIcon className="size-3.5" />
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+      <SettingsRow
+        title={<label htmlFor="rtc-stun-url">{gt`STUN server`}</label>}
+        description={gt`Lets devices behind home routers connect directly. The default is run by the F10 team. A STUN server sees the public IP addresses of this environment and its devices and when they connect, nothing inside the connection. Leave it empty for none: devices then connect only over a LAN, Tailscale or a public address.`}
+        status={
+          stunUrlInvalid ? (
+            <span className="text-destructive">{gt`Enter stun:host or stun:host:port.`}</span>
+          ) : signaling.stunUrl !== "" && !isRtcStunUrl(signaling.stunUrl) ? (
+            <span className="text-warning">
+              {gt`The saved value is not a stun: URL, so no STUN server is used.`}
+            </span>
+          ) : null
+        }
+        control={
+          <div className={cn("flex min-w-0 items-center gap-2", FIELD_CLASSNAME)}>
+            <DraftInput
+              id="rtc-stun-url"
+              size="sm"
+              className="min-w-0 flex-1"
+              value={signaling.stunUrl}
+              placeholder={gt({ context: "an empty STUN server field" })`None`}
+              disabled={!canWriteAccess}
+              spellCheck={false}
+              onCommit={(next) => {
+                const trimmed = next.trim();
+                const valid = trimmed === "" || isRtcStunUrl(trimmed);
+                setStunUrlInvalid(!valid);
+                if (valid && trimmed !== signaling.stunUrl) save({ stunUrl: trimmed });
+              }}
+            />
+            {signaling.stunUrl !== DEFAULT_RTC_STUN_URL && canWriteAccess ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  setStunUrlInvalid(false);
+                  save({ stunUrl: DEFAULT_RTC_STUN_URL });
+                }}
+              >
+                <T>Use default</T>
               </Button>
             ) : null}
           </div>

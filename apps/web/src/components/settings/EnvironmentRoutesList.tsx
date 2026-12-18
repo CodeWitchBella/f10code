@@ -26,9 +26,10 @@ import {
   isLearned,
   pendingRouteOrder,
 } from "@t3tools/client-runtime/connection";
+import type { RtcHttpLink } from "@t3tools/client-runtime/rtc";
 import { GripVerticalIcon, PlusIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { environmentCatalog } from "~/connection/catalog";
@@ -38,6 +39,14 @@ import { usePreparedConnection } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+const noSubscription = () => () => {};
+const noPath = () => undefined;
+
+/** The open RTC peer's path, read once when it connected. */
+function useRtcPath(link: RtcHttpLink | undefined) {
+  return useSyncExternalStore(link?.subscribe ?? noSubscription, link?.path ?? noPath);
+}
 
 export function EnvironmentRoutesList({
   environment,
@@ -63,6 +72,9 @@ export function EnvironmentRoutesList({
     prepared._tag === "Some" && environment.connection.phase === "connected"
       ? connectionRouteId(prepared.value.target)
       : null;
+  const rtcPath = useRtcPath(
+    activeRouteId === null || prepared._tag === "None" ? undefined : prepared.value.rtcHttp,
+  );
   const reorder = useAtomCommand(environmentCatalog.reorderRoutes, "Reorder routes");
   const removeRoute = useAtomCommand(environmentCatalog.removeRoute, "Remove route");
   const sensors = useSensors(
@@ -115,6 +127,7 @@ ${{ address }}`,
                 route={route}
                 position={index + 1}
                 inUse={connectionRouteId(route.target) === activeRouteId}
+                rtcPath={connectionRouteId(route.target) === activeRouteId ? rtcPath : undefined}
                 refused={environment.refusedRouteIds.includes(connectionRouteId(route.target))}
                 removable={canRemoveRoute(routes, route)}
                 onRemove={() => void confirmRemove(route)}
@@ -137,6 +150,7 @@ function SortableRouteRow({
   route,
   position,
   inUse,
+  rtcPath,
   refused,
   removable,
   onRemove,
@@ -144,6 +158,7 @@ function SortableRouteRow({
   readonly route: ConnectionRoute;
   readonly position: number;
   readonly inUse: boolean;
+  readonly rtcPath: ReturnType<RtcHttpLink["path"]>;
   readonly refused: boolean;
   readonly removable: boolean;
   readonly onRemove: () => void;
@@ -180,6 +195,16 @@ function SortableRouteRow({
               <T>In use</T>
             </span>
           ) : null}
+          {rtcPath === undefined ? null : (
+            <span className="text-2xs font-normal text-muted-foreground">
+              {rtcPath === "direct"
+                ? gt({ context: "how an encrypted connection reaches its environment" })`Direct`
+                : gt({
+                    context:
+                      "how an encrypted connection reaches its environment: through the routers' address translation, found with a STUN server",
+                  })`Via NAT traversal`}
+            </span>
+          )}
           {refused ? (
             <span className="rounded-sm bg-destructive/8 px-1 text-2xs font-normal text-destructive-foreground">
               <T>Sign-in refused</T>
