@@ -6760,6 +6760,7 @@
   "35ae3cbd471897be": ["连接配置 ", ["connectionId"], " 不是 Bearer 连接。"],
   "da5aa1c1c5cb3638": ["连接配置 ", ["connectionId"], " 不是 SSH 连接。"],
   "f3893d7897fdd757": ["连接配置 ", ["connectionId"], " 不是端到端加密连接。"],
+  "cd78ad65438dbeb4": "请解锁此设备以读取其端到端加密密钥。",
   "be649ad42f1eb499": "此设备无法读取其端到端加密密钥。",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "远程连接",

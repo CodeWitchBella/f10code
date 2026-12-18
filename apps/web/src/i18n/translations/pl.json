@@ -3588,6 +3588,7 @@
     ["connectionId"],
     " nie jest połączeniem szyfrowanym end-to-end."
   ],
+  "cd78ad65438dbeb4": "Odblokuj to urządzenie, aby odczytać jego klucze szyfrowania end-to-end.",
   "be649ad42f1eb499": "To urządzenie nie mogło odczytać swoich kluczy szyfrowania end-to-end.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Zdalny link",

@@ -8,6 +8,8 @@ import * as Schema from "effect/Schema";
 export class RtcKeyStoreError extends Schema.TaggedError<RtcKeyStoreError>()("RtcKeyStoreError", {
   operation: Schema.Literals(["get", "put", "remove"]),
   cause: Schema.Defect(),
+  /** The store can't be read yet (iOS before the first unlock since boot); the keys are not lost. */
+  retryable: Schema.optionalKey(Schema.Boolean),
 }) {
   override get message() {
     return `RTC key store ${this.operation} failed`;

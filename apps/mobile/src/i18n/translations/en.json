@@ -7337,6 +7337,7 @@
     ["connectionId"],
     " is not an end-to-end encrypted connection."
   ],
+  "cd78ad65438dbeb4": "Unlock this device to read its end-to-end encryption keys.",
   "be649ad42f1eb499": "This device could not read its end-to-end encryption keys.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Remote link",

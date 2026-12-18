@@ -46,22 +46,13 @@ function targetPersistenceError(
   });
 }
 
-/**
- * Only after the catalog loaded, and never against an empty one: a catalog that failed to load or
- * was discarded would otherwise cost every pairing its keys.
- */
 const removeOrphanRtcKeysOnLaunch = Effect.fn("mobile.connectionStorage.removeOrphanRtcKeys")(
   function* (read: CatalogStore.CatalogStore["read"]) {
     const rtc = nativeRtc();
     if (rtc === undefined) return;
-    const { profiles } = yield* read;
-    if (profiles.length === 0) return;
+    const catalog = yield* read;
     const removed = yield* Effect.tryPromise({
-      try: () =>
-        removeOrphanRtcKeys(
-          rtc,
-          profiles.map((profile) => profile.connectionId),
-        ),
+      try: () => removeOrphanRtcKeys(rtc, catalog),
       catch: (cause) => new RtcClientKeyStore.RtcKeyStoreError({ operation: "remove", cause }),
     });
     if (removed.length > 0) {

@@ -2950,6 +2950,7 @@
     ["connectionId"],
     " är ingen end-to-end-krypterad anslutning."
   ],
+  "cd78ad65438dbeb4": "Lås upp den här enheten för att läsa dess nycklar för end-to-end-kryptering.",
   "be649ad42f1eb499": "Den här enheten kunde inte läsa sina nycklar för end-to-end-kryptering.",
   "05d5d32d5a866e9e": "Tailscale HTTPS",
   "ef14eca641b5417e": "Fjärrlänk",

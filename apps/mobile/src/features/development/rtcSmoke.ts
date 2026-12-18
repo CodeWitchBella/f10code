@@ -3,7 +3,7 @@
 import type { F10Rtc, F10RtcEvent, F10RtcKeys, F10RtcPeer } from "@t3tools/mobile-f10-rtc-native";
 import { NitroModules } from "react-native-nitro-modules";
 
-import { removeOrphanRtcKeys, rtcKeyAlias } from "../../rtc/rtcKeyVault";
+import { rtcKeyAlias } from "../../rtc/rtcKeyVault";
 
 export interface SmokeResult {
   readonly name: string;
@@ -140,15 +140,29 @@ export async function runCryptoSmoke(report: Report) {
 }
 
 // The vault checks span app restarts, so each is its own step: store, kill the app, load.
+const SMOKE_PREFIX = rtcKeyAlias("smoke-");
 const PERSIST_ID = "smoke-persist";
 const ORPHAN_ID = "smoke-orphan";
-const FOREIGN_ALIAS = "smoke.not-ours";
+/** Shaped like a real pairing's alias: the smoke cleanup must leave it, and real keys, alone. */
+const BYSTANDER_ALIAS = rtcKeyAlias("rtc:smoke-bystander");
+const INVALID_ALIASES = [
+  "smoke.not-ours",
+  rtcKeyAlias(""),
+  rtcKeyAlias("a\u0000b"),
+  rtcKeyAlias("é"),
+];
 
 /** Hex SHA-256 of the signing key: the same key gives the same value across restarts. */
 const kidOf = async (rtc: F10Rtc, keys: F10RtcKeys) =>
   hex(await rtc.digest("SHA-256", keys.sigPublicKey)).slice(0, 32);
 
-export type VaultStep = "store" | "load" | "delete" | "plant-orphan" | "cleanup";
+export type VaultStep =
+  | "store"
+  | "load"
+  | "delete"
+  | "plant-orphan"
+  | "cleanup"
+  | "after-wrap-loss";
 
 export async function runVaultSmoke(report: Report, step: VaultStep) {
   const rtc = loadRtc();
@@ -194,23 +208,48 @@ export async function runVaultSmoke(report: Report, step: VaultStep) {
       await check(report, "vault plant orphan", async () => {
         const keys = await rtc.generateKeys();
         await rtc.storeKeys(rtcKeyAlias(ORPHAN_ID), keys);
-        await rtc.storeKeys(FOREIGN_ALIAS, keys);
+        await rtc.storeKeys(BYSTANDER_ALIAS, keys);
+        for (const invalid of INVALID_ALIASES) {
+          const stored = await rtc.storeKeys(invalid, keys).then(
+            () => true,
+            () => false,
+          );
+          expect(!stored, `stored under ${JSON.stringify(invalid)}`);
+        }
         return `aliases: ${[...(await rtc.listKeyAliases())].sort().join(", ")}`;
       });
       return;
     case "cleanup":
       await check(report, "vault cleanup", async () => {
         const before = await rtc.listKeyAliases();
-        const removed = await removeOrphanRtcKeys(rtc, [PERSIST_ID]);
+        // Only this screen's aliases: the device may hold real pairings' keys.
+        const removed = before.filter((name) => name.startsWith(SMOKE_PREFIX) && name !== alias);
+        for (const name of removed) await rtc.deleteKeys(name);
         const after = await rtc.listKeyAliases();
         expect(!after.includes(rtcKeyAlias(ORPHAN_ID)), "orphan survived");
-        expect(
-          after.includes(FOREIGN_ALIAS) === before.includes(FOREIGN_ALIAS),
-          "touched a foreign alias",
-        );
-        expect(after.includes(alias) === before.includes(alias), "touched a cataloged alias");
-        await rtc.deleteKeys(FOREIGN_ALIAS);
+        const others = (list: ReadonlyArray<string>) =>
+          list
+            .filter((name) => !name.startsWith(SMOKE_PREFIX))
+            .sort()
+            .join(",");
+        expect(others(after) === others(before), "touched a non-smoke alias");
+        expect(after.includes(alias) === before.includes(alias), "touched the kept alias");
+        await rtc.deleteKeys(BYSTANDER_ALIAS);
         return `removed [${removed.join(", ")}], kept [${[...after].sort().join(", ")}]`;
+      });
+      return;
+    // After `adb shell am broadcast -n <package>/com.margelo.nitro.f10rtc.F10RtcVaultDebugReceiver`
+    // (Android debug builds) dropped the Keystore wrap key.
+    case "after-wrap-loss":
+      await check(report, "vault after wrap key loss", async () => {
+        expect((await rtc.loadKeys(alias)) === undefined, "keys still load");
+        expect(!(await rtc.listKeyAliases()).includes(alias), "unreadable alias still listed");
+        const keys = await rtc.generateKeys();
+        await rtc.storeKeys(alias, keys);
+        const loaded = await rtc.loadKeys(alias);
+        expect(loaded !== undefined, "new keys did not load");
+        expect((await kidOf(rtc, loaded)) === (await kidOf(rtc, keys)), "loaded keys differ");
+        return "missing, then stored and loaded under a new wrap key";
       });
       return;
   }

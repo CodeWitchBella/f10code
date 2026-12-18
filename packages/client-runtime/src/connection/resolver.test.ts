@@ -64,6 +64,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
   readonly descriptorProtocolVersion?: number | null | undefined;
   readonly rtcKeys?: ReadonlyArray<readonly [string, RtcKeys]>;
+  readonly rtcKeyStore?: RtcClientKeyStore.RtcClientKeyStore["Service"];
   /** Every HTTP request the resolver sends. */
   readonly requests?: Array<string>;
 }) => {
@@ -142,7 +143,9 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
         }),
       );
     }) satisfies typeof fetch),
-    RtcClientKeyStore.layerMemory(options?.rtcKeys ?? []),
+    options?.rtcKeyStore === undefined
+      ? RtcClientKeyStore.layerMemory(options?.rtcKeys ?? [])
+      : Layer.succeed(RtcClientKeyStore.RtcClientKeyStore, options.rtcKeyStore),
     Layer.succeed(RtcPeerFactory, {
       create: () => {
         throw new Error("unused");
@@ -217,6 +220,28 @@ describe("ConnectionResolver", () => {
         _tag: "ConnectionBlockedError",
         reason: "authentication",
         failureCause: "rtc_keys_missing",
+      });
+
+      // iOS before the first unlock since boot: the keys are there, just not readable yet.
+      const lockedError = new RtcClientKeyStore.RtcKeyStoreError({
+        operation: "get",
+        cause: new Error("locked"),
+        retryable: true,
+      });
+      const locked = yield* ConnectionResolver.ConnectionResolver.pipe(
+        Effect.provide(
+          yield* makeDependencies({
+            rtcKeyStore: {
+              get: () => Effect.fail(lockedError),
+              put: () => Effect.void,
+              remove: () => Effect.void,
+            },
+          }),
+        ),
+      );
+      expect(yield* Effect.flip(locked.prepare(entry))).toMatchObject({
+        _tag: "ConnectionTransientError",
+        hop: "device",
       });
     }),
   );

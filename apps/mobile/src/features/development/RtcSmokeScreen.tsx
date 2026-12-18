@@ -21,6 +21,7 @@ const VAULT_STEPS: ReadonlyArray<VaultStep> = [
   "delete",
   "plant-orphan",
   "cleanup",
+  "after-wrap-loss",
 ];
 
 // Dev builds only (f10code-dev://dev/rtc). The send test needs an answerer that echoes every

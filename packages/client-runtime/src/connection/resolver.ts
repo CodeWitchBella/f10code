@@ -44,7 +44,11 @@ import type {
   RtcConnectionTarget,
   SshConnectionTarget,
 } from "./model.ts";
-import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
+import {
+  ConnectionBlockedError,
+  ConnectionTransientError,
+  type ConnectionAttemptError,
+} from "./model.ts";
 import * as ConnectionProfileStore from "./profileStore.ts";
 import {
   appendOrchestrationProtocol,
@@ -332,15 +336,22 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
     if (Option.isNone(keyStore) || Option.isNone(peers)) return yield* rtcUnsupportedError();
     const keys = yield* keyStore.value.get(target.connectionId).pipe(
       Effect.tapError((error) => Effect.logWarning("Could not read RTC keys.", { error })),
-      Effect.mapError(
-        () =>
-          new ConnectionBlockedError({
-            reason: "configuration",
-            ...translatableDetail(
-              msg("This device could not read its end-to-end encryption keys."),
-            ),
-            hop: "device",
-          }),
+      Effect.mapError((error) =>
+        error.retryable === true
+          ? new ConnectionTransientError({
+              reason: "remote-unavailable",
+              ...translatableDetail(
+                msg("Unlock this device to read its end-to-end encryption keys."),
+              ),
+              hop: "device",
+            })
+          : new ConnectionBlockedError({
+              reason: "configuration",
+              ...translatableDetail(
+                msg("This device could not read its end-to-end encryption keys."),
+              ),
+              hop: "device",
+            }),
       ),
     );
     // Keys that are gone, or not the ones this environment paired, can't be recovered.
