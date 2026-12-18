@@ -39,6 +39,7 @@ import type {
 import { ConnectionBlockedError } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
+import { RtcDialGate } from "../rtc/peer.ts";
 import * as EnvironmentSupervisor from "./supervisor.ts";
 import * as ConnectionDriver from "./driver.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -240,6 +241,7 @@ export const make = Effect.gen(function* () {
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const rtcKeys = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
+  const rtcDialGate = yield* Effect.serviceOption(RtcDialGate);
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const initialPinnedEnvironmentIds = new Set(yield* storage.listPinned);
@@ -394,6 +396,7 @@ export const make = Effect.gen(function* () {
             // Seed the intent to avoid publishing a false switched-off state
             // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
+            rtcDialGate: Option.getOrUndefined(rtcDialGate),
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
             followLabel: (label) => followServerLabel(environmentId, label),
           }).pipe(

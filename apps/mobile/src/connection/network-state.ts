@@ -55,11 +55,13 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
 
   const statusListeners = new Set<(status: NetworkStatus) => void>();
   const stateListeners = new Set<(state: Network.NetworkState) => void>();
+  const resumeListeners = new Set<(state: Network.NetworkState) => void>();
   let networkSubscription: RemovableSubscription | null = null;
   let appStateSubscription: RemovableSubscription | null = null;
   let attachingAppState = false;
 
-  const needsAppStateSubscription = () => statusListeners.size > 0 || inFlight !== null;
+  const needsAppStateSubscription = () =>
+    statusListeners.size > 0 || resumeListeners.size > 0 || inFlight !== null;
 
   const clearInFlight = () => {
     if (inFlight === null) {
@@ -161,7 +163,20 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
             clearInFlight();
             return;
           }
-          if (appState !== "active" || statusListeners.size === 0) {
+          if (appState !== "active") {
+            return;
+          }
+          if (resumeListeners.size > 0) {
+            const targets = new Set(resumeListeners);
+            void startOrJoinRead()
+              .promise.then((state) => {
+                for (const listener of targets) {
+                  if (resumeListeners.has(listener)) listener(state);
+                }
+              })
+              .catch(() => undefined);
+          }
+          if (statusListeners.size === 0) {
             return;
           }
           const read = startOrJoinRead();
@@ -237,6 +252,15 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     };
   };
 
+  const subscribeResume = (listener: (state: Network.NetworkState) => void) => {
+    resumeListeners.add(listener);
+    syncAppStateSubscription();
+    return () => {
+      resumeListeners.delete(listener);
+      syncAppStateSubscription();
+    };
+  };
+
   const layerConnectivity = Connectivity.layer({
     status: Effect.tryPromise({
       try: readNetworkState,
@@ -291,9 +315,14 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
               if (active && !sawEvent && previous === undefined) previous = pathOf(state);
             })
             .catch(() => undefined);
+          // A resume already re-dials or probes, so a move made while away is not news.
+          const unsubscribeResume = subscribeResume((state) => {
+            if (active) previous = pathOf(state) ?? previous;
+          });
           return () => {
             active = false;
             unsubscribe();
+            unsubscribeResume();
           };
         }),
         (close) => Effect.sync(close),

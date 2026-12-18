@@ -100,7 +100,7 @@ function makeNtfy(respond: (topic: string, frame: Uint8Array) => Effect.Effect<v
 }
 
 /** A peer whose channel opens once an answer is applied, presenting `certificate`. */
-function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE) {
+function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE, onClose = () => {}) {
   const applied: Array<string> = [];
   const created: Array<string | undefined> = [];
   let closed = 0;
@@ -129,6 +129,7 @@ function makePeer(certificate: ArrayBuffer | "unsupported" = CERTIFICATE) {
     path: async () => undefined,
     close: () => {
       closed += 1;
+      onClose();
     },
   };
   const layer = Layer.succeed(RtcPeerFactory, {
@@ -333,7 +334,13 @@ describe("RtcDialer", () => {
           return () => listeners.delete(listener);
         },
       });
-      const { peer, created, closed, layer: peers } = makePeer();
+      const peerClosed = yield* Queue.unbounded<void>();
+      const {
+        peer,
+        created,
+        closed,
+        layer: peers,
+      } = makePeer(CERTIFICATE, () => Queue.offerUnsafe(peerClosed, undefined));
       const dialing = yield* RtcDialer.dialInForeground({
         environmentId: ENV,
         pins,
@@ -348,7 +355,7 @@ describe("RtcDialer", () => {
       setForeground(true);
       yield* Queue.take(offered);
       setForeground(false);
-      yield* Effect.yieldNow;
+      yield* Queue.take(peerClosed);
       expect(closed()).toBe(1);
       const publishedBeforeResume = ntfy.publishes.length;
       yield* TestClock.adjust("20 seconds");
@@ -358,6 +365,7 @@ describe("RtcDialer", () => {
       setForeground(true);
       expect(yield* Fiber.join(dialing)).toBe(peer);
       expect(created).toHaveLength(2);
+      expect(listeners.size).toBe(0);
     }),
   );
 

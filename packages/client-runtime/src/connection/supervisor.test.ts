@@ -145,6 +145,25 @@ const RTC_ENTRY: ConnectionCatalogEntry = {
   enabled: true,
 };
 
+/** A mobile app's foreground, which RTC dials wait for. */
+function makeDialGate(foreground: boolean) {
+  const listeners = new Set<(foreground: boolean) => void>();
+  return {
+    gate: {
+      isForeground: () => foreground,
+      onChange: (listener: (foreground: boolean) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+    setForeground: (next: boolean) =>
+      Effect.sync(() => {
+        foreground = next;
+        for (const listener of Array.from(listeners)) listener(next);
+      }),
+  };
+}
+
 const PROBE_CAPABLE_CONFIG = {
   environment: { capabilities: { connectionProbe: true } },
 } as ServerConfig;
@@ -1809,6 +1828,86 @@ describe("EnvironmentSupervisor routes", () => {
       );
       expect(yield* Ref.get(harness.prepareCount)).toBe(2);
       expect(yield* Ref.get(harness.releaseCount)).toBe(1);
+
+      // A flapping network re-dials once per window; the next change only probes.
+      yield* harness.wake("network-changed");
+      yield* TestClock.adjust("31 seconds");
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+      yield* harness.wake("network-changed");
+      yield* awaitState(
+        supervisor.state,
+        (state) => state.phase === "connected" && state.generation === 3,
+      );
+    }),
+  );
+
+  it.effect("restarts an RTC attempt when the network changes, once per window", () =>
+    Effect.gen(function* () {
+      const started = yield* Queue.unbounded<number>();
+      const harness = yield* makeHarness({
+        prepare: (attempt) => Queue.offer(started, attempt).pipe(Effect.andThen(Effect.never)),
+      });
+      yield* EnvironmentSupervisor.make(RTC_ENTRY, { initiallyDesired: true }).pipe(
+        Effect.provide(harness.dependencies),
+      );
+      expect(yield* Queue.take(started)).toBe(1);
+
+      yield* harness.wake("network-changed");
+      expect(yield* Queue.take(started)).toBe(2);
+      yield* harness.wake("network-changed");
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* Ref.get(harness.prepareCount)).toBe(2);
+      yield* TestClock.adjust("25 seconds");
+      yield* harness.wake("network-changed");
+      expect(yield* Queue.take(started)).toBe(3);
+    }),
+  );
+
+  it.effect("holds the setup clock while an RTC dial waits for the foreground", () =>
+    Effect.gen(function* () {
+      const app = makeDialGate(false);
+      const started = yield* Queue.unbounded<number>();
+      const harness = yield* makeHarness({
+        prepare: (attempt) => Queue.offer(started, attempt).pipe(Effect.andThen(Effect.never)),
+      });
+      const supervisor = yield* EnvironmentSupervisor.make(RTC_ENTRY, {
+        initiallyDesired: true,
+        rtcDialGate: app.gate,
+      }).pipe(Effect.provide(harness.dependencies));
+      expect(yield* Queue.take(started)).toBe(1);
+
+      yield* TestClock.adjust("5 minutes");
+      expect((yield* SubscriptionRef.get(supervisor.state)).phase).toBe("connecting");
+
+      // A long resume leaves the held dial to start by itself: one offer, not two.
+      yield* app.setForeground(true);
+      yield* harness.wake("application-active-long");
+      yield* TestClock.adjust("70 seconds");
+      expect(yield* SubscriptionRef.get(supervisor.state)).toMatchObject({
+        phase: "connecting",
+        attempt: 1,
+      });
+      expect(yield* Ref.get(harness.prepareCount)).toBe(1);
+
+      yield* TestClock.adjust("6 seconds");
+      expect(
+        yield* awaitState(supervisor.state, (state) => state.phase === "backoff"),
+      ).toMatchObject({ lastFailure: { reason: "timeout" } });
+    }),
+  );
+
+  it.effect("restarts an ungated RTC attempt on a long resume", () =>
+    Effect.gen(function* () {
+      const started = yield* Queue.unbounded<number>();
+      const harness = yield* makeHarness({
+        prepare: (attempt) => Queue.offer(started, attempt).pipe(Effect.andThen(Effect.never)),
+      });
+      yield* EnvironmentSupervisor.make(RTC_ENTRY, { initiallyDesired: true }).pipe(
+        Effect.provide(harness.dependencies),
+      );
+      expect(yield* Queue.take(started)).toBe(1);
+      yield* harness.wake("application-active-long");
+      expect(yield* Queue.take(started)).toBe(2);
     }),
   );
 

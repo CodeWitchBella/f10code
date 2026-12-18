@@ -425,19 +425,27 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
   }).pipe(Effect.onError(() => Effect.sync(() => peer?.close())));
 });
 
-const awaitForeground = (gate: RtcDialGate["Service"], foreground: boolean) =>
+export const awaitForeground = (gate: RtcDialGate["Service"], foreground: boolean) =>
   Effect.callback<void>((resume) => {
     if (gate.isForeground() === foreground) return resume(Effect.void);
-    const unsubscribe = gate.onChange((now) => {
-      if (now === foreground) resume(Effect.void);
+    let unsubscribe: (() => void) | undefined;
+    let done = false;
+    unsubscribe = gate.onChange((now) => {
+      if (now !== foreground || done) return;
+      done = true;
+      unsubscribe?.();
+      resume(Effect.void);
     });
-    return Effect.sync(unsubscribe);
+    // A platform may report the change while subscribing.
+    if (done) unsubscribe();
+    return Effect.sync(() => unsubscribe?.());
   });
 
 /**
  * `dial`, but only in the foreground where a platform gates it: a dial the app leaves for the
  * background is cancelled (its peer closed) and starts afresh once back, without failing, so no
- * retry ladder runs while suspended.
+ * retry ladder runs while suspended. The open timeout counts per foreground dial, so a hold
+ * never times out the socket.
  */
 export const dialInForeground = Effect.fn("RtcDialer.dialInForeground")(function* (
   input: RtcDialInput,
@@ -450,7 +458,7 @@ export const dialInForeground = Effect.fn("RtcDialer.dialInForeground")(function
       yield* awaitForeground(gate.value, true);
     }
     const opened = yield* Effect.raceFirst(
-      dial(input).pipe(Effect.asSome),
+      dial(input).pipe(Effect.asSome, Effect.timeout(RTC_SOCKET_OPEN_TIMEOUT)),
       awaitForeground(gate.value, false).pipe(Effect.as(Option.none<RtcPeer>())),
     );
     if (Option.isSome(opened)) return opened.value;

@@ -34,9 +34,10 @@ import {
   type SupervisorConnectionState,
 } from "./model.ts";
 import * as RpcSession from "../rpc/session.ts";
-import { RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
+import { awaitForeground, RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
 import { keepReasonBeforeRateLimit } from "../rtc/failures.ts";
 import type { RtcHttpLink } from "../rtc/httpLink.ts";
+import type { RtcDialGate } from "../rtc/peer.ts";
 import type { ConnectionPersistenceError } from "../platform/persistence.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import * as ConnectionWakeups from "./wakeups.ts";
@@ -68,6 +69,9 @@ const establishmentTimeout = Duration.fromInputUnsafe(CONNECTION_ESTABLISHMENT_T
 const synchronizationTimeout = Duration.fromInputUnsafe("75 seconds");
 /** An RTC dial reports its own failure within its socket open timeout; leave it room to. */
 const rtcEstablishmentTimeout = Duration.sum(RTC_SOCKET_OPEN_TIMEOUT, establishmentTimeout);
+// Each network-change re-dial of an RTC route spends an ntfy publish, so a flapping network gets
+// one per window; changes within it fall back to the probe.
+const RTC_NETWORK_REDIAL_INTERVAL = Duration.seconds(30);
 const CONNECTION_PROBE_TIMEOUT = "15 seconds";
 const QUICK_CONNECTION_PROBE_TIMEOUT = "3 seconds";
 // After a long suspension pooled connections are often dead too, so the host
@@ -215,6 +219,8 @@ type EstablishmentEvent =
 
 export interface EnvironmentSupervisorOptions {
   readonly initiallyDesired?: boolean;
+  /** Where RTC dials wait for the foreground (mobile), the setup clock waits with them. */
+  readonly rtcDialGate?: RtcDialGate["Service"] | undefined;
   readonly learnRoutes?: (input: {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
@@ -945,6 +951,24 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
   }).pipe(Effect.uninterruptible);
 
+  const rtcDialGate = options?.rtcDialGate;
+  const allRoutesRtc = Effect.map(Ref.get(currentEntry), (current) => {
+    const routes = connectionRoutes(current);
+    return routes.length > 0 && routes.every((route) => connectionRouteKind(route) === "rtc");
+  });
+  let lastNetworkRedialAt: bigint | undefined;
+  const takeNetworkRedial = Effect.gen(function* () {
+    const now = yield* Clock.monotonicTimeNanos;
+    if (
+      lastNetworkRedialAt !== undefined &&
+      now - lastNetworkRedialAt < Duration.toNanosUnsafe(RTC_NETWORK_REDIAL_INTERVAL)
+    ) {
+      return false;
+    }
+    lastNetworkRedialAt = now;
+    return true;
+  });
+
   const waitForEstablishmentInterrupt = Effect.fnUntraced(function* (ignoreOffline: boolean) {
     // A primary attempt keeps running through an offline report, so the
     // network returning restarts it in case it stalled meanwhile.
@@ -976,8 +1000,17 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         case "BetterRouteAvailable":
           break;
         case "Wakeup":
-          // An attempt that ran into a long suspension is likely stuck.
+          // An attempt that ran into a long suspension is likely stuck, but a held RTC dial
+          // starts afresh in the foreground by itself.
           if (next.reason === "application-active-long") {
+            if (rtcDialGate !== undefined && (yield* allRoutesRtc)) break;
+            return true;
+          }
+          if (
+            next.reason === "network-changed" &&
+            (yield* allRoutesRtc) &&
+            (yield* takeNetworkRedial)
+          ) {
             return true;
           }
           break;
@@ -1153,7 +1186,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       if (end !== undefined) {
         return end === "reset";
       }
-      if (redialsOnNetworkChange(next, routeKind)) return true;
+      if (redialsOnNetworkChange(next, routeKind) && (yield* takeNetworkRedial)) return true;
       if (
         (next._tag === "NetworkChanged" && next.network !== "offline") ||
         (next._tag === "Wakeup" && ConnectionWakeups.resetsRetryBackoff(next.reason))
@@ -1303,7 +1336,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           yield* stopSilentSocketCheck;
           return endDuringProbe === "reset";
         }
-        if (redialsOnNetworkChange(probeEvent.signal, routeKind)) {
+        if (redialsOnNetworkChange(probeEvent.signal, routeKind) && (yield* takeNetworkRedial)) {
           yield* dropReplacement;
           yield* stopSilentSocketCheck;
           return true;
@@ -1389,15 +1422,25 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         );
         // The desktop bounds SSH preparation, which may download a server
         // release, so for SSH-only entries the clock stops while preparing.
-        const pausesWhilePreparing = routes.every((route) => connectionRouteKind(route) === "ssh");
+        // Likewise while an RTC dial is held for the foreground.
         const preparing = (expected: boolean) =>
           SubscriptionRef.changes(state).pipe(
             Stream.filter((current) => (current.stage === "preparing") === expected),
             Stream.runHead,
+            Effect.asVoid,
           );
+        const pause = routes.every((route) => connectionRouteKind(route) === "ssh")
+          ? { until: preparing(false), from: preparing(true) }
+          : rtcDialGate !== undefined &&
+              routes.some((route) => connectionRouteKind(route) === "rtc")
+            ? {
+                until: awaitForeground(rtcDialGate, true),
+                from: awaitForeground(rtcDialGate, false),
+              }
+            : undefined;
         let spent = 0n;
         while (true) {
-          if (pausesWhilePreparing) yield* preparing(false);
+          if (pause !== undefined) yield* pause.until;
           const synchronized = BigInt(yield* Ref.get(synchronizedRoutes));
           const remaining =
             setup + synchronized * Duration.toNanosUnsafe(synchronizationTimeout) - spent;
@@ -1406,7 +1449,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           }
           const resumedAt = yield* Clock.monotonicTimeNanos;
           const sleep = Effect.sleep(Duration.nanos(remaining));
-          yield* pausesWhilePreparing ? Effect.raceFirst(sleep, preparing(true)) : sleep;
+          yield* pause !== undefined ? Effect.raceFirst(sleep, pause.from) : sleep;
           spent += (yield* Clock.monotonicTimeNanos) - resumedAt;
         }
       }),

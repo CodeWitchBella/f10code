@@ -5,6 +5,7 @@ import type {
   ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -420,7 +421,8 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
             },
             http.attach,
           ),
-        openTimeout: RTC_SOCKET_OPEN_TIMEOUT,
+        // A gated dial is held in the background and times out each foreground try itself.
+        openTimeout: Option.isSome(dialGate) ? Duration.infinity : RTC_SOCKET_OPEN_TIMEOUT,
       },
       target,
     } satisfies PreparedConnection;
