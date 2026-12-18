@@ -16,35 +16,43 @@ import { parseUrl } from "./url.ts";
 import { videoMimeType } from "./video.ts";
 
 const EPUB_READER_FILES = new Set(["/epub-preview.html", "/epub-preview-sandbox.js"]);
+const BRIDGE_GRANTED_READER = /^\/[\w-]{22}\/epub-preview\.html$/;
+const BRIDGE_GRANTED_BOOK = /^\/[\w-]{22}\/api\/assets\//;
 
 /**
- * Whether `path` is the EPUB reader page, its sandbox shim or a flat build asset: all an RTC route
- * serves of the static web bundle, so mobile can open the reader under a grant of its own.
+ * Whether `path` is the EPUB reader page, its sandbox shim or a flat build asset (never a source
+ * map): all an RTC route serves of the static web bundle, so mobile can open the reader there.
  */
 export const isEpubReaderPath = (path: string): boolean =>
-  EPUB_READER_FILES.has(path) || /^\/assets\/\w[\w.-]*$/.test(path);
+  EPUB_READER_FILES.has(path) || (/^\/assets\/\w[\w.-]*$/.test(path) && !path.endsWith(".map"));
 
 export function epubPreviewRequest(url: URL): { src: string; name: string } | null {
   const params = new URLSearchParams(url.hash.slice(1));
-  const path = params.get("file");
-  if (!path?.startsWith("/api/assets/")) return null;
-  // Under the reader's own directory: mobile serves it below a secret path on RTC routes.
-  const root = new URL(".", url).href;
-  const asset = parseUrl(`.${path}`, root);
-  if (!asset?.href.startsWith(`${root}api/assets/`)) return null;
-  return { src: asset.href, name: params.get("name")?.slice(0, 300) || "EPUB" };
+  const file = params.get("file");
+  const name = params.get("name")?.slice(0, 300) || "EPUB";
+  if (file?.startsWith("/api/assets/")) {
+    const asset = parseUrl(file, url.origin);
+    if (asset?.origin !== url.origin || !asset.pathname.startsWith("/api/assets/")) return null;
+    return { src: asset.href, name };
+  }
+  // Mobile's loopback bridge serves the reader under one grant and the book under another.
+  const book = file ? parseUrl(file) : null;
+  if (!BRIDGE_GRANTED_READER.test(url.pathname) || book?.origin !== url.origin) return null;
+  if (!BRIDGE_GRANTED_BOOK.test(book.pathname) || book.username || book.password) return null;
+  return { src: book.href, name };
 }
 
-/** The reader page and its fragment for `asset` (path and query), relative to where both live. */
-export function epubPreviewPath(asset: string, name: string) {
-  return `epub-preview.html#${new URLSearchParams({ file: asset, name }).toString()}`;
+/** The reader's fragment for `file`, a same-origin path or a loopback grant's absolute URL. */
+export function epubPreviewFragment(file: string, name: string) {
+  return new URLSearchParams({ file, name }).toString();
 }
 
 export function epubPreviewUrl(uri: string, name: string) {
   const asset = parseUrl(uri);
   if (!asset || (asset.protocol !== "https:" && asset.protocol !== "http:")) return null;
   if (!asset.pathname.startsWith("/api/assets/") || asset.username || asset.password) return null;
-  return new URL(epubPreviewPath(asset.pathname + asset.search, name), asset.origin).href;
+  const fragment = epubPreviewFragment(asset.pathname + asset.search, name);
+  return new URL(`/epub-preview.html#${fragment}`, asset.origin).href;
 }
 
 export type FilePreviewKind =
