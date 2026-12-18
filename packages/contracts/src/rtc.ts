@@ -72,6 +72,42 @@ export function isAllowedRtcServiceUrl(value: string): boolean {
   );
 }
 
+/** Run by the F10 team; sees both sides' public addresses and timing, nothing inside a connection. */
+export const DEFAULT_RTC_STUN_URL = "stun:stun.f10code.app:3478";
+
+const isIpv4 = (host: string) =>
+  /^\d{1,3}(\.\d{1,3}){3}$/.test(host) && host.split(".").every((octet) => Number(octet) <= 255);
+
+const isDnsName = (host: string) =>
+  host.length <= 253 &&
+  host.split(".").every((label) => /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)) &&
+  // An all-digit last label is an IPv4 form (`10.1`), not a name.
+  !/^\d+$/.test(host.slice(host.lastIndexOf(".") + 1));
+
+/**
+ * `stun:<host>[:<port>]` (RFC 7064): a DNS name, a dotted IPv4 address or a bracketed IPv6
+ * address, port 1–65535. No `stuns:`, query, user info or zone id: Pion and browsers both take it.
+ */
+export function isRtcStunUrl(value: string): boolean {
+  const match = /^stun:(\[[0-9A-Fa-f:.]+\]|[^:[\]]+)(?::([1-9]\d{0,4}))?$/.exec(value);
+  if (!match) return false;
+  const [, host, port] = match;
+  if (port !== undefined && Number(port) > 65_535) return false;
+  if (host!.startsWith("[")) return host!.includes(":") && URL.canParse(`http://${host}/`);
+  return isIpv4(host!) || isDnsName(host!);
+}
+
+export const RtcStunUrl = Schema.String.check(
+  Schema.makeFilter(isRtcStunUrl, { expected: "a stun:host[:port] URL" }),
+);
+export type RtcStunUrl = typeof RtcStunUrl.Type;
+
+/** The STUN server the environment and its clients use, or undefined for none (or a bad hand edit). */
+export const rtcStunUrlOf = (settings: {
+  readonly rtcSignaling: { readonly stunUrl: string };
+}): RtcStunUrl | undefined =>
+  isRtcStunUrl(settings.rtcSignaling.stunUrl) ? settings.rtcSignaling.stunUrl : undefined;
+
 const isRtcTopicPrefix = Schema.is(RtcTopicPrefix);
 
 /** RTC is on and its signaling settings are complete; the token's secret is resolved later. */
@@ -161,6 +197,11 @@ const acceptedAnswerFields = {
   sdp: Sdp,
   /** Reserved for mailbox rotation; phase-1 clients ignore it. */
   next: Schema.optionalKey(RtcMailboxTopic),
+  /**
+   * The environment's ICE config, which the client saves with its pins and offers with: its STUN
+   * server, absent when it has none. `turn` joins it later. Older clients ignore both.
+   */
+  stun: Schema.optionalKey(RtcStunUrl),
   turn: Schema.optionalKey(RtcTurnCredentials),
 };
 
@@ -231,6 +272,8 @@ export const RtcEnvironmentPins = Schema.Struct({
   /** The environment's keys, pinned from the pairing link. */
   keys: RtcPublicKeys,
   clientKid: RtcKeyId,
+  /** From the latest verified answer; absent: no STUN server (or saved before phase 4). */
+  stun: Schema.optionalKey(RtcStunUrl),
   turn: Schema.optionalKey(RtcTurnCredentials),
 });
 export type RtcEnvironmentPins = typeof RtcEnvironmentPins.Type;

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
-import { isAllowedRtcServiceUrl } from "./rtc.ts";
+import { AuthAccessWriteScope } from "./auth.ts";
+import { DEFAULT_RTC_STUN_URL, isAllowedRtcServiceUrl } from "./rtc.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -14,6 +15,7 @@ import {
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
+  requiredScopesForServerSettingsPatch,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
@@ -364,4 +366,46 @@ describe("RTC web app URL", () => {
     "%s is loopback",
     (url) => expect(isAllowedRtcServiceUrl(url)).toBe(true),
   );
+});
+
+describe("RTC STUN URL", () => {
+  it("defaults on, also for settings saved before it existed", () => {
+    const settings = decodeServerSettings({ rtcSignaling: { ntfyUrl: "https://ntfy.example" } });
+    expect(settings.rtcSignaling.stunUrl).toBe(DEFAULT_RTC_STUN_URL);
+  });
+
+  it("needs access:write to change, like the ntfy URL", () => {
+    expect(requiredScopesForServerSettingsPatch({ rtcSignaling: { stunUrl: "" } })).toEqual([
+      AuthAccessWriteScope,
+    ]);
+  });
+
+  it.each([
+    ["", true],
+    [DEFAULT_RTC_STUN_URL, true],
+    ["stun:stun.example", true],
+    ["stun:203.0.113.1:19302", true],
+    ["stun:[2001:db8::1]:3478", true],
+    ["stun:[::ffff:192.0.2.1]", true],
+    ["stuns:stun.example:5349", false],
+    ["turn:stun.example:3478", false],
+    ["STUN:stun.example", false],
+    ["stun://stun.example:3478", false],
+    ["stun:stun.example:0", false],
+    ["stun:stun.example:65536", false],
+    ["stun:stun.example:03478", false],
+    ["stun:stun.example:3478?transport=udp", false],
+    ["stun:user@stun.example", false],
+    ["stun:2001:db8::1", false],
+    ["stun:[fe80::1%eth0]", false],
+    ["stun:[stun.example]", false],
+    ["stun:256.1.1.1", false],
+    ["stun:10.1", false],
+    ["stun:-bad.example", false],
+    ["stun:", false],
+  ])("%s is accepted: %s", (stunUrl, accepted) => {
+    const decode = () => decodeServerSettingsPatch({ rtcSignaling: { stunUrl } });
+    if (accepted) expect(decode().rtcSignaling?.stunUrl).toBe(stunUrl);
+    else expect(decode).toThrow();
+  });
 });

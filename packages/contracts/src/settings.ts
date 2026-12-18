@@ -37,7 +37,12 @@ import {
 } from "./vm.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
-import { isAllowedRtcServiceUrl, RtcTopicPrefix } from "./rtc.ts";
+import {
+  DEFAULT_RTC_STUN_URL,
+  isAllowedRtcServiceUrl,
+  isRtcStunUrl,
+  RtcTopicPrefix,
+} from "./rtc.ts";
 import {
   EnvironmentMachineKind,
   EnvironmentName,
@@ -1479,6 +1484,8 @@ export const RtcSignalingSettings = Schema.Struct({
   topicPrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Self-hosted web app that opens pairing links (`<webAppUrl>/pair#…`). */
   webAppUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** `stun:host[:port]` for the environment's peers and its clients; empty: no STUN. */
+  stunUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_RTC_STUN_URL))),
 });
 export type RtcSignalingSettings = typeof RtcSignalingSettings.Type;
 
@@ -1496,6 +1503,13 @@ const RtcSignalingSettingsPatch = Schema.Struct({
     TrimmedString.check(
       Schema.makeFilter((url: string) => url === "" || isAllowedRtcServiceUrl(url), {
         expected: "an https web app URL",
+      }),
+    ),
+  ),
+  stunUrl: Schema.optionalKey(
+    TrimmedString.check(
+      Schema.makeFilter((url: string) => url === "" || isRtcStunUrl(url), {
+        expected: "a stun:host[:port] URL",
       }),
     ),
   ),
