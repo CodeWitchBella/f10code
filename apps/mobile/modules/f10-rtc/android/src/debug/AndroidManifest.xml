@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Debug builds only. DUMP: only adb's shell can send it, not other apps. -->
+    <receiver
+      android:name="com.margelo.nitro.f10rtc.F10RtcVaultDebugReceiver"
+      android:exported="true"
+      android:permission="android.permission.DUMP" />
+  </application>
+</manifest>

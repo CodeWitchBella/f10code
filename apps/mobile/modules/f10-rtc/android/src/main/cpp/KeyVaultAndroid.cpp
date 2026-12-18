@@ -35,24 +35,28 @@ namespace {
     std::optional<KeyBlob> load(const std::string& alias) override {
       std::optional<KeyBlob> out;
       bool malformed = false;
-      call("loadKeys", [&] {
-        static const auto method =
-            JF10RtcKeyVault::javaClassStatic()->getStaticMethod<jni::JArrayByte::javaobject(jni::alias_ref<jni::JString>)>(
-                "load");
-        auto bytes = method(JF10RtcKeyVault::javaClassStatic(), jni::make_jstring(alias));
-        if (!bytes) return;
-        size_t size = bytes->size();
-        if (size == F10_KEY_BLOB_LEN) {
-          KeyBlob blob{};
-          bytes->getRegion(0, F10_KEY_BLOB_LEN, reinterpret_cast<jbyte*>(blob.data()));
-          out = blob;
-          secureZero(blob.data(), blob.size());
-        } else {
-          malformed = true;
-        }
-        std::vector<jbyte> zeros(size, 0);
-        bytes->setRegion(0, size, zeros.data());
-      });
+      try {
+        call("loadKeys", [&] {
+          static const auto method =
+              JF10RtcKeyVault::javaClassStatic()->getStaticMethod<jni::JArrayByte::javaobject(jni::alias_ref<jni::JString>)>(
+                  "load");
+          auto bytes = method(JF10RtcKeyVault::javaClassStatic(), jni::make_jstring(alias));
+          if (!bytes) return;
+          size_t size = bytes->size();
+          if (size == F10_KEY_BLOB_LEN) {
+            // Straight into the result, which the caller zeroes: no second copy to clean up.
+            out.emplace();
+            bytes->getRegion(0, F10_KEY_BLOB_LEN, reinterpret_cast<jbyte*>(out->data()));
+          } else {
+            malformed = true;
+          }
+          std::vector<jbyte> zeros(size, 0);
+          bytes->setRegion(0, size, zeros.data());
+        });
+      } catch (...) {
+        if (out) secureZero(out->data(), out->size());
+        throw;
+      }
       if (malformed) throwCode("loadKeys", F10_ERR_CRYPTO);
       return out;
     }

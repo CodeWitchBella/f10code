@@ -3,7 +3,9 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "f10_rtc.h"
@@ -24,6 +26,17 @@ public:
   virtual void remove(const std::string& alias) = 0;
   virtual std::vector<std::string> aliases() = 0;
 };
+
+// Aliases reach the platform stores as NSString / Java strings: printable ASCII keeps out NUL,
+// invalid UTF-8 (a nil NSString aborts) and anything that is not ours.
+inline void checkAlias(const char* operation, const std::string& alias) {
+  static constexpr std::string_view prefix = "f10.rtc.v1.";
+  bool valid = alias.size() > prefix.size() && alias.size() <= 256 && alias.compare(0, prefix.size(), prefix) == 0;
+  for (size_t i = prefix.size(); valid && i < alias.size(); i++) {
+    valid = alias[i] > 0x20 && alias[i] < 0x7f;
+  }
+  if (!valid) throw std::invalid_argument(std::string("F10Rtc.") + operation + ": not a key alias");
+}
 
 // The platform's vault.
 std::shared_ptr<KeyVault> platformKeyVault();

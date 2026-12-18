@@ -174,21 +174,25 @@ std::shared_ptr<Promise<std::shared_ptr<HybridF10RtcKeysSpec>>> HybridF10Rtc::ge
 
 std::shared_ptr<Promise<std::optional<std::shared_ptr<HybridF10RtcKeysSpec>>>> HybridF10Rtc::loadKeys(
     const std::string& alias) {
-  return Promise<std::optional<std::shared_ptr<HybridF10RtcKeysSpec>>>::async(
-      [vault = _vault, alias]() -> std::optional<std::shared_ptr<HybridF10RtcKeysSpec>> {
-        auto blob = vault->load(alias);
-        if (!blob) return std::nullopt;
-        uint32_t slot = 0;
-        int32_t code = f10_keys_import_blob(blob->data(), blob->size(), &slot);
-        secureZero(blob->data(), blob->size());
-        check("loadKeys", code);
-        return HybridF10RtcKeys::adopt(slot);
-      });
+  using Loaded = std::optional<std::shared_ptr<HybridF10RtcKeysSpec>>;
+  return promiseOf<Loaded>([&] {
+    checkAlias("loadKeys", alias);
+    return Promise<Loaded>::async([vault = _vault, alias]() -> Loaded {
+      auto blob = vault->load(alias);
+      if (!blob) return std::nullopt;
+      uint32_t slot = 0;
+      int32_t code = f10_keys_import_blob(blob->data(), blob->size(), &slot);
+      secureZero(blob->data(), blob->size());
+      check("loadKeys", code);
+      return HybridF10RtcKeys::adopt(slot);
+    });
+  });
 }
 
 std::shared_ptr<Promise<void>> HybridF10Rtc::storeKeys(const std::string& alias,
                                                        const std::shared_ptr<HybridF10RtcKeysSpec>& keys) {
   return promiseOf<void>([&] {
+    checkAlias("storeKeys", alias);
     auto own = HybridF10RtcKeys::from("storeKeys", keys);
     return Promise<void>::async([vault = _vault, alias, own]() {
       KeyBlob blob{};
@@ -208,7 +212,10 @@ std::shared_ptr<Promise<void>> HybridF10Rtc::storeKeys(const std::string& alias,
 }
 
 std::shared_ptr<Promise<void>> HybridF10Rtc::deleteKeys(const std::string& alias) {
-  return Promise<void>::async([vault = _vault, alias]() { vault->remove(alias); });
+  return promiseOf<void>([&] {
+    checkAlias("deleteKeys", alias);
+    return Promise<void>::async([vault = _vault, alias]() { vault->remove(alias); });
+  });
 }
 
 std::shared_ptr<Promise<std::vector<std::string>>> HybridF10Rtc::listKeyAliases() {

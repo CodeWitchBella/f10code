@@ -9,8 +9,12 @@ import com.facebook.proguard.annotations.DoNotStrip
 import com.margelo.nitro.NitroModules
 import java.io.File
 import java.io.FileOutputStream
+import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -21,6 +25,12 @@ import javax.crypto.spec.GCMParameterSpec
 // thread. Each alias is one file in noBackupFilesDir, which the OS keeps out of Auto Backup and
 // device-to-device transfer: nonce(12) ‖ AES-256-GCM(alias ‖ 0x00 ‖ blob) under a Keystore key that
 // never leaves the device. The file name is only a hash, so the alias inside lets a listing name it.
+// The format has no version byte: a new one needs a new directory or wrap key alias, which leaves
+// the old files unreadable, so aliases() removes them.
+//
+// A wrap key the Keystore can no longer use (lost on an OS upgrade or a Keystore reset) is deleted:
+// every key file becomes unreadable (load answers null, so the app asks to pair again) and the next
+// store makes a new wrap key, instead of failing every store and load forever.
 @Keep
 @DoNotStrip
 object F10RtcKeyVault {
@@ -60,9 +70,16 @@ object F10RtcKeyVault {
     blob.fill(0)
     val sealed =
       try {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, wrapKey())
-        cipher.iv + cipher.doFinal(plain)
+        try {
+          seal(plain)
+        } catch (error: GeneralSecurityException) {
+          if (!isWrapKeyLost(error)) throw error
+          dropWrapKey()
+          seal(plain)
+        } catch (error: ProviderException) {
+          dropWrapKey()
+          seal(plain)
+        }
       } finally {
         plain.fill(0)
       }
@@ -92,7 +109,8 @@ object F10RtcKeyVault {
   }
 
   // Aliases of the readable key files. Leftover temp files (a store that died before its rename)
-  // are removed; unreadable files are skipped, as load() would not answer for them either.
+  // and files no key here can open (a lost wrap key, a foreign or truncated file) are removed:
+  // load() would never answer for them.
   @JvmStatic
   @DoNotStrip
   @Synchronized
@@ -105,16 +123,24 @@ object F10RtcKeyVault {
         continue
       }
       if (!file.name.endsWith(SUFFIX)) continue
-      val plain = open(file.readBytes()) ?: continue
+      val plain = open(file.readBytes())
+      if (plain == null) {
+        file.delete()
+        continue
+      }
       try {
-        val (alias, _) = split(plain) ?: continue
-        if (file.name == fileOf(alias).name) aliases.add(alias)
+        val alias = split(plain)?.first
+        if (alias != null && file.name == fileOf(alias).name) aliases.add(alias) else file.delete()
       } finally {
         plain.fill(0)
       }
     }
     return aliases.toTypedArray()
   }
+
+  // Only for the debug build's F10RtcVaultDebugReceiver.
+  @Synchronized
+  internal fun dropWrapKeyForTesting() = dropWrapKey()
 
   private fun directory(): File {
     val context =
@@ -132,20 +158,42 @@ object F10RtcKeyVault {
     return File(directory(), digest.joinToString("") { "%02x".format(it) } + SUFFIX)
   }
 
-  // Null when the file is not ours: too short, or it fails GCM authentication under our key.
+  private fun seal(plain: ByteArray): ByteArray {
+    val cipher = Cipher.getInstance(TRANSFORMATION)
+    cipher.init(Cipher.ENCRYPT_MODE, wrapKey())
+    return cipher.iv + cipher.doFinal(plain)
+  }
+
+  // Null when no key here opens the file: too short, it fails GCM authentication under our key, or
+  // the wrap key is gone or unusable (and then dropped).
   private fun open(sealed: ByteArray): ByteArray? {
     if (sealed.size < NONCE_BYTES + TAG_BITS / 8) return null
-    val cipher = Cipher.getInstance(TRANSFORMATION)
-    cipher.init(
-      Cipher.DECRYPT_MODE,
-      existingWrapKey() ?: return null,
-      GCMParameterSpec(TAG_BITS, sealed, 0, NONCE_BYTES),
-    )
     return try {
+      val cipher = Cipher.getInstance(TRANSFORMATION)
+      cipher.init(
+        Cipher.DECRYPT_MODE,
+        existingWrapKey() ?: return null,
+        GCMParameterSpec(TAG_BITS, sealed, 0, NONCE_BYTES),
+      )
       cipher.doFinal(sealed, NONCE_BYTES, sealed.size - NONCE_BYTES)
     } catch (_: AEADBadTagException) {
       null
+    } catch (error: GeneralSecurityException) {
+      if (!isWrapKeyLost(error)) throw error
+      dropWrapKey()
+      null
+    } catch (_: ProviderException) {
+      dropWrapKey()
+      null
     }
+  }
+
+  // KeyPermanentlyInvalidatedException is an InvalidKeyException.
+  private fun isWrapKeyLost(error: GeneralSecurityException) =
+    error is UnrecoverableKeyException || error is InvalidKeyException
+
+  private fun dropWrapKey() {
+    keyStore().deleteEntry(WRAP_KEY_ALIAS)
   }
 
   private fun split(plain: ByteArray): Pair<String, Int>? {

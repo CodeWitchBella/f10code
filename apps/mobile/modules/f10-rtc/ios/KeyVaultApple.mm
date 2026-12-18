@@ -24,61 +24,81 @@ namespace {
   }
 
   [[noreturn]] void fail(const char* operation, OSStatus status) {
+    // Before the first unlock since boot the items can't be read yet; JS tells this apart from a
+    // lost key (nativeRtcKeyStore.ts matches the text), so the app retries instead of asking to pair again.
+    if (status == errSecInteractionNotAllowed) {
+      throw std::runtime_error(std::string("F10Rtc.") + operation + ": the keychain is locked");
+    }
     throw std::runtime_error(std::string("F10Rtc.") + operation + ": the keychain failed (" +
                              std::to_string(static_cast<int>(status)) + ")");
   }
 
   class AppleKeyVault final : public KeyVault {
   public:
+    // Exceptions are thrown outside the @autoreleasepool blocks: unwinding through one skips its drain.
     std::optional<KeyBlob> load(const std::string& alias) override {
+      OSStatus status = errSecSuccess;
+      bool malformed = false;
+      std::optional<KeyBlob> out;
       @autoreleasepool {
         NSMutableDictionary* query = itemQuery(alias);
         query[(__bridge id)kSecReturnData] = @YES;
         query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
         CFTypeRef result = nullptr;
-        OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
-        if (status == errSecItemNotFound) return std::nullopt;
-        if (status != errSecSuccess) fail("loadKeys", status);
-        NSData* data = (__bridge_transfer NSData*)result;
-        if (data.length != F10_KEY_BLOB_LEN) throwCode("loadKeys", F10_ERR_CRYPTO);
-        KeyBlob blob{};
-        memcpy(blob.data(), data.bytes, F10_KEY_BLOB_LEN);
-        return blob;
+        status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+        if (status == errSecSuccess) {
+          NSData* data = (__bridge_transfer NSData*)result;
+          if (data.length == F10_KEY_BLOB_LEN) {
+            out.emplace();
+            memcpy(out->data(), data.bytes, F10_KEY_BLOB_LEN);
+          } else {
+            malformed = true;
+          }
+        }
       }
+      if (status == errSecItemNotFound) return std::nullopt;
+      if (status != errSecSuccess) fail("loadKeys", status);
+      if (malformed) throwCode("loadKeys", F10_ERR_CRYPTO);
+      return out;
     }
 
     void store(const std::string& alias, const KeyBlob& blob) override {
+      OSStatus status = errSecSuccess;
       @autoreleasepool {
-        NSData* data = [NSData dataWithBytes:blob.data() length:blob.size()];
+        // Mutable so the copy can be zeroed once the keychain has it.
+        NSMutableData* data = [NSMutableData dataWithBytes:blob.data() length:blob.size()];
         NSDictionary* update = @{
           (__bridge id)kSecValueData : data,
           (__bridge id)kSecAttrAccessible : (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         };
         NSMutableDictionary* query = itemQuery(alias);
-        OSStatus status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)update);
+        status = SecItemUpdate((__bridge CFDictionaryRef)query, (__bridge CFDictionaryRef)update);
         if (status == errSecItemNotFound) {
           [query addEntriesFromDictionary:update];
           status = SecItemAdd((__bridge CFDictionaryRef)query, nullptr);
-        }
-        if (status != errSecSuccess) {
-          // An item SecItemUpdate can't change (e.g. other attributes): replace it.
+        } else if (status == errSecDuplicateItem || status == errSecParam) {
+          // An item SecItemUpdate can't change in place (e.g. other attributes): replace it.
           SecItemDelete((__bridge CFDictionaryRef)itemQuery(alias));
           NSMutableDictionary* add = itemQuery(alias);
           [add addEntriesFromDictionary:update];
           status = SecItemAdd((__bridge CFDictionaryRef)add, nullptr);
         }
-        if (status != errSecSuccess) fail("storeKeys", status);
+        [data resetBytesInRange:NSMakeRange(0, data.length)];
       }
+      if (status != errSecSuccess) fail("storeKeys", status);
     }
 
     void remove(const std::string& alias) override {
+      OSStatus status = errSecSuccess;
       @autoreleasepool {
-        OSStatus status = SecItemDelete((__bridge CFDictionaryRef)itemQuery(alias));
-        if (status != errSecSuccess && status != errSecItemNotFound) fail("deleteKeys", status);
+        status = SecItemDelete((__bridge CFDictionaryRef)itemQuery(alias));
       }
+      if (status != errSecSuccess && status != errSecItemNotFound) fail("deleteKeys", status);
     }
 
     std::vector<std::string> aliases() override {
+      OSStatus status = errSecSuccess;
+      std::vector<std::string> out;
       @autoreleasepool {
         NSDictionary* query = @{
           (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
@@ -88,17 +108,20 @@ namespace {
           (__bridge id)kSecMatchLimit : (__bridge id)kSecMatchLimitAll,
         };
         CFTypeRef result = nullptr;
-        OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
-        std::vector<std::string> out;
-        if (status == errSecItemNotFound) return out;
-        if (status != errSecSuccess) fail("listKeyAliases", status);
-        NSArray* items = (__bridge_transfer NSArray*)result;
-        for (NSDictionary* item in items) {
-          NSString* account = item[(__bridge id)kSecAttrAccount];
-          if ([account isKindOfClass:[NSString class]]) out.emplace_back(account.UTF8String);
+        status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+        if (status == errSecSuccess) {
+          NSArray* items = (__bridge_transfer NSArray*)result;
+          for (NSDictionary* item in items) {
+            NSString* account = item[(__bridge id)kSecAttrAccount];
+            if ([account isKindOfClass:[NSString class]] && account.UTF8String != nullptr) {
+              out.emplace_back(account.UTF8String);
+            }
+          }
         }
-        return out;
       }
+      if (status == errSecItemNotFound) return {};
+      if (status != errSecSuccess) fail("listKeyAliases", status);
+      return out;
     }
   };
 
