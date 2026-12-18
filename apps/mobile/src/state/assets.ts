@@ -1,9 +1,11 @@
 import { useAtomMount, useAtomSubscribe, useAtomValue } from "@effect/atom-react";
+import { connectionHttpUnavailable } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import {
   assetUrlStateFromResult,
   blockedAssetUrlState,
+  HTTP_UNAVAILABLE_ASSET_URL_STATE,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   EMPTY_ASSET_URL_ATOM,
@@ -65,8 +67,10 @@ export function useAssetUrlState(
     },
     messages,
   );
-  const blocked = blockedAssetUrlState(resource, fileAccess);
   const preparedConnection = usePreparedConnection(environmentId);
+  const blocked = connectionHttpUnavailable(preparedConnection)
+    ? HTTP_UNAVAILABLE_ASSET_URL_STATE
+    : blockedAssetUrlState(resource, fileAccess);
   const connectionPhase = fileEnvironment.presentation?.connection.phase ?? "available";
   const result = useAtomValue(
     blocked !== null || environmentId === null || resource === null

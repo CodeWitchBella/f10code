@@ -34,6 +34,7 @@ import { environmentPresentations } from "../../state/presentation";
 import { environmentSession, sessionHasScope } from "../../state/session";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { uuidv4 } from "../../lib/uuid";
+import { rtcFetchFor } from "../../rtc/environmentFetch";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
 import { readVoiceGrant, writeVoiceGrant, type VoiceGrant } from "./voiceGrantStorage";
 
@@ -130,6 +131,9 @@ export function runSpeech<A, E>(
                 code: "cancelled",
                 message: m(msg("Your transcription choice changed.")),
               });
+            // The RTC channel never follows redirects.
+            const rtcFetch = rtcFetchFor(String(url));
+            if (rtcFetch !== undefined) return rtcFetch(url, options);
             return expoFetch(url, { ...options, redirect: "error" });
           }),
           Effect.provide(context),

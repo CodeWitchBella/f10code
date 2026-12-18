@@ -17,7 +17,9 @@ import {
   AuthOrchestrationOperateScope,
   PROVIDER_SEND_TURN_SUPPORTED_IMAGE_MIME_TYPES,
 } from "@t3tools/contracts";
+import type { RtcHttpLink } from "@t3tools/client-runtime/rtc";
 import * as Effect from "effect/Effect";
+import type { File as ExpoFile } from "expo-file-system";
 import * as Option from "effect/Option";
 
 import { appAtomRegistry } from "../state/atom-registry";
@@ -207,6 +209,43 @@ async function composerImageAttachmentDataUrl(
 }
 
 const UPLOAD_STALL_CHECK_MS = 10_000;
+const RTC_UPLOAD_CHUNK_BYTES = 256 * 1024;
+
+/** On an RTC route: the file read in slices as the channel takes them (React Native's Blob can't be read). */
+async function uploadOverRtc(
+  rtcHttp: RtcHttpLink,
+  file: ExpoFile,
+  url: string,
+  options: {
+    readonly contentType: string;
+    readonly signal: AbortSignal;
+    readonly onSent: (sent: number, total: number) => void;
+  },
+) {
+  const handle = file.open();
+  const size = handle.size ?? 0;
+  async function* chunks() {
+    for (;;) {
+      const bytes = await handle.readBytes(RTC_UPLOAD_CHUNK_BYTES);
+      if (bytes.byteLength === 0) return;
+      yield bytes;
+    }
+  }
+  try {
+    const response = await rtcHttp.upload({
+      url,
+      method: "POST",
+      headers: { "Content-Type": options.contentType },
+      body: { chunks: chunks(), size },
+      signal: options.signal,
+      onUploadProgress: (sent) => options.onSent(sent, size),
+    });
+    void response.body?.cancel().catch(() => undefined);
+    return { status: response.status };
+  } finally {
+    handle.close();
+  }
+}
 
 async function uploadFileBytes(
   environmentId: EnvironmentId,
@@ -247,20 +286,33 @@ async function uploadFileBytes(
       }, UPLOAD_STALL_CHECK_MS);
     };
     armStallCheck();
-    let result: Awaited<ReturnType<typeof file.upload>>;
+    const rtcHttp = Option.getOrUndefined(
+      appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
+    )?.rtcHttp;
+    let result: { readonly status: number };
     try {
-      result = await file.upload(url, {
-        httpMethod: "POST",
-        uploadType: UploadType.BINARY_CONTENT,
-        headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
-        signal,
-        // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
-        onProgress: ({ bytesSent, totalBytes }) => {
-          armStallCheck();
-          const total = Number(totalBytes);
-          if (total > 0) onProgress?.(Number(bytesSent) / total);
-        },
-      });
+      result =
+        rtcHttp !== undefined
+          ? await uploadOverRtc(rtcHttp, file, url, {
+              contentType: composerAttachmentWireMimeType(attachment),
+              signal,
+              onSent: (sent, total) => {
+                armStallCheck();
+                if (total > 0) onProgress?.(sent / total);
+              },
+            })
+          : await file.upload(url, {
+              httpMethod: "POST",
+              uploadType: UploadType.BINARY_CONTENT,
+              headers: { "Content-Type": composerAttachmentWireMimeType(attachment) },
+              signal,
+              // Native events carry Int64 counts, which expo-modules-jsi delivers as BigInt despite the `number` type.
+              onProgress: ({ bytesSent, totalBytes }) => {
+                armStallCheck();
+                const total = Number(totalBytes);
+                if (total > 0) onProgress?.(Number(bytesSent) / total);
+              },
+            });
     } catch (cause) {
       if (!signal.aborted && file.exists) {
         onTransportFailure?.();
