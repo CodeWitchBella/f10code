@@ -55,7 +55,15 @@ class NativeChannel implements DataChannelLike {
   }
 
   dispatch(type: ChannelEventType, event: object = {}) {
-    for (const listener of this.listeners.get(type) ?? []) listener({ type, ...event });
+    // Like W3C: listeners added during dispatch wait for the next event, and one that throws is
+    // reported without costing the others (an escape here would reach RN's fatal handler).
+    for (const listener of this.listeners.get(type)?.slice() ?? []) {
+      try {
+        listener({ type, ...event });
+      } catch (error) {
+        console.error(`RTC channel ${this.id} ${type} listener failed`, error);
+      }
+    }
   }
 
   opened() {
@@ -71,7 +79,7 @@ class NativeChannel implements DataChannelLike {
    */
   closed(event: "sync" | "async" | "silent" = "sync") {
     if (this.readyState === "closed") return;
-    void this.bufferedAmount;
+    this.lastBuffered = this.bufferedAmount;
     this.readyState = "closed";
     if (event === "sync") this.dispatch("close");
     else if (event === "async") queueMicrotask(() => this.dispatch("close"));
@@ -133,8 +141,15 @@ export const makeNativeRtcPeer = (rtc: F10Rtc, config: RtcPeer.RtcPeerConfig): R
       case "open":
         channel?.opened();
         if (channel === rpc && http === undefined && !ended) {
-          native!.openChannel(HTTP);
-          // Only "rpc" ends the native peer; a closed "http" just stops delivering.
+          try {
+            native!.openChannel(HTTP);
+          } catch {
+            // The peer ended in this batch: its "closed" follows; `close` makes sure one does.
+            native!.close();
+            return;
+          }
+          // Only "rpc" ends the native peer; a closed "http" just stops delivering. Its "close"
+          // event reaches httpLink, whose `onLost` closes "rpc" and so the peer.
           http = new NativeChannel(native!, HTTP, () => http?.closed("async"));
         }
         return;
@@ -168,18 +183,16 @@ export const makeNativeRtcPeer = (rtc: F10Rtc, config: RtcPeer.RtcPeerConfig): R
       missedReady = true;
       return;
     }
-    // Native re-arms `onEventsReady` only after a drain, so drain before any listener runs; a
-    // throwing listener must not cost the batch's later events (a "closed" frees the peer).
-    const events = native.takeEvents();
-    let thrown: { readonly error: unknown } | undefined;
-    for (const event of events) {
+    // Native re-arms `onEventsReady` only after a drain, so drain before any listener runs. This
+    // is a native callback: nothing may escape it, and no event may cost the batch's later ones
+    // (a "closed" frees the peer).
+    for (const event of native.takeEvents()) {
       try {
         handle(event);
       } catch (error) {
-        thrown ??= { error };
+        console.error(`RTC peer ${event.kind} event failed`, error);
       }
     }
-    if (thrown !== undefined) throw thrown.error;
   };
 
   const created = createNative(rtc, config.stun, drain);

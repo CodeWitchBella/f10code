@@ -68,15 +68,32 @@ describe("makeNativeRtcPeer", () => {
       throw new Error("listener bug");
     });
     rtcPeer.channel.addEventListener("close", closed);
-    expect(() =>
-      emit(
-        event("open", 1),
-        event("message", 1, { text: "hi" }),
-        event("channelclosed", 1),
-        event("closed", 0),
-      ),
-    ).toThrow("listener bug");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    emit(
+      event("open", 1),
+      event("message", 1, { text: "hi" }),
+      event("channelclosed", 1),
+      event("closed", 0),
+    );
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
     expect(closed).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledOnce();
+    expect(peer.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("treats http failing to open as the peer ending, not an error", () => {
+    const { rtc, peer, emit } = fakeRtc();
+    const rtcPeer = makeNativeRtcPeer(rtc, {});
+    const failed = vi.fn();
+    rtcPeer.onFailed(failed);
+    peer.openChannel.mockImplementation(() => {
+      throw new Error("closed");
+    });
+    emit(event("open", 1), event("channelclosed", 1), event("closed", 0));
+    expect(peer.close).toHaveBeenCalledOnce();
+    expect(rtcPeer.httpChannel()).toBeUndefined();
+    expect(rtcPeer.channel.readyState).toBe("closed");
     expect(failed).toHaveBeenCalledOnce();
     expect(peer.dispose).toHaveBeenCalledOnce();
   });
