@@ -194,6 +194,10 @@ typedef struct F10Bytes {
   size_t len;
 } F10Bytes;
 
+#ifdef __cplusplus
+extern "C" {
+#endif // __cplusplus
+
 // Creates a peer whose reactor thread delivers events to `cb`. `stun_url` is null or a validated
 // `stun:host[:port]` (UTF-8) for server-reflexive candidates; one that doesn't parse or resolve
 // costs only those candidates.
@@ -406,5 +410,9 @@ int32_t f10_digest(uint8_t alg, const uint8_t *data, size_t len, uint8_t *out);
 // # Safety
 // `out` must be writable for 32 bytes.
 int32_t f10_net_fingerprint(uint8_t *out);
+
+#ifdef __cplusplus
+}  // extern "C"
+#endif  // __cplusplus
 
 #endif  /* F10_RTC_H */
