@@ -15,6 +15,7 @@ import { AppState } from "react-native";
 import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
+import * as NativeRtcLayer from "../rtc/nativeRtcLayer";
 import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { createMobileNetworkState } from "./network-state";
@@ -125,7 +126,8 @@ type ConnectionPlatformLayerSource =
   | typeof layerWakeups
   | typeof layerProvidedCapabilities
   | typeof layerPlatformConnectionSource
-  | typeof EnvironmentOwnedDataCleanup.layer;
+  | typeof EnvironmentOwnedDataCleanup.layer
+  | typeof NativeRtcLayer.layer;
 
 export const layer: Layer.Layer<
   Layer.Success<ConnectionPlatformLayerSource>,
@@ -139,4 +141,5 @@ export const layer: Layer.Layer<
   layerProvidedCapabilities,
   layerPlatformConnectionSource,
   EnvironmentOwnedDataCleanup.layer,
+  NativeRtcLayer.layer,
 );
