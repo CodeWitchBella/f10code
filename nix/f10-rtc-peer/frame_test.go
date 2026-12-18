@@ -58,7 +58,9 @@ func TestRunRejectsBadInput(t *testing.T) {
 		"CONFIG unknown field":  appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"stunTimeoutMs":1,"x":1}`)),
 		"CONFIG no timeout":     appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"iceServers":[]}`)),
 		"CONFIG long timeout":   appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"stunTimeoutMs":5001}`)),
-		"CONFIG no URLs":        appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"iceServers":[{}],"stunTimeoutMs":1}`)),
+		"CONFIG wrapping timeout": appendFrame(nil, tConfig, 0, chanPeer,
+			[]byte(`{"stunTimeoutMs":18446744073710}`)),
+		"CONFIG no URLs": appendFrame(nil, tConfig, 0, chanPeer, []byte(`{"iceServers":[{}],"stunTimeoutMs":1}`)),
 		"CONFIG turn:": appendFrame(nil, tConfig, 0, chanPeer,
 			[]byte(`{"iceServers":[{"urls":["turn:t.example"]}],"stunTimeoutMs":1}`)),
 		"CONFIG stun query": appendFrame(nil, tConfig, 0, chanPeer,
@@ -74,7 +76,7 @@ func TestRunRejectsBadInput(t *testing.T) {
 
 // Every form the server's settings accept (isRtcStunUrl) parses in Pion too.
 func TestConfigAcceptsStunURLs(t *testing.T) {
-	for _, url := range []string{"stun:stun.f10code.app:3478", "stun:s.example", "stun:203.0.113.1:19302", "stun:[2001:db8::1]:3478", "stun:[::ffff:192.0.2.1]"} {
+	for _, url := range []string{"stun:stun.f10code.app:443", "stun:s.example", "stun:203.0.113.1:19302", "stun:[2001:db8::1]:3478", "stun:[::ffff:192.0.2.1]"} {
 		payload := []byte(`{"iceServers":[{"urls":["` + url + `"]}],"stunTimeoutMs":1200}`)
 		var out bytes.Buffer
 		if err := run(bytes.NewReader(appendFrame(nil, tConfig, 0, chanPeer, payload)), &out, options{}); !errors.Is(err, io.EOF) {

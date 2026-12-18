@@ -340,10 +340,13 @@ class SidecarPeer {
 
   readonly sidecar: Sidecar;
   readonly id: number;
+  /** The STUN server the process gathers this peer's answer with. */
+  readonly stun: RtcStunUrl | undefined;
 
-  constructor(sidecar: Sidecar, id: number) {
+  constructor(sidecar: Sidecar, id: number, stun: RtcStunUrl | undefined) {
     this.sidecar = sidecar;
     this.id = id;
+    this.stun = stun;
     this.lastReceivedNanos = sidecar.clock.monotonicTimeNanosUnsafe();
     this.rpc = new SidecarChannel(this, CH_RPC);
     this.http = new SidecarChannel(this, CH_HTTP);
@@ -438,8 +441,12 @@ class Sidecar {
     return true;
   }
 
+  /** Last CONFIG written; the process reads frames in order, so later offers gather with it. */
+  private stun: RtcStunUrl | undefined;
+
   /** The environment's ICE servers for offers written after this; live peers keep theirs. */
   configure(stun: RtcStunUrl | undefined) {
+    this.stun = stun;
     const config = {
       iceServers: stun === undefined ? [] : [{ urls: [stun] }],
       stunTimeoutMs: STUN_TIMEOUT_MS,
@@ -450,7 +457,7 @@ class Sidecar {
   offer(sdp: string, flags: number): SidecarPeer {
     const id = this.nextPeer;
     this.nextPeer = id === 0xffffffff ? 1 : id + 1;
-    const peer = new SidecarPeer(this, id);
+    const peer = new SidecarPeer(this, id, this.stun);
     this.peers.set(id, peer);
     const sdpBytes = Buffer.from(sdp, "utf8");
     const payload = Buffer.allocUnsafe(1 + sdpBytes.length);
@@ -929,8 +936,6 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       // Same ranking as the client's, capped: a paired device picks the addresses this peer checks.
       const offer = filterCandidates(offerSdp, { count: RTC_MAX_REMOTE_CANDIDATES });
       const flags = answerOptions?.mdns === "off" ? OFFER_NO_MDNS : 0;
-      // The process reads offers and CONFIGs in order, so this is what it answers with.
-      const offeredWith = stun;
       const peer = yield* Effect.acquireRelease(
         Effect.sync(() => sidecar.offer(offer, flags)),
         (peer) => Effect.sync(() => peer.close()),
@@ -961,7 +966,7 @@ const makeWith = Effect.fn("RtcPeers.make")(function* (options: RtcPeersOptions)
       );
       return {
         answerSdp,
-        stun: offeredWith,
+        stun: peer.stun,
         channel: Deferred.await(opened).pipe(
           Effect.timeoutOrElse({
             duration: CONNECT_TIMEOUT,

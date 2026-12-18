@@ -145,10 +145,11 @@ func parseConfig(payload []byte) ([]webrtc.ICEServer, time.Duration, error) {
 	if err := d.Decode(&c); err != nil || d.More() {
 		return nil, 0, errFrame
 	}
-	timeout := time.Duration(c.STUNTimeoutMs) * time.Millisecond
-	if timeout <= 0 || timeout > maxSTUNTimeout {
+	// Checked before multiplying, which would wrap a huge value into range.
+	if c.STUNTimeoutMs <= 0 || c.STUNTimeoutMs > maxSTUNTimeout.Milliseconds() {
 		return nil, 0, errFrame
 	}
+	timeout := time.Duration(c.STUNTimeoutMs) * time.Millisecond
 	servers := []webrtc.ICEServer{}
 	for _, server := range c.ICEServers {
 		if len(server.URLs) == 0 {
