@@ -145,9 +145,6 @@ Preview and production variants use Expo fingerprinting so OTA updates only reac
 
 The development variant uses `appVersion` to avoid recalculating the native fingerprint for each Metro launch manifest. `MOBILE_VERSION_POLICY` can override either default. If you distribute a custom Release build with the development identity and publish OTA updates to it, set `MOBILE_VERSION_POLICY=fingerprint` for both its build and updates. Changing the runtime policy requires a native rebuild for OTA matching; an existing dev client can still load local Metro bundles.
 
-For crash reports from preview or production EAS builds, set `T3CODE_MOBILE_OBSERVE_URL` as an EAS
-environment variable. Builds without it send none.
-
 Create a PR preview dev-client build manually:
 
 ```bash
