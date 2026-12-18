@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import { ReadAloudSection } from "./ReadAloudSection";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -338,7 +337,7 @@ export function SettingsVoiceRouteScreen() {
             footer={
               permission === "ask"
                 ? gt`Allow microphone access to record and to see your microphones.`
-                : gt`Turn on microphone access for ${{ product: PRODUCT_NAME }} in Settings to use voice input.`
+                : gt`Turn on microphone access for ${{ product: "T3 Code" }} in Settings to use voice input.`
             }
           >
             <SettingsActionRow

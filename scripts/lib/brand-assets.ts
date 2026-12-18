@@ -3,7 +3,7 @@ export const BRAND_ASSET_PATHS = {
   developmentIosIconPng: "assets/dev/blueprint-ios-1024.png",
   developmentUniversalIconPng: "assets/dev/blueprint-universal-1024.png",
 
-  // F10 Code's desktop and web icons (assets/f10/icon.svg); the iOS icon stays upstream's.
+  // F10 Code's desktop and web icons (assets/f10/icon.svg). Mobile renders its own (assets/README.md).
   productionIconComposerProject: "assets/prod/app-icon.icon",
   productionIosIconPng: "assets/prod/black-ios-1024.png",
   productionMacIconPng: "assets/f10/macos-1024.png",
@@ -16,7 +16,7 @@ export const BRAND_ASSET_PATHS = {
   productionWebIcon192Png: "assets/f10/web-icon-192x192.png",
   productionWebIcon512Png: "assets/f10/web-icon-512x512.png",
 
-  // Nightly variants of them (assets/f10-nightly/icon.svg); the iOS icon stays upstream's.
+  // Nightly variants of them (assets/f10-nightly/icon.svg).
   nightlyIconComposerProject: "assets/nightly/app-icon.icon",
   nightlyIosIconPng: "assets/nightly/nightly-ios-1024.png",
   nightlyMacIconPng: "assets/f10-nightly/macos-1024.png",

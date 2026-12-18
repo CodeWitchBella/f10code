@@ -1,0 +1,119 @@
+#!/usr/bin/env node
+
+// Renders the mobile app's icons and marks from F10 Code's icon sources (assets/f10*/icon.svg).
+// iOS masks the corners itself and rejects transparency, so its icons are full bleed and opaque.
+// Android masks a 72dp safe area inside 108dp, so its adaptive foreground is the glyph alone.
+
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import sharp from "sharp";
+
+const ADAPTIVE_CANVAS = 432;
+const NOTIFICATION_CANVAS = 96;
+const IOS_CANVAS = 1024;
+// The "f10" glyph's bounds in its path's own coordinates.
+const GLYPH = { x: 24, y: -214, width: 500, height: 218 };
+const ADAPTIVE_GLYPH_FRACTION = 0.56;
+const NOTIFICATION_GLYPH_FRACTION = 0.92;
+const DEVELOPMENT_BACKGROUND = "#347FF8";
+const OUTPUT_DIRECTORY = "apps/mobile/assets";
+
+export class MobileIconRenderError extends Schema.TaggedError<MobileIconRenderError>()(
+  "MobileIconRenderError",
+  { layer: Schema.String, cause: Schema.Defect() },
+) {}
+
+const glyphPath = (icon: string) => {
+  const d = icon.match(/<path d="([^"]+)"/)?.[1];
+  if (d === undefined) throw new Error("assets/f10/icon.svg has no glyph path");
+  return d;
+};
+
+const centeredGlyph = (d: string, size: number, fraction: number) => {
+  const scale = (size * fraction) / GLYPH.width;
+  const tx = (size - GLYPH.width * scale) / 2 - GLYPH.x * scale;
+  const ty = (size - GLYPH.height * scale) / 2 - GLYPH.y * scale;
+  return `<path d="${d}" transform="translate(${tx.toFixed(3)} ${ty.toFixed(3)}) scale(${scale.toFixed(4)})" fill="#fff"/>`;
+};
+
+const canvasSvg = (size: number, inner: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${inner}</svg>`;
+
+// The desktop icon's rounded tile, stretched to the canvas edge.
+const fullBleed = (icon: string) =>
+  icon.replaceAll(
+    '<rect x="24" y="24" width="976" height="976" rx="224"',
+    '<rect x="0" y="0" width="1024" height="1024"',
+  );
+
+const withoutGlyph = (icon: string) => icon.replace(/<path d="[^"]+"[^>]*\/>/, "");
+
+const rasterize = (layer: string, svg: string, size: number, opaque = false) =>
+  Effect.tryPromise({
+    try: () => {
+      const image = sharp(Buffer.from(svg)).resize(size, size);
+      return (opaque ? image.removeAlpha() : image).png().toBuffer();
+    },
+    catch: (cause) => new MobileIconRenderError({ layer, cause }),
+  });
+
+const exportMobileIcons = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const repositoryRoot = path.resolve(import.meta.dirname, "..");
+  const release = yield* fs.readFileString(path.join(repositoryRoot, "assets/f10/icon.svg"));
+  const nightly = yield* fs.readFileString(
+    path.join(repositoryRoot, "assets/f10-nightly/icon.svg"),
+  );
+  const d = glyphPath(release);
+  const glyph = (size: number, fraction: number) =>
+    canvasSvg(size, centeredGlyph(d, size, fraction));
+  const development = fullBleed(release).replace(
+    '<rect x="0" y="0" width="1024" height="1024" fill="#000"',
+    `<rect x="0" y="0" width="1024" height="1024" fill="${DEVELOPMENT_BACKGROUND}"`,
+  );
+  const wordmark = yield* rasterize(
+    "foreground",
+    glyph(ADAPTIVE_CANVAS, ADAPTIVE_GLYPH_FRACTION),
+    ADAPTIVE_CANVAS,
+  );
+  // A wide viewBox, as the iOS widgets draw the mark into a 3:2 frame.
+  const widgetHeight = (GLYPH.width * 2) / 3;
+  const widgetMark = `<svg viewBox="${GLYPH.x} ${GLYPH.y + GLYPH.height / 2 - widgetHeight / 2} ${GLYPH.width} ${widgetHeight}" fill="none" xmlns="http://www.w3.org/2000/svg">\n<path d="${d}" fill="black"/>\n</svg>\n`;
+  const outputs = [
+    ["ios-icon.png", yield* rasterize("ios", fullBleed(release), IOS_CANVAS, true)],
+    ["ios-icon-nightly.png", yield* rasterize("ios-nightly", fullBleed(nightly), IOS_CANVAS, true)],
+    ["ios-icon-dev.png", yield* rasterize("ios-dev", development, IOS_CANVAS, true)],
+    ["android-icon-foreground.png", wordmark],
+    ["android-icon-mark.png", wordmark],
+    [
+      "android-icon-background-nightly.png",
+      yield* rasterize("nightly-background", withoutGlyph(fullBleed(nightly)), ADAPTIVE_CANVAS),
+    ],
+    [
+      "android-notification-icon.png",
+      yield* rasterize(
+        "notification",
+        glyph(NOTIFICATION_CANVAS, NOTIFICATION_GLYPH_FRACTION),
+        NOTIFICATION_CANVAS,
+      ),
+    ],
+    ["widget/T3Mark.svg", widgetMark],
+  ] as const;
+  for (const [name, contents] of outputs) {
+    yield* fs.writeFile(
+      path.join(repositoryRoot, OUTPUT_DIRECTORY, name),
+      typeof contents === "string" ? new TextEncoder().encode(contents) : contents,
+    );
+    yield* Console.log(`wrote ${OUTPUT_DIRECTORY}/${name}`);
+  }
+});
+
+if (import.meta.main) {
+  exportMobileIcons.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+}

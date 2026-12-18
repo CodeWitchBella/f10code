@@ -1,4 +1,3 @@
-import { PRODUCT_NAME } from "@t3tools/shared/distribution";
 import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
@@ -77,7 +76,7 @@ function WorkspaceRootTitle(props: {
             <SharedSlotTitle tab={state.selectedTab} />
           ) : (
             <CompactBrandTitle
-              accessibilityLabel={gt`${{ product: PRODUCT_NAME }}, ${{ title: tabTitle }}`}
+              accessibilityLabel={gt`${{ product: "T3 Code" }}, ${{ title: tabTitle }}`}
               fit
             />
           )

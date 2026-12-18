@@ -4,6 +4,7 @@ import { Pressable, View } from "react-native";
 import Svg, { Circle, Defs, RadialGradient, Stop } from "react-native-svg";
 import { ScopedTheme, ScopedVariables } from "uniwind";
 
+import { withProductName } from "@t3tools/shared/distribution";
 import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@t3tools/shared/themePreview";
 
 import { SymbolView } from "../../../../components/ui/AppSymbol";
@@ -33,7 +34,7 @@ function themeName(
   resolve: MessageResolver,
 ) {
   const name = THEME_NAMES[theme.id];
-  return name === undefined ? theme.label : resolve(name);
+  return name === undefined ? withProductName(theme.label) : resolve(name);
 }
 
 const APPEARANCE_MODES: ReadonlyArray<{

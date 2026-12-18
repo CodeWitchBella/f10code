@@ -38,6 +38,20 @@ config.resolver = {
   },
 };
 
+// Text GT renders in this app names F10 Code; see src/i18n/productNameGT.ts.
+const productNameGT = path.join(__dirname, "src", "i18n", "productNameGT.ts");
+const baseResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (
+    moduleName === "gt-react-native" &&
+    context.originModulePath !== productNameGT &&
+    !context.originModulePath.includes(`${path.sep}node_modules${path.sep}`)
+  ) {
+    return { type: "sourceFile", filePath: productNameGT };
+  }
+  return (baseResolveRequest ?? context.resolveRequest)(context, moduleName, platform);
+};
+
 async function writeFileIfChanged(filePath, contents) {
   try {
     if ((await fs.promises.readFile(filePath, "utf8")) === contents) return;

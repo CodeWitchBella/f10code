@@ -10,6 +10,7 @@ import {
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
+import { withProductName } from "@t3tools/shared/distribution";
 import * as Clipboard from "expo-clipboard";
 import { T, useGT } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -126,7 +127,7 @@ export function UsageLimitRecoveryCard({
           setCopied(false);
           setActionPending(true);
           notifyClipboardWriteStart();
-          void Clipboard.setStringAsync(CHATGPT_WORKSPACE_ADMIN_REQUEST)
+          void Clipboard.setStringAsync(withProductName(CHATGPT_WORKSPACE_ADMIN_REQUEST))
             .then(
               () => setCopied(true),
               () => setError(gt`Could not copy the request. Try again.`),
