@@ -47,12 +47,15 @@ export class RtcPeerFactory extends Context.Service<
 type RtcStat = Readonly<Record<string, unknown>>;
 
 const PRIVATE_IPV4 = [
+  [0, 0, 8],
   [10, 0, 8],
   [127, 0, 8],
   [169, 254, 16],
   [172, 16, 12],
   [192, 168, 16],
   [100, 64, 10], // CGNAT, and Tailscale's addresses
+  [192, 0, 24], // IETF protocol assignments
+  [198, 18, 15], // benchmarking
 ] as const;
 
 const isPublicAddress = (address: string): boolean => {
@@ -148,24 +151,35 @@ const GATHER_TIMEOUT_MS = 5_000;
  */
 const STUN_GATHER_TIMEOUT_MS = 1_500;
 
+/** Past the first srflx, for host candidates still coming in. Within `STUN_GATHER_TIMEOUT_MS`. */
+const SRFLX_GRACE_MS = 100;
+
 const hasSrflx = (pc: PeerConnectionLike) =>
   pc.localDescription?.sdp.includes(" typ srflx") ?? false;
 
 /**
- * Host candidates are all in before any srflx: a srflx is the STUN reply to an already gathered
- * host socket, and browsers bind every host socket in one pass when the offer is set.
+ * Most host candidates precede any srflx, but not all: Chrome announces an mDNS host name only
+ * once the name is registered, which can come after a fast STUN reply. So the offer waits a
+ * little past the first srflx, or until gathering completes.
  */
 const gathered = (pc: PeerConnectionLike, stun: boolean) =>
   new Promise<void>((resolve) => {
-    const done = () => pc.iceGatheringState === "complete" || (stun && hasSrflx(pc));
-    if (done()) return resolve();
+    if (pc.iceGatheringState === "complete") return resolve();
     // oxlint-disable-next-line effecttsgo/global-timers -- RtcPeer is a Promise API over the W3C peer, outside an Effect runtime.
-    const timer = setTimeout(resolve, stun ? STUN_GATHER_TIMEOUT_MS : GATHER_TIMEOUT_MS);
-    const check = () => {
-      if (!done()) return;
+    const timer = setTimeout(finish, stun ? STUN_GATHER_TIMEOUT_MS : GATHER_TIMEOUT_MS);
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    function finish() {
       clearTimeout(timer);
+      clearTimeout(grace);
       resolve();
+    }
+    const check = () => {
+      if (pc.iceGatheringState === "complete") return finish();
+      if (stun && grace === undefined && hasSrflx(pc))
+        // oxlint-disable-next-line effecttsgo/global-timers -- As above.
+        grace = setTimeout(finish, SRFLX_GRACE_MS);
     };
+    check();
     pc.addEventListener("icegatheringstatechange", check);
     pc.addEventListener("icecandidate", check);
   });

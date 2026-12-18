@@ -71,6 +71,10 @@ describe("rtcPathOf", () => {
   it.each([
     ["a mapped private IPv4", "::ffff:192.168.1.20", "direct"],
     ["a mapped public IPv4", "::ffff:203.0.113.7", "nat-traversal"],
+    ["the unspecified IPv4", "0.0.0.0", "direct"],
+    ["a benchmarking IPv4", "198.19.255.1", "direct"],
+    ["an IETF-assigned IPv4", "192.0.0.8", "direct"],
+    ["the IPv4 just past those", "198.20.0.1", "nat-traversal"],
   ] as const)("reads prflx at %s by its IPv4", (_case, address, path) => {
     expect(rtcPathOf(stats({ candidateType: "host" }, { candidateType: "prflx", address }))).toBe(
       path,
@@ -87,6 +91,8 @@ describe("rtcPathOf", () => {
 const HOST = "a=candidate:1 1 udp 2122260223 192.168.1.20 50000 typ host\r\n";
 const SRFLX =
   "a=candidate:2 1 udp 1686052607 203.0.113.7 50000 typ srflx raddr 0.0.0.0 rport 0\r\n";
+const MDNS =
+  "a=candidate:3 1 udp 2122260223 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.local 50001 typ host\r\n";
 
 /** Gathers one host candidate when the offer is set; the test adds the rest. */
 class FakePeerConnection {
@@ -145,13 +151,28 @@ describe("createOffer", () => {
     return () => sdp;
   });
 
-  it.effect("with STUN, goes out once a srflx candidate is in, with every candidate so far", () =>
+  it.effect(
+    "with STUN, goes out shortly after the first srflx, with candidates gathered meanwhile",
+    () =>
+      Effect.gen(function* () {
+        const sdp = yield* offer("stun:stun.example.org:443");
+        yield* advance(200);
+        expect(sdp()).toBeUndefined();
+        FakePeerConnection.last!.addCandidate(SRFLX);
+        yield* advance(50);
+        expect(sdp()).toBeUndefined();
+        FakePeerConnection.last!.addCandidate(MDNS);
+        yield* advance(50);
+        expect(sdp()).toBe(`v=0\r\n${HOST}${SRFLX}${MDNS}`);
+      }).pipe(Effect.provide(layerW3c(FakePeerConnection))),
+  );
+
+  it.effect("with STUN, a srflx just before the bound does not extend it", () =>
     Effect.gen(function* () {
       const sdp = yield* offer("stun:stun.example.org:443");
-      yield* advance(200);
-      expect(sdp()).toBeUndefined();
+      yield* advance(1_450);
       FakePeerConnection.last!.addCandidate(SRFLX);
-      yield* advance(0);
+      yield* advance(50);
       expect(sdp()).toBe(`v=0\r\n${HOST}${SRFLX}`);
     }).pipe(Effect.provide(layerW3c(FakePeerConnection))),
   );
