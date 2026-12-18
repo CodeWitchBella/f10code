@@ -61,8 +61,8 @@ operator-hosted ntfy server. The wire format is
 [`packages/shared/src/rtc/protocol.ts`](../../packages/shared/src/rtc/protocol.ts) and the
 environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
 
-- **Only the environment and paired devices are trusted.** ntfy, a future TURN server, and the
-  network are not: every signaling body is signed and HPKE-sealed, the client checks the DTLS
+- **Only the environment and paired devices are trusted.** ntfy, the STUN server, a future TURN
+  server, and the network are not: every signaling body is signed and HPKE-sealed, the client checks the DTLS
   certificate against the signed SDP, and logs carry failure categories only, never topics, codes,
   tokens, or SDP. The hosted web app is not a supported client, because whoever serves the
   JavaScript holds the keys.
@@ -103,13 +103,28 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
 - **WebRTC runs in one Pion sidecar process** ([`nix/f10-rtc-peer`](../../nix/f10-rtc-peer/main.go),
   whose top comment is the pipe protocol), owned by [`RtcPeers`](../../apps/server/src/rtc/RtcPeers.ts).
   It sees only offer SDP and bytes after DTLS: keys, signatures, caps and both candidate filters stay
-  in Node. It must never disable DTLS fingerprint verification or get ICE servers. Its only environment
+  in Node. It must never disable DTLS fingerprint verification or get a TURN server: its only ICE
+  server is the setting's `stun:` URL, and the environment never relays. Its only environment
   variable is `GOMAXPROCS=2`, so a flooding device can use at most ~2 cores; if it dies, every RTC
   channel closes like a revoke. Each peer carries an `rpc` channel (`/ws`) and an `http` channel in
   one scope, so revoke, idle and sidecar death end both. Node closes a peer that receives nothing on
   either channel for a minute, since a browser message over SCTP's 1 MiB receive buffer stalls it.
   Packaged servers download it when RTC is turned on, and never run a file that doesn't match the
   sha256 their bundle pins ([host files](../operations/06_f10-release.md#host-files)).
+- **ICE config travels in answers; a mismatch re-dials.** Every accepted answer names the STUN
+  server its SDP was gathered with (`stun`, `turn` later) and the client saves it with its pins. When
+  it differs from what the offer was built with, the client drops that attempt as soon as the answer
+  verifies and dials once more with it ([`dialer.ts`](../../packages/client-runtime/src/rtc/dialer.ts)):
+  no ICE restart, so no new message type, sidecar renegotiation or str0m work. Never loop: one
+  re-dial per connect. TURN credentials that expire will use the same rule.
+- **Pairing ends at the verified pair answer.** The pair-offer can't carry ICE config the client
+  doesn't have yet, so the client saves the environment then and lets the supervisor dial with the
+  answer's STUN server. Waiting for the pairing peer's channel failed every pairing across two NATs
+  after the code was spent.
+- **Candidates are capped per type, by priority** ([`sdp.ts`](../../packages/shared/src/rtc/sdp.ts),
+  both directions): host 4, srflx 2, relay 2, UDP only, component 1. The sealed body has a fixed
+  ceiling, and neither Pion nor browsers order candidates by priority, so an SDP-order cap drops the
+  srflx candidates that make NAT traversal work.
 - **`/pair` must take an RTC link before cookie pairing.** The link's host is only the web app, so
   cookie pairing would send the one-time code to the page's own server.
   [`rtcPairingGate`](../../apps/web/src/rtc/rtcPairingGate.ts) strips it from the URL first, and the

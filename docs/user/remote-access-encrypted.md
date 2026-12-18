@@ -9,7 +9,7 @@ Use it when you want remote access without trusting the network or a relay in be
 - **Clients**: the desktop app, and the web app when you host it yourself. Not `app.t3.codes`, and not the mobile apps yet.
 - **Browsers**: Browsers that can report the connection's certificate, such as Chromium-based browsers and current Firefox, also check it against the computer's signed answer. Browsers that can't, such as older Safari, rely on their own certificate check. Files and media load through a service worker that the app installs the first time you connect this way; where a browser can't run one (some private windows, for example), files, browser previews and voice are marked unavailable instead.
 - **Features**: threads, chat, terminals, settings, and everything else that runs over the app's live connection. Also images and attachments, file previews and downloads, uploads, pull request diffs, older messages in long threads, Sharing & access, browser previews, voice input and read aloud, and the device hub, and in the desktop app port forwarding, HTML renders and HTML file previews. Some features aren't available yet: HTML renders and HTML file previews in the web app, MCP apps, and device streams that only offer WebRTC (most simulators stream another way and work). The app marks each of them as not available over this end-to-end encrypted connection.
-- **Networks**: there is no STUN or TURN yet. It works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. It does not work when both sides are behind their own NAT; that needs TURN, which comes later.
+- **Networks**: it works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. With a [STUN server](#stun-server) (on by default) it also works when both sides are behind their own home router, as long as each router keeps one public address and port per connection. It does not work behind carrier-grade or "symmetric" NAT (common on mobile networks and some corporate networks) or where outbound UDP is blocked: that needs a relay (TURN), which is not supported yet.
 
 ## Host an ntfy server
 
@@ -67,11 +67,41 @@ The first time you turn it on, the computer downloads a small helper (about 10 M
 
 **Resolve local network names (mDNS)** is on by default: browsers hide LAN addresses behind random `.local` names, and the computer sends multicast DNS queries on its network to resolve them. Turn it off if you don't want that traffic; connections then rely on the device reaching the computer first, which still works on a LAN, a tailnet or a public address.
 
+## STUN server
+
+Two devices behind their own routers can't reach each other until each learns the public address its router gives it. A STUN server tells them: both the computer and the device ask it once per connection attempt, then try each other's public addresses directly. Your traffic never goes through it.
+
+**STUN server** in the same settings section holds its address as `stun:host` or `stun:host:port`. The default, `stun:stun.f10code.app:443`, is run by the F10 team and keeps no logs. Whichever server you use sees the public IP addresses of the computer and its devices and when they connect, nothing inside the connection, which stays end-to-end encrypted. Empty the field for no STUN at all: devices then connect only over a LAN, Tailscale or a public address. **Use default** puts the default back. Paired devices pick up a change the next time they connect.
+
+To run your own, any STUN server works. With coturn 4.18 or later, pinned by digest because its images are not signed:
+
+```ini
+# /etc/coturn/turnserver.conf: STUN only, no relay, no logs
+stun-only
+no-auth
+listening-port=3478
+no-tcp
+no-tls
+fingerprint
+no-stdout-log
+simple-log
+log-file=/dev/null
+```
+
+```sh
+podman run -d --name stun --network host --restart unless-stopped \
+  -v /etc/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro,Z \
+  docker.io/coturn/coturn:4.19.2@sha256:ccdbc51e6f072130b0fc9eebda21f8d026d0a25581746c52557e887818011a3f \
+  -c /etc/coturn/turnserver.conf
+```
+
+Open UDP port 3478 and enter `stun:your-host:3478`. Use host networking: port publishing in rootless podman or Docker rewrites the source address, and the server would then report the wrong public address.
+
 ## Pair a device
 
 1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**, then copy the link or show its QR code. On a headless server, run `t3 pair --rtc`.
 2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
-3. Check the device name and confirm. Pairing can take up to half a minute.
+3. Check the device name and confirm. Pairing can take up to half a minute. It is done once the computer's signed answer arrives: the device saves the computer and then connects, so a network path that doesn't work shows as a connection problem on the saved computer, not as a failed pairing.
 
 To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the old pairing stays until the computer accepts the new one, and the computer's other routes are kept.
 
@@ -92,9 +122,10 @@ The topic prefix can't change while any encrypted device is paired, because thei
 - **"… did not answer"**, **"… didn't answer. It may be offline, or this device may have been removed."** or **"The signaling server … relayed the pairing link, but … did not answer"**: the computer is off, its signaling is not live (check the status line in Settings), the device was removed more than 30 days ago, or the pairing link expired or was already used.
 - **"This device was removed from …"**: the device was revoked on that computer. Pair it again with a new link, or remove the computer from this device.
 - **"Received … answers that failed verification"**: something else answered in the device's name, or the device's clock is far off. Check the time on both machines.
-- **"Could not open the encrypted connection"**: ntfy worked, but the two can't reach each other directly, or the connection could not be verified against the computer's signed answer. Check that they share a LAN, a tailnet, or a reachable public address. If they do and it keeps failing, something on the network may be intercepting the connection.
+- **"Could not open the encrypted connection … both networks may block direct connections"**: ntfy worked, but the two can't reach each other directly, or the connection could not be verified against the computer's signed answer. Check that a STUN server is set, or that they share a LAN, a tailnet, or a reachable public address. One side behind carrier-grade or symmetric NAT (a phone hotspot, for example) needs a relay, which is not supported yet. If they share a network and it keeps failing, something on the network may be intercepting the connection.
 - **"The signaling server … could not be reached, or is rate-limiting this device"**: check the ntfy URL from the device, including its TLS certificate. A browser can't always tell a rate limit from an unreachable server, so if other devices on the same network connect often, wait a minute and retry.
 - **"ntfy rate limit hit"**: this device used up its ntfy requests, or shares an address with devices that did. The app waits at least a minute before dialing again; Retry dials at once. Any reason shown after "Before that:" is why the earlier connections failed.
+- **Direct** or **Via NAT traversal** next to the encrypted route in **Settings → Environments → Routes**: how the connection in use found its path. Via NAT traversal means it used the addresses the STUN server reported.
 - **"Encrypted transport could not start"** in the status line: the computer could not download or run the helper. Check that it can reach f10code.app; it keeps retrying while encrypted connections are on.
 - **"Encrypted connections need a Linux server"** in the status line: the computer F10 Code runs on isn't Linux on x86-64 or ARM64, so it has no helper. Pairing stays off there.
 - **"This client is not supported by this server" or "requires a newer server"**: the app and the computer run incompatible versions. Update the side the message names.
