@@ -72,6 +72,7 @@ type RenderGrant =
 interface Attachment {
   readonly executor: RtcHttpExecutor;
   readonly onReady: (ready: boolean) => void;
+  readonly onLost: (() => void) | undefined;
 }
 
 interface Serving {
@@ -168,6 +169,13 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     void state.reader?.cancel().catch(() => undefined);
   };
 
+  /** Ends a request native still holds, so its connection slot frees now, not at the timeout. */
+  const fail = (request: number) => {
+    if (!serving.has(request)) return;
+    drop(request);
+    call(() => rtc.bridgeEnd(request, true));
+  };
+
   const target = (event: F10BridgeEvent) => {
     if (event.path === undefined || event.scope === undefined) return undefined;
     if (event.secretKind === "render") {
@@ -232,7 +240,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
           try {
             rtc.bridgeRespond(request, head.status, head.headers);
           } catch {
-            return drop(request);
+            return fail(request);
           }
           // HEAD and bodiless statuses: the bridge cancels instead of pulling.
           if (state.reader === undefined) finish(request, false);
@@ -256,7 +264,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
         try {
           rtc.bridgeChunk(request, value.buffer as ArrayBuffer, value.byteOffset, value.byteLength);
         } catch {
-          drop(request);
+          fail(request);
         }
       },
       () => {
@@ -309,9 +317,24 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
       } catch {
         return;
       }
-      // A taken port changed the base URL: those routes stay unavailable until they re-dial.
-      for (const { onReady } of attached.values()) onReady(samePort);
+      if (samePort) {
+        for (const { onReady } of attached.values()) onReady(true);
+        return;
+      }
+      // Native keeps the port for the process, so this shouldn't happen; if it does, every URL
+      // handed out is stale (and another app may hold the old port): forget them all and re-dial.
+      forgetSecrets();
+      for (const { onLost } of attached.values()) onLost?.();
     });
+  };
+
+  const forgetSecrets = () => {
+    for (const secret of [...envSecrets.values(), ...[...grants.values()].map((g) => g.secret)]) {
+      call(() => rtc.bridgeUnregister(secret));
+    }
+    envSecrets.clear();
+    environmentsBySecret.clear();
+    grants.clear();
   };
 
   const envSecret = (environmentId: EnvironmentId) => {
@@ -337,9 +360,10 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     environmentId: EnvironmentId,
     executor: RtcHttpExecutor,
     onReady: (ready: boolean) => void,
+    onLost?: () => void,
   ) => {
     watchingForeground ??= foreground.subscribe(sync);
-    const attachment: Attachment = { executor, onReady };
+    const attachment: Attachment = { executor, onReady, onLost };
     attached.set(environmentId, attachment);
     if (running) onReady(true);
     else sync();
@@ -348,6 +372,23 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
       attached.delete(environmentId);
       sync();
     };
+  };
+
+  /**
+   * Whether `url` reaches the bridge's port on loopback, under any spelling: such URLs carry a
+   * secret and must never be handed to another app (browser, share sheet).
+   */
+  const isBridgeUrl = (url: string): boolean => {
+    const parsed = URL.parse(url);
+    if (port === undefined || parsed === null || !/^https?:$/.test(parsed.protocol)) return false;
+    const host = parsed.hostname;
+    const loopback =
+      /^127\./.test(host) ||
+      host === "localhost" ||
+      host === "0.0.0.0" ||
+      host === "[::1]" ||
+      host.startsWith("[::ffff:");
+    return loopback && parsed.port === String(port);
   };
 
   /** The environment whose base URL `url` is under, for app reads that skip the bridge. */
@@ -417,6 +458,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     renderUrl,
     openEpubReader,
     environmentOf,
+    isBridgeUrl,
   };
 };
 

@@ -274,6 +274,21 @@ fn serves_a_get_and_keeps_the_connection() {
     assert_eq!(status, 200);
     assert!(head.contains("Transfer-Encoding: chunked\r\n"));
     assert_eq!(body, vec![7u8; 100_000]);
+    // The executor can't evaluate If-Range, so its Range goes too: the whole file, never a splice.
+    s.write_all(
+        format!(
+            "GET /{}/api/assets/t/c HTTP/1.1\r\nHost: {}\r\nRange: bytes=5-\r\nIf-Range: \"old\"\r\n\r\n",
+            w.env,
+            w.host()
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let Ev::Request { range, .. } = w.serve(200, "", b"whole", false, 5) else {
+        unreachable!()
+    };
+    assert_eq!(range, None);
+    assert_eq!(read_response(&mut s).2, b"whole");
 }
 
 #[test]
@@ -747,6 +762,37 @@ fn stop_cancels_open_requests_and_the_port_comes_back() {
     rx.recv_timeout(Duration::from_secs(5)).unwrap();
 }
 
+#[test]
+fn pause_keeps_the_port_and_serves_nothing_until_resume() {
+    let w = start();
+    let port = w.port();
+    let mut s = w.connect();
+    s.write_all(w.get("/api/assets/x").as_bytes()).unwrap();
+    let Ev::Request { id, .. } = w.next() else {
+        panic!()
+    };
+    let t = Instant::now();
+    w.bridge.pause();
+    assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
+    assert_eq!(w.rx.try_recv(), Ok(Ev::Cancel(id)));
+    assert!(closed(&mut s));
+    // Still ours: nothing else can bind it, and a client is closed unread with no handler call.
+    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_err());
+    let mut s = w.connect();
+    let _ = s.write_all(w.get("/api/assets/x").as_bytes());
+    assert!(closed(&mut s));
+    w.none_within(Duration::from_millis(200));
+    // Resumed with a new handler: same port, same secret.
+    let (tx, rx) = channel::<()>();
+    let tx = Mutex::new(tx);
+    w.bridge.resume(Arc::new(move |_| {
+        let _ = tx.lock().unwrap().send(());
+    }));
+    let mut s = w.connect();
+    s.write_all(w.get("/api/assets/x").as_bytes()).unwrap();
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+}
+
 /// The same checks as a native loader or another app would hit them, through curl.
 #[test]
 fn curl_sees_the_refusals_and_a_served_asset() {
@@ -928,29 +974,39 @@ fn c_abi_round_trip() {
     )
     .unwrap();
     let (_, req, _) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-    let bind = bind_lock();
     assert_eq!(f10_bridge_stop(), F10_OK);
     assert_eq!(
         rx.try_recv().unwrap(),
         (F10_BRIDGE_CANCEL, req, String::new())
     );
     assert_eq!(f10_bridge_end(req, 0), F10_ERR_NO_REQUEST);
+    // Stopped, the port stays bound to us.
+    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_err());
     let mut port2 = 0u16;
     assert_eq!(
         unsafe { f10_bridge_start(Some(on_bridge), ctx.cast(), &mut port2) },
         F10_OK
     );
-    // The previous port unless something took it meanwhile (an ephemeral client socket may);
-    // `stop_cancels_open_requests_and_the_port_comes_back` checks the rebind itself.
-    assert_ne!(port2, 0);
-    drop(bind);
+    assert_eq!(port2, port);
     let c_secret = CString::new(secret).unwrap();
     assert_eq!(unsafe { f10_bridge_unregister(c_secret.as_ptr()) }, F10_OK);
     assert_eq!(
         unsafe { f10_bridge_unregister(c_secret.as_ptr()) },
         F10_ERR_NO_REQUEST
     );
+    // A new runtime forgets the old one's secrets.
+    let mut fresh = [0 as c_char; F10_BRIDGE_SECRET_BUF];
+    assert_eq!(
+        unsafe { f10_bridge_register(F10_BRIDGE_KIND_ENV, scope.as_ptr(), fresh.as_mut_ptr()) },
+        F10_OK
+    );
+    assert_eq!(f10_bridge_unregister_all(), F10_OK);
+    assert_eq!(
+        unsafe { f10_bridge_unregister(fresh.as_ptr()) },
+        F10_ERR_NO_REQUEST
+    );
     assert_eq!(f10_bridge_stop(), F10_OK);
     assert_eq!(f10_bridge_stop(), F10_OK);
-    drop(unsafe { Box::from_raw(ctx) });
+    // The callback context must outlive the process-wide bridge.
+    let _ = ctx;
 }

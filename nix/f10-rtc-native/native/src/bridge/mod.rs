@@ -3,7 +3,11 @@
 //! channel. Rust checks and frames; the embedder's JS executor fetches. Each request goes to the
 //! handler as `Request`; the embedder answers with `respond`, then one `chunk` per `Pull` until
 //! `end`. A `Cancel` means Rust is done with the request (client gone, no body wanted, timeout,
-//! stop) and nothing more is accepted for it.
+//! pause) and nothing more is accepted for it.
+//!
+//! The port stays bound until the bridge drops (for the embedder: the process). Pausing closes
+//! connections and refuses new ones instead of unbinding: a freed port could be taken by another
+//! app, which would then receive the secret URLs our loaders still hold.
 //!
 //! Any app on the phone can reach loopback, so every request needs a registered 128-bit secret as
 //! its first path segment, the exact `Host`, GET or HEAD and a read-only path; refusals never reach
@@ -94,6 +98,11 @@ impl Registry {
         Ok(secret)
     }
 
+    /// Forgets every secret, as when a new embedder runtime replaces the one that held them.
+    pub fn clear(&self) {
+        lock(&self.entries).clear();
+    }
+
     pub fn unregister(&self, secret: &str) -> bool {
         let mut entries = lock(&self.entries);
         let before = entries.len();
@@ -146,7 +155,8 @@ pub enum BridgeEvent<'a> {
     Cancel(u64),
 }
 
-/// Called on bridge threads, several at once; must only enqueue, and must not call `stop`.
+/// Called on bridge threads, several at once; must only enqueue, and must not call `stop` or
+/// `pause`.
 pub type Handler = Arc<dyn Fn(BridgeEvent<'_>) + Send + Sync>;
 
 enum Answer {
@@ -185,12 +195,21 @@ struct Conns {
 
 struct Shared {
     registry: Arc<Registry>,
-    handler: Handler,
+    handler: Mutex<Handler>,
     host: String,
     stopping: AtomicBool,
+    /// Connections are closed unread and no request reaches the handler.
+    paused: AtomicBool,
     conns: Mutex<Conns>,
     freed: Condvar,
     requests: Mutex<HashMap<u64, Pending>>,
+}
+
+impl Shared {
+    fn emit(&self, event: BridgeEvent<'_>) {
+        let handler = lock(&self.handler).clone();
+        handler(event);
+    }
 }
 
 /// Request ids never repeat within the process, so a late answer for a request of a stopped
@@ -215,9 +234,10 @@ impl Bridge {
         let port = listener.local_addr()?.port();
         let shared = Arc::new(Shared {
             registry,
-            handler,
+            handler: Mutex::new(handler),
             host: format!("127.0.0.1:{port}"),
             stopping: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
             conns: Mutex::default(),
             freed: Condvar::new(),
             requests: Mutex::default(),
@@ -281,6 +301,33 @@ impl Bridge {
         Ok(())
     }
 
+    /// Stops serving without giving up the port: closes every connection, and later ones are
+    /// closed unread until `resume`. `Cancel` for each open request is delivered before this
+    /// returns, and no handler call follows it until `resume`.
+    pub fn pause(&self) {
+        let shared = &self.shared;
+        shared.paused.store(true, Ordering::SeqCst);
+        // Under the locks the accept loop and `handle` check `paused` under, so whatever they let
+        // in before is shut down here.
+        for conn in lock(&shared.conns).live.values() {
+            let _ = conn.stream.shutdown(Shutdown::Both);
+        }
+        for pending in lock(&shared.requests).values() {
+            let _ = pending.tx.send(Answer::Stop);
+        }
+        shared.freed.notify_all();
+        let mut conns = lock(&shared.conns);
+        while !conns.live.is_empty() {
+            conns = shared.freed.wait(conns).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Serves again, with `handler` from now on.
+    pub fn resume(&self, handler: Handler) {
+        *lock(&self.shared.handler) = handler;
+        self.shared.paused.store(false, Ordering::SeqCst);
+    }
+
     /// Closes the listener and every connection; `Cancel` for each open request is delivered
     /// before this returns, and no handler call follows it.
     pub fn stop(mut self) {
@@ -329,9 +376,16 @@ fn accept_loop(shared: &Arc<Shared>, listener: TcpListener) {
         if shared.stopping.load(Ordering::SeqCst) {
             break;
         }
+        if shared.paused.load(Ordering::SeqCst) {
+            let _ = stream.shutdown(Shutdown::Both);
+            continue;
+        }
         // The accepted client waits, unread, like those still in the backlog, until a slot frees.
         let mut conns = lock(&shared.conns);
-        while conns.live.len() >= MAX_CONNECTIONS && !shared.stopping.load(Ordering::SeqCst) {
+        while conns.live.len() >= MAX_CONNECTIONS
+            && !shared.stopping.load(Ordering::SeqCst)
+            && !shared.paused.load(Ordering::SeqCst)
+        {
             if let Some(idle) = conns
                 .live
                 .values()
@@ -349,6 +403,12 @@ fn accept_loop(shared: &Arc<Shared>, listener: TcpListener) {
         }
         if shared.stopping.load(Ordering::SeqCst) {
             break;
+        }
+        // Checked under the lock `pause` shuts connections down under.
+        if shared.paused.load(Ordering::SeqCst) {
+            drop(conns);
+            let _ = stream.shutdown(Shutdown::Both);
+            continue;
         }
         let Ok(handle) = stream.try_clone() else {
             continue;
@@ -456,7 +516,10 @@ impl<'a> Connection<'a> {
                 Some(head) => self.handle(&head),
                 None => self.refuse(400),
             };
-            if matches!(after, After::Close) || self.shared.stopping.load(Ordering::SeqCst) {
+            if matches!(after, After::Close)
+                || self.shared.stopping.load(Ordering::SeqCst)
+                || self.shared.paused.load(Ordering::SeqCst)
+            {
                 return;
             }
         }
@@ -559,16 +622,26 @@ impl<'a> Connection<'a> {
         ) else {
             return self.refuse(400);
         };
+        // The embedder can't evaluate If-Range, so a range of a file that changed since would be
+        // spliced onto the old bytes; the whole file is always right.
+        let range = range.filter(|_| !head.has("if-range"));
         let id = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = channel();
-        lock(&self.shared.requests).insert(
-            id,
-            Pending {
-                tx,
-                state: State::AwaitHead,
-            },
-        );
-        (self.shared.handler)(BridgeEvent::Request(&Request {
+        {
+            let mut requests = lock(&self.shared.requests);
+            // Checked under the lock `pause` cancels open requests under.
+            if self.shared.paused.load(Ordering::SeqCst) {
+                return After::Close;
+            }
+            requests.insert(
+                id,
+                Pending {
+                    tx,
+                    state: State::AwaitHead,
+                },
+            );
+        }
+        self.shared.emit(BridgeEvent::Request(&Request {
             id,
             method,
             kind,
@@ -582,7 +655,7 @@ impl<'a> Connection<'a> {
         let after = self.exchange(id, &rx, method, kind, head);
         // The embedder hears `Cancel` unless it ended the request itself.
         if lock(&self.shared.requests).remove(&id).is_some() {
-            (self.shared.handler)(BridgeEvent::Cancel(id));
+            self.shared.emit(BridgeEvent::Cancel(id));
         }
         after
     }
@@ -684,7 +757,7 @@ impl<'a> Connection<'a> {
                     p.state = State::Body { pulled: true };
                 }
             }
-            (self.shared.handler)(BridgeEvent::Pull(id));
+            self.shared.emit(BridgeEvent::Pull(id));
             match self.wait(rx) {
                 Ok(Answer::Chunk(data)) => {
                     let data = match remaining.as_mut() {

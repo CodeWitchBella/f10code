@@ -117,9 +117,10 @@ pub fn parse(head: &[u8]) -> Option<Head<'_>> {
 }
 
 /// Why a request path can't be forwarded. Every refusal answers the same 404.
-fn is_path_char(b: u8) -> bool {
-    // RFC 3986 unreserved, sub-delims without `'`, `:`, `@`, `/`, `?` and `%` (checked below).
-    b.is_ascii_alphanumeric() || b"-._~!$&()*+,;=:@/?%".contains(&b)
+fn is_path_char(b: u8, in_query: bool) -> bool {
+    // RFC 3986 unreserved, sub-delims, `:`, `@`, `/`, `?` and `%` (checked below). URL parsing
+    // escapes `'` in a query, so it is refused there ("Isabella's.png" is a fine file name).
+    b.is_ascii_alphanumeric() || b"-._~!$&()*+,;=:@/?%".contains(&b) || (b == b'\'' && !in_query)
 }
 
 /// Whether `rest` (path and query after the secret, as received) may be forwarded: at least as
@@ -132,11 +133,13 @@ pub fn is_forwardable_path(rest: &str) -> bool {
     }
     let bytes = rest.as_bytes();
     let mut i = 0;
+    let mut in_query = false;
     while i < bytes.len() {
         let b = bytes[i];
-        if !is_path_char(b) {
+        if !is_path_char(b, in_query) {
             return false;
         }
+        in_query |= b == b'?';
         if b == b'%' {
             let hex = |b: u8| (b as char).to_digit(16);
             let (Some(hi), Some(lo)) = (
@@ -262,6 +265,7 @@ mod tests {
         for rest in [
             "/api/assets/abc123/image.png",
             "/api/assets/abc123/file%20name.png?sig=xyz&exp=1",
+            "/api/assets/abc123/Isabella's%20screenshot.png?sig=xyz",
             "/api/voice/synthesis/audio?id=1&sig=xyz",
         ] {
             assert!(

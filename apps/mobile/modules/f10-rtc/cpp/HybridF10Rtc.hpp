@@ -9,7 +9,7 @@ namespace margelo::nitro::f10rtc {
 
 class HybridF10Rtc : public HybridF10RtcSpec {
 public:
-  HybridF10Rtc() : HybridObject(TAG), _vault(platformKeyVault()) {}
+  HybridF10Rtc() : HybridObject(TAG), _vault(platformKeyVault()), _bridgeOwner(nextBridgeOwner()) {}
 
   bool getSupported() override;
 
@@ -53,7 +53,11 @@ public:
   void bridgeEnd(double request, bool error) override;
 
 private:
+  static uint64_t nextBridgeOwner();
+
   std::shared_ptr<KeyVault> _vault;
+  // Each JS runtime creates its own instance, so a new owner calling bridgeStart is a reload.
+  const uint64_t _bridgeOwner;
 };
 
 } // namespace margelo::nitro::f10rtc

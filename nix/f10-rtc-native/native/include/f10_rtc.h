@@ -269,18 +269,24 @@ int32_t f10_peer_close(uint64_t peer);
 // getaddrinfo returns.
 void f10_peer_free(uint64_t peer);
 
-// Starts listening on 127.0.0.1 (the port of the previous start if it is still free) and writes
-// the port. Already running: writes the port and keeps the first callback.
+// Serves on 127.0.0.1 with this callback from now on and writes the port. The first call binds a
+// free port; later ones (after `f10_bridge_stop`, or from a new runtime taking over) resume on
+// the same port.
 //
 // # Safety
-// `port` must be writable; `ctx` must stay valid, and usable from any thread, until
-// `f10_bridge_stop` returns.
+// `port` must be writable; `ctx` must stay valid, and usable from any thread, for the rest of
+// the process (a callback replaced while a request is in flight may still be called once).
 int32_t f10_bridge_start(F10BridgeCb cb, void *ctx, uint16_t *port);
 
-// Closes the listener and every connection. `F10_BRIDGE_CANCEL` for each open request is
-// delivered before it returns and no callback follows. Blocks briefly while bridge threads exit.
-// Secrets stay registered for the next start.
+// Stops serving: closes every connection, and later ones are closed unread until the next
+// `f10_bridge_start`. The port stays bound, so no other app can take it and receive the URLs
+// loaders still hold. `F10_BRIDGE_CANCEL` for each open request is delivered before it returns
+// and no callback follows. Blocks briefly while connection threads exit. Secrets stay
+// registered.
 int32_t f10_bridge_stop(void);
+
+// Forgets every secret, for a new runtime whose predecessor's secrets nothing will unregister.
+int32_t f10_bridge_unregister_all(void);
 
 // Registers a new random 128-bit secret (`kind` `F10_BRIDGE_KIND_*`) whose requests carry
 // `scope` (UTF-8, NUL-terminated, at most 512 bytes) and writes it, NUL-terminated, to

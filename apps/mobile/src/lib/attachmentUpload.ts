@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import type { File as ExpoFile } from "expo-file-system";
 import * as Option from "effect/Option";
 
+import { rtcHttpFor } from "../rtc/environmentFetch";
 import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
@@ -223,7 +224,7 @@ async function uploadOverRtc(
   },
 ) {
   const handle = file.open();
-  const size = handle.size ?? 0;
+  const size = handle.size ?? undefined;
   async function* chunks() {
     for (;;) {
       const bytes = await handle.readBytes(RTC_UPLOAD_CHUNK_BYTES);
@@ -238,7 +239,7 @@ async function uploadOverRtc(
       headers: { "Content-Type": options.contentType },
       body: { chunks: chunks(), size },
       signal: options.signal,
-      onUploadProgress: (sent) => options.onSent(sent, size),
+      onUploadProgress: (sent) => options.onSent(sent, size ?? 0),
     });
     void response.body?.cancel().catch(() => undefined);
     return { status: response.status };
@@ -286,11 +287,11 @@ async function uploadFileBytes(
       }, UPLOAD_STALL_CHECK_MS);
     };
     armStallCheck();
-    const rtcHttp = Option.getOrUndefined(
-      appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
-    )?.rtcHttp;
+    // By the URL, not the current connection: a URL minted on one route only works over it.
+    const rtcHttp = rtcHttpFor(url);
     let result: { readonly status: number };
     try {
+      if (rtcHttp === null) throw new TypeError("RTC HTTP: not connected");
       result =
         rtcHttp !== undefined
           ? await uploadOverRtc(rtcHttp, file, url, {

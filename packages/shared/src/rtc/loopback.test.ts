@@ -7,6 +7,7 @@ describe("isLoopbackReadPath", () => {
   it.each([
     "/api/assets/abc123/image.png",
     "/api/assets/abc123/file%20name.png?sig=xyz&exp=1",
+    "/api/assets/abc123/Isabella's%20screenshot.png?sig=xyz",
     `${SPEECH_SYNTHESIS_AUDIO_PATH}?id=1&sig=xyz`,
   ])("forwards %s", (rest) => {
     expect(isLoopbackReadPath(rest)).toBe(true);
@@ -23,6 +24,7 @@ describe("isLoopbackReadPath", () => {
     "/api/assets/x%5Corchestration",
     "/api/assets//orchestration/x",
     "/api/assets/x\n/orchestration",
+    "/api/assets/x?a='b'",
     "/api/assets/x#/../../orchestration",
     "//evil.example/api/assets/x",
     "api/assets/x",

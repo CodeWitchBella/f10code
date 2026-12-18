@@ -17,6 +17,7 @@ int32_t f10_peer_close(uint64_t peer) { return F10_ERR_IO; }
 void f10_peer_free(uint64_t peer) {}
 int32_t f10_bridge_start(F10BridgeCb cb, void *ctx, uint16_t *port) { return F10_ERR_IO; }
 int32_t f10_bridge_stop(void) { return F10_ERR_IO; }
+int32_t f10_bridge_unregister_all(void) { return F10_ERR_IO; }
 int32_t f10_bridge_register(uint8_t kind, const char *scope, char *secret_out) { return F10_ERR_IO; }
 int32_t f10_bridge_unregister(const char *secret) { return F10_ERR_IO; }
 int32_t f10_bridge_respond(uint64_t req, uint16_t status, const char *headers, size_t len) { return F10_ERR_IO; }
