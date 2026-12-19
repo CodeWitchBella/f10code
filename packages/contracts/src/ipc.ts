@@ -391,7 +391,25 @@ export interface DesktopEnvironmentBootstrap {
   httpBaseUrl: string | null;
   wsBaseUrl: string | null;
   bootstrapToken?: string;
+  /** The primary runs under its gateway: the window dials it over WebRTC through the bridge. */
+  rtcLocal?: true;
 }
+
+/** The fields of the window's one bootstrap pairing link (no ntfy: it pairs over the bridge). */
+export const DesktopRtcLocalBootstrapResult = Schema.Union([
+  Schema.TaggedStruct("Link", {
+    link: Schema.Struct({
+      env: Schema.String,
+      sig: Schema.String,
+      kem: Schema.String,
+      code: Schema.String,
+      mb: Schema.String,
+    }),
+  }),
+  /** `devices_exist`: another device is paired, so the window can't pair itself. */
+  Schema.TaggedStruct("Refused", { error: Schema.String }),
+]);
+export type DesktopRtcLocalBootstrapResult = typeof DesktopRtcLocalBootstrapResult.Type;
 
 export const DesktopEnvironmentBootstrapSchema = Schema.Struct({
   id: Schema.String,
@@ -400,6 +418,7 @@ export const DesktopEnvironmentBootstrapSchema = Schema.Struct({
   httpBaseUrl: Schema.NullOr(Schema.String),
   wsBaseUrl: Schema.NullOr(Schema.String),
   bootstrapToken: Schema.optionalKey(Schema.String),
+  rtcLocal: Schema.optionalKey(Schema.Literal(true)),
 });
 
 export const DesktopSshEnvironmentTargetSchema = Schema.Struct({
@@ -1219,6 +1238,9 @@ export interface DesktopBridge {
   /** The environment ID recorded in this app's T3 home, such as its own machine's background service. */
   getHostEnvironmentId?: () => Promise<string | null>;
   getLocalEnvironmentBearerToken: () => Promise<string>;
+  /** A sealed signaling frame (base64url) to the primary's gateway; its sealed answer, or null. */
+  rtcLocalSignal?: (topic: string, body: string) => Promise<string | null>;
+  rtcLocalBootstrap?: () => Promise<DesktopRtcLocalBootstrapResult>;
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;

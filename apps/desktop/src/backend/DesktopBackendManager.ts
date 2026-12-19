@@ -36,6 +36,7 @@ import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/http
 import { manageTailscaleServe } from "@t3tools/tailscale";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
@@ -104,6 +105,8 @@ export interface DesktopBackendStartConfig extends BackendProcessContext {
     readonly tailscaleServePort: number;
   };
   readonly runningDistro?: string;
+  /** Set when an f10-gateway wraps the backend: its parent socket, a duplex fd it reads. */
+  readonly gatewayParentFd?: number;
   readonly wslRuntimeId?: string;
   readonly wslT3Home?: string | null;
 }
@@ -225,6 +228,9 @@ interface RunBackendProcessOptions extends DesktopBackendStartConfig {
   readonly desktopTelemetryStream: Stream.Stream<Uint8Array>;
   readonly desktopBrowserStream?: Stream.Stream<Uint8Array>;
   readonly onDesktopBrowserCommand?: (line: string) => Effect.Effect<void>;
+  readonly onGatewayParent?: (
+    socket: DesktopGateway.GatewayParentSocket,
+  ) => Effect.Effect<void, never, Scope.Scope>;
   readonly onDesktopTelemetryControl?: (
     message: DesktopTelemetryControlMessageValue,
   ) => Effect.Effect<void>;
@@ -515,6 +521,9 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     if (options.bootstrap.desktopBrowserControlFd !== undefined) {
       additionalFds[`fd${options.bootstrap.desktopBrowserControlFd}`] = { type: "output" };
     }
+    if (options.gatewayParentFd !== undefined) {
+      additionalFds[`fd${options.gatewayParentFd}`] = { type: "duplex" };
+    }
   }
   const command = ChildProcess.make(options.executablePath, options.args, {
     cwd: options.cwd,
@@ -549,6 +558,12 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
   const serverReady = yield* Deferred.make<void>();
 
   yield* options.onStarted?.(handle.pid) ?? Effect.void;
+  if (options.gatewayParentFd !== undefined && options.onGatewayParent !== undefined) {
+    yield* options.onGatewayParent({
+      write: handle.getInputFd(options.gatewayParentFd),
+      read: handle.getOutputFd(options.gatewayParentFd),
+    });
+  }
   if (options.bootstrap.desktopTelemetryControlFd !== undefined) {
     const controlFd = options.bootstrap.desktopTelemetryControlFd;
     const handleControl = options.onDesktopTelemetryControl ?? (() => Effect.void);
@@ -801,6 +816,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const httpClient = yield* HttpClient.HttpClient;
   const net = yield* NetService.NetService;
+  const gatewayParent = yield* Effect.serviceOption(DesktopGateway.DesktopGatewayParent);
   const state = yield* SubscriptionRef.make(initialState);
   const mutex = yield* Semaphore.make(1);
   const outputTail = yield* Ref.make("");
@@ -1076,6 +1092,9 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
             desktopTelemetryStream: desktopTelemetryPublisher.encoded,
             desktopBrowserStream: desktopBrowserHost.events,
             onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
+            ...(Option.isSome(gatewayParent)
+              ? { onGatewayParent: gatewayParent.value.attach }
+              : {}),
             onDesktopTelemetryControl: (message) =>
               desktopTelemetryPublisher.handleControlForSource(spec.id, message),
             onStarted: Effect.fn("desktop.backendInstance.onStarted")(function* (pid) {

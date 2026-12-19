@@ -30,6 +30,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopFlatpak from "../app/DesktopFlatpak.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopServerExposure from "./DesktopServerExposure.ts";
+import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
@@ -533,6 +534,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       readonly shellEnvironmentPrepared: boolean;
       readonly desktopAppUpdate: boolean;
       readonly serverInFlatpakSandbox: boolean;
+      readonly gateway: DesktopGateway.GatewayLaunch | null;
     },
   ): Effect.fn.Return<
     DesktopBackendManager.DesktopBackendStartConfig,
@@ -543,16 +545,23 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     const backendExposure = yield* serverExposure.backendConfig;
 
+    // Under a gateway the window pairs over RTC: no bootstrap credential, no LAN or Tailscale
+    // exposure. The empty token still marks the server as the desktop's, which restarts it.
+    const gateway = input.gateway;
     const bootstrap = {
       mode: "desktop" as const,
       noBrowser: true,
       port: backendExposure.port,
       t3Home: environment.baseDir,
-      host: backendExposure.bindHost,
-      desktopBootstrapToken: input.bootstrapToken,
-      desktopBootstrapSecret: input.bootstrapSecret,
+      ...(gateway === null
+        ? {
+            host: backendExposure.bindHost,
+            desktopBootstrapToken: input.bootstrapToken,
+            desktopBootstrapSecret: input.bootstrapSecret,
+            tailscaleServeEnabled: backendExposure.tailscaleServeEnabled,
+          }
+        : { host: "127.0.0.1", desktopBootstrapToken: "", tailscaleServeEnabled: false }),
       shellEnvironmentPrepared: input.shellEnvironmentPrepared,
-      tailscaleServeEnabled: backendExposure.tailscaleServeEnabled,
       tailscaleServePort: backendExposure.tailscaleServePort,
       desktopTelemetryFd: 4,
       desktopTelemetryControlFd: 5,
@@ -566,10 +575,23 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...buildObservabilityFragment(input.observabilitySettings),
     };
 
+    const underGateway = (
+      config: DesktopBackendManager.DesktopBackendStartConfig,
+    ): DesktopBackendManager.DesktopBackendStartConfig =>
+      gateway === null
+        ? config
+        : {
+            ...config,
+            executablePath: gateway.binary,
+            args: DesktopGateway.gatewayArgs(gateway, config),
+            gatewayParentFd: DesktopGateway.GATEWAY_PARENT_FD,
+          };
+
     // The server archive; it inherits the sandbox's environment, so the manifest's
-    // CLAUDE_CONFIG_DIR stays the Claude driver's default home.
+    // CLAUDE_CONFIG_DIR stays the Claude driver's default home (and the gateway sees
+    // XDG_CONFIG_HOME, which places the user data it hides from Node).
     if (input.serverInFlatpakSandbox) {
-      return {
+      return underGateway({
         executablePath: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
         args: ["--bootstrap-fd", "3"],
         entryPath: DesktopFlatpak.FLATPAK_SERVER_EXECUTABLE,
@@ -586,10 +608,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
         httpBaseUrl: backendExposure.httpBaseUrl,
         captureOutput: true,
         preflightFailure: Option.none(),
-      } satisfies DesktopBackendManager.DesktopBackendStartConfig;
+      });
     }
 
-    return {
+    return underGateway({
       executablePath: process.execPath,
       // Packaged builds have a separate cache; --require prevents cache settings leaking to provider subprocesses.
       args: [
@@ -613,7 +635,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       httpBaseUrl: backendExposure.httpBaseUrl,
       captureOutput: true,
       preflightFailure: Option.none(),
-    } satisfies DesktopBackendManager.DesktopBackendStartConfig;
+    });
   },
 );
 
@@ -907,17 +929,42 @@ export const make = Effect.gen(function* () {
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
     const shellEnvironmentPrepared = yield* shellEnvironment.installIntoProcess;
+    const gateway = yield* resolvePrimaryGateway;
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
       cliPath,
       shellEnvironmentPrepared,
       serverInFlatpakSandbox: environment.serverInFlatpakSandbox,
+      gateway,
       desktopAppUpdate: yield* Ref.get(desktopState.canInstallUpdates),
     }).pipe(
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
       Effect.provideService(DesktopServerExposure.DesktopServerExposure, serverExposure),
     );
+  });
+
+  const resolvePrimaryGateway = Effect.gen(function* () {
+    const launch = DesktopGateway.resolveGatewayLaunch({
+      platform: environment.platform,
+      isDevelopment: environment.isDevelopment,
+      serverInFlatpakSandbox: environment.serverInFlatpakSandbox,
+      homeDirectory: environment.homeDirectory,
+      rootDir: environment.rootDir,
+      baseDir: environment.baseDir,
+      stateDir: environment.stateDir,
+      env: yield* HostProcess.Environment,
+      join: (...segments) => environment.path.join(...segments),
+    });
+    if (launch === null || !launch.dev) return launch;
+    if (yield* fileSystem.exists(launch.binary).pipe(Effect.orElseSucceed(() => false))) {
+      return launch;
+    }
+    yield* Effect.logWarning(
+      "No dev gateway, so the window uses its direct route: run `vp run gateway` to build it.",
+      { binary: launch.binary },
+    );
+    return null;
   });
 
   // Resolve on each restart so toggling wsl-only takes effect without recreating the pool.
