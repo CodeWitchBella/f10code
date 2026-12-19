@@ -85,8 +85,12 @@ const GatewayHello = Schema.Struct({
   gateway: Schema.String,
   environmentId: Schema.NullOr(Schema.String),
   dev: Schema.Boolean,
-  fence: Schema.Literals(["full", "no-network", "scopes-only", "none"]),
+  /** `full|flatpak|none` (KNOWN_FENCE_LEVELS); a newer gateway's level is logged, never fatal. */
+  fence: Schema.String,
 });
+
+/** Fence levels this server knows (design §9.1, `RtcGatewayFenceLevel`). */
+export const KNOWN_FENCE_LEVELS: ReadonlyArray<string> = ["full", "flatpak", "none"];
 
 const Open = Schema.Struct({
   peer: Schema.Number,

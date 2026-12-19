@@ -4,7 +4,6 @@ import {
   ExecutionEnvironmentDescriptor,
   ORCHESTRATION_PROTOCOL_VERSION,
   PortSchema,
-  RtcCreatePairingLinkResult,
 } from "@t3tools/contracts";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -34,7 +33,8 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
-import { gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
+import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
+import { gatewayRequired, gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
@@ -197,78 +197,6 @@ export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUna
     }
   }
 }
-
-export class GatewayPairError extends Schema.TaggedError<GatewayPairError>()("GatewayPairError", {
-  reason: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
-}) {
-  override get message(): string {
-    return `f10-gateway could not create a pairing link: ${this.reason}`;
-  }
-}
-
-/** Runs `f10-gateway pair --json`, which talks to the running gateway over its admin socket. */
-const pairThroughGateway = Effect.fn("pair.throughGateway")(function* (input: {
-  readonly baseDir: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-  readonly ttl: Option.Option<Duration.Duration>;
-  readonly label: Option.Option<string>;
-}) {
-  const gateway = yield* resolveGatewayBinary();
-  const path = yield* Path.Path;
-  const runner = yield* ProcessRunner.ProcessRunner;
-  const result = yield* runner
-    .run({
-      command: gateway,
-      args: [
-        "pair",
-        "--json",
-        "--state",
-        gatewayStateDir(path, input.baseDir),
-        "--scopes",
-        input.scopes.join(","),
-        // The gateway counts link lifetimes in minutes.
-        ...Option.match(input.ttl, {
-          onNone: () => [],
-          onSome: (ttl) => ["--ttl", `${Math.max(1, Math.ceil(Duration.toMinutes(ttl)))}m`],
-        }),
-        ...Option.match(input.label, { onNone: () => [], onSome: (label) => ["--label", label] }),
-      ],
-      timeout: Duration.seconds(30),
-    })
-    .pipe(
-      Effect.mapError((cause) => new GatewayPairError({ reason: `${gateway} did not run`, cause })),
-    );
-  if (result.code !== 0) {
-    return yield* new GatewayPairError({
-      reason: result.stderr.trim() || `${gateway} exited with ${String(result.code)}`,
-    });
-  }
-  return yield* decodeGatewayPairingLink(result.stdout.trim()).pipe(
-    Effect.mapError(
-      (cause) => new GatewayPairError({ reason: "its answer was not a pairing link", cause }),
-    ),
-  );
-});
-
-const decodeGatewayPairingLink = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.toCodecJson(RtcCreatePairingLinkResult)),
-);
-
-const formatGatewayPairOutput = (input: {
-  readonly serverLabel: string;
-  readonly url: string;
-  readonly expiresAt: DateTime.Utc;
-}): string =>
-  [
-    `Pairing with ${input.serverLabel} (end-to-end encrypted).`,
-    "",
-    renderTerminalQrCode(input.url),
-    "",
-    `Pairing link: ${input.url}`,
-    `Expires: ${DateTime.formatIso(input.expiresAt)}`,
-    "",
-  ].join("\n");
 
 const resolveDirectPairingBaseUrl = (
   state: PersistedServerRuntimeState,
@@ -654,25 +582,28 @@ export const pairCommand = Command.make("pair", {
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
-      const target = yield* discoverPairTarget(explicitBaseDir);
-      // A server under f10-gateway records its host socket; only the gateway can pair with it.
-      if (target.state.socketPath !== undefined) {
+      // Only f10-gateway pairs on a packaged Linux install, whatever the server says or does.
+      if (yield* gatewayRequired) {
         if (flags.tailscale)
           return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
+        const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+        const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(t3Home));
         const link = yield* pairThroughGateway({
-          baseDir: target.baseDir,
+          gateway: yield* resolveGatewayBinary(baseDir),
+          stateDir: gatewayStateDir(yield* Path.Path, baseDir),
           scopes: flags.scopes,
           ttl: flags.ttl,
           label: flags.label,
         }).pipe(Effect.provide(ProcessRunner.layer));
         return yield* Console.log(
           formatGatewayPairOutput({
-            serverLabel: target.descriptor.label,
-            url: link.url,
-            expiresAt: link.expiresAt,
+            hostLabel: yield* HostProcess.Hostname,
+            link,
+            renderQr: renderTerminalQrCode,
           }),
         );
       }
+      const target = yield* discoverPairTarget(explicitBaseDir);
       if (flags.rtc) {
         return yield* new RtcPairingUnavailableError({
           reason: flags.tailscale ? "with_tailscale" : "no_gateway",

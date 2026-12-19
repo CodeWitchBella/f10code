@@ -16,9 +16,7 @@ import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -31,13 +29,12 @@ import { rtcWsRequest } from "../rtc/RtcWsRequest.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
-import { persistGatewayStatus } from "./gatewayStatus.ts";
 import {
   decodeGatewayFrame,
   encodeNodeFrame,
   type GatewayFrame,
-  type GatewayStatus,
   type Identity,
+  KNOWN_FENCE_LEVELS,
   LINK_PROTOCOL,
   LinkFrameReader,
   isLinkProtocolError,
@@ -207,8 +204,6 @@ export interface GatewayLinkOptions {
   /** Packaged builds refuse a development gateway. */
   readonly packaged: boolean;
   readonly onEnd: (end: LinkEnd) => Effect.Effect<void>;
-  /** Keeps the gateway's latest STATUS. */
-  readonly onStatus?: (status: GatewayStatus) => Effect.Effect<void>;
 }
 
 const make = Effect.fn("GatewayLink.make")(function* (
@@ -283,6 +278,13 @@ const make = Effect.fn("GatewayLink.make")(function* (
         if (frame.hello.dev && options.packaged) {
           throw new LinkProtocolError({ reason: "dev_gateway" });
         }
+        if (!KNOWN_FENCE_LEVELS.includes(frame.hello.fence)) {
+          runSync(
+            Effect.logWarning("The gateway reports a fence level this server doesn't know", {
+              fence: frame.hello.fence,
+            }),
+          );
+        }
         if (frame.hello.proto < LINK_PROTOCOL.min || frame.hello.proto > LINK_PROTOCOL.max) {
           // The gateway sees no overlap either and opens nothing; Node stays up for the CLI.
           compatible = false;
@@ -321,11 +323,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
         case "revoked":
           return runSync(sessions.end(frame.sessionId));
         case "status":
-          return serveFork(
-            Effect.logInfo("Gateway status", frame.status).pipe(
-              Effect.andThen(options.onStatus?.(frame.status) ?? Effect.void),
-            ),
-          );
+          return runSync(Effect.logInfo("Gateway status", frame.status));
       }
     };
 
@@ -402,10 +400,8 @@ export const layerSocket = (socket: NodeStream.Duplex, options: GatewayLinkOptio
 export const layer = Layer.effect(
   GatewayLink,
   Effect.gen(function* () {
-    const { gatewayFd, stateDir } = yield* ServerConfig.ServerConfig;
+    const { gatewayFd } = yield* ServerConfig.ServerConfig;
     if (gatewayFd === undefined) return unlinked;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const socket = yield* Effect.acquireRelease(
       Effect.sync(() => new NodeNet.Socket({ fd: gatewayFd, readable: true, writable: true })),
       (socket) => Effect.sync(() => socket.destroy()),
@@ -414,15 +410,6 @@ export const layer = Layer.effect(
       packaged: ServerConfig.packaged,
       // As a SIGTERM would: the server's shutdown path runs, then the gateway restarts it.
       onEnd: () => Effect.sync(() => void process.emit("SIGTERM")),
-      onStatus: (status) =>
-        persistGatewayStatus(stateDir, status).pipe(
-          Effect.provideService(FileSystem.FileSystem, fs),
-          Effect.provideService(Path.Path, path),
-          // The last one wins: `f10 status` on the host shows it.
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Could not keep the gateway status", { cause }),
-          ),
-        ),
     });
   }),
 );
