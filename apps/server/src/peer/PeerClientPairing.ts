@@ -24,6 +24,8 @@ import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ServerConfig from "../config.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
@@ -91,12 +93,20 @@ const makeIssuer = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
   const disabled = managedCapabilityDenial(serverSettings.managedPolicy, "linkedEnvironments");
+  // Under f10-gateway only f10-auth grants access; Node never mints a credential.
+  const { gatewayFd } = yield* ServerConfig.ServerConfig;
 
   const issue: PeerClientPairingIssuer["Service"]["issue"] = Effect.fn(
     "PeerClientPairingIssuer.issue",
   )(function* (caller, request) {
     if (disabled !== undefined) {
       return yield* new PeerClientPairingRefused({ reason: "disabled", message: disabled });
+    }
+    if (gatewayFd !== undefined) {
+      return yield* new PeerClientPairingRefused({
+        reason: "disabled",
+        message: "Pair clients here through f10-gateway.",
+      });
     }
     // A full-access link's agents already run as this machine's user and could run
     // `t3 auth pairing create` themselves, so minting here adds no power. Any lower link would
@@ -160,6 +170,7 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const auth = yield* EnvironmentAuth.EnvironmentAuth;
   const httpClient = yield* HttpClient.HttpClient;
+  const gatewaySessions = yield* GatewaySessions.GatewaySessions;
 
   /** What this environment's Connections calls the client that asked. */
   const clientLabelOf = (sessionId: AuthSessionId) =>
@@ -180,6 +191,13 @@ const make = Effect.gen(function* () {
   ) {
     if (links.disabled !== undefined) {
       return yield* new PeerLinkError({ reason: "disabled", message: links.disabled });
+    }
+    // A device the gateway paired gets access only from f10-auth, never through Node's links.
+    if (gatewaySessions.owns(sessionId)) {
+      return yield* new PeerLinkError({
+        reason: "disabled",
+        message: "Devices paired through f10-gateway can't pair with linked environments yet.",
+      });
     }
     const stored = yield* links.get(input.environmentId);
     if (Option.isNone(stored)) {

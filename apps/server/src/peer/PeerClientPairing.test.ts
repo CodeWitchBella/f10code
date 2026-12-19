@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Toolkit } from "effect/ai";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -62,6 +63,12 @@ const makeLaptop = Effect.gen(function* () {
   const pairing = yield* PeerClientPairing.layer.pipe(
     Layer.provide(Layer.succeedContext(linking)),
     Layer.provide(Layer.succeed(EnvironmentAuth.EnvironmentAuth, auth)),
+    Layer.provide(
+      Layer.succeed(
+        GatewaySessions.GatewaySessions,
+        Context.get(authContext, GatewaySessions.GatewaySessions),
+      ),
+    ),
     Layer.provide(FetchHttpClient.layer),
     Layer.build,
   );
