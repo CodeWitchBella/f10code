@@ -17,7 +17,6 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -132,7 +131,7 @@ export class PairingCredentialIssueError extends Schema.TaggedError<PairingCrede
 export class PairingCredentialRandomGenerationError extends Schema.TaggedError<PairingCredentialRandomGenerationError>()(
   "PairingCredentialRandomGenerationError",
   {
-    operation: Schema.Literals(["generate-id", "generate-token", "generate-rtc-mailbox"]),
+    operation: Schema.Literals(["generate-id", "generate-token"]),
     cause: Schema.Defect(),
   },
 ) {
@@ -279,8 +278,6 @@ type ConsumeResult =
     };
 
 const DEFAULT_ONE_TIME_TOKEN_TTL_MINUTES = Duration.minutes(5);
-/** Links from "Pair a device", the CLI and peer client pairing; other subjects mark special grants. */
-const PLAIN_PAIRING_LINK_SUBJECT = "one-time-token";
 
 const toPairingLink = (row: AuthPairingLinks.AuthPairingLinkRecord): AuthPairingLink => ({
   id: row.id,
@@ -430,20 +427,6 @@ const make = Effect.gen(function* () {
     const subject = mcpApproval
       ? `${AuthPairingLinks.MCP_APPROVAL_SUBJECT_PREFIX}${mcpApproval}`
       : (input?.subject ?? "one-time-token");
-    const rtcMailboxId =
-      subject === PLAIN_PAIRING_LINK_SUBJECT && !input?.proofKeyThumbprint
-        ? Base64Url.encode(
-            yield* random.randomBytes(16).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new PairingCredentialRandomGenerationError({
-                    operation: "generate-rtc-mailbox",
-                    cause,
-                  }),
-              ),
-            ),
-          )
-        : undefined;
     yield* pairingLinks
       .create({
         id,
@@ -453,7 +436,6 @@ const make = Effect.gen(function* () {
         subject,
         label: input?.label ?? null,
         proofKeyThumbprint: input?.proofKeyThumbprint ?? null,
-        ...(rtcMailboxId === undefined ? {} : { rtcMailboxId }),
         createdAt: now,
         expiresAt: expiresAt,
       })

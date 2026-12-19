@@ -58,12 +58,11 @@ const MAX_SEND_CREDIT = 2 ** 31;
 const CREDIT_BATCH_BYTES = INITIAL_CREDIT / 2;
 
 // First-party routes only. Credential-minting routes (/oauth/*, /api/auth/browser-session,
-// /api/auth/websocket-ticket*), outside callers (MCP, guest and peer links, webhooks), browser
-// traces and the static app are never reachable, except the EPUB reader mobile opens in a grant.
+// /api/auth/websocket-ticket*, /api/auth/pairing-token: f10-auth grants, Node never does), outside
+// callers (MCP, guest and peer links, webhooks), browser traces and the static app are never
+// reachable, except the EPUB reader mobile opens in a grant.
 const ALLOWED_PATHS = new Set([
   "/api/auth/session",
-  "/api/auth/pairing-token",
-  "/api/auth/pairing-links/revoke",
   "/api/auth/clients/revoke",
   "/api/auth/clients/revoke-others",
   "/api/projects",

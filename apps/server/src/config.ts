@@ -27,6 +27,11 @@ declare const __T3CODE_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
 export const telemetryChannel: ReleaseChannel =
   typeof __T3CODE_TELEMETRY_CHANNEL__ === "undefined" ? "dev" : __T3CODE_TELEMETRY_CHANNEL__;
 
+// Release builds of the server bundle set this (F10_PACKAGED=1); dev and test runs leave it unset.
+// Not the telemetry channel: F10 releases report "dev" telemetry on purpose.
+declare const __F10_PACKAGED__: boolean | undefined;
+export const packaged: boolean = typeof __F10_PACKAGED__ === "undefined" ? false : __F10_PACKAGED__;
+
 export const DEFAULT_PORT = 3773;
 
 export const RuntimeMode = Schema.Literals(["web", "desktop"]);
@@ -112,6 +117,8 @@ export class ServerConfig extends Context.Service<
     readonly logWebSocketEvents: boolean;
     readonly tailscaleServeEnabled: boolean;
     readonly tailscaleServePort: number;
+    /** The f10-gateway link's fd; under a gateway, host and port name the loopback listener. */
+    readonly gatewayFd?: number | undefined;
   }
 >()("t3/config/ServerConfig") {
   static readonly layerTest = (

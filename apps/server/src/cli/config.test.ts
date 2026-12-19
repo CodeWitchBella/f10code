@@ -501,6 +501,44 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect(
+    "under f10-gateway, listens on loopback only and hides the link's fd from children",
+    () =>
+      Effect.gen(function* () {
+        const baseDir = yield* FileSystem.FileSystem.pipe(
+          Effect.flatMap((fs) => fs.makeTempDirectoryScoped({ prefix: "t3-cli-gateway-host-" })),
+        );
+        // oxlint-disable-next-line effecttsgo/process-env-in-effect -- What children would inherit.
+        process.env.F10_GATEWAY_FD = "8";
+        const config = yield* resolveServerConfig(
+          {
+            ...minimalWebFlags(baseDir),
+            port: Option.some(4123),
+            host: Option.some("0.0.0.0"),
+            tailscaleServeEnabled: Option.some(true),
+          },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              NetService.layer,
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: { F10_GATEWAY_FD: "8" } })),
+            ),
+          ),
+        );
+
+        expect(config.gatewayFd).toBe(8);
+        // oxlint-disable-next-line effecttsgo/process-env-in-effect -- What children would inherit.
+        expect(process.env.F10_GATEWAY_FD).toBeUndefined();
+        // Every consumer (runtime origin, Codex, advertised endpoints) sees the real listener.
+        expect(config.host).toBe("127.0.0.1");
+        expect(config.privateNetworkOnly).toBeUndefined();
+        expect(config.tailscaleServeEnabled).toBe(false);
+        // A dev build keeps the port Vite's proxy uses; packaged builds take an ephemeral one.
+        expect(config.port).toBe(4123);
+      }),
+  );
+
   it.effect("uses the automatic port selector only when no port is configured", () =>
     Effect.gen(function* () {
       const baseDir = yield* FileSystem.FileSystem.pipe(

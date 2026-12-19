@@ -38,12 +38,27 @@ const fixture = JSON.parse(
   readonly invalid: ReadonlyArray<{
     readonly name: string;
     readonly bytes: string;
+    readonly zeroPayload?: number;
     readonly reason: string;
+  }>;
+  readonly nodeHello: string;
+  /** Hostile Node frames for the gateway's link.rs; Node checks only that they are well formed. */
+  readonly invalid_n2g: ReadonlyArray<{
+    readonly name: string;
+    readonly bytes: string;
+    readonly zeroPayload?: number;
+    readonly expect: "fault" | "drop" | "ignore" | "apply" | "incompatible";
   }>;
 };
 
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const fromHex = (text: string) => new Uint8Array(Buffer.from(text, "hex"));
+const bytesOf = (entry: { readonly bytes: string; readonly zeroPayload?: number }) => {
+  const head = fromHex(entry.bytes);
+  const bytes = new Uint8Array(head.byteLength + (entry.zeroPayload ?? 0));
+  bytes.set(head);
+  return bytes;
+};
 
 const decodeAll = (bytes: Uint8Array) =>
   new LinkFrameReader()
@@ -141,13 +156,28 @@ describe("link frames (golden fixture shared with the gateway)", () => {
     assert.strictEqual(reader.pending, 0);
   });
 
-  it.each(fixture.invalid)("refuses: $name", ({ bytes, reason }) => {
+  it.each(fixture.invalid)("refuses: $name", (entry) => {
     try {
-      decodeAll(fromHex(bytes));
+      decodeAll(bytesOf(entry));
       assert.fail("accepted");
     } catch (error) {
       assert.isTrue(isLinkProtocolError(error));
-      assert.strictEqual((error as { reason: string }).reason, reason);
+      assert.strictEqual((error as { reason: string }).reason, entry.reason);
     }
+  });
+
+  it("Node's HELLO in the gateway vectors is the one Node encodes", () => {
+    assert.strictEqual(fixture.nodeHello, fromNode.find((frame) => frame.type === 0x01)?.bytes);
+  });
+
+  // Whole frames, so each vector tests the gateway's check and not its framing, except the cap.
+  it.each(fixture.invalid_n2g)("gateway vector is well framed: $name", (entry) => {
+    const reader = new LinkFrameReader();
+    if (entry.name === "length over 1 MiB") {
+      assert.throws(() => reader.push(bytesOf(entry)));
+      return;
+    }
+    assert.isNotEmpty(reader.push(bytesOf(entry)));
+    assert.strictEqual(reader.pending, 0);
   });
 });

@@ -38,6 +38,7 @@ export class LinkProtocolError extends Schema.TaggedError<LinkProtocolError>()(
       "channel",
       "credit",
       "dev_gateway",
+      "incompatible",
     ]),
     frameType: Schema.optionalKey(Schema.Number),
   },
@@ -53,14 +54,17 @@ export const isLinkProtocolError = Schema.is(LinkProtocolError);
  * Who a channel belongs to. Times are epoch milliseconds. `kid` is the device's key id; `local`
  * marks a session over the desktop's local signaling.
  */
+/** What a JS Date holds: a time outside it is a malformed frame, not a crash. */
+const EpochMillis = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8.64e15 }));
+
 const IdentityWire = Schema.Struct({
   sessionId: AuthSessionId,
   subject: Schema.String,
   label: Schema.String,
   scopes: Schema.Array(Schema.String),
   kid: Schema.String,
-  issuedAt: Schema.Number,
-  expiresAt: Schema.Number,
+  issuedAt: EpochMillis,
+  expiresAt: EpochMillis,
   local: Schema.Boolean,
 });
 

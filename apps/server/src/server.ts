@@ -405,18 +405,14 @@ const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const migrationProgress = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
-    // Under a gateway only it takes outside callers: Node listens for local processes (agents,
-    // /mcp, the VM guest proxy), on an ephemeral port so no host port forward can collide. Dev
-    // keeps its port for Vite's proxy.
-    const linked = Option.isSome(yield* GatewayLink.gatewayFd);
-    const host = linked ? "127.0.0.1" : config.host;
-    const port = linked && ServerConfig.telemetryChannel !== "dev" ? 0 : config.port;
+    // Under a gateway, config names the loopback listener (cli/config.ts).
+    const { host, port } = config;
     // Before binding: a host the policy does not allow must never listen, not even briefly.
     const policy = yield* ManagedPolicy.ManagedPolicy;
     const bindHost = yield* ManagedLimits.checkServerReachability(policy, {
       authPolicy: EnvironmentAuthPolicy.resolveServerAuthPolicy(config),
       host,
-      tailscaleServeEnabled: config.tailscaleServeEnabled && !linked,
+      tailscaleServeEnabled: config.tailscaleServeEnabled,
       privateNetworkOnly: config.privateNetworkOnly,
     });
     yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
@@ -1030,13 +1026,12 @@ const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     yield* GatewayLink.requireGateway({
-      channel: ServerConfig.telemetryChannel,
+      packaged: ServerConfig.packaged,
       platform: yield* HostProcess.Platform,
-      fd: yield* GatewayLink.gatewayFd,
+      fd: config.gatewayFd,
     });
-    // The gateway owns remote access; Tailscale serve would be a way around it.
-    const tailscaleServeEnabled =
-      config.tailscaleServeEnabled && Option.isNone(yield* GatewayLink.gatewayFd);
+    // Off under a gateway (cli/config.ts): Tailscale serve would be a way around it.
+    const { tailscaleServeEnabled } = config;
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     const activation = yield* Deferred.make<void>();

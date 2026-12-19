@@ -1945,7 +1945,8 @@ function toSessionKey(threadId: string, terminalId: string): string {
 
 function shouldExcludeTerminalEnvKey(key: string): boolean {
   const normalizedKey = key.toUpperCase();
-  if (normalizedKey.startsWith("T3CODE_")) {
+  // F10_* too: a nested server must never believe f10-gateway started it.
+  if (normalizedKey.startsWith("T3CODE_") || normalizedKey.startsWith("F10_")) {
     return true;
   }
   if (normalizedKey.startsWith("VITE_")) {

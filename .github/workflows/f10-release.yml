@@ -162,7 +162,10 @@ jobs:
       - name: Add the VM guest agent's Rust target
         run: rustup target add x86_64-unknown-linux-musl
 
+      # Packaged Linux servers refuse to run without f10-gateway (apps/server/vite.config.ts).
       - name: Build JS bundle
+        env:
+          F10_PACKAGED: "1"
         run: vp run build:desktop:bundle
 
       - name: Verify preload bundle output
