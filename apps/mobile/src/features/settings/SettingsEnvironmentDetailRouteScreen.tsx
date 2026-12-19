@@ -5,6 +5,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
+  AuthAccessReadScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
   type EnvironmentId,
@@ -71,9 +72,9 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const session = useAtomValue(environmentSession.sessionStateValueAtom(environmentId));
   const sessionResult = useAtomValue(environmentSession.sessionStateAtom(environmentId));
   const updateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
-  const outdated =
-    useAtomValue(environmentPresentations.presentationAtom(environmentId))?.entry
-      .serverUpdateRequired === true;
+  const presentation = useAtomValue(environmentPresentations.presentationAtom(environmentId));
+  const outdated = presentation?.entry.serverUpdateRequired === true;
+  const isRtc = presentation?.entry.target._tag === "RtcConnectionTarget";
   const updateServer = useAtomCommand(serverEnvironment.updateServer);
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders);
@@ -102,6 +103,7 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
     ) ?? false;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
   // Provider updates run concurrently on the server; only environment-wide actions wait for them.
   const providerUpdateBlocked = !connected || pending !== null || running;
   const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
@@ -255,6 +257,18 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                 navigation.navigate("SettingsEnvironmentNew", { routeFor: environmentId })
               }
             />
+            {isRtc && connected && canReadAccess ? (
+              <SettingsSection title={gt`Access`}>
+                <SettingsActionRow
+                  icon="iphone"
+                  label={gt`Devices`}
+                  description={gt`See, rename and revoke paired devices, or pair a new one.`}
+                  onPress={() =>
+                    navigation.navigate("SettingsEnvironmentDevices", { environmentId })
+                  }
+                />
+              </SettingsSection>
+            ) : null}
             {outdated ? (
               <OutdatedServerUpdateSection
                 environmentId={environmentId}
