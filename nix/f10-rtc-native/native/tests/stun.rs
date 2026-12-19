@@ -47,7 +47,8 @@ fn message(kind: u16, id: &[u8], attr: u16, value: &[u8]) -> Vec<u8> {
 #[derive(Clone, Copy)]
 enum Mode {
     /// Forgeries first (other transaction id, from another socket, malformed), then the honest
-    /// answer: `NATTED` for a loopback base, the base itself for any other.
+    /// answer: `NATTED` for a loopback base, a 400 error for any other (the host may NAT those on
+    /// their way to loopback, e.g. Docker's MASQUERADE for docker0, so their mapping varies).
     Hostile,
     Silent,
 }
@@ -97,12 +98,12 @@ impl FakeStun {
                 truncated[3] += 8;
                 let _ = socket.send_to(&truncated, from);
                 let _ = socket.send_to(&message(0x0101, &id, 0x0020, &[0, 9, 0, 0]), from);
-                let mapped = if from.ip().is_loopback() {
-                    NATTED.parse().unwrap()
+                let answer = if from.ip().is_loopback() {
+                    xor_mapped(&id, NATTED.parse().unwrap())
                 } else {
-                    from
+                    message(0x0111, &id, 0x0009, &[0, 0, 4, 0])
                 };
-                let _ = socket.send_to(&xor_mapped(&id, mapped), from);
+                let _ = socket.send_to(&answer, from);
             }
         });
         FakeStun {
