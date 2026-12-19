@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthAccessSnapshot, AuthAccessStreamEvent, AuthGrantScopes } from "./auth.ts";
 import {
@@ -15,8 +16,10 @@ import {
 } from "./environmentHttp.ts";
 import {
   isAllowedRtcServiceUrl,
+  isRtcHostPort,
   isRtcStunUrl,
   RtcCreatePairingLinkResult,
+  RtcDeviceLabel,
   RtcSignalingStatus,
   RtcTestSignalingResult,
   RtcTopicPrefix,
@@ -29,7 +32,28 @@ export const RTC_AUTH_CHANNEL_LABEL = "f10-auth";
 /** The gateway closes the channel on a larger message; clients refuse to send one. */
 export const RTC_AUTH_MAX_MESSAGE_BYTES = 16 * 1024;
 
-export const RtcAuthErrorCode = Schema.Literals([
+/**
+ * One of `literals`; any other string decodes to `fallback`, so a newer gateway's value doesn't
+ * make the whole message unreadable.
+ */
+const literalOr = <const Literals extends ReadonlyArray<string>>(
+  literals: Literals,
+  fallback: Literals[number],
+) => {
+  const known = Schema.Literals(literals);
+  const isKnown = Schema.is(known);
+  return Schema.String.pipe(
+    Schema.decodeTo(
+      known,
+      SchemaTransformation.transform<Literals[number], string>({
+        decode: (value) => (isKnown(value) ? value : fallback),
+        encode: (value) => value,
+      }),
+    ),
+  );
+};
+
+const RTC_AUTH_ERROR_CODES = [
   /** The caller's session lacks the scope the op needs, or was revoked while it ran. */
   "forbidden",
   /** A pairing link asked for a scope the caller does not hold. */
@@ -44,11 +68,13 @@ export const RtcAuthErrorCode = Schema.Literals([
   "duplicate_id",
   /** A managed policy forbids it (for example the webhook listener under `webhookTasks: false`). */
   "policy",
-]);
+] as const;
+export const RtcAuthErrorCode = Schema.Literals(RTC_AUTH_ERROR_CODES);
 export type RtcAuthErrorCode = typeof RtcAuthErrorCode.Type;
 
 export const RtcAuthErrorBody = Schema.Struct({
-  code: RtcAuthErrorCode,
+  /** A code this client doesn't know reads as `unavailable`. */
+  code: literalOr(RTC_AUTH_ERROR_CODES, "unavailable"),
   detail: Schema.optionalKey(Schema.String),
 });
 export type RtcAuthErrorBody = typeof RtcAuthErrorBody.Type;
@@ -63,18 +89,16 @@ export class RtcAuthRequestError extends Schema.TaggedError<RtcAuthRequestError>
   }
 }
 
-const RtcAuthLabel = TrimmedNonEmptyString.check(
-  Schema.isMaxLength(64),
-  Schema.makeFilter((label: string) => !/\p{Cc}/u.test(label), {
-    expected: "a label without control characters",
-  }),
-);
+/** Pairing links last at most this long (7 days). */
+const RTC_AUTH_PAIRING_MAX_TTL_MINUTES = 7 * 24 * 60;
 
 export const RtcAuthPairingCreateArgs = Schema.Struct({
-  label: Schema.optionalKey(RtcAuthLabel),
+  label: Schema.optionalKey(RtcDeviceLabel),
   /** Defaults to the caller's scopes; must be a non-empty subset of them. */
   scopes: Schema.optionalKey(AuthGrantScopes.check(Schema.isMinLength(1))),
-  ttlMinutes: Schema.optionalKey(PositiveInt),
+  ttlMinutes: Schema.optionalKey(
+    PositiveInt.check(Schema.isLessThanOrEqualTo(RTC_AUTH_PAIRING_MAX_TTL_MINUTES)),
+  ),
 });
 export type RtcAuthPairingCreateArgs = typeof RtcAuthPairingCreateArgs.Type;
 
@@ -116,15 +140,26 @@ export const RtcGatewaySettingsPatch = Schema.Struct({
       }),
     ),
   ),
-  hooksListen: Schema.optionalKey(TrimmedString),
+  /**
+   * `host:port`, or empty to turn the listener off. The gateway also refuses wildcard hosts and
+   * privileged ports (`invalid`).
+   */
+  hooksListen: Schema.optionalKey(
+    TrimmedString.check(
+      Schema.makeFilter((value: string) => value === "" || isRtcHostPort(value), {
+        expected: "host:port",
+      }),
+    ),
+  ),
 });
 export type RtcGatewaySettingsPatch = typeof RtcGatewaySettingsPatch.Type;
 
 /**
  * How the gateway fences the server it runs: `full` (servers: user, network and mount
  * namespaces plus Landlock), `flatpak` (Landlock only, the desktop's full fence), `none` (dev).
+ * `unknown`: a level this client doesn't know, from a newer gateway; the gateway never sends it.
  */
-export const RtcGatewayFenceLevel = Schema.Literals(["full", "flatpak", "none"]);
+export const RtcGatewayFenceLevel = literalOr(["full", "flatpak", "none", "unknown"], "unknown");
 export type RtcGatewayFenceLevel = typeof RtcGatewayFenceLevel.Type;
 
 export const RtcGatewayWarning = Schema.Literals([
@@ -147,8 +182,9 @@ export type RtcGatewayStatus = typeof RtcGatewayStatus.Type;
 const NoArgs = Schema.Struct({});
 
 /**
- * Every op: its args, its result and, for subscriptions, the event kind that follows the
- * result. The gateway re-reads the caller's session for each request.
+ * Every op: its args, its result and, for subscriptions, the event kind that follows it. A
+ * channel holds at most one subscription per kind: subscribing again answers a fresh snapshot,
+ * never a second copy of each event. No unsubscribe; it ends with the channel.
  */
 export const RTC_AUTH_OPS = {
   /** `access:read`. */
@@ -169,7 +205,7 @@ export const RTC_AUTH_OPS = {
   "device.revokeOthers": { args: NoArgs, result: AuthOtherClientSessionsRevokeResult },
   /** `access:write`, or the caller's own session. */
   "device.rename": {
-    args: Schema.Struct({ sessionId: AuthSessionId, label: RtcAuthLabel }),
+    args: Schema.Struct({ sessionId: AuthSessionId, label: RtcDeviceLabel }),
     result: NoArgs,
   },
   /** `access:read`. */
@@ -221,10 +257,13 @@ export const RtcAuthResponse = Schema.Union([
 ]);
 export type RtcAuthResponse = typeof RtcAuthResponse.Type;
 
-/** Gateway → client after a subscription's result: `access` carries an `AuthAccessStreamEvent`, `status` a `RtcGatewayStatus`. */
+/**
+ * Gateway → client after a subscription's result: `access` carries an `AuthAccessStreamEvent`,
+ * `status` a `RtcGatewayStatus`. Clients ignore kinds they don't know.
+ */
 export const RtcAuthEvent = Schema.Struct({
   v: Schema.Literal(1),
-  ev: Schema.Literals(["access", "status"]),
+  ev: Schema.String,
   seq: Schema.Int,
   payload: Schema.Unknown,
 });

@@ -168,6 +168,7 @@ interface PeerConnectionLike {
       | "icecandidate",
     listener: () => void,
   ): void;
+  removeEventListener(type: "iceconnectionstatechange", listener: () => void): void;
   getStats(): Promise<{ values(): Iterable<RtcStat> }>;
   close(): void;
 }
@@ -291,14 +292,14 @@ const makeW3cRtcPeer = (
       });
     },
     onIceConnected: (listener) => {
-      let fired = false;
+      const connected = () =>
+        pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed";
+      if (connected()) return listener();
       const check = () => {
-        const state = pc.iceConnectionState;
-        if (fired || (state !== "connected" && state !== "completed")) return;
-        fired = true;
+        if (!connected()) return;
+        pc.removeEventListener("iceconnectionstatechange", check);
         listener();
       };
-      check();
       pc.addEventListener("iceconnectionstatechange", check);
     },
     dtlsConnected: () =>

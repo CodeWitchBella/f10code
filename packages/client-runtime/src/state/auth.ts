@@ -15,6 +15,7 @@ import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom } from "effect/reactivity";
@@ -131,18 +132,33 @@ const viaGatewayOr = Effect.fn("clientRuntime.state.auth.viaGatewayOr")(function
 const viaGateway = <A, E>(gateway: (auth: RtcAuthClient) => Effect.Effect<A, E>) =>
   viaGatewayOr(gateway, Effect.fail(new RtcAuthUnavailable({ reason: "no_gateway" })));
 
+/** Node only: on an RTC route the gateway alone grants access, so this never reaches Node there. */
+const nodeOnly = Effect.fn("clientRuntime.state.auth.nodeOnly")(function* <A, E, R>(
+  node: Effect.Effect<A, E, R>,
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  if (isRtcRoute(supervisor)) return yield* new RtcAuthUnavailable({ reason: "unsupported" });
+  return yield* node;
+});
+
 const gatewayAuthOf = (prepared: Option.Option<PreparedConnection>) =>
   Option.flatMapNullishOr(prepared, (current) => current.rtcHttp?.auth);
 
+const isRtcAuthUnavailable = Schema.is(RtcAuthUnavailable);
+/** Ends with the session: the next one subscribes again. */
+const isSessionLoss = (error: unknown) =>
+  isRtcAuthUnavailable(error) &&
+  (error.reason === "closed" || error.reason === "not_connected" || error.reason === "timeout");
+
 /** `viaGatewayOr` for a stream: on an RTC route it subscribes again on each new session. */
-const followGatewayOr = <A, E1, E2, R2>(
+export const followGatewayOr = <A, E1, E2, R2>(
   gateway: (auth: RtcAuthClient) => Stream.Stream<A, E1>,
   node: Stream.Stream<A, E2, R2>,
 ): Stream.Stream<A, E1 | E2, R2 | EnvironmentSupervisor.EnvironmentSupervisor> =>
   Stream.unwrap(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-      if (!isRtcRoute(supervisor)) return node as Stream.Stream<A, E1 | E2, R2>;
+      if (!isRtcRoute(supervisor)) return Stream.mapError(node, (error): E1 | E2 => error);
       return SubscriptionRef.changes(supervisor.session).pipe(
         Stream.switchMap((session) =>
           Option.isNone(session)
@@ -151,7 +167,8 @@ const followGatewayOr = <A, E1, E2, R2>(
                 Effect.map(SubscriptionRef.get(supervisor.prepared), (prepared) =>
                   Option.match(gatewayAuthOf(prepared), {
                     onNone: (): Stream.Stream<A, E1> => Stream.empty,
-                    onSome: gateway,
+                    onSome: (auth) =>
+                      gateway(auth).pipe(Stream.catchIf(isSessionLoss, () => Stream.empty)),
                   }),
                 ),
               ),
@@ -179,13 +196,15 @@ export function createAuthEnvironmentAtoms<R, E>(
     createPairingCredential: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-create-pairing-credential",
       execute: (input: AuthCreatePairingCredentialInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.pairingCredential(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.pairingCredential({ headers, payload: input }),
-        }),
+        nodeOnly(
+          executeConnectedEnvironmentHttpRequest({
+            group: "auth",
+            method: "POST",
+            url: (urls) => urls.pairingCredential(),
+            timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+            request: ({ client, headers }) => client.pairingCredential({ headers, payload: input }),
+          }),
+        ),
     }),
     revokePairingLink: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:auth-revoke-pairing-link",

@@ -7569,6 +7569,12 @@
     " passt nicht zu seiner signierten Antwort."
   ],
   "2e5ce60e94b0f4e9": "Das Zertifikat der Verbindung ließ sich nicht lesen und daher nicht prüfen. Versuche es erneut; schlägt es weiter fehl, aktualisiere diesen Browser oder nutze die Desktop-App.",
+  "a35c6f428da9f2a7": "Dieser Browser unterstützt die Verschlüsselung nicht, die F10 braucht (DTLS 1.3). Aktualisiere ihn oder nutze die Desktop- oder Mobil-App.",
+  "1f73bc568753cb4e": [
+    "Der verschlüsselte Verbindungsaufbau mit ",
+    ["host"],
+    " ließ sich nicht abschließen. Möglicherweise verliert das Netzwerk Pakete."
+  ],
   "8797980903924fdc": "Das Verbindungsangebot ist zu groß für den Signalisierungsserver.",
   "79724c9722d08991": "Davor:",
   "2682ac8c9cb59733": "Upload fehlgeschlagen. Zum Wiederholen tippen.",

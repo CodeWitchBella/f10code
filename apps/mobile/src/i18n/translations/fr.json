@@ -7605,6 +7605,12 @@
     " ne correspond pas à sa réponse signée."
   ],
   "2e5ce60e94b0f4e9": "Le certificat de la connexion n’a pas pu être lu, il ne peut donc pas être vérifié. Réessayez ; si l’échec persiste, mettez à jour ce navigateur ou utilisez l’application de bureau.",
+  "a35c6f428da9f2a7": "Ce navigateur ne prend pas en charge le chiffrement dont F10 a besoin (DTLS 1.3). Mettez-le à jour ou utilisez l’application de bureau ou mobile.",
+  "1f73bc568753cb4e": [
+    "Impossible de terminer la négociation chiffrée avec ",
+    ["host"],
+    ". Le réseau perd peut-être des paquets."
+  ],
   "8797980903924fdc": "L’offre de connexion est trop volumineuse pour le serveur de signalisation.",
   "79724c9722d08991": "Avant cela :",
   "2682ac8c9cb59733": "Échec de l’envoi. Touchez pour réessayer.",

@@ -153,9 +153,11 @@ export function rtcDialConnectionError(
       return new ConnectionTransientError({
         reason: "transport",
         ...translatableDetail(
-          msg(
-            "This browser doesn't support the encryption F10 needs (DTLS 1.3). Update it, or use the desktop or mobile app.",
-          ),
+          error.repeated === true
+            ? msg(
+                "This browser doesn't support the encryption F10 needs (DTLS 1.3). Update it, or use the desktop or mobile app.",
+              )
+            : msg`Could not finish the encrypted handshake with ${{ host }}. The network may be dropping packets.`,
         ),
         hop: "device",
       });

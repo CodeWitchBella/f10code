@@ -39,6 +39,8 @@ export class RtcAuthUnavailable extends Schema.TaggedError<RtcAuthUnavailable>()
       "timeout",
       /** The gateway sent something this client can't read. */
       "protocol",
+      /** No RTC form: a bearer pairing credential, for example; RTC routes pair with a link. */
+      "unsupported",
     ]),
   },
 ) {
@@ -71,7 +73,8 @@ const REQUEST_TIMEOUT = Duration.seconds(20);
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(RtcAuthServerMessage));
 const utf8 = new TextEncoder();
 
-// The wire is JSON: dates travel as ISO strings, as on the RPC socket.
+// The wire is JSON: dates travel as ISO strings, as on the RPC socket. Compiled once per op; the
+// casts give back the per-op types the tables lose (`decodeResult`, `encodeArgs`, `decodeEvent`).
 const jsonCodec = (schema: Schema.Top) =>
   Schema.toCodecJson(schema as unknown as Schema.Codec<unknown, unknown>);
 const decoderOf = (schema: Schema.Top) => Schema.decodeUnknownOption(jsonCodec(schema));
@@ -88,6 +91,12 @@ const eventDecoders = Object.fromEntries(
   Object.entries(RTC_AUTH_EVENTS).map(([kind, schema]) => [kind, decoderOf(schema)]),
 ) as Record<RtcAuthEventKind, (input: unknown) => Option.Option<unknown>>;
 
+const decodeResult = <Op extends RtcAuthOp>(op: Op, raw: unknown) =>
+  resultDecoders[op](raw) as Option.Option<RtcAuthResult<Op>>;
+const encodeArgs = (op: RtcAuthOp, args: unknown) => argsEncoders[op](args);
+const decodeEvent = <Op extends RtcAuthSubscribeOp>(op: Op, payload: unknown) =>
+  eventDecoders[RTC_AUTH_OPS[op].event](payload) as Option.Option<RtcAuthEventPayload<Op>>;
+
 interface Handlers {
   readonly result: (raw: unknown) => void;
   readonly fail: (error: RtcAuthFailure) => void;
@@ -99,6 +108,9 @@ interface Subscriber {
   readonly fail: (error: RtcAuthFailure) => void;
 }
 
+const protocolError = () => new RtcAuthUnavailable({ reason: "protocol" });
+const timeoutError = () => new RtcAuthUnavailable({ reason: "timeout" });
+
 /**
  * A client over one "f10-auth" channel, open or still opening: requests match responses by id,
  * events go to the subscriptions of their kind. Closing the channel fails everything pending.
@@ -108,7 +120,8 @@ export const makeRtcAuthChannelClient = (channel: DataChannelLike): RtcAuthClien
   let closed: RtcAuthUnavailable | undefined;
   const pending = new Map<number, Handlers & { readonly op: RtcAuthOp }>();
   const subscribers = new Set<Subscriber>();
-  const queued: Array<string> = [];
+  // By id, so a request given up on before the channel opened is never sent.
+  const queued = new Map<number, string>();
 
   const shutdown = (reason: "closed" | "protocol") => {
     if (closed !== undefined) return;
@@ -117,7 +130,7 @@ export const makeRtcAuthChannelClient = (channel: DataChannelLike): RtcAuthClien
     const waiting = [...pending.values(), ...subscribers];
     pending.clear();
     subscribers.clear();
-    queued.length = 0;
+    queued.clear();
     for (const handlers of waiting) handlers.fail(failed);
   };
 
@@ -130,7 +143,9 @@ export const makeRtcAuthChannelClient = (channel: DataChannelLike): RtcAuthClien
   };
 
   channel.addEventListener("open", () => {
-    for (const text of queued.splice(0)) send(text);
+    const texts = [...queued.values()];
+    queued.clear();
+    for (const text of texts) send(text);
   });
   channel.addEventListener("close", () => shutdown("closed"));
   channel.addEventListener("error", () => shutdown("closed"));
@@ -166,7 +181,7 @@ export const makeRtcAuthChannelClient = (channel: DataChannelLike): RtcAuthClien
       handlers.fail(closed);
       return () => {};
     }
-    const encoded = argsEncoders[op](args);
+    const encoded = encodeArgs(op, args);
     const id = nextId;
     const text = Option.isSome(encoded)
       ? JSON.stringify({ v: 1, id, op, args: encoded.value })
@@ -184,70 +199,78 @@ export const makeRtcAuthChannelClient = (channel: DataChannelLike): RtcAuthClien
     nextId += 1;
     pending.set(id, { op, ...handlers });
     if (channel.readyState === "open") send(text);
-    else queued.push(text);
-    return () => pending.delete(id);
+    else queued.set(id, text);
+    return () => {
+      pending.delete(id);
+      queued.delete(id);
+    };
   };
-
-  const protocolError = () => new RtcAuthUnavailable({ reason: "protocol" });
 
   return {
     request: <Op extends RtcAuthRequestOp>(op: Op, args: RtcAuthArgs<Op>) =>
       Effect.callback<RtcAuthResult<Op>, RtcAuthFailure>((resume) => {
         const forget = start(op, args, {
-          result: (raw) => {
-            const decoded = resultDecoders[op](raw) as Option.Option<RtcAuthResult<Op>>;
-            resume(Effect.fromOption(decoded).pipe(Effect.mapError(protocolError)));
-          },
+          result: (raw) =>
+            resume(Effect.fromOption(decodeResult(op, raw)).pipe(Effect.mapError(protocolError))),
           fail: (error) => resume(Effect.fail(error)),
         });
         return Effect.sync(forget);
       }).pipe(
         Effect.timeoutOrElse({
           duration: REQUEST_TIMEOUT,
-          orElse: () => Effect.fail(new RtcAuthUnavailable({ reason: "timeout" })),
+          orElse: () => Effect.fail(timeoutError()),
         }),
       ),
     subscribe: <Op extends RtcAuthSubscribeOp>(op: Op) =>
       Stream.callback<RtcAuthUpdate<Op>, RtcAuthFailure>((queue) =>
-        Effect.acquireRelease(
-          Effect.sync(() => {
-            const kind: RtcAuthEventKind = RTC_AUTH_OPS[op].event;
-            const fail = (error: RtcAuthFailure) => Queue.failCauseUnsafe(queue, Cause.fail(error));
-            // Events written before the result are already in it.
-            let ready = false;
-            const subscriber: Subscriber = {
-              kind,
-              event: (seq, payload) => {
-                if (!ready) return;
-                const decoded = eventDecoders[kind](payload) as Option.Option<
-                  RtcAuthEventPayload<Op>
-                >;
-                if (Option.isNone(decoded)) return fail(protocolError());
-                Queue.offerUnsafe(queue, { _tag: "Event", seq, value: decoded.value });
-              },
-              fail,
-            };
-            subscribers.add(subscriber);
-            const forget = start(
-              op,
-              {},
-              {
-                result: (raw) => {
-                  const decoded = resultDecoders[op](raw) as Option.Option<RtcAuthResult<Op>>;
+        Effect.gen(function* () {
+          const kind = RTC_AUTH_OPS[op].event;
+          const fail = (error: RtcAuthFailure) => Queue.failCauseUnsafe(queue, Cause.fail(error));
+          // Events written before the result are already in it.
+          let ready = false;
+          yield* Effect.acquireRelease(
+            Effect.sync(() => {
+              const subscriber: Subscriber = {
+                kind,
+                event: (seq, payload) => {
+                  if (!ready) return;
+                  const decoded = decodeEvent(op, payload);
                   if (Option.isNone(decoded)) return fail(protocolError());
-                  ready = true;
-                  Queue.offerUnsafe(queue, { _tag: "Initial", value: decoded.value });
+                  Queue.offerUnsafe(queue, { _tag: "Event", seq, value: decoded.value });
                 },
                 fail,
-              },
-            );
-            return () => {
-              forget();
-              subscribers.delete(subscriber);
-            };
-          }),
-          (release) => Effect.sync(release),
-        ),
+              };
+              subscribers.add(subscriber);
+              const forget = start(
+                op,
+                {},
+                {
+                  result: (raw) => {
+                    const decoded = decodeResult(op, raw);
+                    if (Option.isNone(decoded)) return fail(protocolError());
+                    ready = true;
+                    Queue.offerUnsafe(queue, { _tag: "Initial", value: decoded.value });
+                  },
+                  fail,
+                },
+              );
+              return () => {
+                forget();
+                subscribers.delete(subscriber);
+              };
+            }),
+            (release) => Effect.sync(release),
+          );
+          // Only the result is due in time; events come whenever something changes.
+          yield* Effect.sleep(REQUEST_TIMEOUT).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                if (!ready) fail(timeoutError());
+              }),
+            ),
+            Effect.forkScoped,
+          );
+        }),
       ),
   };
 };

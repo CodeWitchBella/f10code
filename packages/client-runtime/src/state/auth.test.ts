@@ -1,8 +1,22 @@
-import { AuthSessionId } from "@t3tools/contracts";
+import { AuthSessionId, EnvironmentId, type RtcGatewayStatus } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
-import { applyAuthAccessStreamEvent, EMPTY_AUTH_ACCESS_SNAPSHOT } from "./auth.ts";
+import {
+  type PreparedConnection,
+  RtcConnectionTarget,
+  type SupervisorConnectionState,
+} from "../connection/model.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import { type RtcAuthClient, RtcAuthUnavailable } from "../rtc/authClient.ts";
+import { applyAuthAccessStreamEvent, EMPTY_AUTH_ACCESS_SNAPSHOT, followGatewayOr } from "./auth.ts";
 
 describe("applyAuthAccessStreamEvent", () => {
   it("accumulates rapid pairing-link and client updates into one snapshot", () => {
@@ -48,4 +62,68 @@ describe("applyAuthAccessStreamEvent", () => {
       clientSessions: [clientSession],
     });
   });
+});
+
+describe("followGatewayOr", () => {
+  it.effect("subscribes again on the next session after the channel closes", () =>
+    Effect.gen(function* () {
+      const status = (liveChannels: number) => ({ liveChannels }) as unknown as RtcGatewayStatus;
+      let subscriptions = 0;
+      const firstClosed = yield* Deferred.make<void>();
+      const auth: RtcAuthClient = {
+        request: () => Effect.die("unused"),
+        subscribe: () => {
+          subscriptions += 1;
+          const initial = Stream.succeed({
+            _tag: "Initial" as const,
+            value: status(subscriptions),
+          });
+          // The first session's channel closes right after its snapshot.
+          return subscriptions === 1
+            ? Stream.concat(
+                initial,
+                Stream.fromEffect(
+                  Deferred.succeed(firstClosed, undefined).pipe(
+                    Effect.andThen(Effect.fail(new RtcAuthUnavailable({ reason: "closed" }))),
+                  ),
+                ),
+              )
+            : Stream.concat(initial, Stream.never);
+        },
+      } as RtcAuthClient;
+      const session = yield* SubscriptionRef.make(Option.some({} as RpcSession.RpcSession));
+      const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+        target: new RtcConnectionTarget({
+          environmentId: EnvironmentId.make("environment-rtc"),
+          label: "Desk",
+          connectionId: "rtc:environment-rtc",
+        }),
+        state: yield* SubscriptionRef.make({} as SupervisorConnectionState),
+        session,
+        prepared: yield* SubscriptionRef.make(
+          Option.some({ rtcHttp: { auth } } as unknown as PreparedConnection),
+        ),
+        connect: Effect.void,
+        disconnect: Effect.void,
+        retryNow: Effect.void,
+        checkHttpOrigin: Effect.void,
+      });
+      const updates = yield* followGatewayOr(
+        (client) => client.subscribe("status.subscribe").pipe(Stream.map((update) => update.value)),
+        Stream.never,
+      ).pipe(
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        Effect.forkChild,
+      );
+      yield* Deferred.await(firstClosed);
+      yield* Effect.yieldNow;
+      expect(updates.pollUnsafe()).toBeUndefined();
+
+      yield* SubscriptionRef.set(session, Option.none());
+      yield* SubscriptionRef.set(session, Option.some({} as RpcSession.RpcSession));
+      expect(yield* Fiber.join(updates)).toEqual([status(1), status(2)]);
+    }),
+  );
 });

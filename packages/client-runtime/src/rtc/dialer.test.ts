@@ -755,9 +755,12 @@ const LOCAL_OFFER_SDP = [
 /** A peer offering `LOCAL_OFFER_SDP` whose DTLS may stall once ICE connects. */
 const makeLocalPeer = Effect.fnUntraced(function* (options: {
   readonly dtls: "connects" | "stalls" | "slow";
+  /** `manual`: ICE connects when `connectIce` runs. */
+  readonly ice?: "immediate" | "manual";
 }) {
   const base = makePeer();
   const iceConnected = yield* Queue.unbounded<void>();
+  let iceListener: (() => void) | undefined;
   const peer: RtcPeer = {
     ...base.peer,
     createOffer: async () => LOCAL_OFFER_SDP,
@@ -768,7 +771,8 @@ const makeLocalPeer = Effect.fnUntraced(function* (options: {
             base.applied.push(sdp);
           },
     onIceConnected: (listener) => {
-      listener();
+      iceListener = listener;
+      if (options.ice !== "manual") listener();
       Queue.offerUnsafe(iceConnected, undefined);
     },
     dtlsConnected: () => options.dtls !== "stalls",
@@ -776,6 +780,7 @@ const makeLocalPeer = Effect.fnUntraced(function* (options: {
   return {
     applied: base.applied,
     iceConnected,
+    connectIce: () => iceListener?.(),
     layer: Layer.succeed(RtcPeerFactory, { create: () => peer }),
   };
 });
@@ -852,10 +857,10 @@ describe("RtcDialer signaling transports", () => {
   it.effect("tells a DTLS handshake that stalls after ICE connects from a dead path", () =>
     Effect.gen(function* () {
       const { environment, client, pins } = yield* makeParties;
-      const dialWith = (dtls: "stalls" | "slow") =>
+      const dialWith = (dtls: "stalls" | "slow", ice?: "manual") =>
         Effect.gen(function* () {
           const signaling = yield* localGateway(environment, client, []);
-          const peer = yield* makeLocalPeer({ dtls });
+          const peer = yield* makeLocalPeer({ dtls, ...(ice === undefined ? {} : { ice }) });
           const dialing = yield* RtcDialer.dial({
             environmentId: ENV,
             pins,
@@ -864,23 +869,48 @@ describe("RtcDialer signaling transports", () => {
             signaling,
           }).pipe(Effect.flip, Effect.provide([noNtfy, peer.layer]), Effect.forkChild);
           yield* Queue.take(peer.iceConnected);
-          yield* TestClock.adjust("5 seconds");
-          return dialing;
+          return { dialing, connectIce: peer.connectIce };
         });
-
-      const error = yield* Fiber.join(yield* dialWith("stalls"));
-      expect(error).toMatchObject({ reason: "dtls_stalled" });
-      expect(rtcDialConnectionError(error, "desk")).toMatchObject({
-        _tag: "ConnectionTransientError",
-        reason: "transport",
-        hop: "device",
+      const stall = Effect.gen(function* () {
+        const { dialing } = yield* dialWith("stalls");
+        yield* TestClock.adjust("5 seconds");
+        return yield* Fiber.join(dialing);
       });
+
+      // One stall may be a lossy path: neutral copy. A second in a row blames the browser.
+      const first = yield* stall;
+      expect(first).toMatchObject({ reason: "dtls_stalled" });
+      expect(first.repeated).toBeUndefined();
+      const firstError = rtcDialConnectionError(first, "desk");
+      expect(firstError).toMatchObject({ _tag: "ConnectionTransientError", hop: "device" });
+      expect(firstError.detail).not.toContain("DTLS 1.3");
+      const second = yield* stall;
+      expect(second).toMatchObject({ reason: "dtls_stalled", repeated: true });
+      expect(rtcDialConnectionError(second, "desk").detail).toContain("DTLS 1.3");
+
+      // A dial that connects starts the count again.
+      yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+        signaling: yield* localGateway(environment, client, []),
+      }).pipe(Effect.provide([noNtfy, (yield* makeLocalPeer({ dtls: "connects" })).layer]));
+      expect((yield* stall).repeated).toBeUndefined();
+
+      // ICE connected 2 s before the connect window closed: too short to call it a stall.
+      const late = yield* dialWith("stalls", "manual");
+      yield* TestClock.adjust("13 seconds");
+      late.connectIce();
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(late.dialing)).toMatchObject({ reason: "peer_failed" });
 
       // DTLS finished but the channel is slow to open: not a stall; the connect window decides.
       const slow = yield* dialWith("slow");
-      expect(slow.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust("5 seconds");
+      expect(slow.dialing.pollUnsafe()).toBeUndefined();
       yield* TestClock.adjust("10 seconds");
-      expect(yield* Fiber.join(slow)).toMatchObject({ reason: "peer_failed" });
+      expect(yield* Fiber.join(slow.dialing)).toMatchObject({ reason: "peer_failed" });
     }),
   );
 });
