@@ -1,4 +1,4 @@
-//! The two channels a peer carries, messages str0m's SCTP buffer has not taken yet, and the exact
+//! The channels a peer carries, messages str0m's SCTP buffer has not taken yet, and the exact
 //! buffered amount.
 //!
 //! Per channel one `AtomicU64` (in `Shared`) is the single source of truth for `bufferedAmount`:
@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use str0m::channel::ChannelId;
 use str0m::{Rtc, RtcError};
 
-use super::{CHAN_HTTP, CHAN_RPC};
+use super::{CHAN_AUTH, CHAN_HTTP, CHAN_RPC};
 
 /// Messages str0m hasn't taken, per channel, past which the peer fails. JS pauses at 1 MiB
 /// buffered, so only a sender ignoring backpressure gets here.
@@ -88,31 +88,41 @@ impl Chan {
 pub(crate) struct Channels {
     pub(crate) rpc: Chan,
     pub(crate) http: Chan,
+    pub(crate) auth: Chan,
 }
 
 impl Channels {
+    /// `chan` must be one of the peer's channel ids (callers check it).
     pub(crate) fn get(&mut self, chan: u8) -> &mut Chan {
-        if chan == CHAN_RPC {
-            &mut self.rpc
-        } else {
-            &mut self.http
+        match chan {
+            CHAN_RPC => &mut self.rpc,
+            CHAN_HTTP => &mut self.http,
+            _ => &mut self.auth,
         }
     }
 
+    fn all(&mut self) -> [(u8, &mut Chan); 3] {
+        [
+            (CHAN_RPC, &mut self.rpc),
+            (CHAN_HTTP, &mut self.http),
+            (CHAN_AUTH, &mut self.auth),
+        ]
+    }
+
     pub(crate) fn by_id(&self, id: ChannelId) -> Option<u8> {
-        if self.rpc.id == Some(id) {
-            Some(CHAN_RPC)
-        } else if self.http.id == Some(id) {
-            Some(CHAN_HTTP)
-        } else {
-            None
-        }
+        [
+            (CHAN_RPC, &self.rpc),
+            (CHAN_HTTP, &self.http),
+            (CHAN_AUTH, &self.auth),
+        ]
+        .into_iter()
+        .find_map(|(n, c)| (c.id == Some(id)).then_some(n))
     }
 
     /// Writes queued messages into str0m while it accepts them. Reports whether any was written.
     pub(crate) fn flush(&mut self, rtc: &mut Rtc) -> Result<bool, RtcError> {
         let mut wrote = false;
-        for chan in [&mut self.rpc, &mut self.http] {
+        for (_, chan) in self.all() {
             let Some(id) = chan.id.filter(|_| chan.open && !chan.closed) else {
                 continue;
             };
@@ -133,11 +143,11 @@ impl Channels {
         Ok(wrote)
     }
 
-    /// Settles both channels against str0m's buffered amounts; returns the channels whose
+    /// Settles every channel against str0m's buffered amounts; returns the channels whose
     /// `BufferedLow` fires.
-    pub(crate) fn settle(&mut self, rtc: &mut Rtc, counters: &[AtomicU64; 3]) -> [bool; 3] {
-        let mut fired = [false; 3];
-        for (n, chan) in [(CHAN_RPC, &mut self.rpc), (CHAN_HTTP, &mut self.http)] {
+    pub(crate) fn settle(&mut self, rtc: &mut Rtc, counters: &[AtomicU64; 4]) -> [bool; 4] {
+        let mut fired = [false; 4];
+        for (n, chan) in self.all() {
             // Stateless, so skipping a channel with nothing of ours in str0m loses nothing.
             if chan.acct.in_str0m == 0 {
                 continue;

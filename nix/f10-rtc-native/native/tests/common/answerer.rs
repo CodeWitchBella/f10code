@@ -43,6 +43,16 @@ pub struct Answerer {
 impl Answerer {
     /// Answers `offer`; echoes every message back on its channel.
     pub fn start(offer: &str, version: DtlsVersion, setup: AnswerSetup) -> Answerer {
+        Answerer::start_on(offer, version, setup, "127.0.0.1".parse().unwrap())
+    }
+
+    /// As `start`, with its one host candidate on `ip`.
+    pub fn start_on(
+        offer: &str,
+        version: DtlsVersion,
+        setup: AnswerSetup,
+        ip: std::net::IpAddr,
+    ) -> Answerer {
         // str0m answers an actpass offer with passive; an offer it reads as passive makes it active.
         let offer = match setup {
             AnswerSetup::Passive => offer.to_owned(),
@@ -53,7 +63,7 @@ impl Answerer {
             DtlsVersion::Dtls13 => f10_rtc_core::build(config, Instant::now()).unwrap(),
             other => build_with_version(config, other),
         };
-        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let socket = UdpSocket::bind((ip, 0)).unwrap();
         let local = socket.local_addr().unwrap();
         rtc.add_local_candidate(Candidate::host(local, "udp").unwrap())
             .unwrap();

@@ -63,6 +63,9 @@
 
 #define F10_CHAN_HTTP 2
 
+// "f10-auth": access management with the environment's gateway (text, JSON per message).
+#define F10_CHAN_AUTH 3
+
 // The largest message `f10_peer_send` takes, and the largest the other side may send.
 #define F10_MAX_MESSAGE 262144
 
@@ -229,7 +232,8 @@ int32_t f10_peer_finish_offer(uint64_t peer, F10SdpCb cb, void *ctx);
 // `sdp` must be valid for `len` bytes.
 int32_t f10_peer_accept_answer(uint64_t peer, const char *sdp, size_t len);
 
-// Opens the "http" channel (`chan` must be `F10_CHAN_HTTP`) once "rpc" is open.
+// Opens "http" (`F10_CHAN_HTTP`) or "f10-auth" (`F10_CHAN_AUTH`), each once, after "rpc" is
+// open. Another `chan` returns `F10_ERR_INVALID`, a second call `F10_ERR_STATE`.
 int32_t f10_peer_open_channel(uint64_t peer, uint8_t chan);
 
 // Queues one message (1 byte to 256 KiB) on an open channel; `binary` 0 sends text. One that

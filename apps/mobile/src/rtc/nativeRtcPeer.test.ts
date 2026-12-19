@@ -116,6 +116,27 @@ describe("makeNativeRtcPeer", () => {
     expect(peer.dispose).toHaveBeenCalledOnce();
   });
 
+  it("opens f10-auth once on demand after rpc and closes it with the peer", () => {
+    const { rtc, peer, emit } = fakeRtc();
+    const rtcPeer = makeNativeRtcPeer(rtc, {});
+    expect(rtcPeer.authChannel?.()).toBeUndefined();
+    emit(event("open", 1));
+    const auth = rtcPeer.authChannel!()!;
+    expect(rtcPeer.authChannel!()).toBe(auth);
+    expect(peer.openChannel.mock.calls).toEqual([[2], [3]]);
+
+    const received: Array<unknown> = [];
+    auth.addEventListener("message", (message) => received.push(message));
+    emit(event("open", 3), event("message", 3, { text: '{"v":1}' }));
+    expect(auth.readyState).toBe("open");
+    expect(received).toEqual([{ type: "message", data: '{"v":1}' }]);
+    auth.send("{}");
+    expect(peer.sendText).toHaveBeenCalledWith(3, "{}");
+
+    emit(event("channelclosed", 1), event("channelclosed", 3), event("closed", 0));
+    expect(auth.readyState).toBe("closed");
+  });
+
   it("types the selected pair's path", async () => {
     const end = (type: "host" | "srflx", address: string) => ({ type, address, port: 1 });
     const direct = fakeRtc({

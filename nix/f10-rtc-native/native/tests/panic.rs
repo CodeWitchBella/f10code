@@ -93,7 +93,7 @@ fn bad_arguments_are_refused() {
     assert_eq!(f10_peer_start_gathering(u64::MAX), F10_ERR_NO_PEER);
     let a = Native::new();
     assert_eq!(
-        unsafe { f10_peer_send(a.handle, 3, 0, std::ptr::null(), 0) },
+        unsafe { f10_peer_send(a.handle, 4, 0, std::ptr::null(), 0) },
         F10_ERR_INVALID
     );
     assert_eq!(
@@ -105,10 +105,10 @@ fn bad_arguments_are_refused() {
         f10_peer_open_channel(a.handle, F10_CHAN_RPC),
         F10_ERR_INVALID
     );
-    assert_eq!(
-        f10_peer_open_channel(a.handle, F10_CHAN_HTTP),
-        F10_ERR_NOT_OPEN
-    );
+    assert_eq!(f10_peer_open_channel(a.handle, 4), F10_ERR_INVALID);
+    for chan in [F10_CHAN_HTTP, F10_CHAN_AUTH] {
+        assert_eq!(f10_peer_open_channel(a.handle, chan), F10_ERR_NOT_OPEN);
+    }
     assert_eq!(a.accept("v=0\r\n"), F10_ERR_STATE);
     f10_peer_free(u64::MAX);
 }

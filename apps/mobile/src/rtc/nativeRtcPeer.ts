@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 
 const RPC = 1;
 const HTTP = 2;
+const AUTH = 3;
 
 type ChannelEventType = "open" | "message" | "close" | "error" | "bufferedamountlow";
 type Listener = (event: unknown) => void;
@@ -131,7 +132,14 @@ export const makeNativeRtcPeer = (rtc: F10Rtc, config: RtcPeer.RtcPeerConfig): R
   };
 
   const handle = (event: F10RtcEvent) => {
-    const channel = event.channel === RPC ? rpc : event.channel === HTTP ? http : undefined;
+    const channel =
+      event.channel === RPC
+        ? rpc
+        : event.channel === HTTP
+          ? http
+          : event.channel === AUTH
+            ? auth
+            : undefined;
     switch (event.kind) {
       case "gather":
         srflx ||= event.srflx;
@@ -171,6 +179,7 @@ export const makeNativeRtcPeer = (rtc: F10Rtc, config: RtcPeer.RtcPeerConfig): R
       case "closed":
         rpc.closed();
         http?.closed();
+        auth?.closed();
         fail();
         ended = true;
         // The native peer joins its thread on dispose; only safe once "closed" was delivered.
@@ -206,15 +215,30 @@ export const makeNativeRtcPeer = (rtc: F10Rtc, config: RtcPeer.RtcPeerConfig): R
     failedFired = true;
     rpc.closed(rpcEvent);
     http?.closed("silent");
+    auth?.closed("silent");
     peer.close();
   };
   const rpc = new NativeChannel(peer, RPC, () => closePeer("async"));
   let http: NativeChannel | undefined;
+  let auth: NativeChannel | undefined;
   if (missedReady) drain();
 
   return {
     channel: rpc,
     httpChannel: () => http,
+    authChannel: () => {
+      if (auth !== undefined) return auth;
+      if (ended || rpc.readyState !== "open") return undefined;
+      try {
+        peer.openChannel(AUTH);
+      } catch {
+        // The peer ended and its "closed" is still queued.
+        return undefined;
+      }
+      // Like "http", closing it alone only stops delivery; the gateway allows one per peer.
+      auth = new NativeChannel(peer, AUTH, () => auth?.closed("async"));
+      return auth;
+    },
     createOffer: async () => {
       peer.startGathering();
       await RtcPeer.gathered(

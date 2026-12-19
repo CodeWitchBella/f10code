@@ -21,7 +21,10 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcError};
 
 use super::channels::{Channels, MAX_OVERFLOW};
 use super::path::{self, CandidateType};
-use super::{CHAN_HTTP, CHAN_RPC, Cmd, EventSink, FailReason, PeerEvent, PeerOptions, Shared};
+use super::{
+    CHAN_AUTH, CHAN_HTTP, CHAN_RPC, Cmd, EventSink, FailReason, PeerEvent, PeerOptions, Shared,
+    later_channel_label,
+};
 use crate::net::{ifaddrs, sys};
 
 /// str0m has no "failed" ICE state; a pair that stays disconnected this long fails the peer.
@@ -55,6 +58,11 @@ struct Reactor {
     sink: EventSink,
     rtc: Rtc,
     sockets: Vec<HostSocket>,
+    /// Local addresses that left the host; their candidates are invalidated. The sockets stay (so
+    /// socket indices never shift) but str0m no longer sends from them.
+    gone: Vec<SocketAddr>,
+    /// Server-reflexive candidates and their base, to invalidate with it.
+    srflx: Vec<(Candidate, SocketAddr)>,
     pending: Option<SdpPendingOffer>,
     chans: Channels,
     next_timeout: Instant,
@@ -87,6 +95,8 @@ fn run(shared: Arc<Shared>, options: PeerOptions, mut sink: EventSink) {
         sink,
         rtc,
         sockets: Vec::new(),
+        gone: Vec::new(),
+        srflx: Vec::new(),
         pending: None,
         chans: Channels::default(),
         next_timeout: Instant::now(),
@@ -109,7 +119,7 @@ fn run(shared: Arc<Shared>, options: PeerOptions, mut sink: EventSink) {
             Err(_) => break Some(FailReason::Panic),
         }
     };
-    let open: Vec<u8> = [CHAN_RPC, CHAN_HTTP]
+    let open: Vec<u8> = [CHAN_RPC, CHAN_HTTP, CHAN_AUTH]
         .into_iter()
         .filter(|&c| {
             let chan = reactor.chans.get(c);
@@ -285,15 +295,16 @@ impl Reactor {
                     .accept_answer(pending, answer)
                     .map_err(|_| FailReason::Answer)?;
             }
-            Cmd::OpenHttp => {
+            Cmd::Open(chan) => {
+                let label = later_channel_label(chan).ok_or(FailReason::Internal)?;
                 let id = self.rtc.direct_api().create_data_channel(ChannelConfig {
-                    label: "http".into(),
+                    label: label.into(),
                     ordered: true,
                     reliability: Reliability::Reliable,
                     negotiated: None,
                     protocol: String::new(),
                 });
-                self.chans.http.id = Some(id);
+                self.chans.get(chan).id = Some(id);
             }
             Cmd::Send { chan, binary, data } => {
                 let c = self.chans.get(chan);
@@ -435,8 +446,9 @@ impl Reactor {
                     }
                     Demux::Srflx { mapped, base } => {
                         if let Ok(c) = Candidate::server_reflexive(mapped, base, "udp")
-                            && self.rtc.add_local_candidate(c).is_some()
+                            && self.rtc.add_local_candidate(c.clone()).is_some()
                         {
+                            self.srflx.push((c, base));
                             (self.sink)(PeerEvent::Gather {
                                 srflx: true,
                                 complete: false,
@@ -474,7 +486,7 @@ impl Reactor {
                 Output::Timeout(t) => {
                     self.next_timeout = t;
                     let low = self.chans.settle(&mut self.rtc, &self.shared.buffered);
-                    for chan in [CHAN_RPC, CHAN_HTTP] {
+                    for chan in [CHAN_RPC, CHAN_HTTP, CHAN_AUTH] {
                         if low[chan as usize] {
                             (self.sink)(PeerEvent::BufferedLow(chan));
                         }
@@ -484,11 +496,33 @@ impl Reactor {
                 Output::Transmit(t) => {
                     if let Some(s) = self.sockets.iter().find(|s| s.local == t.source) {
                         // A full socket buffer drops the datagram; SCTP retransmits.
-                        let _ = s.socket.send_to(&t.contents, t.destination);
+                        if let Err(e) = s.socket.send_to(&t.contents, t.destination)
+                            && !self.gone.contains(&t.source)
+                            && gather::address_left(&e, t.source, gather::bindable)
+                        {
+                            self.invalidate(t.source);
+                        }
                     }
                 }
                 Output::Event(e) => self.on_event(e)?,
             }
+        }
+    }
+
+    /// Drops the candidates on `local`: its address left the host (Wi-Fi gone), so ICE moves to
+    /// another pair now instead of after its checks time out.
+    fn invalidate(&mut self, local: SocketAddr) {
+        self.gone.push(local);
+        let mut dead: Vec<Candidate> = Candidate::host(local, "udp").into_iter().collect();
+        dead.extend(
+            self.srflx
+                .iter()
+                .filter(|(_, base)| *base == local)
+                .map(|(c, _)| c.clone()),
+        );
+        self.srflx.retain(|(_, base)| *base != local);
+        for c in &dead {
+            self.rtc.direct_api().invalidate_candidate(c);
         }
     }
 
@@ -518,7 +552,7 @@ impl Reactor {
                         (self.sink)(PeerEvent::ChannelOpen(chan));
                     }
                 }
-                // Only the two channels this side creates are carried.
+                // Only the channels this side creates are carried.
                 None => self.rtc.direct_api().close_data_channel(id),
             },
             Event::ChannelData(d) => {

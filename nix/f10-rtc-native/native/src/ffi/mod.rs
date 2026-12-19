@@ -52,6 +52,8 @@ pub const F10_FLAG_BINARY: u8 = 4;
 
 pub const F10_CHAN_RPC: u8 = 1;
 pub const F10_CHAN_HTTP: u8 = 2;
+/// "f10-auth": access management with the environment's gateway (text, JSON per message).
+pub const F10_CHAN_AUTH: u8 = 3;
 /// The largest message `f10_peer_send` takes, and the largest the other side may send.
 pub const F10_MAX_MESSAGE: usize = 262_144;
 
@@ -73,6 +75,7 @@ pub const F10_CANDIDATE_RELAY: u8 = 4;
 // The header carries literals (cbindgen can't evaluate paths), so they are checked here.
 const _: () = {
     assert!(F10_CHAN_RPC == crate::peer::CHAN_RPC && F10_CHAN_HTTP == crate::peer::CHAN_HTTP);
+    assert!(F10_CHAN_AUTH == crate::peer::CHAN_AUTH);
     assert!(F10_MAX_MESSAGE == crate::peer::MAX_MESSAGE);
     assert!(F10_FAIL_ICE == FailReason::Ice as u8 && F10_FAIL_DTLS == FailReason::Dtls as u8);
     assert!(F10_FAIL_SCTP == FailReason::Sctp as u8);
@@ -403,7 +406,8 @@ pub unsafe extern "C" fn f10_peer_accept_answer(peer: u64, sdp: *const c_char, l
     with_peer(peer, |p| p.accept_answer(sdp))
 }
 
-/// Opens the "http" channel (`chan` must be `F10_CHAN_HTTP`) once "rpc" is open.
+/// Opens "http" (`F10_CHAN_HTTP`) or "f10-auth" (`F10_CHAN_AUTH`), each once, after "rpc" is
+/// open. Another `chan` returns `F10_ERR_INVALID`, a second call `F10_ERR_STATE`.
 #[unsafe(no_mangle)]
 pub extern "C" fn f10_peer_open_channel(peer: u64, chan: u8) -> i32 {
     with_peer(peer, |p| p.open_channel(chan))

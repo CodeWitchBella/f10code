@@ -30,7 +30,17 @@ fn connects(version: DtlsVersion, setup: AnswerSetup, expect_version: &str) {
     assert_eq!(connected, AEv::Connected(expect_version.into()));
     assert_eq!(f10_peer_open_channel(native.handle, F10_CHAN_HTTP), F10_OK);
     native.expect(|e| *e == Ev::Open(F10_CHAN_HTTP));
-    for chan in [F10_CHAN_RPC, F10_CHAN_HTTP] {
+    assert_eq!(f10_peer_open_channel(native.handle, F10_CHAN_AUTH), F10_OK);
+    native.expect(|e| *e == Ev::Open(F10_CHAN_AUTH));
+    assert_eq!(
+        f10_peer_open_channel(native.handle, F10_CHAN_AUTH),
+        F10_ERR_STATE
+    );
+    assert_eq!(
+        answerer.expect(|e| *e == AEv::Open("f10-auth".into()), WAIT),
+        Some(AEv::Open("f10-auth".into()))
+    );
+    for chan in [F10_CHAN_RPC, F10_CHAN_HTTP, F10_CHAN_AUTH] {
         assert_eq!(native.send(chan, true, b"ping"), F10_OK);
         native.expect(|e| {
             *e == Ev::Msg {

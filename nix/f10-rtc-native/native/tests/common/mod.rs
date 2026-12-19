@@ -117,6 +117,15 @@ impl Native {
     }
 
     pub fn with_stun(stun: Option<&str>) -> Native {
+        Native::create(stun, true)
+    }
+
+    /// The shipped constructor: no loopback addresses.
+    pub fn without_loopback() -> Native {
+        Native::create(None, false)
+    }
+
+    fn create(stun: Option<&str>, loopback: bool) -> Native {
         let (tx, rx) = channel();
         let stun = stun.map(|s| CString::new(s).unwrap());
         let stun_ptr = stun.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
@@ -126,7 +135,11 @@ impl Native {
         }));
         let mut handle = 0;
         let rc = unsafe {
-            f10_test_peer_new_loopback(stun_ptr, Some(on_event), ctx.cast(), &mut handle)
+            if loopback {
+                f10_test_peer_new_loopback(stun_ptr, Some(on_event), ctx.cast(), &mut handle)
+            } else {
+                f10_peer_new(stun_ptr, Some(on_event), ctx.cast(), &mut handle)
+            }
         };
         assert_eq!(rc, F10_OK);
         Native {
