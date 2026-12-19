@@ -137,3 +137,18 @@ modules:
         path: f10-vm
     build-commands:
       - install -Dm755 -t /app/libexec/f10-vm f10-vm-launch firecracker bwrap
+
+  # The auth gateway (nix/flake.nix f10-gateway{,-arm64}, a static musl binary) and its NOTICES.txt,
+  # which f10-flatpak.sh stages for this architecture. The desktop starts the local backend through
+  # it from this fixed path, outside the folders Node can write.
+  - name: f10-gateway
+    buildsystem: simple
+    build-options:
+      no-debuginfo: true
+      strip: false
+    sources:
+      - type: dir
+        path: f10-gateway
+    build-commands:
+      - install -Dm755 -t /app/libexec/f10-gateway f10-gateway
+      - install -Dm644 -t /app/libexec/f10-gateway NOTICES.txt
