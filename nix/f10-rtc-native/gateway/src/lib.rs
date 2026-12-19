@@ -5,6 +5,7 @@
 pub mod admin;
 pub mod auth_channel;
 pub mod auth_ops;
+pub mod auth_probe;
 pub mod cli;
 pub mod fence;
 pub mod hooks;

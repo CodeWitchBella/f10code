@@ -20,6 +20,9 @@ pub const MAX_PAIRING_TTL_MINUTES: u64 = 7 * 24 * 60;
 pub const DEFAULT_PAIRING_TTL_MINUTES: u64 = 5;
 const BOOTSTRAP_TTL_MS: u64 = 10 * 60 * 1000;
 const MINUTE_MS: u64 = 60 * 1000;
+/// Why `topicPrefix` can't change (S3 review F4): devices and links read mailboxes under it.
+pub const PREFIX_LOCKED: &str = "the topic prefix can't change while a non-desktop device is \
+     paired or a pairing link is open: revoke them first";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorCode {
@@ -316,28 +319,51 @@ fn pairing_create(
     let created = create_pairing_link(
         ctx.state,
         ctx.policy,
-        label,
-        wanted,
-        ttl_minutes * MINUTE_MS,
-        &me.session_id,
+        NewLink {
+            subject: Subject::Device,
+            label,
+            scopes: wanted,
+            ttl_ms: ttl_minutes * MINUTE_MS,
+            created_by: &me.session_id,
+        },
         ctx.now_ms,
     )?;
     Ok(Outcome::result(created.to_json()).changed())
 }
 
-/// A remote pairing link (`subject: device`), for `pairing.create` and the admin `pair`. Scopes
-/// must already be normalized and allowed for the caller.
+/// What a remote pairing link carries.
+pub struct NewLink<'a> {
+    pub subject: Subject,
+    pub label: Option<String>,
+    pub scopes: Vec<String>,
+    pub ttl_ms: u64,
+    /// The creator's session id, or `admin`.
+    pub created_by: &'a str,
+}
+
+/// A remote pairing link: `subject: device` from `pairing.create`, `cli` from the admin `pair`.
+/// Scopes must already be normalized and allowed for the caller.
 pub fn create_pairing_link(
     state: &mut State,
     policy: &Policy,
-    label: Option<String>,
-    scopes: Vec<String>,
-    ttl_ms: u64,
-    created_by: &str,
+    link: NewLink<'_>,
     now_ms: u64,
 ) -> Result<CreatedLink, AuthError> {
+    let NewLink {
+        subject,
+        label,
+        scopes,
+        ttl_ms,
+        created_by,
+    } = link;
+    if subject == Subject::Desktop {
+        return Err(AuthError::new(ErrorCode::Forbidden));
+    }
     if !policy.remote_clients {
-        return Err(AuthError::new(ErrorCode::Policy));
+        return Err(AuthError::with(
+            ErrorCode::Policy,
+            "a managed policy allows no remote clients",
+        ));
     }
     if scopes.is_empty() || scopes::normalize(&scopes).as_deref() != Some(&scopes[..]) {
         return Err(invalid("scopes"));
@@ -353,7 +379,7 @@ pub fn create_pairing_link(
     }
     state.prune(now_ms);
     let (link, code) = state
-        .create_link(Subject::Device, label, scopes, ttl_ms, created_by, now_ms)
+        .create_link(subject, label, scopes, ttl_ms, created_by, now_ms)
         .ok_or_else(|| AuthError::new(ErrorCode::Unavailable))?;
     let fragment = fragment(state, &link, code);
     let settings = state.settings();
@@ -382,8 +408,13 @@ fn fragment(state: &State, link: &PairingLink, code: String) -> LinkFragment {
 /// The desktop window's one pairing (design §7.4, DECISIONS round 5): only while no device is
 /// paired or every live device is a desktop device; all scopes, `subject: desktop`, 10 minutes;
 /// the managed policy does not block it. An earlier unspent bootstrap link is replaced. The
-/// fields go to the renderer, which pairs over the local transport (`nt` may be empty).
-pub fn bootstrap_link(state: &mut State, now_ms: u64) -> Result<CreatedLink, AuthError> {
+/// fields go to the renderer, which pairs over the local transport (`nt` may be empty). `label`
+/// (Electron main's name for the window) names the device unless it isn't a valid label.
+pub fn bootstrap_link(
+    state: &mut State,
+    label: Option<&str>,
+    now_ms: u64,
+) -> Result<CreatedLink, AuthError> {
     if !state.bootstrap_allowed(now_ms) {
         return Err(AuthError::with(
             ErrorCode::Forbidden,
@@ -404,7 +435,7 @@ pub fn bootstrap_link(state: &mut State, now_ms: u64) -> Result<CreatedLink, Aut
     let (link, code) = state
         .create_link(
             Subject::Desktop,
-            None,
+            label.and_then(device_label),
             scopes::all_grant_scopes(),
             BOOTSTRAP_TTL_MS,
             "bootstrap",
@@ -435,8 +466,8 @@ pub fn settings_json(state: &State, now_ms: u64) -> Value {
 }
 
 /// `RtcGatewaySettingsPatch`: keys left out keep their value, `""` clears a field. All checks run
-/// before anything changes.
-fn settings_update(args: &Map<String, Value>, ctx: &mut Ctx<'_>) -> Result<Outcome, AuthError> {
+/// before anything changes. Also the admin `config set`.
+pub fn settings_update(args: &Map<String, Value>, ctx: &mut Ctx<'_>) -> Result<Outcome, AuthError> {
     let text = |key: &str| -> Result<Option<String>, AuthError> {
         match args.get(key) {
             None => Ok(None),
@@ -473,7 +504,7 @@ fn settings_update(args: &Map<String, Value>, ctx: &mut Ctx<'_>) -> Result<Outco
             return Err(invalid("topicPrefix"));
         }
         if value != next.topic_prefix && ctx.state.topic_prefix_locked(ctx.now_ms) {
-            return Err(AuthError::new(ErrorCode::PrefixLocked));
+            return Err(AuthError::with(ErrorCode::PrefixLocked, PREFIX_LOCKED));
         }
         next.topic_prefix = value;
     }
@@ -957,18 +988,18 @@ mod tests {
         let no_remote = Policy::parse(
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["desktop"]}}"#,
         );
-        let bootstrap = bootstrap_link(&mut state, NOW).unwrap();
+        let bootstrap = bootstrap_link(&mut state, None, NOW).unwrap();
         assert_eq!(bootstrap.link.subject, Subject::Desktop);
         assert_eq!(bootstrap.link.scopes, scopes::all_grant_scopes());
         assert_eq!(bootstrap.fragment.env, ENV);
         // A second request replaces the unspent first link.
-        let second = bootstrap_link(&mut state, NOW).unwrap();
+        let second = bootstrap_link(&mut state, None, NOW).unwrap();
         assert!(state.link(&bootstrap.link.id).is_none());
         let desktop = state
             .pair_device(&second.link.id, &client_keys(), None, NOW)
             .unwrap();
         assert!(
-            bootstrap_link(&mut state, NOW).is_ok(),
+            bootstrap_link(&mut state, None, NOW).is_ok(),
             "every live device is a desktop device"
         );
         let result = run(
@@ -1016,7 +1047,7 @@ mod tests {
             .pair_device(&link.id, &client_keys(), None, NOW)
             .unwrap();
         assert_eq!(
-            code(bootstrap_link(&mut state, NOW).map(|_| Outcome::result(Value::Null))),
+            code(bootstrap_link(&mut state, None, NOW).map(|_| Outcome::result(Value::Null))),
             ErrorCode::Forbidden
         );
     }

@@ -1,5 +1,6 @@
 //! Hand-rolled argv parsing (no clap): `f10-gateway <command> [flags]`. Usage errors exit 2.
 
+pub mod admin;
 pub mod json;
 
 use std::ffi::{OsStr, OsString};

@@ -1,7 +1,7 @@
 //! The event loop (design §3.1): one thread polls every peer's UDP sockets, the link to Node, the
 //! desktop's parent fd, Node's pidfd, a wake pipe the worker threads (ntfy, dns) write, and a
 //! signal pipe. Signaling crypto, the store and the replay windows live here, single owner.
-//! `f10-auth` and the admin socket (S6) plug in at [`Gateway::auth_message`] and [`Gateway::status`].
+//! `f10-auth` and the admin socket are served from `run/auth.rs`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Read, Write};
@@ -23,6 +23,9 @@ use super::link::{
 };
 use super::stun_dns::Dns;
 use super::supervisor::{NodeCommand, Supervisor};
+use crate::admin::server::AdminServer;
+use crate::auth_channel::AuthChannel;
+use crate::auth_probe::ProbeError;
 use crate::peers::{Chan, Peer, PeerEvent};
 use crate::policy::{Policy, Source};
 use crate::signaling::limits::{PeerSlots, RevokedReplyBudget};
@@ -62,9 +65,21 @@ pub fn log(message: impl AsRef<str>) {
 
 /// Messages from worker threads.
 pub(super) enum Msg {
-    Sub { generation: u64, event: SubEvent },
+    Sub {
+        generation: u64,
+        event: SubEvent,
+    },
     PublishFailed(Failure),
-    Dns { url: String, addrs: Vec<SocketAddr> },
+    Dns {
+        url: String,
+        addrs: Vec<SocketAddr>,
+    },
+    /// `settings.test` finished for request `id` on peer `peer`'s `f10-auth` channel.
+    Probe {
+        peer: u32,
+        id: u64,
+        result: Result<Value, ProbeError>,
+    },
 }
 
 /// Where a peer's sealed answer goes.
@@ -218,9 +233,15 @@ pub struct Gateway {
     dns: Option<Dns>,
     stun_url: String,
     pub(super) stun_addrs: Vec<SocketAddr>,
-    tx: SyncSender<Msg>,
+    pub(super) tx: SyncSender<Msg>,
     rx: Receiver<Msg>,
-    wake: Arc<WakePipe>,
+    pub(super) wake: Arc<WakePipe>,
+
+    /// `f10-auth` channels by peer; the admin socket; the peer running `settings.test`.
+    pub(super) auth: HashMap<u32, AuthChannel>,
+    pub(super) auth_check_at: Instant,
+    pub(super) admin: Option<AdminServer>,
+    pub(super) probe: Option<u32>,
     signals: SignalPipe,
     shutdown: bool,
     last_status: Option<(Status, bool)>,
@@ -302,6 +323,15 @@ impl Gateway {
             })?
         };
         let parent = startup.parent.map(ParentLink::new).transpose()?;
+        let admin = match AdminServer::bind(startup.dir.path()) {
+            Ok(admin) => Some(admin),
+            Err(error) => {
+                log(format!(
+                    "no admin socket ({error}): `f10-gateway pair` etc. won't reach this gateway"
+                ));
+                None
+            }
+        };
         let now = Instant::now();
         let mut gateway = Self {
             dir: startup.dir,
@@ -352,6 +382,10 @@ impl Gateway {
             signals,
             shutdown: false,
             last_status: None,
+            auth: HashMap::new(),
+            auth_check_at: now,
+            admin,
+            probe: None,
         };
         gateway.settings_changed();
         Ok(gateway)
@@ -373,6 +407,7 @@ impl Gateway {
                 return Ok(());
             }
             self.timers(now);
+            self.auth_tick(now);
             if !self.shutdown && self.sup.due(now) {
                 self.start_node(now);
             }
@@ -409,6 +444,11 @@ impl Gateway {
             }
             if let Some(fd) = self.sup.exit_fd() {
                 add(fd, libc::POLLIN, Owner::NodeExit);
+            }
+            if let Some(admin) = &self.admin {
+                for (fd, events) in admin.poll_fds() {
+                    add(fd, events, Owner::Admin);
+                }
             }
             for (&id, entry) in &self.peers {
                 for fd in entry.peer.fds() {
@@ -453,6 +493,7 @@ impl Gateway {
                     Owner::Link => self.read_link(now),
                     Owner::Parent => self.read_parent(now),
                     Owner::NodeExit => self.reap_node(now),
+                    Owner::Admin => self.admin_ready(fd, now),
                     Owner::Peer(id) => {
                         if let Some(entry) = self.peers.get_mut(&id) {
                             entry.peer.readable(fd, now);
@@ -498,6 +539,8 @@ impl Gateway {
         }
         take(self.ntfy.previous.as_ref().map(|(_, _, at)| *at));
         take(self.next_expiry(now));
+        take(self.admin.as_ref().and_then(AdminServer::next_wake));
+        take(self.auth_wake());
         Some(at)
     }
 
@@ -517,6 +560,9 @@ impl Gateway {
 
     fn timers(&mut self, now: Instant) {
         self.sup.tick(now);
+        if let Some(admin) = self.admin.as_mut() {
+            admin.tick(now);
+        }
         let due: Vec<u32> = self
             .peers
             .iter()
@@ -978,7 +1024,7 @@ impl Gateway {
                 PeerEvent::IceConnected => {}
                 PeerEvent::ChannelOpen(chan) => self.channel_open(id, chan, now),
                 PeerEvent::Message { chan, binary, data } => match chan {
-                    Chan::Auth => self.auth_message(id, &data, now),
+                    Chan::Auth => self.auth_message(id, binary, &data, now),
                     _ => self.message(id, chan, binary, data, now),
                 },
                 PeerEvent::ChannelClosed(chan) => {
@@ -989,6 +1035,7 @@ impl Gateway {
                         entry.http_waiting = false;
                     }
                     if chan == Chan::Auth {
+                        self.auth.remove(&id);
                         continue;
                     }
                     if let Some(link_chan) = entry.chans[slot(chan)].take() {
@@ -1029,6 +1076,7 @@ impl Gateway {
                     let Some(entry) = self.peers.remove(&id) else {
                         return;
                     };
+                    self.auth.remove(&id);
                     if entry.pending {
                         self.slots.release_pending();
                     }
@@ -1070,7 +1118,7 @@ impl Gateway {
                     entry.http_waiting = true;
                 }
             }
-            // S6 serves f10-auth on it.
+            // Served by `run/auth.rs` as requests arrive.
             Chan::Auth => {}
         }
     }
@@ -1195,9 +1243,6 @@ impl Gateway {
         });
     }
 
-    /// `f10-auth` messages: served by S6's `auth_channel`; until then nothing answers.
-    pub fn auth_message(&mut self, _id: u32, _data: &[u8], _now: Instant) {}
-
     // ---- parent fd ----------------------------------------------------------------------------
 
     fn read_parent(&mut self, now: Instant) {
@@ -1211,7 +1256,7 @@ impl Gateway {
                         Request::Signal { id, topic, frame } => {
                             self.local_signal(id, &topic, &frame, now)
                         }
-                        Request::Bootstrap { id, label: _ } => self.bootstrap(id),
+                        Request::Bootstrap { id, label } => self.bootstrap(id, label.as_deref()),
                     }
                 }
             }
@@ -1224,11 +1269,11 @@ impl Gateway {
     }
 
     /// The desktop window's one pairing (§7.4): the rule is `auth_ops::bootstrap_link`'s.
-    fn bootstrap(&mut self, id: Value) {
+    fn bootstrap(&mut self, id: Value, label: Option<&str>) {
         let wall = now_ms();
         let reply = match self.state.as_mut() {
             None => json!({ "id": id, "error": "not_ready" }),
-            Some(state) => match crate::auth_ops::bootstrap_link(state, wall) {
+            Some(state) => match crate::auth_ops::bootstrap_link(state, label, wall) {
                 Ok(created) => {
                     let f = &created.fragment;
                     let link = json!({ "env": f.env, "sig": f.sig, "kem": f.kem, "code": f.token, "mb": f.mb });
@@ -1270,7 +1315,18 @@ impl Gateway {
             _ => "off",
         };
         let mut warnings: Vec<String> = self.warnings.clone();
-        if self.reset_at.is_some() {
+        // Until a device pairs again after the reset (the fix the warning asks for).
+        let wall = now_ms();
+        let reset_at = self
+            .state
+            .as_ref()
+            .map_or(self.reset_at, |s| s.data.reset_at);
+        if reset_at.is_some_and(|at| {
+            !self
+                .state
+                .as_ref()
+                .is_some_and(|s| s.live_devices(wall).any(|d| d.created_at >= at))
+        }) {
             warnings.push("state_reset".into());
         }
         if self.environment_mismatch {
@@ -1469,6 +1525,7 @@ impl Gateway {
                     ));
                 }
                 Msg::Sub { generation, event } => self.subscription_event(generation, event, now),
+                Msg::Probe { peer, id, result } => self.probe_done(peer, id, result, now),
             }
         }
     }
@@ -1543,6 +1600,7 @@ enum Owner {
     Link,
     Parent,
     NodeExit,
+    Admin,
     Peer(u32),
 }
 
