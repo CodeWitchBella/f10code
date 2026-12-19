@@ -5,6 +5,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import { makeRtcAuthChannelClient, makeRtcAuthLink } from "./authClient.ts";
 import type { RtcPeer } from "./peer.ts";
@@ -146,17 +147,79 @@ describe("RtcAuthClient", () => {
     }),
   );
 
+  it.effect("never sends a request given up on while the channel was opening", () =>
+    Effect.gen(function* () {
+      const fake = makeChannel("connecting");
+      const client = makeRtcAuthChannelClient(fake.channel);
+      const revoke = yield* client
+        .request("device.revokeOthers", {})
+        .pipe(Effect.flip, Effect.forkChild);
+      const subscription = yield* client
+        .subscribe("status.subscribe")
+        .pipe(Stream.runDrain, Effect.flip, Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("20 seconds");
+      expect(yield* Fiber.join(revoke)).toMatchObject({ reason: "timeout" });
+      // A subscription's result is due in time too; its events are not.
+      expect(yield* Fiber.join(subscription)).toMatchObject({ reason: "timeout" });
+
+      const settings = yield* client.request("settings.get", {}).pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      fake.open();
+      expect(fake.requests()).toMatchObject([{ id: 3, op: "settings.get" }]);
+      fake.reply({ id: 3, ok: true, result: SETTINGS });
+      expect(yield* Fiber.join(settings)).toEqual(SETTINGS);
+    }),
+  );
+
+  it.effect("reads what a newer gateway adds without closing the channel", () =>
+    Effect.gen(function* () {
+      const fake = makeChannel();
+      const client = makeRtcAuthChannelClient(fake.channel);
+      const failed = yield* client
+        .request("pairing.revoke", { pairingLinkId: "link-1" })
+        .pipe(Effect.flip, Effect.forkChild);
+      const updates = yield* client
+        .subscribe("status.subscribe")
+        .pipe(Stream.take(2), Stream.runCollect, Effect.forkChild);
+      yield* Effect.yieldNow;
+      fake.reply({ id: 1, ok: false, error: { code: "rate_limited_v2", detail: "later" } });
+      expect(yield* Fiber.join(failed)).toMatchObject({
+        _tag: "RtcAuthRequestError",
+        code: "unavailable",
+        detail: "later",
+      });
+      fake.reply({ id: 2, ok: true, result: { ...STATUS, fence: "microvm" } });
+      fake.reply({ ev: "devices", seq: 1, payload: {} });
+      fake.reply({ ev: "status", seq: 2, payload: STATUS });
+      const [initial, event] = yield* Fiber.join(updates);
+      expect(initial).toMatchObject({ value: { fence: "unknown" } });
+      expect(event).toMatchObject({ seq: 2, value: { fence: "full" } });
+      expect(fake.channel.readyState).toBe("open");
+    }),
+  );
+
   it.effect("refuses args the op doesn't take, without sending them", () =>
     Effect.gen(function* () {
       const fake = makeChannel();
       const client = makeRtcAuthChannelClient(fake.channel);
-      const error = yield* client
-        .request("device.rename", {
-          sessionId: AuthSessionId.make("session-1"),
-          label: "x".repeat(65),
-        })
-        .pipe(Effect.flip);
-      expect(error).toMatchObject({ _tag: "RtcAuthRequestError", code: "invalid" });
+      const rename = (label: string) =>
+        client
+          .request("device.rename", { sessionId: AuthSessionId.make("session-1"), label })
+          .pipe(Effect.flip);
+      // Too long, and a right-to-left override that would let one label pass for another.
+      for (const label of ["x".repeat(81), "Phone\u202Epotksed"]) {
+        expect(yield* rename(label)).toMatchObject({
+          _tag: "RtcAuthRequestError",
+          code: "invalid",
+        });
+      }
+      expect(
+        yield* client.request("pairing.create", { ttlMinutes: 7 * 24 * 60 + 1 }).pipe(Effect.flip),
+      ).toMatchObject({ code: "invalid" });
+      expect(
+        yield* client.request("settings.update", { hooksListen: "0.0.0.0" }).pipe(Effect.flip),
+      ).toMatchObject({ code: "invalid" });
       expect(fake.requests()).toEqual([]);
     }),
   );
