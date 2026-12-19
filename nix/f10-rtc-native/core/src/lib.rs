@@ -8,4 +8,4 @@ pub mod net;
 pub mod sdp_checks;
 pub mod stun;
 
-pub use config::{ConfigError, MAX_MESSAGE, SCTP_MAX_BUFFERED, f10_rtc_config};
+pub use config::{ConfigError, MAX_MESSAGE, SCTP_MAX_BUFFERED, build, f10_rtc_config};

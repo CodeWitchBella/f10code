@@ -165,9 +165,8 @@ fn end(
 }
 
 fn build_rtc() -> Result<Rtc, f10_rtc_core::ConfigError> {
-    Ok(f10_rtc_core::f10_rtc_config()?
-        .set_stats_interval(Some(STATS_INTERVAL))
-        .build(Instant::now()))
+    let config = f10_rtc_core::f10_rtc_config()?.set_stats_interval(Some(STATS_INTERVAL));
+    f10_rtc_core::build(config, Instant::now())
 }
 
 fn fail_of(err: &RtcError) -> FailReason {
