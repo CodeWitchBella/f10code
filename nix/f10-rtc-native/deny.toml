@@ -35,6 +35,12 @@ crate = "str0m"
 allow = ["aws-lc-rs"]
 exact = true
 
+# dimpl with the aws-lc-rs backend only (its `rust-crypto` feature would add a second one).
+[[bans.features]]
+crate = "dimpl"
+allow = ["aws-lc-rs", "_crypto-common", "rcgen"]
+exact = true
+
 [[bans.features]]
 crate = "str0m-proto"
 deny = ["_internal_test_exports", "pii"]
