@@ -176,7 +176,16 @@ fn systemd_safe(path: &Path) -> bool {
 /// As Node's `quoteSystemdValue`: `%` doubled, quoted when it has whitespace. Only called on
 /// [`systemd_safe`] paths.
 fn quote(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('%', "%%");
+    quoted(path.to_string_lossy().replace('%', "%%"))
+}
+
+/// As Node's `quoteSystemdExecArgument`: [`quote`] with `$` doubled too, since `ExecStart`
+/// expands `$VAR` and `${VAR}` (systemd.service(5)).
+fn quote_exec(path: &Path) -> String {
+    quoted(path.to_string_lossy().replace('%', "%%").replace('$', "$$"))
+}
+
+fn quoted(text: String) -> String {
     if text.chars().any(char::is_whitespace) {
         format!("\"{text}\"")
     } else {
@@ -204,7 +213,7 @@ pub fn exec_start(plan: &UnitPlan) -> Vec<&Path> {
 /// The unit. Node's status, the launcher and `selfUpdate.ts` read `T3CODE_HOME`, the unit env,
 /// `ExecStart` and the append log back (apps/server/src/cloud/serviceProtocol.ts).
 pub fn render(plan: &UnitPlan) -> String {
-    let exec_start: Vec<String> = exec_start(plan).into_iter().map(quote).collect();
+    let exec_start: Vec<String> = exec_start(plan).into_iter().map(quote_exec).collect();
     let log = plan.log.to_string_lossy().replace('%', "%%");
     let mut lines = vec![
         "[Unit]".to_owned(),
@@ -429,6 +438,19 @@ mod tests {
             "{unit}"
         );
         assert!(unit.contains("ExecStart=\"/home/u/my f10%%/gateway/bin/f10-gateway\" run"));
+    }
+
+    #[test]
+    fn doubles_dollar_in_exec_start_only() {
+        let unit = render(&sample("/home/a$b"));
+        assert!(
+            unit.contains("\nEnvironment=T3CODE_HOME=/home/a$b\n"),
+            "{unit}"
+        );
+        assert!(
+            unit.contains("\nExecStart=/home/a$$b/gateway/bin/f10-gateway run --link-fd 8 --state /home/a$$b/gateway "),
+            "{unit}"
+        );
     }
 
     #[test]

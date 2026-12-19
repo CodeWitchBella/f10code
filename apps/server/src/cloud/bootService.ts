@@ -92,6 +92,10 @@ function quoteSystemdValue(value: string): string {
     : escaped;
 }
 
+/** `ExecStart` also expands `$VAR` and `${VAR}`; `$$` is a literal `$` (systemd.service(5)). */
+const quoteSystemdExecArgument = (value: string) =>
+  quoteSystemdValue(value.replaceAll("$", "$$$$"));
+
 /** Windows paths cannot contain `"`; only backslashes before the closing quote need doubling. */
 const quoteWindowsArgument = (value: string) => `"${value.replace(/(\\+)$/, "$1$1")}"`;
 
@@ -130,7 +134,7 @@ export function renderBootServiceUnit(plan: BootServicePlan): string {
       ? []
       : [`Environment=T3CODE_INSTALL_BIN_DIR=${quoteSystemdValue(plan.installBinDir)}`]),
     `Environment=${SERVICE_UNIT_ENV}=${BOOT_SERVICE_UNIT_FILE}`,
-    `ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`,
+    `ExecStart=${plan.program.map(quoteSystemdExecArgument).join(" ")}`,
     // Let the launcher mark an explicit stop before it signals the server.
     // systemd still SIGKILLs the whole cgroup if graceful shutdown times out.
     "KillMode=mixed",
@@ -457,7 +461,9 @@ function gatewayManager(input: {
         args: ["service", "install", "--state", input.stateDir, ...plan.program.slice(-3)],
       }),
       runs: (unit, plan) =>
-        unit.split("\n").includes(`ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`) &&
+        unit
+          .split("\n")
+          .includes(`ExecStart=${plan.program.map(quoteSystemdExecArgument).join(" ")}`) &&
         bootServiceBaseDirOf(unit) === plan.baseDir,
     },
   };

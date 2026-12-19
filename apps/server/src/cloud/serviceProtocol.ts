@@ -33,6 +33,9 @@ const unquoteSystemdValue = (raw: string) =>
     : raw
   ).replaceAll("%%", "%");
 
+/** An `ExecStart` word: `$$` is a literal `$` there. */
+const unquoteSystemdExecArgument = (raw: string) => unquoteSystemdValue(raw).replaceAll("$$", "$");
+
 const unescapeXmlText = (value: string) =>
   value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 
@@ -101,7 +104,7 @@ export function serviceUnitLogPathOf(contents: string): string | undefined {
 /** The executable an installed unit, plist, or task starts: the launcher's runtime. */
 export function serviceUnitProgramOf(contents: string): string | undefined {
   const systemd = /^ExecStart=("(?:\\.|[^"\\])*"|\S+)/m.exec(contents)?.[1];
-  if (systemd !== undefined) return unquoteSystemdValue(systemd);
+  if (systemd !== undefined) return unquoteSystemdExecArgument(systemd);
   const plist = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(
     contents,
   )?.[1];
@@ -122,7 +125,7 @@ export function serviceUnitRunsGateway(contents: string): boolean {
 export function serviceUnitLauncherOf(contents: string): string | undefined {
   if (!serviceUnitRunsGateway(contents)) return serviceUnitProgramOf(contents);
   const line = /^ExecStart=(.*)$/m.exec(contents)?.[1] ?? "";
-  const words = (line.match(/"(?:\\.|[^"\\])*"|\S+/g) ?? []).map(unquoteSystemdValue);
+  const words = (line.match(/"(?:\\.|[^"\\])*"|\S+/g) ?? []).map(unquoteSystemdExecArgument);
   const separator = words.indexOf("--");
   return separator === -1 ? undefined : words[separator + 1];
 }
