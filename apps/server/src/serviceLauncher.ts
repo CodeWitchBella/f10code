@@ -98,7 +98,7 @@ const GATEWAY_FD_ENV = "F10_GATEWAY_FD";
  * starting the next one; the gateway starts it again at once on a fresh link, and it picks up
  * from the durable service state. Mirrors `RELINK_EXIT_CODE` in the gateway's `service.rs`.
  */
-export const GATEWAY_RELINK_EXIT_CODE = 76;
+const GATEWAY_RELINK_EXIT_CODE = 76;
 
 /** The link f10-gateway gave this launcher, if any; fd 3 is the child's IPC channel. */
 function gatewayLinkFd(env: NodeJS.ProcessEnv): number | undefined {

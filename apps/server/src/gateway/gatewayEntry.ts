@@ -17,7 +17,7 @@ const GATEWAY_BINARY_NAME = "f10-gateway";
 const GATEWAY_LINK_FD = 8;
 /** Where the `f10code-server` package puts `t3` and `f10-gateway`; updates come from apt. */
 export const DEB_INSTALL_DIR = "/usr/lib/f10code-server";
-export const INSTALLER_COMMAND = "curl -fsSL https://f10code.app/install.sh | sh";
+const INSTALLER_COMMAND = "curl -fsSL https://f10code.app/install.sh | sh";
 
 /** The gateway's own state, beside Node's `userdata` and hidden from Node by the fence. */
 export const gatewayStateDir = (path: Path.Path, baseDir: string) => path.join(baseDir, "gateway");
@@ -93,6 +93,15 @@ export const resolveGatewayBinary = Effect.fn("gateway.resolveBinary")(function*
   return gateway;
 });
 
+/** This process's command line, as the gateway runs it again: a SEA binary has no script. */
+const reexecCommand = Effect.gen(function* () {
+  const argv = yield* HostProcess.Arguments;
+  const execPath = yield* HostProcess.ExecutablePath;
+  return (yield* HostProcess.IsExecutable)
+    ? [execPath, ...argv.slice(2)]
+    : [execPath, ...process.execArgv, ...argv.slice(1)];
+});
+
 /**
  * A foreground `serve`/`start` on a packaged Linux install becomes the gateway's child with the
  * same PID: this process execs `f10-gateway run … -- <this command>`, which execs Node back with
@@ -116,13 +125,4 @@ export const execUnderGateway = Effect.fn("gateway.execUnderGateway")(function* 
   const execve = process.execve;
   if (execve === undefined) return yield* Effect.die("process.execve needs Node 22.15 or newer");
   return yield* Effect.sync(() => execve(gateway, [gateway, ...args], env));
-});
-
-/** This process's command line, as the gateway runs it again: a SEA binary has no script. */
-export const reexecCommand = Effect.gen(function* () {
-  const argv = yield* HostProcess.Arguments;
-  const execPath = yield* HostProcess.ExecutablePath;
-  return (yield* HostProcess.IsExecutable)
-    ? [execPath, ...argv.slice(2)]
-    : [execPath, ...process.execArgv, ...argv.slice(1)];
 });
