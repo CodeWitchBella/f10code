@@ -14,8 +14,9 @@ fn main() -> ExitCode {
     match command {
         Command::Version => {
             println!(
-                "f10-gateway {} (link protocol {}-{})",
+                "f10-gateway {}{} (link protocol {}-{})",
                 env!("CARGO_PKG_VERSION"),
+                if cfg!(feature = "dev") { "+dev" } else { "" },
                 PROTOCOL[0],
                 PROTOCOL[1]
             );
