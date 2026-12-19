@@ -3,7 +3,6 @@ import { AuthSessionId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -76,54 +75,39 @@ layer("fork migrations", (it) => {
       const now = DateTime.makeUnsafe("2026-12-14T00:00:00.000Z");
       const session = yield* sessions.getById({ sessionId: AuthSessionId.make("session-dpop") });
       assert.isUndefined(Option.getOrThrow(session).transport);
-      assert.deepStrictEqual(yield* sessions.listLiveRtcDevices({ now }), []);
-      // A link minted before RTC has no pairing mailbox, so no RTC client can pair with it.
       assert.deepStrictEqual(
         (yield* pairingLinks.listActive({ now })).map((row) => row.id),
         ["link-plain"],
       );
-      assert.deepStrictEqual(yield* pairingLinks.listActiveRtc({ now }), []);
     }),
   );
 
-  it.effect("does not create a session whose RTC device cannot be stored", () =>
+  it.effect("leaves sessions paired over Node's RTC before f10-gateway out of listings", () =>
     Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
       const sessions = yield* AuthSessions.AuthSessionRepository;
       yield* runMigrations();
-      const issuedAt = DateTime.makeUnsafe("2026-12-14T00:00:00.000Z");
-      const device = (sessionId: string) => ({
-        sessionId: AuthSessionId.make(sessionId),
-        subject: "one-time-token",
-        scopes: ["orchestration:read" as const],
-        method: "dpop-access-token" as const,
-        client: {
-          label: null,
-          ipAddress: null,
-          userAgent: null,
-          deviceType: "desktop" as const,
-          os: null,
-          browser: null,
-        },
-        issuedAt,
-        expiresAt: DateTime.makeUnsafe("2027-01-14T00:00:00.000Z"),
-        proofKeyThumbprint: `rtc1:${"k".repeat(43)}`,
-        rtcDevice: {
-          keys: { sig: "s".repeat(130), kem: "m".repeat(130) },
-          mailboxId: "A".repeat(22),
-        },
-      });
-      yield* sessions.create(device("session-a"));
-      // The same mailbox id is unique, so storing the second device fails.
-      const exit = yield* Effect.exit(sessions.create(device("session-b")));
-      assert.isTrue(Exit.isFailure(exit));
-      assert.isTrue(
-        Option.isNone(yield* sessions.getById({ sessionId: AuthSessionId.make("session-b") })),
-      );
-      assert.strictEqual(
-        Option.getOrThrow(yield* sessions.getById({ sessionId: AuthSessionId.make("session-a") }))
-          .transport,
-        "rtc",
-      );
+      for (const id of ["session-rtc", "session-plain"]) {
+        yield* sql`
+          INSERT INTO auth_sessions (
+            session_id, subject, scopes, method, client_device_type, issued_at, expires_at
+          )
+          VALUES (
+            ${id}, 'one-time-token', '["orchestration:read"]', 'dpop-access-token', 'mobile',
+            '2026-12-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z'
+          )
+        `;
+      }
+      yield* sql`
+        INSERT INTO f10_rtc_devices (
+          session_id, signing_public_key, kem_public_key, mailbox_id, created_at
+        )
+        VALUES ('session-rtc', 'sig', 'kem', 'mailbox', '2026-12-01T00:00:00.000Z')
+      `;
+      const now = DateTime.makeUnsafe("2026-12-14T00:00:00.000Z");
+      const listed = (yield* sessions.listActive({ now })).map((row) => String(row.sessionId));
+      assert.include(listed, "session-plain");
+      assert.notInclude(listed, "session-rtc");
     }),
   );
 });
