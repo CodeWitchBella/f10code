@@ -1,0 +1,407 @@
+// Node's end of the link to f10-gateway, its parent, which authenticates every device and opens a
+// channel per data channel with the session's identity. Node serves `/ws` and the router as that
+// identity, enforces its scopes, and can only narrow. A malformed frame or a lost link stops Node;
+// the gateway restarts it.
+import * as NodeNet from "node:net";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The link is an inherited Unix socket fd, a Node Duplex; Effect has no fd socket.
+import type * as NodeStream from "node:stream";
+
+import {
+  ORCHESTRATION_PROTOCOL_VERSION,
+  RTC_ENVIRONMENT_NAME_MAX_LENGTH,
+} from "@t3tools/contracts";
+import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
+import { clampLength } from "@t3tools/shared/String";
+import * as Config from "effect/Config";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+
+import packageJson from "../../package.json" with { type: "json" };
+import { telemetryChannel } from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
+import { rtcWsRequest } from "../rtc/RtcWsRequest.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import type { WsRpcRoute } from "../wsRpcRoute.ts";
+import * as GatewaySessions from "./GatewaySessions.ts";
+import {
+  decodeGatewayFrame,
+  encodeNodeFrame,
+  type GatewayFrame,
+  type Identity,
+  LINK_PROTOCOL,
+  LinkFrameReader,
+  isLinkProtocolError,
+  LinkProtocolError,
+  MAX_DATA_BYTES,
+  type NodeFrame,
+} from "./linkFrames.ts";
+
+/** The environment variable naming the link's fd (8 on every install). */
+const GATEWAY_FD_ENV = "F10_GATEWAY_FD";
+
+export class GatewayRequiredError extends Schema.TaggedError<GatewayRequiredError>()(
+  "GatewayRequiredError",
+  {},
+) {
+  override get message() {
+    return "This server must be started by f10-gateway. Start F10 through f10-gateway (reinstall the service).";
+  }
+}
+
+/** The link's fd from the environment; none when no gateway started this process. */
+export const gatewayFd = Config.Int(GATEWAY_FD_ENV).pipe(
+  Config.option,
+  Effect.orElseSucceed(() => Option.none<number>()),
+);
+
+/**
+ * Packaged Linux builds refuse to serve without a gateway, so nothing reaches Node unauthenticated
+ * by the gateway; dev builds and other platforms (no gateway there) serve without one.
+ */
+export const requireGateway = (input: {
+  readonly channel: typeof telemetryChannel;
+  readonly platform: NodeJS.Platform;
+  readonly fd: Option.Option<number>;
+}): Effect.Effect<void, GatewayRequiredError> =>
+  input.channel !== "dev" && input.platform === "linux" && Option.isNone(input.fd)
+    ? Effect.fail(new GatewayRequiredError({}))
+    : Effect.void;
+
+export class GatewayLink extends Context.Service<
+  GatewayLink,
+  {
+    /** Whether a gateway started this process; under one, Node listens on loopback only. */
+    readonly linked: boolean;
+    /**
+     * Serves the gateway's channels until the scope closes: "rpc" through `route`, "http"
+     * through the caller's `RtcHttpChannel`. Without a link it serves nothing.
+     */
+    readonly run: (route: WsRpcRoute["Service"]) => Effect.Effect<never, never, Scope.Scope>;
+  }
+>()("t3/gateway/GatewayLink") {}
+
+/** The link's end of one data channel, as the W3C surface `DataChannelWebSocket` reads. */
+class LinkChannel implements DataChannelLike {
+  readyState: "open" | "closing" | "closed" = "open";
+  private sent = 0;
+  private credited = 0;
+  private low = 0;
+  private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+  private readonly link: Link;
+  readonly chan: number;
+  readonly peer: number;
+
+  constructor(link: Link, chan: number, peer: number) {
+    this.link = link;
+    this.chan = chan;
+    this.peer = peer;
+  }
+
+  /** Bytes sent minus CREDIT: what is still in the link or the gateway's buffers. */
+  get bufferedAmount() {
+    return this.sent - this.credited;
+  }
+
+  get bufferedAmountLowThreshold() {
+    return this.low;
+  }
+
+  set bufferedAmountLowThreshold(value: number) {
+    this.low = Math.max(0, Math.floor(value));
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void) {
+    const list = this.listeners.get(type);
+    if (list === undefined) this.listeners.set(type, [listener]);
+    else list.push(listener);
+  }
+
+  private emit(type: string, event: object = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+
+  send(data: string | Uint8Array) {
+    if (this.readyState !== "open") {
+      throw new DOMException("The data channel is not open.", "InvalidStateError");
+    }
+    const size = typeof data === "string" ? Buffer.byteLength(data, "utf8") : data.byteLength;
+    // Over one SCTP message the gateway would see a Node fault and restart Node.
+    if (size > MAX_DATA_BYTES) throw new TypeError("The message exceeds the maximum message size.");
+    this.link.write({ type: "data", chan: this.chan, data });
+    this.sent += size;
+  }
+
+  close() {
+    if (this.readyState !== "open") return;
+    this.readyState = "closing";
+    this.link.write({ type: "close", chan: this.chan });
+    // `close` follows, never synchronously: DataChannelWebSocket finishes with its own code
+    // right after calling this. The gateway may still send for it; that is dropped.
+    queueMicrotask(() => this.end());
+  }
+
+  onData(data: string | Uint8Array) {
+    if (this.readyState !== "open") return;
+    // Binary data is a fresh copy from the codec, so its buffer holds exactly these bytes.
+    this.emit("message", { data: typeof data === "string" ? data : data.buffer });
+  }
+
+  /** False when the gateway credits more than was sent. */
+  onCredit(bytes: number): boolean {
+    if (this.credited + bytes > this.sent) return false;
+    const before = this.bufferedAmount;
+    this.credited += bytes;
+    if (before > this.low && this.bufferedAmount <= this.low) this.emit("bufferedamountlow");
+    return true;
+  }
+
+  end() {
+    if (this.readyState === "closed") return;
+    this.readyState = "closed";
+    this.link.channels.delete(this.chan);
+    this.emit("close");
+  }
+}
+
+/** The socket and every open channel; frames are applied in order as they arrive. */
+class Link {
+  readonly channels = new Map<number, LinkChannel>();
+  private readonly socket: NodeStream.Duplex;
+  private closed = false;
+
+  constructor(socket: NodeStream.Duplex) {
+    this.socket = socket;
+  }
+
+  write(frame: NodeFrame) {
+    if (this.closed) return;
+    this.socket.write(encodeNodeFrame(frame));
+  }
+
+  /** Every channel closes like a revoke; nothing more is written. */
+  shut() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const channel of this.channels.values()) channel.end();
+    this.socket.destroy();
+  }
+}
+
+/** Why `run` stopped serving; the layer stops the server, the gateway restarts it. */
+export type LinkEnd =
+  | { readonly _tag: "Closed" }
+  | { readonly _tag: "Fault"; readonly error: LinkProtocolError };
+
+export interface GatewayLinkOptions {
+  /** Packaged builds refuse a development gateway. */
+  readonly packaged: boolean;
+  readonly onEnd: (end: LinkEnd) => Effect.Effect<void>;
+}
+
+const make = Effect.fn("GatewayLink.make")(function* (
+  socket: NodeStream.Duplex,
+  options: GatewayLinkOptions,
+) {
+  const sessions = yield* GatewaySessions.GatewaySessions;
+  const environment = yield* ServerEnvironment.ServerEnvironmentIdentity;
+  const settings = yield* ServerSettings.ServerSettingsService;
+
+  // Empty when unset: the gateway then names the environment after the host.
+  const nameOf = (current: { readonly environmentName: string }) =>
+    clampLength(current.environmentName.trim(), RTC_ENVIRONMENT_NAME_MAX_LENGTH);
+  const environmentName = settings.getSettings.pipe(
+    Effect.map(nameOf),
+    Effect.orElseSucceed(() => ""),
+  );
+
+  const run = Effect.fn("GatewayLink.run")(function* (route: WsRpcRoute["Service"]) {
+    const httpChannel = yield* RtcHttpChannel;
+    const serveFork = yield* FiberSet.makeRuntime<never>();
+    const runSync = Effect.runSyncWith(yield* Effect.context<never>());
+    const ended = yield* Deferred.make<LinkEnd>();
+    const link = new Link(socket);
+    const reader = new LinkFrameReader();
+    let greeted = false;
+    let lastChan = 0;
+
+    const serveChannel = (channel: LinkChannel, open: Extract<GatewayFrame, { type: "open" }>) => {
+      const identity = open.identity!;
+      const session = GatewaySessions.authenticatedSession(identity);
+      const served =
+        open.kind === "rpc"
+          ? Effect.gen(function* () {
+              const ws = new DataChannelWebSocket(channel);
+              yield* Effect.addFinalizer(() => Effect.sync(() => ws.close()));
+              yield* route.serve(rtcWsRequest(open.query, ws), Effect.succeed(session));
+            }).pipe(Effect.scoped)
+          : httpChannel.serve(channel, session).pipe(Effect.scoped);
+      return served.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("A gateway channel ended with an error", { kind: open.kind, cause }),
+        ),
+        Effect.ensuring(Effect.sync(() => channel.close())),
+      );
+    };
+
+    const open = (frame: Extract<GatewayFrame, { type: "open" }>) => {
+      if (frame.chan <= lastChan) throw new LinkProtocolError({ reason: "channel" });
+      lastChan = frame.chan;
+      const channel = new LinkChannel(link, frame.chan, frame.peer);
+      link.channels.set(frame.chan, channel);
+      // The gateway never opens these; refusing here is a second line, not the authority.
+      const identity: Identity | undefined = frame.identity;
+      if (frame.kind === "hook" || identity === undefined || identity.scopes.length === 0) {
+        return channel.close();
+      }
+      runSync(sessions.upsert(identity));
+      serveFork(serveChannel(channel, frame));
+    };
+
+    const apply = (frame: GatewayFrame) => {
+      if (frame.type === "hello") {
+        if (greeted) throw new LinkProtocolError({ reason: "order", frameType: 1 });
+        greeted = true;
+        if (frame.hello.dev && options.packaged) {
+          throw new LinkProtocolError({ reason: "dev_gateway" });
+        }
+        if (frame.hello.proto < LINK_PROTOCOL.min || frame.hello.proto > LINK_PROTOCOL.max) {
+          // The gateway sees no overlap either and opens nothing; Node stays up for the CLI.
+          runSync(
+            Effect.logWarning("The gateway speaks another link protocol; run `f10 update`.", {
+              gatewayProtocol: frame.hello.proto,
+            }),
+          );
+        }
+        return;
+      }
+      if (!greeted) throw new LinkProtocolError({ reason: "order" });
+      switch (frame.type) {
+        case "open":
+          return open(frame);
+        case "data":
+          return link.channels.get(frame.chan)?.onData(frame.data);
+        case "credit": {
+          const channel = link.channels.get(frame.chan);
+          if (channel !== undefined && !channel.onCredit(frame.bytes)) {
+            throw new LinkProtocolError({ reason: "credit" });
+          }
+          return;
+        }
+        case "close":
+          return link.channels.get(frame.chan)?.end();
+        case "closePeer":
+          for (const channel of link.channels.values()) {
+            if (channel.peer === frame.peer) channel.end();
+          }
+          return;
+        case "sessions":
+          return runSync(sessions.replace(frame.sessions));
+        case "session":
+          return runSync(sessions.upsert(frame.identity));
+        case "revoked":
+          return runSync(sessions.end(frame.sessionId));
+        case "status":
+          return runSync(Effect.logInfo("Gateway status", frame.status));
+      }
+    };
+
+    const finish = (end: LinkEnd) => {
+      link.shut();
+      Deferred.doneUnsafe(ended, Effect.succeed(end));
+    };
+
+    socket.on("data", (chunk: Buffer) => {
+      try {
+        for (const raw of reader.push(chunk)) {
+          apply(decodeGatewayFrame(raw.type, raw.chan, raw.payload));
+        }
+      } catch (error) {
+        if (!isLinkProtocolError(error)) throw error;
+        finish({ _tag: "Fault", error });
+      }
+    });
+    const closed = () =>
+      finish(
+        reader.pending > 0
+          ? { _tag: "Fault", error: new LinkProtocolError({ reason: "frame_length" }) }
+          : { _tag: "Closed" },
+      );
+    socket.on("error", () => finish({ _tag: "Closed" }));
+    // The gateway's end of the socket closing is the end of the link, half-open or not.
+    socket.on("end", closed);
+    socket.on("close", closed);
+    yield* Effect.addFinalizer(() => Effect.sync(() => link.shut()));
+
+    link.write({
+      type: "hello",
+      server: packageJson.version,
+      op: ORCHESTRATION_PROTOCOL_VERSION,
+      environmentId: yield* environment.getEnvironmentId,
+      name: yield* environmentName,
+    });
+
+    yield* Queue.take(sessions.narrowings).pipe(
+      Effect.tap((narrowing) => Effect.sync(() => link.write(narrowing))),
+      Effect.forever,
+      Effect.forkScoped,
+    );
+    // Display name only: the gateway shows it in pairing links and status.
+    yield* settings.streamChanges.pipe(
+      Stream.map(nameOf),
+      Stream.changes,
+      Stream.runForEach((name) => Effect.sync(() => link.write({ type: "info", name }))),
+      Effect.forkScoped,
+    );
+
+    const end = yield* Deferred.await(ended);
+    if (end._tag === "Fault") {
+      yield* Effect.logError("The gateway link broke its protocol; stopping", {
+        reason: end.error.reason,
+      });
+    } else {
+      yield* Effect.logWarning("The gateway link closed; stopping");
+    }
+    yield* options.onEnd(end);
+    return yield* Effect.never;
+  });
+
+  return GatewayLink.of({ linked: true, run });
+});
+
+const unlinked = GatewayLink.of({
+  linked: false,
+  run: Effect.fn("GatewayLink.run")(function* () {
+    return yield* Effect.never;
+  }),
+});
+
+/** A link over `socket`, for tests and the fake gateway. */
+export const layerSocket = (socket: NodeStream.Duplex, options: GatewayLinkOptions) =>
+  Layer.effect(GatewayLink, make(socket, options));
+
+/** The fd named by F10_GATEWAY_FD; serves nothing without one (dev, non-Linux). */
+export const layer = Layer.effect(
+  GatewayLink,
+  Effect.gen(function* () {
+    const fd = yield* gatewayFd;
+    if (Option.isNone(fd)) return unlinked;
+    const socket = yield* Effect.acquireRelease(
+      Effect.sync(() => new NodeNet.Socket({ fd: fd.value, readable: true, writable: true })),
+      (socket) => Effect.sync(() => socket.destroy()),
+    );
+    return yield* make(socket, {
+      packaged: telemetryChannel !== "dev",
+      // As a SIGTERM would: the server's shutdown path runs, then the gateway restarts it.
+      onEnd: () => Effect.sync(() => void process.emit("SIGTERM")),
+    });
+  }),
+);

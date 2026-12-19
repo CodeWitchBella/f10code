@@ -1,10 +1,7 @@
-// oxlint-disable effecttsgo/node-builtin-import -- The end-to-end case drives the Go test peer as a subprocess and serves a temporary file.
-import * as NodeChildProcess from "node:child_process";
+// oxlint-disable effecttsgo/node-builtin-import -- The cases serve temporary files.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeReadline from "node:readline";
-import * as NodeURL from "node:url";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
@@ -15,7 +12,6 @@ import {
   AuthOrchestrationReadScope,
   type RtcHttpRequestHead,
 } from "@t3tools/contracts";
-import { DEV_RTC_PEER, DEV_RTC_TEST_PEER } from "@t3tools/host-files/manifest";
 import {
   decodeFrame,
   encodeCredit,
@@ -29,8 +25,7 @@ import {
   MAX_OPEN_STREAMS,
   SEND_WINDOW_BYTES,
 } from "@t3tools/shared/rtc/httpChannelFrames";
-import * as ConfigProvider from "effect/ConfigProvider";
-import * as Digest from "effect/crypto/Digest";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -38,13 +33,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import {
-  FetchHttpClient,
-  HttpPlatform,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import { HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -56,8 +45,18 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as RtcHttpServer from "./RtcHttpServer.ts";
-import * as RtcPeers from "./RtcPeers.ts";
+import * as GatewayLink from "../gateway/GatewayLink.ts";
+import { identity, makeFakeGateway } from "../gateway/GatewayLink.testkit.ts";
+import { T_DATA_BIN } from "../gateway/linkFrames.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { WsRpcRoute } from "../wsRpcRoute.ts";
+import { RtcHttpChannel } from "./RtcHttpChannel.ts";
 import { type ChannelResponse, FakeChannel, makeClient } from "./RtcHttpChannel.testkit.ts";
+
+const layerGatewayEnvironment = Layer.mergeAll(
+  ServerEnvironment.layerIdentity,
+  ServerSettings.layerTest(),
+).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-rtc-gateway-test-" })));
 
 const json = (response: ChannelResponse) => JSON.parse(new TextDecoder().decode(response.body));
 const get = (p: string, h: Array<[string, string]> = []): RtcHttpRequestHead => ({
@@ -587,99 +586,61 @@ describe("RtcHttpServer", () => {
   );
 });
 
-const SIDECAR = process.env.F10_RTC_PEER_PATH || NodeURL.fileURLToPath(DEV_RTC_PEER);
-const TEST_PEER =
-  process.env.F10_RTC_PEER_TESTPEER_PATH || NodeURL.fileURLToPath(DEV_RTC_TEST_PEER);
-
-describe("RtcHttpServer over the Pion sidecar", () => {
-  it.effect('fetches a file with Range and uploads a body over a real "http" channel', () =>
-    Effect.gen(function* () {
-      for (const path of [SIDECAR, TEST_PEER]) {
-        if (!NodeFS.existsSync(path)) {
-          return yield* Effect.die(new Error("Run `vp run rtc:peer` (needs Nix) for this test."));
-        }
-      }
-      const child = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          NodeChildProcess.spawn(TEST_PEER, ["-http"], { stdio: ["pipe", "pipe", "inherit"] }),
-        ),
-        (process) => Effect.sync(() => process.kill("SIGKILL")),
-      );
-      const lines = yield* Queue.unbounded<string>();
-      NodeReadline.createInterface({ input: child.stdout }).on("line", (line) =>
-        Queue.offerUnsafe(lines, line),
-      );
-      const next = Effect.fn("testPeer.next")(function* (prefix: string) {
-        for (;;) {
-          const line = yield* Queue.take(lines);
-          if (line.startsWith("error ")) return yield* Effect.die(new Error(line));
-          if (line.startsWith(prefix)) return line.slice(prefix.length);
-        }
-      });
-      const offer = Buffer.from(yield* next("offer "), "base64").toString("utf8");
-      const peers = yield* RtcPeers.RtcPeers;
-      const peer = yield* peers.answer(offer);
-      child.stdin.write(`answer ${Buffer.from(peer.answerSdp).toString("base64")}\n`);
-      const { session } = yield* open();
-      const server = yield* RtcHttpServer.make;
-      yield* Effect.forkScoped(server.serve(peer.http, session), { startImmediately: true });
-      yield* next("http-open");
-
-      const frames = yield* Queue.unbounded<HttpChannelFrame>();
-      yield* next("http-msg-bin ").pipe(
-        Effect.flatMap((b64) => {
-          const frame = decodeFrame(Buffer.from(b64, "base64"));
-          return frame === undefined
-            ? Effect.die(new Error("malformed frame from the server"))
-            : Queue.offer(frames, frame);
-        }),
-        Effect.forever,
-        Effect.forkScoped,
-      );
-      const client = makeClient(
-        (bytes) => child.stdin.write(`http-send-bin ${Buffer.from(bytes).toString("base64")}\n`),
-        frames,
-      );
-
-      const ranged = yield* client.response(
-        client.request(get("/api/assets/x", [["range", "bytes=1000-199999"]])),
-      );
-      assert.strictEqual(ranged.status, 206);
-      assert.include(
-        ranged.headers.map(([name]) => name),
-        "content-range",
-      );
-      assert.deepStrictEqual(ranged.body, ASSET.subarray(1000, 200_000));
-
-      const body = ASSET.subarray(0, 200_000);
-      const uploaded = json(
-        yield* client.response(
-          client.request(
-            {
-              m: "POST",
-              p: "/api/attachments/upload/x",
-              h: [["content-length", String(body.byteLength)]],
-            },
-            body,
+describe("RtcHttpServer over the gateway link", () => {
+  it.effect("serves an http channel as the gateway's session and re-reads its grant", () =>
+    withChannel(
+      Effect.gen(function* () {
+        yield* addRoutes();
+        const fake = yield* makeFakeGateway;
+        const ended = yield* Deferred.make<GatewayLink.LinkEnd>();
+        const link = yield* GatewayLink.GatewayLink.pipe(
+          Effect.provide(
+            GatewayLink.layerSocket(fake.node, {
+              packaged: false,
+              onEnd: (end) => Deferred.succeed(ended, end).pipe(Effect.asVoid),
+            }).pipe(Layer.provide(layerGatewayEnvironment)),
           ),
-        ),
-      );
-      assert.strictEqual(uploaded.size, body.byteLength);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          layer,
-          RtcPeers.layerTest().pipe(
-            Layer.provide(
-              ConfigProvider.layer(ConfigProvider.fromEnvRecord({ F10_RTC_PEER_PATH: SIDECAR })),
-            ),
-            Layer.provide(
-              Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer, Digest.layerWebCrypto),
-            ),
-          ),
-        ),
-      ),
+        );
+        const server = yield* RtcHttpServer.make;
+        yield* Effect.forkScoped(
+          link
+            .run(WsRpcRoute.of({ serve: () => Effect.die("rpc reached") }))
+            .pipe(Effect.provideService(RtcHttpChannel, server)),
+        );
+        fake.hello();
+        fake.open(1, {
+          peer: 1,
+          kind: "http",
+          identity: identity("phone", [AuthOrchestrationReadScope], yield* Clock.currentTimeMillis),
+        });
+        // The gateway's side: what Node sends is drained, and credited, right away.
+        const frames = yield* Queue.unbounded<HttpChannelFrame>();
+        yield* fake.next(T_DATA_BIN).pipe(
+          Effect.flatMap((frame) => {
+            fake.credit(1, frame.payload.byteLength);
+            const decoded = decodeFrame(new Uint8Array(frame.payload));
+            return decoded === undefined
+              ? Effect.die(new Error("malformed frame from the server"))
+              : Queue.offer(frames, decoded);
+          }),
+          Effect.forever,
+          Effect.forkScoped,
+        );
+        const client = makeClient((bytes) => fake.data(1, bytes), frames);
+
+        const projects = json(yield* client.response(client.request(get("/api/projects"))));
+        assert.deepStrictEqual(
+          { sessionId: projects.sessionId, scopes: projects.scopes },
+          { sessionId: "phone", scopes: [AuthOrchestrationReadScope] },
+        );
+        // Larger than the server's send window: it finishes only as CREDIT comes back.
+        const whole = yield* client.response(client.request(get("/api/assets/x")));
+        assert.deepStrictEqual(whole.body, ASSET);
+
+        fake.revoked("phone");
+        const refused = yield* client.response(client.request(get("/api/projects")));
+        assert.strictEqual(refused.status, 401);
+      }),
     ),
   );
 });

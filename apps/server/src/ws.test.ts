@@ -100,9 +100,10 @@ import * as Context from "effect/Context";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.ts";
-import * as RtcSignaling from "./rtc/RtcSignaling.ts";
-import { WsRpcRoute } from "./wsRpcRoute.ts";
-import { DataChannelWebSocket, type DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
+import * as GatewayLink from "./gateway/GatewayLink.ts";
+import { identity as gatewayIdentity, makeFakeGateway } from "./gateway/GatewayLink.testkit.ts";
+import * as GatewaySessions from "./gateway/GatewaySessions.ts";
+import { T_CLOSE, T_DATA_TEXT } from "./gateway/linkFrames.ts";
 import * as Ws from "./ws.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
@@ -1609,26 +1610,9 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-/** An open data channel whose `close` is observable, as the RTC peer sidecar's is. */
-class FakeDataChannel implements DataChannelLike {
-  readyState = "open";
-  bufferedAmount = 0;
-  bufferedAmountLowThreshold = 0;
-  private readonly closeListeners: Array<(event: unknown) => void> = [];
-  send() {}
-  close() {
-    if (this.readyState === "closed") return;
-    this.readyState = "closed";
-    for (const listener of this.closeListeners) listener({});
-  }
-  addEventListener(type: string, listener: (event: unknown) => void) {
-    if (type === "close") this.closeListeners.push(listener);
-  }
-}
-
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 export const layerUnusedConfigRpcServices = Layer.mergeAll(
-  Layer.mock(RtcSignaling.RtcSignaling)({ run: () => Effect.never }),
+  Layer.mock(GatewayLink.GatewayLink)({ linked: false, run: () => Effect.never }),
   Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1838,11 +1822,13 @@ it.live.each([
     }).pipe(Effect.scoped),
 );
 
-it.live("revoking a session closes its live RTC data channel", () =>
+it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked", () =>
   Effect.gen(function* () {
-    const connected = yield* Deferred.make<void>();
-    const revoked = yield* Deferred.make<void>();
-    const disconnected = yield* Deferred.make<void>();
+    const fake = yield* makeFakeGateway;
+    const gatewaySessions = Context.get(
+      yield* Layer.build(GatewaySessions.layer),
+      GatewaySessions.GatewaySessions,
+    );
     const services = Layer.mergeAll(
       layerUnusedConfigRpcServices,
       Layer.mock(ServerBrowser.ServerBrowser)({
@@ -1852,9 +1838,9 @@ it.live("revoking a session closes its live RTC data channel", () =>
       Layer.mock(SessionStore.SessionStore)({
         cookieName: "rtc-revocation-test",
         legacyCookieName: undefined,
-        markConnected: () => Deferred.succeed(connected, undefined),
-        markDisconnected: () => Deferred.succeed(disconnected, undefined),
-        awaitInvalidation: () => Deferred.await(revoked),
+        markConnected: () => Effect.void,
+        markDisconnected: () => Effect.void,
+        awaitInvalidation: (sessionId) => gatewaySessions.awaitInvalidation(sessionId),
       }),
       Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: process.cwd() }),
@@ -1869,41 +1855,53 @@ it.live("revoking a session closes its live RTC data channel", () =>
       ProviderInstallationGate.layer,
       FetchHttpClient.layer,
     );
-    const context = yield* Layer.build(
+    yield* Layer.build(
       HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
         Layer.provideMerge(
           NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
+        ),
+        Layer.provide(
+          GatewayLink.layerSocket(fake.node, { packaged: false, onEnd: () => Effect.void }).pipe(
+            Layer.provide(Layer.succeed(GatewaySessions.GatewaySessions, gatewaySessions)),
+            Layer.provide(
+              Layer.mock(ServerEnvironment.ServerEnvironmentIdentity)({
+                getEnvironmentId: Effect.succeed(EnvironmentId.make("environment-test")),
+              }),
+            ),
+            Layer.provide(ServerSettings.layerTest()),
+          ),
         ),
         Layer.provide(services),
         Layer.provide(layerConfigSources),
       ),
     );
-    const route = Context.get(context, WsRpcRoute);
-    const channel = new FakeDataChannel();
-    const socket = new DataChannelWebSocket(channel);
-    const served = yield* route
-      .serve(
-        RtcSignaling.rtcWsRequest(
-          `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
-          socket,
-        ),
-        Effect.succeed({
-          sessionId: AuthSessionId.make("rtc-revocation-test"),
-          subject: "one-time-token",
-          method: "dpop-access-token",
-          scopes: [],
-          proofKeyThumbprint: "rtc1:revocation-test",
-        }),
-      )
-      .pipe(Effect.scoped, Effect.forkChild);
-    yield* Deferred.await(connected);
-    assert.equal(channel.readyState, "open");
+    fake.hello();
+    fake.open(1, {
+      peer: 1,
+      kind: "rpc",
+      identity: gatewayIdentity("phone", [AuthOrchestrationReadScope], Date.UTC(2100, 0, 1)),
+      query: `${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
+    });
+    const reply = Effect.fn("reply")(function* (requestId: string) {
+      while (true) {
+        const text = new TextDecoder().decode((yield* fake.next(T_DATA_TEXT)).payload);
+        if (text.includes(`"requestId":"${requestId}"`)) return text;
+      }
+    });
+    const request = (id: string, tag: string, payload: unknown) =>
+      fake.data(1, JSON.stringify({ _tag: "Request", id, tag, payload, headers: [] }));
 
-    yield* Deferred.succeed(revoked, undefined);
-    yield* Fiber.join(served);
-    yield* Deferred.await(disconnected);
-    assert.equal(channel.readyState, "closed");
-    assert.equal(socket.readyState, 3);
+    // Needs access:write, which the identity doesn't hold.
+    request("1", WS_METHODS.authRevokeClient, { sessionId: "laptop" });
+    assert.include(yield* reply("1"), "EnvironmentAuthorizationError");
+    // Needs orchestration:read, which it holds.
+    request("2", WS_METHODS.rtcSubscribeStatus, {});
+    const status = yield* reply("2");
+    assert.include(status, '"subscription":"off"');
+    assert.notInclude(status, "EnvironmentAuthorizationError");
+
+    fake.revoked("phone");
+    assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);
   }).pipe(Effect.scoped),
 );
 

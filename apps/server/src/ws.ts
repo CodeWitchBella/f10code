@@ -2,6 +2,8 @@ import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
+  RtcSignalingError,
+  type RtcSignalingStatus,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
@@ -249,7 +251,8 @@ import { makePrepareTerminalLaunch } from "./workspace/restoreMissingWorktree.ts
 import * as SandboxMode from "./sandboxMode.ts";
 import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtocol.ts";
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
-import * as RtcSignaling from "./rtc/RtcSignaling.ts";
+import * as GatewayLink from "./gateway/GatewayLink.ts";
+import { isRtcWsRequest } from "./rtc/RtcWsRequest.ts";
 import { RtcHttpChannel } from "./rtc/RtcHttpChannel.ts";
 import * as RtcHttpServer from "./rtc/RtcHttpServer.ts";
 import { WsRpcRoute } from "./wsRpcRoute.ts";
@@ -355,6 +358,14 @@ import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
+/** Node no longer signals: the gateway does, and reports its status over f10-auth. */
+const RTC_SIGNALING_IN_GATEWAY: RtcSignalingStatus = {
+  enabled: false,
+  configured: false,
+  subscription: "off",
+  mailboxes: 0,
+  liveChannels: 0,
+};
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
   Orchestrator.OrchestratorThreadAlreadyExistsError,
@@ -2220,7 +2231,6 @@ export const layerWsRpc = (
       const hostResources = yield* HostResources.HostResources;
       const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
-      const rtcSignaling = yield* RtcSignaling.RtcSignaling;
       // Webhook URLs start agents; expose them only to operate-scoped sessions while keeping tasks readable.
       const withVisibleWebhookUrls = (result: ScheduledTaskListResult): ScheduledTaskListResult =>
         currentSession.scopes.includes(AuthOrchestrationOperateScope)
@@ -4745,9 +4755,13 @@ export const layerWsRpc = (
               Stream.concat(Stream.make(latest), changes),
             ),
           ),
-        [WS_METHODS.rtcCreatePairingLink]: (input) => rtcSignaling.createPairingLink(input),
-        [WS_METHODS.rtcTestSignaling]: (_input) => rtcSignaling.testSignaling(),
-        [WS_METHODS.rtcSubscribeStatus]: (_input) => rtcSignaling.status,
+        // Handled by the gateway over f10-auth; these go when the clients stop calling them.
+        [WS_METHODS.rtcCreatePairingLink]: (_input) =>
+          Effect.fail(new RtcSignalingError({ reason: "unavailable" })),
+        [WS_METHODS.rtcTestSignaling]: (_input) =>
+          Effect.fail(new RtcSignalingError({ reason: "unavailable" })),
+        [WS_METHODS.rtcSubscribeStatus]: (_input) =>
+          Stream.concat(Stream.make(RTC_SIGNALING_IN_GATEWAY), Stream.never),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
       const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
@@ -4781,7 +4795,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
-    const rtcSignaling = yield* RtcSignaling.RtcSignaling;
+    const gatewayLink = yield* GatewayLink.GatewayLink;
     const sql = yield* SqlClient.SqlClient;
     // Untraced like the route it was: the HTTP request span already covers it.
     const serve = Effect.fnUntraced(
@@ -4865,7 +4879,7 @@ export const layer = Layer.unwrap(
               reportProfiles,
               readSettingsClient(url.value),
               // RTC is end to end, so it gets the direct cap too (no relay body limit).
-              isDirectRouteRequest(request) || RtcSignaling.isRtcWsRequest(request)
+              isDirectRouteRequest(request) || isRtcWsRequest(request)
                 ? {
                     maxUploadBytes: PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES,
                     ...(isTailscalePeerRequest(request) ? { tailscalePeer: true as const } : {}),
@@ -4905,7 +4919,6 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
-              Layer.provide(Layer.succeed(RtcSignaling.RtcSignaling, rtcSignaling)),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
@@ -4981,12 +4994,12 @@ export const layer = Layer.unwrap(
         }),
       ),
       Layer.succeed(WsRpcRoute, route),
-      // RTC data channels run this route and the router, so signaling starts where they exist.
+      // Gateway channels run this route and the router, so the link starts where they exist.
       Layer.effectDiscard(
         Effect.gen(function* () {
           const httpChannel = yield* RtcHttpServer.make;
           yield* Effect.forkScoped(
-            rtcSignaling.run(route).pipe(Effect.provideService(RtcHttpChannel, httpChannel)),
+            gatewayLink.run(route).pipe(Effect.provideService(RtcHttpChannel, httpChannel)),
           );
         }),
       ),
