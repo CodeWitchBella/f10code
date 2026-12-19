@@ -1,0 +1,56 @@
+{
+  "about": "Written by packages/shared/src/rtc/gatewayFixtures.test.ts; read by gateway/tests/vectors.rs.",
+  "env": "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b",
+  "now": 1800000000000,
+  "code": "23456789ABCD",
+  "keys": {
+    "environment": {
+      "sig": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "XpgOs4txM389ZceahRAQmKonPBPhITY-xoGIQTpj3rPfluEr_ASknJzWuwb0cV1h",
+        "y": "tUWciubmxlXEYa4wxjS80mvX6gEy-L8HC-Rv1ztRDlsrUCZ-0No-9KBVXbRiM-0f",
+        "d": "JMcBsykGHbzDCsg0nudEYb7beEAZW94UcqWi7lKx08vERWWTrrQcdehxFQq4cHYC"
+      },
+      "kem": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "e8JIWEUa0IukXTP9nQZke4iRt77k2CqXo3r1Bcy6LMfG75jDjOR4EtM-btmZDssQ",
+        "y": "-Ihtprhs0DIsqy-CdyZBy8MeKe3_WrUApCag6c3rEe_ebTOBXpgyF_yuzSG01Bjm",
+        "d": "n4LQUqLfs6pyvvkgJW2pHhoQCgvY_Vh8U59Q3sydL8jPCYCRJQMuqN6csdIaF8n1"
+      }
+    },
+    "client": {
+      "sig": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "2A_hEr6UgNQ1FswUjYw-OmaXcfuVze2DeB4TgiPaMIEzG7Kp_fPMb3dZT2xHxYc1",
+        "y": "HQbZjnPYf_FK5biKIpcfuWH3CFs4ooSqs-b_K7zJKhUlYBoMWb9lOgVLvGeMX9ZY",
+        "d": "8dIKbkLVbC8l5qE0udW_fYlBLoOVjNxSWfB5atxYdBbHKs-zraWI6xKuY9FRx8ea"
+      },
+      "kem": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "qYvj-E2OCPted7NyXXXhUqq4XvhromxVvOxY-ZuASAPS5MjI-6bbTd5_KrkRzu_9",
+        "y": "5NuUxKYGmIc0nc68n0Zyg0gUBzC68Qy1JrnawHtzG5GfzW6MU2oQVb65QVimLymM",
+        "d": "D8Tk8zEvD_lzINie710zr5uDraWLraG6Tw5OEBOOM0-y56jj2n8lG1EjsA1Bt5dP"
+      }
+    }
+  },
+  "frames": {
+    "pairOffer": "AQTvaipsm3zk_6gSa94x2MwIHpifGNgsNF-HLNPfeaVBtf9Kh_4KtiMTbe4K8d56kGFAVyWwBpv19OeB-XNiXvVzu7Ygb5j75s9784efqLw3j8GVgTDX_LMOBkigeMiifUA8ybDosB9EFZ2QarIe8Aq1LDgSydAecu6kk5bEAK-2B0-JNBLy8f3G-Pw7vLY8L_mur-sHGtfcvsHHKbcf0sxZbRiyQ9dP59ePclx94x0zXb1e0RdXtbnXd53D3ZWEHCdooMOt9sVWezyyH8tjoCsZFMK_zS2CFufvLuvWO0glQRTHCI7Ejr9-JBZnW55N-Z1gxbYLR0V2STjRJCy-NVuQvFiAfYwrolbT174qTZLqJ7qQfsNodBBFmi0YqGydJiD-ztHr893hXtpO9ldwYIAhbPLCz0Db3iHPDFrXc1-QCaZwISb69ER4cw8CMAxNc5lrZCl_ZWR5ggjrwlMLLy5JpIGDVn6fYEow5SmoEo6EzNzc4PFrfYQlO2gBKYIW8S4nOhslq3u9PZO7_82RumuCRokt4adj7Chl8H6vmbjLnYMnP3TyifAn_NeljKf90BEpvQaMw-nXvSppWn5kj296QkjljzE1H8d3nZvidKx_LCSaLz9alt-ymCpyzU3NHSqUviVohH-4m7XQEeg7_piYsZ06PTDX9vXnntCc0hLrFZBM4foIlUuyqerKHqThKc5y1sVp3TrZLo3IXtxXz2nUU4QjuHP41owQZruDfUBgBEOY2gmpgB34ufSrJQQHHcURPysoxIU2BIXcOzTeJf-Un8pSRTrnYj_5Wn9lCS3Vk6aoUjNMg0GdBLOV4ZwMhUw820h81M3BmzAGstb_COkVh_u7-AWzGLQpMXxhRyF3VkXQ71zLCjaSF794-93R6u7hzZjDfSlxHZ8oNB_pZ2R0wXgbmfw9peY6PK0E2i79EQNZ7M3-56AYympORlPAavkt6MWKGQ5ai5mDSM643-vxfOR76moZeXC1iRIhqsY6QPecuoT_3jfSCZS5ZlOAhH9nUBRhB1wsJXYpeKCo76YzCl8H7LUv0nU89hArBT7EO8MjCveOl6r4lpUE3ATwyxN_tx3Kgs8mmFM-8HjpbXR1JdHcN_8lLlsSkOqFYZbn",
+    "offer": "AQSoku50fiwGCuyXUDYBNfGpEH8P_rmdK_36LfHjiafc5aDoVHLl4-5CtMoOYtP7kJS3jnAb9HMmCQtbugFgOEZwFte_MLQ__Xctx-JIR9NGDmyen8EwXoTgAR6O71dvORS7SvHVxsyCbG7TgisJiAl9zsYilDCGX0Yz8zFiVJuVsMuSvRWDKl2fAzbwzmQ4j6UrROSr4qhk27ZdXLtdDNAmPK3tcxXVtMXtNiIBhcF8_65m25iEPkvdd-nyA5jH3J1bZAg0zHaW37wxNmR-iPXJUtWB3-56gMRN0G9oQ7aNJkRzdj2UPP3Z7b6ViwQwKhYKs7Reu_JARW_67iXme-HTz2jGuxzd-ELwXt0hYMzE3hUDWIMOM1ygkoULwQKvDu9TZZK--SPVmaAXkGp316su4pfdw3ypHEWBY_kbrIAEyrqzFgl8Kg9MMPkERxvp7WNrz5fIWuF9xBUUYM_thNO_m_PEoql6Pj8FTnvXlytUh8t430jNfErcE7pfZCWmEe9fZY4xrYicXRXcMmxha49Gm-Fz4Qd8kfRhDHj3EzopDAvGMOAxBs6O_As_TtwPVtz6AzvoZMD85nP1QGejoOyPgVnCeAzM4g8Sx5DiZe7_rW4QujQJXwG7t0ZL-uB8a-niKKfJyJMbAnTrbM2lQ0zI"
+  },
+  "link": {
+    "webAppUrl": "https://F10.example.com:443/app",
+    "fragment": {
+      "token": "23456789ABCD",
+      "env": "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b",
+      "sig": "A16YDrOLcTN_PWXHmoUQEJiqJzwT4SE2PsaBiEE6Y96z35bhK_wEpJyc1rsG9HFdYQ",
+      "kem": "AnvCSFhFGtCLpF0z_Z0GZHuIkbe-5Ngql6N69QXMuizHxu-Yw4zkeBLTPm7ZmQ7LEA",
+      "nt": "https://ntfy.example.com",
+      "mb": "f10-in-test-0TEnl1JsFC8z06FmXGLDog"
+    },
+    "url": "https://f10.example.com/app/pair#token=23456789ABCD&env=6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b&sig=A16YDrOLcTN_PWXHmoUQEJiqJzwT4SE2PsaBiEE6Y96z35bhK_wEpJyc1rsG9HFdYQ&kem=AnvCSFhFGtCLpF0z_Z0GZHuIkbe-5Ngql6N69QXMuizHxu-Yw4zkeBLTPm7ZmQ7LEA&nt=https://ntfy.example.com&mb=f10-in-test-0TEnl1JsFC8z06FmXGLDog"
+  }
+}
