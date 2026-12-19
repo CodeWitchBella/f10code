@@ -41,9 +41,18 @@ export function runServicePreflight(input: {
   readonly databasePath: string;
   readonly launcherProtocol: number;
   readonly version?: string;
+  /** This build serves only under f10-gateway, and the installed service does not start one. */
+  readonly needsGateway?: boolean;
 }): ServicePreflightResult {
   const version = input.version ?? packageJson.version;
   const { launcherProtocol } = input;
+  if (input.needsGateway === true) {
+    return {
+      status: "blocked",
+      version,
+      reason: `t3@${version} runs only under f10-gateway, which the installed service does not start. In a terminal on the server machine, run \`${CLI_COMMAND} service install\`, then update again.`,
+    };
+  }
   if (!isSupportedLauncherProtocol(launcherProtocol)) {
     return {
       status: "blocked",
@@ -126,6 +135,8 @@ export const runStagedServicePreflight = Effect.fn("cloud.service_preflight.run_
     readonly targetVersion: string;
     readonly databasePath: string;
     readonly launcherProtocol: SupportedLauncherProtocol;
+    /** The service unit starts f10-gateway (or this update installs one that does). */
+    readonly underGateway: boolean;
   }) {
     const step = "running the staged service preflight";
     const command = pinnedRuntimeCommand(input.runtime);
@@ -139,6 +150,8 @@ export const runStagedServicePreflight = Effect.fn("cloud.service_preflight.run_
           input.databasePath,
           "--launcher-protocol",
           String(input.launcherProtocol),
+          // Only when set: runtimes from before the gateway don't know the flag.
+          ...(input.underGateway ? ["--under-gateway"] : []),
         ],
         timeout: PREFLIGHT_TIMEOUT,
       })
