@@ -145,6 +145,21 @@ fn stub_node() {
                             );
                         }
                         Some("exit") => std::process::exit(0),
+                        // An agent inside Node trying to mint a link (r5 P11).
+                        Some("pair") => {
+                            let out = Command::new(std::env::var("F10_STUB_GATEWAY").unwrap())
+                                .args(["pair", "--json", "--state"])
+                                .arg(std::env::var("F10_STUB_STATE").unwrap())
+                                .output()
+                                .unwrap();
+                            append(
+                                &log,
+                                &json!({"ev": "pair", "ok": out.status.success(),
+                                    "stdout": String::from_utf8_lossy(&out.stdout),
+                                    "stderr": String::from_utf8_lossy(&out.stderr)}),
+                            );
+                            write_frame(&mut socket, raw.kind, raw.chan, b"paired?");
+                        }
                         Some(what) => hostile(&mut socket, what, &session),
                         None => write_frame(&mut socket, raw.kind, raw.chan, &raw.payload),
                     }
@@ -202,12 +217,19 @@ impl Gateway {
     }
 
     fn start_in(dir: &Path, modes: &str) -> Gateway {
+        Gateway::start_with(dir, modes, &[], &[])
+    }
+
+    /// `run` flags before `--` and extra environment (the gateway passes it on to Node).
+    fn start_with(dir: &Path, modes: &str, flags: &[&str], env: &[(&str, &Path)]) -> Gateway {
         let dir = dir.to_path_buf();
         let (main, theirs) = UnixStream::pair().unwrap();
         let theirs_fd = theirs.as_raw_fd();
         let mut command = Command::new(env!("CARGO_BIN_EXE_f10-gateway"));
         command
-            .args(["run", "--link-fd", "8", "--parent-fd", "9", "--state"])
+            .args(["run", "--link-fd", "8", "--parent-fd", "9"])
+            .args(flags)
+            .arg("--state")
             .arg(dir.join("gateway"))
             .arg("--node-state")
             .arg(dir.join("userdata"))
@@ -216,6 +238,9 @@ impl Gateway {
             .args(["--exact", "stub_node", "--nocapture", "--test-threads=1"])
             .env(MODE, modes)
             .env(LOG, dir.join("stub.log"))
+            .env("F10_STUB_GATEWAY", env!("CARGO_BIN_EXE_f10-gateway"))
+            .env("F10_STUB_STATE", dir.join("gateway"))
+            .envs(env.iter().map(|(k, v)| (*k, *v)))
             .stdout(Stdio::null())
             .stderr(fs::File::create(dir.join("gateway.log")).unwrap());
         // SAFETY: dup2 between fork and exec.
@@ -760,6 +785,13 @@ fn ntfy_dial_over_podman() {
     ntfy::dial();
 }
 
+/// Ignored, as above: `settings.test` over f10-auth against a local ntfy with the spec's ACLs.
+#[test]
+#[ignore]
+fn settings_test_over_podman() {
+    ntfy::settings_test();
+}
+
 mod ntfy {
     use super::*;
     use f10_gateway::store::Subject;
@@ -970,6 +1002,47 @@ mod ntfy {
         assert_eq!(open["json"]["identity"]["subject"], "device");
     }
 
+    pub fn settings_test() {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("run")
+            .join("settings_test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("userdata")).unwrap();
+        let prefix = "s6test";
+        let (_container, port, token) = ntfy_up(&dir, prefix);
+        let mut gw = Gateway::start_in(&dir, "echo");
+        gw.node_ready();
+        let window = pair_window(&mut gw);
+        let mut admin = AuthPeer::connect(&mut gw, &window);
+        admin.ok(
+            "settings.update",
+            json!({"remoteEnabled": true, "ntfyUrl": format!("http://127.0.0.1:{port}"),
+                "ntfyToken": token, "topicPrefix": prefix, "webAppUrl": "https://app.example.org/"}),
+        );
+        let result = admin.ok("settings.test", json!({}));
+        let checks = result["checks"].as_array().unwrap();
+        assert_eq!(checks.len(), 9, "{result}");
+        assert!(checks.iter().all(|c| c["ok"] == true), "{result}");
+        // A wrong token: the environment can't read its mailboxes nor write replies.
+        admin.ok(
+            "settings.update",
+            json!({"ntfyToken": "tk_wrongwrongwrongwrongwrongwr"}),
+        );
+        let result = admin.ok("settings.test", json!({}));
+        let failed: Vec<&Value> = result["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["ok"] == false)
+            .map(|c| &c["id"])
+            .collect();
+        assert!(
+            failed.contains(&&json!("env-subscribe"))
+                && failed.contains(&&json!("env-publish-reply")),
+            "{result}"
+        );
+    }
+
     /// Subscribes to `topic` (ntfy keeps nothing, so before the offer goes out), then publishes
     /// `frame` to `to` and returns the first message's frame.
     fn exchange(ntfy_url: &str, topic: &str, to: &str, frame: &[u8]) -> Vec<u8> {
@@ -996,4 +1069,757 @@ mod ntfy {
             .unwrap();
         reply.join().unwrap()
     }
+}
+
+// ---- f10-auth, the admin socket and the bootstrap rule (S6) --------------------------------------
+
+/// `f10-gateway <args> --state <this gateway's state>`: (success, stdout, stderr).
+fn cli(gw: &Gateway, args: &[&str], stdin: Option<&str>) -> (bool, String, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
+        .args(args)
+        .arg("--state")
+        .arg(gw.dir.join("gateway"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.unwrap_or("").as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.success(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+fn cli_ok(gw: &Gateway, args: &[&str]) -> String {
+    let (ok, stdout, stderr) = cli(gw, args, None);
+    assert!(ok, "{args:?}: {stderr}\n{}", gw.log());
+    stdout
+}
+
+/// The `#token=…&mb=…` fields of a pairing link.
+fn link_field(url: &str, key: &str) -> String {
+    let fragment = url.split_once('#').unwrap().1;
+    fragment
+        .split('&')
+        .find_map(|kv| kv.strip_prefix(&format!("{key}=")))
+        .unwrap()
+        .to_owned()
+}
+
+/// Pairs a new window over the parent fd with a link's code and mailbox (any subject).
+fn pair_with(gw: &mut Gateway, code: &str, topic: &str) -> Result<Window, String> {
+    let env = gw.env_keys();
+    let keys = EnvironmentKeys::generate().unwrap();
+    let client = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
+    let payload = offer_payload(&keys, MessageType::PairOffer, &client.offer);
+    let psk = pairing_psk(code);
+    let frame = checks::seal_payload(
+        ENV_ID,
+        MessageType::PairOffer,
+        &payload,
+        &keys.kid,
+        &keys.sig,
+        &env,
+        Some(&psk),
+    )
+    .unwrap();
+    let reply =
+        gw.request(json!({"op": "signal", "topic": topic, "body": encode_body(&frame).unwrap()}));
+    let Some(body) = reply["body"].as_str() else {
+        return Err(format!("no pair-answer: {reply}"));
+    };
+    let answer = checks::open_answer(
+        &decode_body(body).unwrap(),
+        ENV_ID,
+        MessageType::PairAnswer,
+        &keys.kem,
+        &env,
+        Some(&psk),
+        now_ms(),
+    )
+    .unwrap();
+    if let Some(error) = answer.error {
+        return Err(error);
+    }
+    Ok(Window {
+        keys,
+        env,
+        mailbox: answer.mb.unwrap(),
+    })
+}
+
+fn session_of(gw: &Gateway, window: &Window) -> String {
+    gw.state()["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["kid"] == window.keys.kid)
+        .unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A connected client with its `f10-auth` channel open.
+struct AuthPeer {
+    client: Client,
+    ch: ChannelId,
+    next: u64,
+}
+
+impl AuthPeer {
+    fn connect(gw: &mut Gateway, window: &Window) -> AuthPeer {
+        let mut client = connect(gw, window);
+        let ch = client.open("f10-auth", "", true);
+        assert!(
+            common::pump_client(&mut client, Duration::from_secs(10), |c| c
+                .opened("f10-auth")),
+            "f10-auth never opened\n{}",
+            gw.log()
+        );
+        AuthPeer {
+            client,
+            ch,
+            next: 0,
+        }
+    }
+
+    fn messages(&self) -> Vec<Value> {
+        self.client
+            .received(self.ch)
+            .iter()
+            .map(|m| serde_json::from_slice(m).unwrap())
+            .collect()
+    }
+
+    fn events(&self, kind: &str) -> Vec<Value> {
+        self.messages()
+            .into_iter()
+            .filter(|m| m["ev"] == kind)
+            .collect()
+    }
+
+    fn send_raw(&mut self, text: &str) {
+        assert!(self.client.send(self.ch, false, text.as_bytes()));
+    }
+
+    /// The response to `id`, or None within `window`.
+    fn response(&mut self, id: u64, window: Duration) -> Option<Value> {
+        let found = |c: &Client, ch| {
+            c.received(ch)
+                .iter()
+                .any(|m| serde_json::from_slice::<Value>(m).unwrap()["id"] == json!(id))
+        };
+        let ch = self.ch;
+        common::pump_client(&mut self.client, window, |c| found(c, ch));
+        self.messages().into_iter().find(|m| m["id"] == json!(id))
+    }
+
+    fn call(&mut self, op: &str, args: Value) -> Value {
+        self.next += 1;
+        let id = self.next;
+        self.send_raw(&json!({"v": 1, "id": id, "op": op, "args": args}).to_string());
+        self.response(id, Duration::from_secs(20))
+            .unwrap_or_else(|| panic!("no response to {op}"))
+    }
+
+    fn ok(&mut self, op: &str, args: Value) -> Value {
+        let response = self.call(op, args);
+        assert_eq!(response["ok"], true, "{op}: {response}");
+        response["result"].clone()
+    }
+
+    fn code(&mut self, op: &str, args: Value) -> String {
+        let response = self.call(op, args);
+        assert_eq!(response["ok"], false, "{op}: {response}");
+        response["error"]["code"].as_str().unwrap().to_owned()
+    }
+
+    /// P4: a revoked session's channel is gone; a request racing the revoke may get `forbidden`,
+    /// never a result.
+    fn unanswered(&mut self, op: &str) -> bool {
+        self.next += 1;
+        let id = self.next;
+        self.client.send(
+            self.ch,
+            false,
+            json!({"v": 1, "id": id, "op": op}).to_string().as_bytes(),
+        );
+        match self.response(id, Duration::from_secs(3)) {
+            None => true,
+            Some(response) => response["error"]["code"] == "forbidden",
+        }
+    }
+
+    fn closed(&mut self, window: Duration) -> bool {
+        let ch = self.ch;
+        common::pump_client(&mut self.client, window, |c| {
+            c.events
+                .iter()
+                .any(|e| matches!(e, common::CEv::Close(id) if *id == ch))
+        })
+    }
+}
+
+const READY: &[(&str, &str)] = &[
+    ("remote-enabled", "true"),
+    // Loopback http is allowed; no token, so nothing subscribes (no ntfy in the sandbox).
+    ("ntfy-url", "http://127.0.0.1:9"),
+    ("topic-prefix", "s6test"),
+    ("web-app-url", "https://app.example.org/f10"),
+];
+
+/// `pair/devices/revoke/config/status` against a running gateway, as a host terminal runs them.
+#[test]
+fn admin_cli_against_a_running_gateway() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("admin_cli");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    // P10: Node's settings are not the gateway's.
+    fs::write(
+        dir.join("userdata/settings.json"),
+        r#"{"rtcSignaling":{"webAppUrl":"https://evil.example","ntfyUrl":"https://evil.example"}}"#,
+    )
+    .unwrap();
+    let mut gw = Gateway::start_in(&dir, "echo");
+    gw.node_ready();
+
+    let status: Value = serde_json::from_str(&cli_ok(&gw, &["status", "--json"])).unwrap();
+    assert_eq!(status["fence"], "none");
+    assert_eq!(status["enabled"], false);
+    assert_eq!(status["gatewayVersion"], env!("CARGO_PKG_VERSION"));
+    let (ok, _, stderr) = cli(&gw, &["pair", "--json"], None);
+    assert!(!ok && stderr.contains("unavailable"), "{stderr}");
+
+    for (key, value) in READY {
+        cli_ok(&gw, &["config", "set", key, value]);
+    }
+    let (ok, _, stderr) = cli(&gw, &["config", "set", "ntfy-token", "tk_x"], None);
+    assert!(!ok && stderr.contains("--stdin"), "{stderr}");
+    let (ok, stdout, stderr) = cli(
+        &gw,
+        &["config", "set", "ntfy-token", "--stdin"],
+        Some("tk_secret\n"),
+    );
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("ntfy-token = (set)") && !stdout.contains("tk_secret"));
+    let (ok, _, stderr) = cli(
+        &gw,
+        &["config", "set", "web-app-url", "http://evil.example"],
+        None,
+    );
+    assert!(!ok && stderr.contains("(invalid)"), "{stderr}");
+    // Clear the token again: without ntfy nothing must try to subscribe.
+    cli(&gw, &["config", "set", "ntfy-token", "--stdin"], Some(""));
+    let config = cli_ok(&gw, &["config", "get"]);
+    assert!(
+        config.contains("web-app-url = https://app.example.org/f10"),
+        "{config}"
+    );
+    assert!(config.contains("ntfy-token = (not set)"), "{config}");
+
+    let pair = cli_ok(
+        &gw,
+        &[
+            "pair",
+            "--json",
+            "--ttl",
+            "30m",
+            "--label",
+            "Phone",
+            "--scopes",
+            "orchestration:read,access:read",
+        ],
+    );
+    let pair: f10_gateway::cli::json::PairJson = serde_json::from_str(&pair).unwrap();
+    assert!(
+        pair.url
+            .starts_with("https://app.example.org/f10/pair#token="),
+        "P10: the gateway's web app URL, never Node's: {}",
+        pair.url
+    );
+    let devices: Value = serde_json::from_str(&cli_ok(&gw, &["devices", "--json"])).unwrap();
+    let links = devices["pairingLinks"].as_array().unwrap();
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0]["id"], pair.pairing_link_id);
+    assert_eq!(links[0]["subject"], "cli");
+    assert_eq!(links[0]["label"], "Phone");
+
+    // The link pairs a device (over the parent fd here), which the CLI lists and revokes.
+    let code = link_field(&pair.url, "token");
+    let mb = link_field(&pair.url, "mb");
+    let phone = pair_with(&mut gw, &code, &mb).unwrap();
+    let phone_session = session_of(&gw, &phone);
+    let text = cli_ok(&gw, &["devices"]);
+    assert!(
+        text.contains(&phone_session) && text.contains("Phone"),
+        "{text}"
+    );
+    let text = cli_ok(&gw, &["revoke", &phone_session]);
+    assert!(text.contains("Revoked device"), "{text}");
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter()
+            .any(|e| e["type"] == link::T_REVOKED && e["json"]["sessionId"] == phone_session)
+    });
+    let (ok, _, stderr) = cli(&gw, &["revoke", &phone_session], None);
+    assert!(!ok && stderr.contains("(invalid)"), "{stderr}");
+    let second: f10_gateway::cli::json::PairJson =
+        serde_json::from_str(&cli_ok(&gw, &["pair", "--json"])).unwrap();
+    cli_ok(&gw, &["revoke", &second.pairing_link_id]);
+    let devices: Value = serde_json::from_str(&cli_ok(&gw, &["devices", "--json"])).unwrap();
+    assert_eq!(devices["pairingLinks"], json!([]));
+    assert_eq!(devices["clientSessions"], json!([]));
+
+    // Status text and JSON agree with the settings.
+    let status: Value = serde_json::from_str(&cli_ok(&gw, &["status", "--json"])).unwrap();
+    assert_eq!(status["enabled"], true);
+    assert_eq!(status["configured"], false, "no token");
+    assert!(cli_ok(&gw, &["status"]).contains("remote access: unconfigured"));
+
+    // With no gateway for a state dir: a clear message.
+    let other = dir.join("nobody");
+    fs::create_dir_all(&other).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
+        .args(["status", "--json", "--state"])
+        .arg(&other)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("F10 is not running"));
+    assert!(gw.alive());
+}
+
+/// The desktop bootstrap (DECISIONS round 5): allowed while no device is live or every live device
+/// is a desktop; refused once a remote device is paired; allowed again after it is revoked.
+#[test]
+fn bootstrap_only_under_the_rule() {
+    let mut gw = Gateway::start("bootstrap_rule", "echo");
+    gw.node_ready();
+    let first = pair_window(&mut gw);
+    // The label Electron main sent names the device.
+    let device = &gw.state()["devices"][0];
+    assert_eq!(device["subject"], "desktop");
+    assert_eq!(device["label"], "Test window");
+    let _second = pair_window(&mut gw);
+    for (key, value) in READY {
+        cli_ok(&gw, &["config", "set", key, value]);
+    }
+    let pair: f10_gateway::cli::json::PairJson =
+        serde_json::from_str(&cli_ok(&gw, &["pair", "--json"])).unwrap();
+    // An open link alone doesn't block the bootstrap; a paired remote device does.
+    assert!(gw.request(json!({"op": "bootstrap"}))["link"].is_object());
+    let phone = pair_with(
+        &mut gw,
+        &link_field(&pair.url, "token"),
+        &link_field(&pair.url, "mb"),
+    )
+    .unwrap();
+    let reply = gw.request(json!({"op": "bootstrap", "label": "Another"}));
+    assert_eq!(reply["error"], "devices_exist", "{reply}");
+    cli_ok(&gw, &["revoke", &session_of(&gw, &phone)]);
+    assert!(gw.request(json!({"op": "bootstrap"}))["link"].is_object());
+    let _ = first;
+}
+
+/// r5 P1–P13 over a real str0m client: f10-auth is answered by the gateway, never Node.
+#[test]
+fn f10_auth_p1_to_p13() {
+    let mut gw = Gateway::start("f10_auth", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    let desktop_session = session_of(&gw, &window);
+    let mut admin = AuthPeer::connect(&mut gw, &window);
+
+    // Settings through f10-auth.
+    let mut patch = serde_json::Map::new();
+    patch.insert("remoteEnabled".into(), json!(true));
+    patch.insert("ntfyUrl".into(), json!("http://127.0.0.1:9"));
+    patch.insert("topicPrefix".into(), json!("s6test"));
+    patch.insert("webAppUrl".into(), json!("https://app.example.org/f10"));
+    let settings = admin.ok("settings.update", Value::Object(patch));
+    assert_eq!(settings["webAppUrl"], "https://app.example.org/f10");
+    assert_eq!(settings["topicPrefixLocked"], false);
+    // P9: URL rules.
+    assert_eq!(
+        admin.code(
+            "settings.update",
+            json!({"webAppUrl": "http://evil.example"})
+        ),
+        "invalid"
+    );
+
+    // Subscriptions: one per kind, a repeat answers a fresh snapshot.
+    let snapshot = admin.ok("access.subscribe", json!({}));
+    assert_eq!(snapshot["clientSessions"][0]["current"], true);
+    let status = admin.ok("status.subscribe", json!({}));
+    assert_eq!(status["fence"], "none");
+    assert_eq!(status["gatewayVersion"], env!("CARGO_PKG_VERSION"));
+
+    // A reader (no access:write) and a writer (access:write, not terminal:operate).
+    let reader_link = admin.ok(
+        "pairing.create",
+        json!({"scopes": ["orchestration:read", "access:read"], "label": "Reader", "ttlMinutes": 30}),
+    );
+    let url = reader_link["url"].as_str().unwrap().to_owned();
+    assert!(url.starts_with("https://app.example.org/f10/pair#"));
+    // The access subscription hears the new link once.
+    let ok = common::pump_client(&mut admin.client, Duration::from_secs(5), |_| false);
+    assert!(!ok);
+    let events = admin.events("access");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["payload"]["type"], "snapshot");
+    assert_eq!(
+        events[0]["payload"]["payload"]["pairingLinks"][0]["label"],
+        "Reader"
+    );
+    let resnapshot = admin.ok("access.subscribe", json!({}));
+    assert_eq!(resnapshot["pairingLinks"].as_array().unwrap().len(), 1);
+
+    let reader = pair_with(&mut gw, &link_field(&url, "token"), &link_field(&url, "mb")).unwrap();
+    let reader_session = session_of(&gw, &reader);
+    let writer_link = admin.ok(
+        "pairing.create",
+        json!({"scopes": ["orchestration:read", "access:read", "access:write"], "label": "Writer"}),
+    );
+    let url = writer_link["url"].as_str().unwrap().to_owned();
+    let writer = pair_with(&mut gw, &link_field(&url, "token"), &link_field(&url, "mb")).unwrap();
+
+    // S3 F4 / P9: the prefix is locked now, and the error says why.
+    let response = admin.call("settings.update", json!({"topicPrefix": "other"}));
+    assert_eq!(response["error"]["code"], "prefix_locked");
+    assert!(
+        response["error"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("non-desktop device")
+    );
+    common::pump_client(&mut admin.client, Duration::from_millis(1500), |_| false);
+    let access_events = admin.events("access").len();
+    assert!(
+        access_events >= 3,
+        "link, pairing, pairing: {access_events}"
+    );
+
+    // P1: no access:write → forbidden, nothing changes.
+    let mut r = AuthPeer::connect(&mut gw, &reader);
+    let before = gw.state()["devices"].clone();
+    let before_links = gw.state()["pairingLinks"].clone();
+    for (op, args) in [
+        ("pairing.create", json!({})),
+        ("device.revoke", json!({"sessionId": desktop_session})),
+        ("device.revokeOthers", json!({})),
+        ("settings.update", json!({"stunUrl": ""})),
+        ("settings.test", json!({})),
+    ] {
+        assert_eq!(r.code(op, args), "forbidden", "{op}");
+    }
+    let after = gw.state();
+    assert_eq!(after["pairingLinks"], before_links);
+    for (a, b) in after["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(before.as_array().unwrap())
+    {
+        assert_eq!(a["revokedAt"], b["revokedAt"]);
+        assert_eq!(a["scopes"], b["scopes"]);
+    }
+    assert!(r.ok("settings.get", json!({}))["ntfyTokenSet"] == false);
+
+    // P13: rename refuses hidden characters, long labels, and others' devices without access:write.
+    for label in ["a\u{7}b", "a\u{202E}b", "👩\u{200D}💻", &"x".repeat(10_000)] {
+        assert_eq!(
+            r.code(
+                "device.rename",
+                json!({"sessionId": reader_session, "label": label})
+            ),
+            "invalid"
+        );
+    }
+    assert_eq!(
+        r.code(
+            "device.rename",
+            json!({"sessionId": desktop_session, "label": "Mine"})
+        ),
+        "forbidden"
+    );
+    r.ok(
+        "device.rename",
+        json!({"sessionId": reader_session, "label": "Žluťoučký"}),
+    );
+    assert!(cli_ok(&gw, &["devices"]).contains("Žluťoučký"));
+
+    // P7: mistakes are answered and the channel survives; unreadable messages close it.
+    r.send_raw(r#"{"v":1,"id":100,"op":"future.op"}"#);
+    assert_eq!(
+        r.response(100, Duration::from_secs(5)).unwrap()["error"]["code"],
+        "unknown_op"
+    );
+    r.send_raw(r#"{"v":1,"id":100,"op":"settings.get"}"#);
+    r.send_raw(r#"{"v":1,"id":99,"op":"settings.get"}"#);
+    common::pump_client(&mut r.client, Duration::from_secs(2), |_| false);
+    let dup = r
+        .messages()
+        .into_iter()
+        .filter(|m| m["error"]["code"] == "duplicate_id")
+        .count();
+    assert_eq!(dup, 2);
+    r.next = 100;
+    assert_eq!(
+        r.code("pairing.create", json!(["not", "an", "object"])),
+        "invalid"
+    );
+    let deep = format!(
+        r#"{{"v":1,"id":200,"op":"settings.get","args":{}{}}}"#,
+        "[".repeat(5_000),
+        "]".repeat(5_000)
+    );
+    r.send_raw(&deep);
+    assert!(
+        r.closed(Duration::from_secs(5)),
+        "deep nesting closes the channel"
+    );
+    // The rpc channel survives a closed f10-auth.
+    let rpc = r.client.rpc;
+    assert!(echo(&mut r.client, rpc, "still here"));
+
+    // P2/P12: a link can't carry a scope the caller lacks, nor can the device it pairs.
+    let mut w = AuthPeer::connect(&mut gw, &writer);
+    assert_eq!(
+        w.code("pairing.create", json!({"scopes": ["terminal:operate"]})),
+        "scope_not_held"
+    );
+    // P3.
+    assert_eq!(w.code("pairing.create", json!({"scopes": []})), "invalid");
+    let narrower = w.ok(
+        "pairing.create",
+        json!({"scopes": ["orchestration:read", "access:write"]}),
+    );
+    let url = narrower["url"].as_str().unwrap().to_owned();
+    let child = pair_with(&mut gw, &link_field(&url, "token"), &link_field(&url, "mb")).unwrap();
+    let mut c = AuthPeer::connect(&mut gw, &child);
+    assert_eq!(
+        c.code("pairing.create", json!({"scopes": ["access:read"]})),
+        "scope_not_held"
+    );
+    // TTL is at most 10080 minutes.
+    assert_eq!(
+        w.code("pairing.create", json!({"ttlMinutes": 10_081})),
+        "invalid"
+    );
+
+    // P8: at most 16 open links.
+    let open = gw.state()["pairingLinks"].as_array().unwrap().len();
+    let mut busy = 0;
+    for _ in 0..20 {
+        let response = w.call("pairing.create", json!({}));
+        if response["ok"] == false {
+            assert_eq!(response["error"]["code"], "busy");
+            busy += 1;
+        }
+    }
+    assert_eq!(busy, 20 - (16 - open));
+    assert_eq!(gw.state()["pairingLinks"].as_array().unwrap().len(), 16);
+
+    // settings.test runs on its own thread: nothing listens on 127.0.0.1:9.
+    let tested = admin.ok("settings.test", json!({}));
+    let checks = tested["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 9);
+    assert!(checks.iter().all(|c| c["ok"] == false), "{tested}");
+
+    // P4: revoking a device closes its f10-auth channel (with its peer); nothing answers after.
+    let mut r2 = AuthPeer::connect(&mut gw, &reader);
+    assert_eq!(r2.ok("settings.get", json!({}))["topicPrefix"], "s6test");
+    admin.ok("device.revoke", json!({"sessionId": reader_session}));
+    assert!(r2.unanswered("settings.get"));
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter()
+            .any(|e| e["type"] == link::T_REVOKED && e["json"]["sessionId"] == reader_session)
+    });
+    // P6: label tricks never reach Node and never become a second f10-auth.
+    for (label, protocol) in [
+        ("F10-AUTH", ""),
+        ("f10-auth ", ""),
+        ("f10-auth", "x"),
+        ("f10-auth", ""),
+    ] {
+        let id = c.client.open(label, protocol, true);
+        let closed = common::pump_client(&mut c.client, Duration::from_secs(5), |cl| {
+            cl.events
+                .iter()
+                .any(|e| matches!(e, common::CEv::Close(i) if *i == id))
+        });
+        assert!(closed, "{label:?}/{protocol:?} stayed open");
+    }
+    // The real channel still answers (this device holds access:write, not access:read).
+    assert_eq!(c.code("settings.get", json!({})), "forbidden");
+    let kinds: Vec<Value> = opens(&gw)
+        .iter()
+        .map(|o| o["json"]["kind"].clone())
+        .collect();
+    assert!(kinds.iter().all(|k| k == "rpc" || k == "http"), "{kinds:?}");
+    assert!(
+        gw.stub()
+            .iter()
+            .all(|e| { !e["json"].to_string().contains("pairing.create") })
+    );
+
+    // revokeOthers keeps the caller and tells Node about each revoked session.
+    let revoked = w.ok("device.revokeOthers", json!({}));
+    assert!(revoked["revokedCount"].as_u64().unwrap() >= 2);
+    assert!(admin.unanswered("settings.get"));
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter()
+            .any(|e| e["type"] == link::T_REVOKED && e["json"]["sessionId"] == desktop_session)
+    });
+    assert_eq!(w.ok("settings.get", json!({}))["topicPrefix"], "s6test");
+
+    // P7: a message over 16 KiB closes (the peer).
+    let big = format!(
+        r#"{{"v":1,"id":500,"op":"x","pad":"{}"}}"#,
+        "a".repeat(17 * 1024)
+    );
+    w.send_raw(&big);
+    assert!(w.unanswered("settings.get"));
+    assert!(gw.log().contains("AuthMessageTooLarge"), "{}", gw.log());
+    assert!(gw.alive());
+}
+
+/// r5 P5: a pairing peer carries no channels, f10-auth included.
+#[test]
+fn f10_auth_p5_pairing_peer_has_no_channels() {
+    let mut gw = Gateway::start("f10_auth_p5", "echo");
+    gw.node_ready();
+    let reply = gw.request(json!({"op": "bootstrap"}));
+    let link = reply["link"].clone();
+    let env = gw.env_keys();
+    let keys = EnvironmentKeys::generate().unwrap();
+    let mut client = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
+    let payload = offer_payload(&keys, MessageType::PairOffer, &client.offer);
+    let psk = pairing_psk(link["code"].as_str().unwrap());
+    let frame = checks::seal_payload(
+        ENV_ID,
+        MessageType::PairOffer,
+        &payload,
+        &keys.kid,
+        &keys.sig,
+        &env,
+        Some(&psk),
+    )
+    .unwrap();
+    let reply = gw.request(
+        json!({"op": "signal", "topic": link["mb"], "body": encode_body(&frame).unwrap()}),
+    );
+    let answer = checks::open_answer(
+        &decode_body(reply["body"].as_str().unwrap()).unwrap(),
+        ENV_ID,
+        MessageType::PairAnswer,
+        &keys.kem,
+        &env,
+        Some(&psk),
+        now_ms(),
+    )
+    .unwrap();
+    // An attacker applies the pair-answer anyway and opens channels: the gateway closes them,
+    // answers nothing on f10-auth, and Node hears of none.
+    client.accept(&answer.sdp);
+    let auth = client.open("f10-auth", "", true);
+    common::pump_client(&mut client, Duration::from_secs(3), |c| {
+        c.opened("f10-auth")
+    });
+    client.send(auth, false, br#"{"v":1,"id":1,"op":"settings.get"}"#);
+    let answered = common::pump_client(&mut client, Duration::from_secs(3), |c| {
+        !c.received(auth).is_empty()
+    });
+    assert!(!answered, "{:?}", client.events);
+    let rpc = client.rpc;
+    assert!(
+        client
+            .events
+            .iter()
+            .any(|e| matches!(e, common::CEv::Close(id) if *id == rpc))
+            || client.dead
+            || !client.opened("rpc"),
+        "{:?}",
+        client.events
+    );
+    assert!(opens(&gw).is_empty());
+}
+
+/// r5 P11: an agent inside Node can't mint a pairing link, even unfenced.
+#[test]
+fn p11_agent_inside_node_cannot_pair() {
+    let mut gw = Gateway::start("p11", "echo");
+    gw.node_ready();
+    for (key, value) in READY {
+        cli_ok(&gw, &["config", "set", key, value]);
+    }
+    let window = pair_window(&mut gw);
+    let mut client = connect(&mut gw, &window);
+    let rpc = client.rpc;
+    client.send(rpc, false, b"cmd:pair");
+    gw.wait_stub(Duration::from_secs(10), |log| {
+        log.iter().any(|e| e["ev"] == "pair")
+    });
+    let pair = gw.stub().into_iter().find(|e| e["ev"] == "pair").unwrap();
+    assert_eq!(pair["ok"], false, "{pair}");
+    assert!(
+        pair["stderr"]
+            .as_str()
+            .unwrap()
+            .contains("outside the environment's sandbox"),
+        "{pair}"
+    );
+    assert_eq!(gw.state()["pairingLinks"], json!([]));
+    // The same command from the host (the test) works.
+    cli_ok(&gw, &["pair", "--json"]);
+}
+
+/// r5 P14: "no remote clients" refuses pairing links (f10-auth and admin) but not the desktop
+/// bootstrap. The policy path override exists only in dev builds with `--dev`.
+#[cfg(feature = "dev")]
+#[test]
+fn p14_policy_allows_only_the_bootstrap() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("p14");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let policy = dir.join("policy.json");
+    fs::write(
+        &policy,
+        r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["desktop"]}}"#,
+    )
+    .unwrap();
+    let mut gw = Gateway::start_with(
+        &dir,
+        "echo",
+        &["--dev"],
+        &[("T3CODE_DEV_MANAGED_POLICY_PATH", &policy)],
+    );
+    gw.node_ready();
+    for (key, value) in READY {
+        cli_ok(&gw, &["config", "set", key, value]);
+    }
+    let window = pair_window(&mut gw);
+    let mut admin = AuthPeer::connect(&mut gw, &window);
+    assert_eq!(admin.code("pairing.create", json!({})), "policy");
+    let (ok, _, stderr) = cli(&gw, &["pair", "--json"], None);
+    assert!(!ok && stderr.contains("(policy)"), "{stderr}");
+    assert_eq!(gw.state()["pairingLinks"], json!([]));
+    let status: Value = serde_json::from_str(&cli_ok(&gw, &["status", "--json"])).unwrap();
+    assert_eq!(
+        status["enabled"], false,
+        "remote access is off under the policy"
+    );
 }

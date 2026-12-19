@@ -167,6 +167,8 @@ export const RtcGatewayWarning = Schema.Literals([
   "state_reset",
   /** A gateway update is staged but needs a restart from a terminal to apply. */
   "update_pending",
+  /** Records in the state file no longer checked out and were dropped (the gateway log names them). */
+  "state_dropped",
 ]);
 export type RtcGatewayWarning = typeof RtcGatewayWarning.Type;
 

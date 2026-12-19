@@ -1,0 +1,351 @@
+//! The run loop's side of `f10-auth` and the admin socket: requests go to `auth_ops`/`admin`
+//! (pure over the store), and their outcomes are applied here: persist, close revoked sessions'
+//! peers and tell Node, resubscribe ntfy, push `access`/`status` events. Node never sees any of it.
+
+use std::os::fd::RawFd;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use super::event_loop::{Gateway, Msg, PeerKind, Subscription, log, now_ms};
+use crate::auth_channel::{self, Incoming, Kind};
+use crate::auth_ops::{self, AuthError, Ctx, ErrorCode, Outcome, Reply};
+use crate::auth_probe::{self, ProbeError};
+use crate::cli::json::{LastFailure, StatusJson};
+use crate::peers::Chan;
+
+/// How often subscribed channels are checked for changes nothing announced (a peer came or went,
+/// a session expired, ntfy reconnected). Changes made through `f10-auth` or the admin socket go
+/// out at once.
+pub const EVENT_CHECK: Duration = Duration::from_secs(1);
+
+impl Gateway {
+    /// One `f10-auth` message from peer `id`. Only session peers carry channels (pairing peers
+    /// never open one, r5 P5); every request re-reads the caller's session from the store.
+    pub fn auth_message(&mut self, id: u32, binary: bool, data: &[u8], now: Instant) {
+        let Some(PeerKind::Session { session_id }) = self.peers.get(&id).map(|e| &e.kind) else {
+            return;
+        };
+        let session_id = session_id.clone();
+        let incoming = self.auth.entry(id).or_default().parse(binary, data);
+        let (rid, op, args) = match incoming {
+            Incoming::Close => {
+                log(format!(
+                    "peer {id}: unreadable f10-auth message; closing it"
+                ));
+                self.close_auth(id, now);
+                return;
+            }
+            Incoming::Reply(text) => {
+                self.auth_send(id, &text, now);
+                return;
+            }
+            Incoming::Request { id: rid, op, args } => (rid, op, args),
+        };
+        let wall = now_ms();
+        let connected = connected_sessions(self);
+        let Some(state) = self.state.as_mut() else {
+            let error = AuthError::new(ErrorCode::Unavailable);
+            self.auth_send(id, &auth_channel::error(rid, &error), now);
+            return;
+        };
+        let mut ctx = Ctx {
+            state,
+            policy: &self.policy,
+            now_ms: wall,
+            connected: &|s: &str| connected.iter().any(|c| c == s),
+        };
+        let result = auth_ops::dispatch(&session_id, &op, args.as_ref(), &mut ctx);
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                self.auth_send(id, &auth_channel::error(rid, &error), now);
+                // Revoked or expired while the channel was open: it closes with its peer.
+                if self
+                    .state
+                    .as_ref()
+                    .is_some_and(|s| s.live_device(&session_id, wall).is_none())
+                {
+                    self.close_peer(id, now);
+                }
+                return;
+            }
+        };
+        let Outcome {
+            reply,
+            changed,
+            revoked,
+            revoke_others: _,
+        } = outcome;
+        match reply {
+            Reply::Result(result) => self.auth_send(id, &auth_channel::ok(rid, &result), now),
+            Reply::SubscribeAccess(snapshot) => {
+                if let Some(channel) = self.auth.get_mut(&id) {
+                    channel.subscribe(Kind::Access, &snapshot);
+                }
+                self.auth_send(id, &auth_channel::ok(rid, &snapshot), now);
+            }
+            Reply::SubscribeStatus => {
+                let status = self.status_value();
+                if let Some(channel) = self.auth.get_mut(&id) {
+                    channel.subscribe(Kind::Status, &status);
+                }
+                self.auth_send(id, &auth_channel::ok(rid, &status), now);
+            }
+            Reply::SettingsTest => self.settings_test(id, rid, now),
+        }
+        // The reply goes out before a revoke closes the caller's own peer.
+        self.apply(changed, &revoked, now);
+    }
+
+    /// Persists a change, closes revoked sessions (store already marked), resyncs ntfy (a new
+    /// link's mailbox, new settings), and pushes events.
+    fn apply(&mut self, changed: bool, revoked: &[String], now: Instant) {
+        if changed {
+            self.save();
+            if !revoked.is_empty() {
+                self.revoke(revoked, now);
+            }
+            self.settings_changed();
+        }
+        self.auth_events(now);
+    }
+
+    fn auth_send(&mut self, id: u32, text: &str, now: Instant) {
+        let Some(entry) = self.peers.get_mut(&id) else {
+            return;
+        };
+        // Our messages are small; a full queue means the client stopped reading.
+        if let Err(error) = entry.peer.send(Chan::Auth, false, text.as_bytes(), now)
+            && error != crate::peers::SendError::NotOpen
+        {
+            entry.peer.close_channel(Chan::Auth, now);
+        }
+        self.drive(id, now);
+    }
+
+    fn close_auth(&mut self, id: u32, now: Instant) {
+        self.auth.remove(&id);
+        if let Some(entry) = self.peers.get_mut(&id) {
+            entry.peer.close_channel(Chan::Auth, now);
+        }
+        self.drive(id, now);
+    }
+
+    /// `settings.test`: one run at a time, on its own thread (seven ntfy requests).
+    fn settings_test(&mut self, id: u32, rid: u64, now: Instant) {
+        let config = self.state.as_ref().and_then(|state| {
+            let s = state.settings();
+            (!s.ntfy_url.is_empty() && !s.topic_prefix.is_empty()).then(|| {
+                (
+                    crate::signaling::ntfy::Ntfy::new(&s.ntfy_url, &s.ntfy_token),
+                    s.topic_prefix.clone(),
+                )
+            })
+        });
+        let Some((ntfy, prefix)) = config else {
+            let error = AuthError {
+                code: ErrorCode::Unavailable,
+                detail: Some("set the ntfy URL and topic prefix first".into()),
+            };
+            self.auth_send(id, &auth_channel::error(rid, &error), now);
+            return;
+        };
+        if self.probe.is_some() {
+            let error = AuthError::new(ErrorCode::Busy);
+            self.auth_send(id, &auth_channel::error(rid, &error), now);
+            return;
+        }
+        let live = self.ntfy.config.as_ref() == Some(&ntfy)
+            && self.ntfy.status == Subscription::Live
+            && !self.ntfy.open_topics.is_empty();
+        let (tx, wake) = (self.tx.clone(), self.wake.clone());
+        let spawned = std::thread::Builder::new()
+            .name("ntfy-test".into())
+            .spawn(move || {
+                let result = auth_probe::run(&ntfy, &prefix, live);
+                let _ = tx.send(Msg::Probe {
+                    peer: id,
+                    id: rid,
+                    result,
+                });
+                wake.wake();
+            });
+        match spawned {
+            Ok(_) => self.probe = Some(id),
+            Err(_) => {
+                let error = AuthError::new(ErrorCode::Unavailable);
+                self.auth_send(id, &auth_channel::error(rid, &error), now);
+            }
+        }
+    }
+
+    pub(super) fn probe_done(
+        &mut self,
+        peer: u32,
+        rid: u64,
+        result: Result<Value, ProbeError>,
+        now: Instant,
+    ) {
+        self.probe = None;
+        let text = match result {
+            Ok(result) => auth_channel::ok(rid, &result),
+            Err(ProbeError::RateLimited) => auth_channel::error(
+                rid,
+                &AuthError {
+                    code: ErrorCode::Unavailable,
+                    detail: Some("rate_limited".into()),
+                },
+            ),
+            Err(ProbeError::Random) => {
+                auth_channel::error(rid, &AuthError::new(ErrorCode::Unavailable))
+            }
+        };
+        self.auth_send(peer, &text, now);
+    }
+
+    /// Sends `access` and `status` events to subscribed channels whose view changed.
+    pub(super) fn auth_events(&mut self, now: Instant) {
+        self.auth_check_at = now + EVENT_CHECK;
+        if self.auth.is_empty() {
+            return;
+        }
+        let wall = now_ms();
+        let connected = connected_sessions(self);
+        let status = self
+            .auth
+            .values()
+            .any(|c| c.subscribed(Kind::Status))
+            .then(|| self.status_value());
+        let mut sends = Vec::new();
+        for (&id, channel) in &mut self.auth {
+            if channel.subscribed(Kind::Access)
+                && let (Some(state), Some(PeerKind::Session { session_id })) =
+                    (self.state.as_mut(), self.peers.get(&id).map(|e| &e.kind))
+            {
+                let ctx = Ctx {
+                    state,
+                    policy: &self.policy,
+                    now_ms: wall,
+                    connected: &|s: &str| connected.iter().any(|c| c == s),
+                };
+                let snapshot = auth_ops::access_snapshot(&ctx, Some(session_id));
+                if let Some(event) = channel.event(Kind::Access, &snapshot) {
+                    sends.push((id, event));
+                }
+            }
+            if let Some(status) = &status
+                && let Some(event) = channel.event(Kind::Status, status)
+            {
+                sends.push((id, event));
+            }
+        }
+        for (id, text) in sends {
+            self.auth_send(id, &text, now);
+        }
+    }
+
+    pub(super) fn auth_tick(&mut self, now: Instant) {
+        if now >= self.auth_check_at {
+            self.auth_events(now);
+        }
+    }
+
+    /// When [`Self::auth_tick`] has work.
+    pub(super) fn auth_wake(&self) -> Option<Instant> {
+        (!self.auth.is_empty()).then_some(self.auth_check_at)
+    }
+
+    /// `RtcGatewayStatus` (= `f10-gateway status --json`, `cli/json.rs`).
+    pub fn status_json(&self) -> StatusJson {
+        let status = self.status();
+        let settings = self.state.as_ref().map(|s| s.settings());
+        let enabled = settings.is_some_and(|s| s.remote_enabled) && self.policy.remote_clients;
+        let configured = settings.is_some_and(|s| s.remote_ready() && !s.ntfy_token.is_empty());
+        let (subscription, last_failure) = match &self.ntfy.status {
+            Subscription::Off => ("off", None),
+            Subscription::Idle | Subscription::Live => ("live", None),
+            Subscription::Connecting => ("connecting", None),
+            Subscription::Retrying(failure) => (
+                "retrying",
+                Some(LastFailure {
+                    category: failure.category.as_str().to_owned(),
+                    http_status: failure.status,
+                }),
+            ),
+        };
+        // Codes only: the details (which record was dropped) are in the log.
+        let mut warnings: Vec<String> = Vec::new();
+        for warning in status.warnings {
+            let code = warning.split(':').next().unwrap_or("").trim().to_owned();
+            if !code.is_empty() && !warnings.contains(&code) {
+                warnings.push(code);
+            }
+        }
+        StatusJson {
+            enabled,
+            configured,
+            subscription: subscription.into(),
+            last_failure,
+            mailboxes: if self.ntfy.status == Subscription::Off {
+                0
+            } else {
+                self.ntfy.topics.len() as u32
+            },
+            live_channels: self.peers.values().filter(|e| e.attached).count() as u32,
+            fence: status.fence,
+            warnings,
+            gateway_version: env!("CARGO_PKG_VERSION").into(),
+        }
+    }
+
+    fn status_value(&self) -> Value {
+        serde_json::to_value(self.status_json()).unwrap_or(Value::Null)
+    }
+
+    /// An admin connection is ready.
+    pub(super) fn admin_ready(&mut self, fd: RawFd, now: Instant) {
+        let Some(admin) = self.admin.as_mut() else {
+            return;
+        };
+        let requests = admin.ready(fd, now);
+        for (conn, request) in requests {
+            let response = self.admin_request(&request, now);
+            if let Some(admin) = self.admin.as_mut() {
+                admin.respond(conn, &response);
+            }
+        }
+    }
+
+    fn admin_request(&mut self, request: &Value, now: Instant) -> Value {
+        let status = self.status_json();
+        let connected = connected_sessions(self);
+        let outcome = crate::admin::dispatch(
+            request,
+            self.state.as_mut(),
+            &self.policy,
+            now_ms(),
+            &|s: &str| connected.iter().any(|c| c == s),
+            status,
+        );
+        if outcome.changed {
+            let op = request["op"].as_str().unwrap_or("");
+            log(format!("admin socket: {op}"));
+        }
+        self.apply(outcome.changed, &outcome.revoked, now);
+        outcome.response
+    }
+}
+
+/// Sessions with an attached peer now.
+fn connected_sessions(gateway: &Gateway) -> Vec<String> {
+    gateway
+        .peers
+        .values()
+        .filter(|e| e.attached)
+        .filter_map(|e| match &e.kind {
+            PeerKind::Session { session_id } => Some(session_id.clone()),
+            PeerKind::Pairing { .. } => None,
+        })
+        .collect()
+}

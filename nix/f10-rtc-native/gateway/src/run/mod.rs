@@ -1,5 +1,6 @@
 //! `f10-gateway run`: the event loop, the Node link and Node's supervision.
 
+mod auth;
 pub mod event_loop;
 pub mod link;
 mod offers;
@@ -8,7 +9,7 @@ pub mod supervisor;
 
 use std::os::fd::{FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use event_loop::{Gateway, Startup, log, now_ms};
@@ -41,6 +42,15 @@ fn set_cloexec(fd: RawFd) {
         if flags >= 0 {
             libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
         }
+    }
+}
+
+/// The managed policy; `run --dev` honours `T3CODE_DEV_MANAGED_POLICY_PATH` (design §12), as the
+/// dev server does.
+fn policy_path(dev: bool) -> PathBuf {
+    match std::env::var_os("T3CODE_DEV_MANAGED_POLICY_PATH") {
+        Some(path) if dev && cfg!(feature = "dev") => PathBuf::from(path),
+        _ => PathBuf::from(POLICY_PATH),
     }
 }
 
@@ -128,7 +138,7 @@ pub fn run(args: RunArgs) -> ExitCode {
             nofile_soft,
         },
         parent,
-        policy: Policy::load(Path::new(POLICY_PATH)),
+        policy: Policy::load(&policy_path(dev)),
         dev,
         // S14 sets the level from the fence it applied.
         fence: "none",

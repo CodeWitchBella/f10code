@@ -34,12 +34,8 @@ fn main() -> ExitCode {
         Command::ServiceRestart { state } => service_command(Action::Restart, state, &[]),
         Command::ServiceStatus { state } => service_command(Action::Status, state, &[]),
         Command::Run(args) => f10_gateway::run::run(args),
-        // `pair --json` / `status --json` print `cli::json::{PairJson, StatusJson}` once the admin
-        // socket lands (S6); until then every admin command says so, and Node's host CLI shows it.
-        _ => {
-            eprintln!("f10-gateway: not implemented yet");
-            ExitCode::FAILURE
-        }
+        // pair, devices, revoke, config, status: over the admin socket.
+        admin => cli::admin::run(&admin).unwrap_or(ExitCode::from(2)),
     }
 }
 
