@@ -37,7 +37,8 @@ pub const MAX_AUTH_MESSAGE: usize = 16 * 1024;
 pub const MAX_OVERFLOW: u64 = 2 * 1024 * 1024;
 /// Datagrams read per socket per wake (phase 5).
 const RECV_BATCH: usize = 64;
-const RECV_BUFFER: usize = 2048;
+/// The largest UDP payload, so `recv_from` never truncates a datagram silently (clients send ~1200).
+const RECV_BUFFER: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Chan {
@@ -212,12 +213,20 @@ fn reason_of(err: &RtcError) -> CloseReason {
 impl Peer {
     /// Checks an offer and starts answering it. The answer comes as [`PeerEvent::Answer`] once
     /// gathering is done (at once without STUN).
+    /// Pair-offers come from anyone holding a pairing link, so even parsing one runs under
+    /// `catch_unwind`.
     pub fn answer(offer: &str, options: PeerOptions, now: Instant) -> Result<Peer, OfferRefusal> {
-        offer_checks::check_offer(offer)?;
-        let filtered =
-            candidates::filter(offer, Limit::Count(MAX_REMOTE_CANDIDATES), options.reach);
-        let offer = SdpOffer::from_sdp_string(&filtered).map_err(|_| OfferRefusal::Sdp)?;
-        let built = catch_unwind(AssertUnwindSafe(|| Inner::new(offer, options, now)));
+        let built = catch_unwind(AssertUnwindSafe(|| {
+            #[cfg(test)]
+            if tests::PANIC_IN_ANSWER.take() {
+                panic!("test: panic while answering");
+            }
+            offer_checks::check_offer(offer)?;
+            let filtered =
+                candidates::filter(offer, Limit::Count(MAX_REMOTE_CANDIDATES), options.reach);
+            let offer = SdpOffer::from_sdp_string(&filtered).map_err(|_| OfferRefusal::Sdp)?;
+            Inner::new(offer, options, now)
+        }));
         let inner = built.map_err(|_| OfferRefusal::Internal)??;
         let mut peer = Peer {
             inner: Some(inner),
@@ -267,7 +276,8 @@ impl Peer {
         });
     }
 
-    /// Queues a message on an open channel.
+    /// Queues a message on an open channel. One that would take the queue past [`MAX_OVERFLOW`] is
+    /// refused, not queued.
     pub fn send(
         &mut self,
         chan: Chan,
@@ -284,15 +294,14 @@ impl Peer {
             if !slot.is_open() {
                 return Ok(());
             }
+            if slot.overflow_bytes + data.len() as u64 > MAX_OVERFLOW {
+                out = Err(SendError::Overflow);
+                return Ok(());
+            }
             slot.overflow_bytes += data.len() as u64;
             slot.overflow.push_back((binary, data.to_vec()));
             inner.flush(events, stats)?;
-            let slot = &inner.slots[chan.index()];
-            out = if slot.overflow_bytes > MAX_OVERFLOW {
-                Err(SendError::Overflow)
-            } else {
-                Ok(())
-            };
+            out = Ok(());
             Ok(())
         });
         out
@@ -547,7 +556,12 @@ impl Inner {
                 continue;
             }
             self.rtc.handle_input(input).map_err(|e| reason_of(&e))?;
+            let invalidated = stats.invalidated;
             self.drain(events, stats)?;
+            if stats.invalidated != invalidated {
+                // Socket indices shifted: `i` may now name another socket.
+                break;
+            }
         }
         self.flush(events, stats)
     }
@@ -730,6 +744,11 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(super) static PANIC_IN_ANSWER: Cell<bool> = const { Cell::new(false) };
+    }
 
     fn offer() -> String {
         let config = f10_rtc_core::f10_rtc_config().unwrap();
@@ -782,6 +801,16 @@ mod tests {
         a.timeout(now);
         assert_eq!(a.send(Chan::Rpc, true, b"x", now), Err(SendError::NotOpen));
         assert!(!b.is_ended());
+    }
+
+    #[test]
+    fn a_panic_while_answering_is_internal() {
+        PANIC_IN_ANSWER.set(true);
+        assert_eq!(
+            Peer::answer(&offer(), local(), Instant::now()).err(),
+            Some(OfferRefusal::Internal)
+        );
+        assert!(Peer::answer(&offer(), local(), Instant::now()).is_ok());
     }
 
     #[test]

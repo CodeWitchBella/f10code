@@ -1,15 +1,17 @@
 //! Channel rules (design §3.3, r5 P5/P6): exact labels `rpc`/`http`/`f10-auth`, one of each, no
 //! subprotocol, reliable and ordered; none on a pairing peer. 256 KiB messages pass, larger ones
-//! end the peer; `f10-auth` messages are capped at 16 KiB. Idle, rpc close and send overflow.
+//! end the peer; `f10-auth` messages are capped at 16 KiB. Idle (only inbound rpc counts), rpc
+//! close and send overflow.
 
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::*;
 use f10_gateway::peers::peer::{IDLE_TIMEOUT, MAX_AUTH_MESSAGE, MAX_OVERFLOW};
 use f10_gateway::peers::{Chan, CloseReason, PeerEvent, PeerOptions, Reach, SendError};
 use f10_rtc_core::{MAX_MESSAGE, SCTP_MAX_BUFFERED};
+use str0m::channel::Reliability;
 
 fn local() -> ClientOpts {
     ClientOpts::new("127.0.0.1".parse().unwrap())
@@ -25,22 +27,37 @@ fn connected() -> (Gw, Client) {
 #[test]
 fn only_exact_labels_one_of_each() {
     let (mut gw, mut client) = connected();
+    let reliable = Reliability::Reliable;
     let ids: Vec<_> = [
-        ("F10-AUTH", "", true),
-        ("f10-auth ", "", true),
-        ("rpc", "", true),
-        ("rpc2", "", true),
-        ("f10-auth", "x", true),
-        ("f10-auth", "", false),
-        ("f10-auth", "", true),
-        ("f10-auth", "", true),
-        ("http", "", true),
+        ("F10-AUTH", "", true, reliable),
+        ("f10-auth ", "", true, reliable),
+        ("rpc", "", true, reliable),
+        ("rpc2", "", true, reliable),
+        ("f10-auth", "x", true, reliable),
+        ("f10-auth", "", false, reliable),
+        (
+            "f10-auth",
+            "",
+            true,
+            Reliability::MaxRetransmits { retransmits: 0 },
+        ),
+        (
+            "f10-auth",
+            "",
+            true,
+            Reliability::MaxPacketLifetime { lifetime: 100 },
+        ),
+        ("f10-auth", "", true, reliable),
+        ("f10-auth", "", true, reliable),
+        ("http", "", true, reliable),
     ]
     .into_iter()
-    .map(|(label, protocol, ordered)| client.open(label, protocol, ordered))
+    .map(|(label, protocol, ordered, reliability)| {
+        client.open_with(label, protocol, ordered, reliability)
+    })
     .collect();
-    // Only the 7th (exact f10-auth) and the 9th (http) are kept; the gateway closes the rest.
-    let refused: Vec<_> = [0, 1, 2, 3, 4, 5, 7].map(|i| ids[i]).into();
+    // Only the exact, reliable f10-auth (index 8) and http (10) are kept; the gateway closes the rest.
+    let refused: Vec<_> = [0, 1, 2, 3, 4, 5, 6, 7, 9].map(|i| ids[i]).into();
     let closed = |c: &Client| -> Vec<_> {
         c.events
             .iter()
@@ -51,7 +68,7 @@ fn only_exact_labels_one_of_each() {
             .collect()
     };
     assert!(
-        pump(&mut gw, &mut client, WINDOW, |g, c| closed(c).len() == 7
+        pump(&mut gw, &mut client, WINDOW, |g, c| closed(c).len() == 9
             && g.opened().len() == 3),
         "{:?} / {:?}",
         gw.opened(),
@@ -63,7 +80,7 @@ fn only_exact_labels_one_of_each() {
     let got = closed(&client);
     assert!(got.len() == refused.len() && refused.iter().all(|id| got.contains(id)));
     assert_eq!(gw.opened(), [Chan::Rpc, Chan::Auth, Chan::Http]);
-    assert!(client.send(ids[6], true, b"auth"));
+    assert!(client.send(ids[8], true, b"auth"));
     assert!(pump(&mut gw, &mut client, WINDOW, |g, _| !g
         .messages(Chan::Auth)
         .is_empty()));
@@ -166,6 +183,45 @@ fn idle_rpc_ends_the_peer() {
     assert_eq!(gw.events[n - 2], PeerEvent::ChannelClosed(Chan::Rpc));
 }
 
+/// Design §3.3: only inbound `rpc` keeps a peer alive; traffic on `http` and `f10-auth` does not.
+#[test]
+fn only_inbound_rpc_resets_idle() {
+    for rpc_traffic in [false, true] {
+        let (mut gw, mut client) = connected();
+        // At or after the rpc open, the latest the idle clock can have started without traffic.
+        let opened = Instant::now();
+        let auth = client.open("f10-auth", "", true);
+        let http = client.open("http", "", true);
+        assert!(pump(&mut gw, &mut client, WINDOW, |g, _| g.opened().len() == 3));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(client.send(auth, true, b"{}"));
+        assert!(client.send(http, true, b"GET"));
+        if rpc_traffic {
+            assert!(client.send(client.rpc, true, b"ping"));
+        }
+        let want = if rpc_traffic { 3 } else { 2 };
+        assert!(pump(&mut gw, &mut client, WINDOW, |g, _| {
+            Chan::ALL
+                .iter()
+                .map(|c| g.messages(*c).len())
+                .sum::<usize>()
+                == want
+        }));
+        // Past the idle deadline counted from the open, short of one counted from the traffic.
+        gw.peer
+            .timeout(opened + IDLE_TIMEOUT + Duration::from_millis(100));
+        while let Some(e) = gw.peer.poll_event() {
+            gw.events.push(e);
+        }
+        let reason = gw.ended().map(|e| e.reason);
+        if rpc_traffic {
+            assert_ne!(reason, Some(CloseReason::Idle), "{:?}", gw.events);
+        } else {
+            assert_eq!(reason, Some(CloseReason::Idle), "{:?}", gw.events);
+        }
+    }
+}
+
 #[test]
 fn rpc_close_ends_the_peer_either_side() {
     let (mut gw, client) = connected();
@@ -186,10 +242,11 @@ fn rpc_close_ends_the_peer_either_side() {
     drop(client);
 }
 
-/// Node sending past CREDIT: str0m's 2 MiB buffer plus 2 MiB of overflow, then `Overflow`.
+/// Node sending past CREDIT: str0m's 2 MiB buffer plus 2 MiB of overflow, then `Overflow` for
+/// every further message, none of them queued; the channel stays open and delivers what it took.
 #[test]
 fn send_overflow_is_reported() {
-    let (mut gw, _client) = connected();
+    let (mut gw, mut client) = connected();
     let msg = vec![0u8; MAX_MESSAGE];
     let now = std::time::Instant::now();
     let mut sent = 0;
@@ -204,8 +261,30 @@ fn send_overflow_is_reported() {
     // str0m refuses a write that would pass its 2 MiB, so it holds one message less than that.
     let held = (MAX_OVERFLOW + SCTP_MAX_BUFFERED as u64) as usize / MAX_MESSAGE - 1;
     assert_eq!(sent, held);
+    for _ in 0..8 {
+        assert_eq!(
+            gw.peer.send(Chan::Rpc, true, &msg, now),
+            Err(SendError::Overflow)
+        );
+    }
     assert_eq!(
         gw.peer.send(Chan::Http, true, b"x", now),
         Err(SendError::NotOpen)
+    );
+    let rpc = client.rpc;
+    assert!(pump(
+        &mut gw,
+        &mut client,
+        Duration::from_secs(10),
+        |_, c| c.received(rpc).len() == held
+    ));
+    pump(&mut gw, &mut client, Duration::from_millis(300), |_, _| {
+        false
+    });
+    assert_eq!(client.received(rpc).len(), held);
+    assert_eq!(gw.ended(), None);
+    assert_eq!(
+        gw.peer.send(Chan::Rpc, true, b"again", Instant::now()),
+        Ok(())
     );
 }
