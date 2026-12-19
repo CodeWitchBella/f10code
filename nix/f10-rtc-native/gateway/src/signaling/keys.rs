@@ -7,6 +7,22 @@ use serde::{Deserialize, Serialize};
 use super::frames::{b64url_decode, b64url_encode};
 use super::payload::PublicKeys;
 
+/// Overwrites `bytes` in a way the optimizer keeps (best effort: a buffer that grew was copied, and
+/// the old copy is not reached). The crate's dependency set has no `zeroize`.
+pub fn wipe(bytes: &mut [u8]) {
+    for byte in bytes.iter_mut() {
+        // SAFETY: `byte` is a valid, aligned, exclusive reference.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+/// [`wipe`] for a secret held as text (a private scalar, a pairing code).
+pub fn wipe_string(value: &mut String) {
+    let mut bytes = std::mem::take(value).into_bytes();
+    wipe(&mut bytes);
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrivateJwk {
     pub kty: String,
@@ -14,6 +30,12 @@ pub struct PrivateJwk {
     pub x: String,
     pub y: String,
     pub d: String,
+}
+
+impl Drop for PrivateJwk {
+    fn drop(&mut self) {
+        wipe_string(&mut self.d);
+    }
 }
 
 impl std::fmt::Debug for PrivateJwk {
@@ -121,6 +143,18 @@ impl EnvironmentKeys {
     }
 }
 
+/// [`raw_public_keys`] that are also points on P-384 (aws-lc's SEC1 parse checks the curve).
+pub fn checked_public_keys(
+    keys: &PublicKeys,
+) -> Option<([u8; PUBLIC_KEY_LEN], [u8; PUBLIC_KEY_LEN])> {
+    use aws_lc_rs::agreement::{ECDH_P384, ParsedPublicKey, UnparsedPublicKey};
+    let (sig, kem) = raw_public_keys(keys)?;
+    let on_curve = |point: &[u8]| {
+        ParsedPublicKey::try_from(&UnparsedPublicKey::new(&ECDH_P384, point)).is_ok()
+    };
+    (on_curve(&sig) && on_curve(&kem)).then_some((sig, kem))
+}
+
 /// A peer's keys as raw points, from their base64url form; `None` unless both are 97-byte
 /// uncompressed encodings (curve membership is checked where they are used).
 pub fn raw_public_keys(keys: &PublicKeys) -> Option<([u8; PUBLIC_KEY_LEN], [u8; PUBLIC_KEY_LEN])> {
@@ -150,10 +184,31 @@ mod tests {
         swapped.sig.d = other.sig.d.clone();
         assert!(EnvironmentKeys::from_jwks(&swapped).is_err());
         let mut wrong_y = jwks.clone();
-        wrong_y.kem.y = other.kem.y;
+        wrong_y.kem.y = other.kem.y.clone();
         assert!(EnvironmentKeys::from_jwks(&wrong_y).is_err());
         let mut wrong_curve = jwks;
         wrong_curve.sig.crv = "P-256".into();
         assert!(EnvironmentKeys::from_jwks(&wrong_curve).is_err());
+    }
+
+    #[test]
+    fn checked_public_keys_refuse_points_off_the_curve() {
+        let keys = EnvironmentKeys::generate().unwrap();
+        assert!(checked_public_keys(&keys.public).is_some());
+        let mut off = keys.kem_public;
+        off[PUBLIC_KEY_LEN - 1] ^= 1;
+        let bad = PublicKeys {
+            sig: keys.public.sig.clone(),
+            kem: b64url_encode(&off),
+        };
+        assert!(raw_public_keys(&bad).is_some());
+        assert!(checked_public_keys(&bad).is_none());
+    }
+
+    #[test]
+    fn wipe_string_clears_the_text() {
+        let mut secret = String::from("ABCD-EFGH-JKMN");
+        wipe_string(&mut secret);
+        assert!(secret.is_empty());
     }
 }
