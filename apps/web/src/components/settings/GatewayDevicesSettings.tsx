@@ -34,6 +34,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { ITEM_ROW_CLASSNAME, ITEM_ROW_INNER_CLASSNAME } from "./itemRows";
+import { revokeOthersLocksOutDesktop } from "./RtcRemoteAccessSettings.logic";
 import {
   type CreatedGatewayPairingLink,
   gatewayCommandErrorMessage,
@@ -52,23 +53,6 @@ const DEVICE_TYPE_LABELS: Record<"desktop" | "mobile" | "tablet" | "bot", string
 
 function deviceLabel(clientSession: ServerClientSessionRecord) {
   return clientSession.client.label ?? null;
-}
-
-/**
- * Revoking every other device from a remote one also revokes the desktop window on the host,
- * which can then pair itself again only once no remote device is left (S3 review F8).
- */
-export function revokeOthersLocksOutDesktop(
-  sessions: ReadonlyArray<Pick<ServerClientSessionRecord, "current" | "client">>,
-): boolean {
-  const currentSession = sessions.find((clientSession) => clientSession.current);
-  return (
-    currentSession !== undefined &&
-    currentSession.client.deviceType !== "desktop" &&
-    sessions.some(
-      (clientSession) => !clientSession.current && clientSession.client.deviceType === "desktop",
-    )
-  );
 }
 
 function RenameDeviceDialog({

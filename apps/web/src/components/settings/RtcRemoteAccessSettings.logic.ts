@@ -1,4 +1,5 @@
 import {
+  type AuthClientSession,
   AuthGrantScope,
   type AuthEnvironmentScope,
   isAllowedRtcServiceUrl,
@@ -162,4 +163,21 @@ export function gatewayErrorMessage(
     case "duplicate_id":
       return resolve(msg("The gateway doesn't support this. Update F10 Code on the host."));
   }
+}
+
+/**
+ * Revoking every other device from a remote one also revokes the desktop window on the host,
+ * which can then pair itself again only once no remote device is left (S3 review F8).
+ */
+export function revokeOthersLocksOutDesktop(
+  sessions: ReadonlyArray<Pick<AuthClientSession, "current" | "client">>,
+): boolean {
+  const isDesktop = ({ client: { deviceType } }: Pick<AuthClientSession, "client">) =>
+    deviceType === "desktop";
+  const currentSession = sessions.find(({ current }) => current);
+  return (
+    currentSession !== undefined &&
+    !isDesktop(currentSession) &&
+    sessions.some((clientSession) => !clientSession.current && isDesktop(clientSession))
+  );
 }

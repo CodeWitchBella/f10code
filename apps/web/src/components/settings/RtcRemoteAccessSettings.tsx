@@ -402,9 +402,7 @@ export function RtcRemoteAccessSettings({
   readonly canTest: boolean;
   readonly webAppUrlSuggestion: string | null;
 }) {
-  const gt = useGT();
   const m = useMessages();
-  const searchableSetting = useSearchableSetting();
   const status = useEnvironmentQuery(
     authEnvironment.rtcStatus({ environmentId, input: {} }),
     m,
@@ -413,13 +411,52 @@ export function RtcRemoteAccessSettings({
     authEnvironment.gatewaySettings({ environmentId, input: null }),
     m,
   );
+  // The gateway answers each update with the settings as saved; they win over the query's copy.
+  const [saved, setSaved] = useState<RtcGatewaySettings | null>(null);
+  const settings = saved ?? settingsQuery.data;
+  // Only an RTC route has a gateway to answer; elsewhere neither ever arrives.
+  if (status === null || settings === null) return null;
+  return (
+    <RtcRemoteAccessForm
+      environmentId={environmentId}
+      status={status}
+      settings={settings}
+      canEditSettings={canEditSettings}
+      canTest={canTest}
+      webAppUrlSuggestion={webAppUrlSuggestion}
+      onSaved={(next) => {
+        setSaved(next);
+        settingsQuery.refresh();
+      }}
+    />
+  );
+}
+
+export function RtcRemoteAccessForm({
+  environmentId,
+  status,
+  settings,
+  canEditSettings,
+  canTest,
+  webAppUrlSuggestion,
+  onSaved,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly status: RtcGatewayStatus;
+  readonly settings: RtcGatewaySettings;
+  readonly canEditSettings: boolean;
+  readonly canTest: boolean;
+  readonly webAppUrlSuggestion: string | null;
+  readonly onSaved: (settings: RtcGatewaySettings) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const searchableSetting = useSearchableSetting();
   const updateSettings = useAtomCommand(authEnvironment.updateGatewaySettings, {
     reportFailure: false,
   });
   const testSignaling = useAtomCommand(authEnvironment.rtcTestSignaling, { reportFailure: false });
   const [generatedPrefix] = useState(generateRtcTopicPrefix);
-  // The gateway answers each update with the settings as saved; they win over the query's copy.
-  const [saved, setSaved] = useState<RtcGatewaySettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [ntfyUrlInvalid, setNtfyUrlInvalid] = useState(false);
   const [webAppUrlInvalid, setWebAppUrlInvalid] = useState(false);
@@ -442,10 +479,6 @@ export function RtcRemoteAccessSettings({
         }),
       ),
   });
-
-  const settings = saved ?? settingsQuery.data;
-  // Only an RTC route has a gateway to answer; elsewhere neither ever arrives.
-  if (status === null || settings === null) return null;
 
   const readOnly = !canEditSettings || saving;
   const topicPrefix = settings.topicPrefix || generatedPrefix;
@@ -472,8 +505,7 @@ export function RtcRemoteAccessSettings({
     });
     setSaving(false);
     if (result._tag === "Success") {
-      setSaved(result.value);
-      settingsQuery.refresh();
+      onSaved(result.value);
     } else if (!isAtomCommandInterrupted(result)) {
       setRefusal(
         gatewayCommandErrorMessage(
