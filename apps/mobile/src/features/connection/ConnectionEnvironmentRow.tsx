@@ -87,6 +87,8 @@ export function ConnectionEnvironmentRow(props: {
     environmentPresentations.presentationAtom(props.environment.environmentId),
   );
   const canRetry = presentation !== null && hasSavedBearerRoute(presentation.entry);
+  // An encrypted-only environment is reached through its pairing, not an address.
+  const hasEditableUrl = presentation?.entry.target._tag !== "RtcConnectionTarget";
   const { diagnosis, state: connectionState } = useConnectionDiagnosis(
     props.environment.environmentId,
     presentation,
@@ -164,7 +166,7 @@ export function ConnectionEnvironmentRow(props: {
           {diagnosis ? (
             <>
               <Text className="text-xs text-danger-foreground">{diagnosis.headline}</Text>
-              {connectionState.attempt > 0 ? (
+              {connectionState.phase !== "blocked" && connectionState.attempt > 0 ? (
                 <Text className="text-xs text-foreground-muted">
                   {gt`Retrying · attempt ${{ attempt: connectionState.attempt }}`}
                 </Text>
@@ -273,28 +275,32 @@ export function ConnectionEnvironmentRow(props: {
                 : {})}
             />
           ) : null}
-          <ConnectionFormField
-            label="URL"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            placeholder="192.168.1.100:8080"
-            value={url}
-            onChangeText={setUrl}
-          />
+          {hasEditableUrl ? (
+            <ConnectionFormField
+              label="URL"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              placeholder="192.168.1.100:8080"
+              value={url}
+              onChangeText={setUrl}
+            />
+          ) : null}
 
           {Platform.OS === "android" ? (
             <View className="flex-row items-center justify-end gap-2">
-              <View className="flex-1">
-                <Button
-                  label={gt`Save`}
-                  tone="primary"
-                  fullWidth
-                  onPress={() => {
-                    void handleSave();
-                  }}
-                />
-              </View>
+              {hasEditableUrl ? (
+                <View className="flex-1">
+                  <Button
+                    label={gt`Save`}
+                    tone="primary"
+                    fullWidth
+                    onPress={() => {
+                      void handleSave();
+                    }}
+                  />
+                </View>
+              ) : null}
               <IconButton
                 accessibilityLabel={gt`Reconnect environment`}
                 icon="arrow.clockwise"
@@ -311,20 +317,22 @@ export function ConnectionEnvironmentRow(props: {
             </View>
           ) : (
             <View className="flex-row justify-end gap-2">
-              <Pressable
-                className="min-h-[42px] flex-1 flex-row items-center justify-center gap-1.5 rounded-[14px] bg-primary px-3.5 py-2.5 active:opacity-70"
-                onPress={handleSave}
-              >
-                <SymbolView
-                  name="checkmark"
-                  size={13}
-                  tintColorClassName="accent-primary-foreground"
-                  type="monochrome"
-                />
-                <Text className="text-xs font-t3-bold tracking-[0.8px] uppercase text-primary-foreground">
-                  <T>Save</T>
-                </Text>
-              </Pressable>
+              {hasEditableUrl ? (
+                <Pressable
+                  className="min-h-[42px] flex-1 flex-row items-center justify-center gap-1.5 rounded-[14px] bg-primary px-3.5 py-2.5 active:opacity-70"
+                  onPress={handleSave}
+                >
+                  <SymbolView
+                    name="checkmark"
+                    size={13}
+                    tintColorClassName="accent-primary-foreground"
+                    type="monochrome"
+                  />
+                  <Text className="text-xs font-t3-bold tracking-[0.8px] uppercase text-primary-foreground">
+                    <T>Save</T>
+                  </Text>
+                </Pressable>
+              ) : null}
 
               <Pressable
                 accessibilityRole="button"

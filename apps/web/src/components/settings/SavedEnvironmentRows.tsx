@@ -329,7 +329,7 @@ export function SavedBackendListRow({
             <ConnectionDiagnosisSummary
               diagnosis={diagnosis}
               retryAt={connectionState.phase === "backoff" ? connectionState.retryAt : null}
-              attempt={connectionState.attempt}
+              attempt={connectionState.phase === "blocked" ? 0 : connectionState.attempt}
               expanded={diagnosisOpen}
               onToggle={() => setDiagnosisOpen((open) => !open)}
             />

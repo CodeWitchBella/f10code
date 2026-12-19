@@ -51,6 +51,9 @@ export function refuseExternalUrls(check: (url: string) => boolean) {
   isPrivateUrl = check;
 }
 
+/** False for URLs only this app may load, so callers can hide actions that would hand them off. */
+export const canOpenExternally = (url: string): boolean => !isPrivateUrl(url);
+
 export async function tryOpenExternalUrl(
   url: string,
   target: ExternalUrlTarget = "external-link",
