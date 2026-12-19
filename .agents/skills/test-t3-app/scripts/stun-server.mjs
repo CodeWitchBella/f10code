@@ -29,3 +29,6 @@ socket.on("message", (message, remote) => {
   socket.send(response, remote.port, remote.address);
 });
 socket.bind(0, ip, () => console.log(`stun ${ip}:${socket.address().port}`));
+// rtc-up.sh holds stdin open; it closes when the script dies, even by SIGKILL.
+process.stdin.on("end", () => process.exit(0));
+process.stdin.resume();

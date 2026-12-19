@@ -20,7 +20,7 @@ and stop verification. Do not install or switch to another automation system.
 Reuse this task's healthy backend. Otherwise run `vp run dev` from the
 repository root, retain its terminal session, and read the actual backend port
 from the dev-runner output. Use the worktree's ignored `.t3` state. Never run
-against `~/.t3/userdata`. The Browser panel is not required for this workflow.
+against `~/.f10/userdata` or `~/.t3/userdata`. The Browser panel is not required for this workflow.
 
 Test with meaningful project and thread data. Read the shared
 [SQLite fixture reference](../test-t3-app/references/sqlite-fixtures.md) only
@@ -81,7 +81,8 @@ target arguments stored in `agent_device_command` and the Bash array
   <base-dir> "$agent_device_command" "${agent_device_target_args[@]}"
 ```
 
-It mints a link with `f10-gateway pair --ttl 30m` into a 0600 file and opens
+It mints a link with `f10-gateway pair --ttl 30m` from the dev server's gateway
+(refusing the installed F10's) into a 0600 file and opens
 T3 Code Dev's Add Environment form. The app refuses encrypted links in deep links.
 Snapshot the form, then fill its Address field from the file with
 `fill <ref> --text-stdin < <file>`, and press Connect. Delete the file afterwards.

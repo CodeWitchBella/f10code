@@ -97,6 +97,7 @@ export const resolveGatewayBinary = Effect.fn("gateway.resolveBinary")(function*
 
 /** A dev server's gateway: F10_GATEWAY_BIN, else the checkout's `vp run gateway` out-link. */
 export const devGatewayBinary = Effect.gen(function* () {
+  if (ServerConfig.packaged) return yield* Effect.die("A packaged server has no dev gateway");
   const named = (yield* HostProcess.Environment).F10_GATEWAY_BIN?.trim();
   return named || NodeURL.fileURLToPath(DEV_GATEWAY);
 });

@@ -15,7 +15,7 @@ automation system. For native mobile testing, use
 Reuse this task's healthy dev server. Otherwise run `vp run dev` from the
 repository root and retain its terminal session. Use the worktree's ignored
 `.t3` state and read the actual ports and pairing URL from the dev-runner output.
-Never run against `~/.t3/userdata` or set `VITE_HTTP_URL` or `VITE_WS_URL`.
+Never run against `~/.f10/userdata` or `~/.t3/userdata`, or set `VITE_HTTP_URL` or `VITE_WS_URL`.
 
 Test with meaningful project and thread data. Read
 [references/sqlite-fixtures.md](references/sqlite-fixtures.md) only when
@@ -57,8 +57,10 @@ configures the gateway. Stopping the task stops both.
 Then mint a link with `node apps/server/src/bin.ts pair --rtc --base-dir <home> --ttl 30m`.
 A page that its own environment serves refuses to save another environment
 until the tab is signed in. Navigate to a direct pairing URL first, then to the
-RTC `/pair#…` link, and press Pair. `f10-gateway devices --state <home>/gateway`
-lists the paired tab.
+RTC `/pair#…` link, and press Pair. `f10-gateway devices --state <state>` lists
+the paired tab, where `<state>` is what
+`node apps/server/scripts/dev-gateway-state.ts <home>` prints (it refuses the
+installed F10's gateway).
 
 ## Verify and retain
 

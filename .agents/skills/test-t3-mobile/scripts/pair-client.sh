@@ -12,13 +12,13 @@ usage() {
 
 [[ $# -ge 2 ]] || usage
 
-base_dir="$(realpath "$1")"
 agent_device_command="$2"
-shift 2
-
 repo_root="$(git rev-parse --show-toplevel)"
 gateway="${F10_GATEWAY_BIN:-$repo_root/packages/host-files/gateway/result/bin/f10-gateway}"
-state="$base_dir/gateway"
+# The same state rule as `vp run dev`; refuses the installed F10's gateway and any state no dev
+# server started.
+state="$(node "$repo_root/apps/server/scripts/dev-gateway-state.ts" "$1")"
+shift 2
 
 if ! pair_json="$("$gateway" pair --ttl 30m --label agent-mobile --json --state "$state")"; then
   echo "Could not mint a pairing link. Is \`vp run dev\` running under the dev gateway, with RTC" >&2
@@ -27,7 +27,8 @@ if ! pair_json="$("$gateway" pair --ttl 30m --label agent-mobile --json --state 
 fi
 
 link_dir="$HOME/.cache/f10-dev-rtc/links"
-mkdir -p "$link_dir"
+(umask 077 && mkdir -p "$link_dir")
+chmod 700 "$link_dir"
 link_file="$(umask 077 && mktemp "$link_dir/pair-XXXXXX")"
 printf '%s' "$pair_json" | node -e '
   let input = "";

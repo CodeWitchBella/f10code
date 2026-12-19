@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-import { DEV_GATEWAY } from "@t3tools/host-files/manifest";
+import { DEV_GATEWAY, devGatewayStateDir, markDevGatewayState } from "@t3tools/host-files/manifest";
 import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 
 const serverDir = NodePath.resolve(import.meta.dirname, "..");
@@ -40,11 +40,11 @@ const isWrittenSinceStart = ([path, event]: [string, NodeFS.WatchEventType]) => 
 
 const gateway = process.env.F10_GATEWAY_BIN?.trim() || NodeURL.fileURLToPath(DEV_GATEWAY);
 // Same state directory as the server's deriveServerPaths: an explicit T3CODE_HOME keeps its
-// userdata; the implicit home's dev server uses `dev`, and its gateway must not be the live one.
+// userdata; the implicit home's dev server uses `dev`.
 const explicitHome = process.env.T3CODE_HOME?.trim() || undefined;
 const home = explicitHome ?? NodePath.join(NodeOS.homedir(), HOME_DIRECTORY_NAME);
 const nodeState = NodePath.join(home, explicitHome ? "userdata" : "dev");
-const gatewayState = NodePath.join(home, explicitHome ? "gateway" : "dev-gateway");
+const gatewayState = devGatewayStateDir(home, NodeOS.homedir());
 
 // oxlint-disable-next-line t3code/no-global-process-runtime -- The standalone launcher has no Effect runtime.
 const linux = NodeOS.platform() === "linux";
@@ -58,6 +58,7 @@ const command = () => {
     console.log("[dev] No dev gateway, so no RTC pairing: run `vp run gateway` to build it.");
     return { file: process.execPath, args: node };
   }
+  markDevGatewayState(gatewayState);
   const run = ["run", "--dev", "--link-fd", "8", "--state", gatewayState];
   return {
     file: gateway,
@@ -69,6 +70,7 @@ const start = () => {
   startedAt = Date.now();
   restartPending = false;
   const { file, args } = command();
+  const underGateway = file === gateway;
   child = NodeChildProcess.spawn(file, args, { cwd: serverDir, stdio: "inherit" });
   child.on("error", (error) => console.error(error));
   child.on("exit", (code, signal) => {
@@ -78,6 +80,11 @@ const start = () => {
       return;
     }
     if (restartPending) return start();
+    if (underGateway && code === 2) {
+      console.log(
+        `[dev] ${gateway} refused its arguments. A release build has no --dev: point F10_GATEWAY_BIN at \`vp run gateway\`'s build, or unset it.`,
+      );
+    }
     console.log(
       `[dev] '${entry}' exited (${signal ?? code}). Waiting for file changes before restarting...`,
     );
