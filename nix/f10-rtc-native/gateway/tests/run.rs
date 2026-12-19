@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -786,6 +787,8 @@ fn ntfy_dial_over_podman() {
 }
 
 /// Ignored, as above: `settings.test` over f10-auth against a local ntfy with the spec's ACLs.
+/// Dev builds only: release builds refuse a loopback `http://` ntfy URL (S6 review F4).
+#[cfg(feature = "dev")]
 #[test]
 #[ignore]
 fn settings_test_over_podman() {
@@ -1002,6 +1005,7 @@ mod ntfy {
         assert_eq!(open["json"]["identity"]["subject"], "device");
     }
 
+    #[cfg(feature = "dev")]
     pub fn settings_test() {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join("run")
@@ -1271,11 +1275,14 @@ impl AuthPeer {
 
 const READY: &[(&str, &str)] = &[
     ("remote-enabled", "true"),
-    // Loopback http is allowed; no token, so nothing subscribes (no ntfy in the sandbox).
-    ("ntfy-url", "http://127.0.0.1:9"),
+    // No token, so nothing subscribes; `.invalid` never resolves.
+    ("ntfy-url", NTFY_NOWHERE),
     ("topic-prefix", "s6test"),
     ("web-app-url", "https://app.example.org/f10"),
 ];
+
+/// An ntfy URL every build accepts (release builds refuse loopback ones, S6 review F4).
+const NTFY_NOWHERE: &str = "https://ntfy.invalid";
 
 /// `pair/devices/revoke/config/status` against a running gateway, as a host terminal runs them.
 #[test]
@@ -1399,6 +1406,46 @@ fn admin_cli_against_a_running_gateway() {
     assert!(gw.alive());
 }
 
+/// Round 8 (S6 review F1): no admin socket, no gateway. Something else in `<S>/admin.sock`'s place
+/// refuses the start with a message that names it.
+#[test]
+fn refuses_to_start_without_its_admin_socket() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("no_admin_socket");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(dir.join("gateway"))
+        .unwrap();
+    fs::create_dir(dir.join("gateway/admin.sock")).unwrap();
+    let mut gw = Gateway::start_in(&dir, "echo");
+    // The parent fd closes when the gateway exits.
+    gw.main
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let mut rest = Vec::new();
+    let _ = gw.main.read_to_end(&mut rest);
+    // Its fds close during exit, a moment before it can be reaped.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut status = gw.child.try_wait().unwrap();
+    while status.is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        status = gw.child.try_wait().unwrap();
+    }
+    assert!(
+        status.is_some_and(|status| !status.success()),
+        "the gateway must refuse to start: {status:?}"
+    );
+    let log = fs::read_to_string(dir.join("gateway.log")).unwrap();
+    assert!(
+        log.contains("refusing to start: can't create the admin socket")
+            && log.contains("admin.sock"),
+        "{log}"
+    );
+}
+
 /// The desktop bootstrap (DECISIONS round 5): allowed while no device is live or every live device
 /// is a desktop; refused once a remote device is paired; allowed again after it is revoked.
 #[test]
@@ -1443,7 +1490,7 @@ fn f10_auth_p1_to_p13() {
     // Settings through f10-auth.
     let mut patch = serde_json::Map::new();
     patch.insert("remoteEnabled".into(), json!(true));
-    patch.insert("ntfyUrl".into(), json!("http://127.0.0.1:9"));
+    patch.insert("ntfyUrl".into(), json!(NTFY_NOWHERE));
     patch.insert("topicPrefix".into(), json!("s6test"));
     patch.insert("webAppUrl".into(), json!("https://app.example.org/f10"));
     let settings = admin.ok("settings.update", Value::Object(patch));
@@ -1516,6 +1563,7 @@ fn f10_auth_p1_to_p13() {
     let before_links = gw.state()["pairingLinks"].clone();
     for (op, args) in [
         ("pairing.create", json!({})),
+        ("pairing.revoke", json!({"pairingLinkId": "none"})),
         ("device.revoke", json!({"sessionId": desktop_session})),
         ("device.revokeOthers", json!({})),
         ("settings.update", json!({"stunUrl": ""})),
@@ -1631,7 +1679,7 @@ fn f10_auth_p1_to_p13() {
     assert_eq!(busy, 20 - (16 - open));
     assert_eq!(gw.state()["pairingLinks"].as_array().unwrap().len(), 16);
 
-    // settings.test runs on its own thread: nothing listens on 127.0.0.1:9.
+    // settings.test runs on its own thread: nothing answers for ntfy.invalid.
     let tested = admin.ok("settings.test", json!({}));
     let checks = tested["checks"].as_array().unwrap();
     assert_eq!(checks.len(), 9);

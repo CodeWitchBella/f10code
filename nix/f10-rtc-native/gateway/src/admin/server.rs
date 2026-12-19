@@ -1,16 +1,18 @@
-//! The abstract admin socket's listener, polled by the run loop. Abstract sockets have no file
-//! mode and other users share the network namespace, so every connection's `SO_PEERCRED` uid must
-//! equal ours. A same-uid process inside Node's process tree (an agent's terminal) is refused too:
-//! on fenced installs it can't connect at all; on unfenced ones (dev, `none`) this keeps an agent
-//! from minting credentials by accident (r5 P11). Against bugs, not a determined attacker: a
-//! process that leaves the tree (`systemd-run --user`) is not seen as Node's.
+//! The admin socket's listener, polled by the run loop. It lives in the `0700` state dir, so
+//! only our uid can reach it; every connection's `SO_PEERCRED` uid must equal ours all the same.
+//! A same-uid process inside Node's process tree (an agent's terminal) is refused too, best
+//! effort: the fence is the real boundary (S14: the server fence's mount namespace hides `<S>`
+//! from Node, Flatpak's Landlock profile does). Unfenced (dev, `none`) this only keeps an agent
+//! from minting credentials by accident (r5 P11); a process that leaves the tree (`setsid`,
+//! `systemd-run --user`) is not seen as Node's, and such a process can also hold all
+//! [`MAX_CONNECTIONS`] slots for [`REQUEST_TIMEOUT`] each.
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::linux::net::SocketAddrExt;
-use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
-use std::path::Path;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -100,7 +102,7 @@ pub fn peer_cred(stream: &UnixStream) -> io::Result<PeerCred> {
     })
 }
 
-fn euid() -> u32 {
+pub(super) fn euid() -> u32 {
     // SAFETY: geteuid has no preconditions.
     unsafe { libc::geteuid() }
 }
@@ -119,22 +121,35 @@ struct Conn {
 
 pub struct AdminServer {
     listener: UnixListener,
+    path: PathBuf,
     conns: HashMap<RawFd, Conn>,
     pid: u32,
     uid: u32,
 }
 
 impl AdminServer {
+    /// Listens on `<S>/admin.sock`. Refuses a state dir that isn't ours and `0700`, and a file in
+    /// the socket's place that is not a stale socket of ours (one nobody listens on).
     pub fn bind(state: &Path) -> io::Result<Self> {
-        let name = super::socket_name(state)?;
-        let addr = SocketAddr::from_abstract_name(name)?;
-        let listener = UnixListener::bind_addr(&addr)?;
-        listener.set_nonblocking(true)?;
+        Self::bind_serving(state, euid(), std::process::id())
+    }
+
+    /// `uid` is the one peers must have and `pid` the gateway's (tests pretend to be another user
+    /// and run their client in-process).
+    pub(super) fn bind_serving(state: &Path, uid: u32, pid: u32) -> io::Result<Self> {
+        let path = super::socket_path(state);
+        let context =
+            |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
+        let listener = prepare(state, &path)
+            .and_then(|()| UnixListener::bind(&path))
+            .map_err(context)?;
+        listener.set_nonblocking(true).map_err(context)?;
         Ok(Self {
             listener,
+            path,
             conns: HashMap::new(),
-            pid: std::process::id(),
-            uid: euid(),
+            pid,
+            uid,
         })
     }
 
@@ -283,6 +298,46 @@ impl AdminServer {
             }
             self.conns.insert(conn.stream.as_raw_fd(), conn);
         }
+    }
+}
+
+impl Drop for AdminServer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Checks `<S>` (ours, `0700`) and clears a stale socket at `path`. The state lock is held, so a
+/// live listener there is not another gateway of ours.
+fn prepare(state: &Path, path: &Path) -> io::Result<()> {
+    let unsafe_file = |what: String| io::Error::new(io::ErrorKind::PermissionDenied, what);
+    let dir = std::fs::symlink_metadata(state)?;
+    if !dir.is_dir() || dir.uid() != euid() || dir.mode() & 0o077 != 0 {
+        return Err(unsafe_file(format!(
+            "{} must be a directory owned by uid {} with mode 0700",
+            state.display(),
+            euid()
+        )));
+    }
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if !meta.file_type().is_socket() || meta.uid() != euid() {
+        return Err(unsafe_file(
+            "something other than our socket is in its place; remove it".into(),
+        ));
+    }
+    match UnixStream::connect(path) {
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::AddrInUse,
+            "another process listens on it",
+        )),
+        Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            std::fs::remove_file(path)
+        }
+        Err(error) => Err(error),
     }
 }
 

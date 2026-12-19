@@ -323,15 +323,12 @@ impl Gateway {
             })?
         };
         let parent = startup.parent.map(ParentLink::new).transpose()?;
-        let admin = match AdminServer::bind(startup.dir.path()) {
-            Ok(admin) => Some(admin),
-            Err(error) => {
-                log(format!(
-                    "no admin socket ({error}): `f10-gateway pair` etc. won't reach this gateway"
-                ));
-                None
-            }
-        };
+        let admin = AdminServer::bind(startup.dir.path()).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("can't create the admin socket {error}"),
+            )
+        })?;
         let now = Instant::now();
         let mut gateway = Self {
             dir: startup.dir,
@@ -384,7 +381,7 @@ impl Gateway {
             last_status: None,
             auth: HashMap::new(),
             auth_check_at: now,
-            admin,
+            admin: Some(admin),
             probe: None,
         };
         gateway.settings_changed();
@@ -1315,18 +1312,7 @@ impl Gateway {
             _ => "off",
         };
         let mut warnings: Vec<String> = self.warnings.clone();
-        // Until a device pairs again after the reset (the fix the warning asks for).
-        let wall = now_ms();
-        let reset_at = self
-            .state
-            .as_ref()
-            .map_or(self.reset_at, |s| s.data.reset_at);
-        if reset_at.is_some_and(|at| {
-            !self
-                .state
-                .as_ref()
-                .is_some_and(|s| s.live_devices(wall).any(|d| d.created_at >= at))
-        }) {
+        if super::auth::state_reset_pending(self.state.as_ref(), self.reset_at, now_ms()) {
             warnings.push("state_reset".into());
         }
         if self.environment_mismatch {
