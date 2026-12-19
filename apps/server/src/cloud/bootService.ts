@@ -18,6 +18,8 @@ import * as Schema from "effect/Schema";
 import { BOOT_SERVICE_NAME, DESKTOP_APP_ID } from "@t3tools/shared/distribution";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
+import * as ServerConfig from "../config.ts";
+import { gatewayBeside, gatewayRunArgs, gatewayStateDir } from "../gateway/gatewayEntry.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
@@ -713,6 +715,15 @@ export class BootServiceUpdatePendingError extends Schema.TaggedError<BootServic
   }
 }
 
+export class BootServiceInsideGatewayError extends Schema.TaggedError<BootServiceInsideGatewayError>()(
+  "BootServiceInsideGatewayError",
+  {},
+) {
+  override get message(): string {
+    return "This runs inside F10's sandbox, which cannot change the service that starts f10-gateway. Run `f10 update` or `f10 service install` in a terminal on the host.";
+  }
+}
+
 export class BootServiceDowngradeRefusedError extends Schema.TaggedError<BootServiceDowngradeRefusedError>()(
   "BootServiceDowngradeRefusedError",
   {
@@ -766,6 +777,7 @@ export type BootServiceError =
   | BootServiceInstallError
   | BootServicePrerequisiteError
   | BootServiceUpdatePendingError
+  | BootServiceInsideGatewayError
   | BootServiceDowngradeRefusedError;
 
 export interface BootServiceStatus {
@@ -817,9 +829,12 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   readonly logsDir: string;
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
+  /** The unit starts f10-gateway, which runs the launcher; packaged Linux servers need one. */
+  readonly gateway?: boolean;
 }) {
   const hostExecPath = yield* HostProcess.ExecutablePath;
   const platform = yield* HostProcess.Platform;
+  const underGateway = input.gateway ?? (ServerConfig.packaged && platform === "linux");
   const arch = yield* HostProcess.Architecture;
   const uid = yield* HostProcess.UserId;
   const httpClient = yield* HttpClient.HttpClient;
@@ -859,6 +874,10 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         };
   const host = input.host ?? { execPath: hostExecPath };
   const runtimePaths = pinnedRuntimePaths(path, input.baseDir, input.cliVersion, platform);
+  const { stateDir: nodeStateDir } = yield* ServerConfig.deriveServerPaths(
+    input.baseDir,
+    undefined,
+  );
   const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const isInside = (parent: string, child: string) => {
@@ -1057,8 +1076,18 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           }),
     });
     const unitPath = manager?.unitPath ?? "";
+    const launcher = [runtimePaths.entryPath, "__service-launcher"];
     const plan: BootServicePlan = {
-      program: [runtimePaths.entryPath, "__service-launcher"],
+      program: underGateway
+        ? [
+            gatewayBeside(path, runtimePaths.entryPath),
+            ...gatewayRunArgs({
+              gatewayStateDir: gatewayStateDir(path, input.baseDir),
+              nodeStateDir,
+              command: launcher,
+            }),
+          ]
+        : launcher,
       baseDir: input.baseDir,
       logPath,
       unitPath,
@@ -1320,6 +1349,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly allowDowngrade?: boolean;
     readonly start?: boolean;
   }) {
+    // A handoff from inside would rewrite the gateway's unit from outside the fence.
+    if (underGateway && runningInsideService) return yield* new BootServiceInsideGatewayError();
     let manager = yield* requireManager;
     if (manager.kind === "systemd" && systemdUnsafeValue(plan)) {
       return yield* new BootServiceBaseDirUnsupportedError({ baseDir: input.baseDir });
@@ -1407,6 +1438,14 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           : new BootServiceInstallError({ cause: error }),
       ),
     );
+    if (
+      underGateway &&
+      !(yield* fs.exists(plan.program[0]!).pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      return yield* new BootServiceCommandError({
+        step: `finding f10-gateway at ${plan.program[0]}`,
+      });
+    }
     const installed = yield* fs
       .exists(unitPath)
       .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
@@ -1718,4 +1757,5 @@ export const layer = (input: {
   readonly logsDir: string;
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
+  readonly gateway?: boolean;
 }) => Layer.effect(BootService, make(input));

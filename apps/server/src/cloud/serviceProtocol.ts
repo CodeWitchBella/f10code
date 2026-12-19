@@ -110,6 +110,11 @@ export function serviceUnitProgramOf(contents: string): string | undefined {
   return task === undefined ? undefined : unquoteWindowsArgument(task);
 }
 
+/** Whether the unit starts f10-gateway, which then runs the launcher as its child. */
+export function serviceUnitRunsGateway(contents: string): boolean {
+  return /(?:^|[\\/])f10-gateway$/.test(serviceUnitProgramOf(contents) ?? "");
+}
+
 export interface PendingServiceUpdate {
   readonly id: string;
   readonly fromVersion: string;

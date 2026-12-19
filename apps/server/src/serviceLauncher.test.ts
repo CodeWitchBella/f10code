@@ -15,6 +15,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { vi } from "vite-plus/test";
 
+import { gatewayRunArgs } from "./gateway/gatewayEntry.ts";
+
 import {
   renderBootServicePlist,
   renderBootServiceTask,
@@ -871,6 +873,8 @@ process.exit(0);
     render = renderBootServiceUnit,
     missingUnit = false,
     legacyInstall = false,
+    /** An open fd standing in for f10-gateway's link, and the file it names. */
+    gatewayLink?: { readonly fd: number; readonly target: string },
   ) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -885,9 +889,15 @@ process.exit(0);
       if (missingUnit) yield* fs.remove(unit.path);
       const childSource = `
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 const context = JSON.parse(process.env.T3_SERVICE_LAUNCHER_CONTEXT);
 assert.equal(context.protocol, ${SERVICE_LAUNCHER_PROTOCOL});
+${
+  gatewayLink === undefined
+    ? `assert.equal(process.env.F10_GATEWAY_FD, undefined);`
+    : `assert.equal(process.env.F10_GATEWAY_FD, "${gatewayLink.fd}");
+assert.equal(readlinkSync("/proc/self/fd/${gatewayLink.fd}"), ${JSON.stringify(gatewayLink.target)});`
+}
 if (context.update?.status === "pending") {
   const state = JSON.parse(readFileSync(${JSON.stringify(statePath)}, "utf8"));
   assert.equal(state.activeVersion, "1.0.0");
@@ -938,7 +948,7 @@ if (context.update?.status === "pending") {
       const launcher = new Launcher(
         root,
         yield* Effect.promise(() => readServiceState(statePath)),
-        { serviceUnit: unit },
+        { serviceUnit: unit, ...(gatewayLink === undefined ? {} : { gatewayFd: gatewayLink.fd }) },
       );
       const failure = yield* Effect.promise(() =>
         launcher.run().then(
@@ -998,6 +1008,37 @@ if (context.update?.status === "pending") {
         assert.equal(yield* fs.readFileString(unit.path), expected);
         assert.equal(unit.loadedContents, expected);
         assert.equal(unit.reloads, 1);
+      }),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- The children read /proc, which only Linux has.
+  it.effect.skipIf(process.platform !== "linux")(
+    "passes f10-gateway's link to the active and trial child and leaves the gateway's unit alone",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-gateway-link-" });
+        const target = path.join(dir, "link");
+        yield* fs.writeFileString(target, "");
+        const fd = yield* Effect.acquireRelease(
+          Effect.sync(() => NodeFS.openSync(target, "r")),
+          (fd) => Effect.sync(() => NodeFS.closeSync(fd)),
+        );
+        const gatewayUnit = (plan: Parameters<typeof renderBootServiceUnit>[0]) =>
+          renderBootServiceUnit({
+            ...plan,
+            program: [
+              plan.program[0]!.replace(/t3$/, "f10-gateway"),
+              ...gatewayRunArgs({
+                gatewayStateDir: `${plan.baseDir}/gateway`,
+                nodeStateDir: `${plan.baseDir}/userdata`,
+                command: plan.program,
+              }),
+            ],
+          });
+        const { unit, root } = yield* commitUpdate(gatewayUnit, false, false, { fd, target });
+        assert.equal(yield* fs.readFileString(unit.path), gatewayUnit(unitPlan(root, "1.0.0")));
       }),
   );
 
