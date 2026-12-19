@@ -2821,7 +2821,7 @@
     "."
   ],
   "32343207b1253821": "Redes móveis costumam bloquear conexões diretas. Tente Wi-Fi ou Tailscale, ou ative o IPv6 na rede do computador.",
-  "b05f25fff8580280": "NAT restrito, comum em dados móveis e em algumas redes corporativas, pode bloquear conexões diretas, e relays ainda não são suportados.",
+  "baa5148fe5e3e0dd": "NAT restrito, comum em dados móveis e em algumas redes corporativas, pode bloquear conexões diretas. Tente uma rede em que os dois dispositivos consigam se alcançar, como a mesma rede Wi-Fi ou uma VPN como o Tailscale.",
   "6dd7045228d8fb85": [
     "Tente de novo. Se continuar falhando, algo entre este dispositivo e ",
     ["host"],
@@ -3071,10 +3071,10 @@
     " não respondeu. O link pode ter expirado ou já ter sido usado."
   ],
   "f2d73ef5339dd048": ["Foram recebidas ", ["count"], " respostas que falharam na verificação."],
-  "213fab71c2696e5b": [
+  "341b889d6f9d94ef": [
     "Não foi possível abrir a conexão criptografada com ",
     ["host"],
-    ". Nenhum caminho de rede direto funcionou: as duas redes podem bloquear conexões diretas, e a retransmissão por um servidor ainda não é compatível. Ou a conexão não pôde ser verificada."
+    ". Nenhum caminho de rede direto funcionou: as redes podem bloquear conexões diretas, ou não foi possível verificar a conexão."
   ],
   "dc3efbc60cefa2fe": [
     "O certificado apresentado por ",

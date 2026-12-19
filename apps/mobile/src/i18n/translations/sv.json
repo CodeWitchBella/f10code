@@ -7274,7 +7274,7 @@
     "."
   ],
   "32343207b1253821": "Mobilnät blockerar ofta direkta anslutningar. Prova Wi-Fi eller Tailscale, eller slå på IPv6 i datorns nätverk.",
-  "b05f25fff8580280": "Strikt NAT, vanligt i mobildata och vissa företagsnätverk, kan blockera direkta anslutningar, och reläer stöds inte än.",
+  "baa5148fe5e3e0dd": "Strikt NAT, vanligt i mobildata och vissa företagsnätverk, kan blockera direkta anslutningar. Prova ett nätverk där båda enheterna når varandra, till exempel samma Wi-Fi eller ett VPN som Tailscale.",
   "6dd7045228d8fb85": [
     "Försök igen. Om det fortsätter att misslyckas kan något mellan den här enheten och ",
     ["host"],
@@ -7505,10 +7505,10 @@
     " svarade inte. Länken kan ha gått ut eller redan använts."
   ],
   "f2d73ef5339dd048": ["Tog emot ", ["count"], " svar som inte klarade verifieringen."],
-  "213fab71c2696e5b": [
+  "341b889d6f9d94ef": [
     "Det gick inte att öppna den krypterade anslutningen till ",
     ["host"],
-    ". Ingen direkt nätverksväg fungerade: båda nätverken kan blockera direkta anslutningar, och vidarebefordran via en server stöds inte än. Eller så kunde anslutningen inte verifieras."
+    ". Ingen direkt nätverksväg fungerade: nätverken kan blockera direkta anslutningar, eller så gick det inte att verifiera anslutningen."
   ],
   "dc3efbc60cefa2fe": ["Certifikatet som ", ["host"], " visade matchar inte dess signerade svar."],
   "2e5ce60e94b0f4e9": "Anslutningens certifikat kunde inte läsas, så det går inte att verifiera. Försök igen; om det fortsätter att misslyckas, uppdatera webbläsaren eller använd skrivbordsappen.",

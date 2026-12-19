@@ -2832,7 +2832,7 @@
     "."
   ],
   "32343207b1253821": "Las redes móviles suelen bloquear las conexiones directas. Prueba con Wi-Fi o Tailscale, o activa IPv6 en la red del ordenador.",
-  "b05f25fff8580280": "El NAT estricto, habitual en datos móviles y en algunas redes corporativas, puede bloquear las conexiones directas, y los relés aún no son compatibles.",
+  "baa5148fe5e3e0dd": "El NAT estricto, habitual en los datos móviles y en algunas redes corporativas, puede bloquear las conexiones directas. Prueba una red en la que ambos dispositivos puedan comunicarse entre sí, como la misma red Wi-Fi o una VPN como Tailscale.",
   "6dd7045228d8fb85": [
     "Vuelve a intentarlo. Si sigue fallando, algo entre este dispositivo y ",
     ["host"],
@@ -3090,10 +3090,10 @@
     ["count"],
     " respuestas que no superaron la verificación."
   ],
-  "213fab71c2696e5b": [
+  "341b889d6f9d94ef": [
     "No se pudo abrir la conexión cifrada con ",
     ["host"],
-    ". Ninguna ruta de red directa funcionó: es posible que ambas redes bloqueen las conexiones directas, y la retransmisión a través de un servidor aún no es compatible. O no se pudo verificar la conexión."
+    ". Ninguna ruta de red directa funcionó: es posible que las redes bloqueen las conexiones directas, o no se pudo verificar la conexión."
   ],
   "dc3efbc60cefa2fe": [
     "El certificado que presentó ",

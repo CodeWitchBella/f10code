@@ -123,7 +123,7 @@ export function rtcDialConnectionError(
         reason: "transport",
         // Browsers report a DTLS fingerprint mismatch as a failed connection, like a dead path.
         ...translatableDetail(
-          msg`Could not open the encrypted connection to ${{ host }}. No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified.`,
+          msg`Could not open the encrypted connection to ${{ host }}. No direct network path worked: the networks may block direct connections, or the connection could not be verified.`,
         ),
         hop: "server",
         failureCause:

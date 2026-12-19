@@ -235,7 +235,7 @@ function steps(
             )
           : resolve(
               msg(
-                "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
+                "Strict NAT, common on mobile data and some corporate networks, can block direct connections. Try a network where both devices can reach each other, such as the same Wi-Fi or a VPN like Tailscale.",
               ),
             ),
         resolve(msg("Retry. If it keeps failing, copy the diagnostics.")),

@@ -7310,7 +7310,7 @@
     " fest."
   ],
   "32343207b1253821": "Mobilfunknetze blockieren oft direkte Verbindungen. Versuche es mit WLAN oder Tailscale, oder aktiviere IPv6 im Netzwerk des Computers.",
-  "b05f25fff8580280": "Striktes NAT, verbreitet bei mobilen Daten und in manchen Firmennetzen, kann direkte Verbindungen blockieren, und Relays werden noch nicht unterstützt.",
+  "baa5148fe5e3e0dd": "Striktes NAT, verbreitet bei mobilen Daten und in manchen Firmennetzen, kann direkte Verbindungen blockieren. Versuche es in einem Netzwerk, in dem sich beide Geräte erreichen können, etwa im selben WLAN oder über ein VPN wie Tailscale.",
   "6dd7045228d8fb85": [
     "Erneut versuchen. Schlägt es weiter fehl, fängt möglicherweise etwas zwischen diesem Gerät und ",
     ["host"],
@@ -7558,10 +7558,10 @@
     " hat nicht geantwortet. Der Link ist möglicherweise abgelaufen oder wurde schon verwendet."
   ],
   "f2d73ef5339dd048": [["count"], " Antworten haben die Prüfung nicht bestanden."],
-  "213fab71c2696e5b": [
+  "341b889d6f9d94ef": [
     "Die verschlüsselte Verbindung zu ",
     ["host"],
-    " konnte nicht geöffnet werden. Kein direkter Netzwerkpfad hat funktioniert: Beide Netzwerke blockieren möglicherweise direkte Verbindungen, und eine Weiterleitung über einen Server wird noch nicht unterstützt. Oder die Verbindung konnte nicht überprüft werden."
+    " konnte nicht geöffnet werden. Kein direkter Netzwerkpfad hat funktioniert: Die Netzwerke blockieren möglicherweise direkte Verbindungen, oder die Verbindung konnte nicht überprüft werden."
   ],
   "dc3efbc60cefa2fe": [
     "Das Zertifikat von ",

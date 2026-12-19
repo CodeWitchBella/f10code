@@ -7341,7 +7341,7 @@
     "."
   ],
   "32343207b1253821": "Les réseaux mobiles bloquent souvent les connexions directes. Essayez le Wi-Fi ou Tailscale, ou activez IPv6 sur le réseau de l’ordinateur.",
-  "b05f25fff8580280": "Un NAT strict, courant sur les données mobiles et certains réseaux d’entreprise, peut bloquer les connexions directes, et les relais ne sont pas encore pris en charge.",
+  "baa5148fe5e3e0dd": "Un NAT strict, courant sur les données mobiles et certains réseaux d’entreprise, peut bloquer les connexions directes. Essayez un réseau où les deux appareils peuvent se joindre, comme le même Wi-Fi ou un VPN tel que Tailscale.",
   "6dd7045228d8fb85": [
     "Réessayez. Si l’échec persiste, quelque chose entre cet appareil et ",
     ["host"],
@@ -7594,10 +7594,10 @@
     " n'a pas répondu. Le lien a peut-être expiré ou déjà été utilisé."
   ],
   "f2d73ef5339dd048": [["count"], " réponses reçues ont échoué à la vérification."],
-  "213fab71c2696e5b": [
+  "341b889d6f9d94ef": [
     "Impossible d'ouvrir la connexion chiffrée vers ",
     ["host"],
-    ". Aucun chemin réseau direct n'a fonctionné : les deux réseaux bloquent peut-être les connexions directes, et le relais par un serveur n'est pas encore pris en charge. Ou la connexion n'a pas pu être vérifiée."
+    ". Aucun chemin réseau direct n'a fonctionné : les réseaux bloquent peut-être les connexions directes, ou la connexion n'a pas pu être vérifiée."
   ],
   "dc3efbc60cefa2fe": [
     "Le certificat présenté par ",

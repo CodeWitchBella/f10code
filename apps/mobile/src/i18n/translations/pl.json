@@ -8060,7 +8060,7 @@
     " → Udostępnianie i dostęp."
   ],
   "32343207b1253821": "Sieci komórkowe często blokują połączenia bezpośrednie. Spróbuj Wi-Fi lub Tailscale albo włącz IPv6 w sieci komputera.",
-  "b05f25fff8580280": "Ścisły NAT, częsty w danych komórkowych i niektórych sieciach firmowych, może blokować połączenia bezpośrednie, a przekaźniki nie są jeszcze obsługiwane.",
+  "baa5148fe5e3e0dd": "Ścisły NAT, częsty w danych komórkowych i niektórych sieciach firmowych, może blokować połączenia bezpośrednie. Spróbuj sieci, w której oba urządzenia mogą się nawzajem połączyć, np. tej samej sieci Wi-Fi lub VPN, takiego jak Tailscale.",
   "6dd7045228d8fb85": [
     "Spróbuj ponownie. Jeśli nadal się nie udaje, coś między tym urządzeniem a ",
     ["host"],
@@ -8311,10 +8311,10 @@
     " nie odpowiedziało. Link mógł wygasnąć lub zostać już użyty."
   ],
   "f2d73ef5339dd048": ["Odebrane odpowiedzi, które nie przeszły weryfikacji: ", ["count"], "."],
-  "213fab71c2696e5b": [
+  "341b889d6f9d94ef": [
     "Nie udało się otworzyć szyfrowanego połączenia z ",
     ["host"],
-    ". Żadna bezpośrednia ścieżka sieciowa nie zadziałała: obie sieci mogą blokować połączenia bezpośrednie, a przekazywanie przez serwer nie jest jeszcze obsługiwane. Albo nie udało się zweryfikować połączenia."
+    ". Żadna bezpośrednia ścieżka sieciowa nie zadziałała: sieci mogą blokować połączenia bezpośrednie albo nie udało się zweryfikować połączenia."
   ],
   "dc3efbc60cefa2fe": [
     "Certyfikat przedstawiony przez ",

@@ -2784,7 +2784,7 @@
     "'s Settings → Sharing & access."
   ],
   "32343207b1253821": "Mobile networks often block direct connections. Try Wi-Fi or Tailscale, or enable IPv6 on the computer's network.",
-  "b05f25fff8580280": "Strict NAT, common on mobile data and some corporate networks, can block direct connections, and relays aren't supported yet.",
+  "baa5148fe5e3e0dd": "Strict NAT, common on mobile data and some corporate networks, can block direct connections. Try a network where both devices can reach each other, such as the same Wi-Fi or a VPN like Tailscale.",
   "6dd7045228d8fb85": [
     "Retry. If it keeps failing, something between this device and ",
     ["host"],
@@ -3015,10 +3015,10 @@
     " did not answer. The link may have expired or been used."
   ],
   "f2d73ef5339dd048": ["Received ", ["count"], " answers that failed verification."],
-  "213fab71c2696e5b": [
+  "341b889d6f9d94ef": [
     "Could not open the encrypted connection to ",
     ["host"],
-    ". No direct network path worked: both networks may block direct connections, and relaying through a server is not supported yet. Or the connection could not be verified."
+    ". No direct network path worked: the networks may block direct connections, or the connection could not be verified."
   ],
   "dc3efbc60cefa2fe": [
     "The certificate ",
