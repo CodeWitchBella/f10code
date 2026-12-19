@@ -34,7 +34,12 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
-import { gatewayRequired, gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
+import {
+  devGatewayBinary,
+  gatewayRequired,
+  gatewayStateDir,
+  resolveGatewayBinary,
+} from "../gateway/gatewayEntry.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
@@ -566,7 +571,7 @@ const rtcFlag = Flag.Boolean("rtc").pipe(
 
 /** Mints a link with f10-gateway's `pair` and prints it with its QR code. */
 const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
-  baseDir: string,
+  gateway: string,
   stateDir: string,
   flags: {
     readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
@@ -575,7 +580,7 @@ const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
   },
 ) {
   const link = yield* pairThroughGateway({
-    gateway: yield* resolveGatewayBinary(baseDir),
+    gateway,
     stateDir,
     scopes: flags.scopes,
     ttl: flags.ttl,
@@ -614,7 +619,11 @@ export const pairCommand = Command.make("pair", {
           return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
         const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
         const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(t3Home));
-        return yield* printGatewayLink(baseDir, gatewayStateDir(yield* Path.Path, baseDir), flags);
+        return yield* printGatewayLink(
+          yield* resolveGatewayBinary(baseDir),
+          gatewayStateDir(yield* Path.Path, baseDir),
+          flags,
+        );
       }
       const target = yield* discoverPairTarget(explicitBaseDir);
       if (flags.rtc) {
@@ -630,7 +639,7 @@ export const pairCommand = Command.make("pair", {
           target.variant === "dev"
             ? path.join(target.baseDir, "dev-gateway")
             : gatewayStateDir(path, target.baseDir);
-        return yield* printGatewayLink(target.baseDir, stateDir, flags);
+        return yield* printGatewayLink(yield* devGatewayBinary, stateDir, flags);
       }
       // Each protocol keeps auth in its own database, so a token minted here
       // for another protocol's server would never be accepted by it. Refuse

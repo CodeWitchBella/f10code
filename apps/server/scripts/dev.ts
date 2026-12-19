@@ -38,7 +38,7 @@ const isWrittenSinceStart = ([path, event]: [string, NodeFS.WatchEventType]) => 
   }
 };
 
-const gateway = NodeURL.fileURLToPath(DEV_GATEWAY);
+const gateway = process.env.F10_GATEWAY_BIN?.trim() || NodeURL.fileURLToPath(DEV_GATEWAY);
 // Same state directory as the server's deriveServerPaths: an explicit T3CODE_HOME keeps its
 // userdata; the implicit home's dev server uses `dev`, and its gateway must not be the live one.
 const explicitHome = process.env.T3CODE_HOME?.trim() || undefined;

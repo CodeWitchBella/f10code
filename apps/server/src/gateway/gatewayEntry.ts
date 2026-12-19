@@ -2,6 +2,8 @@
 // fd 8. The gateway binary lives where Node can never write it (design §0.1, §9.5): the `.deb`'s
 // root-owned copy, or `<home>/gateway/bin/f10-gateway`, which only the installer writes and the
 // fence hides. Never the copy inside a runtime version dir, which Node's self-update writes.
+import * as NodeURL from "node:url";
+
 import { DEV_GATEWAY } from "@t3tools/host-files/manifest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -81,24 +83,22 @@ export class GatewayMissingError extends Schema.TaggedError<GatewayMissingError>
   }
 }
 
-/**
- * This install's gateway. A development build takes F10_GATEWAY_BIN, else the checkout's
- * `vp run gateway` out-link.
- */
+/** This install's gateway; a development build may name one in F10_GATEWAY_BIN. */
 export const resolveGatewayBinary = Effect.fn("gateway.resolveBinary")(function* (baseDir: string) {
+  const named = (yield* HostProcess.Environment).F10_GATEWAY_BIN?.trim();
+  if (!ServerConfig.packaged && named) return named;
   const fs = yield* FileSystem.FileSystem;
-  if (!ServerConfig.packaged) {
-    const env = yield* HostProcess.Environment;
-    const named = env.F10_GATEWAY_BIN?.trim();
-    if (named) return named;
-    const outLink = yield* (yield* Path.Path).fromFileUrl(DEV_GATEWAY);
-    if (yield* fs.exists(outLink).pipe(Effect.orElseSucceed(() => false))) return outLink;
-  }
   const gateway = yield* gatewayBinaryPath(baseDir);
   if (!(yield* fs.exists(gateway).pipe(Effect.orElseSucceed(() => false)))) {
     return yield* new GatewayMissingError({ path: gateway });
   }
   return gateway;
+});
+
+/** A dev server's gateway: F10_GATEWAY_BIN, else the checkout's `vp run gateway` out-link. */
+export const devGatewayBinary = Effect.gen(function* () {
+  const named = (yield* HostProcess.Environment).F10_GATEWAY_BIN?.trim();
+  return named || NodeURL.fileURLToPath(DEV_GATEWAY);
 });
 
 /** This process's command line, as the gateway runs it again: a SEA binary has no script. */
