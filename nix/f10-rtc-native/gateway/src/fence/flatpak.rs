@@ -1,1 +1,404 @@
-//! The Flatpak profile: Landlock only (design §9.3).
+//! The Flatpak profile: Landlock only, since the sandbox has no user namespaces (design §9.3).
+//! It is Flatpak's full fence (round 5).
+//!
+//! Landlock grants, it can't deny, so "everything but the gateway's state" is spelled as rules
+//! on every sibling along the way to each hidden directory, and none on that directory or its
+//! ancestors (r2 §1). The sandbox's writable set is small, so that stays a handful of rules.
+//! Node can't create entries directly in those ancestors (`$HOME`, `~/.var/app/<id>`).
+//!
+//! What Node writes in the sandbox (enumerated for S14 from the code; the real run is S20):
+//! - its base dir `$XDG_DATA_HOME/f10` (state, logs, cloned projects, VM slots, worktrees);
+//! - `$XDG_CACHE_HOME` and `$XDG_CONFIG_HOME/claude` (`CLAUDE_CONFIG_DIR`), `~/.local` (persisted,
+//!   the in-app Claude Code install);
+//! - `/tmp`, `$XDG_RUNTIME_DIR` (sockets, the host-CLI socket dir), `/dev/{null,tty,pts,shm,…}`;
+//! - the project folders the user granted (`/.flatpak-info`), read-only ones staying read-only.
+//!
+//! Hidden: the gateway's state (`~/.var/app/<id>/gateway`, a sibling of `data/`) and Electron's
+//! user data (`$XDG_CONFIG_HOME/f10code`: the window's device keys and service-worker cache,
+//! r5 N11).
+
+use std::io;
+use std::os::fd::OwnedFd;
+use std::path::{Path, PathBuf};
+
+use landlock::{
+    ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, NetPort, PathBeneath,
+    PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, Scope,
+};
+
+use super::landlock::{landlock_error, ruleset_fd};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Grant {
+    /// Read, list and execute.
+    Read,
+    /// Everything on files under it.
+    Write,
+    /// Read, write and ioctl on a device node (or the devices under a dir).
+    Device,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Dir,
+    File,
+    /// Never followed: what it points at gets no rule from here.
+    Other,
+}
+
+pub struct Inputs {
+    pub home: PathBuf,
+    /// Node's base dir (the parent of `--node-state`).
+    pub node_base: PathBuf,
+    pub cache: Option<PathBuf>,
+    pub runtime_dir: Option<PathBuf>,
+    /// The gateway's state dir, Electron's user data.
+    pub hidden: Vec<PathBuf>,
+    /// `/.flatpak-info` `filesystems=`.
+    pub granted: Vec<(PathBuf, bool)>,
+}
+
+const SYSTEM_READ: [&str; 9] = [
+    "/app", "/usr", "/etc", "/proc", "/sys", "/run", "/dev", "/bin", "/lib",
+];
+const DEVICES: [&str; 9] = [
+    "/dev/null",
+    "/dev/zero",
+    "/dev/full",
+    "/dev/random",
+    "/dev/urandom",
+    "/dev/tty",
+    "/dev/ptmx",
+    "/dev/pts",
+    "/dev/shm",
+];
+
+fn inside(path: &Path, dir: &Path) -> bool {
+    path.starts_with(dir)
+}
+
+/// Rules for `root` and everything under it except `hidden` paths: `root` itself when no hidden
+/// path is under it; else its entries, recursing toward each hidden path (never into it).
+fn minus(
+    root: &Path,
+    grant: Grant,
+    hidden: &[PathBuf],
+    list: &dyn Fn(&Path) -> Vec<(PathBuf, Kind)>,
+    out: &mut Vec<(PathBuf, Grant)>,
+) {
+    if hidden.iter().any(|h| inside(root, h)) {
+        return;
+    }
+    if !hidden.iter().any(|h| inside(h, root)) {
+        out.push((root.to_owned(), grant));
+        return;
+    }
+    for (entry, kind) in list(root) {
+        match kind {
+            Kind::Dir => minus(&entry, grant, hidden, list, out),
+            Kind::File if !hidden.contains(&entry) => out.push((entry, grant)),
+            _ => {}
+        }
+    }
+}
+
+/// The whole rule set, as paths. `list` lists a directory's entries with their kind (symlinks
+/// not followed).
+pub fn rules(
+    inputs: &Inputs,
+    list: &dyn Fn(&Path) -> Vec<(PathBuf, Kind)>,
+) -> Vec<(PathBuf, Grant)> {
+    let hidden = &inputs.hidden;
+    let mut out = Vec::new();
+    for dir in SYSTEM_READ {
+        minus(Path::new(dir), Grant::Read, hidden, list, &mut out);
+    }
+    for dev in DEVICES {
+        out.push((PathBuf::from(dev), Grant::Device));
+    }
+    let writable = [
+        Some(inputs.home.clone()),
+        Some(inputs.node_base.clone()),
+        inputs.cache.clone(),
+        inputs.runtime_dir.clone(),
+        Some(PathBuf::from("/tmp")),
+        Some(PathBuf::from("/var/tmp")),
+    ];
+    for dir in writable.into_iter().flatten() {
+        minus(&dir, Grant::Write, hidden, list, &mut out);
+    }
+    for (path, write) in &inputs.granted {
+        let grant = if *write { Grant::Write } else { Grant::Read };
+        minus(path, grant, hidden, list, &mut out);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// `/.flatpak-info` `[Context] filesystems=`: absolute and `~/` paths (the app offers only
+/// those, `docs/user/flatpak.md#projects`), `:ro` read-only. Negations and named locations
+/// (`home`, `host`, `xdg-…`) give no rule.
+pub fn granted_filesystems(info: &str, home: &Path) -> Vec<(PathBuf, bool)> {
+    let mut section = "";
+    let mut out = Vec::new();
+    for line in info.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        let Some(value) = line.strip_prefix("filesystems=") else {
+            continue;
+        };
+        if section != "[Context]" {
+            continue;
+        }
+        for entry in value
+            .split(';')
+            .filter(|e| !e.is_empty() && !e.starts_with('!'))
+        {
+            let (path, mode) = entry.rsplit_once(':').unwrap_or((entry, "rw"));
+            let write = mode != "ro";
+            let path = if let Some(rest) = path.strip_prefix("~/") {
+                home.join(rest)
+            } else if path.starts_with('/') {
+                PathBuf::from(path)
+            } else {
+                continue;
+            };
+            out.push((path, write));
+        }
+    }
+    out
+}
+
+fn rights(grant: Grant, abi: ABI, dir: bool) -> BitFlags<AccessFs> {
+    let all = if dir {
+        AccessFs::from_all(abi)
+    } else {
+        AccessFs::from_file(abi)
+    };
+    match grant {
+        Grant::Read => AccessFs::from_read(abi) & all,
+        Grant::Write => all,
+        Grant::Device => {
+            (AccessFs::from_read(abi) | AccessFs::WriteFile | AccessFs::IoctlDev) & all
+        }
+    }
+}
+
+/// The real directory listing, for [`rules`].
+pub fn list_dir(dir: &Path) -> Vec<(PathBuf, Kind)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| {
+            let kind = match entry.file_type() {
+                Ok(t) if t.is_dir() => Kind::Dir,
+                Ok(t) if t.is_file() => Kind::File,
+                _ => Kind::Other,
+            };
+            (entry.path(), kind)
+        })
+        .collect()
+}
+
+/// Binds: port 0 only (Node's `127.0.0.1:0` listeners work, a fixed port is refused; round 5
+/// accepts that a port-0 listener on 0.0.0.0 still works). UDP the same from ABI 10. Connect is
+/// not handled. Plus the signal and abstract-socket scopes: the admin socket shares this netns.
+pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedFd> {
+    let abi = ABI::from(abi_number);
+    let mut net = BitFlags::from(AccessNet::BindTcp);
+    if abi_number >= 10 {
+        net |= AccessNet::BindUdp;
+    }
+    let mut created = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(AccessFs::from_all(abi))
+        .map_err(landlock_error)?
+        .handle_access(net)
+        .map_err(landlock_error)?
+        .scope(Scope::Signal | Scope::AbstractUnixSocket)
+        .map_err(landlock_error)?
+        .create()
+        .map_err(landlock_error)?
+        .add_rule(NetPort::new(0, net))
+        .map_err(landlock_error)?;
+    for (path, grant) in rules {
+        let Ok(fd) = PathFd::new(path) else {
+            continue;
+        };
+        let dir = path.is_dir();
+        created = created
+            .add_rule(PathBeneath::new(fd, rights(*grant, abi, dir)))
+            .map_err(landlock_error)?;
+    }
+    ruleset_fd(created)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const APP: &str = "/home/u/.var/app/app.f10code.F10Code";
+
+    fn p(s: &str) -> PathBuf {
+        PathBuf::from(s)
+    }
+
+    /// A sandbox like Flatpak's: `$HOME` a tmpfs with `.var` and the persisted `.local`.
+    fn fake_list(dir: &Path) -> Vec<(PathBuf, Kind)> {
+        let entries: &[(&str, Kind)] = match dir.to_str().unwrap() {
+            "/home/u" => &[
+                (".var", Kind::Dir),
+                (".local", Kind::Dir),
+                (".bashrc", Kind::File),
+            ],
+            "/home/u/.var" => &[("app", Kind::Dir)],
+            "/home/u/.var/app" => &[("app.f10code.F10Code", Kind::Dir)],
+            APP => &[
+                ("data", Kind::Dir),
+                ("config", Kind::Dir),
+                ("cache", Kind::Dir),
+                (".local", Kind::Dir),
+                ("gateway", Kind::Dir),
+                ("current", Kind::Other),
+            ],
+            "/home/u/.var/app/app.f10code.F10Code/config" => &[
+                ("f10code", Kind::Dir),
+                ("claude", Kind::Dir),
+                ("pulse", Kind::Dir),
+            ],
+            _ => &[],
+        };
+        entries
+            .iter()
+            .map(|(name, kind)| (dir.join(name), *kind))
+            .collect()
+    }
+
+    fn inputs() -> Inputs {
+        Inputs {
+            home: p("/home/u"),
+            node_base: p(&format!("{APP}/data/f10")),
+            cache: Some(p(&format!("{APP}/cache"))),
+            runtime_dir: Some(p("/run/user/1000")),
+            hidden: vec![
+                p(&format!("{APP}/gateway")),
+                p(&format!("{APP}/config/f10code")),
+            ],
+            granted: vec![(p("/home/u/code/p"), true), (p("/home/u/docs"), false)],
+        }
+    }
+
+    fn grant_of(rules: &[(PathBuf, Grant)], path: &str) -> Option<Grant> {
+        rules
+            .iter()
+            .find(|(p, _)| p == Path::new(path))
+            .map(|(_, g)| *g)
+    }
+
+    #[test]
+    fn hidden_dirs_and_their_ancestors_get_no_rule() {
+        let rules = rules(&inputs(), &fake_list);
+        for (path, _) in &rules {
+            for hidden in &inputs().hidden {
+                assert!(!path.starts_with(hidden), "{path:?} is in {hidden:?}");
+                assert!(!hidden.starts_with(path), "{path:?} contains {hidden:?}");
+            }
+        }
+        // Rules follow inodes, so one on /var would reach /var/config (the app's config dir).
+        assert!(
+            !rules
+                .iter()
+                .any(|(p, _)| p == Path::new("/var") || p == Path::new("/"))
+        );
+        assert!(
+            !rules.iter().any(|(p, _)| p.ends_with("current")),
+            "symlinks not followed"
+        );
+    }
+
+    #[test]
+    fn what_node_writes_is_writable() {
+        let rules = rules(&inputs(), &fake_list);
+        for path in [
+            &format!("{APP}/data"),
+            &format!("{APP}/cache"),
+            &format!("{APP}/.local"),
+            &format!("{APP}/config/claude"),
+            &format!("{APP}/config/pulse"),
+            "/home/u/.local",
+            "/home/u/.bashrc",
+            "/tmp",
+            "/var/tmp",
+            "/run/user/1000",
+            "/home/u/code/p",
+        ] {
+            assert_eq!(grant_of(&rules, path), Some(Grant::Write), "{path}");
+        }
+        assert_eq!(grant_of(&rules, "/home/u/docs"), Some(Grant::Read));
+        assert_eq!(grant_of(&rules, "/app"), Some(Grant::Read));
+        assert_eq!(grant_of(&rules, "/dev/pts"), Some(Grant::Device));
+        // The base dir sits inside data/, already covered whole.
+        assert_eq!(
+            grant_of(&rules, &format!("{APP}/data/f10")),
+            Some(Grant::Write)
+        );
+    }
+
+    #[test]
+    fn a_grant_over_a_hidden_dir_is_split_around_it() {
+        let mut input = inputs();
+        input.granted = vec![(p(APP), true), (p(&format!("{APP}/gateway/x")), true)];
+        let rules = rules(&input, &fake_list);
+        assert!(grant_of(&rules, APP).is_none());
+        assert!(
+            !rules
+                .iter()
+                .any(|(p, _)| p.starts_with(format!("{APP}/gateway")))
+        );
+    }
+
+    #[test]
+    fn parses_granted_filesystems() {
+        let info = "[Application]\nname=app.f10code.F10Code\n\n[Context]\nshared=network;\n\
+                    filesystems=/home/u/code/p;~/notes:ro;!/home/u/x;home;xdg-download;/srv/data:create;\n\
+                    [Session Bus Policy]\nfilesystems=/never\n";
+        assert_eq!(
+            granted_filesystems(info, Path::new("/home/u")),
+            [
+                (p("/home/u/code/p"), true),
+                (p("/home/u/notes"), false),
+                (p("/srv/data"), true)
+            ]
+        );
+    }
+
+    #[test]
+    fn rights_per_grant() {
+        let abi = ABI::V6;
+        let read = rights(Grant::Read, abi, true);
+        assert!(read.contains(AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::Execute));
+        assert!(!read.intersects(AccessFs::WriteFile | AccessFs::MakeReg | AccessFs::RemoveFile));
+        assert_eq!(rights(Grant::Write, abi, true), AccessFs::from_all(abi));
+        // Directory-only rights are invalid on a file rule.
+        assert_eq!(rights(Grant::Write, abi, false), AccessFs::from_file(abi));
+        assert!(
+            rights(Grant::Device, abi, false).contains(AccessFs::IoctlDev | AccessFs::WriteFile)
+        );
+    }
+
+    /// The ruleset builds on this kernel (it is not applied here).
+    #[test]
+    fn ruleset_builds() {
+        let abi = super::super::probe::landlock_abi();
+        if abi < super::super::probe::MIN_LANDLOCK_ABI {
+            return;
+        }
+        let rules = rules(&inputs(), &fake_list);
+        ruleset(&rules, abi).unwrap();
+    }
+}

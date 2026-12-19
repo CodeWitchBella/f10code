@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# F10 Code's apt repository: builds the VM launcher's .deb, and publishes it with the app's .debs
+# F10 Code's apt repository: builds the VM launcher's and the server's .debs, and publishes them with the app's .debs
 # to the signed repository f10code.app/apt serves. CI runs this from
 # .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#apt-repository.
@@ -12,6 +12,10 @@ Usage: scripts/f10-apt.sh <command>
   build-launcher <version> <out-dir>
                                 Build f10code-vm-launcher_<version>_amd64.deb from the pinned
                                 launcher, downloaded from f10code.app/deps/ or built with Nix
+  build-server <version> <amd64|arm64> <server-archive.tar.gz> <out-dir>
+                                Build f10code-server_<version>_<arch>.deb from the Linux server
+                                archive (t3 and f10-gateway in /usr/lib/f10code-server, the
+                                gateway's AppArmor profile, Depends: passt)
   stage <dir> <version>         Put a stable build's launcher .deb beside its staged release, for
                                 promotion to pick up
   publish <dir> <version> <nightly|stable>
@@ -37,6 +41,7 @@ feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://f10code.app}"
 app_package=f10code
 launcher_package=f10code-vm-launcher
+server_package=f10code-server
 immutable="Cache-Control: public, max-age=31536000, immutable"
 fresh="Cache-Control: no-cache"
 
@@ -117,6 +122,45 @@ cmd_build_launcher() {
   mkdir -p "$out_dir"
   deb="$out_dir/${launcher_package}_${debver}_amd64.deb"
   # The commit's time, so building a release again gives the same bytes.
+  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)}" \
+    dpkg-deb --root-owner-group -Zxz --build "$pkg" "$deb" >/dev/null
+  log "Built $deb"
+}
+
+# The server archive as root-owned files at the path the gateway's AppArmor profile names: the
+# gateway refuses to run there unless root owns the directory and both binaries (design §9.4).
+# Publishing it with the other .debs is S17's.
+cmd_build_server() {
+  local version="$1" arch="$2" archive="$3" out_dir="$4" debver pkg lib deb file
+  [[ "$arch" == amd64 || "$arch" == arm64 ]] || die "$arch is neither amd64 nor arm64"
+  [[ -f "$archive" ]] || die "$archive is missing"
+  debver="$(deb_version "$version")"
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  pkg="$work/pkg"
+  lib="$pkg/usr/lib/$server_package"
+  install -d -m 0755 "$pkg/DEBIAN" "$lib" "$pkg/usr/bin" "$pkg/etc/apparmor.d" \
+    "$pkg/usr/share/doc/$server_package"
+  tar -xzf "$archive" -C "$lib" --strip-components=1 --no-same-owner --no-same-permissions
+  for file in t3 f10-gateway; do
+    [[ -f "$lib/$file" ]] || die "$archive has no $file"
+  done
+  chmod -R u+rwX,go+rX,go-w "$lib"
+  chmod 0755 "$lib/t3" "$lib/f10-gateway"
+  # The gateway finds the package by the running t3's real path (gatewayEntry.ts runningFromDeb).
+  ln -s "../lib/$server_package/t3" "$pkg/usr/bin/f10"
+  install -m 0644 "$packaging/server/f10-gateway" "$pkg/etc/apparmor.d/f10-gateway"
+  install -m 0644 "$root/LICENSE" "$pkg/usr/share/doc/$server_package/copyright"
+  install -m 0755 "$packaging/server/postinst" "$packaging/server/postrm" "$pkg/DEBIAN/"
+  echo /etc/apparmor.d/f10-gateway >"$pkg/DEBIAN/conffiles"
+  sed -e "s/@VERSION@/$debver/" -e "s/@ARCH@/$arch/" -e "s/@INSTALLED_SIZE@/$(du -sk --apparent-size "$pkg/usr" "$pkg/etc" |
+    awk '{ s += $1 } END { print s }')/" "$packaging/server/control" >"$pkg/DEBIAN/control"
+  (cd "$pkg" && find usr etc -type f -exec md5sum {} + | sort -k2) >"$pkg/DEBIAN/md5sums"
+  chmod 0644 "$pkg/DEBIAN/control" "$pkg/DEBIAN/conffiles" "$pkg/DEBIAN/md5sums"
+  # Whatever the builder's umask: dpkg keeps these modes.
+  find "$pkg" -type d -exec chmod 0755 {} +
+  mkdir -p "$out_dir"
+  deb="$out_dir/${server_package}_${debver}_${arch}.deb"
   SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)}" \
     dpkg-deb --root-owner-group -Zxz --build "$pkg" "$deb" >/dev/null
   log "Built $deb"
@@ -285,6 +329,7 @@ cmd_publish_pending() {
 
 case "${1:-}" in
   build-launcher) (($# == 3)) || { usage >&2; exit 2; }; cmd_build_launcher "$2" "$3" ;;
+  build-server) (($# == 5)) || { usage >&2; exit 2; }; cmd_build_server "$2" "$3" "$4" "$5" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
   publish-pending) (($# == 1)) || { usage >&2; exit 2; }; cmd_publish_pending ;;

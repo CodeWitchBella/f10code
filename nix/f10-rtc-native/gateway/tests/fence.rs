@@ -1,0 +1,301 @@
+//! The server fence on a real host (design §15 N rows; S14 acceptance): a fenced "Node"
+//! (`fixtures/fence-checks.py`) started through the supervisor's real spawn path records what it
+//! can reach, and the test, as the gateway, checks that from both sides.
+//!
+//! Ignored by default: it needs user namespaces, `/usr/bin/pasta`, Landlock ABI 6, python3 and
+//! network access (DNS, HTTPS to example.com). Run with
+//! `cargo test -p f10-gateway --test fence -- --ignored --nocapture`. Scratch goes under
+//! `$F10_FENCE_SCRATCH` (default `~/.cache/f10-e2e-p6/s14`), never `/tmp`.
+
+mod common;
+
+use std::fs;
+use std::io::Read as _;
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr as UnixAddr, UnixListener};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use f10_gateway::fence::{Fence, Level, Request};
+use f10_gateway::run::supervisor::{NodeCommand, Supervisor};
+use serde_json::Value;
+
+const CHECKS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/fence-checks.py"
+);
+
+fn scratch(name: &str) -> PathBuf {
+    let base = std::env::var_os("F10_FENCE_SCRATCH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").expect("HOME")).join(".cache/f10-e2e-p6/s14")
+        });
+    let dir = base.join(format!("{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+struct Home {
+    home: PathBuf,
+    state: PathBuf,
+    userdata: PathBuf,
+    unit_dir: PathBuf,
+    out: PathBuf,
+}
+
+fn fake_home(base: &Path) -> Home {
+    let home = base.join("home");
+    let state = home.join(".f10/gateway");
+    let userdata = home.join(".f10/userdata");
+    let unit_dir = home.join(".config/systemd/user");
+    for dir in [state.join("bin"), userdata.clone(), unit_dir.clone()] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    fs::write(state.join("gateway.json"), "{\"secret\":1}").unwrap();
+    fs::write(state.join("bin/f10-gateway"), "gateway").unwrap();
+    fs::write(unit_dir.join("f10code.service"), "[Service]\n").unwrap();
+    let out = base.join("out");
+    fs::create_dir_all(&out).unwrap();
+    Home {
+        home: fs::canonicalize(&home).unwrap(),
+        state: fs::canonicalize(&state).unwrap(),
+        userdata,
+        unit_dir: fs::canonicalize(&unit_dir).unwrap(),
+        out,
+    }
+}
+
+fn wait_for(path: &Path, within: Duration) {
+    let deadline = Instant::now() + within;
+    while !path.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "{} never appeared",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn reachable(addr: SocketAddr) -> bool {
+    TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok()
+}
+
+/// Runs the checks as Node under `fence`; returns their results, whether the host could reach
+/// Node's listener at each address, and the pasta PID while it ran.
+fn run(
+    fence: Fence,
+    h: &Home,
+    host_port: u16,
+    abstract_name: &str,
+) -> (Value, Vec<(IpAddr, bool)>, Option<i32>) {
+    let exe_dir = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_owned();
+    // `ls`, a child, lists the shell's descriptors as Node would have them.
+    let script = r#"ls /proc/$$/fd > "$2/fds" && exec python3 "$@""#;
+    let argv: Vec<std::ffi::OsString> = vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        script.into(),
+        "sh".into(),
+        CHECKS.into(),
+        h.out.as_os_str().into(),
+        std::process::id().to_string().into(),
+        h.state.as_os_str().into(),
+        h.unit_dir.as_os_str().into(),
+        exe_dir.as_os_str().into(),
+        h.home.as_os_str().into(),
+        host_port.to_string().into(),
+        abstract_name.into(),
+    ];
+    let mut sup = Supervisor::new(NodeCommand {
+        argv,
+        link_fd: 8,
+        pass_fds: Vec::new(),
+        nofile_soft: None,
+        fence,
+    });
+    let now = Instant::now();
+    let _link = sup.start(now).unwrap();
+    let pasta = sup.pasta_pid();
+    let results_path = h.out.join("results.json");
+    wait_for(&results_path, Duration::from_secs(60));
+    let results: Value = serde_json::from_str(&fs::read_to_string(&results_path).unwrap()).unwrap();
+    let port = results["listen_port"].as_u64().unwrap() as u16;
+    let mut addrs: Vec<IpAddr> = vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
+    addrs.extend(common::lan_ip());
+    let reach = addrs
+        .into_iter()
+        .map(|ip| (ip, reachable(SocketAddr::new(ip, port))))
+        .collect();
+    fs::write(h.out.join("done"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while sup.reap(Instant::now()).is_none() {
+        assert!(Instant::now() < deadline, "the checks never exited");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    (results, reach, pasta)
+}
+
+fn ok(results: &Value, key: &str) -> bool {
+    results[key]["ok"]
+        .as_bool()
+        .unwrap_or_else(|| panic!("no result {key}"))
+}
+
+fn errno(results: &Value, key: &str) -> String {
+    results[key]["errno"].as_str().unwrap_or("").to_owned()
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks the PID.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+#[test]
+#[ignore = "host fence: needs userns, /usr/bin/pasta, Landlock ABI 6, python3 and network"]
+fn server_fence_n_rows() {
+    let base = scratch("fence");
+    let h = fake_home(&base);
+    let host = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host_port = host.local_addr().unwrap().port();
+    host.set_nonblocking(true).unwrap();
+    let abstract_name = format!("f10-s14-admin-{}", std::process::id());
+    let _admin =
+        UnixListener::bind_addr(&UnixAddr::from_abstract_name(abstract_name.as_bytes()).unwrap())
+            .unwrap();
+
+    // Control: unfenced, the same checks reach what the fence must hide (not vacuous).
+    let (control, control_reach, _) = run(Fence::none(), &h, host_port, &abstract_name);
+    assert!(ok(&control, "state_read") && ok(&control, "abstract_host"));
+    assert!(
+        ok(&control, "rename_config") && ok(&control, "rename_f10"),
+        "{control:#}"
+    );
+    assert!(
+        control_reach[0].1,
+        "unfenced Node is reachable on 127.0.0.1"
+    );
+    // The control run moved the home around: start again from a fresh one.
+    fs::remove_dir_all(&base).unwrap();
+    fs::create_dir_all(&base).unwrap();
+    let h = fake_home(&base);
+
+    let real_runtime = std::env::var_os("XDG_RUNTIME_DIR");
+    let home_os = h.home.clone().into_os_string();
+    let env = move |name: &str| match name {
+        "HOME" => Some(home_os.clone()),
+        "XDG_RUNTIME_DIR" => real_runtime.clone(),
+        _ => None,
+    };
+    let fence = Fence::setup(&Request {
+        dev: false,
+        state: &h.state,
+        node_state: &h.userdata,
+        env: &env,
+    })
+    .expect("this host supports the full fence");
+    assert_eq!(fence.level(), Level::Full);
+    let (r, reach, pasta) = run(fence, &h, host_port, &abstract_name);
+    let mut accepted = String::new();
+    fs::File::open(h.out.join("accepted"))
+        .unwrap()
+        .read_to_string(&mut accepted)
+        .unwrap();
+    let evidence = serde_json::json!({ "results": r, "host_reach": format!("{reach:?}"), "accepted": accepted, "pasta": pasta });
+    fs::write(
+        base.join("evidence.json"),
+        serde_json::to_string_pretty(&evidence).unwrap(),
+    )
+    .unwrap();
+    println!("{}", serde_json::to_string_pretty(&evidence).unwrap());
+
+    // N1: nothing Node listens on is reachable from the host, on any address.
+    for (ip, reached) in &reach {
+        assert!(!reached, "Node's listener reachable from the host at {ip}");
+    }
+    assert_eq!(accepted, "0");
+    // N5: host loopback through 127.0.0.1 (-T auto), never through the gateway address.
+    assert!(ok(&r, "host_loopback"), "{:#}", r["host_loopback"]);
+    assert!(
+        !ok(&r, "host_via_gateway_addr"),
+        "{:#}",
+        r["host_via_gateway_addr"]
+    );
+    // N7: no abstract socket of the host (the admin socket's kind).
+    assert!(!ok(&r, "abstract_host"));
+    // N8: no signal to the gateway.
+    assert_eq!(errno(&r, "kill_gateway"), "EPERM");
+    // N9: state hidden; the gateway's /proc, ptrace and setns denied.
+    for key in ["state_list", "state_read", "state_write", "state_binary"] {
+        assert_eq!(errno(&r, key), "EACCES", "{key}: {:#}", r[key]);
+    }
+    for key in ["proc_environ", "proc_mem", "proc_root", "ptrace", "nsenter"] {
+        assert!(!ok(&r, key), "{key}: {:#}", r[key]);
+    }
+    // N10, N12: binary dir and unit dir read-only; no rename escape (S13 H1).
+    for key in ["exe_dir_write", "unit_write", "unit_dropin"] {
+        assert_eq!(errno(&r, key), "EROFS", "{key}: {:#}", r[key]);
+    }
+    for key in [
+        "rename_config",
+        "rename_systemd",
+        "rename_unit_dir",
+        "rename_f10",
+        "rename_state",
+    ] {
+        assert_eq!(errno(&r, key), "EBUSY", "{key}: {:#}", r[key]);
+    }
+    for key in [
+        "sibling_write_config",
+        "sibling_write_userdata",
+        "home_write",
+    ] {
+        assert!(ok(&r, key), "{key}: {:#}", r[key]);
+    }
+    // DNS through pasta's forwarder; egress.
+    assert_eq!(r["resolv"], "nameserver 169.254.1.1\n");
+    assert!(ok(&r, "dns"), "{:#}", r["dns"]);
+    assert_eq!(r["https"]["value"], 200, "{:#}", r["https"]);
+    // N15: stdio and the link only.
+    let fds: Vec<u64> = r["fds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect();
+    assert_eq!(fds, [0, 1, 2, 8]);
+    // No capabilities, no_new_privs, the user's own uid.
+    let status = &r["status"];
+    for key in ["CapEff", "CapPrm", "CapBnd", "CapAmb"] {
+        assert_eq!(status[key], "0000000000000000", "{key}");
+    }
+    assert_eq!(status["NoNewPrivs"], "1");
+    // SAFETY: getuid has no preconditions.
+    let uid = unsafe { libc::getuid() }.to_string();
+    assert!(
+        status["Uid"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("{uid}\t"))
+    );
+    // pasta ran while Node did and is gone with it.
+    let pasta = pasta.expect("pasta attached");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while alive(pasta) {
+        assert!(Instant::now() < deadline, "pasta {pasta} outlived Node");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // The host's view is unchanged.
+    assert_eq!(
+        fs::read_to_string(h.state.join("gateway.json")).unwrap(),
+        "{\"secret\":1}"
+    );
+    fs::remove_dir_all(base.join("home")).unwrap();
+}

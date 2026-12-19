@@ -16,6 +16,7 @@ use event_loop::{Gateway, Startup, log, now_ms};
 use supervisor::NodeCommand;
 
 use crate::cli::RunArgs;
+use crate::fence::{self, Fence};
 use crate::policy::{POLICY_PATH, Policy};
 use crate::store::file::{Loaded, StateDir, discard_node_keys, read_node_keys};
 
@@ -66,6 +67,7 @@ pub fn run(args: RunArgs) -> ExitCode {
     let dev = args.dev;
     #[cfg(not(feature = "dev"))]
     let dev = false;
+    fence::harden_gateway();
 
     for &fd in &args.pass_fds {
         if !is_open(fd) {
@@ -134,6 +136,19 @@ pub fn run(args: RunArgs) -> ExitCode {
         None
     };
 
+    let env = |name: &str| std::env::var_os(name);
+    let fence = match Fence::setup(&fence::Request {
+        dev,
+        state: dir.path(),
+        node_state: &args.node_state,
+        env: &env,
+    }) {
+        Ok(fence) => fence,
+        Err(error) => return fail(error),
+    };
+    let level = fence.level().as_str();
+    log(format!("fence: {level}"));
+
     let (nofile_soft, fd_limit) = supervisor::raise_nofile(NOFILE_WANTED);
     let startup = Startup {
         dir,
@@ -147,12 +162,12 @@ pub fn run(args: RunArgs) -> ExitCode {
             link_fd: args.link_fd,
             pass_fds: args.pass_fds,
             nofile_soft,
+            fence,
         },
         parent,
         policy: Policy::load(&policy_path(dev)),
         dev,
-        // S14 sets the level from the fence it applied.
-        fence: "none",
+        fence: level,
         fd_limit: fd_limit as usize,
     };
     let gateway = match Gateway::new(startup) {

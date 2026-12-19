@@ -1,0 +1,15 @@
+Package: f10code-server
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: F10 Code <apt@f10code.app>
+Installed-Size: @INSTALLED_SIZE@
+Depends: passt
+Section: devel
+Priority: optional
+Homepage: https://f10code.app
+Description: F10 Code server and its auth gateway
+ Runs F10 Code on a server you reach from F10 Code's apps over encrypted
+ peer-to-peer connections. f10-gateway decides who may connect and runs the
+ server fenced off in its own user, network and mount namespaces. The
+ package's AppArmor profile lets the gateway make those namespaces where
+ AppArmor restricts them; passt gives the server its outbound-only network.

@@ -273,6 +273,9 @@ impl Gateway {
             .env(LOG, dir.join("stub.log"))
             .env("F10_STUB_GATEWAY", env!("CARGO_BIN_EXE_f10-gateway"))
             .env("F10_STUB_STATE", dir.join("gateway"))
+            // These tests are about the gateway, not its fence (tests/fence.rs); a debug build
+            // honours this (the nix sandbox has no /usr/bin/pasta), a release build never does.
+            .env(f10_gateway::fence::TEST_UNFENCED_ENV, "1")
             .envs(env.iter().map(|(k, v)| (*k, *v)))
             .stdout(Stdio::null())
             .stderr(fs::File::create(dir.join("gateway.log")).unwrap());
