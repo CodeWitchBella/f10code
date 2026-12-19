@@ -3,9 +3,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   filePreviewKind,
   decodeFilePreviewText,
-  epubPreviewPath,
+  epubPreviewFragment,
   epubPreviewRequest,
   epubPreviewUrl,
+  isEpubReaderPath,
   hostPreviewMimeTypeFromExtension,
   isWorkspaceFontPreviewPath,
   isWorkspaceImagePreviewPath,
@@ -24,14 +25,26 @@ describe("workspace file previews", () => {
     expect(epubPreviewUrl("file:///user/Example.epub", "Example.epub")).toBeNull();
     viewer.hash = new URLSearchParams({ file: "/api/assets/../../admin" }).toString();
     expect(epubPreviewRequest(viewer)).toBeNull();
-    const granted = new URL(
-      `http://127.0.0.1:4100/secret/${epubPreviewPath("/api/assets/t/a.epub", "a")}`,
-    );
-    expect(epubPreviewRequest(granted)?.src).toBe(
-      "http://127.0.0.1:4100/secret/api/assets/t/a.epub",
-    );
-    granted.hash = new URLSearchParams({ file: "/api/assets/../../x/api/assets/a" }).toString();
-    expect(epubPreviewRequest(granted)).toBeNull();
+    const page = `http://127.0.0.1:4100/${"S".repeat(22)}/epub-preview.html?book=x#`;
+    const granted = (file: string, at = page) =>
+      epubPreviewRequest(new URL(at + epubPreviewFragment(file, "a")))?.src ?? null;
+    const book = `http://127.0.0.1:4100/${"B".repeat(22)}/api/assets/t/a.epub?v=1`;
+    expect(granted(book)).toBe(book);
+    expect(granted(book, "http://127.0.0.1:4100/epub-preview.html#")).toBeNull();
+    expect(granted(book.replace(":4100", ":4200"))).toBeNull();
+    expect(
+      granted(`http://127.0.0.1:4100/${"B".repeat(22)}/api/assets/../../x/api/assets/a`),
+    ).toBeNull();
+    expect(granted(`http://127.0.0.1:4100/${"B".repeat(22)}/assets/x.js`)).toBeNull();
+    expect(granted(`http://u@127.0.0.1:4100/${"B".repeat(22)}/api/assets/t/a.epub`)).toBeNull();
+  });
+
+  it("serves the EPUB reader's files but no source maps or nested assets", () => {
+    expect(isEpubReaderPath("/epub-preview.html")).toBe(true);
+    expect(isEpubReaderPath("/assets/reader-AbCd1234.js")).toBe(true);
+    expect(isEpubReaderPath("/assets/reader-AbCd1234.js.map")).toBe(false);
+    expect(isEpubReaderPath("/assets/sub/x.js")).toBe(false);
+    expect(isEpubReaderPath("/index.html")).toBe(false);
   });
 
   it.each([

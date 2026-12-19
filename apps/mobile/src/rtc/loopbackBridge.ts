@@ -10,7 +10,7 @@ import {
 } from "@t3tools/client-runtime/rtc";
 import type { F10BridgeEvent, F10Rtc } from "@t3tools/mobile-f10-rtc-native";
 import { envResponseHeaders } from "@t3tools/shared/devProxy";
-import { epubPreviewPath, isEpubReaderPath } from "@t3tools/shared/filePreview";
+import { epubPreviewFragment, isEpubReaderPath } from "@t3tools/shared/filePreview";
 import { isLoopbackReadPath } from "@t3tools/shared/rtc/loopback";
 
 /** The least recently used grant goes first; its asset token expires within the hour anyway. */
@@ -19,8 +19,8 @@ const ASSET_PATH = /^\/api\/assets\/([^/?#]+)\/([^#]*)(#.*)?$/;
 const DOCUMENT_TYPE = /^\s*(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)\s*(?:;|$)/i;
 // Render grants get theirs from the native bridge, which also adds no-referrer and nosniff.
 const ENV_DOCUMENT_CSP = "sandbox; default-src 'self' data: blob:";
-/** On top of the native sandbox: the EPUB reader's scripts reach nothing beyond its grant. */
-const readerCsp = (base: string) =>
+/** On top of the native sandbox: the EPUB reader's code runs from `base` and reads only `book`. */
+const readerCsp = (base: string, book = "") =>
   [
     "default-src 'none'",
     `script-src ${base}`,
@@ -28,7 +28,7 @@ const readerCsp = (base: string) =>
     `font-src ${base} data:`,
     `img-src ${base} data: blob:`,
     `media-src ${base} blob:`,
-    `connect-src ${base}`,
+    `connect-src ${base}${book && ` ${book}`}`,
     // The reader's sandbox shim starts its workers from data: URLs that import the bundle's.
     `worker-src ${base} data:`,
     "base-uri 'none'",
@@ -52,22 +52,38 @@ export interface Foreground {
   readonly subscribe: (listener: (foreground: boolean) => void) => () => void;
 }
 
-type RenderGrant =
+interface RenderGrant {
+  readonly environmentId: EnvironmentId;
+  /** `/api/assets/<token>/` */
+  readonly prefix: string;
+  readonly secret: string;
+}
+
+/**
+ * The EPUB reader's static files, one long-lived grant per environment so the WebView caches
+ * them, or the one book an open reader shows, revoked when it closes.
+ */
+type ReaderGrant =
+  | { readonly kind: "statics"; readonly environmentId: EnvironmentId; readonly secret: string }
   | {
-      readonly kind: "render";
-      readonly environmentId: EnvironmentId;
-      /** `/api/assets/<token>/` */
-      readonly prefix: string;
-      readonly secret: string;
-    }
-  | {
-      /** The EPUB reader's static files and the one book it opens, at their own paths. */
-      readonly kind: "reader";
+      readonly kind: "book";
       readonly environmentId: EnvironmentId;
       /** `/api/assets/<token>/<file>?<query>` */
       readonly asset: string;
       readonly secret: string;
+      readonly onLost: () => void;
     };
+
+interface Target {
+  readonly environmentId: EnvironmentId;
+  readonly secret: string;
+  readonly kind: "env" | "render" | "reader";
+  /** Path and query the executor requests. */
+  readonly path: string;
+  readonly book?: string;
+}
+
+const READER_PAGE = /^\/epub-preview\.html\?book=([\w-]{22})$/;
 
 interface Attachment {
   readonly executor: RtcHttpExecutor;
@@ -90,13 +106,21 @@ export function loopbackResponseHead(input: {
   readonly kind: "env" | "render" | "reader";
   /** `http://127.0.0.1:<port>/<secret>/` */
   readonly base: string;
+  /** The book grant's base the reader page may read, for its page only. */
+  readonly book?: string;
   /** Path and query under `base`, starting with `/`. */
   readonly path: string;
 }): { readonly status: number; readonly headers: string } {
+  // The server's wildcard CORS would let any web page read the bridge; only the reader's opaque
+  // origin needs CORS, and it gets its own below.
   const headers = envResponseHeaders(input.headers).filter(
-    ([name, value]) => !/[\r\n]/.test(name) && !/[\r\n]/.test(value),
+    ([name, value]) =>
+      !/[\r\n]/.test(name) &&
+      !/[\r\n]/.test(value) &&
+      !name.toLowerCase().startsWith("access-control-"),
   );
-  if (input.status >= 300 && input.status < 400) {
+  // 304 answers a revalidation of what the WebView cached; it redirects nowhere.
+  if (input.status >= 300 && input.status < 400 && input.status !== 304) {
     const location = headers.find(([name]) => name.toLowerCase() === "location")?.[1];
     const target =
       location === undefined ? null : URL.parse(location, new URL(input.path.slice(1), input.base));
@@ -110,15 +134,10 @@ export function loopbackResponseHead(input: {
   }
   if (input.kind === "reader") {
     // The sandbox's opaque origin loads module scripts, fonts and the book with CORS.
-    const own = headers.filter(([name]) => name.toLowerCase() !== "access-control-allow-origin");
-    own.push(
+    headers.push(
       ["Access-Control-Allow-Origin", "*"],
-      ["Content-Security-Policy", readerCsp(input.base)],
+      ["Content-Security-Policy", readerCsp(input.base, input.book)],
     );
-    return {
-      status: input.status,
-      headers: own.map(([name, value]) => `${name}: ${value}`).join("\r\n"),
-    };
   }
   return {
     status: input.status,
@@ -134,9 +153,11 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
   const envSecrets = new Map<EnvironmentId, string>();
   const environmentsBySecret = new Map<string, EnvironmentId>();
   const attached = new Map<EnvironmentId, Attachment>();
-  /** By the scope the native bridge hands back (`${environmentId}\n${prefix}` for renders); oldest first. */
+  /** By the scope the native bridge hands back (`${environmentId}\n${prefix}`); oldest first. */
   const grants = new Map<string, RenderGrant>();
-  let readers = 0;
+  /** By scope; outside the render LRU, bounded by the readers open. */
+  const readerGrants = new Map<string, ReaderGrant>();
+  let books = 0;
   const serving = new Map<number, Serving>();
 
   const origin = () => `http://127.0.0.1:${port}/`;
@@ -176,15 +197,13 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     call(() => rtc.bridgeEnd(request, true));
   };
 
-  const target = (event: F10BridgeEvent) => {
+  const target = (event: F10BridgeEvent): Target | undefined => {
     if (event.path === undefined || event.scope === undefined) return undefined;
     if (event.secretKind === "render") {
+      const reader = readerGrants.get(event.scope);
+      if (reader !== undefined) return readerTarget(reader, event.path);
       const grant = grants.get(event.scope);
       if (grant === undefined) return undefined;
-      if (grant.kind === "reader") {
-        if (event.path !== grant.asset && !isEpubReaderPath(event.path)) return undefined;
-        return { ...grant, path: event.path };
-      }
       return {
         environmentId: grant.environmentId,
         path: `${grant.prefix}${event.path.slice(1)}`,
@@ -196,6 +215,26 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     const secret = envSecrets.get(environmentId);
     if (secret === undefined) return undefined;
     return { environmentId, path: event.path, secret, kind: "env" as const };
+  };
+
+  const readerTarget = (grant: ReaderGrant, path: string): Target | undefined => {
+    const reader = {
+      environmentId: grant.environmentId,
+      secret: grant.secret,
+      kind: "reader" as const,
+    };
+    if (grant.kind === "book") return path === grant.asset ? { ...reader, path } : undefined;
+    const page = READER_PAGE.exec(path);
+    // The page only comes with the book grant it may read.
+    if (page === null) {
+      const file = isEpubReaderPath(path) && path !== "/epub-preview.html";
+      return file ? { ...reader, path } : undefined;
+    }
+    const book = [...readerGrants.values()].find(
+      (g) => g.kind === "book" && g.secret === page[1] && g.environmentId === grant.environmentId,
+    );
+    if (book === undefined) return undefined;
+    return { ...reader, path: "/epub-preview.html", book: `${origin()}${book.secret}/` };
   };
 
   const serve = (event: F10BridgeEvent) => {
@@ -233,6 +272,7 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
             headers: response.headers,
             kind: resolved.kind,
             base: `${origin()}${resolved.secret}/`,
+            book: resolved.book,
             path: event.path!,
           });
           if (head.status === response.status) state.reader = response.body?.getReader();
@@ -329,12 +369,18 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
   };
 
   const forgetSecrets = () => {
-    for (const secret of [...envSecrets.values(), ...[...grants.values()].map((g) => g.secret)]) {
+    const lost = [...readerGrants.values()];
+    for (const secret of [
+      ...envSecrets.values(),
+      ...[...grants.values(), ...lost].map((g) => g.secret),
+    ]) {
       call(() => rtc.bridgeUnregister(secret));
     }
     envSecrets.clear();
     environmentsBySecret.clear();
     grants.clear();
+    readerGrants.clear();
+    for (const grant of lost) if (grant.kind === "book") grant.onLost();
   };
 
   const envSecret = (environmentId: EnvironmentId) => {
@@ -414,41 +460,56 @@ export const makeLoopbackBridge = (rtc: F10Rtc, foreground: Foreground) => {
     const key = `${environmentId}\n${prefix}`;
     let grant = grants.get(key);
     if (grant !== undefined) grants.delete(key);
-    else grant = { kind: "render", environmentId, prefix, secret: register(key) };
+    else {
+      grant = { environmentId, prefix, secret: rtc.bridgeRegister("render", key) };
+      if (grants.size >= MAX_RENDER_GRANTS) {
+        const [oldestKey, oldest] = grants.entries().next().value!;
+        grants.delete(oldestKey);
+        call(() => rtc.bridgeUnregister(oldest.secret));
+      }
+    }
     grants.set(key, grant);
     return `${origin()}${grant.secret}/${asset[2]}${asset[3] ?? ""}`;
   };
 
-  const register = (key: string) => {
-    const secret = rtc.bridgeRegister("render", key);
-    if (grants.size >= MAX_RENDER_GRANTS) {
-      const [oldestKey, oldest] = grants.entries().next().value!;
-      grants.delete(oldestKey);
-      call(() => rtc.bridgeUnregister(oldest.secret));
-    }
-    return secret;
-  };
-
   /**
-   * The EPUB reader for the environment asset at `src`, scripted under a grant of its own that
-   * serves only the reader's static files and that one asset. `close` revokes it. Undefined when
-   * `src` isn't under this bridge.
+   * The EPUB reader for the environment asset at `src`, scripted under the environment's reader
+   * grant, which serves only the reader's static files, and reading the book through a grant of
+   * its own that serves only that asset. `close` revokes the book's grant; `onLost` runs when the
+   * bridge forgets it, for a fresh one. Undefined when `src` isn't under this bridge.
    */
-  const openEpubReader = (src: string, name: string) => {
+  const openEpubReader = (src: string, name: string, onLost: () => void) => {
     const environmentId = environmentOf(src);
     const url = URL.parse(src);
     if (environmentId === undefined || url === null) return undefined;
     const asset = url.pathname.slice(url.pathname.indexOf("/", 1)) + url.search;
     if (!asset.startsWith("/api/assets/") || !isLoopbackReadPath(asset)) return undefined;
-    const key = `${environmentId}\nreader ${++readers}`;
-    const grant: RenderGrant = { kind: "reader", environmentId, asset, secret: register(key) };
-    grants.set(key, grant);
+    const staticsKey = `${environmentId}\nreader`;
+    let statics = readerGrants.get(staticsKey);
+    if (statics === undefined) {
+      statics = {
+        kind: "statics",
+        environmentId,
+        secret: rtc.bridgeRegister("render", staticsKey),
+      };
+      readerGrants.set(staticsKey, statics);
+    }
+    const key = `${environmentId}\nbook ${++books}`;
+    const book: ReaderGrant = {
+      kind: "book",
+      environmentId,
+      asset,
+      secret: rtc.bridgeRegister("render", key),
+      onLost,
+    };
+    readerGrants.set(key, book);
+    const file = `${origin()}${book.secret}${asset}`;
     return {
-      url: `${origin()}${grant.secret}/${epubPreviewPath(asset, name)}`,
+      url: `${origin()}${statics.secret}/epub-preview.html?book=${book.secret}#${epubPreviewFragment(file, name)}`,
       close: () => {
-        if (grants.get(key) !== grant) return;
-        grants.delete(key);
-        call(() => rtc.bridgeUnregister(grant.secret));
+        if (readerGrants.get(key) !== book) return;
+        readerGrants.delete(key);
+        call(() => rtc.bridgeUnregister(book.secret));
       },
     };
   };

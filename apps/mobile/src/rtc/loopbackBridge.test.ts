@@ -91,12 +91,14 @@ const settle = async () => {
 describe("loopbackResponseHead", () => {
   const base = `http://127.0.0.1:4100/${SECRET}/`;
 
-  it("drops cookies and sandboxes environment documents without scripts", () => {
+  it("drops cookies and CORS, and sandboxes environment documents without scripts", () => {
     const head = loopbackResponseHead({
       status: 200,
       headers: [
         ["content-type", "image/svg+xml"],
         ["set-cookie", "a=b"],
+        ["access-control-allow-origin", "*"],
+        ["Access-Control-Expose-Headers", "etag"],
         ["cache-control", "max-age=60"],
       ],
       kind: "env",
@@ -110,11 +112,15 @@ describe("loopbackResponseHead", () => {
     });
   });
 
-  it("leaves render grants' CSP to the native bridge", () => {
+  it("leaves render grants' CSP to the native bridge and drops their CORS", () => {
     expect(
       loopbackResponseHead({
         status: 200,
-        headers: [["content-type", "text/html"]],
+        headers: [
+          ["content-type", "text/html"],
+          ["access-control-allow-origin", "*"],
+          ["access-control-allow-methods", "GET"],
+        ],
         kind: "render",
         base,
         path: "/index.html",
@@ -136,6 +142,14 @@ describe("loopbackResponseHead", () => {
     expect(redirect("https://example.com/")).toBe(502);
     expect(redirect("../../../../x")).toBe(302);
     expect(redirect("../../../../../x")).toBe(502);
+    const revalidated = loopbackResponseHead({
+      status: 304,
+      headers: [["etag", 'W/"1"']],
+      kind: "reader",
+      base,
+      path: "/epub-preview-sandbox.js",
+    });
+    expect(revalidated.status).toBe(304);
   });
 });
 
@@ -218,7 +232,7 @@ describe("makeLoopbackBridge", () => {
     ]);
   });
 
-  it("gives the EPUB reader a revocable grant serving only its files and one book", async () => {
+  it("serves the EPUB reader's code under one cached grant and each book under its own", async () => {
     const { bridge, emit, responded, fns } = setup();
     const { executor, requests } = fakeExecutor("x", {
       "content-type": "text/html",
@@ -227,54 +241,122 @@ describe("makeLoopbackBridge", () => {
     const base = bridge.service.baseUrl(ENV);
     bridge.service.attach(ENV, executor, () => {});
     await settle();
-    expect(bridge.openEpubReader("https://example.com/api/assets/tok/a.epub", "a")).toBeUndefined();
-    const reader = bridge.openEpubReader(`${base}api/assets/tok/Book.epub?v=1`, "Book #1.epub")!;
-    const grant = `http://127.0.0.1:4100/${"B".repeat(22)}/`;
-    expect(reader.url).toBe(
-      `${grant}epub-preview.html#file=%2Fapi%2Fassets%2Ftok%2FBook.epub%3Fv%3D1&name=Book+%231.epub`,
+    const noop = () => {};
+    expect(bridge.openEpubReader("https://example.com/api/assets/tok/a.epub", "a", noop)).toBe(
+      undefined,
     );
+    const first = bridge.openEpubReader(
+      `${base}api/assets/tok/Book.epub?v=1`,
+      "Book #1.epub",
+      noop,
+    )!;
+    const second = bridge.openEpubReader(`${base}api/assets/tok/Other.epub`, "Other", noop)!;
+    const [statics, bookA, bookB] = ["B", "C", "D"].map((c) => c.repeat(22));
+    const origin = "http://127.0.0.1:4100/";
+    const bookAUrl = `${origin}${bookA}/api/assets/tok/Book.epub?v=1`;
+    expect(first.url).toBe(
+      `${origin}${statics}/epub-preview.html?book=${bookA}#${new URLSearchParams({ file: bookAUrl, name: "Book #1.epub" })}`,
+    );
+    expect(second.url.startsWith(`${origin}${statics}/epub-preview.html?book=${bookB}#`)).toBe(
+      true,
+    );
+    expect(fns.bridgeRegister.mock.calls).toEqual([
+      ["env", ENV],
+      ["render", `${ENV}\nreader`],
+      ["render", `${ENV}\nbook 1`],
+      ["render", `${ENV}\nbook 2`],
+    ]);
 
-    const scope = `${ENV}\nreader 1`;
-    expect(fns.bridgeRegister).toHaveBeenLastCalledWith("render", scope);
-    const paths = [
+    const ask = (scope: string, path: string) => ({
+      kind: "request" as const,
+      secretKind: "render" as const,
+      scope,
+      path,
+    });
+    const asks = [
+      ask(`${ENV}\nreader`, `/epub-preview.html?book=${bookA}`),
+      ask(`${ENV}\nreader`, "/epub-preview-sandbox.js"),
+      ask(`${ENV}\nreader`, "/assets/reader-AbCd1234.js"),
+      ask(`${ENV}\nbook 1`, "/api/assets/tok/Book.epub?v=1"),
+      ask(`${ENV}\nreader`, "/epub-preview.html"),
+      ask(`${ENV}\nreader`, `/epub-preview.html?book=${statics}`),
+      ask(`${ENV}\nreader`, "/api/assets/tok/Book.epub?v=1"),
+      ask(`${ENV}\nreader`, "/assets/reader-AbCd1234.js.map"),
+      ask(`${ENV}\nreader`, "/assets/../api/projects"),
+      ask(`${ENV}\nreader`, "/index.html"),
+      ask(`${ENV}\nbook 1`, "/api/assets/tok/Book.epub"),
+      ask(`${ENV}\nbook 1`, "/api/assets/tok/Other.epub"),
+      ask(`${ENV}\nbook 1`, "/epub-preview-sandbox.js"),
+      ask(`${ENV}\nbook 2`, "/api/assets/tok/Book.epub?v=1"),
+    ];
+    emit(...asks.map((event, index) => ({ ...event, request: index + 1 })));
+    await settle();
+    expect(requests.map((r) => r.path)).toEqual([
       "/epub-preview.html",
       "/epub-preview-sandbox.js",
       "/assets/reader-AbCd1234.js",
       "/api/assets/tok/Book.epub?v=1",
-      "/api/assets/tok/Book.epub",
-      "/api/assets/tok/other.epub?v=1",
-      "/api/projects",
-      "/api/auth/session",
-      "/assets/../api/projects",
-      "/assets/sub/x.js",
-      "/index.html",
-    ];
-    emit(
-      ...paths.map((path, index) => ({
-        kind: "request" as const,
-        request: index + 1,
-        secretKind: "render" as const,
-        scope,
-        path,
-      })),
-    );
-    await settle();
-    expect(requests.map((r) => r.path)).toEqual(paths.slice(0, 4));
+    ]);
     expect(responded.filter((r) => r.status === 404).map((r) => r.request)).toEqual([
-      5, 6, 7, 8, 9, 10, 11,
+      5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
     ]);
     const page = responded.find((r) => r.request === 1)!.headers;
     expect(page.match(/access-control-allow-origin/gi)).toHaveLength(1);
     expect(page).toContain("Access-Control-Allow-Origin: *");
-    expect(page).toContain(`Content-Security-Policy: default-src 'none'; script-src ${grant};`);
+    expect(page).toContain(`script-src ${origin}${statics}/;`);
+    expect(page).toContain(`connect-src ${origin}${statics}/ ${origin}${bookA}/;`);
+    expect(responded.find((r) => r.request === 3)!.headers).toContain(
+      `connect-src ${origin}${statics}/;`,
+    );
 
-    reader.close();
-    reader.close();
-    expect(fns.bridgeUnregister).toHaveBeenCalledTimes(1);
-    expect(fns.bridgeUnregister).toHaveBeenCalledWith("B".repeat(22));
-    emit({ kind: "request", request: 20, secretKind: "render", scope, path: "/epub-preview.html" });
+    first.close();
+    first.close();
+    expect(fns.bridgeUnregister.mock.calls).toEqual([[bookA]]);
+    emit(
+      { ...ask(`${ENV}\nbook 1`, "/api/assets/tok/Book.epub?v=1"), request: 20 },
+      { ...ask(`${ENV}\nreader`, `/epub-preview.html?book=${bookA}`), request: 21 },
+      { ...ask(`${ENV}\nreader`, "/epub-preview-sandbox.js"), request: 22 },
+    );
     await settle();
-    expect(responded.at(-1)).toMatchObject({ request: 20, status: 404 });
+    expect(responded.slice(-3).map((r) => [r.request, r.status])).toEqual([
+      [20, 404],
+      [21, 404],
+      [22, 200],
+    ]);
+  });
+
+  it("keeps reader grants out of the render LRU and re-opens them once forgotten", async () => {
+    const { bridge, emit, responded, fns, setForeground, setPort } = setup();
+    const base = bridge.service.baseUrl(ENV);
+    bridge.service.attach(
+      ENV,
+      fakeExecutor("x", {}).executor,
+      () => {},
+      () => {},
+    );
+    await settle();
+    const onLost = vi.fn();
+    const reader = bridge.openEpubReader(`${base}api/assets/tok/a.epub`, "a", onLost)!;
+    for (let n = 0; n < 300; n += 1) bridge.renderUrl(`${base}api/assets/t${n}/index.html`);
+    emit({
+      kind: "request",
+      request: 1,
+      secretKind: "render",
+      scope: `${ENV}\nbook 1`,
+      path: "/api/assets/tok/a.epub",
+    });
+    await settle();
+    expect(responded.at(-1)).toMatchObject({ request: 1, status: 200 });
+    expect(fns.bridgeUnregister).toHaveBeenCalledTimes(300 - 256);
+
+    setForeground(false);
+    await settle();
+    setPort(4200);
+    setForeground(true);
+    await settle();
+    expect(onLost).toHaveBeenCalledTimes(1);
+    reader.close();
+    expect(fns.bridgeUnregister).toHaveBeenCalledTimes(300 - 256 + 256 + 3);
   });
 
   it("listens only in the foreground with a route attached", async () => {

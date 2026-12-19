@@ -1,6 +1,6 @@
 // Mobile serves the EPUB reader on RTC routes in a sandbox with an opaque origin, where Web
 // Storage and cookies throw and workers only start from data: URLs. A classic script, so it runs
-// before any module.
+// before any module. Classic workers would see a data: self.location; the build emits only ES ones.
 if (self.origin === "null") {
   for (const name of ["localStorage", "sessionStorage"]) {
     const values = new Map();
