@@ -10,7 +10,9 @@ import {
   type RtcAnswer,
   type RtcAnswerRefusal,
   type RtcMailboxTopic,
+  RtcNtfyUrl as RtcNtfyUrlSchema,
   type RtcNtfyUrl,
+  RtcPairingLinkFragment as RtcPairingLinkFragmentSchema,
   type RtcPairingLinkFragment,
   type RtcPairAnswer,
   type RtcPublicKeys,
@@ -28,11 +30,13 @@ import {
 } from "@t3tools/shared/rtc/ntfyMailbox";
 import type { RtcPairingLinkParse } from "@t3tools/shared/rtc/pairingLink";
 import {
+  canonicalPairingCode,
   decodeFrameBody,
   encodeFrameBody,
   generateRtcKeys,
   newReplyTopic,
   openVerified,
+  pinnedKeysFromLink,
   randomId,
   RtcMessageError,
   type RtcKeys,
@@ -736,4 +740,45 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
     keys,
     ...(answer.name === undefined ? {} : { name: answer.name }),
   } satisfies RtcPairing;
+});
+
+const decodeBootstrapFragment = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...RtcPairingLinkFragmentSchema.fields,
+    nt: Schema.optionalKey(RtcNtfyUrlSchema),
+  }),
+);
+
+/**
+ * The desktop window's one bootstrap pairing (design §7.4), over its local transport: the link's
+ * fields come from the gateway through the desktop app, never from a URL anyone could send.
+ */
+export const pairLocal = Effect.fn("RtcDialer.pairLocal")(function* (input: {
+  readonly link: {
+    readonly env: string;
+    readonly sig: string;
+    readonly kem: string;
+    readonly code: string;
+    readonly mb: string;
+  };
+  readonly signaling: RtcSignalingTransport;
+  readonly label?: string | undefined;
+}) {
+  const { link } = input;
+  const fragment = Option.flatMap(canonicalPairingCode(link.code), (token) =>
+    decodeBootstrapFragment({ token, env: link.env, sig: link.sig, kem: link.kem, mb: link.mb }),
+  );
+  const pinned = Option.flatMap(fragment, pinnedKeysFromLink);
+  if (Option.isNone(fragment) || Option.isNone(pinned)) {
+    return yield* new RtcDialError({ reason: "unsupported" });
+  }
+  const keys = yield* generateKeys;
+  return yield* pair({
+    link: { fragment: fragment.value, keys: pinned.value },
+    keys,
+    // Pairing opens no session, so no `/ws` parameters ride on it.
+    query: "",
+    label: input.label,
+    signaling: input.signaling,
+  });
 });
