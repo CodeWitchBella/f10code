@@ -1,0 +1,243 @@
+import * as Schema from "effect/Schema";
+
+import { AuthAccessSnapshot, AuthAccessStreamEvent, AuthGrantScopes } from "./auth.ts";
+import {
+  AuthSessionId,
+  ForwardCompatibleArray,
+  PositiveInt,
+  TrimmedNonEmptyString,
+  TrimmedString,
+} from "./baseSchemas.ts";
+import {
+  AuthClientSessionRevokeResult,
+  AuthOtherClientSessionsRevokeResult,
+  AuthPairingLinkRevokeResult,
+} from "./environmentHttp.ts";
+import {
+  isAllowedRtcServiceUrl,
+  isRtcStunUrl,
+  RtcCreatePairingLinkResult,
+  RtcSignalingStatus,
+  RtcTestSignalingResult,
+  RtcTopicPrefix,
+} from "./rtc.ts";
+
+// `f10-auth`: the data channel on which a paired device manages access with the environment's
+// gateway. Node never sees it. One JSON text message per data-channel message, either way.
+
+export const RTC_AUTH_CHANNEL_LABEL = "f10-auth";
+/** The gateway closes the channel on a larger message; clients refuse to send one. */
+export const RTC_AUTH_MAX_MESSAGE_BYTES = 16 * 1024;
+
+export const RtcAuthErrorCode = Schema.Literals([
+  /** The caller's session lacks the scope the op needs, or was revoked while it ran. */
+  "forbidden",
+  /** A pairing link asked for a scope the caller does not hold. */
+  "scope_not_held",
+  "invalid",
+  "unknown_op",
+  /** Too many open pairing links, or too many requests. */
+  "busy",
+  /** The topic prefix can't change while a non-desktop device is paired. */
+  "prefix_locked",
+  "unavailable",
+  "duplicate_id",
+  /** A managed policy forbids it (for example the webhook listener under `webhookTasks: false`). */
+  "policy",
+]);
+export type RtcAuthErrorCode = typeof RtcAuthErrorCode.Type;
+
+export const RtcAuthErrorBody = Schema.Struct({
+  code: RtcAuthErrorCode,
+  detail: Schema.optionalKey(Schema.String),
+});
+export type RtcAuthErrorBody = typeof RtcAuthErrorBody.Type;
+
+/** The gateway answered a request with an error. */
+export class RtcAuthRequestError extends Schema.TaggedError<RtcAuthRequestError>()(
+  "RtcAuthRequestError",
+  { op: Schema.String, ...RtcAuthErrorBody.fields },
+) {
+  override get message() {
+    return `f10-auth ${this.op} failed: ${this.code}`;
+  }
+}
+
+const RtcAuthLabel = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.makeFilter((label: string) => !/\p{Cc}/u.test(label), {
+    expected: "a label without control characters",
+  }),
+);
+
+export const RtcAuthPairingCreateArgs = Schema.Struct({
+  label: Schema.optionalKey(RtcAuthLabel),
+  /** Defaults to the caller's scopes; must be a non-empty subset of them. */
+  scopes: Schema.optionalKey(AuthGrantScopes.check(Schema.isMinLength(1))),
+  ttlMinutes: Schema.optionalKey(PositiveInt),
+});
+export type RtcAuthPairingCreateArgs = typeof RtcAuthPairingCreateArgs.Type;
+
+const allowedServiceUrl = (expected: string) =>
+  TrimmedString.check(
+    Schema.makeFilter((url: string) => url === "" || isAllowedRtcServiceUrl(url), { expected }),
+  );
+
+/** The gateway's remote access settings. The ntfy token is never sent back, only whether it is set. */
+export const RtcGatewaySettings = Schema.Struct({
+  remoteEnabled: Schema.Boolean,
+  /** Empty: not set. */
+  ntfyUrl: Schema.String,
+  ntfyTokenSet: Schema.Boolean,
+  /** The `<prefix>` of the ntfy ACL `f10-in-<prefix>-*`; empty: not set. */
+  topicPrefix: Schema.String,
+  /** A paired non-desktop device reads a mailbox under the prefix, so it can't change. */
+  topicPrefixLocked: Schema.Boolean,
+  /** The user's static host of the web app, which opens pairing links; empty: none. */
+  webAppUrl: Schema.String,
+  /** `stun:host[:port]`; empty: no STUN. */
+  stunUrl: Schema.String,
+  /** `host:port` of the webhook listener; empty: off. */
+  hooksListen: Schema.String,
+});
+export type RtcGatewaySettings = typeof RtcGatewaySettings.Type;
+
+/** Keys left out keep their value; an empty string clears a field (`ntfyToken` included). */
+export const RtcGatewaySettingsPatch = Schema.Struct({
+  remoteEnabled: Schema.optionalKey(Schema.Boolean),
+  ntfyUrl: Schema.optionalKey(allowedServiceUrl("an https ntfy URL")),
+  ntfyToken: Schema.optionalKey(TrimmedString),
+  topicPrefix: Schema.optionalKey(Schema.Union([Schema.Literal(""), RtcTopicPrefix])),
+  webAppUrl: Schema.optionalKey(allowedServiceUrl("an https web app URL")),
+  stunUrl: Schema.optionalKey(
+    TrimmedString.check(
+      Schema.makeFilter((url: string) => url === "" || isRtcStunUrl(url), {
+        expected: "a stun:host[:port] URL",
+      }),
+    ),
+  ),
+  hooksListen: Schema.optionalKey(TrimmedString),
+});
+export type RtcGatewaySettingsPatch = typeof RtcGatewaySettingsPatch.Type;
+
+/**
+ * How the gateway fences the server it runs: `full` (servers: user, network and mount
+ * namespaces plus Landlock), `flatpak` (Landlock only, the desktop's full fence), `none` (dev).
+ */
+export const RtcGatewayFenceLevel = Schema.Literals(["full", "flatpak", "none"]);
+export type RtcGatewayFenceLevel = typeof RtcGatewayFenceLevel.Type;
+
+export const RtcGatewayWarning = Schema.Literals([
+  /** The state file was unreadable and was moved aside: new keys, every device pairs again. */
+  "state_reset",
+  /** A gateway update is staged but needs a restart from a terminal to apply. */
+  "update_pending",
+]);
+export type RtcGatewayWarning = typeof RtcGatewayWarning.Type;
+
+export const RtcGatewayStatus = Schema.Struct({
+  ...RtcSignalingStatus.fields,
+  fence: RtcGatewayFenceLevel,
+  /** Warnings this client doesn't know are dropped. */
+  warnings: ForwardCompatibleArray(RtcGatewayWarning),
+  gatewayVersion: TrimmedNonEmptyString,
+});
+export type RtcGatewayStatus = typeof RtcGatewayStatus.Type;
+
+const NoArgs = Schema.Struct({});
+
+/**
+ * Every op: its args, its result and, for subscriptions, the event kind that follows the
+ * result. The gateway re-reads the caller's session for each request.
+ */
+export const RTC_AUTH_OPS = {
+  /** `access:read`. */
+  "access.subscribe": { args: NoArgs, result: AuthAccessSnapshot, event: "access" },
+  /** `access:write`. */
+  "pairing.create": { args: RtcAuthPairingCreateArgs, result: RtcCreatePairingLinkResult },
+  /** `access:write`. */
+  "pairing.revoke": {
+    args: Schema.Struct({ pairingLinkId: TrimmedNonEmptyString }),
+    result: AuthPairingLinkRevokeResult,
+  },
+  /** `access:write`, or the caller's own session ("forget this device"). */
+  "device.revoke": {
+    args: Schema.Struct({ sessionId: AuthSessionId }),
+    result: AuthClientSessionRevokeResult,
+  },
+  /** `access:write`. */
+  "device.revokeOthers": { args: NoArgs, result: AuthOtherClientSessionsRevokeResult },
+  /** `access:write`, or the caller's own session. */
+  "device.rename": {
+    args: Schema.Struct({ sessionId: AuthSessionId, label: RtcAuthLabel }),
+    result: NoArgs,
+  },
+  /** `access:read`. */
+  "settings.get": { args: NoArgs, result: RtcGatewaySettings },
+  /** `access:write`. Answers the settings as saved. */
+  "settings.update": { args: RtcGatewaySettingsPatch, result: RtcGatewaySettings },
+  /** `access:write`. */
+  "settings.test": { args: NoArgs, result: RtcTestSignalingResult },
+  /** `access:read`. */
+  "status.subscribe": { args: NoArgs, result: RtcGatewayStatus, event: "status" },
+} as const;
+
+type RtcAuthOps = typeof RTC_AUTH_OPS;
+export type RtcAuthOp = keyof RtcAuthOps;
+export type RtcAuthSubscribeOp = {
+  [Op in RtcAuthOp]: RtcAuthOps[Op] extends { readonly event: string } ? Op : never;
+}[RtcAuthOp];
+export type RtcAuthRequestOp = Exclude<RtcAuthOp, RtcAuthSubscribeOp>;
+export type RtcAuthArgs<Op extends RtcAuthOp> = RtcAuthOps[Op]["args"]["Type"];
+export type RtcAuthResult<Op extends RtcAuthOp> = RtcAuthOps[Op]["result"]["Type"];
+
+export const RtcAuthOpName = Schema.Literals(
+  Object.keys(RTC_AUTH_OPS) as [RtcAuthOp, ...Array<RtcAuthOp>],
+);
+
+/** Client → gateway. `id` strictly increases per channel. `args` is the op's args, encoded. */
+export const RtcAuthRequest = Schema.Struct({
+  v: Schema.Literal(1),
+  id: PositiveInt,
+  op: RtcAuthOpName,
+  args: Schema.optionalKey(Schema.Unknown),
+});
+export type RtcAuthRequest = typeof RtcAuthRequest.Type;
+
+/** Gateway → client, one per request. `result` is the op's result, encoded. */
+export const RtcAuthResponse = Schema.Union([
+  Schema.Struct({
+    v: Schema.Literal(1),
+    id: PositiveInt,
+    ok: Schema.Literal(true),
+    result: Schema.Unknown,
+  }),
+  Schema.Struct({
+    v: Schema.Literal(1),
+    id: PositiveInt,
+    ok: Schema.Literal(false),
+    error: RtcAuthErrorBody,
+  }),
+]);
+export type RtcAuthResponse = typeof RtcAuthResponse.Type;
+
+/** Gateway → client after a subscription's result: `access` carries an `AuthAccessStreamEvent`, `status` a `RtcGatewayStatus`. */
+export const RtcAuthEvent = Schema.Struct({
+  v: Schema.Literal(1),
+  ev: Schema.Literals(["access", "status"]),
+  seq: Schema.Int,
+  payload: Schema.Unknown,
+});
+export type RtcAuthEvent = typeof RtcAuthEvent.Type;
+
+export const RTC_AUTH_EVENTS = {
+  access: AuthAccessStreamEvent,
+  status: RtcGatewayStatus,
+} as const;
+export type RtcAuthEventKind = keyof typeof RTC_AUTH_EVENTS;
+export type RtcAuthEventPayload<Op extends RtcAuthSubscribeOp> =
+  (typeof RTC_AUTH_EVENTS)[RtcAuthOps[Op]["event"]]["Type"];
+
+/** Any message the gateway sends on the channel. */
+export const RtcAuthServerMessage = Schema.Union([RtcAuthResponse, RtcAuthEvent]);
+export type RtcAuthServerMessage = typeof RtcAuthServerMessage.Type;
