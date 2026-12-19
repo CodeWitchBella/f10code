@@ -15,10 +15,6 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig}
 
 /// The downgrade tests' answerer: the gateway's config with another DTLS version, built past
 /// `f10_rtc_core::build`'s refusal.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "test-only answerer that is not DTLS 1.3-only, to prove the phone refuses it"
-)]
 fn build_with_version(config: RtcConfig, version: DtlsVersion) -> Rtc {
     config.set_dtls_version(version).build(Instant::now())
 }

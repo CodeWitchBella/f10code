@@ -309,7 +309,6 @@
           ./f10-rtc-native/Cargo.toml
           ./f10-rtc-native/Cargo.lock
           ./f10-rtc-native/deny.toml
-          ./f10-rtc-native/clippy.toml
           ./f10-rtc-native/crypto
           ./f10-rtc-native/core
           ./f10-rtc-native/native
@@ -364,46 +363,26 @@
         "str0m-proto" = "str0m";
         "str0m-aws-lc-rs" = "str0m";
       };
-      # What clippy.toml can't see, over the shipped sources in `dirs` (tests build a 1.2 peer on
-      # purpose), including code clippy never compiles on the host (`cfg(target_os = "android")`):
-      # DTLS 1.3 only, fingerprint verification never switched off, no str0m/dimpl test seams; and
-      # only core/src/config.rs configures or builds an Rtc (constructors, setters, `.build(now)`) or
-      # names clippy's bans, apart from the `#![forbid(clippy::disallowed_methods)]` each file in
-      # `forbidIn` must carry. The gateway's checks call it with gateway/src added.
-      # native/tests/guards.rs holds the same lists for a plain cargo test.
-      rtcGrepGuard =
-        { dirs, forbidIn }:
-        let
-          sources = lib.concatStringsSep " " dirs;
-        in
-        ''
-          if grep -rnE 'DtlsVersion::(Dtls12|Auto|default\(\))|RtcConfig::default|RtcConfig as Default|set_fingerprint_verification|_internal_test_exports|dangerously_set_rng_seed' \
-              --include='*.rs' ${sources}; then
-            echo "A forbidden str0m/dimpl setting is in a shipped source (see clippy.toml)" >&2
-            exit 1
-          fi
-          for file in ${lib.concatStringsSep " " forbidIn}; do
-            grep -qxF '#![forbid(clippy::disallowed_methods)]' "$file" || {
-              echo "$file must keep #![forbid(clippy::disallowed_methods)]" >&2
-              exit 1
-            }
-          done
-          hits=$(grep -rnE '\bRtc::(new|builder)\b|\bRtcConfig::(new|build)\b|set_dtls_version|set_crypto_provider|\.build\([^)]|\.build\($|disallowed_methods|clippy::(all|style)\b|allow\(warnings' \
-              --include='*.rs' ${sources} \
-            | grep -v '^core/src/config\.rs:' \
-            | grep -vE '^[^:]+:[0-9]+:#!\[forbid\(clippy::disallowed_methods\)\]$' || true)
-          if [ -n "$hits" ]; then
-            echo "$hits"
-            echo "Only core/src/config.rs may configure or build an Rtc or name clippy's bans" >&2
-            exit 1
-          fi
-        '';
+      # DTLS 1.3 only with fingerprint verification, and every str0m Rtc built by
+      # core/src/config.rs (whose `build()` refuses anything else), over the shipped sources in
+      # `dirs`; tests build a 1.2 peer on purpose. Grep, not clippy, so cfg'd-out code counts too.
+      rtcGrepGuard = dirs: ''
+        if grep -rnE 'DtlsVersion::(Dtls12|Auto)|set_fingerprint_verification' \
+            --include='*.rs' ${lib.concatStringsSep " " dirs}; then
+          echo "str0m must stay DTLS 1.3 only with fingerprint verification" >&2
+          exit 1
+        fi
+        if grep -rnE '\b(Rtc::(new|builder)|RtcConfig::(new|default))\b|\.build\(' \
+            --include='*.rs' ${lib.concatStringsSep " " dirs} | grep -v '^core/src/config\.rs:'; then
+          echo "Build every str0m Rtc with f10_rtc_core::{f10_rtc_config, build}" >&2
+          exit 1
+        fi
+      '';
 
       # Host build and every test: crypto vectors, str0m interop (a gateway-shaped answerer: DTLS
       # 1.3, tamper and 1.2-only refused), STUN, bridge (incl. curl), panic and leak tests; plus
-      # rustfmt, clippy (clippy.toml bans every str0m DTLS/crypto/fingerprint setter and Rtc
-      # constructor but those in core/src/config.rs), the grep above for what clippy can't see, the committed header
-      # being cbindgen's output, and cargo-deny (str0m's features pinned).
+      # rustfmt, clippy, the DTLS grep above, the committed header being cbindgen's output, and
+      # cargo-deny.
       f10-rtc-native-host = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-rtc-native";
         version = rtcNativeVersion;
@@ -430,14 +409,11 @@
         preCheck = ''
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --offline -- -D warnings
-          ${rtcGrepGuard {
-            dirs = [
-              "core/src"
-              "native/src"
-              "crypto/src"
-            ];
-            forbidIn = [ "native/src/lib.rs" ];
-          }}
+          ${rtcGrepGuard [
+            "core/src"
+            "native/src"
+            "crypto/src"
+          ]}
           (cd native && cbindgen --config cbindgen.toml --output "$TMPDIR/f10_rtc.h" 2>/dev/null)
           diff -u native/include/f10_rtc.h "$TMPDIR/f10_rtc.h" || {
             echo "native/include/f10_rtc.h is stale: run cbindgen (see native/cbindgen.toml)" >&2

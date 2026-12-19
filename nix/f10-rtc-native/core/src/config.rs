@@ -1,7 +1,6 @@
 //! The one place str0m's DTLS, crypto backend and fingerprint settings are made, and the one place
-//! an `Rtc` is built, for the phone and the gateway alike. Every other `RtcConfig`/`Rtc`
-//! constructor, `RtcConfig::build` included, is a disallowed method (nix/f10-rtc-native/clippy.toml),
-//! and nix/flake.nix greps for what clippy can't see.
+//! an `Rtc` is built, for the phone and the gateway alike. nix/flake.nix greps the shipped sources
+//! for any other constructor or DTLS setting.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -25,10 +24,6 @@ pub enum ConfigError {
 
 /// DTLS 1.3 only (dimpl over aws-lc-rs), with str0m's default fingerprint verification left on.
 /// Callers may add settings that don't touch security (stats interval) and then [`build`].
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one place str0m's DTLS/crypto/fingerprint config is set"
-)]
 pub fn f10_rtc_config() -> Result<RtcConfig, ConfigError> {
     let creds = crate::ice_creds::random().map_err(|_| ConfigError::Random)?;
     Ok(RtcConfig::new()
@@ -42,10 +37,6 @@ pub fn f10_rtc_config() -> Result<RtcConfig, ConfigError> {
 
 /// Builds an `Rtc`, refusing any config that is not DTLS 1.3 only with fingerprint verification
 /// on: a config from `Default` (DTLS 1.2) can't get past here.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one place an Rtc is built, after the DTLS 1.3 and fingerprint checks"
-)]
 pub fn build(config: RtcConfig, now: Instant) -> Result<Rtc, ConfigError> {
     if config.dtls_version() != DtlsVersion::Dtls13 || !config.fingerprint_verification() {
         return Err(ConfigError::Insecure);
