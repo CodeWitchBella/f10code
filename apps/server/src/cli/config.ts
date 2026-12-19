@@ -25,6 +25,7 @@ import * as CliError from "effect/cli/CliError";
 
 import { readBootstrapEnvelope } from "../bootstrap.ts";
 import { takeGatewayFd } from "../gateway/gatewayFd.ts";
+import { resolveHostCliSocketPath } from "../gateway/hostCliSocket.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
@@ -348,6 +349,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ? yield* normalizeServerCwdArgument(normalizedFlags.cwd.value)
     : process.cwd().trim();
   const cwd = path.resolve(yield* expandHomePath(rawCwd));
+  const hostCliSocketPath = linked ? yield* resolveHostCliSocketPath(baseDir) : undefined;
   const derivedPaths = yield* ServerConfig.deriveServerPaths(baseDir, devUrl, {
     baseDirIsExplicit: Option.isSome(explicitBaseDir),
   });
@@ -580,6 +582,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     tailscaleServeEnabled,
     tailscaleServePort,
     ...(gatewayFd === undefined ? {} : { gatewayFd }),
+    ...(hostCliSocketPath === undefined ? {} : { hostCliSocketPath }),
   };
 
   return config;

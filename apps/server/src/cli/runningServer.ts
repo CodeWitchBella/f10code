@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -12,6 +13,7 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { fetchViaSocket } from "../gateway/hostCliSocket.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 import {
@@ -59,8 +61,18 @@ const serverClient = Effect.fn("RunningServer.serverClient")(function* (
   });
 });
 
+/** Under f10-gateway the origin is inside the fence; requests go through the server's socket. */
+export const viaHostSocket =
+  (socketPath: string | undefined) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    socketPath === undefined
+      ? effect
+      : Effect.provideService(effect, FetchHttpClient.Fetch, fetchViaSocket(socketPath));
+
 // The request never reached a server, so it changed nothing there.
 const NOT_CONNECTED_CODES = new Set([
+  // A socket path with no server behind it.
+  "ENOENT",
   "ECONNREFUSED",
   "ENOTFOUND",
   "EHOSTUNREACH",
@@ -111,11 +123,12 @@ export const changeState = Effect.fn("RunningServer.changeState")(function* <A, 
 
   const running = yield* readLiveServerRuntimeState(serverRuntimeStatePath);
   if (Option.isNone(running)) return yield* changeLocally(Effect.fail);
-  const { origin } = running.value;
+  const { origin, socketPath } = running.value;
   return yield* serverClient(origin, scopes).pipe(
     Effect.flatMap(viaServer),
     Effect.timeout(REQUEST_TIMEOUT),
     Effect.scoped,
+    viaHostSocket(socketPath),
     // A refused connection reached no server, so the lock decides whether one still runs.
     Effect.catchIf(neverConnected, (cause) =>
       changeLocally(() => Effect.fail(new RunningServerUnreachableError({ origin, cause }))),

@@ -291,6 +291,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     hostExecPath = "/usr/bin/t3",
     underSudo = false,
     serviceInstallBinDir: string | null | undefined = installBinDir,
+    gateway = false,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
@@ -302,6 +303,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         logsDir: path.join(serviceBaseDir, "userdata", "logs"),
         cliVersion,
         host: { execPath: hostExecPath },
+        gateway,
       });
     }).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -584,6 +586,60 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       expect(timeouts.get(`systemctl --user disable --now ${BOOT_SERVICE_UNIT_FILE}`)).toEqual(
         Duration.seconds(120),
       );
+    }),
+  );
+
+  it.effect("installs a unit that starts f10-gateway, which runs the launcher", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { makeService, baseDir, runtime, fs } = yield* makeHarness("linux");
+      const service = yield* makeService(
+        undefined,
+        "1.2.3",
+        baseDir,
+        false,
+        "/usr/bin/t3",
+        false,
+        undefined,
+        true,
+      );
+      const gateway = path.join(path.dirname(runtime.entryPath), "f10-gateway");
+      // A release without the gateway cannot run a packaged server.
+      expect((yield* Effect.flip(service.install()))._tag).toBe("BootServiceCommandError");
+      yield* fs.writeFileString(gateway, "#!/bin/sh\n");
+      const plan = yield* service.install();
+      expect(plan.program).toEqual([
+        gateway,
+        "run",
+        "--link-fd",
+        "8",
+        "--state",
+        path.join(baseDir, "gateway"),
+        "--node-state",
+        path.join(baseDir, "userdata"),
+        "--",
+        runtime.entryPath,
+        "__service-launcher",
+      ]);
+      const unit = yield* fs.readFileString(plan.unitPath);
+      expect(unit).toContain(
+        `ExecStart=${gateway} run --link-fd 8 --state ${path.join(baseDir, "gateway")} --node-state ${path.join(baseDir, "userdata")} -- ${runtime.entryPath} __service-launcher`,
+      );
+      expect(BootService.bootServiceProgramOf(unit)).toBe(gateway);
+      expect(yield* service.status).toMatchObject({ current: true, installedVersion: "1.2.3" });
+      // From inside the fence (an agent's terminal), a handoff would rewrite the unit outside it.
+      const inside = yield* makeService(
+        undefined,
+        "1.2.3",
+        baseDir,
+        true,
+        "/usr/bin/t3",
+        false,
+        undefined,
+        true,
+      );
+      expect((yield* Effect.flip(inside.install()))._tag).toBe("BootServiceInsideGatewayError");
+      expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
     }),
   );
 

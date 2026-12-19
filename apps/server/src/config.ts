@@ -119,6 +119,8 @@ export class ServerConfig extends Context.Service<
     readonly tailscaleServePort: number;
     /** The f10-gateway link's fd; under a gateway, host and port name the loopback listener. */
     readonly gatewayFd?: number | undefined;
+    /** Under a gateway, the 0600 Unix socket the host CLI reaches this server through. */
+    readonly hostCliSocketPath?: string | undefined;
   }
 >()("t3/config/ServerConfig") {
   static readonly layerTest = (

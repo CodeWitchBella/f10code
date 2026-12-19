@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -8,6 +9,8 @@ import * as CliError from "effect/cli/CliError";
 
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
+import { execUnderGateway } from "../gateway/gatewayEntry.ts";
+import { resolveBaseDir } from "../os-jank.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -30,6 +33,17 @@ const runServerCommand = Effect.fnUntraced(function* (
     readonly rejectRunningServer?: boolean;
   },
 ) {
+  // Before anything else: the gateway starts this command again as its child, same PID.
+  const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+  const baseDir = yield* resolveBaseDir(
+    Option.getOrUndefined(Option.orElse(flags.baseDir, () => t3Home)),
+  );
+  yield* execUnderGateway({
+    baseDir,
+    nodeStateDir: (yield* ServerConfig.deriveServerPaths(baseDir, undefined)).stateDir,
+    // The desktop starts its backend under its own gateway.
+    desktop: Option.contains(flags.mode, "desktop") || Option.isSome(flags.bootstrapFd),
+  });
   // Before config resolution, which claims a port and creates directories.
   const { runServer } = yield* Effect.promise(() => import("../server.ts"));
   const logLevel = yield* GlobalFlag.LogLevel;
