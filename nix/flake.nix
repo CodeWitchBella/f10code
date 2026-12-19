@@ -416,13 +416,15 @@
       # DTLS 1.3 only with fingerprint verification, and every str0m Rtc built by
       # core/src/config.rs (whose `build()` refuses anything else), over the shipped sources in
       # `dirs`; tests build a 1.2 peer on purpose. Grep, not clippy, so cfg'd-out code counts too.
+      # The second grep catches any `Rtc::`/`RtcConfig::` call (UFCS `RtcConfig::build(` included)
+      # and any DTLS version or crypto provider setter, not every `.build(` (ureq's builders).
       rtcGrepGuard = dirs: ''
         if grep -rnE 'DtlsVersion::(Dtls12|Auto)|set_fingerprint_verification' \
             --include='*.rs' ${lib.concatStringsSep " " dirs}; then
           echo "str0m must stay DTLS 1.3 only with fingerprint verification" >&2
           exit 1
         fi
-        if grep -rnE '\b(Rtc::(new|builder)|RtcConfig::(new|default))\b|\.build\(' \
+        if grep -rnE '\b(Rtc|RtcConfig)::[a-z_]+\(|\bset_(dtls_version|crypto_provider)\(' \
             --include='*.rs' ${lib.concatStringsSep " " dirs} | grep -v '^core/src/config\.rs:'; then
           echo "Build every str0m Rtc with f10_rtc_core::{f10_rtc_config, build}" >&2
           exit 1
@@ -616,11 +618,14 @@
         install -m 0644 ${f10-rtc-native-android}/NOTICES.txt $out
       '';
 
-      # The auth gateway (nix/f10-rtc-native/gateway), one static musl binary per architecture,
+      # The auth gateway (nix/f10-rtc-native/gateway), one static-pie musl binary per architecture,
       # shipped with every install. The official Rust toolchain with the musl targets and nixpkgs'
       # musl C compilers (pkgsCross's rustPlatform would build rustc from source); the `gateway`
       # profile with a small aws-lc (research r6); cargo-auditable's dependency list for `audit`.
-      # The build fails unless the binary is static with a build ID and that list.
+      # The build fails unless the binary is static-pie with a build ID and that list.
+      # The libc both binaries link is rust-std's self-contained musl (its `self-contained/libc.a`
+      # and crt objects), not nixpkgs' musl, whose headers only compile aws-lc: musl fixes arrive
+      # with a Rust toolchain bump, not a nixpkgs bump.
       gatewayVersion = (lib.importTOML ./f10-rtc-native/gateway/Cargo.toml).package.version;
       rustGateway = rustBin.override {
         targets = [
@@ -628,11 +633,40 @@
           "aarch64-unknown-linux-musl"
         ];
       };
+      # rustc links aarch64 musl with `+crt-static` as a fixed-address `-static -no-pie` with
+      # crt1.o (its target spec lacks static-position-independent-executables), so no ASLR; adding
+      # `-static-pie` alone keeps crt1.o, which doesn't relocate itself, and segfaults at start.
+      # This linker turns that link into static-pie with rust-std's self-relocating rcrt1.o and the
+      # PIE crtbeginS.o/crtendS.o, as rustc does for x86_64. It fails if rustc's link line changes.
+      staticPieLinker =
+        cc:
+        pkgs.writeShellScript "static-pie-${cc.targetPrefix}cc" ''
+          args=()
+          static=0 crt1=0 crtbegin=0 crtend=0
+          for arg in "$@"; do
+            case $arg in
+              @*) echo "static-pie linker: rustc passed a response file ($arg)" >&2; exit 1 ;;
+              -static) args+=(-static-pie); static=$((static + 1)) ;;
+              -no-pie) ;;
+              */self-contained/crt1.o) args+=("''${arg%crt1.o}rcrt1.o"); crt1=$((crt1 + 1)) ;;
+              */self-contained/crtbegin.o) args+=("''${arg%crtbegin.o}crtbeginS.o"); crtbegin=$((crtbegin + 1)) ;;
+              */self-contained/crtend.o) args+=("''${arg%crtend.o}crtendS.o"); crtend=$((crtend + 1)) ;;
+              *) args+=("$arg") ;;
+            esac
+          done
+          if [ "$static$crt1$crtbegin$crtend" != 1111 ]; then
+            echo "static-pie linker: unexpected rustc link line: $*" >&2
+            exit 1
+          fi
+          exec ${cc}/bin/${cc.targetPrefix}cc "''${args[@]}"
+        '';
       gatewayBinary =
         {
           name,
           triple,
           cc,
+          # rustc only links x86_64 musl as static-pie by itself.
+          staticPieWrapper ? false,
           rebuild ? false,
         }:
         let
@@ -656,11 +690,15 @@
             // {
               CARGO_NET_OFFLINE = "true";
               AWS_LC_SYS_SMALL = "1";
-              "CARGO_TARGET_${envTriple}_LINKER" = "${cc.targetPrefix}cc";
-              "CARGO_TARGET_${envTriple}_RUSTFLAGS" = lib.concatStringsSep " " [
-                "-Ctarget-feature=+crt-static"
-                "-Clink-arg=-Wl,--build-id=sha1"
-              ];
+              "CARGO_TARGET_${envTriple}_LINKER" =
+                if staticPieWrapper then "${staticPieLinker cc}" else "${cc.targetPrefix}cc";
+              "CARGO_TARGET_${envTriple}_RUSTFLAGS" = lib.concatStringsSep " " (
+                [
+                  "-Ctarget-feature=+crt-static"
+                  "-Clink-arg=-Wl,--build-id=sha1"
+                ]
+                ++ lib.optional staticPieWrapper "-Crelocation-model=pie"
+              );
               "CC_${ccTriple}" = "${cc.targetPrefix}cc";
               "AR_${ccTriple}" = "${cc.targetPrefix}ar";
             }
@@ -670,6 +708,13 @@
             runHook preBuild
             export CARGO_HOME=$TMPDIR/cargo-home
             mkdir -p "$CARGO_HOME"
+            # `dev` drops the fence (design §12): refuse it however it got into the feature graph.
+            features=$(cargo tree -p f10-gateway -e normal --target ${triple} --offline --locked \
+              --depth 0 --prefix none --format 'features=[{f}]')
+            if ! [[ "$features" =~ ^features=\[[a-z0-9_,-]*\]$ ]] || [[ "$features" =~ [[,]dev[],] ]]; then
+              echo "The release f10-gateway (${triple}) must not have the dev feature: $features" >&2
+              exit 1
+            fi
             cargo auditable build --offline --locked --profile gateway -p f10-gateway \
               --bin f10-gateway --target ${triple}
             runHook postBuild
@@ -677,10 +722,17 @@
           installPhase = ''
             runHook preInstall
             binary=target/${triple}/gateway/f10-gateway
-            if readelf -lW $binary | grep -q INTERP || readelf -dW $binary | grep -q NEEDED; then
+            header=$(readelf -hW $binary)
+            segments=$(readelf -lW $binary)
+            dynamic=$(readelf -dW $binary)
+            if grep -q INTERP <<<"$segments" || grep -q NEEDED <<<"$dynamic"; then
               echo "f10-gateway (${triple}) is not static" >&2
               exit 1
             fi
+            grep -q 'Type: *DYN' <<<"$header" || {
+              echo "f10-gateway (${triple}) is not position-independent (no ASLR)" >&2
+              exit 1
+            }
             readelf -nW $binary | grep -q 'Build ID' || {
               echo "f10-gateway (${triple}) has no build ID" >&2
               exit 1
@@ -703,6 +755,7 @@
         name = "f10-gateway-arm64";
         triple = "aarch64-unknown-linux-musl";
         cc = pkgs.pkgsCross.aarch64-multiplatform-musl.stdenv.cc;
+        staticPieWrapper = true;
       };
       f10-gateway = gatewayBinary gatewayX64;
       f10-gateway-arm64 = gatewayBinary gatewayArm64;
@@ -756,8 +809,8 @@
       };
 
       # The gateway's tests (with and without `dev`), rustfmt, clippy, the DTLS grep and cargo-deny;
-      # then the release binaries: x86_64 refuses `run --dev` as an unknown flag (exit 2), and each
-      # architecture builds bit for bit the same twice.
+      # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`,
+      # it refuses `run --dev` as an unknown flag (exit 2), and builds bit for bit the same twice.
       gatewayTests = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-gateway-tests";
         version = gatewayVersion;
@@ -793,16 +846,29 @@
         installPhase = "touch $out";
       };
       gatewayCheck = pkgs.runCommand "f10-gateway-check" { } ''
-        ${f10-gateway} --version
-        set +e
-        ${f10-gateway} run --dev --link-fd 8 --state s --node-state n -- true 2>stderr
-        code=$?
-        set -e
-        if [ $code != 2 ] || ! grep -q 'unknown flag --dev' stderr; then
-          cat stderr
-          echo "The release gateway must refuse run --dev as an unknown flag (exit $code)" >&2
-          exit 1
-        fi
+        ${lib.concatMapStrings
+          (gateway: ''
+            ${gateway} --version > version
+            cat version
+            if grep -q '+dev' version; then
+              echo "${gateway} is a dev build" >&2
+              exit 1
+            fi
+            set +e
+            ${gateway} run --dev --link-fd 8 --state s --node-state n -- true 2>stderr
+            code=$?
+            set -e
+            if [ $code != 2 ] || ! grep -q 'unknown flag --dev' stderr; then
+              cat stderr
+              echo "${gateway} must refuse run --dev as an unknown flag (exit $code)" >&2
+              exit 1
+            fi
+          '')
+          [
+            "${f10-gateway}"
+            "${pkgs.qemu-user}/bin/qemu-aarch64 ${f10-gateway-arm64}"
+          ]
+        }
         ${lib.concatMapStrings
           (arch: ''
             cmp ${gatewayBinary arch} ${gatewayBinary (arch // { rebuild = true; })} || {
@@ -819,6 +885,10 @@
       '';
 
       # RustSec advisories that don't apply to the binaries, each with the reason.
+      # `ring` sits in Cargo.lock and so in the gateway's embedded dependency list, though it is never
+      # compiled: rustls-webpki's weak `ring?/alloc` feature records it. If a ring advisory fails the
+      # audit, ignore it here with that reason and keep deny.toml's ring ban, which checks the real
+      # feature graph and fails if a bump ever links ring.
       auditIgnores = { };
       # Go advisories (GO-YYYY-NNNN) that govulncheck finds called but don't apply, each with the
       # reason. govulncheck has no ignore flag, so the audit filters its JSON findings.

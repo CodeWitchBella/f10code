@@ -13,9 +13,11 @@ targets = [
 exclude-dev = true
 
 [licenses]
-# CDLA-Permissive-2.0: webpki-roots (Mozilla's root list, for ntfy over HTTPS).
-allow = ["MIT", "Apache-2.0", "ISC", "BSD-3-Clause", "Unicode-3.0", "CDLA-Permissive-2.0"]
+allow = ["MIT", "Apache-2.0", "ISC", "BSD-3-Clause", "Unicode-3.0"]
 confidence-threshold = 0.9
+# Mozilla's root list, for ntfy over HTTPS. Only this crate, so another data crate under the
+# licence gets a review.
+exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]
 
 [bans]
 multiple-versions = "allow"
