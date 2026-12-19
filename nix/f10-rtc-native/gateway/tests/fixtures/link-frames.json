@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Golden frames for the f10-gateway <-> Node link (design-phase6-impl.md section 5.2). `bytes` is the whole frame in hex. g2n = gateway to Node, n2g = Node to gateway. JSON payloads are compact, keys in the order listed here. `invalid` holds frames Node refuses (reason = Node's LinkProtocolError reason).",
+  "about": "Golden frames for the f10-gateway <-> Node link (design-phase6-impl.md section 5.2). `bytes` is the whole frame in hex. g2n = gateway to Node, n2g = Node to gateway. JSON payloads are compact, keys in the order listed here. `invalid` holds gateway frames Node refuses (reason = Node's LinkProtocolError reason). `invalid_n2g` holds Node frames the gateway must handle (section 5.3), each on a fresh link: when `afterHello` is true, `nodeHello` comes first; `opened` lists chan ids the gateway issued before, `closed` those it has since closed. `expect` is the gateway's outcome for the frame(s) in `bytes`: fault (close the link, restart Node), drop (discard silently), ignore (log, no fault), apply (act on the known fields only), incompatible (open nothing, status node_incompatible, Node keeps running). `zeroPayload`, when present, is that many zero bytes appended to `bytes`.",
   "frames": [
     {
       "name": "hello",
@@ -320,6 +320,154 @@
       "dir": "g2n",
       "bytes": "0000000705000000007b7d",
       "reason": "payload"
+    },
+    {
+      "name": "DATA over 256 KiB",
+      "dir": "g2n",
+      "bytes": "000400060400000002",
+      "zeroPayload": 262145,
+      "reason": "payload"
+    },
+    {
+      "name": "SESSION with an expiry past what a Date holds",
+      "dir": "g2n",
+      "bytes": "000000d008000000007b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a383634303030303030303030303030312c226c6f63616c223a66616c73657d",
+      "reason": "payload"
+    }
+  ],
+  "nodeHello": "0000005701000000007b2270726f746f223a5b312c315d2c22736572766572223a22302e362e30222c226f70223a322c22656e7669726f6e6d656e744964223a22656e762d31222c226e616d65223a224275696c6420626f78227d",
+  "invalid_n2g": [
+    {
+      "name": "OPEN from Node (a gateway-to-Node type)",
+      "afterHello": true,
+      "bytes": "000000f002000000017b2270656572223a312c226b696e64223a22727063222c226964656e74697479223a7b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73657d7d",
+      "expect": "fault"
+    },
+    {
+      "name": "CREDIT from Node",
+      "afterHello": true,
+      "opened": [1],
+      "bytes": "00000009060000000100000400",
+      "expect": "fault"
+    },
+    {
+      "name": "SESSIONS from Node",
+      "afterHello": true,
+      "bytes": "000000ed07000000007b2273657373696f6e73223a5b7b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73652c22636f6e6e6563746564223a747275657d5d7d",
+      "expect": "fault"
+    },
+    {
+      "name": "SESSION from Node",
+      "afterHello": true,
+      "bytes": "000000cd08000000007b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73657d",
+      "expect": "fault"
+    },
+    {
+      "name": "REVOKED from Node",
+      "afterHello": true,
+      "bytes": "0000001f09000000007b2273657373696f6e4964223a22736573732d70686f6e65227d",
+      "expect": "fault"
+    },
+    {
+      "name": "STATUS from Node",
+      "afterHello": true,
+      "bytes": "000000340a000000007b2272656d6f7465223a227265616479222c2266656e6365223a2266756c6c222c227761726e696e6773223a5b5d7d",
+      "expect": "fault"
+    },
+    {
+      "name": "unknown type",
+      "afterHello": true,
+      "bytes": "000000077f000000007b7d",
+      "expect": "fault"
+    },
+    {
+      "name": "STAGE_UPDATE (reserved, refused until signed updates land)",
+      "afterHello": true,
+      "bytes": "0000002313000000007b2276657273696f6e223a22392e392e39222c22646972223a222f78227d",
+      "expect": "ignore"
+    },
+    {
+      "name": "a second HELLO",
+      "afterHello": true,
+      "bytes": "0000005701000000007b2270726f746f223a5b312c315d2c22736572766572223a22302e362e30222c226f70223a322c22656e7669726f6e6d656e744964223a22656e762d31222c226e616d65223a224275696c6420626f78227d",
+      "expect": "fault"
+    },
+    {
+      "name": "control payload is not JSON",
+      "afterHello": true,
+      "bytes": "0000000a11000000007b6e6f7065",
+      "expect": "fault"
+    },
+    {
+      "name": "REVOKE without a sessionId",
+      "afterHello": true,
+      "bytes": "0000000711000000007b7d",
+      "expect": "fault"
+    },
+    {
+      "name": "CLOSE naming a peer on chan 0 (only the gateway closes peers)",
+      "afterHello": true,
+      "bytes": "0000000f05000000007b2270656572223a317d",
+      "expect": "fault"
+    },
+    {
+      "name": "DATA on a chan the gateway never issued",
+      "afterHello": true,
+      "opened": [1],
+      "bytes": "0000000703000000096869",
+      "expect": "fault"
+    },
+    {
+      "name": "DATA on a chan the gateway issued and closed",
+      "afterHello": true,
+      "opened": [1],
+      "closed": [1],
+      "bytes": "0000000703000000016869",
+      "expect": "drop"
+    },
+    {
+      "name": "REVOKE carrying scopes: extra fields are ignored, never widen",
+      "afterHello": true,
+      "bytes": "0000005311000000007b2273657373696f6e4964223a22736573732d70686f6e65222c2273636f706573223a5b226163636573733a7772697465225d2c22657870697265734174223a393939393939393939393939397d",
+      "expect": "apply"
+    },
+    {
+      "name": "REVOKE_OTHERS carrying scopes: extra fields are ignored",
+      "afterHello": true,
+      "bytes": "0000003d12000000007b226b65657053657373696f6e4964223a22736573732d70686f6e65222c2273636f706573223a5b226163636573733a7772697465225d7d",
+      "expect": "apply"
+    },
+    {
+      "name": "INFO carrying an environmentId: the pinned one stays",
+      "afterHello": true,
+      "bytes": "0000002f10000000007b226e616d65223a22426f78222c22656e7669726f6e6d656e744964223a22656e762d6f74686572227d",
+      "expect": "apply"
+    },
+    {
+      "name": "DATA over 256 KiB",
+      "afterHello": true,
+      "opened": [1],
+      "bytes": "000400060400000001",
+      "zeroPayload": 262145,
+      "expect": "fault"
+    },
+    {
+      "name": "length over 1 MiB",
+      "afterHello": true,
+      "bytes": "00100001",
+      "expect": "fault"
+    },
+    {
+      "name": "INFO before HELLO",
+      "afterHello": false,
+      "bytes": "0000001310000000007b226e616d65223a22426f78227d",
+      "expect": "fault"
+    },
+    {
+      "name": "HELLO whose proto range doesn't overlap the gateway's",
+      "afterHello": false,
+      "bytes": "0000005101000000007b2270726f746f223a5b322c335d2c22736572766572223a22392e302e30222c226f70223a322c22656e7669726f6e6d656e744964223a22656e762d31222c226e616d65223a22426f78227d",
+      "expect": "incompatible"
     }
   ]
 }
