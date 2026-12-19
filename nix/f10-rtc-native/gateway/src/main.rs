@@ -33,6 +33,7 @@ fn main() -> ExitCode {
         Command::ServiceUninstall { state } => service_command(Action::Uninstall, state, &[]),
         Command::ServiceRestart { state } => service_command(Action::Restart, state, &[]),
         Command::ServiceStatus { state } => service_command(Action::Status, state, &[]),
+        Command::Run(args) => f10_gateway::run::run(args),
         // `pair --json` / `status --json` print `cli::json::{PairJson, StatusJson}` once the admin
         // socket lands (S6); until then every admin command says so, and Node's host CLI shows it.
         _ => {

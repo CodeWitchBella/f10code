@@ -1,1 +1,1554 @@
-//! The event loop (design §3.1).
+//! The event loop (design §3.1): one thread polls every peer's UDP sockets, the link to Node, the
+//! desktop's parent fd, Node's pidfd, a wake pipe the worker threads (ntfy, dns) write, and a
+//! signal pipe. Signaling crypto, the store and the replay windows live here, single owner.
+//! `f10-auth` and the admin socket (S6) plug in at [`Gateway::auth_message`] and [`Gateway::status`].
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::{self, Read, Write};
+use std::net::SocketAddr;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use f10_rtc_core::net::sys::WakePipe;
+use serde_json::{Value, json};
+
+use super::link::{
+    self, FromNode, GatewayHello, Identity, LinkState, NodeHello, Open, Outbox, Reader,
+    SessionEntry, Status, ToNode,
+};
+use super::stun_dns::Dns;
+use super::supervisor::{NodeCommand, Supervisor};
+use crate::peers::{Chan, Peer, PeerEvent};
+use crate::policy::{Policy, Source};
+use crate::signaling::limits::{PeerSlots, RevokedReplyBudget};
+use crate::signaling::local::{ParentLink, Request};
+use crate::signaling::ntfy::{Failure, Ntfy, Publisher, SubEvent};
+use crate::signaling::payload::PublicKeys;
+use crate::signaling::replay::ReplayWindows;
+use crate::store::file::{NodeKeys, StateDir};
+use crate::store::{Device, State};
+
+/// Peers hold at most this many UDP sockets (`core::gather`'s cap).
+pub const SOCKETS_PER_PEER: usize = 16;
+/// Descriptors kept free of peers: link, parent, pidfd, pipes, state files, ntfy connections.
+const FD_RESERVE: usize = 64;
+/// Inbound bytes queued toward Node per channel before the peer is closed (design §3.3).
+pub const RPC_INBOUND_CAP: usize = 8 << 20;
+pub const HTTP_INBOUND_CAP: usize = 16 << 20;
+const FLUSH_INTERVAL: Duration = Duration::from_secs(3600);
+const HOUSEKEEPING: Duration = Duration::from_secs(60);
+/// A pair-answer waits this long for the new device mailbox to be read (the client reconnects
+/// there at once, and ntfy keeps nothing for later subscribers).
+pub const MAILBOX_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a replaced ntfy subscription keeps reading while the new one opens.
+const SWAP_OPEN_TIMEOUT: Duration = Duration::from_secs(15);
+const SEEN_FRAME_IDS: usize = 512;
+const LINK_READ_BUDGET: usize = 4 << 20;
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+pub fn log(message: impl AsRef<str>) {
+    eprintln!("f10-gateway: {}", message.as_ref());
+}
+
+/// Messages from worker threads.
+pub(super) enum Msg {
+    Sub { generation: u64, event: SubEvent },
+    PublishFailed(Failure),
+    Dns { url: String, addrs: Vec<SocketAddr> },
+}
+
+/// Where a peer's sealed answer goes.
+pub(super) enum Reply {
+    Ntfy { topic: String },
+    Local { id: Value },
+}
+
+pub(super) enum PeerKind {
+    /// A pair-offer for this link; the peer carries no channels.
+    Pairing {
+        link_id: String,
+    },
+    Session {
+        session_id: String,
+    },
+}
+
+/// What sealing the answer needs from the offer.
+pub(super) struct OfferCtx {
+    pub nonce: String,
+    pub recipient: PublicKeys,
+    pub label: Option<String>,
+    pub query: String,
+    /// The offer's reply topic (ntfy).
+    pub reply: String,
+}
+
+pub(super) struct PeerEntry {
+    pub peer: Peer,
+    pub kind: PeerKind,
+    /// The offer came over the parent fd (design §3.3; S4 review F9).
+    pub local: bool,
+    pub offer: OfferCtx,
+    /// Until the answer goes out.
+    pub reply: Option<Reply>,
+    pub pending: bool,
+    pub attached: bool,
+    /// Link chans of `rpc` and `http` once opened toward Node.
+    pub chans: [Option<u32>; 2],
+    pub rpc_open: bool,
+    pub http_waiting: bool,
+}
+
+/// A pair-answer held until its device mailbox is read.
+pub(super) struct Held {
+    pub peer: u32,
+    /// The new device's mailbox, which must be read first.
+    pub mailbox: String,
+    /// The offer's reply topic.
+    pub reply: String,
+    pub frame: Vec<u8>,
+    pub deadline: Instant,
+}
+
+pub(super) struct NodeLink {
+    socket: UnixStream,
+    reader: Reader,
+    pub state: LinkState,
+    outbox: Outbox,
+}
+
+impl NodeLink {
+    fn new(socket: UnixStream) -> Self {
+        Self {
+            socket,
+            reader: Reader::default(),
+            state: LinkState::default(),
+            outbox: Outbox::default(),
+        }
+    }
+
+    pub fn send(&mut self, message: &ToNode) {
+        self.outbox.push(message);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Subscription {
+    Off,
+    /// Nothing to read (no mailbox yet), or connecting.
+    Idle,
+    Connecting,
+    Live,
+    Retrying(Failure),
+}
+
+pub(super) struct NtfyState {
+    pub config: Option<Ntfy>,
+    pub topics: Vec<String>,
+    pub generation: u64,
+    pub stop: Option<Arc<AtomicBool>>,
+    /// The subscription being replaced, until the new one opens.
+    pub previous: Option<(u64, Arc<AtomicBool>, Instant)>,
+    pub status: Subscription,
+    pub open_topics: HashSet<String>,
+    seen: VecDeque<String>,
+    seen_set: HashSet<String>,
+}
+
+pub struct Startup {
+    pub dir: StateDir,
+    pub node_state: PathBuf,
+    pub state: Option<State>,
+    /// Read before Node starts when there is no state yet; consumed at the first HELLO.
+    pub node_keys: Option<NodeKeys>,
+    pub reset_at: Option<u64>,
+    pub warnings: Vec<String>,
+    pub node: NodeCommand,
+    pub parent: Option<UnixStream>,
+    pub policy: Policy,
+    pub dev: bool,
+    pub fence: &'static str,
+    pub fd_limit: usize,
+}
+
+pub struct Gateway {
+    pub(super) dir: StateDir,
+    pub(super) node_state: PathBuf,
+    pub(super) state: Option<State>,
+    pub(super) node_keys: Option<NodeKeys>,
+    pub(super) reset_at: Option<u64>,
+    pub(super) warnings: Vec<String>,
+    pub(super) environment_mismatch: bool,
+    dirty: bool,
+    last_flush: Instant,
+    pub(super) policy: Policy,
+    dev: bool,
+    fence: &'static str,
+
+    sup: Supervisor,
+    pub(super) link: Option<NodeLink>,
+    pub(super) node_name: String,
+    pub(super) node_server: String,
+    pub(super) node_op: i64,
+
+    pub(super) peers: HashMap<u32, PeerEntry>,
+    next_peer: u32,
+    chans: HashMap<u32, (u32, Chan)>,
+    pub(super) slots: PeerSlots,
+    pub(super) replay: ReplayWindows,
+    pub(super) revoked_replies: RevokedReplyBudget,
+    fd_budget: usize,
+
+    pub(super) parent: Option<ParentLink>,
+    pub(super) local_waits: HashMap<u32, Instant>,
+    pub(super) held: Vec<Held>,
+
+    pub(super) ntfy: NtfyState,
+    publisher: Option<Publisher>,
+    dns: Option<Dns>,
+    stun_url: String,
+    pub(super) stun_addrs: Vec<SocketAddr>,
+    tx: SyncSender<Msg>,
+    rx: Receiver<Msg>,
+    wake: Arc<WakePipe>,
+    signals: SignalPipe,
+    shutdown: bool,
+    last_status: Option<(Status, bool)>,
+}
+
+static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
+
+extern "C" fn on_signal(_: libc::c_int) {
+    let fd = SIGNAL_FD.load(Ordering::Relaxed);
+    if fd >= 0 {
+        let byte = 1u8;
+        // SAFETY: write(2) is async-signal-safe; a full pipe already wakes the loop.
+        unsafe { libc::write(fd, (&byte as *const u8).cast(), 1) };
+    }
+}
+
+/// SIGTERM, SIGINT and SIGHUP become a byte on a pipe the loop polls. Handlers (not a blocked
+/// mask) so Node inherits nothing: exec resets handled signals to their default.
+struct SignalPipe {
+    read: OwnedFd,
+}
+
+impl SignalPipe {
+    fn install() -> io::Result<Self> {
+        let mut fds = [0 as libc::c_int; 2];
+        // SAFETY: a valid two-element buffer.
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: fresh descriptors we own; the write end lives as long as the process.
+        let read = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        SIGNAL_FD.store(fds[1], Ordering::Relaxed);
+        for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            // SAFETY: a zeroed sigaction with a valid handler and an empty mask.
+            unsafe {
+                let mut action: libc::sigaction = std::mem::zeroed();
+                action.sa_sigaction = on_signal as *const () as usize;
+                action.sa_flags = libc::SA_RESTART;
+                libc::sigemptyset(&mut action.sa_mask);
+                if libc::sigaction(sig, &action, std::ptr::null_mut()) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+        }
+        Ok(Self { read })
+    }
+
+    fn fd(&self) -> RawFd {
+        self.read.as_raw_fd()
+    }
+
+    fn drain(&self) {
+        let mut buf = [0u8; 64];
+        // SAFETY: reads into a valid buffer from our own non-blocking pipe.
+        while unsafe { libc::read(self.read.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) } > 0 {
+        }
+    }
+}
+
+impl Gateway {
+    pub fn new(startup: Startup) -> io::Result<Self> {
+        let (tx, rx) = mpsc::sync_channel(1024);
+        let wake = Arc::new(WakePipe::new()?);
+        let signals = SignalPipe::install()?;
+        let dns = {
+            let (tx, wake) = (tx.clone(), wake.clone());
+            Dns::spawn(move |url, addrs| {
+                let ok = tx.send(Msg::Dns { url, addrs }).is_ok();
+                wake.wake();
+                ok
+            })?
+        };
+        let publisher = {
+            let (tx, wake) = (tx.clone(), wake.clone());
+            Publisher::spawn(move |failure| {
+                if tx.try_send(Msg::PublishFailed(failure)).is_ok() {
+                    wake.wake();
+                }
+            })?
+        };
+        let parent = startup.parent.map(ParentLink::new).transpose()?;
+        let now = Instant::now();
+        let mut gateway = Self {
+            dir: startup.dir,
+            node_state: startup.node_state,
+            state: startup.state,
+            node_keys: startup.node_keys,
+            reset_at: startup.reset_at,
+            warnings: startup.warnings,
+            environment_mismatch: false,
+            dirty: false,
+            last_flush: now,
+            policy: startup.policy,
+            dev: startup.dev,
+            fence: startup.fence,
+            sup: Supervisor::new(startup.node),
+            link: None,
+            node_name: String::new(),
+            node_server: String::new(),
+            node_op: 0,
+            peers: HashMap::new(),
+            next_peer: 0,
+            chans: HashMap::new(),
+            slots: PeerSlots::default(),
+            replay: ReplayWindows::default(),
+            revoked_replies: RevokedReplyBudget::default(),
+            fd_budget: startup.fd_limit.saturating_sub(FD_RESERVE),
+            parent,
+            local_waits: HashMap::new(),
+            held: Vec::new(),
+            ntfy: NtfyState {
+                config: None,
+                topics: Vec::new(),
+                generation: 0,
+                stop: None,
+                previous: None,
+                status: Subscription::Off,
+                open_topics: HashSet::new(),
+                seen: VecDeque::new(),
+                seen_set: HashSet::new(),
+            },
+            publisher: Some(publisher),
+            dns: Some(dns),
+            stun_url: String::new(),
+            stun_addrs: Vec::new(),
+            tx,
+            rx,
+            wake,
+            signals,
+            shutdown: false,
+            last_status: None,
+        };
+        gateway.settings_changed();
+        Ok(gateway)
+    }
+
+    /// Runs until a signal, the parent closing, or a fatal error; Node is stopped first.
+    pub fn run(mut self) -> io::Result<()> {
+        let mut shutdown_at: Option<Instant> = None;
+        let mut pollfds: Vec<libc::pollfd> = Vec::new();
+        let mut owners: Vec<Owner> = Vec::new();
+        loop {
+            let now = Instant::now();
+            if self.shutdown && shutdown_at.is_none() {
+                shutdown_at = Some(now);
+                self.begin_shutdown(now);
+            }
+            if self.shutdown && !self.sup.is_running() {
+                self.flush_store(true);
+                return Ok(());
+            }
+            self.timers(now);
+            if !self.shutdown && self.sup.due(now) {
+                self.start_node(now);
+            }
+            self.flush_io();
+            self.emit_status();
+
+            pollfds.clear();
+            owners.clear();
+            let mut add = |fd: RawFd, events: libc::c_short, owner: Owner| {
+                pollfds.push(libc::pollfd {
+                    fd,
+                    events,
+                    revents: 0,
+                });
+                owners.push(owner);
+            };
+            add(self.signals.fd(), libc::POLLIN, Owner::Signal);
+            add(self.wake.read_fd(), libc::POLLIN, Owner::Wake);
+            if let Some(link) = &self.link {
+                let out = if link.outbox.is_empty() {
+                    0
+                } else {
+                    libc::POLLOUT
+                };
+                add(link.socket.as_raw_fd(), libc::POLLIN | out, Owner::Link);
+            }
+            if let Some(parent) = &self.parent {
+                let out = if parent.wants_write() {
+                    libc::POLLOUT
+                } else {
+                    0
+                };
+                add(parent.fd(), libc::POLLIN | out, Owner::Parent);
+            }
+            if let Some(fd) = self.sup.exit_fd() {
+                add(fd, libc::POLLIN, Owner::NodeExit);
+            }
+            for (&id, entry) in &self.peers {
+                for fd in entry.peer.fds() {
+                    add(fd, libc::POLLIN, Owner::Peer(id));
+                }
+            }
+            let wake_at = self.next_wake(now);
+            let timeout = wake_at.map_or(-1, |at| {
+                at.saturating_duration_since(now)
+                    .as_micros()
+                    .div_ceil(1000)
+                    .min(60_000) as libc::c_int
+            });
+            // SAFETY: a valid array of `pollfds.len()` pollfd structs.
+            let n =
+                unsafe { libc::poll(pollfds.as_mut_ptr(), pollfds.len() as libc::nfds_t, timeout) };
+            if n < 0 {
+                let error = io::Error::last_os_error();
+                if error.kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error);
+            }
+            let now = Instant::now();
+            let ready: Vec<(Owner, RawFd)> = pollfds
+                .iter()
+                .zip(&owners)
+                .filter(|(p, _)| p.revents != 0)
+                .map(|(p, o)| (*o, p.fd))
+                .collect();
+            for (owner, fd) in ready {
+                match owner {
+                    Owner::Signal => {
+                        self.signals.drain();
+                        log("stopping");
+                        self.shutdown = true;
+                    }
+                    Owner::Wake => {
+                        self.wake.drain();
+                        self.worker_messages(now);
+                    }
+                    Owner::Link => self.read_link(now),
+                    Owner::Parent => self.read_parent(now),
+                    Owner::NodeExit => self.reap_node(now),
+                    Owner::Peer(id) => {
+                        if let Some(entry) = self.peers.get_mut(&id) {
+                            entry.peer.readable(fd, now);
+                        }
+                        self.drive(id, now);
+                    }
+                }
+            }
+            // Without a pidfd, and for exits that race the poll.
+            self.reap_node(now);
+        }
+    }
+
+    fn begin_shutdown(&mut self, now: Instant) {
+        self.sup.stop(now);
+        let ids: Vec<u32> = self.peers.keys().copied().collect();
+        for id in ids {
+            self.close_peer(id, now);
+        }
+        if let Some(stop) = self.ntfy.stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    // ---- timers -------------------------------------------------------------------------------
+
+    fn next_wake(&self, now: Instant) -> Option<Instant> {
+        let mut at = now + HOUSEKEEPING;
+        let mut take = |t: Option<Instant>| {
+            if let Some(t) = t {
+                at = at.min(t);
+            }
+        };
+        take(self.sup.next_wake());
+        for entry in self.peers.values() {
+            take(entry.peer.next_wake());
+        }
+        for deadline in self.local_waits.values() {
+            take(Some(*deadline));
+        }
+        for held in &self.held {
+            take(Some(held.deadline));
+        }
+        take(self.ntfy.previous.as_ref().map(|(_, _, at)| *at));
+        take(self.next_expiry(now));
+        Some(at)
+    }
+
+    /// When the soonest session with a live peer expires.
+    fn next_expiry(&self, now: Instant) -> Option<Instant> {
+        let state = self.state.as_ref()?;
+        let wall = now_ms();
+        self.peers
+            .values()
+            .filter_map(|entry| match &entry.kind {
+                PeerKind::Session { session_id } => state.device(session_id),
+                PeerKind::Pairing { .. } => None,
+            })
+            .map(|device| now + Duration::from_millis(device.expires_at.saturating_sub(wall)))
+            .min()
+    }
+
+    fn timers(&mut self, now: Instant) {
+        self.sup.tick(now);
+        let due: Vec<u32> = self
+            .peers
+            .iter()
+            .filter(|(_, e)| e.peer.next_wake().is_some_and(|w| now >= w))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in due {
+            if let Some(entry) = self.peers.get_mut(&id) {
+                entry.peer.timeout(now);
+            }
+            self.drive(id, now);
+        }
+        let expired: Vec<u32> = self
+            .local_waits
+            .iter()
+            .filter(|(_, deadline)| now >= **deadline)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in expired {
+            self.local_waits.remove(&id);
+            if let Some(Reply::Local { id: request }) =
+                self.peers.get_mut(&id).and_then(|e| e.reply.take())
+            {
+                if let Some(parent) = self.parent.as_mut() {
+                    parent.answer(&request, None);
+                }
+                self.close_peer(id, now);
+            }
+        }
+        let held = std::mem::take(&mut self.held);
+        for held in held {
+            if now >= held.deadline || self.ntfy.open_topics.contains(&held.mailbox) {
+                self.send_held(held);
+            } else {
+                self.held.push(held);
+            }
+        }
+        if let Some((_, stop, deadline)) = &self.ntfy.previous
+            && now >= *deadline
+        {
+            stop.store(true, Ordering::Relaxed);
+            self.ntfy.previous = None;
+        }
+        self.housekeeping(now);
+    }
+
+    /// Prunes the store, closes peers whose session ended, flushes coalesced writes.
+    fn housekeeping(&mut self, now: Instant) {
+        let wall = now_ms();
+        let Some(state) = self.state.as_mut() else {
+            return;
+        };
+        let pruned = state.prune(wall);
+        let ended: Vec<u32> = self
+            .peers
+            .iter()
+            .filter(|(_, e)| match &e.kind {
+                PeerKind::Session { session_id } => state.live_device(session_id, wall).is_none(),
+                PeerKind::Pairing { .. } => false,
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ended {
+            self.close_peer(id, now);
+        }
+        if pruned {
+            self.save();
+            self.sync_ntfy(now);
+        }
+        if self.dirty && now.saturating_duration_since(self.last_flush) >= FLUSH_INTERVAL {
+            self.save();
+        }
+    }
+
+    // ---- store --------------------------------------------------------------------------------
+
+    /// Writes the state now; a failure is logged and retried at the next flush.
+    pub(super) fn save(&mut self) -> bool {
+        let Some(state) = self.state.as_ref() else {
+            return false;
+        };
+        self.last_flush = Instant::now();
+        match self.dir.write(state) {
+            Ok(()) => {
+                self.dirty = false;
+                true
+            }
+            Err(error) => {
+                log(format!("could not write the state: {error}"));
+                self.dirty = true;
+                false
+            }
+        }
+    }
+
+    /// A change worth keeping but not worth an fsync now (`lastConnectedAt`, resume extensions).
+    pub(super) fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    fn flush_store(&mut self, force: bool) {
+        if self.dirty || force {
+            self.save();
+        }
+    }
+
+    // ---- Node ---------------------------------------------------------------------------------
+
+    pub(super) fn start_node(&mut self, now: Instant) {
+        match self.sup.start(now) {
+            Ok(socket) => {
+                let mut link = NodeLink::new(socket);
+                link.send(&ToNode::Hello(GatewayHello {
+                    proto: link::PROTOCOL[1],
+                    gateway: env!("CARGO_PKG_VERSION").to_owned(),
+                    environment_id: self.state.as_ref().map(|s| s.environment_id().to_owned()),
+                    dev: self.dev,
+                    fence: self.fence.to_owned(),
+                }));
+                self.link = Some(link);
+                log(format!(
+                    "started Node (pid {})",
+                    self.sup.pid().unwrap_or(0)
+                ));
+            }
+            Err(error) => {
+                log(format!("could not start Node: {error}"));
+                // Counted as a quick death: retried with backoff.
+                self.sup.failed_start(now);
+            }
+        }
+    }
+
+    fn reap_node(&mut self, now: Instant) {
+        if let Some(status) = self.sup.reap(now) {
+            log(format!("Node exited ({status})"));
+            self.drop_link(now);
+            if self.sup.crash_loop() {
+                log("Node keeps crashing (node_crash_loop)");
+            }
+        }
+    }
+
+    /// Node broke the link protocol: close the link, stop Node; the supervisor restarts it.
+    pub(super) fn link_fault(&mut self, fault: link::Fault, now: Instant) {
+        log(format!(
+            "Node broke the link protocol ({fault}); restarting it"
+        ));
+        self.drop_link(now);
+        self.sup.stop(now);
+    }
+
+    /// The link is gone: every Node-side channel closes with it.
+    fn drop_link(&mut self, now: Instant) {
+        if self.link.take().is_none() {
+            return;
+        }
+        let ids: Vec<u32> = self
+            .peers
+            .iter()
+            .filter(|(_, e)| e.chans.iter().any(Option::is_some))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            self.close_peer(id, now);
+        }
+        self.chans.clear();
+        self.sup.link_closed(now);
+    }
+
+    fn read_link(&mut self, now: Instant) {
+        let mut frames = Vec::new();
+        let mut fault = None;
+        let mut closed = false;
+        if let Some(link) = self.link.as_mut() {
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut budget = LINK_READ_BUDGET;
+            while budget > 0 && fault.is_none() && !closed {
+                match link.socket.read(&mut buf) {
+                    Ok(0) => closed = true,
+                    Ok(n) => {
+                        link.reader.push(&buf[..n]);
+                        budget = budget.saturating_sub(n);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => budget = 0,
+                    Err(_) => closed = true,
+                }
+                loop {
+                    match link.reader.next_frame().and_then(|raw| match raw {
+                        Some(raw) => link.state.receive(raw).map(Some),
+                        None => Ok(None),
+                    }) {
+                        Ok(Some(Some(frame))) => frames.push(frame),
+                        Ok(Some(None)) => {}
+                        Ok(None) => break,
+                        Err(f) => {
+                            fault = Some(f);
+                            break;
+                        }
+                    }
+                }
+            }
+            if closed && fault.is_none() && link.reader.pending() > 0 {
+                fault = Some(link::Fault::FrameLength);
+            }
+        }
+        // Frames before the fault were valid: a REVOKE among them still counts.
+        for frame in frames {
+            self.node_frame(frame, now);
+        }
+        if let Some(fault) = fault {
+            self.link_fault(fault, now);
+        } else if closed {
+            log("Node closed the link");
+            self.drop_link(now);
+        }
+    }
+
+    fn node_frame(&mut self, frame: FromNode, now: Instant) {
+        match frame {
+            FromNode::Hello(hello) => self.node_hello(hello, now),
+            FromNode::Info(info) => {
+                if let Some(name) = info.name {
+                    self.node_name = name;
+                }
+                if let Some(server) = info.server {
+                    self.node_server = server;
+                }
+                if let Some(op) = info.op {
+                    self.node_op = op;
+                }
+            }
+            FromNode::Data { chan, binary, data } => {
+                let Some(&(id, kind)) = self.chans.get(&chan) else {
+                    return;
+                };
+                let Some(entry) = self.peers.get_mut(&id) else {
+                    return;
+                };
+                match entry.peer.send(kind, binary, &data, now) {
+                    Ok(()) | Err(crate::peers::SendError::NotOpen) => self.drive(id, now),
+                    Err(_) => self.link_fault(link::Fault::Overflow(chan), now),
+                }
+            }
+            FromNode::Close { chan } => {
+                let Some((id, kind)) = self.chans.remove(&chan) else {
+                    return;
+                };
+                if let Some(entry) = self.peers.get_mut(&id) {
+                    entry.chans[slot(kind)] = None;
+                    entry.peer.close_channel(kind, now);
+                }
+                self.drive(id, now);
+            }
+            FromNode::Revoke { session_id } => {
+                self.revoke(&[session_id], now);
+            }
+            FromNode::RevokeOthers { keep_session_id } => {
+                let wall = now_ms();
+                let revoked = self
+                    .state
+                    .as_mut()
+                    .map(|s| s.revoke_others(Some(&keep_session_id), wall))
+                    .unwrap_or_default();
+                self.revoke(&revoked, now);
+            }
+            FromNode::StageUpdate => {
+                log("Node staged an update; signed updates are not supported yet")
+            }
+        }
+    }
+
+    /// Revokes sessions (Node, f10-auth or admin): the store first, then their peers close, then
+    /// Node hears REVOKED for each, whether or not it was live (Node's view catches up).
+    pub fn revoke(&mut self, sessions: &[String], now: Instant) {
+        let wall = now_ms();
+        let mut changed = false;
+        if let Some(state) = self.state.as_mut() {
+            for session in sessions {
+                changed |= state.revoke(session, wall);
+            }
+            // revoke_others already marked them.
+            changed |= sessions
+                .iter()
+                .any(|s| state.device(s).is_some_and(|d| d.revoked_at == Some(wall)));
+        }
+        if changed {
+            self.save();
+        }
+        let ids: Vec<u32> = self
+            .peers
+            .iter()
+            .filter(|(_, e)| matches!(&e.kind, PeerKind::Session { session_id } if sessions.contains(session_id)))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            self.close_peer(id, now);
+        }
+        if let Some(link) = self.link.as_mut() {
+            for session_id in sessions {
+                link.send(&ToNode::Revoked {
+                    session_id: session_id.clone(),
+                });
+            }
+        }
+    }
+
+    fn node_hello(&mut self, hello: NodeHello, now: Instant) {
+        let NodeHello {
+            server,
+            op,
+            environment_id,
+            name,
+            compatible,
+            proto,
+        } = hello;
+        self.node_server = if server.trim().is_empty() {
+            "0".into()
+        } else {
+            server
+        };
+        self.node_op = op;
+        self.node_name = name;
+        if !compatible {
+            log(format!(
+                "Node speaks link protocol {}-{}, this gateway {}-{} (node_incompatible): run `f10 update` on the host",
+                proto[0],
+                proto[1],
+                link::PROTOCOL[0],
+                link::PROTOCOL[1]
+            ));
+            return;
+        }
+        match &self.state {
+            Some(state) => {
+                self.environment_mismatch = state.environment_id() != environment_id;
+                if self.environment_mismatch {
+                    log("Node's environment id differs from the pinned one (environment_mismatch)");
+                }
+            }
+            None => {
+                let keys = self.node_keys.take().unwrap_or(NodeKeys::Missing);
+                match self.dir.first_start(
+                    keys,
+                    &self.node_state,
+                    &environment_id,
+                    self.reset_at,
+                    now_ms(),
+                ) {
+                    Ok(state) => {
+                        log("first start: environment pinned");
+                        self.state = Some(state);
+                        self.settings_changed();
+                    }
+                    Err(error) => {
+                        // Node's key file could not be deleted, or the state written: refuse to
+                        // serve, as at startup.
+                        log(format!("first start failed: {error}"));
+                        self.shutdown = true;
+                        return;
+                    }
+                }
+            }
+        }
+        let sessions = self.sessions_snapshot();
+        if let Some(link) = self.link.as_mut() {
+            link.send(&ToNode::Sessions(sessions));
+        }
+        self.last_status = None;
+        let _ = now;
+    }
+
+    pub(super) fn identity(device: &Device, local: bool) -> Identity {
+        Identity {
+            session_id: device.session_id.clone(),
+            subject: device.subject.as_str().to_owned(),
+            label: device.label.clone().unwrap_or_default(),
+            scopes: device.scopes.clone(),
+            kid: device.kid.clone(),
+            issued_at: device.created_at,
+            expires_at: device.expires_at,
+            local,
+        }
+    }
+
+    fn sessions_snapshot(&self) -> Vec<SessionEntry> {
+        let Some(state) = self.state.as_ref() else {
+            return Vec::new();
+        };
+        let connected: HashSet<&str> = self
+            .peers
+            .values()
+            .filter(|e| e.attached)
+            .filter_map(|e| match &e.kind {
+                PeerKind::Session { session_id } => Some(session_id.as_str()),
+                PeerKind::Pairing { .. } => None,
+            })
+            .collect();
+        state
+            .live_devices(now_ms())
+            .filter(|d| !d.scopes.is_empty())
+            .map(|d| SessionEntry {
+                identity: Self::identity(d, false),
+                connected: connected.contains(d.session_id.as_str()),
+            })
+            .collect()
+    }
+
+    /// Upserts a session in Node's view (paired, extended, renamed).
+    pub(super) fn session_changed(&mut self, session_id: &str) {
+        let Some(device) = self
+            .state
+            .as_ref()
+            .and_then(|s| s.live_device(session_id, now_ms()))
+        else {
+            return;
+        };
+        let identity = Self::identity(device, false);
+        if let Some(link) = self.link.as_mut().filter(|l| l.state.ready()) {
+            link.send(&ToNode::Session(identity));
+        }
+    }
+
+    pub(super) fn node_ready(&self) -> bool {
+        self.link.as_ref().is_some_and(|l| l.state.ready())
+    }
+
+    // ---- peers --------------------------------------------------------------------------------
+
+    /// Whether another peer fits the descriptor budget.
+    pub(super) fn fd_room(&self) -> bool {
+        let used: usize = self.peers.values().map(|e| e.peer.fds().len()).sum();
+        used + SOCKETS_PER_PEER <= self.fd_budget
+    }
+
+    pub(super) fn add_peer(&mut self, entry: PeerEntry) -> u32 {
+        self.next_peer = self.next_peer.wrapping_add(1).max(1);
+        let id = self.next_peer;
+        self.peers.insert(id, entry);
+        id
+    }
+
+    pub(super) fn close_peer(&mut self, id: u32, now: Instant) {
+        if let Some(entry) = self.peers.get_mut(&id) {
+            entry.peer.close(now);
+        }
+        self.drive(id, now);
+    }
+
+    /// Handles everything a peer has to say until it is quiet.
+    pub(super) fn drive(&mut self, id: u32, now: Instant) {
+        loop {
+            let Some(event) = self.peers.get_mut(&id).and_then(|e| e.peer.poll_event()) else {
+                return;
+            };
+            match event {
+                PeerEvent::Answer(sdp) => self.answer_ready(id, sdp, now),
+                PeerEvent::IceConnected => {}
+                PeerEvent::ChannelOpen(chan) => self.channel_open(id, chan, now),
+                PeerEvent::Message { chan, binary, data } => match chan {
+                    Chan::Auth => self.auth_message(id, &data, now),
+                    _ => self.message(id, chan, binary, data, now),
+                },
+                PeerEvent::ChannelClosed(chan) => {
+                    let Some(entry) = self.peers.get_mut(&id) else {
+                        continue;
+                    };
+                    if chan == Chan::Http {
+                        entry.http_waiting = false;
+                    }
+                    if chan == Chan::Auth {
+                        continue;
+                    }
+                    if let Some(link_chan) = entry.chans[slot(chan)].take() {
+                        self.chans.remove(&link_chan);
+                        if let Some(link) = self.link.as_mut() {
+                            link.state.closed(link_chan);
+                            link.send(&ToNode::Close {
+                                chan: link_chan,
+                                reason: None,
+                            });
+                        }
+                    }
+                }
+                PeerEvent::Credit { chan, bytes } => {
+                    let Some(link_chan) = self
+                        .peers
+                        .get(&id)
+                        .and_then(|e| e.chans.get(slot(chan)).copied().flatten())
+                    else {
+                        continue;
+                    };
+                    if chan == Chan::Auth {
+                        continue;
+                    }
+                    if let Some(link) = self.link.as_mut() {
+                        let mut left = bytes;
+                        while left > 0 {
+                            let part = left.min(u64::from(u32::MAX));
+                            link.send(&ToNode::Credit {
+                                chan: link_chan,
+                                bytes: part as u32,
+                            });
+                            left -= part;
+                        }
+                    }
+                }
+                PeerEvent::Ended(ended) => {
+                    let Some(entry) = self.peers.remove(&id) else {
+                        return;
+                    };
+                    if entry.pending {
+                        self.slots.release_pending();
+                    }
+                    if entry.attached
+                        && let PeerKind::Session { session_id } = &entry.kind
+                    {
+                        self.slots.detach(session_id);
+                    }
+                    for link_chan in entry.chans.into_iter().flatten() {
+                        self.chans.remove(&link_chan);
+                    }
+                    if let Some(Reply::Local { id: request }) = entry.reply {
+                        self.local_waits.remove(&id);
+                        if let Some(parent) = self.parent.as_mut() {
+                            parent.answer(&request, None);
+                        }
+                    }
+                    self.held.retain(|h| h.peer != id);
+                    log(format!(
+                        "peer {id} ended: {:?} (ice {}, dtls {})",
+                        ended.reason, ended.ice_connected, ended.dtls_connected
+                    ));
+                    return;
+                }
+            }
+        }
+    }
+
+    fn channel_open(&mut self, id: u32, chan: Chan, now: Instant) {
+        match chan {
+            Chan::Rpc => self.rpc_open(id, now),
+            Chan::Http => {
+                let Some(entry) = self.peers.get_mut(&id) else {
+                    return;
+                };
+                if entry.rpc_open {
+                    self.open_toward_node(id, Chan::Http, now);
+                } else {
+                    entry.http_waiting = true;
+                }
+            }
+            // S6 serves f10-auth on it.
+            Chan::Auth => {}
+        }
+    }
+
+    /// The peer's success: it now counts as one of its session's peers, and Node gets OPEN with the
+    /// session's identity (never for a revoked, expired or empty-scope session, or without a
+    /// compatible Node).
+    fn rpc_open(&mut self, id: u32, now: Instant) {
+        let wall = now_ms();
+        let Some(entry) = self.peers.get_mut(&id) else {
+            return;
+        };
+        let PeerKind::Session { session_id } = &entry.kind else {
+            return;
+        };
+        let session_id = session_id.clone();
+        if entry.pending {
+            entry.pending = false;
+            self.slots.release_pending();
+        }
+        let live = self
+            .state
+            .as_ref()
+            .and_then(|s| s.live_device(&session_id, wall))
+            .filter(|d| !d.scopes.is_empty())
+            .is_some();
+        if !live || !self.node_ready() || !self.slots.attach(&session_id) {
+            self.close_peer(id, now);
+            return;
+        }
+        if let Some(entry) = self.peers.get_mut(&id) {
+            entry.attached = true;
+            entry.rpc_open = true;
+        }
+        if let Some(device) = self.state.as_mut().and_then(|s| {
+            s.data
+                .devices
+                .iter_mut()
+                .find(|d| d.session_id == session_id)
+        }) {
+            device.last_connected_at = Some(wall);
+        }
+        self.mark_dirty();
+        self.open_toward_node(id, Chan::Rpc, now);
+        if self.peers.get(&id).is_some_and(|e| e.http_waiting) {
+            self.open_toward_node(id, Chan::Http, now);
+        }
+    }
+
+    fn open_toward_node(&mut self, id: u32, chan: Chan, now: Instant) {
+        let wall = now_ms();
+        let Some(entry) = self.peers.get_mut(&id) else {
+            return;
+        };
+        entry.http_waiting = false;
+        let PeerKind::Session { session_id } = &entry.kind else {
+            return;
+        };
+        let Some(device) = self
+            .state
+            .as_ref()
+            .and_then(|s| s.live_device(session_id, wall))
+        else {
+            self.close_peer(id, now);
+            return;
+        };
+        let identity = Self::identity(device, entry.local);
+        let Some(link) = self.link.as_mut().filter(|l| l.state.ready()) else {
+            self.close_peer(id, now);
+            return;
+        };
+        if chan == Chan::Rpc {
+            log(format!(
+                "peer {id} open: session {} ({}, local {}) scopes {}",
+                identity.session_id,
+                identity.subject,
+                identity.local,
+                identity.scopes.join(",")
+            ));
+        }
+        let link_chan = link.state.issue();
+        let query = (chan == Chan::Rpc)
+            .then(|| super::offers::open_query(&entry.offer.query))
+            .flatten();
+        link.send(&ToNode::Open {
+            chan: link_chan,
+            open: Open {
+                peer: id,
+                kind: chan.label().to_owned(),
+                query,
+                identity: Some(identity),
+            },
+        });
+        entry.chans[slot(chan)] = Some(link_chan);
+        self.chans.insert(link_chan, (id, chan));
+    }
+
+    fn message(&mut self, id: u32, chan: Chan, binary: bool, data: Vec<u8>, now: Instant) {
+        let Some(link_chan) = self.peers.get(&id).and_then(|e| e.chans[slot(chan)]) else {
+            return;
+        };
+        let Some(link) = self.link.as_mut() else {
+            return;
+        };
+        let cap = if chan == Chan::Rpc {
+            RPC_INBOUND_CAP
+        } else {
+            HTTP_INBOUND_CAP
+        };
+        if link.outbox.queued(link_chan) + link::HEADER + data.len() > cap {
+            log(format!(
+                "peer {id}: Node is not reading {} (inbound cap); closing",
+                chan.label()
+            ));
+            self.close_peer(id, now);
+            return;
+        }
+        link.send(&ToNode::Data {
+            chan: link_chan,
+            binary,
+            data,
+        });
+    }
+
+    /// `f10-auth` messages: served by S6's `auth_channel`; until then nothing answers.
+    pub fn auth_message(&mut self, _id: u32, _data: &[u8], _now: Instant) {}
+
+    // ---- parent fd ----------------------------------------------------------------------------
+
+    fn read_parent(&mut self, now: Instant) {
+        let Some(parent) = self.parent.as_mut() else {
+            return;
+        };
+        match parent.read(now) {
+            Ok(requests) => {
+                for request in requests {
+                    match request {
+                        Request::Signal { id, topic, frame } => {
+                            self.local_signal(id, &topic, &frame, now)
+                        }
+                        Request::Bootstrap { id, label: _ } => self.bootstrap(id),
+                    }
+                }
+            }
+            Err(_) => {
+                log("the parent closed its socket; stopping");
+                self.parent = None;
+                self.shutdown = true;
+            }
+        }
+    }
+
+    /// The desktop window's one pairing (§7.4): the rule is `auth_ops::bootstrap_link`'s.
+    fn bootstrap(&mut self, id: Value) {
+        let wall = now_ms();
+        let reply = match self.state.as_mut() {
+            None => json!({ "id": id, "error": "not_ready" }),
+            Some(state) => match crate::auth_ops::bootstrap_link(state, wall) {
+                Ok(created) => {
+                    let f = &created.fragment;
+                    let link = json!({ "env": f.env, "sig": f.sig, "kem": f.kem, "code": f.token, "mb": f.mb });
+                    if self.save() {
+                        json!({ "id": id, "link": link })
+                    } else {
+                        json!({ "id": id, "error": "not_ready" })
+                    }
+                }
+                Err(error) if error.code == crate::auth_ops::ErrorCode::Forbidden => {
+                    json!({ "id": id, "error": "devices_exist" })
+                }
+                Err(_) => json!({ "id": id, "error": "not_ready" }),
+            },
+        };
+        if let Some(parent) = self.parent.as_mut() {
+            parent.send(&reply);
+        }
+    }
+
+    // ---- status -------------------------------------------------------------------------------
+
+    /// What `STATUS`, the parent's status event and (S6) `f10-gateway status` / f10-auth report.
+    pub fn status(&self) -> Status {
+        let settings = self.state.as_ref().map(State::settings);
+        let remote = match settings {
+            _ if !self.policy.remote_clients => "off",
+            Some(s) if s.remote_enabled => {
+                if !s.remote_ready() || s.ntfy_token.is_empty() {
+                    "unconfigured"
+                } else {
+                    match &self.ntfy.status {
+                        Subscription::Live | Subscription::Idle => "ready",
+                        Subscription::Retrying(_) => "error",
+                        Subscription::Connecting | Subscription::Off => "starting",
+                    }
+                }
+            }
+            _ => "off",
+        };
+        let mut warnings: Vec<String> = self.warnings.clone();
+        if self.reset_at.is_some() {
+            warnings.push("state_reset".into());
+        }
+        if self.environment_mismatch {
+            warnings.push("environment_mismatch".into());
+        }
+        if self.sup.crash_loop() {
+            warnings.push("node_crash_loop".into());
+        }
+        if self
+            .link
+            .as_ref()
+            .is_some_and(|l| l.state.hello().is_some_and(|h| !h.compatible))
+        {
+            warnings.push("node_incompatible".into());
+        }
+        if self.policy.source == Source::Invalid {
+            warnings.push("policy_invalid".into());
+        }
+        if let Subscription::Retrying(failure) = &self.ntfy.status {
+            warnings.push(format!("ntfy_{}", failure.category.as_str()));
+        }
+        Status {
+            remote: remote.into(),
+            fence: self.fence.into(),
+            warnings,
+        }
+    }
+
+    fn emit_status(&mut self) {
+        let status = self.status();
+        let ready = self.node_ready();
+        if self.last_status.as_ref() == Some(&(status.clone(), ready)) {
+            return;
+        }
+        self.last_status = Some((status.clone(), ready));
+        if let Some(link) = self.link.as_mut().filter(|l| l.state.hello().is_some()) {
+            link.send(&ToNode::Status(status.clone()));
+        }
+        if let Some(parent) = self.parent.as_mut() {
+            parent.send(&json!({
+                "ev": "status",
+                "nodeReady": ready,
+                "remote": status.remote,
+                "fence": status.fence,
+                "warnings": status.warnings,
+            }));
+        }
+    }
+
+    fn flush_io(&mut self) {
+        let now = Instant::now();
+        let mut broken = false;
+        if let Some(link) = self.link.as_mut() {
+            let socket = &mut link.socket;
+            broken = link.outbox.flush(|bytes| socket.write(bytes)).is_err();
+        }
+        if broken {
+            log("the link to Node broke");
+            self.drop_link(now);
+        }
+        if let Some(parent) = self.parent.as_mut()
+            && parent.flush().is_err()
+        {
+            log("the parent closed its socket; stopping");
+            self.parent = None;
+            self.shutdown = true;
+        }
+    }
+
+    // ---- settings, ntfy, dns ------------------------------------------------------------------
+
+    /// Settings changed (S6: f10-auth `settings.update`, admin `config set`): resolve STUN again,
+    /// resubscribe ntfy if its URL, token, prefix or mailboxes changed.
+    pub fn settings_changed(&mut self) {
+        let url = self
+            .state
+            .as_ref()
+            .map(|s| s.settings().stun_url.clone())
+            .unwrap_or_default();
+        if url != self.stun_url {
+            self.stun_url = url.clone();
+            self.stun_addrs.clear();
+            if let Some(dns) = &self.dns {
+                dns.set(&url);
+            }
+        }
+        self.sync_ntfy(Instant::now());
+    }
+
+    /// Subscribes to the current mailbox set (a new subscription when it or the config changed;
+    /// the old one keeps reading until the new one opens).
+    pub fn sync_ntfy(&mut self, now: Instant) {
+        let wall = now_ms();
+        let desired = self.state.as_ref().and_then(|state| {
+            let s = state.settings();
+            let on = self.policy.remote_clients
+                && s.remote_enabled
+                && s.remote_ready()
+                && !s.ntfy_token.is_empty();
+            on.then(|| {
+                let mut topics: Vec<String> =
+                    state.mailboxes(wall).into_iter().map(|m| m.topic).collect();
+                topics.sort();
+                topics.dedup();
+                (Ntfy::new(&s.ntfy_url, &s.ntfy_token), topics)
+            })
+        });
+        let Some((config, topics)) = desired else {
+            self.stop_subscription();
+            self.ntfy.config = None;
+            self.ntfy.topics.clear();
+            self.ntfy.status = Subscription::Off;
+            return;
+        };
+        if self.ntfy.config.as_ref() == Some(&config)
+            && self.ntfy.topics == topics
+            && self.ntfy.status != Subscription::Off
+        {
+            return;
+        }
+        let same_config = self.ntfy.config.as_ref() == Some(&config);
+        self.ntfy.config = Some(config.clone());
+        self.ntfy.topics = topics.clone();
+        self.ntfy.generation += 1;
+        if topics.is_empty() {
+            self.stop_subscription();
+            self.ntfy.status = Subscription::Idle;
+            return;
+        }
+        // The old subscription keeps reading while this one opens, unless its config is stale.
+        if let Some(old) = self.ntfy.stop.take() {
+            if same_config {
+                if let Some((_, previous, _)) = self.ntfy.previous.take() {
+                    previous.store(true, Ordering::Relaxed);
+                }
+                self.ntfy.previous = Some((self.ntfy.generation - 1, old, now + SWAP_OPEN_TIMEOUT));
+            } else {
+                old.store(true, Ordering::Relaxed);
+            }
+        }
+        if !same_config {
+            self.ntfy.open_topics.clear();
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let generation = self.ntfy.generation;
+        let (tx, wake) = (self.tx.clone(), self.wake.clone());
+        let spawned =
+            crate::signaling::ntfy::subscribe(config, topics, stop.clone(), move |event| {
+                let message = Msg::Sub { generation, event };
+                let ok = match &message {
+                    Msg::Sub {
+                        event: SubEvent::Frame { .. },
+                        ..
+                    } => match tx.try_send(message) {
+                        Ok(()) | Err(TrySendError::Full(_)) => true,
+                        Err(TrySendError::Disconnected(_)) => false,
+                    },
+                    _ => tx.send(message).is_ok(),
+                };
+                wake.wake();
+                ok
+            });
+        match spawned {
+            Ok(()) => {
+                self.ntfy.stop = Some(stop);
+                if self.ntfy.status != Subscription::Live {
+                    self.ntfy.status = Subscription::Connecting;
+                }
+            }
+            Err(error) => log(format!("could not start the ntfy subscriber: {error}")),
+        }
+    }
+
+    fn stop_subscription(&mut self) {
+        if let Some(stop) = self.ntfy.stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        if let Some((_, stop, _)) = self.ntfy.previous.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.ntfy.open_topics.clear();
+    }
+
+    fn worker_messages(&mut self, now: Instant) {
+        while let Ok(message) = self.rx.try_recv() {
+            match message {
+                Msg::Dns { url, addrs } => {
+                    if url == self.stun_url {
+                        self.stun_addrs = addrs;
+                    }
+                }
+                Msg::PublishFailed(failure) => {
+                    log(format!(
+                        "ntfy publish failed: {}",
+                        failure.category.as_str()
+                    ));
+                }
+                Msg::Sub { generation, event } => self.subscription_event(generation, event, now),
+            }
+        }
+    }
+
+    fn subscription_event(&mut self, generation: u64, event: SubEvent, now: Instant) {
+        let current = generation == self.ntfy.generation;
+        let previous = self
+            .ntfy
+            .previous
+            .as_ref()
+            .is_some_and(|(g, ..)| *g == generation);
+        if !current && !previous {
+            return;
+        }
+        match event {
+            SubEvent::Open if current => {
+                self.ntfy.open_topics = self.ntfy.topics.iter().cloned().collect();
+                self.ntfy.status = Subscription::Live;
+                if let Some((_, stop, _)) = self.ntfy.previous.take() {
+                    stop.store(true, Ordering::Relaxed);
+                }
+                let held = std::mem::take(&mut self.held);
+                for held in held {
+                    if self.ntfy.open_topics.contains(&held.mailbox) {
+                        self.send_held(held);
+                    } else {
+                        self.held.push(held);
+                    }
+                }
+            }
+            SubEvent::Retrying { failure, delay } if current => {
+                log(format!(
+                    "ntfy subscription failed ({}), retrying in {} s",
+                    failure.category.as_str(),
+                    delay.as_secs()
+                ));
+                self.ntfy.open_topics.clear();
+                self.ntfy.status = Subscription::Retrying(failure);
+            }
+            SubEvent::Frame { topic, id, frame } => {
+                // Two subscriptions overlap while the mailbox set changes.
+                if !self.ntfy.seen_set.insert(id.clone()) {
+                    return;
+                }
+                self.ntfy.seen.push_back(id);
+                if self.ntfy.seen.len() > SEEN_FRAME_IDS
+                    && let Some(old) = self.ntfy.seen.pop_front()
+                {
+                    self.ntfy.seen_set.remove(&old);
+                }
+                self.ntfy_signal(&topic, &frame, now);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn publish(&self, topic: &str, frame: &[u8]) {
+        if let (Some(publisher), Some(config)) = (&self.publisher, &self.ntfy.config) {
+            publisher.publish(config, topic, frame);
+        }
+    }
+
+    pub(super) fn send_held(&mut self, held: Held) {
+        self.publish(&held.reply, &held.frame);
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Owner {
+    Signal,
+    Wake,
+    Link,
+    Parent,
+    NodeExit,
+    Peer(u32),
+}
+
+pub(super) fn slot(chan: Chan) -> usize {
+    match chan {
+        Chan::Rpc => 0,
+        _ => 1,
+    }
+}

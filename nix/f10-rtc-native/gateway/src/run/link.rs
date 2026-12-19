@@ -1,4 +1,667 @@
-//! The gateway ↔ Node link on fd 8 (design §5.2).
+//! The gateway ↔ Node link on fd 8 (design §5.2, §5.3): `u32 BE len | u8 type | u32 BE chan |
+//! payload`. Node may only narrow: what it sends is HELLO, INFO, DATA, CLOSE, REVOKE and
+//! REVOKE_OTHERS, and nothing it sends creates, restores or widens a session. Everything else
+//! from Node is a fault (the gateway closes the link and restarts Node). The Node codec
+//! (`apps/server/src/gateway/linkFrames.ts`) tests against the same `tests/fixtures/link-frames.json`.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use serde::{Deserialize, Serialize};
 
 /// The link protocol versions this gateway speaks, as `[min, max]`.
 pub const PROTOCOL: [u32; 2] = [1, 1];
+
+pub const T_HELLO: u8 = 0x01;
+pub const T_OPEN: u8 = 0x02;
+pub const T_DATA_TEXT: u8 = 0x03;
+pub const T_DATA_BIN: u8 = 0x04;
+pub const T_CLOSE: u8 = 0x05;
+pub const T_CREDIT: u8 = 0x06;
+pub const T_SESSIONS: u8 = 0x07;
+pub const T_SESSION: u8 = 0x08;
+pub const T_REVOKED: u8 = 0x09;
+pub const T_STATUS: u8 = 0x0a;
+pub const T_INFO: u8 = 0x10;
+pub const T_REVOKE: u8 = 0x11;
+pub const T_REVOKE_OTHERS: u8 = 0x12;
+pub const T_STAGE_UPDATE: u8 = 0x13;
+
+pub const HEADER: usize = 9;
+/// Bytes after the length field (type, chan and payload) at most.
+pub const MAX_FRAME_LENGTH: usize = 1024 * 1024;
+/// One SCTP message: what a data channel carries.
+pub const MAX_DATA: usize = f10_rtc_core::MAX_MESSAGE;
+const MAX_NAME_CHARS: usize = crate::signaling::payload::ENVIRONMENT_NAME_MAX_LENGTH;
+const MAX_VERSION_CHARS: usize = 64;
+const MAX_ID_CHARS: usize = 128;
+
+/// Who a channel belongs to (times in epoch ms). `local` marks a session whose offer came over the
+/// desktop's parent fd.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Identity {
+    pub session_id: String,
+    pub subject: String,
+    pub label: String,
+    pub scopes: Vec<String>,
+    pub kid: String,
+    pub issued_at: u64,
+    pub expires_at: u64,
+    pub local: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionEntry {
+    #[serde(flatten)]
+    pub identity: Identity,
+    pub connected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayHello {
+    pub proto: u32,
+    pub gateway: String,
+    pub environment_id: Option<String>,
+    pub dev: bool,
+    pub fence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Open {
+    pub peer: u32,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<Identity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub remote: String,
+    pub fence: String,
+    pub warnings: Vec<String>,
+}
+
+/// A frame the gateway sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToNode {
+    Hello(GatewayHello),
+    Open {
+        chan: u32,
+        open: Open,
+    },
+    Data {
+        chan: u32,
+        binary: bool,
+        data: Vec<u8>,
+    },
+    Close {
+        chan: u32,
+        reason: Option<String>,
+    },
+    ClosePeer {
+        peer: u32,
+        reason: Option<String>,
+    },
+    Credit {
+        chan: u32,
+        bytes: u32,
+    },
+    Sessions(Vec<SessionEntry>),
+    Session(Identity),
+    Revoked {
+        session_id: String,
+    },
+    Status(Status),
+}
+
+pub fn frame(kind: u8, chan: u32, payload: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(HEADER + payload.len());
+    out.extend_from_slice(&((HEADER - 4 + payload.len()) as u32).to_be_bytes());
+    out.push(kind);
+    out.extend_from_slice(&chan.to_be_bytes());
+    out.extend_from_slice(payload);
+    out
+}
+
+fn json_frame(kind: u8, chan: u32, value: &impl Serialize) -> Vec<u8> {
+    // Our own plain structs: serializing them cannot fail.
+    frame(kind, chan, &serde_json::to_vec(value).unwrap_or_default())
+}
+
+#[derive(Serialize)]
+struct CloseBody<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    peer: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct SessionsBody<'a> {
+    sessions: &'a [SessionEntry],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RevokedBody<'a> {
+    session_id: &'a str,
+}
+
+impl ToNode {
+    /// The chan the frame is about, for the per-channel queue caps (0 = control).
+    pub fn chan(&self) -> u32 {
+        match self {
+            Self::Open { chan, .. }
+            | Self::Data { chan, .. }
+            | Self::Close { chan, .. }
+            | Self::Credit { chan, .. } => *chan,
+            _ => 0,
+        }
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Hello(hello) => json_frame(T_HELLO, 0, hello),
+            Self::Open { chan, open } => json_frame(T_OPEN, *chan, open),
+            Self::Data { chan, binary, data } => {
+                frame(if *binary { T_DATA_BIN } else { T_DATA_TEXT }, *chan, data)
+            }
+            Self::Close { chan, reason } => json_frame(
+                T_CLOSE,
+                *chan,
+                &CloseBody {
+                    peer: None,
+                    reason: reason.as_deref(),
+                },
+            ),
+            Self::ClosePeer { peer, reason } => json_frame(
+                T_CLOSE,
+                0,
+                &CloseBody {
+                    peer: Some(*peer),
+                    reason: reason.as_deref(),
+                },
+            ),
+            Self::Credit { chan, bytes } => frame(T_CREDIT, *chan, &bytes.to_be_bytes()),
+            Self::Sessions(sessions) => json_frame(T_SESSIONS, 0, &SessionsBody { sessions }),
+            Self::Session(identity) => json_frame(T_SESSION, 0, identity),
+            Self::Revoked { session_id } => json_frame(T_REVOKED, 0, &RevokedBody { session_id }),
+            Self::Status(status) => json_frame(T_STATUS, 0, status),
+        }
+    }
+}
+
+/// Node's HELLO. `compatible` is false when its `proto` range doesn't overlap [`PROTOCOL`]: the
+/// gateway then opens nothing, and Node keeps running for the CLI (design deltas §5.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeHello {
+    pub proto: [u32; 2],
+    pub server: String,
+    pub op: i64,
+    pub environment_id: String,
+    pub name: String,
+    pub compatible: bool,
+}
+
+/// Cosmetic updates; a field Node leaves out keeps its value. An `environmentId` in it is ignored.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NodeInfo {
+    pub name: Option<String>,
+    pub server: Option<String>,
+    pub op: Option<i64>,
+}
+
+/// A frame from Node, checked against the link's state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FromNode {
+    Hello(NodeHello),
+    Info(NodeInfo),
+    Data {
+        chan: u32,
+        binary: bool,
+        data: Vec<u8>,
+    },
+    Close {
+        chan: u32,
+    },
+    Revoke {
+        session_id: String,
+    },
+    RevokeOthers {
+        keep_session_id: String,
+    },
+    /// Reserved for signed updates (design §13): logged and ignored until they land.
+    StageUpdate,
+}
+
+/// Why Node's link broke its protocol. Each closes the link and restarts Node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// A length outside header..1 MiB, or a frame the link's end truncated.
+    FrameLength,
+    UnknownType(u8),
+    /// A gateway-to-Node type sent by Node.
+    GatewayType(u8),
+    /// A control payload that isn't the expected JSON, DATA_TEXT that isn't UTF-8, DATA over 256 KiB.
+    Payload(u8),
+    /// Anything before HELLO, or a second HELLO.
+    Order(u8),
+    /// DATA or CLOSE on chan 0 or a chan the gateway never issued.
+    Channel(u32),
+    /// DATA that took a channel's outbound queue past its cap: Node ignored CREDIT.
+    Overflow(u32),
+}
+
+impl Fault {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FrameLength => "frame_length",
+            Self::UnknownType(_) => "unknown_type",
+            Self::GatewayType(_) => "gateway_type",
+            Self::Payload(_) => "payload",
+            Self::Order(_) => "order",
+            Self::Channel(_) => "channel",
+            Self::Overflow(_) => "overflow",
+        }
+    }
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Splits the byte stream into frames. A length outside the header..cap range is a fault as soon
+/// as its four bytes arrive, before the rest of the frame is buffered.
+#[derive(Default)]
+pub struct Reader {
+    buf: Vec<u8>,
+    start: usize,
+}
+
+pub struct RawFrame {
+    pub kind: u8,
+    pub chan: u32,
+    pub payload: Vec<u8>,
+}
+
+impl Reader {
+    pub fn push(&mut self, bytes: &[u8]) {
+        if self.start > 0 && self.start == self.buf.len() {
+            self.buf.clear();
+            self.start = 0;
+        }
+        self.buf.extend_from_slice(bytes);
+    }
+
+    /// The next complete frame, `Ok(None)` until one has fully arrived.
+    pub fn next_frame(&mut self) -> Result<Option<RawFrame>, Fault> {
+        let rest = &self.buf[self.start..];
+        let Some(len) = rest.get(..4) else {
+            return Ok(None);
+        };
+        let len = u32::from_be_bytes([len[0], len[1], len[2], len[3]]) as usize;
+        if !(HEADER - 4..=MAX_FRAME_LENGTH).contains(&len) {
+            return Err(Fault::FrameLength);
+        }
+        if rest.len() < 4 + len {
+            if self.start > 0 {
+                self.buf.drain(..self.start);
+                self.start = 0;
+            }
+            return Ok(None);
+        }
+        let kind = rest[4];
+        let chan = u32::from_be_bytes([rest[5], rest[6], rest[7], rest[8]]);
+        let payload = rest[HEADER..4 + len].to_vec();
+        self.start += 4 + len;
+        Ok(Some(RawFrame {
+            kind,
+            chan,
+            payload,
+        }))
+    }
+
+    /// Bytes of a frame that has not fully arrived: the link ending now truncated it.
+    pub fn pending(&self) -> usize {
+        self.buf.len() - self.start
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HelloBody {
+    proto: [u32; 2],
+    server: String,
+    op: i64,
+    environment_id: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct InfoBody {
+    name: Option<String>,
+    server: Option<String>,
+    op: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct CloseFromNode {
+    #[serde(rename = "reason")]
+    _reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevokeBody {
+    session_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RevokeOthersBody {
+    keep_session_id: String,
+}
+
+fn control<T: serde::de::DeserializeOwned>(kind: u8, payload: &[u8]) -> Result<T, Fault> {
+    let text = std::str::from_utf8(payload).map_err(|_| Fault::Payload(kind))?;
+    serde_json::from_str(text).map_err(|_| Fault::Payload(kind))
+}
+
+fn clamp(value: String, max: usize) -> String {
+    match value.char_indices().nth(max) {
+        Some((at, _)) => value[..at].to_owned(),
+        None => value,
+    }
+}
+
+fn text_ok(value: &str, max: usize) -> bool {
+    value.chars().count() <= max && !value.chars().any(char::is_control)
+}
+
+/// The link's state on the gateway side: whether Node said HELLO, and which chans the gateway
+/// issued and closed. Chan ids are issued only here, monotonically from 1.
+#[derive(Default)]
+pub struct LinkState {
+    hello: Option<NodeHello>,
+    last_issued: u32,
+    open: HashSet<u32>,
+}
+
+impl LinkState {
+    pub fn hello(&self) -> Option<&NodeHello> {
+        self.hello.as_ref()
+    }
+
+    /// HELLO received and its protocol overlaps ours: channels may be opened.
+    pub fn ready(&self) -> bool {
+        self.hello.as_ref().is_some_and(|hello| hello.compatible)
+    }
+
+    pub fn issue(&mut self) -> u32 {
+        self.last_issued += 1;
+        self.open.insert(self.last_issued);
+        self.last_issued
+    }
+
+    /// The gateway closed `chan` (or saw it close): later DATA for it is a race, dropped.
+    pub fn closed(&mut self, chan: u32) {
+        self.open.remove(&chan);
+    }
+
+    pub fn is_open(&self, chan: u32) -> bool {
+        self.open.contains(&chan)
+    }
+
+    fn chan(&self, chan: u32) -> Result<bool, Fault> {
+        if chan == 0 || chan > self.last_issued {
+            return Err(Fault::Channel(chan));
+        }
+        Ok(self.open.contains(&chan))
+    }
+
+    /// Checks one frame from Node. `Ok(None)` = drop it silently (DATA or CLOSE racing a close).
+    pub fn receive(&mut self, raw: RawFrame) -> Result<Option<FromNode>, Fault> {
+        let RawFrame {
+            kind,
+            chan,
+            payload,
+        } = raw;
+        match kind {
+            T_HELLO | T_INFO | T_DATA_TEXT | T_DATA_BIN | T_CLOSE | T_REVOKE | T_REVOKE_OTHERS
+            | T_STAGE_UPDATE => {}
+            T_OPEN | T_CREDIT | T_SESSIONS | T_SESSION | T_REVOKED | T_STATUS => {
+                return Err(Fault::GatewayType(kind));
+            }
+            _ => return Err(Fault::UnknownType(kind)),
+        }
+        if kind == T_HELLO {
+            if self.hello.is_some() {
+                return Err(Fault::Order(kind));
+            }
+            let body: HelloBody = control(kind, &payload)?;
+            let environment_id = body.environment_id.trim().to_owned();
+            if chan != 0
+                || environment_id.is_empty()
+                || !text_ok(&environment_id, MAX_ID_CHARS)
+                || !text_ok(&body.server, MAX_VERSION_CHARS)
+            {
+                return Err(Fault::Payload(kind));
+            }
+            let [min, max] = body.proto;
+            let hello = NodeHello {
+                proto: body.proto,
+                server: body.server,
+                op: body.op,
+                environment_id,
+                name: clamp(body.name, MAX_NAME_CHARS),
+                compatible: min <= max && min <= PROTOCOL[1] && max >= PROTOCOL[0],
+            };
+            self.hello = Some(hello.clone());
+            return Ok(Some(FromNode::Hello(hello)));
+        }
+        if self.hello.is_none() {
+            return Err(Fault::Order(kind));
+        }
+        match kind {
+            T_INFO => {
+                let body: InfoBody = control(kind, &payload)?;
+                if chan != 0
+                    || body
+                        .server
+                        .as_deref()
+                        .is_some_and(|s| !text_ok(s, MAX_VERSION_CHARS))
+                {
+                    return Err(Fault::Payload(kind));
+                }
+                Ok(Some(FromNode::Info(NodeInfo {
+                    name: body.name.map(|name| clamp(name, MAX_NAME_CHARS)),
+                    server: body.server,
+                    op: body.op,
+                })))
+            }
+            T_DATA_TEXT | T_DATA_BIN => {
+                if payload.len() > MAX_DATA
+                    || (kind == T_DATA_TEXT && std::str::from_utf8(&payload).is_err())
+                {
+                    return Err(Fault::Payload(kind));
+                }
+                if !self.chan(chan)? {
+                    return Ok(None);
+                }
+                Ok(Some(FromNode::Data {
+                    chan,
+                    binary: kind == T_DATA_BIN,
+                    data: payload,
+                }))
+            }
+            T_CLOSE => {
+                let _: CloseFromNode = control(kind, &payload)?;
+                if !self.chan(chan)? {
+                    return Ok(None);
+                }
+                self.open.remove(&chan);
+                Ok(Some(FromNode::Close { chan }))
+            }
+            T_REVOKE => {
+                let body: RevokeBody = control(kind, &payload)?;
+                Ok(Some(FromNode::Revoke {
+                    session_id: body.session_id,
+                }))
+            }
+            T_REVOKE_OTHERS => {
+                let body: RevokeOthersBody = control(kind, &payload)?;
+                Ok(Some(FromNode::RevokeOthers {
+                    keep_session_id: body.keep_session_id,
+                }))
+            }
+            _ => Ok(Some(FromNode::StageUpdate)),
+        }
+    }
+}
+
+/// Frames waiting for the link socket, with what each chan has queued: the inbound cap toward
+/// Node (8 MiB `rpc`, 16 MiB `http`, design §3.3) is checked against it.
+#[derive(Default)]
+pub struct Outbox {
+    frames: VecDeque<(u32, Vec<u8>)>,
+    /// Bytes of the front frame already written.
+    written: usize,
+    queued: HashMap<u32, usize>,
+}
+
+impl Outbox {
+    pub fn push(&mut self, message: &ToNode) {
+        let chan = message.chan();
+        let bytes = message.encode();
+        *self.queued.entry(chan).or_default() += bytes.len();
+        self.frames.push_back((chan, bytes));
+    }
+
+    pub fn queued(&self, chan: u32) -> usize {
+        self.queued.get(&chan).copied().unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty()
+    }
+
+    /// Writes what the socket takes; `Err` when the link is gone.
+    pub fn flush(
+        &mut self,
+        mut write: impl FnMut(&[u8]) -> std::io::Result<usize>,
+    ) -> std::io::Result<()> {
+        while let Some((chan, bytes)) = self.frames.front() {
+            match write(&bytes[self.written..]) {
+                Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    self.written += n;
+                    if self.written == bytes.len() {
+                        let (chan, len) = (*chan, bytes.len());
+                        if let Some(q) = self.queued.get_mut(&chan) {
+                            *q -= len;
+                            if *q == 0 {
+                                self.queued.remove(&chan);
+                            }
+                        }
+                        self.frames.pop_front();
+                        self.written = 0;
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hello() -> Vec<u8> {
+        frame(
+            T_HELLO,
+            0,
+            br#"{"proto":[1,1],"server":"0.6.0","op":2,"environmentId":"env-1","name":"Box"}"#,
+        )
+    }
+
+    fn feed(state: &mut LinkState, bytes: &[u8]) -> Result<Vec<FromNode>, Fault> {
+        let mut reader = Reader::default();
+        reader.push(bytes);
+        let mut out = Vec::new();
+        while let Some(raw) = reader.next_frame()? {
+            out.extend(state.receive(raw)?);
+        }
+        Ok(out)
+    }
+
+    #[test]
+    fn reader_splits_across_chunks_and_faults_early_on_length() {
+        let mut reader = Reader::default();
+        let bytes = [hello(), frame(T_INFO, 0, b"{}")].concat();
+        for chunk in bytes.chunks(7) {
+            reader.push(chunk);
+        }
+        assert_eq!(reader.next_frame().unwrap().unwrap().kind, T_HELLO);
+        assert_eq!(reader.next_frame().unwrap().unwrap().kind, T_INFO);
+        assert!(reader.next_frame().unwrap().is_none());
+        assert_eq!(reader.pending(), 0);
+
+        let mut reader = Reader::default();
+        reader.push(&(MAX_FRAME_LENGTH as u32 + 1).to_be_bytes());
+        assert_eq!(reader.next_frame().err(), Some(Fault::FrameLength));
+        let mut reader = Reader::default();
+        reader.push(&4u32.to_be_bytes());
+        assert_eq!(reader.next_frame().err(), Some(Fault::FrameLength));
+    }
+
+    #[test]
+    fn chans_are_issued_and_checked() {
+        let mut state = LinkState::default();
+        feed(&mut state, &hello()).unwrap();
+        let chan = state.issue();
+        assert_eq!(chan, 1);
+        let data = frame(T_DATA_BIN, 1, b"x");
+        assert_eq!(feed(&mut state, &data).unwrap().len(), 1);
+        assert_eq!(
+            feed(&mut state, &frame(T_DATA_BIN, 2, b"x")).err(),
+            Some(Fault::Channel(2))
+        );
+        state.closed(1);
+        assert!(feed(&mut state, &data).unwrap().is_empty());
+        assert_eq!(
+            feed(&mut state, &frame(T_CLOSE, 0, b"{}")).err(),
+            Some(Fault::Channel(0))
+        );
+    }
+
+    #[test]
+    fn outbox_counts_queued_bytes_per_chan() {
+        let mut outbox = Outbox::default();
+        outbox.push(&ToNode::Data {
+            chan: 3,
+            binary: true,
+            data: vec![0; 100],
+        });
+        assert_eq!(outbox.queued(3), 109);
+        let mut sink = Vec::new();
+        outbox
+            .flush(|bytes| {
+                let n = bytes.len().min(50);
+                sink.extend_from_slice(&bytes[..n]);
+                Ok(n)
+            })
+            .unwrap();
+        assert!(outbox.is_empty());
+        assert_eq!(outbox.queued(3), 0);
+        assert_eq!(sink.len(), 109);
+    }
+}
