@@ -1,5 +1,5 @@
 //! Fingerprint tamper in both directions, offers the gateway refuses before str0m (sha-1, no
-//! fingerprint, `passive`/`active`), Connected-without-ChannelOpen not counted as success, and
+//! fingerprint, `passive`/`active`, no or a small `a=max-message-size`), Connected-without-ChannelOpen not counted as success, and
 //! spoofed-source datagrams never reaching dimpl (design §3.3; harness T7/T8).
 
 mod common;
@@ -74,6 +74,15 @@ fn offers_refused_before_str0m() {
         .unwrap();
     let doubled = offer.replacen(fp, &format!("{fp}\r\n{}", tamper_fingerprint(fp)), 1);
     assert_eq!(refused(&doubled), Some(OfferRefusal::Fingerprint));
+    // str0m would assume 64 KiB, and Node's first larger message would end the peer.
+    let size = offer
+        .lines()
+        .find(|l| l.starts_with("a=max-message-size:"))
+        .unwrap();
+    let no_size = offer.replace(&format!("{size}\r\n"), "");
+    assert_eq!(refused(&no_size), Some(OfferRefusal::MaxMessage));
+    let small = offer.replace(size, "a=max-message-size:65536");
+    assert_eq!(refused(&small), Some(OfferRefusal::MaxMessage));
 }
 
 /// DTLS completes on the gateway (it saw the client's Finished) but SCTP never comes up: that is

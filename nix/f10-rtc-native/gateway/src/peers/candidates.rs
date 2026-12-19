@@ -1,7 +1,8 @@
 //! Candidate filter, rank and fit: a port of `packages/shared/src/rtc/sdp.ts` (`filterCandidates`)
-//! with the gateway's session rules. A remote (ntfy-signaled) session never uses loopback, so a
-//! remote offer can't steer the gateway at local UDP services; a local (parent-fd) session uses only
-//! loopback. mDNS `.local` names are dropped: str0m can't resolve them and phase 6 has no mDNS.
+//! with the gateway's session rules. A remote (ntfy-signaled) session never uses loopback (nor
+//! link-local, multicast or unspecified addresses); like any WebRTC endpoint it may still send ICE
+//! checks to a LAN address an offer names, the host's own included. A local (parent-fd) session uses
+//! only loopback. mDNS `.local` names are dropped: str0m can't resolve them and phase 6 has no mDNS.
 
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
