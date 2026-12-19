@@ -1610,7 +1610,7 @@ mod tests {
     use super::*;
     use crate::signaling::keys::EnvironmentKeys;
     use crate::store::Subject;
-    use crate::store::file::{Loaded, NodeKeys};
+    use crate::store::file::NodeKeys;
 
     static TICK: AtomicU64 = AtomicU64::new(1_900_000_000_000);
 
@@ -1691,15 +1691,21 @@ mod tests {
             },
             Instant::now(),
         );
-        let gateway_dir = gateway.dir.path().to_owned();
-        drop(gateway);
-        let reopened = StateDir::open(&gateway_dir).unwrap();
-        let Ok(Loaded::State { state, .. }) = reopened.load(&root.join("node"), now) else {
-            panic!("a state");
+        // Read directly: reopening the dir would race other tests' forks for its lock.
+        let file = std::fs::read(gateway.dir.path().join("gateway.json")).unwrap();
+        let saved: Value = serde_json::from_slice(&file).unwrap();
+        let revoked = |id: &str| {
+            saved["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["sessionId"] == id)
+                .unwrap()["revokedAt"]
+                .is_u64()
         };
-        let revoked = |id: &str| state.device(id).unwrap().revoked_at.is_some();
         assert!(!revoked(&sessions[0]));
         assert!(revoked(&sessions[1]) && revoked(&sessions[2]));
+        drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
