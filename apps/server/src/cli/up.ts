@@ -13,6 +13,9 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
+import { readGatewayStatus } from "../gateway/gatewayStatus.ts";
+import type { GatewayStatus } from "../gateway/linkFrames.ts";
+import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
@@ -351,10 +354,26 @@ export const upCommand = Command.make("up", {
   ),
 );
 
+/** The status f10-gateway last sent the running server, if it runs under one. */
+const readGateway = Effect.fn("cli.status.read_gateway")(function* () {
+  const { serverRuntimeStatePath, stateDir } = yield* ServerConfig.ServerConfig;
+  const running = yield* readLiveServerRuntimeState(serverRuntimeStatePath);
+  return Option.isNone(running)
+    ? Option.none<GatewayStatus>()
+    : yield* readGatewayStatus(stateDir, running.value.pid);
+});
+
+const formatGateway = (status: GatewayStatus) =>
+  [
+    `  ${"Gateway".padEnd(15)}remote access ${status.remote} · fence ${status.fence}`,
+    ...status.warnings.map((warning) => `  ${"".padEnd(15)}warning: ${warning}`),
+  ].join("\n");
+
 /** `t3 status --json`, for scripts and agents. */
-const setupJson = (setup: Setup) =>
+const setupJson = (setup: Setup, gateway: Option.Option<GatewayStatus>) =>
   JSON.stringify(
     {
+      gateway: Option.getOrNull(gateway),
       service: {
         supported: setup.service.supported,
         installed: setup.service.installed,
@@ -389,17 +408,21 @@ export const statusCommand = Command.make("status", {
         quietLogs: flags.json,
       });
       // Only what readSetup reads: no database.
-      const setup = yield* readSetup().pipe(
+      const [setup, gateway] = yield* Effect.all([readSetup(), readGateway()]).pipe(
         Effect.provide(
           CliService.layer(config).pipe(Layer.provideMerge(ServerConfig.layer(config))),
         ),
       );
-      if (flags.json) return yield* Console.log(setupJson(setup));
+      if (flags.json) return yield* Console.log(setupJson(setup, gateway));
       const hints = yield* resolveHints(flags.baseDir);
+      const machine = [
+        formatSetup(setup, hints),
+        ...Option.toArray(Option.map(gateway, formatGateway)),
+      ].join("\n");
       yield* Console.log(
         setup.service.otherBaseDir !== undefined
-          ? `This machine\n${formatSetup(setup, hints)}`
-          : `This machine\n${formatSetup(setup, hints)}\n\nChange access: \`${hints.up}\`.`,
+          ? `This machine\n${machine}`
+          : `This machine\n${machine}\n\nChange access: \`${hints.up}\`.`,
       );
     }),
   ),

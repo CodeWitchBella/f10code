@@ -106,13 +106,13 @@ const Sessions = Schema.Struct({
 
 const Revoked = Schema.Struct({ sessionId: AuthSessionId });
 
-const Status = Schema.Struct({
+export const GatewayStatusSchema = Schema.Struct({
   remote: Schema.Literals(["off", "unconfigured", "starting", "ready", "error"]),
   fence: Schema.String,
   warnings: Schema.Array(Schema.String),
 });
 
-export type GatewayStatus = typeof Status.Type;
+export type GatewayStatus = typeof GatewayStatusSchema.Type;
 
 export type GatewayFrame =
   | { readonly type: "hello"; readonly hello: typeof GatewayHello.Type }
@@ -208,7 +208,7 @@ const decodeClose = Schema.decodeUnknownOption(Schema.fromJsonString(Close));
 const decodeSessions = Schema.decodeUnknownOption(Schema.fromJsonString(Sessions));
 const decodeIdentity = Schema.decodeUnknownOption(Schema.fromJsonString(IdentityWire));
 const decodeRevoked = Schema.decodeUnknownOption(Schema.fromJsonString(Revoked));
-const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(Status));
+const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(GatewayStatusSchema));
 
 const text = (type: number, payload: Uint8Array) => {
   try {
