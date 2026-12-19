@@ -6,6 +6,9 @@ mod common;
 use common::answerer::*;
 use common::*;
 use f10_rtc_native::*;
+use std::time::{Duration, Instant};
+
+use str0m::IceConnectionState;
 use str0m::config::DtlsVersion;
 
 fn connects(version: DtlsVersion, setup: AnswerSetup, expect_version: &str) {
@@ -59,23 +62,30 @@ fn dtls13_answerer_passive() {
 }
 
 /// A 1.2-only peer never completes a handshake with the 1.3-only phone (r1 §2: each side would time
-/// out after ~30 s), so nothing opens on either side within a window far longer than a loopback
-/// 1.3 connect takes.
-fn refuses_dtls12(setup: AnswerSetup) {
+/// out after ~30 s). ICE connects, so it is DTLS that fails: nothing opens on either side within a
+/// window far longer than a loopback 1.3 connect takes.
+fn refuses_dtls12(setup: AnswerSetup) -> (Native, Answerer) {
     let mut native = Native::new();
     let answerer = Answerer::start(&native.offer(), DtlsVersion::Dtls12, setup);
     assert_eq!(native.accept(&answerer.answer), F10_OK);
-    let window = std::time::Duration::from_secs(3);
+    let events = answerer.collect(std::time::Duration::from_secs(3));
     assert!(
-        answerer
-            .expect(
-                |e| matches!(e, AEv::Connected(_) | AEv::Open(_) | AEv::Data(..)),
-                window
-            )
-            .is_none(),
-        "{setup:?}"
+        events.iter().any(|e| matches!(
+            e,
+            AEv::Ice(IceConnectionState::Connected | IceConnectionState::Completed)
+        )),
+        "{setup:?}: ICE never connected: {events:?}"
     );
-    f10_peer_close(native.handle);
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, AEv::Connected(_) | AEv::Open(_) | AEv::Data(..))),
+        "{setup:?}: {events:?}"
+    );
+    (native, answerer)
+}
+
+fn refused_without_open(mut native: Native, setup: AnswerSetup) -> Vec<Ev> {
     let events = native.until_closed();
     assert!(
         !events
@@ -83,16 +93,58 @@ fn refuses_dtls12(setup: AnswerSetup) {
             .any(|e| matches!(e, Ev::Open(_) | Ev::Msg { .. })),
         "{setup:?}: {events:?}"
     );
+    events
+}
+
+fn refused_closed(setup: AnswerSetup) {
+    let (native, _answerer) = refuses_dtls12(setup);
+    f10_peer_close(native.handle);
+    refused_without_open(native, setup);
+}
+
+/// Both sides' dimpl gives up after ~30 s. The answerer reports a DTLS error; the phone fails on
+/// its own handshake timeout, or on ICE when the answerer went quiet first.
+fn refused_fails_dtls(setup: AnswerSetup) {
+    let (mut native, answerer) = refuses_dtls12(setup);
+    let error = answerer.expect(|e| matches!(e, AEv::Error(_)), Duration::from_secs(60));
+    assert!(
+        matches!(&error, Some(AEv::Error(e)) if e.starts_with("DTLS error")),
+        "{setup:?}: {error:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !native.seen.contains(&Ev::Closed) {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .expect("the phone did not give up");
+        native.next(left);
+    }
+    let events = refused_without_open(native, setup);
+    assert!(
+        events.contains(&Ev::Failed(F10_FAIL_DTLS)) || events.contains(&Ev::Failed(F10_FAIL_ICE)),
+        "{setup:?}: {events:?}"
+    );
 }
 
 #[test]
 fn dtls12_only_answerer_refused_active() {
-    refuses_dtls12(AnswerSetup::Active);
+    refused_closed(AnswerSetup::Active);
 }
 
 #[test]
 fn dtls12_only_answerer_refused_passive() {
-    refuses_dtls12(AnswerSetup::Passive);
+    refused_closed(AnswerSetup::Passive);
+}
+
+#[test]
+#[ignore = "waits for dimpl's ~30 s handshake timeout"]
+fn dtls12_only_answerer_fails_dtls_active() {
+    refused_fails_dtls(AnswerSetup::Active);
+}
+
+#[test]
+#[ignore = "waits for dimpl's ~30 s handshake timeout"]
+fn dtls12_only_answerer_fails_dtls_passive() {
+    refused_fails_dtls(AnswerSetup::Passive);
 }
 
 fn refuses_tampered(version: DtlsVersion, setup: AnswerSetup) {

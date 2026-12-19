@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use str0m::change::SdpOffer;
 use str0m::config::DtlsVersion;
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
+use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
 /// The downgrade tests' answerer: the gateway's config with another DTLS version, built past
 /// `f10_rtc_core::build`'s refusal.
@@ -27,6 +27,7 @@ use super::AnswerSetup;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AEv {
+    Ice(IceConnectionState),
     Open(String),
     /// The negotiated DTLS version, once connected ("Dtls12"/"Dtls13").
     Connected(String),
@@ -91,6 +92,19 @@ impl Answerer {
         }
         None
     }
+
+    /// Every event within `window`.
+    pub fn collect(&self, window: Duration) -> Vec<AEv> {
+        let deadline = Instant::now() + window;
+        let mut seen = Vec::new();
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match self.rx.recv_timeout(left) {
+                Ok(e) => seen.push(e),
+                Err(_) => break,
+            }
+        }
+        seen
+    }
 }
 
 impl Drop for Answerer {
@@ -125,6 +139,9 @@ fn run(
             }
             Ok(Output::Event(e)) => {
                 match e {
+                    Event::IceConnectionStateChange(state) => {
+                        let _ = tx.send(AEv::Ice(state));
+                    }
                     Event::ChannelOpen(_, label) => {
                         let _ = tx.send(AEv::Open(label));
                     }
