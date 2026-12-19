@@ -458,8 +458,11 @@
           runHook preBuild
           export CARGO_HOME=$TMPDIR/cargo-home
           mkdir -p "$CARGO_HOME"
+          # The staticlib alone: Cargo applies no LTO to a crate that is also an rlib
+          # (native/Cargo.toml keeps both for tests), so `build` would skip the profile's fat LTO.
           cargo ndk ${lib.concatMapStringsSep " " (abi: "-t ${abi}") (lib.attrNames androidAbis)} \
-            --platform ${androidApi} build --release --offline --locked -p f10-rtc-native
+            --platform ${androidApi} rustc --release --offline --locked -p f10-rtc-native \
+            --lib --crate-type staticlib
           ${lib.concatStrings (
             lib.mapAttrsToList (abi: triple: ''
               features=$(cargo tree -p f10-rtc-native -e normal,build,features --target ${triple} --offline)
@@ -468,7 +471,10 @@
                 exit 1
               fi
               mkdir -p out/lib/${abi} check/${abi}
-              cp target/${triple}/release/libf10_rtc_native.a out/lib/${abi}/
+              # No debug info in the published archive (std's prebuilt objects carry some at any
+              # profile setting); panic messages keep file:line without it.
+              ${ndkBin}/llvm-strip --strip-debug -o out/lib/${abi}/libf10_rtc_native.a \
+                target/${triple}/release/libf10_rtc_native.a
               if ${ndkBin}/llvm-nm out/lib/${abi}/libf10_rtc_native.a 2>/dev/null \
                   | grep -E 'seal_with_ephemeral|open_with_scalar|test_vectors|f10_test_|panic_in_reactor'; then
                 echo "A test-only symbol is in the ${abi} library" >&2

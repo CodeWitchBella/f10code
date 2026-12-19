@@ -15,7 +15,7 @@ codegen-units = 1
 # A str0m or sctp-proto panic must fail one peer, not abort the app: every reactor iteration and C
 # entry point catches unwinds.
 panic = "unwind"
-debug = 1
+debug = 0
 
 [profile.dev]
 panic = "unwind"
