@@ -1720,6 +1720,7 @@ mod tests {
                 link_fd: 8,
                 pass_fds: Vec::new(),
                 nofile_soft: None,
+                fence: crate::fence::Fence::none(),
             },
             parent: None,
             policy: Policy::none(),
