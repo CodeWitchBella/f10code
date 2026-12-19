@@ -12,22 +12,16 @@ use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use f10_rtc_core::gather::{self, HostSocket};
+use f10_rtc_core::stun::{self, Demux, StunClient};
 use str0m::change::{SdpAnswer, SdpPendingOffer};
 use str0m::channel::{ChannelConfig, Reliability};
-use str0m::config::DtlsVersion;
 use str0m::net::{Protocol, Receive};
-use str0m::{
-    Candidate, Event, IceConnectionState, IceCreds, Input, Output, Rtc, RtcConfig, RtcError,
-};
+use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcError};
 
-use super::channels::{Channels, MAX_OVERFLOW, SCTP_MAX_BUFFERED};
-use super::gather::{self, HostSocket};
+use super::channels::{Channels, MAX_OVERFLOW};
 use super::path::{self, CandidateType};
-use super::stun::{self, Demux, StunClient};
-use super::{
-    CHAN_HTTP, CHAN_RPC, Cmd, EventSink, FailReason, MAX_MESSAGE, PeerEvent, PeerOptions, Shared,
-};
+use super::{CHAN_HTTP, CHAN_RPC, Cmd, EventSink, FailReason, PeerEvent, PeerOptions, Shared};
 use crate::net::{ifaddrs, sys};
 
 /// str0m has no "failed" ICE state; a pair that stays disconnected this long fails the peer.
@@ -170,35 +164,10 @@ fn end(
     }));
 }
 
-fn random_token(rng: &SystemRandom, len: usize) -> Result<String, ()> {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut bytes = vec![0u8; len];
-    rng.fill(&mut bytes).map_err(|_| ())?;
-    Ok(bytes
-        .iter()
-        .map(|b| ALPHABET[(b & 63) as usize] as char)
-        .collect())
-}
-
-fn build_rtc() -> Result<Rtc, ()> {
-    // str0m would draw ICE credentials from fastrand; the pwd keys MESSAGE-INTEGRITY, so it comes
-    // from aws-lc's CSPRNG (ufrag 24 bits+, pwd 128 bits+ per RFC 8445 §5.3: 8 and 24 chars × 6 bits).
-    let rng = SystemRandom::new();
-    let creds = IceCreds {
-        ufrag: random_token(&rng, 8)?,
-        pass: random_token(&rng, 24)?,
-    };
-    let config = RtcConfig::new()
-        .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
-        // Phase 6 flips this to Dtls13 together with the gateway; until then Pion (DTLS 1.2 only)
-        // negotiates 1.2 through Auto.
-        .set_dtls_version(DtlsVersion::Auto)
-        .set_ice_lite(false)
-        .set_sctp_max_message_size(MAX_MESSAGE as u32)
-        .set_sctp_max_buffered_amount(SCTP_MAX_BUFFERED)
-        .set_local_ice_credentials(creds)
-        .set_stats_interval(Some(STATS_INTERVAL));
-    Ok(config.build(Instant::now()))
+fn build_rtc() -> Result<Rtc, f10_rtc_core::ConfigError> {
+    Ok(f10_rtc_core::f10_rtc_config()?
+        .set_stats_interval(Some(STATS_INTERVAL))
+        .build(Instant::now()))
 }
 
 fn fail_of(err: &RtcError) -> FailReason {

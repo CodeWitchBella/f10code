@@ -309,7 +309,9 @@
           ./f10-rtc-native/Cargo.toml
           ./f10-rtc-native/Cargo.lock
           ./f10-rtc-native/deny.toml
+          ./f10-rtc-native/clippy.toml
           ./f10-rtc-native/crypto
+          ./f10-rtc-native/core
           ./f10-rtc-native/native
         ]) (lib.fileset.maybeMissing ./f10-rtc-native/native/target);
       };
@@ -362,10 +364,22 @@
         "str0m-proto" = "str0m";
         "str0m-aws-lc-rs" = "str0m";
       };
+      # What clippy.toml can't see, over shipped sources (tests build a 1.2 peer on purpose): DTLS
+      # 1.3 only, fingerprint verification never switched off, no str0m/dimpl test seams. Also run
+      # by the gateway's checks; native/tests/guards.rs holds the same list for a plain cargo test.
+      rtcGrepGuard = ''
+        if grep -rnE 'DtlsVersion::(Dtls12|Auto|default\(\))|RtcConfig::default|RtcConfig as Default|set_fingerprint_verification|_internal_test_exports|dangerously_set_rng_seed' \
+            --include='*.rs' core/src native/src crypto/src; then
+          echo "A forbidden str0m/dimpl setting is in a shipped source (see clippy.toml)" >&2
+          exit 1
+        fi
+      '';
 
-      # Host build and every test: crypto vectors, the Pion sidecar interop (the production
-      # sidecar plays the server), str0m interop, STUN, bridge (incl. curl), panic and leak tests;
-      # plus rustfmt, clippy, the committed header being cbindgen's output, and cargo-deny.
+      # Host build and every test: crypto vectors, str0m interop (a gateway-shaped answerer: DTLS
+      # 1.3, tamper and 1.2-only refused), STUN, bridge (incl. curl), panic and leak tests; plus
+      # rustfmt, clippy (clippy.toml bans every str0m DTLS/crypto/fingerprint setter but the one in
+      # core's f10_rtc_config()), the grep above for what clippy can't see, the committed header
+      # being cbindgen's output, and cargo-deny (str0m's features pinned).
       f10-rtc-native-host = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-rtc-native";
         version = rtcNativeVersion;
@@ -387,12 +401,12 @@
         nativeCheckInputs = [ pkgs.curl ];
         dontCargoUseSystemLibs = true;
         env = awsLcEnv // {
-          F10_RTC_PEER = "${f10-rtc-peer}";
           CARGO_NET_OFFLINE = "true";
         };
         preCheck = ''
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --offline -- -D warnings
+          ${rtcGrepGuard}
           (cd native && cbindgen --config cbindgen.toml --output "$TMPDIR/f10_rtc.h" 2>/dev/null)
           diff -u native/include/f10_rtc.h "$TMPDIR/f10_rtc.h" || {
             echo "native/include/f10_rtc.h is stale: run cbindgen (see native/cbindgen.toml)" >&2
@@ -449,7 +463,7 @@
           ${lib.concatStrings (
             lib.mapAttrsToList (abi: triple: ''
               features=$(cargo tree -p f10-rtc-native -e normal,build,features --target ${triple} --offline)
-              if grep -qE 'test-vectors|test-hooks' <<<"$features"; then
+              if grep -qE 'test-vectors|test-hooks|_internal_test_exports' <<<"$features"; then
                 echo "A test-only feature is on in the ${abi} build" >&2
                 exit 1
               fi

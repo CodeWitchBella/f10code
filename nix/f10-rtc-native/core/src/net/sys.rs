@@ -6,13 +6,13 @@ use std::time::Duration;
 
 /// A self-pipe. Both ends live as long as this value, so a wake never writes to a pipe whose read
 /// end is closed (which would raise SIGPIPE in the host app).
-pub(crate) struct WakePipe {
+pub struct WakePipe {
     read: OwnedFd,
     write: OwnedFd,
 }
 
 impl WakePipe {
-    pub(crate) fn new() -> io::Result<Self> {
+    pub fn new() -> io::Result<Self> {
         let mut fds = [0 as libc::c_int; 2];
         // SAFETY: `fds` is a valid two-element buffer.
         if unsafe { new_pipe(&mut fds) } != 0 {
@@ -27,13 +27,13 @@ impl WakePipe {
         Ok(WakePipe { read, write })
     }
 
-    pub(crate) fn wake(&self) {
+    pub fn wake(&self) {
         let byte = 1u8;
         // SAFETY: writes one byte from a valid buffer. A full pipe (EAGAIN) already wakes.
         unsafe { libc::write(self.write.as_raw_fd(), (&byte as *const u8).cast(), 1) };
     }
 
-    pub(crate) fn drain(&self) {
+    pub fn drain(&self) {
         let mut buf = [0u8; 64];
         loop {
             // SAFETY: reads into a valid buffer of the given length.
@@ -45,7 +45,7 @@ impl WakePipe {
         }
     }
 
-    pub(crate) fn read_fd(&self) -> RawFd {
+    pub fn read_fd(&self) -> RawFd {
         self.read.as_raw_fd()
     }
 }
@@ -83,11 +83,7 @@ fn set_flags(fd: RawFd) -> io::Result<()> {
 }
 
 /// Waits until one of `fds` is readable or `timeout` passes; `ready[i]` tells which.
-pub(crate) fn poll_readable(
-    fds: &[RawFd],
-    ready: &mut Vec<bool>,
-    timeout: Duration,
-) -> io::Result<()> {
+pub fn poll_readable(fds: &[RawFd], ready: &mut Vec<bool>, timeout: Duration) -> io::Result<()> {
     let mut pfds: Vec<libc::pollfd> = fds
         .iter()
         .map(|&fd| libc::pollfd {
@@ -114,7 +110,7 @@ pub(crate) fn poll_readable(
 }
 
 /// Asks for a socket receive buffer of `bytes`; the kernel caps it at `net.core.rmem_max`.
-pub(crate) fn set_receive_buffer(fd: RawFd, bytes: libc::c_int) {
+pub fn set_receive_buffer(fd: RawFd, bytes: libc::c_int) {
     // SAFETY: setsockopt on a descriptor the caller owns, with a valid c_int.
     unsafe {
         libc::setsockopt(

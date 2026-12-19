@@ -3,16 +3,16 @@
 use std::ffi::CStr;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-pub(crate) struct Interface {
-    pub(crate) name: String,
-    pub(crate) addr: IpAddr,
-    pub(crate) loopback: bool,
+pub struct Interface {
+    pub name: String,
+    pub addr: IpAddr,
+    pub loopback: bool,
 }
 
 impl Interface {
     /// Whether a host candidate on this address could reach the other device. `loopback` is for
     /// tests on a host without another reachable address.
-    pub(crate) fn is_usable(&self, loopback: bool) -> bool {
+    pub fn is_usable(&self, loopback: bool) -> bool {
         if self.loopback {
             loopback && self.addr.is_loopback()
         } else {
@@ -22,7 +22,7 @@ impl Interface {
 }
 
 /// Every up interface with an IPv4 or IPv6 address, unfiltered.
-pub(crate) fn interfaces() -> std::io::Result<Vec<Interface>> {
+pub fn interfaces() -> std::io::Result<Vec<Interface>> {
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs fills `head` with a list we free below.
     if unsafe { libc::getifaddrs(&mut head) } != 0 {
@@ -69,7 +69,7 @@ pub(crate) fn interfaces() -> std::io::Result<Vec<Interface>> {
 
 /// Addresses that can never reach the other device: the same set the shared TS candidate filter
 /// drops (`isUnreachable` in packages/shared/src/rtc/sdp.ts), plus IPv4-mapped IPv6.
-pub(crate) fn is_unreachable(addr: IpAddr) -> bool {
+pub fn is_unreachable(addr: IpAddr) -> bool {
     match addr {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();
@@ -92,7 +92,7 @@ pub(crate) fn is_unreachable(addr: IpAddr) -> bool {
 
 /// Apple's AWDL and hotspot plumbing interfaces never carry a path to the computer. VPN interfaces
 /// (`utun*`, `tun*`) stay: Tailscale is one.
-pub(crate) fn is_skipped_name(name: &str) -> bool {
+pub fn is_skipped_name(name: &str) -> bool {
     ["awdl", "llw", "ap", "bridge"].iter().any(|p| {
         name.strip_prefix(p)
             .is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit()))

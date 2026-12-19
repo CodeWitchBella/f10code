@@ -1,4 +1,4 @@
-# cargo-deny for what the mobile library links (dev-dependencies excluded): licences, bans and
+# cargo-deny for what the mobile library (and core) links (dev-dependencies excluded): licences, bans and
 # sources. Advisories come from cargo-audit on Cargo.lock (nix/flake.nix), which also covers the
 # dev-dependencies.
 
@@ -27,6 +27,21 @@ deny = [
   { crate = "openssl-sys" },
   { crate = "ring" },
 ]
+
+# str0m with exactly one crypto backend (aws-lc-rs: dimpl over AWS-LC), and never str0m's test exports,
+# which seed dimpl's RNG with a constant (phase-6 research r1 §5).
+[[bans.features]]
+crate = "str0m"
+allow = ["aws-lc-rs"]
+exact = true
+
+[[bans.features]]
+crate = "str0m-proto"
+deny = ["_internal_test_exports", "pii"]
+
+[[bans.features]]
+crate = "is"
+deny = ["_internal_test_exports", "pii"]
 
 [sources]
 unknown-registry = "deny"

@@ -1,5 +1,5 @@
-//! The native peer (DTLS `Auto`) against a str0m answerer pinned to DTLS 1.3 (the phase-6 gateway's
-//! shape) or 1.2, in both DTLS roles, and a tampered fingerprint refused in each.
+//! The native peer (DTLS 1.3 only) against a str0m answerer with the gateway's config, in both DTLS
+//! roles: it connects, a tampered fingerprint is refused, and a 1.2-only answerer is refused.
 
 mod common;
 
@@ -58,14 +58,41 @@ fn dtls13_answerer_passive() {
     connects(DtlsVersion::Dtls13, AnswerSetup::Passive, "Some(DTLS1_3)");
 }
 
-#[test]
-fn dtls12_answerer_active() {
-    connects(DtlsVersion::Dtls12, AnswerSetup::Active, "Some(DTLS1_2)");
+/// A 1.2-only peer never completes a handshake with the 1.3-only phone (r1 §2: each side would time
+/// out after ~30 s), so nothing opens on either side within a window far longer than a loopback
+/// 1.3 connect takes.
+fn refuses_dtls12(setup: AnswerSetup) {
+    let mut native = Native::new();
+    let answerer = Answerer::start(&native.offer(), DtlsVersion::Dtls12, setup);
+    assert_eq!(native.accept(&answerer.answer), F10_OK);
+    let window = std::time::Duration::from_secs(3);
+    assert!(
+        answerer
+            .expect(
+                |e| matches!(e, AEv::Connected(_) | AEv::Open(_) | AEv::Data(..)),
+                window
+            )
+            .is_none(),
+        "{setup:?}"
+    );
+    f10_peer_close(native.handle);
+    let events = native.until_closed();
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Ev::Open(_) | Ev::Msg { .. })),
+        "{setup:?}: {events:?}"
+    );
 }
 
 #[test]
-fn dtls12_answerer_passive() {
-    connects(DtlsVersion::Dtls12, AnswerSetup::Passive, "Some(DTLS1_2)");
+fn dtls12_only_answerer_refused_active() {
+    refuses_dtls12(AnswerSetup::Active);
+}
+
+#[test]
+fn dtls12_only_answerer_refused_passive() {
+    refuses_dtls12(AnswerSetup::Passive);
 }
 
 fn refuses_tampered(version: DtlsVersion, setup: AnswerSetup) {
@@ -101,14 +128,4 @@ fn tampered_dtls13_phone_server() {
 #[test]
 fn tampered_dtls13_phone_client() {
     refuses_tampered(DtlsVersion::Dtls13, AnswerSetup::Passive);
-}
-
-#[test]
-fn tampered_dtls12_phone_server() {
-    refuses_tampered(DtlsVersion::Dtls12, AnswerSetup::Active);
-}
-
-#[test]
-fn tampered_dtls12_phone_client() {
-    refuses_tampered(DtlsVersion::Dtls12, AnswerSetup::Passive);
 }

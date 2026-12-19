@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crypto", "native"]
+members = ["crypto", "core", "native"]
 
 [workspace.package]
 edition = "2024"
