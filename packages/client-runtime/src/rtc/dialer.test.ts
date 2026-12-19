@@ -743,3 +743,144 @@ describe("RtcDialer", () => {
     }),
   );
 });
+
+const LOCAL_OFFER_SDP = [
+  "v=0",
+  "m=application 9 UDP/DTLS/SCTP webrtc-datachannel",
+  "a=candidate:1 1 udp 2130706431 127.0.0.1 50000 typ host",
+  "a=candidate:2 1 udp 2130706430 192.168.1.20 50001 typ host",
+  "",
+].join("\r\n");
+
+/** A peer offering `LOCAL_OFFER_SDP` whose DTLS may stall once ICE connects. */
+const makeLocalPeer = Effect.fnUntraced(function* (options: {
+  readonly dtls: "connects" | "stalls" | "slow";
+}) {
+  const base = makePeer();
+  const iceConnected = yield* Queue.unbounded<void>();
+  const peer: RtcPeer = {
+    ...base.peer,
+    createOffer: async () => LOCAL_OFFER_SDP,
+    acceptAnswer:
+      options.dtls === "connects"
+        ? base.peer.acceptAnswer
+        : async (sdp) => {
+            base.applied.push(sdp);
+          },
+    onIceConnected: (listener) => {
+      listener();
+      Queue.offerUnsafe(iceConnected, undefined);
+    },
+    dtlsConnected: () => options.dtls !== "stalls",
+  };
+  return {
+    applied: base.applied,
+    iceConnected,
+    layer: Layer.succeed(RtcPeerFactory, { create: () => peer }),
+  };
+});
+
+/** Plays the environment's gateway on the local transport: one answer per offer. */
+const localGateway = Effect.fnUntraced(function* (
+  environment: RtcKeys,
+  client: RtcKeys,
+  seen: Array<{ readonly topic: string; readonly sdp: string }>,
+) {
+  const offers = yield* Queue.unbounded<{
+    readonly topic: string;
+    readonly body: string;
+    readonly resolve: (reply: string) => void;
+  }>();
+  yield* Effect.gen(function* () {
+    const { topic, body, resolve } = yield* Queue.take(offers);
+    const offer = yield* openOffer(Option.getOrThrow(decodeFrameBody(body)), environment, client);
+    seen.push({ topic, sdp: offer.sdp });
+    const answer = yield* sealAnswer(environment, client, {
+      re: offer.nonce,
+      sdp: yield* answerSdp("local"),
+    });
+    resolve(Base64Url.encode(answer));
+  }).pipe(Effect.forever, Effect.forkChild);
+  return RtcDialer.localSignaling(
+    (topic, body) =>
+      new Promise<string>((resolve) => Queue.offerUnsafe(offers, { topic, body, resolve })),
+  );
+});
+
+/** ntfy must not be touched by a locally signaled dial. */
+const noNtfy = Layer.succeed(
+  HttpClient.HttpClient,
+  HttpClient.make(() => Effect.die("ntfy used")),
+);
+
+describe("RtcDialer signaling transports", () => {
+  it.effect("signals within this machine, keeping loopback candidates, without ntfy", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const seen: Array<{ readonly topic: string; readonly sdp: string }> = [];
+      const signaling = yield* localGateway(environment, client, seen);
+      const { applied, layer } = yield* makeLocalPeer({ dtls: "connects" });
+      yield* RtcDialer.dial({ environmentId: ENV, pins, keys: client, query: "", signaling }).pipe(
+        Effect.provide([noNtfy, layer]),
+      );
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.topic).toBe(DEVICE_MAILBOX);
+      expect(seen[0]!.sdp).toContain(" 127.0.0.1 50000 typ host");
+      expect(seen[0]!.sdp).toContain(" 192.168.1.20 50001 typ host");
+      expect(applied).toEqual([yield* answerSdp("local")]);
+    }),
+  );
+
+  it.effect("a gateway that drops the offer is no answer", () =>
+    Effect.gen(function* () {
+      const { client, pins } = yield* makeParties;
+      const signaling = RtcDialer.localSignaling(async () => null);
+      const error = yield* RtcDialer.dial({
+        environmentId: ENV,
+        pins,
+        keys: client,
+        query: "",
+        signaling,
+      }).pipe(
+        Effect.flip,
+        Effect.provide([noNtfy, (yield* makeLocalPeer({ dtls: "connects" })).layer]),
+      );
+      expect(error).toMatchObject({ reason: "no_answer", stage: "answer" });
+    }),
+  );
+
+  it.effect("tells a DTLS handshake that stalls after ICE connects from a dead path", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      const dialWith = (dtls: "stalls" | "slow") =>
+        Effect.gen(function* () {
+          const signaling = yield* localGateway(environment, client, []);
+          const peer = yield* makeLocalPeer({ dtls });
+          const dialing = yield* RtcDialer.dial({
+            environmentId: ENV,
+            pins,
+            keys: client,
+            query: "",
+            signaling,
+          }).pipe(Effect.flip, Effect.provide([noNtfy, peer.layer]), Effect.forkChild);
+          yield* Queue.take(peer.iceConnected);
+          yield* TestClock.adjust("5 seconds");
+          return dialing;
+        });
+
+      const error = yield* Fiber.join(yield* dialWith("stalls"));
+      expect(error).toMatchObject({ reason: "dtls_stalled" });
+      expect(rtcDialConnectionError(error, "desk")).toMatchObject({
+        _tag: "ConnectionTransientError",
+        reason: "transport",
+        hop: "device",
+      });
+
+      // DTLS finished but the channel is slow to open: not a stall; the connect window decides.
+      const slow = yield* dialWith("slow");
+      expect(slow.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust("10 seconds");
+      expect(yield* Fiber.join(slow)).toMatchObject({ reason: "peer_failed" });
+    }),
+  );
+});

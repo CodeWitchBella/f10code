@@ -5,23 +5,30 @@ import type {
   AuthCreatePairingCredentialInput,
   AuthRevokeClientSessionInput,
   AuthRevokePairingLinkInput,
+  AuthSessionId,
+  RtcCreatePairingLinkInput,
+  RtcGatewaySettingsPatch,
+  RtcGatewayStatus,
+  RtcSignalingStatus,
 } from "@t3tools/contracts";
 import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom } from "effect/reactivity";
 
-import { connectionHttpUnavailable } from "../connection/model.ts";
+import { connectionHttpUnavailable, type PreparedConnection } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { type RtcAuthClient, RtcAuthUnavailable } from "../rtc/authClient.ts";
 import { requestGuarded, subscribe } from "../rpc/client.ts";
 import { executeConnectedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import {
   createEnvironmentCommand,
+  createEnvironmentQueryAtomFamily,
   createEnvironmentRpcCommand,
-  createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -103,6 +110,67 @@ const overSocketWithoutHttp = Effect.fn("clientRuntime.state.auth.overSocketWith
   },
 );
 
+const isRtcRoute = (supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"]) =>
+  supervisor.target._tag === "RtcConnectionTarget";
+
+/**
+ * On an RTC route the environment's gateway manages access, over the current peer's "f10-auth"
+ * channel; Node never sees it. Other routes (upstream servers, dev direct) keep Node's RPC/HTTP.
+ */
+const viaGatewayOr = Effect.fn("clientRuntime.state.auth.viaGatewayOr")(function* <A, E1, E2, R2>(
+  gateway: (auth: RtcAuthClient) => Effect.Effect<A, E1>,
+  node: Effect.Effect<A, E2, R2>,
+) {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  if (!isRtcRoute(supervisor)) return yield* node;
+  const auth = gatewayAuthOf(yield* SubscriptionRef.get(supervisor.prepared));
+  if (Option.isNone(auth)) return yield* new RtcAuthUnavailable({ reason: "not_connected" });
+  return yield* gateway(auth.value);
+});
+
+const viaGateway = <A, E>(gateway: (auth: RtcAuthClient) => Effect.Effect<A, E>) =>
+  viaGatewayOr(gateway, Effect.fail(new RtcAuthUnavailable({ reason: "no_gateway" })));
+
+const gatewayAuthOf = (prepared: Option.Option<PreparedConnection>) =>
+  Option.flatMapNullishOr(prepared, (current) => current.rtcHttp?.auth);
+
+/** `viaGatewayOr` for a stream: on an RTC route it subscribes again on each new session. */
+const followGatewayOr = <A, E1, E2, R2>(
+  gateway: (auth: RtcAuthClient) => Stream.Stream<A, E1>,
+  node: Stream.Stream<A, E2, R2>,
+): Stream.Stream<A, E1 | E2, R2 | EnvironmentSupervisor.EnvironmentSupervisor> =>
+  Stream.unwrap(
+    Effect.gen(function* () {
+      const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+      if (!isRtcRoute(supervisor)) return node as Stream.Stream<A, E1 | E2, R2>;
+      return SubscriptionRef.changes(supervisor.session).pipe(
+        Stream.switchMap((session) =>
+          Option.isNone(session)
+            ? Stream.empty
+            : Stream.unwrap(
+                Effect.map(SubscriptionRef.get(supervisor.prepared), (prepared) =>
+                  Option.match(gatewayAuthOf(prepared), {
+                    onNone: (): Stream.Stream<A, E1> => Stream.empty,
+                    onSome: gateway,
+                  }),
+                ),
+              ),
+        ),
+      );
+    }),
+  );
+
+const gatewayAccessChanges = (auth: RtcAuthClient) =>
+  auth
+    .subscribe("access.subscribe")
+    .pipe(
+      Stream.map((update): AuthAccessStreamEvent =>
+        update._tag === "Initial"
+          ? { version: 1, revision: 0, type: "snapshot", payload: update.value }
+          : update.value,
+      ),
+    );
+
 /** Access management runs on the chosen environment with this client's own session there. */
 export function createAuthEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
@@ -123,65 +191,110 @@ export function createAuthEnvironmentAtoms<R, E>(
       label: "environment-data:server:auth-revoke-pairing-link",
       tag: WS_METHODS.authRevokePairingLink,
       execute: (input: AuthRevokePairingLinkInput) =>
-        overSocketWithoutHttp(
-          requestGuarded(WS_METHODS.authRevokePairingLink, input),
-          executeConnectedEnvironmentHttpRequest({
-            group: "auth",
-            method: "POST",
-            url: (urls) => urls.revokePairingLink(),
-            timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-            request: ({ client, headers }) => client.revokePairingLink({ headers, payload: input }),
-          }),
+        viaGatewayOr(
+          (auth) => auth.request("pairing.revoke", { pairingLinkId: input.id }),
+          overSocketWithoutHttp(
+            requestGuarded(WS_METHODS.authRevokePairingLink, input),
+            executeConnectedEnvironmentHttpRequest({
+              group: "auth",
+              method: "POST",
+              url: (urls) => urls.revokePairingLink(),
+              timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+              request: ({ client, headers }) =>
+                client.revokePairingLink({ headers, payload: input }),
+            }),
+          ),
         ),
     }),
     revokeClient: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:auth-revoke-client",
       tag: WS_METHODS.authRevokeClient,
       execute: (input: AuthRevokeClientSessionInput) =>
-        overSocketWithoutHttp(
-          requestGuarded(WS_METHODS.authRevokeClient, input),
-          executeConnectedEnvironmentHttpRequest({
-            group: "auth",
-            method: "POST",
-            url: (urls) => urls.revokeClient(),
-            timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-            request: ({ client, headers }) => client.revokeClient({ headers, payload: input }),
-          }),
+        viaGatewayOr(
+          (auth) => auth.request("device.revoke", { sessionId: input.sessionId }),
+          overSocketWithoutHttp(
+            requestGuarded(WS_METHODS.authRevokeClient, input),
+            executeConnectedEnvironmentHttpRequest({
+              group: "auth",
+              method: "POST",
+              url: (urls) => urls.revokeClient(),
+              timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+              request: ({ client, headers }) => client.revokeClient({ headers, payload: input }),
+            }),
+          ),
         ),
     }),
     revokeOtherClients: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:auth-revoke-other-clients",
       tag: WS_METHODS.authRevokeOtherClients,
       execute: (input) =>
-        overSocketWithoutHttp(
-          requestGuarded(WS_METHODS.authRevokeOtherClients, input),
-          executeConnectedEnvironmentHttpRequest({
-            group: "auth",
-            method: "POST",
-            url: (urls) => urls.revokeOtherClients(),
-            timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-            request: ({ client, headers }) => client.revokeOtherClients({ headers }),
-          }),
+        viaGatewayOr(
+          (auth) => auth.request("device.revokeOthers", {}),
+          overSocketWithoutHttp(
+            requestGuarded(WS_METHODS.authRevokeOtherClients, input),
+            executeConnectedEnvironmentHttpRequest({
+              group: "auth",
+              method: "POST",
+              url: (urls) => urls.revokeOtherClients(),
+              timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+              request: ({ client, headers }) => client.revokeOtherClients({ headers }),
+            }),
+          ),
         ),
+    }),
+    /** Renames a device in the gateway's list: any with `access:write`, else only this one. */
+    renameDevice: createEnvironmentCommand(runtime, {
+      label: "environment-data:server:auth-rename-device",
+      execute: (input: { readonly sessionId: AuthSessionId; readonly label: string }) =>
+        viaGateway((auth) => auth.request("device.rename", input)),
     }),
     /** End-to-end encrypted pairing: the link carries the code in its fragment, never to a host. */
     rtcCreatePairingLink: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:rtc-create-pairing-link",
       tag: WS_METHODS.rtcCreatePairingLink,
+      execute: (input: RtcCreatePairingLinkInput) =>
+        viaGatewayOr(
+          (auth) => auth.request("pairing.create", input),
+          requestGuarded(WS_METHODS.rtcCreatePairingLink, input),
+        ),
     }),
     rtcTestSignaling: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:rtc-test-signaling",
       tag: WS_METHODS.rtcTestSignaling,
+      execute: (input) =>
+        viaGatewayOr(
+          (auth) => auth.request("settings.test", {}),
+          requestGuarded(WS_METHODS.rtcTestSignaling, input),
+        ),
     }),
-    rtcStatus: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    /** On an RTC route, the gateway's status: fence level, warnings and its version too. */
+    rtcStatus: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:rtc-status",
-      tag: WS_METHODS.rtcSubscribeStatus,
       idleTtlMs: 0,
+      subscribe: (_input: object) =>
+        followGatewayOr(
+          (auth) =>
+            auth
+              .subscribe("status.subscribe")
+              .pipe(Stream.map((update): RtcGatewayStatus | RtcSignalingStatus => update.value)),
+          subscribe(WS_METHODS.rtcSubscribeStatus, {}),
+        ),
+    }),
+    /** The gateway's remote access settings (RTC routes only). */
+    gatewaySettings: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:rtc-gateway-settings",
+      execute: (_input: null) => viaGateway((auth) => auth.request("settings.get", {})),
+    }),
+    /** Answers the settings as saved. */
+    updateGatewaySettings: createEnvironmentCommand(runtime, {
+      label: "environment-data:server:rtc-gateway-settings-update",
+      execute: (input: RtcGatewaySettingsPatch) =>
+        viaGateway((auth) => auth.request("settings.update", input)),
     }),
     accessChanges: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:auth-access-changes",
       subscribe: (_input: null) =>
-        subscribe(WS_METHODS.subscribeAuthAccess, {}).pipe(
+        followGatewayOr(gatewayAccessChanges, subscribe(WS_METHODS.subscribeAuthAccess, {})).pipe(
           Stream.mapAccum(() => EMPTY_AUTH_ACCESS_SNAPSHOT, projectAuthAccessSnapshot),
         ),
     }),
