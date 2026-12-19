@@ -96,6 +96,18 @@ const isUnreachable = (address: Address): boolean => {
   );
 };
 
+const isLoopback = (address: Address): boolean =>
+  address.family === "ipv4"
+    ? address.octets[0] === 127
+    : address.family === "ipv6" &&
+      address.groups.slice(0, 7).every((group) => group === 0) &&
+      address.groups[7] === 1;
+
+/** `allowLoopback`: keep loopback candidates, first. Only for a session signaled within this machine. */
+export interface RtcCandidateOptions {
+  readonly allowLoopback?: boolean | undefined;
+}
+
 /**
  * Host candidates in order of use: 0 LAN, CGNAT/Tailscale, public IPv4 and mDNS names; 1 other
  * IPv6 (global, ULA); 2 likely virtual bridges.
@@ -128,7 +140,11 @@ interface Candidate {
   readonly key: string;
 }
 
-const parseCandidate = (raw: string, index: number): Candidate | undefined => {
+const parseCandidate = (
+  raw: string,
+  index: number,
+  allowLoopback: boolean,
+): Candidate | undefined => {
   // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type>
   //   [raddr <address> rport <port>] [extensions…]
   const [foundation, component, transport, priority, host, port, typ, type, ...rest] = raw
@@ -147,7 +163,8 @@ const parseCandidate = (raw: string, index: number): Candidate | undefined => {
     return undefined;
   }
   const address = parseAddress(host);
-  if (address === undefined || isUnreachable(address)) return undefined;
+  if (address === undefined) return undefined;
+  if (isUnreachable(address) && !(allowLoopback && isLoopback(address))) return undefined;
   // Peers need no `generation`, `ufrag` (the SDP's ice-ufrag applies), `network-id` or
   // `network-cost`; Pion, Chrome and Firefox parse every extension as optional.
   const related =
@@ -177,6 +194,7 @@ const ranked = (candidates: ReadonlyArray<Candidate>): Array<Candidate> => {
   const sorted = [...candidates].sort(byPriority);
   const hosts = sorted.filter((candidate) => candidate.type === "host");
   const prefixes = new Set<string>();
+  const loopback = hosts.filter((host) => isLoopback(host.address));
   const tiers: [Array<Candidate>, Array<Candidate>, Array<Candidate>, Array<Candidate>] = [
     [],
     [],
@@ -184,6 +202,7 @@ const ranked = (candidates: ReadonlyArray<Candidate>): Array<Candidate> => {
     [],
   ];
   for (const host of hosts) {
+    if (isLoopback(host.address)) continue;
     const prefix =
       host.address.family === "ipv6" ? host.address.groups.slice(0, 4).join(":") : undefined;
     const extra = prefix !== undefined && prefixes.has(prefix);
@@ -191,6 +210,7 @@ const ranked = (candidates: ReadonlyArray<Candidate>): Array<Candidate> => {
     tiers[extra ? 3 : hostTier(host.address)].push(host);
   }
   return [
+    ...loopback,
     ...sorted.filter((candidate) => candidate.type === "srflx"),
     ...sorted.filter((candidate) => candidate.type === "relay"),
     ...tiers.flatMap((tier) =>
@@ -212,14 +232,18 @@ const jsonBytes = (text: string) => utf8.encode(JSON.stringify(text)).length - 2
  * attributes peers don't need, as many as `limit` allows in the order `ranked` gives. Lines keep
  * their SDP positions.
  */
-export const filterCandidates = (sdp: string, limit: RtcCandidateLimit): string => {
+export const filterCandidates = (
+  sdp: string,
+  limit: RtcCandidateLimit,
+  options?: RtcCandidateOptions,
+): string => {
   const newline = sdp.includes("\r\n") ? "\r\n" : "\n";
   const lines = sdp.split(/\r?\n/);
   const seen = new Set<string>();
   const candidates: Array<Candidate> = [];
   lines.forEach((line, index) => {
     if (!line.startsWith("a=candidate:")) return;
-    const candidate = parseCandidate(line, index);
+    const candidate = parseCandidate(line, index, options?.allowLoopback === true);
     // Another line with the same address and port adds nothing.
     if (candidate === undefined || seen.has(candidate.key)) return;
     seen.add(candidate.key);
@@ -253,9 +277,15 @@ export const filterCandidates = (sdp: string, limit: RtcCandidateLimit): string 
  * The payload with as many of its SDP's candidates as fit one ntfy body next to everything
  * else in it. Measured as JSON.stringify writes it, which is what sealing encodes.
  */
-export const fitSdp = <P extends { readonly sdp: string }>(payload: P): P => {
+export const fitSdp = <P extends { readonly sdp: string }>(
+  payload: P,
+  options?: RtcCandidateOptions,
+): P => {
   const others = utf8.encode(JSON.stringify({ ...payload, sdp: "" })).length;
-  return { ...payload, sdp: filterCandidates(payload.sdp, { bytes: MAX_PAYLOAD_BYTES - others }) };
+  return {
+    ...payload,
+    sdp: filterCandidates(payload.sdp, { bytes: MAX_PAYLOAD_BYTES - others }, options),
+  };
 };
 
 /**
