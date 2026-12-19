@@ -101,3 +101,64 @@ fn remote_session_never_uses_loopback() {
         "a check went to loopback"
     );
 }
+
+/// An interface going away mid-session (Wi-Fi drops): the gateway's next send from the vanished
+/// address fails and the address no longer binds, so its socket and candidates are dropped within
+/// a consent-check interval, and the peer lives on. (How soon data flows again is up to the
+/// controlling client renominating: Chromium ~4 s, p1 §2.2; a str0m client ~23 s.) Runs itself
+/// again inside `unshare -rn` with two dummy interfaces.
+///
+/// Run: `cargo test -p f10-gateway --test loopback -- --ignored address_leaving`.
+#[test]
+#[ignore = "needs unshare -rn and ip (user and network namespaces)"]
+fn address_leaving_the_host_is_invalidated() {
+    use std::process::Command;
+    use std::time::Instant;
+
+    const NAME: &str = "address_leaving_the_host_is_invalidated";
+    if std::env::var_os("F10_TEST_IN_NETNS").is_none() {
+        let status = Command::new("unshare")
+            .args(["-rn", "--"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", NAME, "--nocapture"])
+            .env("F10_TEST_IN_NETNS", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let ip = |args: &str| {
+        let ok = Command::new("ip")
+            .args(args.split(' '))
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "ip {args}");
+    };
+    ip("link set lo up");
+    for (dev, addr) in [("wifi0", "10.99.0.1/24"), ("wifi1", "10.98.0.1/24")] {
+        ip(&format!("link add {dev} type dummy"));
+        ip(&format!("addr add {addr} dev {dev}"));
+        ip(&format!("link set {dev} up"));
+    }
+    let (mut gw, mut client, open) = connect(
+        ClientOpts::new("10.98.0.1".parse().unwrap()),
+        options(Reach::Remote),
+    );
+    assert!(open, "{:?} / {:?}", gw.events, client.events);
+    assert_eq!(gateway_addrs(&gw.answer()).len(), 2);
+
+    assert_eq!(gw.peer.fds().len(), 2);
+    ip("link del wifi0");
+    let start = Instant::now();
+    assert!(pump(
+        &mut gw,
+        &mut client,
+        Duration::from_secs(5),
+        |g, _| { g.peer.stats().invalidated == 1 }
+    ));
+    eprintln!("invalidated after {:?}", start.elapsed());
+    assert_eq!(gw.peer.fds().len(), 1);
+    assert_eq!(gw.peer.stats().invalidated, 1, "{:?}", gw.peer.stats());
+    assert_eq!(gw.ended(), None);
+}

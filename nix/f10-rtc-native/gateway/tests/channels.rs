@@ -25,7 +25,7 @@ fn connected() -> (Gw, Client) {
 #[test]
 fn only_exact_labels_one_of_each() {
     let (mut gw, mut client) = connected();
-    for (label, protocol, ordered) in [
+    let ids: Vec<_> = [
         ("F10-AUTH", "", true),
         ("f10-auth ", "", true),
         ("rpc", "", true),
@@ -35,12 +35,23 @@ fn only_exact_labels_one_of_each() {
         ("f10-auth", "", true),
         ("f10-auth", "", true),
         ("http", "", true),
-    ] {
-        client.open(label, protocol, ordered);
-    }
-    // Seven refused: the gateway closes each, the client sees the close.
+    ]
+    .into_iter()
+    .map(|(label, protocol, ordered)| client.open(label, protocol, ordered))
+    .collect();
+    // Only the 7th (exact f10-auth) and the 9th (http) are kept; the gateway closes the rest.
+    let refused: Vec<_> = [0, 1, 2, 3, 4, 5, 7].map(|i| ids[i]).into();
+    let closed = |c: &Client| -> Vec<_> {
+        c.events
+            .iter()
+            .filter_map(|e| match e {
+                CEv::Close(id) => Some(*id),
+                _ => None,
+            })
+            .collect()
+    };
     assert!(
-        pump(&mut gw, &mut client, WINDOW, |g, c| c.closes() == 7
+        pump(&mut gw, &mut client, WINDOW, |g, c| closed(c).len() == 7
             && g.opened().len() == 3),
         "{:?} / {:?}",
         gw.opened(),
@@ -49,8 +60,13 @@ fn only_exact_labels_one_of_each() {
     pump(&mut gw, &mut client, Duration::from_millis(200), |_, _| {
         false
     });
+    let got = closed(&client);
+    assert!(got.len() == refused.len() && refused.iter().all(|id| got.contains(id)));
     assert_eq!(gw.opened(), [Chan::Rpc, Chan::Auth, Chan::Http]);
-    assert_eq!(client.closes(), 7);
+    assert!(client.send(ids[6], true, b"auth"));
+    assert!(pump(&mut gw, &mut client, WINDOW, |g, _| !g
+        .messages(Chan::Auth)
+        .is_empty()));
     assert_eq!(gw.ended(), None);
 }
 
