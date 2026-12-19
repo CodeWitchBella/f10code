@@ -265,13 +265,12 @@ code but no build yet, so its RTC routes report unsupported.
   read-aloud audio and WebViews can only load URLs, so the native library listens on `127.0.0.1`
   ([`bridge/mod.rs`](../../nix/f10-rtc-native/native/src/bridge/mod.rs), JS side
   [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts)) and forwards each load to the
-  route's executor. Any app on the phone can reach loopback, so a request needs a registered random
-  secret as its first path segment, the exact `Host`, GET/HEAD and a read-only path; the app's own
-  requests never use it. Secrets are grants: one per environment (`env`), one per HTML render
-  confined to its asset prefix (`render`), and for the EPUB reader a long-lived statics grant plus
-  one per book that only the reader page may read. Only the reader's grants get CORS (its sandbox
-  has an opaque origin); the server's wildcard CORS is stripped everywhere else, or any web page
-  could read the bridge.
+  route's executor. Any app on the phone can reach loopback, so the bridge refuses every request
+  that doesn't carry a registered random secret; the app's own requests never use it. Only the
+  EPUB reader's grants get CORS (its sandbox has an opaque origin); the server's wildcard CORS is
+  stripped everywhere else, or any web page could read the bridge. See
+  [`bridge/mod.rs`](../../nix/f10-rtc-native/native/src/bridge/mod.rs) and
+  [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts) for the checks and grant kinds.
 - **The port is held for the process.** The bridge serves only while the app is in the foreground
   with an RTC route attached. Otherwise it is paused (connections
   close, new ones are accepted and closed unread) instead of unbinding: another app could bind a
@@ -280,9 +279,9 @@ code but no build yet, so its RTC routes report unsupported.
 - **No bridge URL may leave the app.** `tryOpenExternalUrl`/`tryOpenWebLink` refuse them
   ([`openExternalUrl.ts`](../../apps/mobile/src/lib/openExternalUrl.ts)), so "Open in browser" is
   hidden for bridge files; Save/Share copy the bytes instead. Nothing logs paths or secrets.
-- **One bridge owner per JS runtime.** `bridgeStart` is called once per runtime; a start from a new
-  runtime (a reload) unregisters every secret of the old one, so reloads don't exhaust the secret
-  table and the old runtime's in-flight requests end.
+- **One bridge owner per JS runtime.** Each runtime's module instance is one owner; every resume
+  calls `bridgeStart` again under it. A start from a new owner (a reload) unregisters every secret
+  of the old one and ends its in-flight requests, so reloads don't exhaust the secret table.
 - **Dials happen only in the foreground.** The `RtcDialGate` ([`nativeRtcLayer.ts`](../../apps/mobile/src/rtc/nativeRtcLayer.ts),
   [`dialInForeground`](../../packages/client-runtime/src/rtc/dialer.ts)) cancels a dial the app
   leaves for the background and starts a fresh one on return, without counting a failure: iOS

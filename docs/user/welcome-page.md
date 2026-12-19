@@ -32,7 +32,7 @@ On a computer that can run [VM threads](./vm-threads.md), **VMs** shows whether 
 
 ## Phone
 
-Select **Set up** and scan the QR code to get the T3 Code app for iOS or Android. Then pair it with this computer:
+The F10 Code mobile app isn't published yet. If you built it yourself, pair it with this computer:
 
 1. Press **Open Sharing & access**. Your phone must be able to reach this computer over the network: in the desktop app, turn on **Network access** there, which restarts the app. If you started the server from a terminal, start it with `--lan`.
 2. Under **Authorized clients**, press **Create link** to show its QR code. Close Settings to get back to the Welcome page.

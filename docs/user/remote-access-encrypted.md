@@ -125,7 +125,7 @@ A paired device stays paired as long as it connects at least once every 30 days.
 
 The Android app connects over encrypted connections too. The iOS app can't yet. The F10 Code mobile app isn't published yet, so this applies to builds you make yourself.
 
-**Pair** in the app: open **Add environment**, then scan the QR code from **Pair a device…** or paste the link. Opening the link from another app (a browser, chat or email) doesn't start pairing in F10 Code, on purpose: another app could claim the link and take the code. The link expires five minutes after you create it; if pairing gets no answer, create a new one.
+**Pair** in the app: open **Add environment**, then scan the QR code from **Pair a device…** or paste the link. Opening the link from another app (a browser, chat or email) doesn't start pairing in F10 Code, on purpose: another app could claim the link and take the code. A link from **Pair a device…** expires after five minutes; if pairing gets no answer, create a new one.
 
 **What works**: threads, chat and terminals; images, attachments, file previews and downloads, video and audio (with seeking), PDFs, EPUB books, uploads, HTML renders, and read aloud. HTML attachments show without running their scripts.
 
@@ -133,7 +133,7 @@ The Android app connects over encrypted connections too. The iOS app can't yet. 
 
 **Networks**: the app connects again by itself when you switch between Wi-Fi and mobile data, and when you come back to it after it was in the background; it doesn't connect while in the background. Mobile networks often put phones behind carrier-grade or symmetric NAT, which blocks direct connections, and there is no relay to fall back on. If it fails on mobile data, use the same Wi-Fi as the computer, a VPN that reaches it such as Tailscale, or public IPv6 on the computer's network.
 
-**Revoked, Pair again, Remove**: a phone removed on the computer shows "This device was removed from …" with **Pair again** beside the environment's **Remove**. **Pair again** opens the same scan-or-paste screen for a new link; **Remove** deletes the environment and its keys from the phone.
+**If the computer removes this phone**, the app says so. Choose **Pair again** to scan or paste a new link, or **Remove** to delete the environment and its keys from the phone.
 
 **Keys stay on this phone.** They are kept in the phone's secure storage, left out of backups and device-to-device transfers, and never leave the app. Moving to a new phone, restoring a backup, clearing the app's data, or uninstalling the Android app means pairing again.
 
