@@ -34,7 +34,7 @@ use crate::signaling::ntfy::{Failure, Ntfy, Publisher, SubEvent, SubStop};
 use crate::signaling::payload::PublicKeys;
 use crate::signaling::replay::ReplayWindows;
 use crate::store::file::{NodeKeys, StateDir};
-use crate::store::{Device, State};
+use crate::store::{Device, Settings, State};
 
 /// Peers hold at most this many UDP sockets (`core::gather`'s cap).
 pub const SOCKETS_PER_PEER: usize = 16;
@@ -1434,7 +1434,7 @@ impl Gateway {
         let url = self
             .state
             .as_ref()
-            .map(|s| s.settings().stun_url.clone())
+            .map(|s| stun_lookup_url(s.settings(), self.policy.remote_clients).to_owned())
             .unwrap_or_default();
         if url != self.stun_url {
             self.stun_url = url.clone();
@@ -1647,6 +1647,16 @@ pub(super) fn slot(chan: Chan) -> usize {
     }
 }
 
+/// The STUN server to keep resolved: none while remote access is off, so an unused default name
+/// is never looked up.
+fn stun_lookup_url(settings: &Settings, remote_clients: bool) -> &str {
+    if remote_clients && settings.remote_ready() {
+        &settings.stun_url
+    } else {
+        ""
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicU64;
@@ -1751,5 +1761,25 @@ mod tests {
         assert!(revoked(&sessions[1]) && revoked(&sessions[2]));
         drop(gateway);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// S15 review F7: no STUN lookups while remote access is off or not set up.
+    #[test]
+    fn stun_is_resolved_only_while_remote_is_on() {
+        let mut s = Settings {
+            remote_enabled: true,
+            ntfy_url: "http://127.0.0.1:1".into(),
+            topic_prefix: "dev".into(),
+            web_app_url: "http://localhost:1".into(),
+            stun_url: "stun:192.0.2.7:3478".into(),
+            ..Settings::default()
+        };
+        assert_eq!(stun_lookup_url(&s, true), "stun:192.0.2.7:3478");
+        assert_eq!(stun_lookup_url(&s, false), "");
+        s.web_app_url.clear();
+        assert_eq!(stun_lookup_url(&s, true), "");
+        s.web_app_url = "http://localhost:1".into();
+        s.remote_enabled = false;
+        assert_eq!(stun_lookup_url(&s, true), "");
     }
 }
