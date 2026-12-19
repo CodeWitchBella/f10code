@@ -17,10 +17,10 @@ import type * as PlatformError from "effect/PlatformError";
  * desktop's fds 3–7 untouched plus its link on fd 8, and talks to Electron main over fd 9. Main
  * only relays the window's sealed signaling frames; it never opens one.
  */
-export const GATEWAY_LINK_FD = 8;
+const GATEWAY_LINK_FD = 8;
 export const GATEWAY_PARENT_FD = 9;
 const PASSED_FDS = "3,4,5,6,7";
-export const FLATPAK_GATEWAY_EXECUTABLE = "/app/libexec/f10-gateway/f10-gateway";
+const FLATPAK_GATEWAY_EXECUTABLE = "/app/libexec/f10-gateway/f10-gateway";
 /** `vp run gateway` links the dev build (with `run --dev`) here. */
 const DEV_GATEWAY_RELATIVE = "packages/host-files/gateway/result/bin/f10-gateway";
 
