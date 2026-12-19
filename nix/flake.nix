@@ -312,6 +312,7 @@
           ./f10-rtc-native/crypto
           ./f10-rtc-native/core
           ./f10-rtc-native/native
+          ./f10-rtc-native/gateway
         ]) (lib.fileset.maybeMissing ./f10-rtc-native/native/target);
       };
       rtcNativeLock = ./f10-rtc-native/Cargo.lock;
@@ -321,14 +322,13 @@
         AWS_LC_SYS_CMAKE_BUILDER = "0";
         AWS_LC_SYS_EXTERNAL_BINDGEN = "0";
       };
-      rustAndroid =
-        (pkgs.extend rust-overlay.overlays.default).rust-bin.stable.${pkgs.rustc.version}.minimal.override
-          {
-            targets = [
-              "aarch64-linux-android"
-              "x86_64-linux-android"
-            ];
-          };
+      rustBin = (pkgs.extend rust-overlay.overlays.default).rust-bin.stable.${pkgs.rustc.version}.minimal;
+      rustAndroid = rustBin.override {
+        targets = [
+          "aarch64-linux-android"
+          "x86_64-linux-android"
+        ];
+      };
       # Unfree NDK, its licence accepted only in this package set.
       androidPkgs = import nixpkgs {
         system = "x86_64-linux";
@@ -363,6 +363,56 @@
         "str0m-proto" = "str0m";
         "str0m-aws-lc-rs" = "str0m";
       };
+      # Writes to `out` the notices of every crate `crate` links for `triples` (proc-macros and
+      # build scripts excluded), from the licence files of their vendored sources. Needs cargo and
+      # the vendored sources set up (cargoSetupHook).
+      rustNotices =
+        {
+          crate,
+          triples,
+          intro,
+          out,
+        }:
+        ''
+          vendor=${rtcNativeVendor}
+          printf '%s\n' ${lib.escapeShellArgs intro} > ${out}
+          missing=""
+          for triple in ${lib.concatStringsSep " " triples}; do
+            cargo tree -p ${crate} -e normal,no-proc-macro --target $triple --offline \
+              --prefix none --format '{p}'
+          done | sed 's/ (\*)$//' | grep -v ' (/' | LC_ALL=C sort -u > "$TMPDIR/linked.txt"
+          while read -r name version; do
+            version=''${version#v}
+            dir="$vendor/$name-$version"
+            source=$name
+            case "$name" in
+              ${lib.concatStrings (
+                lib.mapAttrsToList (crate: from: ''
+                  ${crate}) source=${from}; dir=$(ls -d "$vendor"/${from}-[0-9]*) ;;
+                '') rtcNativeNoticeFallback
+              )}
+            esac
+            # The trailing slash follows the vendor directory's symlink to the crate; REUSE-style
+            # crates keep theirs in LICENSES/.
+            files=$( {
+              find "$dir/" -maxdepth 1 -type f -iregex '.*/\(licen[cs]e\|copying\|notice\|unlicense\)[^/]*'
+              find "$dir/" -mindepth 2 -maxdepth 2 -type f -path '*/LICENSES/*'
+            } | LC_ALL=C sort)
+            if [ -z "$files" ]; then
+              missing="$missing $name"
+              continue
+            fi
+            printf '\n==== %s %s%s ====\n' "$name" "$version" "$([ "$source" = "$name" ] || echo " (licence of $source)")" >> ${out}
+            for file in $files; do
+              printf '\n--- %s ---\n\n' "$(basename "$file")" >> ${out}
+              cat "$file" >> ${out}
+            done
+          done < "$TMPDIR/linked.txt"
+          if [ -n "$missing" ]; then
+            echo "No licence file for:$missing (add it to rtcNativeNoticeFallback in nix/flake.nix with its source)" >&2
+            exit 1
+          fi
+        '';
       # DTLS 1.3 only with fingerprint verification, and every str0m Rtc built by
       # core/src/config.rs (whose `build()` refuses anything else), over the shipped sources in
       # `dirs`; tests build a 1.2 peer on purpose. Grep, not clippy, so cfg'd-out code counts too.
@@ -379,7 +429,14 @@
         fi
       '';
 
-      # Host build and every test: crypto vectors, str0m interop (a gateway-shaped answerer: DTLS
+      rtcShippedSources = [
+        "core/src"
+        "native/src"
+        "crypto/src"
+        "gateway/src"
+      ];
+
+      # Host build and every test (the gateway's have their own check): crypto vectors, str0m interop (a gateway-shaped answerer: DTLS
       # 1.3, tamper and 1.2-only refused), STUN, bridge (incl. curl), panic and leak tests; plus
       # rustfmt, clippy, the DTLS grep above, the committed header being cbindgen's output, and
       # cargo-deny.
@@ -392,7 +449,11 @@
           "-p"
           "f10-rtc-native"
         ];
-        cargoTestFlags = [ "--workspace" ];
+        cargoTestFlags = [
+          "--workspace"
+          "--exclude"
+          "f10-gateway"
+        ];
         # The release profile's fat LTO would make every test binary slow to link.
         checkType = "debug";
         nativeBuildInputs = [
@@ -408,12 +469,8 @@
         };
         preCheck = ''
           cargo fmt --all --check
-          cargo clippy --workspace --all-targets --offline -- -D warnings
-          ${rtcGrepGuard [
-            "core/src"
-            "native/src"
-            "crypto/src"
-          ]}
+          cargo clippy --workspace --exclude f10-gateway --all-targets --offline -- -D warnings
+          ${rtcGrepGuard rtcShippedSources}
           (cd native && cbindgen --config cbindgen.toml --output "$TMPDIR/f10_rtc.h" 2>/dev/null)
           diff -u native/include/f10_rtc.h "$TMPDIR/f10_rtc.h" || {
             echo "native/include/f10_rtc.h is stale: run cbindgen (see native/cbindgen.toml)" >&2
@@ -534,49 +591,15 @@
           mkdir -p $out/include
           cp -r out/lib $out/
           cp native/include/f10_rtc.h $out/include/
-          # The notices of every crate the libraries link (proc-macros and build scripts excluded),
-          # from the licence files of their sources.
-          vendor=${rtcNativeVendor}
-          {
-            echo "Third-party notices for libf10_rtc_native (F10 Code's mobile RTC library)."
-            echo "It links these Rust crates, each under the licence below."
-          } > $out/NOTICES.txt
-          missing=""
-          for triple in ${lib.concatStringsSep " " (lib.attrValues androidAbis)}; do
-            cargo tree -p f10-rtc-native -e normal,no-proc-macro --target $triple --offline \
-              --prefix none --format '{p}'
-          done | sed 's/ (\*)$//' | grep -v ' (/' | LC_ALL=C sort -u > check/linked.txt
-          while read -r name version; do
-            version=''${version#v}
-            dir="$vendor/$name-$version"
-            source=$name
-            case "$name" in
-              ${lib.concatStrings (
-                lib.mapAttrsToList (crate: from: ''
-                  ${crate}) source=${from}; dir=$(ls -d "$vendor"/${from}-[0-9]*) ;;
-                '') rtcNativeNoticeFallback
-              )}
-            esac
-            # The trailing slash follows the vendor directory's symlink to the crate; REUSE-style
-            # crates keep theirs in LICENSES/.
-            files=$( {
-              find "$dir/" -maxdepth 1 -type f -iregex '.*/\(licen[cs]e\|copying\|notice\|unlicense\)[^/]*'
-              find "$dir/" -mindepth 2 -maxdepth 2 -type f -path '*/LICENSES/*'
-            } | LC_ALL=C sort)
-            if [ -z "$files" ]; then
-              missing="$missing $name"
-              continue
-            fi
-            printf '\n==== %s %s%s ====\n' "$name" "$version" "$([ "$source" = "$name" ] || echo " (licence of $source)")" >> $out/NOTICES.txt
-            for file in $files; do
-              printf '\n--- %s ---\n\n' "$(basename "$file")" >> $out/NOTICES.txt
-              cat "$file" >> $out/NOTICES.txt
-            done
-          done < check/linked.txt
-          if [ -n "$missing" ]; then
-            echo "No licence file for:$missing (add it to rtcNativeNoticeFallback in nix/flake.nix with its source)" >&2
-            exit 1
-          fi
+          ${rustNotices {
+            crate = "f10-rtc-native";
+            triples = lib.attrValues androidAbis;
+            intro = [
+              "Third-party notices for libf10_rtc_native (F10 Code's mobile RTC library)."
+              "It links these Rust crates, each under the licence below."
+            ];
+            out = "$out/NOTICES.txt";
+          }}
           runHook postInstall
         '';
         dontStrip = true;
@@ -591,6 +614,208 @@
         '';
       f10-rtc-native-notices = pkgs.runCommand "f10-rtc-native-notices" { } ''
         install -m 0644 ${f10-rtc-native-android}/NOTICES.txt $out
+      '';
+
+      # The auth gateway (nix/f10-rtc-native/gateway), one static musl binary per architecture,
+      # shipped with every install. The official Rust toolchain with the musl targets and nixpkgs'
+      # musl C compilers (pkgsCross's rustPlatform would build rustc from source); the `gateway`
+      # profile with a small aws-lc (research r6); cargo-auditable's dependency list for `audit`.
+      # The build fails unless the binary is static with a build ID and that list.
+      gatewayVersion = (lib.importTOML ./f10-rtc-native/gateway/Cargo.toml).package.version;
+      rustGateway = rustBin.override {
+        targets = [
+          "x86_64-unknown-linux-musl"
+          "aarch64-unknown-linux-musl"
+        ];
+      };
+      gatewayBinary =
+        {
+          name,
+          triple,
+          cc,
+          rebuild ? false,
+        }:
+        let
+          envTriple = lib.toUpper (lib.replaceStrings [ "-" ] [ "_" ] triple);
+          ccTriple = lib.replaceStrings [ "-" ] [ "_" ] triple;
+        in
+        pkgs.stdenv.mkDerivation {
+          inherit name;
+          src = rtcNativeSrc;
+          cargoDeps = rtcNativeVendor;
+          nativeBuildInputs = [
+            rustGateway
+            pkgs.rustPlatform.cargoSetupHook
+            pkgs.cargo-auditable
+            cc
+            pkgs.binutils-unwrapped
+          ];
+          dontCargoUseSystemLibs = true;
+          env =
+            awsLcEnv
+            // {
+              CARGO_NET_OFFLINE = "true";
+              AWS_LC_SYS_SMALL = "1";
+              "CARGO_TARGET_${envTriple}_LINKER" = "${cc.targetPrefix}cc";
+              "CARGO_TARGET_${envTriple}_RUSTFLAGS" = lib.concatStringsSep " " [
+                "-Ctarget-feature=+crt-static"
+                "-Clink-arg=-Wl,--build-id=sha1"
+              ];
+              "CC_${ccTriple}" = "${cc.targetPrefix}cc";
+              "AR_${ccTriple}" = "${cc.targetPrefix}ar";
+            }
+            # A second, otherwise identical derivation for the reproducibility check.
+            // lib.optionalAttrs rebuild { F10_REBUILD = "1"; };
+          buildPhase = ''
+            runHook preBuild
+            export CARGO_HOME=$TMPDIR/cargo-home
+            mkdir -p "$CARGO_HOME"
+            cargo auditable build --offline --locked --profile gateway -p f10-gateway \
+              --bin f10-gateway --target ${triple}
+            runHook postBuild
+          '';
+          installPhase = ''
+            runHook preInstall
+            binary=target/${triple}/gateway/f10-gateway
+            if readelf -lW $binary | grep -q INTERP || readelf -dW $binary | grep -q NEEDED; then
+              echo "f10-gateway (${triple}) is not static" >&2
+              exit 1
+            fi
+            readelf -nW $binary | grep -q 'Build ID' || {
+              echo "f10-gateway (${triple}) has no build ID" >&2
+              exit 1
+            }
+            readelf -SW $binary | grep -q '\.dep-v0' || {
+              echo "f10-gateway (${triple}) has no cargo-auditable dependency list" >&2
+              exit 1
+            }
+            install -m 0755 $binary $out
+            runHook postInstall
+          '';
+          dontFixup = true;
+        };
+      gatewayX64 = {
+        name = "f10-gateway";
+        triple = "x86_64-unknown-linux-musl";
+        cc = pkgs.pkgsStatic.stdenv.cc;
+      };
+      gatewayArm64 = {
+        name = "f10-gateway-arm64";
+        triple = "aarch64-unknown-linux-musl";
+        cc = pkgs.pkgsCross.aarch64-multiplatform-musl.stdenv.cc;
+      };
+      f10-gateway = gatewayBinary gatewayX64;
+      f10-gateway-arm64 = gatewayBinary gatewayArm64;
+
+      # `run --dev` (design §12) for `vp run gateway`: a debug build for the host, never published.
+      f10-gateway-dev = pkgs.rustPlatform.buildRustPackage {
+        pname = "f10-gateway-dev";
+        version = gatewayVersion;
+        src = rtcNativeSrc;
+        cargoLock.lockFile = rtcNativeLock;
+        cargoBuildFlags = [
+          "-p"
+          "f10-gateway"
+          "--bin"
+          "f10-gateway"
+        ];
+        buildFeatures = [ "dev" ];
+        buildType = "debug";
+        doCheck = false;
+        dontCargoUseSystemLibs = true;
+        env = awsLcEnv;
+      };
+
+      f10-gateway-notices = pkgs.stdenv.mkDerivation {
+        name = "f10-gateway-notices";
+        src = rtcNativeSrc;
+        cargoDeps = rtcNativeVendor;
+        nativeBuildInputs = [
+          rustGateway
+          pkgs.rustPlatform.cargoSetupHook
+        ];
+        env.CARGO_NET_OFFLINE = "true";
+        buildPhase = ''
+          export CARGO_HOME=$TMPDIR/cargo-home
+          mkdir -p "$CARGO_HOME"
+          ${rustNotices {
+            crate = "f10-gateway";
+            triples = [
+              gatewayX64.triple
+              gatewayArm64.triple
+            ];
+            intro = [
+              "Third-party notices for f10-gateway (F10 Code's auth gateway)."
+              "It links these Rust crates, each under the licence below."
+            ];
+            out = "$out";
+          }}
+        '';
+        dontInstall = true;
+        dontFixup = true;
+      };
+
+      # The gateway's tests (with and without `dev`), rustfmt, clippy, the DTLS grep and cargo-deny;
+      # then the release binaries: x86_64 refuses `run --dev` as an unknown flag (exit 2), and each
+      # architecture builds bit for bit the same twice.
+      gatewayTests = pkgs.rustPlatform.buildRustPackage {
+        pname = "f10-gateway-tests";
+        version = gatewayVersion;
+        src = rtcNativeSrc;
+        cargoLock.lockFile = rtcNativeLock;
+        cargoBuildFlags = [
+          "-p"
+          "f10-gateway"
+        ];
+        cargoTestFlags = [
+          "-p"
+          "f10-gateway"
+        ];
+        buildType = "debug";
+        checkType = "debug";
+        nativeBuildInputs = [
+          pkgs.clippy
+          pkgs.rustfmt
+          pkgs.cargo-deny
+        ];
+        dontCargoUseSystemLibs = true;
+        env = awsLcEnv // {
+          CARGO_NET_OFFLINE = "true";
+        };
+        preCheck = ''
+          cargo fmt --all --check
+          cargo clippy -p f10-gateway --all-targets --offline -- -D warnings
+          cargo clippy -p f10-gateway --all-targets --features dev --offline -- -D warnings
+          ${rtcGrepGuard rtcShippedSources}
+          cargo deny --offline check bans licenses sources
+          cargo test -p f10-gateway --features dev --offline
+        '';
+        installPhase = "touch $out";
+      };
+      gatewayCheck = pkgs.runCommand "f10-gateway-check" { } ''
+        ${f10-gateway} --version
+        set +e
+        ${f10-gateway} run --dev --link-fd 8 --state s --node-state n -- true 2>stderr
+        code=$?
+        set -e
+        if [ $code != 2 ] || ! grep -q 'unknown flag --dev' stderr; then
+          cat stderr
+          echo "The release gateway must refuse run --dev as an unknown flag (exit $code)" >&2
+          exit 1
+        fi
+        ${lib.concatMapStrings
+          (arch: ''
+            cmp ${gatewayBinary arch} ${gatewayBinary (arch // { rebuild = true; })} || {
+              echo "${arch.name} is not reproducible" >&2
+              exit 1
+            }
+          '')
+          [
+            gatewayX64
+            gatewayArm64
+          ]
+        }
+        echo ${gatewayTests} > $out
       '';
 
       # RustSec advisories that don't apply to the binaries, each with the reason.
@@ -688,12 +913,19 @@
         inherit f10-rtc-native-host f10-rtc-native-android f10-rtc-native-notices;
         f10-rtc-native-arm64-v8a = rtcNativeArchive "arm64-v8a";
         f10-rtc-native-x86_64 = rtcNativeArchive "x86_64";
+        inherit
+          f10-gateway
+          f10-gateway-arm64
+          f10-gateway-dev
+          f10-gateway-notices
+          ;
       };
 
       checks.x86_64-linux.f10-rtc-peer-notices = rtcPeerNotices;
       checks.x86_64-linux.f10-rtc-native = f10-rtc-native-host;
       checks.x86_64-linux.f10-rtc-native-android = f10-rtc-native-android;
       checks.x86_64-linux.f10-rtc-native-audit = rtcNativeAudit;
+      checks.x86_64-linux.f10-gateway = gatewayCheck;
 
       checks.x86_64-linux.f10-rtc-peer = rtcPeerModule {
         pname = "f10-rtc-peer-check";

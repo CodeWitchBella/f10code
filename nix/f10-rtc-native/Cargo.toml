@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crypto", "core", "native"]
+members = ["crypto", "core", "native", "gateway"]
 
 [workspace.package]
 edition = "2024"
@@ -16,6 +16,13 @@ codegen-units = 1
 # entry point catches unwinds.
 panic = "unwind"
 debug = 0
+
+# The gateway binary (`--profile gateway`): faster than `s` for ~1 MB more; the derivation sets
+# AWS_LC_SYS_SMALL=1 (research r6, recommendation b). `release` stays the phone's.
+[profile.gateway]
+inherits = "release"
+opt-level = 3
+strip = "symbols"
 
 [profile.dev]
 panic = "unwind"
