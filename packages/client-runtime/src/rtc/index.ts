@@ -4,3 +4,7 @@ export { openEnvironmentWebSocket, RtcHttpBridge, type RtcHttpLink } from "./htt
 export type { RtcHttpExecutor, RtcResponseFactory } from "./httpExecutor.ts";
 /** @public */
 export { makeStreamResponse } from "./streamResponse.ts";
+/** @public */
+export { type RtcAuthClient, RtcAuthUnavailable, type RtcAuthUpdate } from "./authClient.ts";
+/** @public */
+export { localSignaling, type RtcSignalingTransport } from "./dialer.ts";

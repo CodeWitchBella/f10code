@@ -1,10 +1,11 @@
 // An RTC route's HTTP: the current peer's executor, whether HTTP is usable, and a `fetch` for URLs
-// under the route's base URL; also the current peer's network path. First-party requests call it directly; the host's bridge (the web
+// under the route's base URL; also the current peer's network path and its "f10-auth" client. First-party requests call it directly; the host's bridge (the web
 // Service Worker) serves the browser's own loads (img, video, frames) from the same executor.
 import type { EnvironmentId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Option from "effect/Option";
 
+import { makeRtcAuthLink, type RtcAuthClient } from "./authClient.ts";
 import {
   makeRtcHttpExecutor,
   type RtcHttpBody,
@@ -64,6 +65,8 @@ export interface RtcHttpLink {
   /** How the open peer reaches the environment; undefined until read, or when it can't be told. */
   readonly path: () => RtcPath | undefined;
   readonly subscribe: (listener: () => void) => () => void;
+  /** Access management with the environment's gateway, on the current peer. */
+  readonly auth: RtcAuthClient;
 }
 
 /** After the first path read on attach; one more read, not polling. */
@@ -111,6 +114,7 @@ export const makeRtcHttpLink = (input: {
   readonly bridge: Option.Option<RtcHttpBridge["Service"]>;
 }) => {
   const base = new URL(input.baseUrl);
+  const auth = makeRtcAuthLink();
   const listeners = new Set<() => void>();
   let executor: RtcHttpExecutor | undefined;
   let ready = false;
@@ -203,6 +207,7 @@ export const makeRtcHttpLink = (input: {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    auth: auth.client,
   };
 
   /**
@@ -212,6 +217,7 @@ export const makeRtcHttpLink = (input: {
    */
   const attach = (peer: RtcPeer, onLost: () => void) => {
     const channel = peer.httpChannel();
+    const detachAuth = auth.attach(peer);
     let detached = false;
     let opened = false;
     let detachBridge: (() => void) | undefined;
@@ -230,6 +236,7 @@ export const makeRtcHttpLink = (input: {
       if (detached) return;
       detached = true;
       clearTimeout(recheck);
+      detachAuth();
       detachBridge?.();
       if (opened || path !== undefined) {
         executor = undefined;

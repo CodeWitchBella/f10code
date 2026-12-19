@@ -148,6 +148,17 @@ export function rtcDialConnectionError(
         ),
         hop: "device",
       });
+    case "dtls_stalled":
+      // Transient: a stalled handshake on a lossy path looks the same, and a retry costs little.
+      return new ConnectionTransientError({
+        reason: "transport",
+        ...translatableDetail(
+          msg(
+            "This browser doesn't support the encryption F10 needs (DTLS 1.3). Update it, or use the desktop or mobile app.",
+          ),
+        ),
+        hop: "device",
+      });
     case "unsupported":
       return rtcUnsupportedError();
     case "offer_too_large":

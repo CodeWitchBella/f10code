@@ -1,9 +1,10 @@
+import { RTC_AUTH_CHANNEL_LABEL } from "@t3tools/contracts";
 import type { DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-/** One client peer per dial: it offers, with two reliable, ordered channels. */
+/** One client peer per dial: it offers, with reliable, ordered channels. */
 export interface RtcPeer {
   /** "rpc", for `/ws`: the peer is ready once it is open. */
   readonly channel: DataChannelLike;
@@ -12,6 +13,12 @@ export interface RtcPeer {
    * The environment may close it alone; it closes with the peer.
    */
   readonly httpChannel: () => DataChannelLike | undefined;
+  /**
+   * "f10-auth", text, to the environment's gateway: created on the first call once "rpc" is
+   * open, then the same channel; undefined before that, after the peer closed, or where the
+   * platform has none yet.
+   */
+  readonly authChannel?: () => DataChannelLike | undefined;
   /**
    * Sets the local offer and returns its SDP once ICE gathering completes; with STUN, as soon as a
    * srflx candidate is in it, or after a short bound with whatever has gathered.
@@ -26,6 +33,12 @@ export interface RtcPeer {
   readonly remoteCertificates: () => ReadonlyArray<ArrayBuffer> | "unsupported";
   /** Runs once when ICE or DTLS fails, or the connection closes. */
   readonly onFailed: (listener: () => void) => void;
+  /**
+   * Runs once when ICE has a working path, so `dtlsConnected` can tell a DTLS handshake that
+   * never finishes (a browser without DTLS 1.3) from a dead path. Absent where it can't be told.
+   */
+  readonly onIceConnected?: (listener: () => void) => void;
+  readonly dtlsConnected?: () => boolean;
   /** The selected pair's path, read from `getStats`; undefined when it can't be told. */
   readonly path: () => Promise<RtcPath | undefined>;
   readonly close: () => void;
@@ -128,11 +141,13 @@ export const rtcPathOf = (stats: Iterable<RtcStat>): RtcPath | undefined => {
 
 // Structural slices of the W3C API, so this module compiles without DOM types (React Native).
 interface DtlsTransportLike {
+  readonly state?: string;
   getRemoteCertificates?: () => ReadonlyArray<ArrayBuffer>;
 }
 interface PeerConnectionLike {
   readonly localDescription: { readonly sdp: string } | null;
   readonly iceGatheringState: string;
+  readonly iceConnectionState?: string;
   readonly connectionState: string;
   readonly sctp: { readonly transport: DtlsTransportLike } | null;
   createDataChannel(
@@ -146,7 +161,11 @@ interface PeerConnectionLike {
     readonly sdp: string;
   }): Promise<void>;
   addEventListener(
-    type: "icegatheringstatechange" | "connectionstatechange" | "icecandidate",
+    type:
+      | "icegatheringstatechange"
+      | "iceconnectionstatechange"
+      | "connectionstatechange"
+      | "icecandidate",
     listener: () => void,
   ): void;
   getStats(): Promise<{ values(): Iterable<RtcStat> }>;
@@ -236,6 +255,7 @@ const makeW3cRtcPeer = (
   // opens first, so "http" waits for "rpc"; once SCTP is up, a new channel needs no renegotiation.
   const channel = pc.createDataChannel("rpc", { ordered: true });
   let httpChannel: DataChannelLike | undefined;
+  let authChannel: DataChannelLike | undefined;
   channel.addEventListener("open", () => {
     if (httpChannel !== undefined || pc.connectionState === "closed") return;
     const created = pc.createDataChannel("http", { ordered: true });
@@ -245,6 +265,12 @@ const makeW3cRtcPeer = (
   return {
     channel,
     httpChannel: () => httpChannel,
+    authChannel: () => {
+      if (authChannel !== undefined) return authChannel;
+      if (channel.readyState !== "open" || pc.connectionState === "closed") return undefined;
+      authChannel = pc.createDataChannel(RTC_AUTH_CHANNEL_LABEL, { ordered: true });
+      return authChannel;
+    },
     createOffer: async () => {
       await pc.setLocalDescription(await pc.createOffer());
       await gathered(w3cGatherSource(pc), stun);
@@ -264,6 +290,19 @@ const makeW3cRtcPeer = (
         listener();
       });
     },
+    onIceConnected: (listener) => {
+      let fired = false;
+      const check = () => {
+        const state = pc.iceConnectionState;
+        if (fired || (state !== "connected" && state !== "completed")) return;
+        fired = true;
+        listener();
+      };
+      check();
+      pc.addEventListener("iceconnectionstatechange", check);
+    },
+    dtlsConnected: () =>
+      pc.sctp?.transport.state === "connected" || pc.connectionState === "connected",
     path: async () => {
       try {
         return rtcPathOf((await pc.getStats()).values());

@@ -130,6 +130,19 @@ describe("rtc sdp", () => {
     assert.isTrue(filtered.endsWith(" typ host\r\na=end-of-candidates\r\n"));
   });
 
+  it("keeps loopback, first, only when allowed", () => {
+    const sdp = hostSdp(["192.168.68.66", "127.0.0.1", "169.254.10.2", "::1", "::ffff:127.0.0.1"]);
+    assert.deepStrictEqual(addressesOf(filterCandidates(sdp, { count: 100 })), ["192.168.68.66"]);
+    assert.deepStrictEqual(
+      addressesOf(filterCandidates(sdp, { count: 2 }, { allowLoopback: true })),
+      ["127.0.0.1", "::1"],
+    );
+    assert.deepStrictEqual(
+      addressesOf(filterCandidates(sdp, { count: 100 }, { allowLoopback: true })),
+      ["192.168.68.66", "127.0.0.1", "::1", "::ffff:127.0.0.1"],
+    );
+  });
+
   it("ranks srflx first, then hosts by reach across families, bridges and extra IPv6 last", () => {
     const sdp = pionSdp([
       host("2001:db8:1::10", 0),
