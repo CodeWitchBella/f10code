@@ -35,6 +35,7 @@ import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
+import * as HostCliSocket from "./gateway/hostCliSocket.ts";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -417,7 +418,8 @@ const layerHttpServer = Layer.unwrap(
     });
     yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
-    return NodeHttpServer.layer(
+    let nodeServer: NodeHttp.Server | undefined;
+    const layerNodeHttpServer = NodeHttpServer.layer(
       () => {
         const server = rejectRequestsUntilServing(
           exemptLongUploadsFromRequestTimeout(
@@ -428,6 +430,7 @@ const layerHttpServer = Layer.unwrap(
         if (config.privateNetworkOnly) {
           runSync(closeNonPrivateNetworkConnections(server));
         }
+        nodeServer = server;
         return server;
       },
       {
@@ -440,7 +443,30 @@ const layerHttpServer = Layer.unwrap(
         // `threshold` when context takeover is disabled).
         websocket: { perMessageDeflate: true },
       },
-    ).pipe(Layer.merge(layerSpawner), Layer.merge(layerFileSystem));
+    );
+    const socketPath = config.hostCliSocketPath;
+    const layerHostCliSocket =
+      socketPath === undefined
+        ? Layer.empty
+        : Layer.effectDiscard(
+            Effect.gen(function* () {
+              yield* HttpServer.HttpServer;
+              if (nodeServer === undefined) return;
+              yield* HostCliSocket.listen(nodeServer, socketPath).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Commands on this host cannot reach the server", {
+                    socketPath,
+                    cause,
+                  }),
+                ),
+              );
+            }),
+          );
+    return layerHostCliSocket.pipe(
+      Layer.provideMerge(layerNodeHttpServer),
+      Layer.merge(layerSpawner),
+      Layer.merge(layerFileSystem),
+    );
   }),
 ).pipe(
   Layer.provide(ManagedPolicy.layer),

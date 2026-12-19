@@ -17,6 +17,8 @@ export const PersistedServerRuntimeState = Schema.Struct({
   privateNetworkOnly: Schema.optional(Schema.Boolean),
   port: Schema.Int,
   origin: Schema.String,
+  // Under f10-gateway the origin is inside the fence; host commands dial this socket instead.
+  socketPath: Schema.optional(Schema.String),
   // Dev is single-origin: browsers must pair through this URL, not `origin`.
   devUrl: Schema.optional(Schema.String),
   startedAt: Schema.String,
@@ -64,7 +66,7 @@ const runtimeOriginForConfig = (
 export const makePersistedServerRuntimeState = (input: {
   readonly config: Pick<
     ServerConfig.ServerConfig["Service"],
-    "host" | "privateNetworkOnly" | "devUrl"
+    "host" | "privateNetworkOnly" | "devUrl" | "hostCliSocketPath"
   >;
   readonly port: number;
   readonly serviceManaged?: boolean;
@@ -77,6 +79,7 @@ export const makePersistedServerRuntimeState = (input: {
     ...(input.config.privateNetworkOnly ? { privateNetworkOnly: true } : {}),
     port: input.port,
     origin: runtimeOriginForConfig(input.config, input.port),
+    ...(input.config.hostCliSocketPath ? { socketPath: input.config.hostCliSocketPath } : {}),
     ...(input.config.devUrl ? { devUrl: input.config.devUrl.toString() } : {}),
     startedAt: DateTime.formatIso(now),
     ...(input.serviceManaged ? { serviceManaged: true } : {}),
