@@ -16,6 +16,8 @@ fn version_names_the_link_protocol() {
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.starts_with("f10-gateway "), "{text}");
     assert!(text.contains("link protocol 1-1"), "{text}");
+    // So the release smoke step and Node can tell a dev build (`run --dev`) without probing it.
+    assert_eq!(text.contains("+dev"), cfg!(feature = "dev"), "{text}");
 }
 
 /// `--dev` drops the fence: a release build must not know the flag.
