@@ -34,6 +34,7 @@ import {
   SERVICE_LAUNCHER_PROTOCOL,
   SERVICE_RESTART_PENDING_FILE,
   serviceStateHasPendingUpdate,
+  serviceUnitLauncherOf,
 } from "./serviceProtocol.ts";
 
 const leaseObserver = vi.hoisted(() => ({ contended: (_destination: string) => {} }));
@@ -291,6 +292,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     hostExecPath = "/usr/bin/t3",
     underSudo = false,
     serviceInstallBinDir: string | null | undefined = installBinDir,
+    gateway = false,
   ) =>
     Effect.gen(function* () {
       const paths = pinnedRuntimePaths(path, serviceBaseDir, cliVersion, platform);
@@ -302,6 +304,7 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
         logsDir: path.join(serviceBaseDir, "userdata", "logs"),
         cliVersion,
         host: { execPath: hostExecPath },
+        gateway,
       });
     }).pipe(
       Effect.provideService(ProcessRunner.ProcessRunner, runner),
@@ -583,6 +586,72 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       // systemd can take 90s to stop, exceeding the runner's 60s default.
       expect(timeouts.get(`systemctl --user disable --now ${BOOT_SERVICE_UNIT_FILE}`)).toEqual(
         Duration.seconds(120),
+      );
+    }),
+  );
+
+  it.effect("hands the unit to f10-gateway, which runs the launcher", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { makeService, baseDir, runtime, fs, commands } = yield* makeHarness("linux");
+      const make = (insideService: boolean) =>
+        makeService(
+          undefined,
+          "1.2.3",
+          baseDir,
+          insideService,
+          "/usr/bin/t3",
+          false,
+          undefined,
+          true,
+        );
+      const service = yield* make(false);
+      const stateDir = path.join(baseDir, "gateway");
+      // The installer's copy, never the one beside a runtime Node's self-update writes.
+      const gateway = path.join(stateDir, "bin", "f10-gateway");
+      yield* fs.writeFileString(path.join(path.dirname(runtime.entryPath), "f10-gateway"), "");
+      expect((yield* Effect.flip(service.install()))._tag).toBe("GatewayMissingError");
+      yield* fs.makeDirectory(path.dirname(gateway), { recursive: true });
+      yield* fs.writeFileString(gateway, "#!/bin/sh\n");
+      commands.length = 0;
+      const plan = yield* service.install();
+      const program = [
+        gateway,
+        "run",
+        "--link-fd",
+        "8",
+        "--state",
+        stateDir,
+        "--node-state",
+        path.join(baseDir, "userdata"),
+        "--",
+        runtime.entryPath,
+        "__service-launcher",
+      ];
+      expect(plan.program).toEqual(program);
+      expect(commands).toContain(
+        `${gateway} service install --state ${stateDir} -- ${runtime.entryPath} __service-launcher`,
+      );
+      expect(commands).toContain(`${gateway} service restart --state ${stateDir}`);
+      // Node writes no unit: only the gateway does.
+      expect(yield* fs.exists(plan.unitPath)).toBe(false);
+      const unit = [
+        "[Service]",
+        `Environment=T3CODE_HOME=${baseDir}`,
+        `ExecStart=${program.join(" ")}`,
+        "",
+      ].join("\n");
+      yield* fs.makeDirectory(path.dirname(plan.unitPath), { recursive: true });
+      yield* fs.writeFileString(plan.unitPath, unit);
+      expect(BootService.bootServiceProgramOf(unit)).toBe(gateway);
+      expect(serviceUnitLauncherOf(unit)).toBe(runtime.entryPath);
+      expect(yield* service.status).toMatchObject({ current: true, installedVersion: "1.2.3" });
+      commands.length = 0;
+      expect(yield* service.uninstall).toBe(true);
+      expect(commands).toContain(`${gateway} service uninstall --state ${stateDir}`);
+      // From inside the fence (an agent's terminal) nothing is handed off; the check is a courtesy.
+      expect((yield* Effect.flip((yield* make(true)).install()))._tag).toBe(
+        "BootServiceInsideGatewayError",
       );
     }),
   );

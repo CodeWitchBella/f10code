@@ -3,7 +3,7 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-const GATEWAY_FD_ENV = "F10_GATEWAY_FD";
+export const GATEWAY_FD_ENV = "F10_GATEWAY_FD";
 
 /**
  * The link's fd (8 on every install), read once and removed from the environment: children

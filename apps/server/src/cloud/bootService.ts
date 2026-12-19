@@ -18,6 +18,16 @@ import * as Schema from "effect/Schema";
 import { BOOT_SERVICE_NAME, DESKTOP_APP_ID } from "@t3tools/shared/distribution";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
+import * as ServerConfig from "../config.ts";
+import {
+  DEB_INSTALL_DIR,
+  gatewayBinaryPath,
+  gatewayRunArgs,
+  GatewayMissingError,
+  gatewayStateDir,
+  resolveGatewayBinary,
+  runningFromDeb,
+} from "../gateway/gatewayEntry.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
@@ -301,6 +311,16 @@ export interface BootServiceManager {
   readonly handoff?: BootServiceHandoff;
   readonly deactivate: ReadonlyArray<BootServiceStep>;
   readonly finalize: ReadonlyArray<BootServiceStep>;
+  /** f10-gateway owns the unit (design §9.5): Node never writes or removes it. */
+  readonly owner?: {
+    /** `f10-gateway service install`, which writes, reloads and enables the unit. */
+    readonly install: (plan: BootServicePlan) => {
+      readonly command: string;
+      readonly args: ReadonlyArray<string>;
+    };
+    /** Whether an installed unit runs `plan` (the gateway renders the rest). */
+    readonly runs: (unit: string, plan: BootServicePlan) => boolean;
+  };
 }
 
 const defaultSystemdUnitDir = (path: Path.Path, homeDir: string, xdgConfigHome: string) =>
@@ -315,6 +335,13 @@ const scheduledTaskPath = (path: Path.Path, localAppData: string) =>
 
 const launchdPlistPath = (path: Path.Path, homeDir: string) =>
   path.join(homeDir, "Library", "LaunchAgents", BOOT_SERVICE_PLIST_FILE);
+
+const restoreOomdWatch: BootServiceStep = {
+  step: "restoring systemd-oomd's watch on the user manager",
+  optional: true,
+  command: "/bin/sh",
+  args: ["-c", RESTORE_OOMD_WATCH_SCRIPT],
+};
 
 function systemdManager(input: {
   readonly path: Path.Path;
@@ -334,12 +361,7 @@ function systemdManager(input: {
       command: "systemctl",
       args: ["--user", "daemon-reload"],
     },
-    {
-      step: "restoring systemd-oomd's watch on the user manager",
-      optional: true,
-      command: "/bin/sh",
-      args: ["-c", RESTORE_OOMD_WATCH_SCRIPT],
-    },
+    restoreOomdWatch,
   ];
   const prepareActivation = [
     ...reload,
@@ -397,6 +419,47 @@ function systemdManager(input: {
       },
     ],
     finalize: reload,
+  };
+}
+
+/**
+ * The unit that starts f10-gateway, which runs the launcher fenced as its child. The gateway
+ * renders, writes, enables, restarts and removes it; stopping stays a plain systemctl call.
+ */
+function gatewayManager(input: {
+  readonly path: Path.Path;
+  readonly unitDir: string;
+  readonly gateway: string;
+  readonly stateDir: string;
+}): BootServiceManager {
+  const systemd = systemdManager(input);
+  const service = (step: string, action: string): BootServiceStep => ({
+    step,
+    command: input.gateway,
+    args: ["service", action, "--state", input.stateDir],
+  });
+  return {
+    ...systemd,
+    render: () => {
+      throw new Error("f10-gateway renders its own unit");
+    },
+    activate: [restoreOomdWatch, service("starting the service", "restart")],
+    restart: [service("restarting the service after a failed update", "restart")],
+    ...(systemd.handoff === undefined
+      ? {}
+      : { handoff: { prepare: [], restart: systemd.handoff.restart } }),
+    deactivate: [service("removing the service", "uninstall")],
+    finalize: [],
+    owner: {
+      install: (plan) => ({
+        command: input.gateway,
+        // `plan.program` ends with `-- <t3> __service-launcher`.
+        args: ["service", "install", "--state", input.stateDir, ...plan.program.slice(-3)],
+      }),
+      runs: (unit, plan) =>
+        unit.split("\n").includes(`ExecStart=${plan.program.map(quoteSystemdValue).join(" ")}`) &&
+        bootServiceBaseDirOf(unit) === plan.baseDir,
+    },
   };
 }
 
@@ -553,12 +616,21 @@ function selectBootServiceManager(input: {
   readonly path: Path.Path;
   readonly environmentPath: string;
   readonly windows?: { readonly session: WindowsSession; readonly steps: WindowsTaskSteps };
+  readonly gateway?: { readonly gateway: string; readonly stateDir: string };
 }): BootServiceManager | undefined {
   if (input.homeDir === "") {
     return undefined;
   }
   if (input.platform === "win32" && input.windows !== undefined) {
     return schtasksManager({ path: input.path, homeDir: input.homeDir, ...input.windows });
+  }
+  if (input.platform === "linux" && input.gateway !== undefined) {
+    // The same directory f10-gateway writes to (`service.rs` `unit_dir`).
+    return gatewayManager({
+      path: input.path,
+      unitDir: defaultSystemdUnitDir(input.path, input.homeDir, input.xdgConfigHome),
+      ...input.gateway,
+    });
   }
   if (input.platform === "linux") {
     return systemdManager({
@@ -713,6 +785,15 @@ export class BootServiceUpdatePendingError extends Schema.TaggedError<BootServic
   }
 }
 
+export class BootServiceInsideGatewayError extends Schema.TaggedError<BootServiceInsideGatewayError>()(
+  "BootServiceInsideGatewayError",
+  {},
+) {
+  override get message(): string {
+    return "This runs inside F10's sandbox, which cannot change the service that starts f10-gateway. Run `f10 update` or `f10 service install` in a terminal on the host.";
+  }
+}
+
 export class BootServiceDowngradeRefusedError extends Schema.TaggedError<BootServiceDowngradeRefusedError>()(
   "BootServiceDowngradeRefusedError",
   {
@@ -766,6 +847,8 @@ export type BootServiceError =
   | BootServiceInstallError
   | BootServicePrerequisiteError
   | BootServiceUpdatePendingError
+  | BootServiceInsideGatewayError
+  | GatewayMissingError
   | BootServiceDowngradeRefusedError;
 
 export interface BootServiceStatus {
@@ -817,9 +900,12 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
   readonly logsDir: string;
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
+  /** The unit starts f10-gateway, which runs the launcher; packaged Linux servers need one. */
+  readonly gateway?: boolean;
 }) {
   const hostExecPath = yield* HostProcess.ExecutablePath;
   const platform = yield* HostProcess.Platform;
+  const underGateway = input.gateway ?? (ServerConfig.packaged && platform === "linux");
   const arch = yield* HostProcess.Architecture;
   const uid = yield* HostProcess.UserId;
   const httpClient = yield* HttpClient.HttpClient;
@@ -859,6 +945,19 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         };
   const host = input.host ?? { execPath: hostExecPath };
   const runtimePaths = pinnedRuntimePaths(path, input.baseDir, input.cliVersion, platform);
+  // The `.deb`'s t3 runs as is: apt updates it, so nothing is pinned (design §9.4).
+  const fromDeb = underGateway && (yield* runningFromDeb);
+  const launcherEntry = fromDeb ? path.join(DEB_INSTALL_DIR, "t3") : runtimePaths.entryPath;
+  const gateway = underGateway
+    ? {
+        gateway: yield* gatewayBinaryPath(input.baseDir),
+        stateDir: gatewayStateDir(path, input.baseDir),
+      }
+    : undefined;
+  const { stateDir: nodeStateDir } = yield* ServerConfig.deriveServerPaths(
+    input.baseDir,
+    undefined,
+  );
   const versionsDir = pinnedRuntimeVersionsDir(path, input.baseDir);
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const isInside = (parent: string, child: string) => {
@@ -1043,6 +1142,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       uid,
       path,
       environmentPath,
+      ...(gateway === undefined ? {} : { gateway }),
       ...(windowsSession.localAppData === "" || windowsSession.userId === "\\"
         ? {}
         : {
@@ -1057,15 +1157,29 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           }),
     });
     const unitPath = manager?.unitPath ?? "";
+    const launcher = [launcherEntry, "__service-launcher"];
     const plan: BootServicePlan = {
-      program: [runtimePaths.entryPath, "__service-launcher"],
+      program:
+        gateway === undefined
+          ? launcher
+          : [
+              gateway.gateway,
+              ...gatewayRunArgs({
+                gatewayStateDir: gateway.stateDir,
+                nodeStateDir,
+                command: launcher,
+              }),
+            ],
       baseDir: input.baseDir,
       logPath,
       unitPath,
     };
     return { manager, unitPath, plan };
   };
-  let systemdUnitDir = platform === "linux" ? yield* readSystemdUnitDirectory(runner) : undefined;
+  let systemdUnitDir =
+    platform === "linux" && gateway === undefined
+      ? yield* readSystemdUnitDirectory(runner)
+      : undefined;
   let { manager: detectedManager, unitPath, plan } = resolveTarget(systemdUnitDir);
   const statePath = path.join(input.baseDir, "runtime", SERVICE_STATE_FILE);
   const restartPendingPath = path.join(input.baseDir, "runtime", SERVICE_RESTART_PENDING_FILE);
@@ -1121,9 +1235,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     step: string,
     command: string,
     args: ReadonlyArray<string>,
-    options?: { readonly timeout?: Duration.Input },
+    options?: { readonly timeout?: Duration.Input; readonly env?: Record<string, string> },
   ) {
-    return yield* runner.run({ command, args, timeout: options?.timeout }).pipe(
+    return yield* runner.run({ command, args, timeout: options?.timeout, env: options?.env }).pipe(
       Effect.mapError((cause) => new BootServiceCommandError({ step, cause })),
       Effect.filterOrFail(
         (result) => result.code === 0,
@@ -1320,6 +1434,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly allowDowngrade?: boolean;
     readonly start?: boolean;
   }) {
+    // A courtesy, not a boundary (the env var is Node's): inside the fence the gateway and its
+    // unit dir are hidden or read-only, so say where to run it instead of failing halfway.
+    if (underGateway && runningInsideService) return yield* new BootServiceInsideGatewayError();
     let manager = yield* requireManager;
     if (manager.kind === "systemd" && systemdUnsafeValue(plan)) {
       return yield* new BootServiceBaseDirUnsupportedError({ baseDir: input.baseDir });
@@ -1347,7 +1464,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       yield* requireSystemdPrerequisites.pipe(Effect.tapError(logFailure));
       // Without a session the manager was unreachable at construction, and the one lingering
       // started may use another config root than this shell's XDG_CONFIG_HOME.
-      if (systemdUnitDir === undefined) {
+      if (systemdUnitDir === undefined && gateway === undefined) {
         systemdUnitDir = yield* readSystemdUnitDirectory(runner);
         ({ manager: detectedManager, unitPath, plan } = resolveTarget(systemdUnitDir));
         manager = yield* requireManager;
@@ -1355,58 +1472,66 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       }
     }
 
-    yield* ensurePinnedRuntimeInstalled({
-      baseDir: input.baseDir,
-      version: input.cliVersion,
-      fs,
-      path,
-      runner,
-      httpClient,
-      platform,
-      arch,
-      releaseBaseUrl,
-      validate: (runtime) =>
-        runner
-          .run({
-            command: pinnedRuntimeCommand(runtime).command,
-            args: [...pinnedRuntimeCommand(runtime).args, "--version"],
-            timeout: Duration.seconds(30),
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new PinnedRuntimeInstallError({
-                  step: "verifying the pinned t3 runtime",
-                  cause,
-                }),
-            ),
-            Effect.flatMap((result) => {
-              const reportedVersion = /\bv(\S+)\s*$/.exec(result.stdout)?.[1];
-              return result.code === 0 && reportedVersion === input.cliVersion
-                ? Effect.void
-                : Effect.fail(
-                    new PinnedRuntimeInstallError({
-                      step: "verifying the pinned t3 runtime",
-                      exitCode: Number(result.code),
-                      stdoutLength: result.stdout.length,
-                      stderrLength: result.stderr.length,
-                    }),
-                  );
-            }),
-          ),
-    }).pipe(
-      Effect.mapError((error) =>
-        error._tag === "PinnedRuntimeInstallError"
-          ? new BootServiceCommandError({
-              step: error.step,
-              exitCode: error.exitCode,
-              stdoutLength: error.stdoutLength,
-              stderrLength: error.stderrLength,
-              cause: error,
+    if (!fromDeb)
+      yield* ensurePinnedRuntimeInstalled({
+        baseDir: input.baseDir,
+        version: input.cliVersion,
+        fs,
+        path,
+        runner,
+        httpClient,
+        platform,
+        arch,
+        releaseBaseUrl,
+        validate: (runtime) =>
+          runner
+            .run({
+              command: pinnedRuntimeCommand(runtime).command,
+              args: [...pinnedRuntimeCommand(runtime).args, "--version"],
+              timeout: Duration.seconds(30),
             })
-          : new BootServiceInstallError({ cause: error }),
-      ),
-    );
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new PinnedRuntimeInstallError({
+                    step: "verifying the pinned t3 runtime",
+                    cause,
+                  }),
+              ),
+              Effect.flatMap((result) => {
+                const reportedVersion = /\bv(\S+)\s*$/.exec(result.stdout)?.[1];
+                return result.code === 0 && reportedVersion === input.cliVersion
+                  ? Effect.void
+                  : Effect.fail(
+                      new PinnedRuntimeInstallError({
+                        step: "verifying the pinned t3 runtime",
+                        exitCode: Number(result.code),
+                        stdoutLength: result.stdout.length,
+                        stderrLength: result.stderr.length,
+                      }),
+                    );
+              }),
+            ),
+      }).pipe(
+        Effect.mapError((error) =>
+          error._tag === "PinnedRuntimeInstallError"
+            ? new BootServiceCommandError({
+                step: error.step,
+                exitCode: error.exitCode,
+                stdoutLength: error.stdoutLength,
+                stderrLength: error.stderrLength,
+                cause: error,
+              })
+            : new BootServiceInstallError({ cause: error }),
+        ),
+      );
+    // Only the installer (or apt) puts the gateway there; never one from a runtime dir.
+    if (gateway !== undefined) {
+      yield* resolveGatewayBinary(input.baseDir).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+      );
+    }
     const installed = yield* fs
       .exists(unitPath)
       .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
@@ -1514,6 +1639,18 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
             if (serviceStateActiveVersion(written) !== input.cliVersion) {
               return yield* new BootServiceUpdatePendingError();
             }
+          }
+          if (manager.owner !== undefined) {
+            const { command, args } = manager.owner.install(plan);
+            yield* runStep(
+              "writing the service unit",
+              command,
+              args,
+              plan.installBinDir === undefined
+                ? undefined
+                : { env: { T3CODE_INSTALL_BIN_DIR: plan.installBinDir } },
+            );
+            return plan;
           }
           const unit = manager.render(plan);
           yield* writeDurably(
@@ -1643,6 +1780,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     )
       return false;
     yield* runSteps(manager.deactivate);
+    if (manager.owner !== undefined) return true;
     yield* fs
       .remove(unitPath)
       .pipe(Effect.mapError((cause) => new BootServiceInstallError({ cause })));
@@ -1696,10 +1834,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       current:
         problems.length === 0 &&
         !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
-        normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(planForUnit(unit))) &&
-        runtimeEntryExists &&
-        Option.isSome(runtimeSentinel) &&
-        runtimeSentinel.value.trim() === input.cliVersion &&
+        (manager.owner === undefined
+          ? normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(planForUnit(unit)))
+          : manager.owner.runs(thisHomeUnit, planForUnit(unit))) &&
+        (fromDeb ||
+          (runtimeEntryExists &&
+            Option.isSome(runtimeSentinel) &&
+            runtimeSentinel.value.trim() === input.cliVersion)) &&
         state?.activeVersion === input.cliVersion &&
         state?.update?.status !== "pending",
       unitPath,
@@ -1718,4 +1859,5 @@ export const layer = (input: {
   readonly logsDir: string;
   readonly cliVersion: string;
   readonly host?: BootServiceHost;
+  readonly gateway?: boolean;
 }) => Layer.effect(BootService, make(input));

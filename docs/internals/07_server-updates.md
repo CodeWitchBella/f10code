@@ -14,6 +14,26 @@ launcher protocol unless impossible, and validate protocol compatibility during 
 Installations use exact versions and stage/preflight before publishing an immutable runtime so
 restarts never depend on npm cache eviction or a moving tag.
 
+## Under f10-gateway (packaged Linux)
+
+The unit starts [f10-gateway](../../nix/f10-rtc-native/gateway/src/service.rs), which runs the
+launcher fenced as its child. The gateway owns the unit: `f10 service …` execs `f10-gateway
+service …`, and nothing in Node writes it. The unit names a gateway Node can never write: the
+`.deb`'s copy in `/usr/lib/f10code-server`, or `<home>/gateway/bin/f10-gateway`, which only
+[the installer](../../scripts/f10-install.sh) writes from a verified archive (never from a runtime
+dir, which Node's self-update writes). Until signed gateway self-updates land, the gateway changes
+only when the user re-runs the installer, or through apt.
+
+- Remote updates move only the server child. The launcher named in the unit moves only on
+  `f10 update` or `f10 service install` from a host terminal, so with a gateway unit it never
+  catches up on its own; the launcher-protocol rule above matters more here.
+- A link carries one Node, so the launcher passes it to one child and then exits with
+  `GATEWAY_RELINK_EXIT_CODE`; the gateway restarts it on a fresh link and it resumes from the
+  durable state below. Every trial and every rollback therefore starts in a new launcher process.
+- A service installed before the gateway cannot run a packaged server: preflight refuses the update
+  and says to run `f10 service install` on the host. There is no other migration.
+- `.deb` installs pin nothing and do not self-update; apt replaces the runtime and the gateway.
+
 ## Commit boundary and database rollback
 
 1. Record the pending update durably (atomic rename + fsync) before stopping the old child.

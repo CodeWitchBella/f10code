@@ -25,6 +25,7 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Command, Flag, GlobalFlag } from "effect/cli";
@@ -32,9 +33,12 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
+import { gatewayRequired, gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import { detectSandboxMode } from "../sandboxMode.ts";
 import {
   type PersistedServerRuntimeState,
@@ -50,6 +54,7 @@ import {
 import { authScopesFlag } from "./authScopes.ts";
 import { baseDirFlag, DurationFromString } from "./config.ts";
 import { hostShellWord, resolveHostCliCommand } from "./invocation.ts";
+import { viaHostSocket } from "./runningServer.ts";
 
 const WELL_KNOWN_ENVIRONMENT_PATH = "/.well-known/t3/environment";
 const PAIR_PROBE_TIMEOUT = Duration.millis(2_500);
@@ -181,14 +186,14 @@ export class ServePortOccupiedError extends Schema.TaggedError<ServePortOccupied
 
 export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUnavailableError>()(
   "RtcPairingUnavailableError",
-  { reason: Schema.Literals(["with_tailscale", "in_gateway"]) },
+  { reason: Schema.Literals(["with_tailscale", "no_gateway"]) },
 ) {
   override get message(): string {
     switch (this.reason) {
       case "with_tailscale":
-        return "--rtc pairs through ntfy, not Tailscale. Pass one of them.";
-      case "in_gateway":
-        return "Encrypted pairing links come from the gateway: run `f10-gateway pair`.";
+        return "Encrypted pairing links come from f10-gateway, not Tailscale. Drop --tailscale.";
+      case "no_gateway":
+        return "This server was not started by f10-gateway, so it has no encrypted pairing links.";
     }
   }
 }
@@ -333,7 +338,9 @@ const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
       if (!isProcessAlive(state.value.pid)) {
         continue;
       }
-      const probed = yield* probeEnvironmentDescriptor(state.value.origin);
+      const probed = yield* probeEnvironmentDescriptor(state.value.origin).pipe(
+        viaHostSocket(state.value.socketPath),
+      );
       if (probed._tag !== "descriptor") {
         continue;
       }
@@ -552,7 +559,7 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
 
 const rtcFlag = Flag.Boolean("rtc").pipe(
   Flag.withDescription(
-    "Print an end-to-end encrypted pairing link (WebRTC over the server's ntfy) instead of a direct URL.",
+    "Print an end-to-end encrypted pairing link from f10-gateway (what `pair` does whenever the server runs under it).",
   ),
   Flag.withDefault(false),
 );
@@ -575,7 +582,33 @@ export const pairCommand = Command.make("pair", {
       const logLevel = Option.getOrElse(cliLogLevel, () => "Warn" as const);
 
       const explicitBaseDir = Option.getOrUndefined(flags.baseDir);
+      // Only f10-gateway pairs on a packaged Linux install, whatever the server says or does.
+      if (yield* gatewayRequired) {
+        if (flags.tailscale)
+          return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
+        const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+        const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(t3Home));
+        const link = yield* pairThroughGateway({
+          gateway: yield* resolveGatewayBinary(baseDir),
+          stateDir: gatewayStateDir(yield* Path.Path, baseDir),
+          scopes: flags.scopes,
+          ttl: flags.ttl,
+          label: flags.label,
+        }).pipe(Effect.provide(ProcessRunner.layer));
+        return yield* Console.log(
+          formatGatewayPairOutput({
+            hostLabel: yield* HostProcess.Hostname,
+            link,
+            renderQr: renderTerminalQrCode,
+          }),
+        );
+      }
       const target = yield* discoverPairTarget(explicitBaseDir);
+      if (flags.rtc) {
+        return yield* new RtcPairingUnavailableError({
+          reason: flags.tailscale ? "with_tailscale" : "no_gateway",
+        });
+      }
       // Each protocol keeps auth in its own database, so a token minted here
       // for another protocol's server would never be accepted by it. Refuse
       // before any local layer opens (and migrates) that database.
@@ -590,12 +623,6 @@ export const pairCommand = Command.make("pair", {
           serverVersion: target.descriptor.serverVersion,
           serverProtocolVersion,
           pairCommand: `npx t3@${target.descriptor.serverVersion} pair${baseDirArgs}`,
-        });
-      }
-
-      if (flags.rtc) {
-        return yield* new RtcPairingUnavailableError({
-          reason: flags.tailscale ? "with_tailscale" : "in_gateway",
         });
       }
 

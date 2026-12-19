@@ -41,8 +41,10 @@ import {
   decodeServiceUnit,
   isExactServiceVersion,
   SERVICE_LAUNCHER_PROTOCOL,
+  serviceUnitLauncherOf,
 } from "../cloud/serviceProtocol.ts";
 import { runStagedServicePreflight } from "../cloud/servicePreflight.ts";
+import { gatewayRequired } from "../gateway/gatewayEntry.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { managedUpdateMirror, managedUpdateRefusal } from "../policy/managedUpdates.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -353,6 +355,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const environment = yield* HostProcess.Environment;
   const httpClient = yield* HttpClient.HttpClient;
   const service = yield* BootService.BootService;
+  const underGateway = yield* gatewayRequired;
   const policy = yield* ManagedPolicy.ManagedPolicy;
   const mirror = managedUpdateMirror(policy.document) ?? releaseFeed(environment);
 
@@ -502,6 +505,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
           compareExactServiceVersions(targetVersion, currentVersion) < 0
             ? 3
             : SERVICE_LAUNCHER_PROTOCOL,
+        // A host update reinstalls the service through f10-gateway where the build needs one.
+        underGateway,
       }).pipe(
         Effect.catchTags({
           PinnedRuntimeInstallError: (error) =>
@@ -575,7 +580,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     yield* prunePinnedRuntimes({
       baseDir: input.baseDir,
       keep: [currentVersion, targetVersion],
-      references: Option.toArray(Option.flatMapNullishOr(unit, BootService.bootServiceProgramOf)),
+      references: Option.toArray(Option.flatMapNullishOr(unit, serviceUnitLauncherOf)),
     });
   }
 

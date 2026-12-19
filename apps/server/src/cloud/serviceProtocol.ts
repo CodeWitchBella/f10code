@@ -110,6 +110,23 @@ export function serviceUnitProgramOf(contents: string): string | undefined {
   return task === undefined ? undefined : unquoteWindowsArgument(task);
 }
 
+/** Whether the unit starts f10-gateway, which then runs the launcher as its child. */
+export function serviceUnitRunsGateway(contents: string): boolean {
+  return /(?:^|[\\/])f10-gateway$/.test(serviceUnitProgramOf(contents) ?? "");
+}
+
+/**
+ * The launcher runtime a unit starts: the program, or under f10-gateway the executable after
+ * `--` in `ExecStart` (the gateway itself lives outside the runtime dirs).
+ */
+export function serviceUnitLauncherOf(contents: string): string | undefined {
+  if (!serviceUnitRunsGateway(contents)) return serviceUnitProgramOf(contents);
+  const line = /^ExecStart=(.*)$/m.exec(contents)?.[1] ?? "";
+  const words = (line.match(/"(?:\\.|[^"\\])*"|\S+/g) ?? []).map(unquoteSystemdValue);
+  const separator = words.indexOf("--");
+  return separator === -1 ? undefined : words[separator + 1];
+}
+
 export interface PendingServiceUpdate {
   readonly id: string;
   readonly fromVersion: string;

@@ -1,0 +1,128 @@
+// How host entry points reach f10-gateway: the gateway is the parent and passes Node the link on
+// fd 8. The gateway binary lives where Node can never write it (design §0.1, §9.5): the `.deb`'s
+// root-owned copy, or `<home>/gateway/bin/f10-gateway`, which only the installer writes and the
+// fence hides. Never the copy inside a runtime version dir, which Node's self-update writes.
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+
+import { SERVICE_LAUNCHER_CONTEXT_ENV } from "../cloud/serviceProtocol.ts";
+import * as ServerConfig from "../config.ts";
+import { GATEWAY_FD_ENV } from "./gatewayFd.ts";
+
+const GATEWAY_BINARY_NAME = "f10-gateway";
+/** The link's fd on every install (fds 3–7 are the desktop's). */
+const GATEWAY_LINK_FD = 8;
+/** Where the `f10code-server` package puts `t3` and `f10-gateway`; updates come from apt. */
+export const DEB_INSTALL_DIR = "/usr/lib/f10code-server";
+const INSTALLER_COMMAND = "curl -fsSL https://f10code.app/install.sh | sh";
+
+/** The gateway's own state, beside Node's `userdata` and hidden from Node by the fence. */
+export const gatewayStateDir = (path: Path.Path, baseDir: string) => path.join(baseDir, "gateway");
+
+/** The archive install's gateway (`f10-gateway service.rs` `installed_gateway`). */
+const installedGatewayPath = (path: Path.Path, baseDir: string) =>
+  path.join(gatewayStateDir(path, baseDir), "bin", GATEWAY_BINARY_NAME);
+
+/** `f10-gateway run …` arguments that start `command` as Node with the link on fd 8. */
+export const gatewayRunArgs = (input: {
+  readonly gatewayStateDir: string;
+  readonly nodeStateDir: string;
+  readonly command: ReadonlyArray<string>;
+}): ReadonlyArray<string> => [
+  "run",
+  "--link-fd",
+  String(GATEWAY_LINK_FD),
+  "--state",
+  input.gatewayStateDir,
+  "--node-state",
+  input.nodeStateDir,
+  "--",
+  ...input.command,
+];
+
+/** Packaged Linux servers run only under a gateway (server.ts refuses otherwise). */
+export const gatewayRequired = Effect.gen(function* () {
+  return ServerConfig.packaged && (yield* HostProcess.Platform) === "linux";
+});
+
+/** The running `t3`, symlinks resolved. */
+const runningEntry = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const argv = yield* HostProcess.Arguments;
+  const execPath = yield* HostProcess.ExecutablePath;
+  const entry = (yield* HostProcess.IsExecutable) ? execPath : (argv[1] ?? execPath);
+  return yield* fs.realPath(entry).pipe(Effect.orElseSucceed(() => entry));
+});
+
+/** The running `t3` is the `f10code-server` package's: no pinned runtime, no self-update. */
+export const runningFromDeb = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  return path.dirname(yield* runningEntry) === DEB_INSTALL_DIR;
+});
+
+/** This install's gateway, whether or not it exists yet. */
+export const gatewayBinaryPath = Effect.fn("gateway.binaryPath")(function* (baseDir: string) {
+  const path = yield* Path.Path;
+  return (yield* runningFromDeb)
+    ? path.join(DEB_INSTALL_DIR, GATEWAY_BINARY_NAME)
+    : installedGatewayPath(path, baseDir);
+});
+
+export class GatewayMissingError extends Schema.TaggedError<GatewayMissingError>()(
+  "GatewayMissingError",
+  { path: Schema.String },
+) {
+  override get message() {
+    return `f10-gateway is not installed at ${this.path}. Install F10 again in a terminal on this machine: ${INSTALLER_COMMAND}`;
+  }
+}
+
+/** This install's gateway; a development build may name one in F10_GATEWAY_PATH. */
+export const resolveGatewayBinary = Effect.fn("gateway.resolveBinary")(function* (baseDir: string) {
+  const env = yield* HostProcess.Environment;
+  const dev = env.F10_GATEWAY_PATH?.trim();
+  if (!ServerConfig.packaged && dev) return dev;
+  const fs = yield* FileSystem.FileSystem;
+  const gateway = yield* gatewayBinaryPath(baseDir);
+  if (!(yield* fs.exists(gateway).pipe(Effect.orElseSucceed(() => false)))) {
+    return yield* new GatewayMissingError({ path: gateway });
+  }
+  return gateway;
+});
+
+/** This process's command line, as the gateway runs it again: a SEA binary has no script. */
+const reexecCommand = Effect.gen(function* () {
+  const argv = yield* HostProcess.Arguments;
+  const execPath = yield* HostProcess.ExecutablePath;
+  return (yield* HostProcess.IsExecutable)
+    ? [execPath, ...argv.slice(2)]
+    : [execPath, ...process.execArgv, ...argv.slice(1)];
+});
+
+/**
+ * A foreground `serve`/`start` on a packaged Linux install becomes the gateway's child with the
+ * same PID: this process execs `f10-gateway run … -- <this command>`, which execs Node back with
+ * the link. A service launcher's child and the desktop's backend get their gateway from their
+ * parent instead, and a process already under one has the link.
+ */
+export const execUnderGateway = Effect.fn("gateway.execUnderGateway")(function* (input: {
+  readonly baseDir: string;
+  readonly nodeStateDir: string;
+  readonly desktop: boolean;
+}) {
+  if (!(yield* gatewayRequired) || input.desktop) return;
+  const env = yield* HostProcess.Environment;
+  if (env[GATEWAY_FD_ENV] !== undefined || env[SERVICE_LAUNCHER_CONTEXT_ENV] !== undefined) return;
+  const gateway = yield* resolveGatewayBinary(input.baseDir);
+  const args = gatewayRunArgs({
+    gatewayStateDir: gatewayStateDir(yield* Path.Path, input.baseDir),
+    nodeStateDir: input.nodeStateDir,
+    command: yield* reexecCommand,
+  });
+  const execve = process.execve;
+  if (execve === undefined) return yield* Effect.die("process.execve needs Node 22.15 or newer");
+  return yield* Effect.sync(() => execve(gateway, [gateway, ...args], env));
+});

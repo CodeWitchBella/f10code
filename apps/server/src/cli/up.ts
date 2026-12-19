@@ -1,3 +1,4 @@
+import type { RtcGatewayStatus } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -5,6 +6,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 import * as References from "effect/References";
@@ -13,6 +15,9 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as BootService from "../cloud/bootService.ts";
 import { compareExactServiceVersions } from "../cloud/serviceProtocol.ts";
 import * as ServerConfig from "../config.ts";
+import { formatGatewayStatus, gatewayStatus, printable } from "../gateway/gatewayCli.ts";
+import { gatewayRequired, gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
@@ -351,10 +356,38 @@ export const upCommand = Command.make("up", {
   ),
 );
 
+/**
+ * Asked of f10-gateway itself, never the fenced server's view (a fenced process must not decide
+ * what the host's fence line says). None on installs without a gateway.
+ */
+const readGateway = Effect.fn("cli.status.read_gateway")(function* () {
+  if (!(yield* gatewayRequired)) return Option.none<GatewayView>();
+  const { baseDir } = yield* ServerConfig.ServerConfig;
+  const path = yield* Path.Path;
+  return Option.some<GatewayView>(
+    yield* resolveGatewayBinary(baseDir).pipe(
+      Effect.flatMap((gateway) =>
+        gatewayStatus({ gateway, stateDir: gatewayStateDir(path, baseDir) }),
+      ),
+      Effect.map((status) => ({ status })),
+      Effect.catch((error) => Effect.succeed({ error: printable(error.message) })),
+      Effect.provide(ProcessRunner.layer),
+    ),
+  );
+});
+
+type GatewayView = { readonly status: RtcGatewayStatus } | { readonly error: string };
+
+const formatGateway = (view: GatewayView) =>
+  "status" in view
+    ? formatGatewayStatus(view.status, "Gateway")
+    : `  ${"Gateway".padEnd(15)}${view.error}`;
+
 /** `t3 status --json`, for scripts and agents. */
-const setupJson = (setup: Setup) =>
+const setupJson = (setup: Setup, gateway: Option.Option<GatewayView>) =>
   JSON.stringify(
     {
+      gateway: Option.getOrNull(gateway),
       service: {
         supported: setup.service.supported,
         installed: setup.service.installed,
@@ -389,17 +422,21 @@ export const statusCommand = Command.make("status", {
         quietLogs: flags.json,
       });
       // Only what readSetup reads: no database.
-      const setup = yield* readSetup().pipe(
+      const [setup, gateway] = yield* Effect.all([readSetup(), readGateway()]).pipe(
         Effect.provide(
           CliService.layer(config).pipe(Layer.provideMerge(ServerConfig.layer(config))),
         ),
       );
-      if (flags.json) return yield* Console.log(setupJson(setup));
+      if (flags.json) return yield* Console.log(setupJson(setup, gateway));
       const hints = yield* resolveHints(flags.baseDir);
+      const machine = [
+        formatSetup(setup, hints),
+        ...Option.toArray(Option.map(gateway, formatGateway)),
+      ].join("\n");
       yield* Console.log(
         setup.service.otherBaseDir !== undefined
-          ? `This machine\n${formatSetup(setup, hints)}`
-          : `This machine\n${formatSetup(setup, hints)}\n\nChange access: \`${hints.up}\`.`,
+          ? `This machine\n${machine}`
+          : `This machine\n${machine}\n\nChange access: \`${hints.up}\`.`,
       );
     }),
   ),

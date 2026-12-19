@@ -1,5 +1,7 @@
 //! Hand-rolled argv parsing (no clap): `f10-gateway <command> [flags]`. Usage errors exit 2.
 
+pub mod json;
+
 use std::ffi::{OsStr, OsString};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
@@ -15,7 +17,7 @@ usage: f10-gateway <command> [flags]
   config get
   config set KEY VALUE | config set KEY --stdin
   status [--json]
-  service install -- T3 ARGS... | service uninstall | service status
+  service install -- T3 __service-launcher | service uninstall | service restart | service status
   --version
 
 Every command but --version takes --state DIR.";
@@ -56,6 +58,9 @@ pub enum Command {
         command: Vec<OsString>,
     },
     ServiceUninstall {
+        state: Option<PathBuf>,
+    },
+    ServiceRestart {
         state: Option<PathBuf>,
     },
     ServiceStatus {
@@ -264,7 +269,7 @@ fn parse_config(mut args: Args) -> Result<Command, UsageError> {
 
 fn parse_service(mut args: Args) -> Result<Command, UsageError> {
     let Some(action) = args.next_str()? else {
-        return err("usage: service install|uninstall|status");
+        return err("usage: service install|uninstall|restart|status");
     };
     let mut state = None;
     let mut command = None;
@@ -281,10 +286,11 @@ fn parse_service(mut args: Args) -> Result<Command, UsageError> {
         ("install", Some(command)) if !command.is_empty() => {
             Ok(Command::ServiceInstall { state, command })
         }
-        ("install", _) => err("service install needs `-- T3 ARGS...`"),
+        ("install", _) => err("service install needs `-- T3 __service-launcher`"),
         ("uninstall", None) => Ok(Command::ServiceUninstall { state }),
+        ("restart", None) => Ok(Command::ServiceRestart { state }),
         ("status", None) => Ok(Command::ServiceStatus { state }),
-        _ => err("usage: service install|uninstall|status"),
+        _ => err("usage: service install|uninstall|restart|status"),
     }
 }
 
@@ -487,6 +493,10 @@ mod tests {
                 state: None,
                 command: vec!["/v/t3".into(), "__service-launcher".into()]
             })
+        );
+        assert_eq!(
+            parse_str(&["service", "restart"]),
+            Ok(Command::ServiceRestart { state: None })
         );
         assert_eq!(parse_str(&["--version"]), Ok(Command::Version));
         assert!(parse_str(&["pair", "--ttl", "0m"]).is_err());

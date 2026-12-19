@@ -34,6 +34,7 @@ import {
   encodeNodeFrame,
   type GatewayFrame,
   type Identity,
+  KNOWN_FENCE_LEVELS,
   LINK_PROTOCOL,
   LinkFrameReader,
   isLinkProtocolError,
@@ -276,6 +277,13 @@ const make = Effect.fn("GatewayLink.make")(function* (
         greeted = true;
         if (frame.hello.dev && options.packaged) {
           throw new LinkProtocolError({ reason: "dev_gateway" });
+        }
+        if (!KNOWN_FENCE_LEVELS.includes(frame.hello.fence)) {
+          runSync(
+            Effect.logWarning("The gateway reports a fence level this server doesn't know", {
+              fence: frame.hello.fence,
+            }),
+          );
         }
         if (frame.hello.proto < LINK_PROTOCOL.min || frame.hello.proto > LINK_PROTOCOL.max) {
           // The gateway sees no overlap either and opens nothing; Node stays up for the CLI.
