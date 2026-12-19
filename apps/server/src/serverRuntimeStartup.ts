@@ -616,7 +616,13 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           }),
           Effect.ignoreCause({ log: true }),
         );
-        if (serverConfig.startupPresentation === "headless") {
+        if (serverConfig.gatewayFd !== undefined && ServerConfig.packaged) {
+          // Only f10-gateway pairs devices; nothing outside reaches this server's own listener.
+          yield* runStartupPhase(
+            "headless.output",
+            Console.log("F10 is ready. Run `f10 pair` on this machine to connect a device.\n"),
+          );
+        } else if (serverConfig.startupPresentation === "headless") {
           yield* Effect.logDebug("startup phase: headless access info");
           const output = yield* headlessServeOutput({
             serviceManaged: launcher.managed,
