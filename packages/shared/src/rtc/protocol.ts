@@ -90,6 +90,8 @@ export class RtcMessageError extends Schema.TaggedError<RtcMessageError>()("RtcM
     "replay_window_full",
     "oversized",
   ]),
+  /** On a `stale` reply: the offer nonce it answered, so a dialer can tell a replay from skew. */
+  re: Schema.optionalKey(Schema.String),
 }) {
   override get message() {
     return `RTC message rejected: ${this.reason}`;
@@ -483,7 +485,10 @@ const openImpl = Effect.fn("RtcProtocol.openVerified")(function* (input: {
 
   const now = yield* Clock.currentTimeMillis;
   if (Math.abs(now - payload.iat) > RTC_MAX_SKEW_MS) {
-    return yield* new RtcMessageError({ reason: "stale" });
+    return yield* new RtcMessageError({
+      reason: "stale",
+      ...("re" in payload ? { re: payload.re } : {}),
+    });
   }
   if (
     payload.typ === "pair-answer" &&

@@ -16,6 +16,7 @@ import {
   sealMessage,
 } from "@t3tools/shared/rtc/protocol";
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -186,6 +187,7 @@ const sealAnswer = (
     readonly error?: string;
     readonly op?: number;
     readonly stun?: string;
+    readonly iat?: number;
   },
 ) =>
   sealMessage({
@@ -196,7 +198,7 @@ const sealAnswer = (
             typ: "answer",
             env: ENV,
             kid: sender.kid,
-            iat: 0,
+            iat: fields.iat ?? 0,
             nonce: randomId(),
             re: fields.re,
             sdp: fields.sdp,
@@ -208,7 +210,7 @@ const sealAnswer = (
             typ: "answer",
             env: ENV,
             kid: sender.kid,
-            iat: 0,
+            iat: fields.iat ?? 0,
             nonce: randomId(),
             re: fields.re,
             sdp: "",
@@ -259,6 +261,61 @@ describe("RtcDialer", () => {
         failureCause: "rtc_unverified_answers",
         hop: "signaling",
       });
+    }),
+  );
+
+  it.effect("blames the clock only for an answer to its own offer signed out of the window", () =>
+    Effect.gen(function* () {
+      const { environment, client, pins } = yield* makeParties;
+      yield* TestClock.adjust("2 hours");
+      const dialWith = (answer: (offer: { readonly nonce: string }) => Effect.Effect<Uint8Array>) =>
+        Effect.gen(function* () {
+          const { ignored, layer: logs } = yield* ignoredReplies;
+          const ntfy = makeNtfy((topic, frame) =>
+            Effect.gen(function* () {
+              if (topic !== DEVICE_MAILBOX) return;
+              const offer = yield* openOffer(frame, environment, client);
+              yield* ntfy.deliver(offer.reply, yield* answer(offer));
+            }),
+          );
+          const dialing = yield* RtcDialer.dial({
+            environmentId: ENV,
+            pins,
+            keys: client,
+            query: "",
+          }).pipe(
+            Effect.flip,
+            Effect.provide([ntfy.layer, makePeer().layer, logs]),
+            Effect.provideService(References.MinimumLogLevel, "Debug"),
+            Effect.forkChild,
+          );
+          yield* Queue.take(ignored);
+          yield* TestClock.adjust("15 seconds");
+          return rtcDialConnectionError(yield* Fiber.join(dialing), "desk");
+        });
+
+      // A hostile relay replaying a genuine answer from long ago says nothing about this clock.
+      const replayed = yield* dialWith(() =>
+        Effect.gen(function* () {
+          return yield* sealAnswer(environment, client, {
+            re: randomId(),
+            sdp: yield* answerSdp("old"),
+            iat: (yield* Clock.currentTimeMillis) - 3_600_000,
+          });
+        }),
+      );
+      expect(replayed).toMatchObject({ failureCause: "rtc_unverified_answers" });
+
+      const skewed = yield* dialWith((offer) =>
+        Effect.gen(function* () {
+          return yield* sealAnswer(environment, client, {
+            re: offer.nonce,
+            sdp: yield* answerSdp("skewed"),
+            iat: (yield* Clock.currentTimeMillis) + 3_600_000,
+          });
+        }),
+      );
+      expect(skewed).toMatchObject({ failureCause: "clock_skew" });
     }),
   );
 

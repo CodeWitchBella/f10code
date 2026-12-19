@@ -91,7 +91,10 @@ export class RtcDialError extends Schema.TaggedError<RtcDialError>()("RtcDialErr
   /** `pairing`: the answer to a pair-offer, which only arrives while the link is valid. */
   stage: Schema.optionalKey(Schema.Literals(["pairing", "answer"])),
   rejected: Schema.optionalKey(Schema.Int),
-  /** Every rejected frame failed only on its timestamp: one of the clocks is off. */
+  /**
+   * A rejected answer replied to this dial's offer but was signed outside the time window: one of
+   * the clocks is off. Old answers to other offers are replays, which say nothing about the clock.
+   */
   stale: Schema.optionalKey(Schema.Boolean),
   refusal: Schema.optionalKey(Schema.String),
   srv: Schema.optionalKey(RtcServerInfo),
@@ -134,7 +137,7 @@ const firstAccepted = Effect.fn("RtcDialer.firstAccepted")(function* <A, E>(
   stage: "pairing" | "answer",
 ) {
   let rejected = 0;
-  let stale = true;
+  let stale = false;
   const found = yield* frames.pipe(
     Stream.mapError(signalingError),
     Stream.mapEffect((frame) =>
@@ -142,7 +145,7 @@ const firstAccepted = Effect.fn("RtcDialer.firstAccepted")(function* <A, E>(
         Effect.asSome,
         Effect.catchIf(isRtcMessageError, (error) => {
           rejected += 1;
-          if (error.reason !== "stale") stale = false;
+          if (error.reason === "stale") stale = true;
           return Effect.logDebug("Ignored an RTC reply that failed verification.", {
             stage,
             reason: error.reason,
@@ -322,7 +325,12 @@ const negotiate = Effect.fn("RtcDialer.negotiate")(function* (input: {
       return yield* firstAccepted(
         frames,
         Effect.fnUntraced(function* (frame) {
-          const payload = yield* openAnswer(mode, frame, environmentId, keys);
+          const payload = yield* openAnswer(mode, frame, environmentId, keys).pipe(
+            Effect.catchIf(
+              (error) => error.reason === "stale" && error.re !== nonce,
+              () => Effect.fail(new RtcMessageError({ reason: "replay" })),
+            ),
+          );
           // A signed answer to an earlier offer: replayed, not for this dial.
           if (payload.re !== nonce) return yield* new RtcMessageError({ reason: "replay" });
           if ("error" in payload) {
