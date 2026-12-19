@@ -92,6 +92,13 @@ const runtimeSpawnArguments = (paths: ReturnType<typeof runtimePaths>) => ({
 });
 
 const GATEWAY_FD_ENV = "F10_GATEWAY_FD";
+/**
+ * A link carries one Node (f10-gateway resets on its HELLO, and leftover bytes of a stream would
+ * desync the next reader), so after its child ends the launcher exits with this instead of
+ * starting the next one; the gateway starts it again at once on a fresh link, and it picks up
+ * from the durable service state. Mirrors `RELINK_EXIT_CODE` in the gateway's `service.rs`.
+ */
+export const GATEWAY_RELINK_EXIT_CODE = 76;
 
 /** The link f10-gateway gave this launcher, if any; fd 3 is the child's IPC channel. */
 function gatewayLinkFd(env: NodeJS.ProcessEnv): number | undefined {
@@ -1017,6 +1024,8 @@ export class Launcher {
   #servingLock: { readonly close: () => void } | undefined;
   readonly #stopChildOverIpc: boolean;
   readonly #gatewayFd: number | undefined;
+  #linkUsed = false;
+  #relinked = false;
 
   constructor(
     baseDir: string,
@@ -1306,8 +1315,22 @@ export class Launcher {
     }
   }
 
+  /** The launcher stopped for a fresh gateway link; exit with GATEWAY_RELINK_EXIT_CODE. */
+  get relinked(): boolean {
+    return this.#relinked;
+  }
+
   async #startChild(version: string, role: ChildRole, update?: ServiceUpdateRecord): Promise<void> {
     if (this.#stopping) return;
+    if (this.#gatewayFd !== undefined && this.#linkUsed) {
+      // The selection that names this child is already durable.
+      this.#relinked = true;
+      this.#stopping = true;
+      this.#clearTimer();
+      this.#done = true;
+      this.#completion.resolve();
+      return;
+    }
     if (
       await this.#deferForDiskSpace(() =>
         role === "trial" && update?.status === "pending"
@@ -1336,9 +1359,9 @@ export class Launcher {
     const { [GATEWAY_FD_ENV]: _, ...environment } = this.#environment;
     const link = this.#gatewayFd;
     if (link !== undefined) {
-      // One child at a time holds the link; its HELLO tells the gateway a new Node started.
       while (stdio.length < link) stdio.push("ignore");
       stdio[link] = link;
+      this.#linkUsed = true;
     }
     const child = NodeChildProcess.spawn(spawnArguments.command, spawnArguments.args, {
       env: {
@@ -1756,6 +1779,7 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
     }
     try {
       await launcher.run();
+      if (launcher.relinked) process.exitCode = GATEWAY_RELINK_EXIT_CODE;
     } finally {
       if (watchConsole) {
         process.stdin.off("close", onConsoleLost);
