@@ -1,0 +1,15 @@
+#!/bin/sh
+# Unloads the gateway's AppArmor profile. Hosts without AppArmor skip it.
+set -e
+
+case "$1" in
+  remove | purge)
+    # By name: on remove, dpkg has already deleted the profile file.
+    if [ -w /sys/kernel/security/apparmor/.remove ] &&
+      grep -q '^f10-gateway ' /sys/kernel/security/apparmor/profiles 2>/dev/null; then
+      printf '%s' f10-gateway >/sys/kernel/security/apparmor/.remove || true
+    fi
+    ;;
+esac
+
+exit 0

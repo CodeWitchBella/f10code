@@ -1,0 +1,10 @@
+# F10 Code's gateway starts the server in user namespaces, which this host restricts to profiles
+# allowing it. The server and everything it runs inherit this label.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile f10-gateway /usr/lib/f10code-server/f10-gateway flags=(unconfined) {
+  userns,
+
+  include if exists <local/f10-gateway>
+}
