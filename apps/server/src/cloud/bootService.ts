@@ -1434,7 +1434,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     readonly allowDowngrade?: boolean;
     readonly start?: boolean;
   }) {
-    // A handoff from inside would rewrite the gateway's unit from outside the fence.
+    // A courtesy, not a boundary (the env var is Node's): inside the fence the gateway and its
+    // unit dir are hidden or read-only, so say where to run it instead of failing halfway.
     if (underGateway && runningInsideService) return yield* new BootServiceInsideGatewayError();
     let manager = yield* requireManager;
     if (manager.kind === "systemd" && systemdUnsafeValue(plan)) {

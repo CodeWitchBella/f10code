@@ -15,6 +15,7 @@
 #
 # The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the layout `f10 update`
 # and `f10 service install` use. Upstream's scripts/install.sh does the same for T3 Code.
+# Its f10-gateway goes to $T3CODE_HOME/gateway/bin; running this again is how it is updated.
 set -eu
 
 base_url="${T3CODE_RELEASE_BASE_URL:-https://f10code.app/releases}"
@@ -75,28 +76,43 @@ archive="t3-${version}-linux-${arch}.tar.gz"
 versions_dir="${home_dir}/runtime/versions"
 target_dir="${versions_dir}/${version}"
 
-if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
-  step "F10 Code ${version} is already downloaded."
-else
-  step "Downloading F10 Code ${version}..."
-  fetch "${base_url}/v${version}/SHA256SUMS" "$work/SHA256SUMS" ||
-    fail "could not download the checksums of ${version}"
-  expected="$(grep " \*\{0,1\}${archive}\$" "$work/SHA256SUMS" | cut -d' ' -f1)"
-  [ -n "$expected" ] || fail "F10 Code ${version} has no linux-${arch} archive"
-  fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not download ${archive}"
-  [ "$(sha256sum < "$work/${archive}" | cut -d' ' -f1)" = "$expected" ] ||
-    fail "checksum mismatch for ${archive}"
+# Always fetched and checked, even when this version's runtime is already here: the gateway is
+# taken only from a verified archive, never from a runtime dir the server may have written.
+step "Downloading F10 Code ${version}..."
+fetch "${base_url}/v${version}/SHA256SUMS" "$work/SHA256SUMS" ||
+  fail "could not download the checksums of ${version}"
+expected="$(grep " \*\{0,1\}${archive}\$" "$work/SHA256SUMS" | cut -d' ' -f1)"
+[ -n "$expected" ] || fail "F10 Code ${version} has no linux-${arch} archive"
+fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not download ${archive}"
+[ "$(sha256sum < "$work/${archive}" | cut -d' ' -f1)" = "$expected" ] ||
+  fail "checksum mismatch for ${archive}"
 
-  mkdir -p "$versions_dir"
-  staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
-  trap 'rm -rf "$work" "$staging"' EXIT
-  tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
-  "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run on this machine"
+mkdir -p "$versions_dir"
+staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
+trap 'rm -rf "$work" "$staging"' EXIT
+tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
+"${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run on this machine"
+
+# The service unit runs this copy (f10-gateway service.rs installed_gateway). The server's fence
+# hides <home>/gateway, so only this installer (and later a signed self-update) replaces it.
+if [ -f "${staging}/f10-gateway" ]; then
+  gateway_bin="${home_dir}/gateway/bin"
+  (umask 077 && mkdir -p "$gateway_bin")
+  gateway_tmp="$(mktemp "${gateway_bin}/.f10-gateway.XXXXXX")"
+  cp "${staging}/f10-gateway" "$gateway_tmp"
+  chmod 755 "$gateway_tmp"
+  mv -f "$gateway_tmp" "${gateway_bin}/f10-gateway"
+fi
+
+if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
+  step "F10 Code ${version} was already unpacked; kept it."
+  rm -rf "$staging"
+else
   printf '%s\n' "$version" > "${staging}/.install-complete"
   rm -rf "$target_dir"
   mv "$staging" "$target_dir"
-  trap 'rm -rf "$work"' EXIT
 fi
+trap 'rm -rf "$work"' EXIT
 
 # The launcher is the script `f10 update` and `f10 install` write and later repoint, so it must
 # match theirs byte for byte: #!/bin/sh, then exec '<executable>' "$@".
@@ -123,6 +139,6 @@ grep -qxF "$launcher" "$launchers" 2>/dev/null || printf '%s\n' "$launcher" >> "
 
 printf '\n  Installed F10 Code %s\n\n' "$version" >&2
 case ":${PATH}:" in
-  *":${bin_dir}:"*) printf '  Next: f10 service install, then f10 pair\n\n' >&2 ;;
+  *":${bin_dir}:"*) printf '  Next: f10 service install (again, to restart an installed service), then f10 pair\n\n' >&2 ;;
   *) printf '  %s is not on your PATH yet. Add it, open a new terminal, then run:\n    f10 service install\n    f10 pair\n\n' "$bin_dir" >&2 ;;
 esac
