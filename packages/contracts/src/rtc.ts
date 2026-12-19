@@ -113,12 +113,21 @@ export function rtcStunUrlProblem(value: string): "format" | "local" | undefined
   const port = match?.[2];
   if (host === undefined) return "format";
   if (port !== undefined && Number(port) > 65_535) return "format";
-  const wellFormed = host.startsWith("[")
-    ? host.includes(":") && URL.canParse(`http://${host}/`)
-    : isIpv4(host) || isDnsName(host);
-  if (!wellFormed) return "format";
+  if (!isWellFormedHost(host)) return "format";
   return isLocalOnlyHost(host) ? "local" : undefined;
 }
+
+/** A DNS name, a dotted IPv4 address or a bracketed IPv6 address without a zone id. */
+const isWellFormedHost = (host: string) =>
+  host.startsWith("[")
+    ? host.includes(":") && URL.canParse(`http://${host}/`)
+    : isIpv4(host) || isDnsName(host);
+
+/** `host:port`, port 1–65535; the host as in `rtcStunUrlProblem`. Says nothing about which binds are allowed. */
+export const isRtcHostPort = (value: string): boolean => {
+  const match = /^(\[[0-9A-Fa-f:.]+\]|[^:[\]]+):([1-9]\d{0,4})$/.exec(value);
+  return match !== null && Number(match[2]) <= 65_535 && isWellFormedHost(match[1] ?? "");
+};
 
 export const isRtcStunUrl = (value: string): boolean => rtcStunUrlProblem(value) === undefined;
 
@@ -203,12 +212,29 @@ const offerFields = {
   query: Schema.String.check(Schema.isMaxLength(1_024)),
 };
 
+export const RTC_DEVICE_LABEL_MAX_LENGTH = 80;
+
+// Bidi overrides and zero-width characters could make one device's label pass for another's.
+const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}]/u;
+
+/** A device's name in an environment's list: at pairing, on a pairing link, or renamed. */
+export const RtcDeviceLabel = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(RTC_DEVICE_LABEL_MAX_LENGTH),
+  Schema.makeFilter((label: string) => !HIDDEN_CHARACTER.test(label), {
+    expected: "a label without control or format characters",
+  }),
+);
+export type RtcDeviceLabel = typeof RtcDeviceLabel.Type;
+
+/** `value` without the characters `RtcDeviceLabel` refuses; still to trim and clamp. */
+export const withoutHiddenCharacters = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, "");
+
 /** Sealed in HPKE PSK mode with the pairing code; carries the client's new keys. */
 export const RtcPairOffer = Schema.Struct({
   ...offerFields,
   typ: Schema.Literal("pair-offer"),
   keys: RtcPublicKeys,
-  label: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+  label: Schema.optionalKey(RtcDeviceLabel),
 });
 export type RtcPairOffer = typeof RtcPairOffer.Type;
 
@@ -310,7 +336,7 @@ export const RtcEnvironmentPins = Schema.Struct({
 export type RtcEnvironmentPins = typeof RtcEnvironmentPins.Type;
 
 export const RtcCreatePairingLinkInput = Schema.Struct({
-  label: Schema.optionalKey(TrimmedNonEmptyString),
+  label: Schema.optionalKey(RtcDeviceLabel),
   scopes: Schema.optionalKey(AuthGrantScopes),
 });
 export type RtcCreatePairingLinkInput = typeof RtcCreatePairingLinkInput.Type;
