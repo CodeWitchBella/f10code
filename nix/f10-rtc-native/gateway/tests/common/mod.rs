@@ -2,11 +2,13 @@
 //! by one single-threaded pump so every test is deterministic about who runs when.
 //!
 //! Remote (ntfy-style) sessions never use loopback, so tests of them need a non-loopback address;
-//! without one (the nix build sandbox has only `lo`) they print SKIP and pass.
+//! without one (the nix build sandbox has only `lo`) [`remote_ip`] re-runs the test in a network
+//! namespace of its own.
 #![allow(dead_code)]
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::os::fd::AsRawFd;
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use f10_gateway::peers::{Chan, Ended, Peer, PeerEvent, PeerOptions, Reach};
@@ -32,19 +34,85 @@ pub fn lan_ip() -> Option<IpAddr> {
         .copied()
 }
 
-/// The address a client binds for a session of `reach`, or None (SKIP printed) when the host has
-/// no such address.
+/// In [`remote_ip`]'s namespace: the gateway-only interface (a test may delete it) and the client's
+/// address on the other one.
+pub const NETNS_GATEWAY_DEV: &str = "gw0";
+pub const NETNS_CLIENT_IP: &str = "10.98.0.1";
+const IN_NETNS: &str = "F10_TEST_IN_NETNS";
+
+/// The address a client binds for a session of `reach`; None when [`remote_ip`] says so.
 pub fn client_ip(reach: Reach, test: &str) -> Option<IpAddr> {
     match reach {
         Reach::Local => Some("127.0.0.1".parse().unwrap()),
-        Reach::Remote => {
-            let ip = lan_ip();
-            if ip.is_none() {
-                eprintln!("SKIP {test}: no non-loopback address for a remote session");
-            }
-            ip
-        }
+        Reach::Remote => remote_ip(test, false),
     }
+}
+
+/// A non-loopback address for the client of test `test` (a top-level test name), or None when the
+/// caller must return: the test already ran in a child, or was skipped.
+///
+/// Without a LAN address (the nix sandbox has only `lo`), or with `always_netns`, the test runs
+/// again alone under `unshare -rn` with dummy interfaces `gw0` 10.99.0.1/24 and `cl0` 10.98.0.1/24,
+/// and its result is this test's. Without user namespaces it prints SKIP, and
+/// `F10_REQUIRE_REMOTE_TESTS=1` (the nix check) turns that skip into a failure.
+pub fn remote_ip(test: &str, always_netns: bool) -> Option<IpAddr> {
+    if std::env::var_os(IN_NETNS).is_some() {
+        netns_interfaces();
+        return Some(NETNS_CLIENT_IP.parse().unwrap());
+    }
+    if !always_netns && let Some(ip) = lan_ip() {
+        return Some(ip);
+    }
+    let userns = Command::new("unshare")
+        .args(["-rn", "true"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !userns {
+        let why = format!("{test}: no LAN address and no `unshare -rn` for a network namespace");
+        assert!(
+            std::env::var("F10_REQUIRE_REMOTE_TESTS").as_deref() != Ok("1"),
+            "{why}, and F10_REQUIRE_REMOTE_TESTS=1"
+        );
+        eprintln!("SKIP {why}");
+        return None;
+    }
+    let out = Command::new("unshare")
+        .args(["-rn", "--"])
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env(IN_NETNS, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    eprintln!(
+        "{test} in a network namespace:\n{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        out.status.success(),
+        "{test} failed in its network namespace"
+    );
+    assert!(stdout.contains("1 passed"), "{test} did not run");
+    None
+}
+
+fn netns_interfaces() {
+    ip("link set lo up");
+    for (dev, addr) in [(NETNS_GATEWAY_DEV, "10.99.0.1/24"), ("cl0", "10.98.0.1/24")] {
+        ip(&format!("link add {dev} type dummy"));
+        ip(&format!("addr add {addr} dev {dev}"));
+        ip(&format!("link set {dev} up"));
+    }
+}
+
+/// Runs `ip` with `args` (space-separated); in [`remote_ip`]'s namespace.
+pub fn ip(args: &str) {
+    let ok = Command::new("ip")
+        .args(args.split(' '))
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "ip {args}");
 }
 
 pub fn options(reach: Reach) -> PeerOptions {
@@ -152,10 +220,20 @@ impl Client {
     }
 
     pub fn open(&mut self, label: &str, protocol: &str, ordered: bool) -> ChannelId {
+        self.open_with(label, protocol, ordered, Reliability::Reliable)
+    }
+
+    pub fn open_with(
+        &mut self,
+        label: &str,
+        protocol: &str,
+        ordered: bool,
+        reliability: Reliability,
+    ) -> ChannelId {
         let id = self.rtc.direct_api().create_data_channel(ChannelConfig {
             label: label.into(),
             ordered,
-            reliability: Reliability::Reliable,
+            reliability,
             negotiated: None,
             protocol: protocol.into(),
         });

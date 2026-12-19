@@ -831,9 +831,16 @@
           pkgs.rustfmt
           pkgs.cargo-deny
         ];
+        # Remote-session tests run in a network namespace of their own (the sandbox has only `lo`);
+        # without user namespaces they fail instead of skipping.
+        nativeCheckInputs = [
+          pkgs.util-linux
+          pkgs.iproute2
+        ];
         dontCargoUseSystemLibs = true;
         env = awsLcEnv // {
           CARGO_NET_OFFLINE = "true";
+          F10_REQUIRE_REMOTE_TESTS = "1";
         };
         preCheck = ''
           cargo fmt --all --check
