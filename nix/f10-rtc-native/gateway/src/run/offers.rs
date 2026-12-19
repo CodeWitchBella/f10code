@@ -483,11 +483,14 @@ impl Gateway {
                 device.subject.as_str()
             ));
             self.session_changed(&device.session_id);
+            // Its mailbox is read from now on, however it paired (desktop mailboxes never are).
+            if device.subject != Subject::Desktop {
+                self.sync_ntfy(now);
+            }
             let remote =
                 !self.peers.get(&id).is_some_and(|e| e.local) && device.subject != Subject::Desktop;
             if remote {
                 // The client reconnects on its mailbox at once; ntfy keeps nothing for later.
-                self.sync_ntfy(now);
                 if let (Some(mailbox), Some(entry)) = (payload.mb, self.peers.get_mut(&id))
                     && let Some(Reply::Ntfy { topic }) = entry.reply.take()
                 {

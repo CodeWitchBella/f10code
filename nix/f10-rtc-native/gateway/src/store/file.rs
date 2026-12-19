@@ -18,6 +18,9 @@ use crate::signaling::keys::{EnvironmentKeys, PrivateKeyJwks, wipe};
 pub const STATE_FILE: &str = "gateway.json";
 const TEMP_FILE: &str = "gateway.json.tmp";
 const LOCK_FILE: &str = "lock";
+/// Created once a state was durably written here, never removed by the gateway: a later start
+/// without `gateway.json` is a reset, not a first start (S5 review F4).
+const STARTED_FILE: &str = "started";
 const NODE_SECRETS_DIR: &str = "secrets";
 const NODE_KEY_NAME: &str = "rtc-environment-p384-keys.bin";
 /// Node's environment keys (`RtcPrivateKeyJwks` JSON in its secret store), relative to `<N>`.
@@ -77,11 +80,15 @@ pub enum Loaded {
         /// Records dropped on load (a status warning); the next write leaves them out.
         dropped: Vec<String>,
     },
-    /// No state file: first start (design §4.2).
+    /// A true first start (design §4.2): no state file, and nothing in `<S>` says a gateway ever
+    /// wrote one (no `started` marker, no moved-aside `gateway.json.corrupt-*`). Only this start
+    /// may import Node's key file.
     Missing,
-    /// The file was not a state (or its keys failed `d·G`) and was moved to `moved_to`; start
-    /// fresh.
-    Reset { moved_to: PathBuf },
+    /// Start fresh, with new keys and never Node's key file: the file was not a state (or its
+    /// keys failed `d·G`) and was moved to `moved_to`, or it is gone (`None`) after an earlier
+    /// gateway wrote one. Node can write its key file, so after the first import any copy there
+    /// is Node's.
+    Reset { moved_to: Option<PathBuf> },
 }
 
 /// Node's key file as read before Node starts (design §4.2): the import happens at first start,
@@ -175,7 +182,11 @@ impl StateDir {
     pub fn load(&self, node_state: &Path, now_ms: u64) -> Result<Loaded, StoreError> {
         let path = self.path.join(STATE_FILE);
         let Some(bytes) = read_no_follow(&path, MAX_STATE_BYTES)? else {
-            return Ok(Loaded::Missing);
+            return Ok(if self.ever_started() {
+                Loaded::Reset { moved_to: None }
+            } else {
+                Loaded::Missing
+            });
         };
         let Some(bytes) = bytes else {
             return Err(StoreError::Unsafe(format!(
@@ -188,6 +199,8 @@ impl StateDir {
                 if state.data.node_key_file_pending {
                     self.finish_key_import(&mut state, node_state)?;
                 }
+                // States written before the marker existed.
+                self.mark_started()?;
                 Ok(Loaded::State {
                     state: Box::new(state),
                     dropped,
@@ -198,7 +211,9 @@ impl StateDir {
                 let moved_to = self.path.join(format!("{STATE_FILE}.corrupt-{now_ms}"));
                 fs::rename(&path, &moved_to).map_err(io_error("move the corrupt state aside"))?;
                 sync_dir(&self.path)?;
-                Ok(Loaded::Reset { moved_to })
+                Ok(Loaded::Reset {
+                    moved_to: Some(moved_to),
+                })
             }
         }
     }
@@ -282,10 +297,35 @@ impl StateDir {
             .map_err(|_| StoreError::Unsafe("an empty environment id".into()))?;
         state.data.node_key_file_pending = found;
         self.write(&state)?;
+        self.mark_started()?;
         if found {
             self.finish_key_import(&mut state, node_state)?;
         }
         Ok(state)
+    }
+
+    /// Whether a gateway ever wrote a state here: the marker, or a corrupt state moved aside (any
+    /// file type counts; `<S>` is ours alone).
+    fn ever_started(&self) -> bool {
+        fs::symlink_metadata(self.path.join(STARTED_FILE)).is_ok()
+            || !corrupt_files(&self.path).is_empty()
+    }
+
+    fn mark_started(&self) -> Result<(), StoreError> {
+        let path = self.path.join(STARTED_FILE);
+        if fs::symlink_metadata(&path).is_ok() {
+            return Ok(());
+        }
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(no_follow())
+            .open(&path)
+            .and_then(|file| file.sync_all())
+            .map_err(io_error("mark the state directory as started"))?;
+        sync_dir(&self.path)
     }
 
     fn finish_key_import(&self, state: &mut State, node_state: &Path) -> Result<(), StoreError> {
@@ -365,6 +405,11 @@ pub fn read_node_keys(node_state: &Path) -> Result<NodeKeys, StoreError> {
             .map(Box::new)
     });
     Ok(NodeKeys::Found(keys))
+}
+
+/// After a reset: Node's key file is never imported, only deleted (already gone is fine).
+pub fn discard_node_keys(node_state: &Path) -> Result<(), StoreError> {
+    delete_node_key_file(node_state)
 }
 
 /// Unlinks Node's key file (already gone is fine) and syncs its directory.

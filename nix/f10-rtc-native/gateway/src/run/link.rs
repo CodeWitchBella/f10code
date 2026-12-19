@@ -34,6 +34,9 @@ pub const MAX_DATA: usize = f10_rtc_core::MAX_MESSAGE;
 const MAX_NAME_CHARS: usize = crate::signaling::payload::ENVIRONMENT_NAME_MAX_LENGTH;
 const MAX_VERSION_CHARS: usize = 64;
 const MAX_ID_CHARS: usize = 128;
+/// Bytes of non-DATA frames queued toward Node (REVOKED, SESSIONS, CREDIT, OPEN, ...). Past it
+/// Node isn't reading its link: a fault (DATA has its per-chan caps, design §3.3).
+pub const CONTROL_QUEUE_CAP: usize = 16 << 20;
 
 /// Who a channel belongs to (times in epoch ms). `local` marks a session whose offer came over the
 /// desktop's parent fd.
@@ -151,17 +154,6 @@ struct RevokedBody<'a> {
 }
 
 impl ToNode {
-    /// The chan the frame is about, for the per-channel queue caps (0 = control).
-    pub fn chan(&self) -> u32 {
-        match self {
-            Self::Open { chan, .. }
-            | Self::Data { chan, .. }
-            | Self::Close { chan, .. }
-            | Self::Credit { chan, .. } => *chan,
-            _ => 0,
-        }
-    }
-
     pub fn encode(&self) -> Vec<u8> {
         match self {
             Self::Hello(hello) => json_frame(T_HELLO, 0, hello),
@@ -251,9 +243,15 @@ pub enum Fault {
     Order(u8),
     /// DATA or CLOSE on chan 0 or a chan the gateway never issued.
     Channel(u32),
-    /// DATA that took a channel's outbound queue past its cap: Node ignored CREDIT.
+    /// DATA that took a channel's outbound queue past its cap (Node ignored CREDIT), or chan 0:
+    /// non-DATA frames past [`CONTROL_QUEUE_CAP`] (Node isn't reading).
     Overflow(u32),
+    /// No HELLO within [`HELLO_TIMEOUT`] of Node's start.
+    NoHello,
 }
+
+/// How long a started Node has to say HELLO before it counts as hung and is restarted.
+pub const HELLO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Fault {
     pub fn as_str(self) -> &'static str {
@@ -265,6 +263,7 @@ impl Fault {
             Self::Order(_) => "order",
             Self::Channel(_) => "channel",
             Self::Overflow(_) => "overflow",
+            Self::NoHello => "no_hello",
         }
     }
 }
@@ -383,6 +382,21 @@ fn text_ok(value: &str, max: usize) -> bool {
     value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 
+/// A session id from Node: as HELLO's environment id, non-empty and at most 128 characters.
+fn id_ok(value: &str) -> bool {
+    !value.is_empty() && text_ok(value, MAX_ID_CHARS)
+}
+
+/// Node's display name: hidden characters (`\p{Cc}`, `\p{Cf}`, the label rule of design §6.1)
+/// removed, then clamped. It ends up in the signed pair-answer a client shows.
+fn display_name(value: String) -> String {
+    let visible: String = value
+        .chars()
+        .filter(|&c| !crate::signaling::payload::is_hidden_character(c))
+        .collect();
+    clamp(visible, MAX_NAME_CHARS)
+}
+
 /// The link's state on the gateway side: whether Node said HELLO, and which chans the gateway
 /// issued and closed. Chan ids are issued only here, monotonically from 1.
 #[derive(Default)]
@@ -458,7 +472,7 @@ impl LinkState {
                 server: body.server,
                 op: body.op,
                 environment_id,
-                name: clamp(body.name, MAX_NAME_CHARS),
+                name: display_name(body.name),
                 compatible: min <= max && min <= PROTOCOL[1] && max >= PROTOCOL[0],
             };
             self.hello = Some(hello.clone());
@@ -479,7 +493,7 @@ impl LinkState {
                     return Err(Fault::Payload(kind));
                 }
                 Ok(Some(FromNode::Info(NodeInfo {
-                    name: body.name.map(|name| clamp(name, MAX_NAME_CHARS)),
+                    name: body.name.map(display_name),
                     server: body.server,
                     op: body.op,
                 })))
@@ -509,12 +523,18 @@ impl LinkState {
             }
             T_REVOKE => {
                 let body: RevokeBody = control(kind, &payload)?;
+                if chan != 0 || !id_ok(&body.session_id) {
+                    return Err(Fault::Payload(kind));
+                }
                 Ok(Some(FromNode::Revoke {
                     session_id: body.session_id,
                 }))
             }
             T_REVOKE_OTHERS => {
                 let body: RevokeOthersBody = control(kind, &payload)?;
+                if chan != 0 || !id_ok(&body.keep_session_id) {
+                    return Err(Fault::Payload(kind));
+                }
                 Ok(Some(FromNode::RevokeOthers {
                     keep_session_id: body.keep_session_id,
                 }))
@@ -524,22 +544,48 @@ impl LinkState {
     }
 }
 
-/// Frames waiting for the link socket, with what each chan has queued: the inbound cap toward
-/// Node (8 MiB `rpc`, 16 MiB `http`, design §3.3) is checked against it.
+/// Frames waiting for the link socket, with what each chan has queued in DATA: the inbound cap
+/// toward Node (8 MiB `rpc`, 16 MiB `http`, design §3.3) is checked against it. Everything else
+/// shares [`CONTROL_QUEUE_CAP`].
 #[derive(Default)]
 pub struct Outbox {
-    frames: VecDeque<(u32, Vec<u8>)>,
+    /// Each frame with its chan, `None` for a non-DATA frame (counted in `control`).
+    frames: VecDeque<(Option<u32>, Vec<u8>)>,
     /// Bytes of the front frame already written.
     written: usize,
     queued: HashMap<u32, usize>,
+    control: usize,
+    overflowed: bool,
 }
 
 impl Outbox {
+    /// Queues a frame. Once non-DATA frames pass [`CONTROL_QUEUE_CAP`] nothing more is queued
+    /// and [`Outbox::overflowed`] says so: the caller faults Node.
     pub fn push(&mut self, message: &ToNode) {
-        let chan = message.chan();
+        if self.overflowed {
+            return;
+        }
         let bytes = message.encode();
-        *self.queued.entry(chan).or_default() += bytes.len();
+        let chan = match message {
+            ToNode::Data { chan, .. } => {
+                *self.queued.entry(*chan).or_default() += bytes.len();
+                Some(*chan)
+            }
+            _ => {
+                if self.control + bytes.len() > CONTROL_QUEUE_CAP {
+                    self.overflowed = true;
+                    return;
+                }
+                self.control += bytes.len();
+                None
+            }
+        };
         self.frames.push_back((chan, bytes));
+    }
+
+    /// Node let non-DATA frames pile up past [`CONTROL_QUEUE_CAP`].
+    pub fn overflowed(&self) -> bool {
+        self.overflowed
     }
 
     pub fn queued(&self, chan: u32) -> usize {
@@ -562,11 +608,16 @@ impl Outbox {
                     self.written += n;
                     if self.written == bytes.len() {
                         let (chan, len) = (*chan, bytes.len());
-                        if let Some(q) = self.queued.get_mut(&chan) {
-                            *q -= len;
-                            if *q == 0 {
-                                self.queued.remove(&chan);
+                        match chan {
+                            Some(chan) => {
+                                if let Some(q) = self.queued.get_mut(&chan) {
+                                    *q -= len;
+                                    if *q == 0 {
+                                        self.queued.remove(&chan);
+                                    }
+                                }
                             }
+                            None => self.control -= len,
                         }
                         self.frames.pop_front();
                         self.written = 0;
@@ -641,6 +692,70 @@ mod tests {
             feed(&mut state, &frame(T_CLOSE, 0, b"{}")).err(),
             Some(Fault::Channel(0))
         );
+    }
+
+    #[test]
+    fn revoke_ids_are_checked_like_hello_ids() {
+        for id in [String::new(), "x".repeat(129), "a\nb".into()] {
+            let mut state = LinkState::default();
+            feed(&mut state, &hello()).unwrap();
+            let body = serde_json::json!({ "sessionId": id }).to_string();
+            assert_eq!(
+                feed(&mut state, &frame(T_REVOKE, 0, body.as_bytes())).err(),
+                Some(Fault::Payload(T_REVOKE)),
+                "{id:?}"
+            );
+            let body = serde_json::json!({ "keepSessionId": id }).to_string();
+            assert_eq!(
+                feed(&mut state, &frame(T_REVOKE_OTHERS, 0, body.as_bytes())).err(),
+                Some(Fault::Payload(T_REVOKE_OTHERS)),
+            );
+        }
+    }
+
+    #[test]
+    fn node_names_lose_hidden_characters() {
+        let mut state = LinkState::default();
+        let hello = br#"{"proto":[1,1],"server":"1","op":2,"environmentId":"e","name":"Bo\u202ex\u001b[31m\u200b!"}"#;
+        let frames = feed(&mut state, &frame(T_HELLO, 0, hello)).unwrap();
+        let [FromNode::Hello(hello)] = &frames[..] else {
+            panic!("{frames:?}")
+        };
+        assert_eq!(hello.name, "Box[31m!");
+        let info = frame(T_INFO, 0, br#"{"name":"\u2066A\u2069"}"#);
+        let frames = feed(&mut state, &info).unwrap();
+        assert_eq!(
+            frames,
+            [FromNode::Info(NodeInfo {
+                name: Some("A".into()),
+                ..NodeInfo::default()
+            })]
+        );
+    }
+
+    #[test]
+    fn control_frames_past_the_cap_overflow() {
+        let mut outbox = Outbox::default();
+        let revoked = ToNode::Revoked {
+            session_id: "s".repeat(100),
+        };
+        let each = revoked.encode().len();
+        for _ in 0..CONTROL_QUEUE_CAP / each {
+            outbox.push(&revoked);
+        }
+        assert!(!outbox.overflowed());
+        outbox.push(&revoked);
+        assert!(outbox.overflowed());
+        // DATA has its own per-chan caps.
+        let mut outbox = Outbox::default();
+        for _ in 0..80 {
+            outbox.push(&ToNode::Data {
+                chan: 1,
+                binary: true,
+                data: vec![0; 256 << 10],
+            });
+        }
+        assert!(!outbox.overflowed());
     }
 
     #[test]

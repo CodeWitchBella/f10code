@@ -151,6 +151,7 @@ fn corrupt_state_is_moved_aside_and_starts_fresh() {
         let Loaded::Reset { moved_to } = dir.load(&node, at).unwrap() else {
             panic!("reset for {bad:.20}")
         };
+        let moved_to = moved_to.expect("moved aside");
         assert_eq!(
             moved_to,
             dir_path.join(format!("{STATE_FILE}.corrupt-{at}"))
@@ -166,6 +167,42 @@ fn corrupt_state_is_moved_aside_and_starts_fresh() {
         assert!(fresh.data.devices.is_empty());
     }
     assert_eq!(corrupt_files(&dir_path).len(), 3);
+}
+
+/// Only a true first start is `Missing` (S5 review F4): once a gateway wrote a state here, a
+/// deleted state file, or one moved aside earlier, is a reset.
+#[test]
+fn a_missing_state_after_a_gateway_ran_is_a_reset() {
+    let root = scratch();
+    let node = root.join("node");
+    let dir_path = root.join("gateway");
+    let dir = StateDir::open(&dir_path).unwrap();
+    assert!(matches!(dir.load(&node, NOW).unwrap(), Loaded::Missing));
+    first_start(&dir, &node, ENV, None, NOW).unwrap();
+    fs::remove_file(dir_path.join(STATE_FILE)).unwrap();
+    assert!(matches!(
+        dir.load(&node, NOW).unwrap(),
+        Loaded::Reset { moved_to: None }
+    ));
+
+    // A state from before the marker gets it on load.
+    first_start(&dir, &node, ENV, None, NOW).unwrap();
+    fs::remove_file(dir_path.join("started")).unwrap();
+    load_state(&dir, &node);
+    fs::remove_file(dir_path.join(STATE_FILE)).unwrap();
+    assert!(matches!(
+        dir.load(&node, NOW).unwrap(),
+        Loaded::Reset { moved_to: None }
+    ));
+
+    // A moved-aside corrupt state alone is evidence too.
+    let other = root.join("other");
+    let dir = StateDir::open(&other).unwrap();
+    fs::write(other.join(format!("{STATE_FILE}.corrupt-1")), b"x").unwrap();
+    assert!(matches!(
+        dir.load(&node, NOW).unwrap(),
+        Loaded::Reset { moved_to: None }
+    ));
 }
 
 #[test]
