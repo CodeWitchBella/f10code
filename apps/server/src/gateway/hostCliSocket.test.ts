@@ -1,18 +1,22 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A plain Node HTTP server stands in for the server's router.
 import * as NodeHttp from "node:http";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- A killed server process leaves a stale socket.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeNet from "node:net";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 
 import { viaHostSocket } from "../cli/runningServer.ts";
-import { listen, resolveHostCliSocketPath } from "./hostCliSocket.ts";
+import { HostCliSocketInUseError, listen, resolveHostCliSocketPath } from "./hostCliSocket.ts";
 
 it.layer(NodeServices.layer)("host CLI socket", (it) => {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Pathname Unix sockets and modes are POSIX-only.
@@ -55,7 +59,7 @@ it.layer(NodeServices.layer)("host CLI socket", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const dir = yield* fs.makeTempDirectoryScoped({ prefix: "f10-runtime-dir-" });
-        const resolve = resolveHostCliSocketPath("/home/u/.f10").pipe(
+        const resolve = resolveHostCliSocketPath("/home/u/.f10/userdata").pipe(
           Effect.provide(
             ConfigProvider.layer(ConfigProvider.fromEnv({ env: { XDG_RUNTIME_DIR: dir } })),
           ),
@@ -68,6 +72,78 @@ it.layer(NodeServices.layer)("host CLI socket", (it) => {
         yield* fs.chmod(dir, 0o700);
         assert.match((yield* resolve) ?? "", /\/f10code\/[0-9a-f]{16}\/server\.sock$/);
         assert.isTrue(((yield* resolve) ?? "").startsWith(dir));
+      }).pipe(Effect.scoped),
+  );
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Directory modes are POSIX-only.
+  it.effect.skipIf(process.platform === "win32")(
+    "a dev server and the live install sharing a home get their own sockets",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "f10-runtime-dir-" });
+        yield* fs.chmod(dir, 0o700);
+        const resolve = (stateDir: string) =>
+          resolveHostCliSocketPath(stateDir).pipe(
+            Effect.provide(
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: { XDG_RUNTIME_DIR: dir } })),
+            ),
+            Effect.provideService(HostProcess.UserId, process.getuid!()),
+          );
+        const live = yield* resolve("/home/u/.f10/userdata");
+        const dev = yield* resolve("/home/u/.f10/dev");
+        assert.isDefined(live);
+        assert.notEqual(live, dev);
+      }).pipe(Effect.scoped),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- Pathname Unix sockets are POSIX-only.
+  it.effect.skipIf(process.platform === "win32")(
+    "never takes over a socket another server answers on, and replaces a dead one",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "f10-host-socket-" });
+        const socketPath = path.join(dir, "f10code", "state", "server.sock");
+        yield* fs.makeDirectory(path.dirname(socketPath), { recursive: true, mode: 0o700 });
+        yield* Effect.acquireRelease(
+          Effect.callback<NodeNet.Server>((resume) => {
+            const listener = NodeNet.createServer((socket) => socket.end());
+            listener.listen(socketPath, () => resume(Effect.succeed(listener)));
+          }),
+          (listener) =>
+            Effect.callback<void>((resume) => {
+              listener.close(() => resume(Effect.void));
+            }),
+        );
+        const before = (yield* fs.stat(socketPath)).ino;
+        const server = NodeHttp.createServer((_, response) => response.end("ours"));
+        const taken = yield* listen(server, socketPath).pipe(Effect.scoped, Effect.exit);
+        assert.isTrue(Exit.isFailure(taken));
+        assert.isTrue(
+          Exit.isFailure(taken) && String(taken.cause).includes(HostCliSocketInUseError.name),
+        );
+        assert.deepEqual((yield* fs.stat(socketPath)).ino, before);
+
+        const stale = path.join(dir, "f10code", "stale", "server.sock");
+        yield* fs.makeDirectory(path.dirname(stale), { recursive: true, mode: 0o700 });
+        // A server that dies without unlinking (SIGKILL) leaves a socket nothing answers on.
+        yield* Effect.callback<void>((resume) => {
+          const child = NodeChildProcess.spawn(
+            process.execPath,
+            [
+              "-e",
+              "require('net').createServer().listen(process.argv[1], () => console.log('up'))",
+              stale,
+            ],
+            { stdio: ["ignore", "pipe", "inherit"] },
+          );
+          child.stdout.once("data", () => child.kill("SIGKILL"));
+          child.once("exit", () => resume(Effect.void));
+        });
+        assert.isTrue(yield* fs.exists(stale));
+        yield* listen(server, stale);
+        assert.equal((yield* fs.stat(stale)).mode & 0o777, 0o600);
       }).pipe(Effect.scoped),
   );
 });

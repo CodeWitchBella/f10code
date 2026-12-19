@@ -349,10 +349,12 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ? yield* normalizeServerCwdArgument(normalizedFlags.cwd.value)
     : process.cwd().trim();
   const cwd = path.resolve(yield* expandHomePath(rawCwd));
-  const hostCliSocketPath = linked ? yield* resolveHostCliSocketPath(baseDir) : undefined;
   const derivedPaths = yield* ServerConfig.deriveServerPaths(baseDir, devUrl, {
     baseDirIsExplicit: Option.isSome(explicitBaseDir),
   });
+  const hostCliSocketPath = linked
+    ? yield* resolveHostCliSocketPath(derivedPaths.stateDir)
+    : undefined;
   // An interactive CLI must not start over a discovered server. Lifetime locking
   // and supervisor handoff are separate; this preflight cannot arbitrate two starts.
   if (options?.rejectRunningServer && mode === "web") {
