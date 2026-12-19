@@ -34,7 +34,12 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
-import { gatewayRequired, gatewayStateDir, resolveGatewayBinary } from "../gateway/gatewayEntry.ts";
+import {
+  devGatewayBinary,
+  gatewayRequired,
+  gatewayStateDir,
+  resolveGatewayBinary,
+} from "../gateway/gatewayEntry.ts";
 import * as ManagedLimits from "../policy/managedLimits.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { resolveBaseDir } from "../os-jank.ts";
@@ -564,6 +569,32 @@ const rtcFlag = Flag.Boolean("rtc").pipe(
   Flag.withDefault(false),
 );
 
+/** Mints a link with f10-gateway's `pair` and prints it with its QR code. */
+const printGatewayLink = Effect.fn("pair.printGatewayLink")(function* (
+  gateway: string,
+  stateDir: string,
+  flags: {
+    readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+    readonly ttl: Option.Option<Duration.Duration>;
+    readonly label: Option.Option<string>;
+  },
+) {
+  const link = yield* pairThroughGateway({
+    gateway,
+    stateDir,
+    scopes: flags.scopes,
+    ttl: flags.ttl,
+    label: flags.label,
+  }).pipe(Effect.provide(ProcessRunner.layer));
+  return yield* Console.log(
+    formatGatewayPairOutput({
+      hostLabel: yield* HostProcess.Hostname,
+      link,
+      renderQr: renderTerminalQrCode,
+    }),
+  );
+});
+
 export const pairCommand = Command.make("pair", {
   baseDir: baseDirFlag,
   scopes: authScopesFlag(AuthStandardClientScopes),
@@ -588,26 +619,27 @@ export const pairCommand = Command.make("pair", {
           return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
         const t3Home = yield* Config.String("T3CODE_HOME").pipe(Config.option);
         const baseDir = yield* resolveBaseDir(explicitBaseDir ?? Option.getOrUndefined(t3Home));
-        const link = yield* pairThroughGateway({
-          gateway: yield* resolveGatewayBinary(baseDir),
-          stateDir: gatewayStateDir(yield* Path.Path, baseDir),
-          scopes: flags.scopes,
-          ttl: flags.ttl,
-          label: flags.label,
-        }).pipe(Effect.provide(ProcessRunner.layer));
-        return yield* Console.log(
-          formatGatewayPairOutput({
-            hostLabel: yield* HostProcess.Hostname,
-            link,
-            renderQr: renderTerminalQrCode,
-          }),
+        return yield* printGatewayLink(
+          yield* resolveGatewayBinary(baseDir),
+          gatewayStateDir(yield* Path.Path, baseDir),
+          flags,
         );
       }
       const target = yield* discoverPairTarget(explicitBaseDir);
       if (flags.rtc) {
-        return yield* new RtcPairingUnavailableError({
-          reason: flags.tailscale ? "with_tailscale" : "no_gateway",
-        });
+        // Only a server under a gateway has a host socket; a dev one keeps direct pairing too.
+        if (flags.tailscale || target.state.socketPath === undefined) {
+          return yield* new RtcPairingUnavailableError({
+            reason: flags.tailscale ? "with_tailscale" : "no_gateway",
+          });
+        }
+        const path = yield* Path.Path;
+        // apps/server/scripts/dev.ts: the implicit home's dev gateway stays off the live one's state.
+        const stateDir =
+          target.variant === "dev"
+            ? path.join(target.baseDir, "dev-gateway")
+            : gatewayStateDir(path, target.baseDir);
+        return yield* printGatewayLink(yield* devGatewayBinary, stateDir, flags);
       }
       // Each protocol keeps auth in its own database, so a token minted here
       // for another protocol's server would never be accepted by it. Refuse

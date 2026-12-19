@@ -47,6 +47,19 @@ Navigate to the complete startup pairing URL once with
 If the token was consumed or expired, run `node apps/server/src/bin.ts pair`
 for a fresh one. Keep using the same tab.
 
+## Pair the Browser panel over RTC
+
+For end-to-end encrypted pairing, the dev server must run under the dev gateway.
+If dev printed "No dev gateway", run `vp run gateway` and restart `vp run dev`.
+Keep `.agents/skills/test-t3-app/scripts/rtc-up.sh <home> <vite-origin>` running as a
+retained background task. It starts podman ntfy and a local STUN server and
+configures the gateway. Stopping the task stops both.
+Then mint a link with `node apps/server/src/bin.ts pair --rtc --base-dir <home> --ttl 30m`.
+A page that its own environment serves refuses to save another environment
+until the tab is signed in. Navigate to a direct pairing URL first, then to the
+RTC `/pair#…` link, and press Pair. `f10-gateway devices --state <home>/gateway`
+lists the paired tab.
+
 ## Verify and retain
 
 Exercise the affected flow and capture the state that proves it works. Actually

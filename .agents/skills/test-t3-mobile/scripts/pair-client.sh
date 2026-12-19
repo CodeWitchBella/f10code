@@ -1,53 +1,50 @@
 #!/usr/bin/env bash
+# Mints an end-to-end encrypted pairing link from the dev gateway and opens T3 Code Dev's Add
+# Environment form. The app refuses encrypted links in deep links, so the link goes into a 0600
+# file for the agent to fill into the form's Address field.
 
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 <server-port> <base-dir> <mobile-origin> <agent-device-command> <target-args...>" >&2
+  echo "Usage: $0 <base-dir> <agent-device-command> <target-args...>" >&2
   exit 2
 }
 
-[[ $# -ge 5 ]] || usage
+[[ $# -ge 2 ]] || usage
 
-server_port="$1"
-base_dir="$2"
-mobile_origin="$3"
-agent_device_command="$4"
-shift 4
+base_dir="$(realpath "$1")"
+agent_device_command="$2"
+shift 2
 
 repo_root="$(git rev-parse --show-toplevel)"
-cd "$repo_root"
+gateway="${F10_GATEWAY_BIN:-$repo_root/packages/host-files/gateway/result/bin/f10-gateway}"
+state="$base_dir/gateway"
 
-if ! pairing_output="$({
-  T3CODE_PORT="$server_port" node apps/server/src/bin.ts auth pairing create \
-    --base-dir "$base_dir" \
-    --base-url "$mobile_origin" \
-    --ttl 15m \
-    --label "agent-mobile"
-} 2>&1)"; then
-  echo "Could not mint a mobile pairing credential." >&2
+if ! pair_json="$("$gateway" pair --ttl 30m --label agent-mobile --json --state "$state")"; then
+  echo "Could not mint a pairing link. Is \`vp run dev\` running under the dev gateway, with RTC" >&2
+  echo "set up (.agents/skills/test-t3-app/scripts/rtc-up.sh)?" >&2
   exit 1
 fi
 
-pairing_url="$(printf '%s\n' "$pairing_output" | sed -n 's/^Pair URL: //p' | tail -n 1)"
-if [[ -z "$pairing_url" ]]; then
-  echo "Could not parse the mobile pairing URL." >&2
-  exit 1
-fi
+link_dir="$HOME/.cache/f10-dev-rtc/links"
+mkdir -p "$link_dir"
+link_file="$(umask 077 && mktemp "$link_dir/pair-XXXXXX")"
+printf '%s' "$pair_json" | node -e '
+  let input = "";
+  process.stdin.on("data", (chunk) => (input += chunk));
+  process.stdin.on("end", () => process.stdout.write(JSON.parse(input).url));
+' > "$link_file"
 
-deep_link="$(PAIRING_URL="$pairing_url" node - <<'NODE'
-const query = new URLSearchParams({
-  pairingUrl: process.env.PAIRING_URL,
-  autoConnect: "1",
-});
-process.stdout.write(`f10code-dev://connections/new?${query}`);
-NODE
-)"
-
-if ! "$agent_device_command" open app.f10code.mobile.dev "$deep_link" "$@" \
+if ! "$agent_device_command" open app.f10code.mobile.dev "f10code-dev://connections/new" "$@" \
   >/dev/null 2>&1; then
-  echo "AgentDevice could not open the pairing route. Check the Device panel and retry with a fresh credential." >&2
+  echo "AgentDevice could not open the Add Environment form. Check the Device panel and retry." >&2
   exit 1
 fi
 
-echo "Opened the existing Add Environment route with a fresh pairing credential."
+ntfy_port="$(sed -n 's/.*[#&]nt=http:\/\/127\.0\.0\.1:\([0-9]*\).*/\1/p' "$link_file")"
+echo "Opened Add Environment. The pairing link (30 min, one use) is in $link_file."
+echo "Fill the Address field with it: $agent_device_command fill <ref> --text-stdin < $link_file"
+if [[ -n "$ntfy_port" ]]; then
+  echo "Android: run \`adb reverse tcp:$ntfy_port tcp:$ntfy_port\` first so the device reaches ntfy."
+fi
+echo "Delete the file once paired."

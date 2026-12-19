@@ -70,20 +70,23 @@ applies these preferences before the app loads.
 
 ## Pair and verify
 
-Use the helper from the repository root, with the returned executable and target
-arguments stored in `agent_device_command` and the Bash array
+The dev server must run under the dev gateway with RTC set up: follow
+"Pair the Browser panel over RTC" in [test-t3-app](../test-t3-app/SKILL.md).
+Then use the helper from the repository root, with the returned executable and
+target arguments stored in `agent_device_command` and the Bash array
 `agent_device_target_args`:
 
 ```bash
 .agents/skills/test-t3-mobile/scripts/pair-client.sh \
-  <server-port> <base-dir> <device-reachable-backend-origin> \
-  "$agent_device_command" "${agent_device_target_args[@]}"
+  <base-dir> "$agent_device_command" "${agent_device_target_args[@]}"
 ```
 
-It issues a fresh credential and opens T3 Code Dev's existing pairing route
-through AgentDevice. For a backend on the device host, use
-`http://127.0.0.1:<server-port>` on iOS or `http://10.0.2.2:<server-port>`
-on Android. For a remote backend, use its reachable origin.
+It mints a link with `f10-gateway pair --ttl 30m` into a 0600 file and opens
+T3 Code Dev's Add Environment form. The app refuses encrypted links in deep links.
+Snapshot the form, then fill its Address field from the file with
+`fill <ref> --text-stdin < <file>`, and press Connect. Delete the file afterwards.
+On Android, first run the `adb reverse` command the helper prints so the device
+reaches the loopback ntfy.
 
 Confirm the intended projects appear, exercise the affected flow, and capture
 evidence. Actually inspect the screenshots (`device_screenshot`) as a user using
