@@ -87,21 +87,30 @@ fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not
 [ "$(sha256sum < "$work/${archive}" | cut -d' ' -f1)" = "$expected" ] ||
   fail "checksum mismatch for ${archive}"
 
+# The service unit runs <home>/gateway/bin/f10-gateway (f10-gateway service.rs installed_gateway).
+# It comes straight out of the verified archive into that dir, which the server's fence hides, so
+# nothing the server can write (the staging dir below included) is ever copied there. Only this
+# installer (and later a signed self-update) replaces it.
+gateway_member="$(tar -tzf "$work/${archive}" | grep -E '^(\./)?[^/]+/f10-gateway$' | head -n 1 || true)"
+gateway_bin="${home_dir}/gateway/bin"
+gateway_tmp=""
+if [ -n "$gateway_member" ]; then
+  (umask 077 && mkdir -p "$gateway_bin")
+  gateway_tmp="$(mktemp "${gateway_bin}/.f10-gateway.XXXXXX")"
+  trap 'rm -rf "$work" "$gateway_tmp"' EXIT
+  tar -xzf "$work/${archive}" -O "$gateway_member" > "$gateway_tmp"
+  chmod 755 "$gateway_tmp"
+fi
+
 mkdir -p "$versions_dir"
 staging="$(mktemp -d "${versions_dir}/.staging-XXXXXX")"
-trap 'rm -rf "$work" "$staging"' EXIT
+trap 'rm -rf "$work" "$staging" "$gateway_tmp"' EXIT
 tar -xzf "$work/${archive}" -C "$staging" --strip-components=1
 "${staging}/t3" --version >/dev/null || fail "the downloaded executable does not run on this machine"
 
-# The service unit runs this copy (f10-gateway service.rs installed_gateway). The server's fence
-# hides <home>/gateway, so only this installer (and later a signed self-update) replaces it.
-if [ -f "${staging}/f10-gateway" ]; then
-  gateway_bin="${home_dir}/gateway/bin"
-  (umask 077 && mkdir -p "$gateway_bin")
-  gateway_tmp="$(mktemp "${gateway_bin}/.f10-gateway.XXXXXX")"
-  cp "${staging}/f10-gateway" "$gateway_tmp"
-  chmod 755 "$gateway_tmp"
+if [ -n "$gateway_tmp" ]; then
   mv -f "$gateway_tmp" "${gateway_bin}/f10-gateway"
+  gateway_tmp=""
 fi
 
 if [ -f "${target_dir}/.install-complete" ] && [ "$(cat "${target_dir}/.install-complete")" = "$version" ]; then
