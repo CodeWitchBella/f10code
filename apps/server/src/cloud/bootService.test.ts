@@ -645,6 +645,10 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       yield* fs.writeFileString(plan.unitPath, unit);
       expect(BootService.bootServiceProgramOf(unit)).toBe(gateway);
       expect(serviceUnitLauncherOf(unit)).toBe(runtime.entryPath);
+      // f10-gateway doubles `$` in ExecStart, where systemd expands `$VAR`.
+      const dollar = 'ExecStart=/h/a$$b/f10-gateway run -- "/h/a$$b/my t3" __service-launcher\n';
+      expect(BootService.bootServiceProgramOf(dollar)).toBe("/h/a$b/f10-gateway");
+      expect(serviceUnitLauncherOf(dollar)).toBe("/h/a$b/my t3");
       expect(yield* service.status).toMatchObject({ current: true, installedVersion: "1.2.3" });
       commands.length = 0;
       expect(yield* service.uninstall).toBe(true);

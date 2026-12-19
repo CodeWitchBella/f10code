@@ -238,18 +238,36 @@ fn retry_delay(attempt: u32) -> Duration {
     Duration::from_secs(1 << attempt.min(5)).min(MAX_RETRY_DELAY)
 }
 
-/// A subscriber thread over `topics`, reconnecting forever until `stop` is set or `send` returns
-/// false (the receiver is gone).
+/// Stops a subscriber: its thread ends and its connection closes now, not at the next read.
+pub struct SubStop {
+    flag: Arc<AtomicBool>,
+    agent: ureq::Agent,
+}
+
+impl SubStop {
+    pub fn stop(&self) {
+        self.flag.store(true, Ordering::Relaxed);
+        // Interrupts the blocked body read (ureq closes the pool's connections).
+        self.agent.clone().shutdown();
+    }
+}
+
+/// A subscriber thread over `topics`, reconnecting forever until stopped or `send` returns false
+/// (the receiver is gone).
 pub fn subscribe(
     ntfy: Ntfy,
     topics: Vec<String>,
-    stop: Arc<AtomicBool>,
     send: impl Fn(SubEvent) -> bool + Send + 'static,
-) -> std::io::Result<()> {
+) -> std::io::Result<SubStop> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let agent = Ntfy::agent(Some(KEEPALIVE_TIMEOUT), None);
+    let handle = SubStop {
+        flag: stop.clone(),
+        agent: agent.clone(),
+    };
     std::thread::Builder::new()
         .name("ntfy-sub".into())
         .spawn(move || {
-            let agent = Ntfy::agent(Some(KEEPALIVE_TIMEOUT), None);
             let mut attempt = 0;
             while !stop.load(Ordering::Relaxed) {
                 let mut alive = true;
@@ -275,8 +293,8 @@ pub fn subscribe(
                     waited += STOP_CHECK;
                 }
             }
-        })
-        .map(drop)
+        })?;
+    Ok(handle)
 }
 
 /// The publisher thread: bodies queue here and go out in order.
@@ -454,6 +472,48 @@ mod tests {
             head.starts_with("POST /f10-reply-x?cache=no&firebase=no HTTP/1.1"),
             "{head}"
         );
+    }
+
+    /// A replaced subscription lets go of its connection at once, not at the next keepalive.
+    #[test]
+    fn stop_closes_the_connection_promptly() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (opened_tx, opened) = mpsc::channel();
+        let sub = subscribe(Ntfy::new(&url, ""), vec!["a".into()], move |event| {
+            let _ = opened_tx.send(event);
+            true
+        })
+        .unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut head = [0u8; 1024];
+        let _ = std::io::Read::read(&mut stream, &mut head).unwrap();
+        // An open stream that then stays silent, as ntfy between keepalives.
+        let line = "{\"id\":\"o\",\"event\":\"open\",\"topic\":\"a\"}\n";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{line}\r\n",
+            line.len()
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+        assert_eq!(
+            opened.recv_timeout(Duration::from_secs(5)).unwrap(),
+            SubEvent::Open
+        );
+        sub.stop();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let started = std::time::Instant::now();
+        let read = std::io::Read::read(&mut stream, &mut [0u8; 64]);
+        let closed = match &read {
+            Ok(n) => *n == 0,
+            Err(e) => !matches!(
+                e.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ),
+        };
+        assert!(closed, "{read:?}");
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[test]

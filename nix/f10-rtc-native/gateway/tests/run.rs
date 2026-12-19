@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -86,6 +87,10 @@ fn stub_node() {
     match mode.as_str() {
         "crash" => std::process::exit(1),
         "exit76" => std::process::exit(76),
+        // Hung before HELLO.
+        "silent" => loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        },
         _ => {}
     }
     let fd: i32 = gateway_fd.unwrap().parse().unwrap();
@@ -191,7 +196,35 @@ fn hostile(socket: &mut UnixStream, what: &str, session: &str) {
             let hello = json!({"proto": [1, 1], "server": "x", "op": OP, "environmentId": "other", "name": "x"});
             write_frame(socket, link::T_HELLO, 0, hello.to_string().as_bytes());
         }
+        // Not a fault: an id the gateway doesn't know gets no REVOKED.
+        "revoke-unknown" => {
+            let body = json!({"sessionId": "no-such-session"}).to_string();
+            write_frame(socket, T_REVOKE, 0, body.as_bytes());
+        }
+        "revoke-long" => {
+            let body = json!({"sessionId": "x".repeat(1000)}).to_string();
+            write_frame(socket, T_REVOKE, 0, body.as_bytes());
+        }
+        // REVOKE for its own session again and again, never reading the REVOKED echoes.
+        "revoke-flood" => {
+            let body = json!({"sessionId": session}).to_string();
+            let batch = link::frame(T_REVOKE, 0, body.as_bytes()).repeat(10_000);
+            for _ in 0..60 {
+                if socket.write_all(&batch).is_err() {
+                    break;
+                }
+            }
+            stall();
+        }
+        "stall" => stall(),
         _ => {}
+    }
+}
+
+/// Node stuck: alive, never reading its link again.
+fn stall() -> ! {
+    loop {
+        std::thread::sleep(Duration::from_secs(3600));
     }
 }
 
@@ -398,7 +431,9 @@ impl Gateway {
 
 impl Drop for Gateway {
     fn drop(&mut self) {
-        if let Ok(pid) = libc::pid_t::try_from(self.child.id()) {
+        if self.child.try_wait().ok().flatten().is_none()
+            && let Ok(pid) = libc::pid_t::try_from(self.child.id())
+        {
             // SAFETY: our own unreaped child.
             unsafe { libc::kill(pid, libc::SIGTERM) };
         }
@@ -777,6 +812,371 @@ fn incompatible_node_keeps_running_and_opens_nothing() {
     assert_eq!(reply["error"], "not_ready");
 }
 
+/// A5: REVOKE from Node is bounded: ids are checked like HELLO's, an unknown id gets no echo,
+/// and a Node that stops reading while REVOKED piles up is a fault (S5 review F1).
+#[test]
+fn a5_revoke_from_node_is_bounded() {
+    let mut gw = Gateway::start("a5", "revoke-unknown");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    // The pairing's SESSION went out after the unknown REVOKE was handled.
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter().any(|e| e["type"] == link::T_SESSION)
+    });
+    assert!(gw.frames(link::T_REVOKED).is_empty(), "{}", gw.log());
+
+    let mut client = connect(&mut gw, &window);
+    let rpc = client.rpc;
+    client.send(rpc, false, b"cmd:revoke-long");
+    gw.wait_stub(Duration::from_secs(15), |log| {
+        log.iter().filter(|e| e["ev"] == "start").count() == 2
+    });
+    assert!(gw.log().contains("(payload)"), "{}", gw.log());
+    gw.node_ready();
+
+    let mut client = connect(&mut gw, &window);
+    let rpc = client.rpc;
+    client.send(rpc, false, b"cmd:revoke-flood");
+    gw.wait_stub(Duration::from_secs(60), |log| {
+        log.iter().filter(|e| e["ev"] == "start").count() == 3
+    });
+    assert!(gw.log().contains("(overflow)"), "{}", gw.log());
+    gw.node_ready();
+    assert!(gw.alive());
+}
+
+/// Node stops reading while a client keeps sending: the peer closes at the inbound cap (8 MiB on
+/// `rpc`, design §3.3) instead of queueing without end.
+#[test]
+fn inbound_cap_closes_the_peer_when_node_stops_reading() {
+    let mut gw = Gateway::start("inbound_cap", "echo");
+    gw.node_ready();
+    let window = pair_window(&mut gw);
+    let mut client = connect(&mut gw, &window);
+    let rpc = client.rpc;
+    client.send(rpc, false, b"cmd:stall");
+    let chunk = vec![b'x'; 64 * 1024];
+    let mut sent = 0usize;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !gw.log().contains("(inbound cap)") {
+        assert!(
+            Instant::now() < deadline,
+            "sent {sent} bytes, no cap: {}",
+            gw.log()
+        );
+        if sent < (24 << 20) && client.send(rpc, true, &chunk) {
+            sent += chunk.len();
+        } else {
+            common::pump_client(&mut client, Duration::from_millis(20), |_| false);
+        }
+    }
+    assert!(sent > 8 << 20, "closed after {sent} bytes");
+    assert!(gw.alive());
+}
+
+/// S5 review F4: only a true first start imports Node's key file. After a reset (state moved
+/// aside, or deleted once a gateway ran) a key file there is Node's: never imported, deleted.
+#[test]
+fn only_a_true_first_start_imports_node_keys() {
+    for case in ["first", "deleted", "corrupt"] {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("run")
+            .join(format!("keys_{case}"));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("userdata")).unwrap();
+        if case != "first" {
+            let sd = f10_gateway::store::file::StateDir::open(&dir.join("gateway")).unwrap();
+            sd.first_start(
+                f10_gateway::store::file::NodeKeys::Missing,
+                &dir.join("userdata"),
+                ENV_ID,
+                None,
+                now_ms(),
+            )
+            .unwrap();
+            let file = dir.join("gateway/gateway.json");
+            if case == "deleted" {
+                fs::remove_file(file).unwrap();
+            } else {
+                fs::write(file, b"not json").unwrap();
+            }
+        }
+        let planted = EnvironmentKeys::generate().unwrap();
+        let key_file = dir
+            .join("userdata")
+            .join(f10_gateway::store::file::NODE_KEY_FILE);
+        fs::create_dir_all(key_file.parent().unwrap()).unwrap();
+        fs::write(
+            &key_file,
+            serde_json::to_vec(&planted.to_jwks().unwrap()).unwrap(),
+        )
+        .unwrap();
+
+        let mut gw = Gateway::start_in(&dir, "echo");
+        let status = gw.status(Duration::from_secs(20), |s| s["nodeReady"] == true);
+        let reset = status["warnings"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("state_reset"));
+        assert_eq!(gw.env_keys() == planted.public, case == "first", "{case}");
+        assert_eq!(reset, case != "first", "{case}: {status}");
+        assert!(!key_file.exists(), "{case}: Node's key file deleted");
+    }
+}
+
+/// A first start that can't finish (Node's key file can't be deleted) refuses to serve and
+/// exits non-zero, so systemd and the desktop see a failure (S5 review F7).
+#[test]
+fn a_failed_first_start_exits_non_zero() {
+    // SAFETY: geteuid has no preconditions.
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("SKIP: root deletes from a read-only directory");
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("first_start_fails");
+    let secrets = dir.join("userdata/secrets");
+    if secrets.exists() {
+        fs::set_permissions(&secrets, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&secrets).unwrap();
+    let keys = EnvironmentKeys::generate().unwrap();
+    fs::write(
+        dir.join("userdata")
+            .join(f10_gateway::store::file::NODE_KEY_FILE),
+        serde_json::to_vec(&keys.to_jwks().unwrap()).unwrap(),
+    )
+    .unwrap();
+    fs::set_permissions(&secrets, fs::Permissions::from_mode(0o500)).unwrap();
+    let mut gw = Gateway::start_in(&dir, "echo");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = gw.child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(Instant::now() < deadline, "still running: {}", gw.log());
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    fs::set_permissions(&secrets, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(!status.success(), "{status}: {}", gw.log());
+    assert!(gw.log().contains("first start failed"), "{}", gw.log());
+}
+
+/// ntfy-signaled sessions against an in-process ntfy stub, in a network namespace (the sandbox has
+/// only `lo`, and remote sessions never use loopback): a remote device pairs and dials, its
+/// session is not `local`, and its answers carry no loopback (S5 review F5).
+#[test]
+fn ntfy_offers_make_remote_sessions() {
+    let Some(client_ip) = common::remote_ip("ntfy_offers_make_remote_sessions", true) else {
+        return;
+    };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("ntfy_stub");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("userdata")).unwrap();
+    let stub = ntfy_stub::NtfyStub::start();
+    let (code, mailbox) = ntfy::remote_state(&dir, &stub.url, "tk_stub");
+    let mut gw = Gateway::start_in(&dir, "echo");
+    gw.status(Duration::from_secs(30), |s| {
+        s["nodeReady"] == true && s["remote"] == "ready"
+    });
+    let env = gw.env_keys();
+    let keys = EnvironmentKeys::generate().unwrap();
+    let exchange = |typ: MessageType,
+                    topic: &str,
+                    payload: &OfferPayload,
+                    psk: Option<&f10_rtc_crypto::PairingPsk>| {
+        let frame =
+            checks::seal_payload(ENV_ID, typ, payload, &keys.kid, &keys.sig, &env, psk).unwrap();
+        stub.publish(topic, &encode_body(&frame).unwrap());
+        let body = stub.wait_post(&payload.reply, Duration::from_secs(20));
+        decode_body(&body).unwrap()
+    };
+
+    let client = Client::new(ClientOpts::new(client_ip));
+    let pair = offer_payload(&keys, MessageType::PairOffer, &client.offer);
+    let psk = pairing_psk(&code);
+    let body = exchange(MessageType::PairOffer, &mailbox, &pair, Some(&psk));
+    let answer = checks::open_answer(
+        &body,
+        ENV_ID,
+        MessageType::PairAnswer,
+        &keys.kem,
+        &env,
+        Some(&psk),
+        now_ms(),
+    )
+    .unwrap();
+    assert!(answer.error.is_none(), "{answer:?}");
+    assert!(!answer.sdp.contains(" 127.0.0.1 "), "{}", answer.sdp);
+    let device_mailbox = answer.mb.unwrap();
+
+    let mut client = Client::new(ClientOpts::new(client_ip));
+    let offer = offer_payload(&keys, MessageType::Offer, &client.offer);
+    let body = exchange(MessageType::Offer, &device_mailbox, &offer, None);
+    let answer = checks::open_answer(
+        &body,
+        ENV_ID,
+        MessageType::Answer,
+        &keys.kem,
+        &env,
+        None,
+        now_ms(),
+    )
+    .unwrap();
+    assert!(answer.error.is_none(), "{answer:?}");
+    assert!(
+        !answer.sdp.contains(" 127.0.0.1 ") && !answer.sdp.contains(" ::1 "),
+        "remote sessions never offer loopback: {}",
+        answer.sdp
+    );
+    client.accept(&answer.sdp);
+    assert!(
+        common::pump_client(&mut client, Duration::from_secs(10), |c| c.opened("rpc")),
+        "{}",
+        gw.log()
+    );
+    let rpc = client.rpc;
+    assert!(echo(&mut client, rpc, "over ntfy"));
+    gw.wait_stub(Duration::from_secs(5), |log| {
+        log.iter().any(|e| e["type"] == T_OPEN)
+    });
+    let open = opens(&gw).pop().unwrap();
+    assert_eq!(open["json"]["identity"]["local"], false);
+    assert_eq!(open["json"]["identity"]["subject"], "device");
+}
+
+/// Enough of ntfy for the gateway: `GET /<topics>/json` streams (open, then messages on those
+/// topics), `POST /<topic>` publishes. The test publishes and reads posts directly.
+mod ntfy_stub {
+    use std::io::{BufRead, BufReader};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Arc, Condvar, Mutex};
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Inner {
+        subscribers: Vec<(Vec<String>, TcpStream)>,
+        posts: Vec<(String, String)>,
+        next_id: u64,
+    }
+
+    pub struct NtfyStub {
+        pub url: String,
+        inner: Arc<(Mutex<Inner>, Condvar)>,
+    }
+
+    impl NtfyStub {
+        pub fn start() -> NtfyStub {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let inner: Arc<(Mutex<Inner>, Condvar)> = Arc::default();
+            let shared = inner.clone();
+            std::thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let shared = shared.clone();
+                    std::thread::spawn(move || serve(stream, &shared));
+                }
+            });
+            NtfyStub { url, inner }
+        }
+
+        /// Delivers `message` to every stream subscribed to `topic`.
+        pub fn publish(&self, topic: &str, message: &str) {
+            broadcast(&self.inner, topic, message);
+        }
+
+        /// The first body POSTed to `topic`.
+        pub fn wait_post(&self, topic: &str, window: Duration) -> String {
+            let (lock, ready) = &*self.inner;
+            let deadline = Instant::now() + window;
+            let mut inner = lock.lock().unwrap();
+            loop {
+                if let Some((_, body)) = inner.posts.iter().find(|(t, _)| t == topic) {
+                    return body.clone();
+                }
+                let left = deadline.saturating_duration_since(Instant::now());
+                assert!(!left.is_zero(), "nothing posted to the reply topic");
+                inner = ready.wait_timeout(inner, left).unwrap().0;
+            }
+        }
+    }
+
+    fn broadcast(inner: &(Mutex<Inner>, Condvar), topic: &str, message: &str) {
+        let mut inner = inner.0.lock().unwrap();
+        inner.next_id += 1;
+        let line = format!(
+            "{}\n",
+            json!({"id": format!("m{}", inner.next_id), "event": "message", "topic": topic, "message": message})
+        );
+        inner.subscribers.retain_mut(|(topics, stream)| {
+            !topics.iter().any(|t| t == topic) || stream.write_all(line.as_bytes()).is_ok()
+        });
+    }
+
+    fn serve(stream: TcpStream, shared: &(Mutex<Inner>, Condvar)) {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut request = String::new();
+        if reader.read_line(&mut request).is_err() {
+            return;
+        }
+        let mut length = 0usize;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+            {
+                length = value.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut parts = request.split_whitespace();
+        let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        let path = path.split('?').next().unwrap_or("").trim_start_matches('/');
+        let mut stream = stream;
+        if method == "GET"
+            && let Some(topics) = path.strip_suffix("/json")
+        {
+            let topics: Vec<String> = topics.split(',').map(str::to_owned).collect();
+            let open = json!({"id": "open", "event": "open", "topic": topics.join(",")});
+            let head = format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{open}\n");
+            if stream.write_all(head.as_bytes()).is_ok() {
+                shared.0.lock().unwrap().subscribers.push((topics, stream));
+            }
+            return;
+        }
+        let mut body = vec![0u8; length];
+        if method != "POST" || reader.read_exact(&mut body).is_err() {
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+            return;
+        }
+        let body = String::from_utf8(body).unwrap();
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        broadcast(shared, path, &body);
+        let (lock, ready) = shared;
+        lock.lock().unwrap().posts.push((path.to_owned(), body));
+        ready.notify_all();
+    }
+}
+
+/// Ignored (takes a minute): a Node that never says HELLO is a fault and is restarted.
+#[test]
+#[ignore]
+fn node_without_hello_is_restarted() {
+    let gw = Gateway::start("no_hello", "silent");
+    gw.wait_stub(Duration::from_secs(75), |log| {
+        log.iter().filter(|e| e["ev"] == "start").count() == 2
+    });
+    assert!(gw.log().contains("(no_hello)"), "{}", gw.log());
+}
+
 /// Ignored: needs podman and the local ntfy image (`docker.io/binwiederhier/ntfy:v2.38.4`) and a
 /// LAN address. Never contacts a public ntfy or STUN server.
 #[test]
@@ -898,45 +1298,7 @@ mod ntfy {
         let (_container, port, token) = ntfy_up(&dir, prefix);
         let ntfy_url = format!("http://127.0.0.1:{port}");
 
-        // A state with remote access configured and one pairing link (what S6's admin `pair` makes).
-        let (code, mailbox) = {
-            let sd = StateDir::open(&dir.join("gateway")).unwrap();
-            let mut state = sd
-                .first_start(
-                    NodeKeys::Missing,
-                    &dir.join("userdata"),
-                    ENV_ID,
-                    None,
-                    now_ms(),
-                )
-                .unwrap();
-            let s = &mut state.data.settings;
-            s.remote_enabled = true;
-            s.ntfy_url = format!("{ntfy_url}/");
-            s.ntfy_token = token;
-            s.topic_prefix = prefix.into();
-            s.web_app_url = "https://app.example.org/".into();
-            s.stun_url = String::new();
-            let (link, code) = state
-                .create_link(
-                    Subject::Device,
-                    None,
-                    f10_gateway::scopes::normalize(&[
-                        "orchestration:read".to_owned(),
-                        "orchestration:operate".to_owned(),
-                    ])
-                    .unwrap(),
-                    600_000,
-                    "admin",
-                    now_ms(),
-                )
-                .unwrap();
-            sd.write(&state).unwrap();
-            (
-                code,
-                f10_gateway::signaling::payload::mailbox_topic(prefix, &link.mailbox),
-            )
-        };
+        let (code, mailbox) = remote_state(&dir, &ntfy_url, &token);
         let mut gw = Gateway::start_in(&dir, "echo");
         gw.status(Duration::from_secs(30), |s| {
             s["nodeReady"] == true && s["remote"] == "ready"
@@ -1043,12 +1405,57 @@ mod ntfy {
         );
     }
 
+    /// A state with remote access over `ntfy_url` and one `device` pairing link (what S6's admin
+    /// `pair` makes); its code and mailbox topic.
+    pub fn remote_state(dir: &Path, ntfy_url: &str, token: &str) -> (String, String) {
+        let prefix = "s5test";
+        {
+            let sd = StateDir::open(&dir.join("gateway")).unwrap();
+            let mut state = sd
+                .first_start(
+                    NodeKeys::Missing,
+                    &dir.join("userdata"),
+                    ENV_ID,
+                    None,
+                    now_ms(),
+                )
+                .unwrap();
+            let s = &mut state.data.settings;
+            s.remote_enabled = true;
+            s.ntfy_url = format!("{ntfy_url}/");
+            s.ntfy_token = token.to_owned();
+            s.topic_prefix = prefix.into();
+            s.web_app_url = "https://app.example.org/".into();
+            s.stun_url = String::new();
+            let (link, code) = state
+                .create_link(
+                    Subject::Device,
+                    None,
+                    f10_gateway::scopes::normalize(&[
+                        "orchestration:read".to_owned(),
+                        "orchestration:operate".to_owned(),
+                    ])
+                    .unwrap(),
+                    600_000,
+                    "admin",
+                    now_ms(),
+                )
+                .unwrap();
+            sd.write(&state).unwrap();
+            (
+                code,
+                f10_gateway::signaling::payload::mailbox_topic(prefix, &link.mailbox),
+            )
+        }
+    }
+
     /// Subscribes to `topic` (ntfy keeps nothing, so before the offer goes out), then publishes
     /// `frame` to `to` and returns the first message's frame.
     fn exchange(ntfy_url: &str, topic: &str, to: &str, frame: &[u8]) -> Vec<u8> {
         let (tx, rx) = std::sync::mpsc::channel();
+        let (reply_tx, reply_rx) = std::sync::mpsc::channel();
         let url = format!("{ntfy_url}/{topic}/json");
-        let reply = std::thread::spawn(move || {
+        std::thread::spawn(move || {
             let response = ureq::get(&url).call().unwrap();
             let mut reader = std::io::BufReader::new(response.into_body().into_reader());
             let mut line = String::new();
@@ -1059,7 +1466,8 @@ mod ntfy {
                 if event["event"] == "open" {
                     tx.send(()).unwrap();
                 } else if event["event"] == "message" {
-                    return decode_body(event["message"].as_str().unwrap()).unwrap();
+                    let _ = reply_tx.send(decode_body(event["message"].as_str().unwrap()).unwrap());
+                    return;
                 }
             }
         });
@@ -1067,7 +1475,10 @@ mod ntfy {
         ureq::post(format!("{ntfy_url}/{to}"))
             .send(encode_body(frame).unwrap())
             .unwrap();
-        reply.join().unwrap()
+        // The reader thread is left blocked on a silent stream; the test ends with it.
+        reply_rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("no reply on ntfy within 20 s")
     }
 }
 

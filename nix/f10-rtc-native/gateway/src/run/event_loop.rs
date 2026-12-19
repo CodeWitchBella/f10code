@@ -10,7 +10,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -30,7 +30,7 @@ use crate::peers::{Chan, Peer, PeerEvent};
 use crate::policy::{Policy, Source};
 use crate::signaling::limits::{PeerSlots, RevokedReplyBudget};
 use crate::signaling::local::{ParentLink, Request};
-use crate::signaling::ntfy::{Failure, Ntfy, Publisher, SubEvent};
+use crate::signaling::ntfy::{Failure, Ntfy, Publisher, SubEvent, SubStop};
 use crate::signaling::payload::PublicKeys;
 use crate::signaling::replay::ReplayWindows;
 use crate::store::file::{NodeKeys, StateDir};
@@ -140,15 +140,18 @@ pub(super) struct NodeLink {
     reader: Reader,
     pub state: LinkState,
     outbox: Outbox,
+    /// HELLO is due by then.
+    hello_by: Instant,
 }
 
 impl NodeLink {
-    fn new(socket: UnixStream) -> Self {
+    fn new(socket: UnixStream, now: Instant) -> Self {
         Self {
             socket,
             reader: Reader::default(),
             state: LinkState::default(),
             outbox: Outbox::default(),
+            hello_by: now + link::HELLO_TIMEOUT,
         }
     }
 
@@ -171,9 +174,9 @@ pub(super) struct NtfyState {
     pub config: Option<Ntfy>,
     pub topics: Vec<String>,
     pub generation: u64,
-    pub stop: Option<Arc<AtomicBool>>,
+    pub stop: Option<SubStop>,
     /// The subscription being replaced, until the new one opens.
-    pub previous: Option<(u64, Arc<AtomicBool>, Instant)>,
+    pub previous: Option<(u64, SubStop, Instant)>,
     pub status: Subscription,
     pub open_topics: HashSet<String>,
     seen: VecDeque<String>,
@@ -206,6 +209,9 @@ pub struct Gateway {
     pub(super) environment_mismatch: bool,
     dirty: bool,
     last_flush: Instant,
+    next_housekeeping: Instant,
+    /// Wall-clock ms; a field so tests can make it tick.
+    clock: fn() -> u64,
     pub(super) policy: Policy,
     dev: bool,
     fence: &'static str,
@@ -242,8 +248,11 @@ pub struct Gateway {
     pub(super) auth_check_at: Instant,
     pub(super) admin: Option<AdminServer>,
     pub(super) probe: Option<u32>,
-    signals: SignalPipe,
+    /// Installed when the loop starts.
+    signals: Option<SignalPipe>,
     shutdown: bool,
+    /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
+    fatal: Option<String>,
     last_status: Option<(Status, bool)>,
 }
 
@@ -305,7 +314,6 @@ impl Gateway {
     pub fn new(startup: Startup) -> io::Result<Self> {
         let (tx, rx) = mpsc::sync_channel(1024);
         let wake = Arc::new(WakePipe::new()?);
-        let signals = SignalPipe::install()?;
         let dns = {
             let (tx, wake) = (tx.clone(), wake.clone());
             Dns::spawn(move |url, addrs| {
@@ -343,6 +351,8 @@ impl Gateway {
             environment_mismatch: false,
             dirty: false,
             last_flush: now,
+            next_housekeeping: now,
+            clock: now_ms,
             policy: startup.policy,
             dev: startup.dev,
             fence: startup.fence,
@@ -379,8 +389,9 @@ impl Gateway {
             tx,
             rx,
             wake,
-            signals,
+            signals: None,
             shutdown: false,
+            fatal: None,
             last_status: None,
             auth: HashMap::new(),
             auth_check_at: now,
@@ -393,6 +404,9 @@ impl Gateway {
 
     /// Runs until a signal, the parent closing, or a fatal error; Node is stopped first.
     pub fn run(mut self) -> io::Result<()> {
+        let signals = SignalPipe::install()?;
+        let signal_fd = signals.fd();
+        self.signals = Some(signals);
         let mut shutdown_at: Option<Instant> = None;
         let mut pollfds: Vec<libc::pollfd> = Vec::new();
         let mut owners: Vec<Owner> = Vec::new();
@@ -404,7 +418,10 @@ impl Gateway {
             }
             if self.shutdown && !self.sup.is_running() {
                 self.flush_store(true);
-                return Ok(());
+                return match self.fatal.take() {
+                    Some(error) => Err(io::Error::other(error)),
+                    None => Ok(()),
+                };
             }
             self.timers(now);
             self.auth_tick(now);
@@ -424,7 +441,7 @@ impl Gateway {
                 });
                 owners.push(owner);
             };
-            add(self.signals.fd(), libc::POLLIN, Owner::Signal);
+            add(signal_fd, libc::POLLIN, Owner::Signal);
             add(self.wake.read_fd(), libc::POLLIN, Owner::Wake);
             if let Some(link) = &self.link {
                 let out = if link.outbox.is_empty() {
@@ -482,7 +499,9 @@ impl Gateway {
             for (owner, fd) in ready {
                 match owner {
                     Owner::Signal => {
-                        self.signals.drain();
+                        if let Some(signals) = &self.signals {
+                            signals.drain();
+                        }
                         log("stopping");
                         self.shutdown = true;
                     }
@@ -514,14 +533,14 @@ impl Gateway {
             self.close_peer(id, now);
         }
         if let Some(stop) = self.ntfy.stop.take() {
-            stop.store(true, Ordering::Relaxed);
+            stop.stop();
         }
     }
 
     // ---- timers -------------------------------------------------------------------------------
 
     fn next_wake(&self, now: Instant) -> Option<Instant> {
-        let mut at = now + HOUSEKEEPING;
+        let mut at = self.next_housekeeping.max(now);
         let mut take = |t: Option<Instant>| {
             if let Some(t) = t {
                 at = at.min(t);
@@ -541,6 +560,12 @@ impl Gateway {
         take(self.next_expiry(now));
         take(self.admin.as_ref().and_then(AdminServer::next_wake));
         take(self.auth_wake());
+        take(
+            self.link
+                .as_ref()
+                .filter(|l| l.state.hello().is_none())
+                .map(|l| l.hello_by),
+        );
         Some(at)
     }
 
@@ -603,10 +628,21 @@ impl Gateway {
         if let Some((_, stop, deadline)) = &self.ntfy.previous
             && now >= *deadline
         {
-            stop.store(true, Ordering::Relaxed);
+            stop.stop();
             self.ntfy.previous = None;
         }
-        self.housekeeping(now);
+        if self
+            .link
+            .as_ref()
+            .is_some_and(|l| l.state.hello().is_none() && now >= l.hello_by)
+        {
+            self.link_fault(link::Fault::NoHello, now);
+        }
+        // Once a minute, or when a session with a live peer just expired.
+        if now >= self.next_housekeeping || self.next_expiry(now).is_some_and(|at| at <= now) {
+            self.next_housekeeping = now + HOUSEKEEPING;
+            self.housekeeping(now);
+        }
     }
 
     /// Prunes the store, closes peers whose session ended, flushes coalesced writes.
@@ -674,7 +710,7 @@ impl Gateway {
     pub(super) fn start_node(&mut self, now: Instant) {
         match self.sup.start(now) {
             Ok(socket) => {
-                let mut link = NodeLink::new(socket);
+                let mut link = NodeLink::new(socket, now);
                 link.send(&ToNode::Hello(GatewayHello {
                     proto: link::PROTOCOL[1],
                     gateway: env!("CARGO_PKG_VERSION").to_owned(),
@@ -822,13 +858,14 @@ impl Gateway {
                 self.revoke(&[session_id], now);
             }
             FromNode::RevokeOthers { keep_session_id } => {
-                let wall = now_ms();
+                let wall = (self.clock)();
                 let revoked = self
                     .state
                     .as_mut()
                     .map(|s| s.revoke_others(Some(&keep_session_id), wall))
                     .unwrap_or_default();
-                self.revoke(&revoked, now);
+                let changed = !revoked.is_empty();
+                self.revoke_at(&revoked, wall, changed, now);
             }
             FromNode::StageUpdate => {
                 log("Node staged an update; signed updates are not supported yet")
@@ -837,18 +874,22 @@ impl Gateway {
     }
 
     /// Revokes sessions (Node, f10-auth or admin): the store first, then their peers close, then
-    /// Node hears REVOKED for each, whether or not it was live (Node's view catches up).
+    /// Node hears REVOKED for each stored session, whether or not it was live (Node's view
+    /// catches up). An id the store doesn't know gets no answer: Node never heard of it from us.
     pub fn revoke(&mut self, sessions: &[String], now: Instant) {
-        let wall = now_ms();
-        let mut changed = false;
+        self.revoke_at(sessions, (self.clock)(), false, now);
+    }
+
+    /// [`Gateway::revoke`] at `wall`; `changed` = the store already changed (REVOKE_OTHERS).
+    fn revoke_at(&mut self, sessions: &[String], wall: u64, mut changed: bool, now: Instant) {
+        let mut known: Vec<&String> = Vec::new();
         if let Some(state) = self.state.as_mut() {
             for session in sessions {
                 changed |= state.revoke(session, wall);
+                if state.device(session).is_some() {
+                    known.push(session);
+                }
             }
-            // revoke_others already marked them.
-            changed |= sessions
-                .iter()
-                .any(|s| state.device(s).is_some_and(|d| d.revoked_at == Some(wall)));
         }
         if changed {
             self.save();
@@ -856,14 +897,14 @@ impl Gateway {
         let ids: Vec<u32> = self
             .peers
             .iter()
-            .filter(|(_, e)| matches!(&e.kind, PeerKind::Session { session_id } if sessions.contains(session_id)))
+            .filter(|(_, e)| matches!(&e.kind, PeerKind::Session { session_id } if known.contains(&session_id)))
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
             self.close_peer(id, now);
         }
         if let Some(link) = self.link.as_mut() {
-            for session_id in sessions {
+            for session_id in known {
                 link.send(&ToNode::Revoked {
                     session_id: session_id.clone(),
                 });
@@ -922,6 +963,7 @@ impl Gateway {
                         // Node's key file could not be deleted, or the state written: refuse to
                         // serve, as at startup.
                         log(format!("first start failed: {error}"));
+                        self.fatal = Some(format!("first start failed: {error}"));
                         self.shutdown = true;
                         return;
                     }
@@ -1142,8 +1184,7 @@ impl Gateway {
         let live = self
             .state
             .as_ref()
-            .and_then(|s| s.live_device(&session_id, wall))
-            .filter(|d| !d.scopes.is_empty())
+            .and_then(|s| openable(s, &session_id, wall))
             .is_some();
         if !live || !self.node_ready() || !self.slots.attach(&session_id) {
             self.close_peer(id, now);
@@ -1180,7 +1221,7 @@ impl Gateway {
         let Some(device) = self
             .state
             .as_ref()
-            .and_then(|s| s.live_device(session_id, wall))
+            .and_then(|s| openable(s, session_id, wall))
         else {
             self.close_peer(id, now);
             return;
@@ -1378,6 +1419,9 @@ impl Gateway {
 
     fn flush_io(&mut self) {
         let now = Instant::now();
+        if self.link.as_ref().is_some_and(|l| l.outbox.overflowed()) {
+            self.link_fault(link::Fault::Overflow(0), now);
+        }
         let mut broken = false;
         if let Some(link) = self.link.as_mut() {
             let socket = &mut link.socket;
@@ -1460,37 +1504,35 @@ impl Gateway {
         if let Some(old) = self.ntfy.stop.take() {
             if same_config {
                 if let Some((_, previous, _)) = self.ntfy.previous.take() {
-                    previous.store(true, Ordering::Relaxed);
+                    previous.stop();
                 }
                 self.ntfy.previous = Some((self.ntfy.generation - 1, old, now + SWAP_OPEN_TIMEOUT));
             } else {
-                old.store(true, Ordering::Relaxed);
+                old.stop();
             }
         }
         if !same_config {
             self.ntfy.open_topics.clear();
         }
-        let stop = Arc::new(AtomicBool::new(false));
         let generation = self.ntfy.generation;
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
-        let spawned =
-            crate::signaling::ntfy::subscribe(config, topics, stop.clone(), move |event| {
-                let message = Msg::Sub { generation, event };
-                let ok = match &message {
-                    Msg::Sub {
-                        event: SubEvent::Frame { .. },
-                        ..
-                    } => match tx.try_send(message) {
-                        Ok(()) | Err(TrySendError::Full(_)) => true,
-                        Err(TrySendError::Disconnected(_)) => false,
-                    },
-                    _ => tx.send(message).is_ok(),
-                };
-                wake.wake();
-                ok
-            });
+        let spawned = crate::signaling::ntfy::subscribe(config, topics, move |event| {
+            let message = Msg::Sub { generation, event };
+            let ok = match &message {
+                Msg::Sub {
+                    event: SubEvent::Frame { .. },
+                    ..
+                } => match tx.try_send(message) {
+                    Ok(()) | Err(TrySendError::Full(_)) => true,
+                    Err(TrySendError::Disconnected(_)) => false,
+                },
+                _ => tx.send(message).is_ok(),
+            };
+            wake.wake();
+            ok
+        });
         match spawned {
-            Ok(()) => {
+            Ok(stop) => {
                 self.ntfy.stop = Some(stop);
                 if self.ntfy.status != Subscription::Live {
                     self.ntfy.status = Subscription::Connecting;
@@ -1502,10 +1544,10 @@ impl Gateway {
 
     fn stop_subscription(&mut self) {
         if let Some(stop) = self.ntfy.stop.take() {
-            stop.store(true, Ordering::Relaxed);
+            stop.stop();
         }
         if let Some((_, stop, _)) = self.ntfy.previous.take() {
-            stop.store(true, Ordering::Relaxed);
+            stop.stop();
         }
         self.ntfy.open_topics.clear();
     }
@@ -1545,7 +1587,7 @@ impl Gateway {
                 self.ntfy.open_topics = self.ntfy.topics.iter().cloned().collect();
                 self.ntfy.status = Subscription::Live;
                 if let Some((_, stop, _)) = self.ntfy.previous.take() {
-                    stop.store(true, Ordering::Relaxed);
+                    stop.stop();
                 }
                 let held = std::mem::take(&mut self.held);
                 for held in held {
@@ -1604,9 +1646,124 @@ enum Owner {
     Peer(u32),
 }
 
+/// The session Node may hear OPEN for: live (not revoked, not expired) and holding scopes
+/// (design §5.2, r5 A6).
+fn openable<'a>(state: &'a State, session_id: &str, wall: u64) -> Option<&'a Device> {
+    state
+        .live_device(session_id, wall)
+        .filter(|device| !device.scopes.is_empty())
+}
+
 pub(super) fn slot(chan: Chan) -> usize {
     match chan {
         Chan::Rpc => 0,
         _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicU64;
+
+    use super::*;
+    use crate::signaling::keys::EnvironmentKeys;
+    use crate::store::Subject;
+    use crate::store::file::NodeKeys;
+
+    static TICK: AtomicU64 = AtomicU64::new(1_900_000_000_000);
+
+    /// Every read is one millisecond later than the last.
+    fn ticking() -> u64 {
+        TICK.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// r5 A6: no OPEN for a session without scopes, even one the store never holds.
+    #[test]
+    fn sessions_without_scopes_never_open() {
+        let keys = EnvironmentKeys::generate().unwrap();
+        let mut state = State::new("env-1", keys, None, None).unwrap();
+        let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+        let (link, _) = state
+            .create_link(Subject::Device, None, scopes, 60_000, "admin", 1)
+            .unwrap();
+        let device = EnvironmentKeys::generate().unwrap();
+        let id = state
+            .pair_device(&link.id, &device.public, None, 1)
+            .unwrap()
+            .session_id;
+        assert!(openable(&state, &id, 2).is_some());
+        state.data.devices[0].scopes.clear();
+        assert!(openable(&state, &id, 2).is_none());
+        state.data.devices[0].scopes = vec!["orchestration:read".into()];
+        state.revoke(&id, 2);
+        assert!(openable(&state, &id, 3).is_none());
+    }
+
+    /// S5 review F2: a REVOKE_OTHERS is on disk even when the clock moves during it.
+    #[test]
+    fn revoke_others_is_saved_however_the_clock_moves() {
+        let root = std::env::temp_dir().join(format!("f10-gateway-revoke-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = StateDir::open(&root.join("gateway")).unwrap();
+        let now = TICK.load(Ordering::Relaxed);
+        let mut state = dir
+            .first_start(NodeKeys::Missing, &root.join("node"), "env-1", None, now)
+            .unwrap();
+        let scopes = crate::scopes::normalize(&["orchestration:read".to_owned()]).unwrap();
+        let mut sessions = Vec::new();
+        for _ in 0..3 {
+            let (link, _) = state
+                .create_link(Subject::Device, None, scopes.clone(), 60_000, "admin", now)
+                .unwrap();
+            let keys = EnvironmentKeys::generate().unwrap();
+            let device = state
+                .pair_device(&link.id, &keys.public, None, now)
+                .unwrap();
+            sessions.push(device.session_id);
+        }
+        dir.write(&state).unwrap();
+        let mut gateway = Gateway::new(Startup {
+            dir,
+            node_state: root.join("node"),
+            state: Some(state),
+            node_keys: None,
+            reset_at: None,
+            warnings: Vec::new(),
+            node: NodeCommand {
+                argv: vec!["/nonexistent".into()],
+                link_fd: 8,
+                pass_fds: Vec::new(),
+                nofile_soft: None,
+            },
+            parent: None,
+            policy: Policy::none(),
+            dev: false,
+            fence: "none",
+            fd_limit: 1024,
+        })
+        .unwrap();
+        gateway.clock = ticking;
+        gateway.node_frame(
+            FromNode::RevokeOthers {
+                keep_session_id: sessions[0].clone(),
+            },
+            Instant::now(),
+        );
+        // Read directly: reopening the dir would race other tests' forks for its lock.
+        let file = std::fs::read(gateway.dir.path().join("gateway.json")).unwrap();
+        let saved: Value = serde_json::from_slice(&file).unwrap();
+        let revoked = |id: &str| {
+            saved["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["sessionId"] == id)
+                .unwrap()["revokedAt"]
+                .is_u64()
+        };
+        assert!(!revoked(&sessions[0]));
+        assert!(revoked(&sessions[1]) && revoked(&sessions[2]));
+        drop(gateway);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

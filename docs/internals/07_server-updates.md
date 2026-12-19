@@ -20,9 +20,10 @@ The unit starts [f10-gateway](../../nix/f10-rtc-native/gateway/src/service.rs), 
 launcher fenced as its child. The gateway owns the unit: `f10 service …` execs `f10-gateway
 service …`, and nothing in Node writes it. The unit names a gateway Node can never write: the
 `.deb`'s copy in `/usr/lib/f10code-server`, or `<home>/gateway/bin/f10-gateway`, which only
-[the installer](../../scripts/f10-install.sh) writes from a verified archive (never from a runtime
-dir, which Node's self-update writes). Until signed gateway self-updates land, the gateway changes
-only when the user re-runs the installer, or through apt.
+[the installer](../../scripts/f10-install.sh) extracts straight from the checksum-verified archive
+into that hidden dir (never through a runtime or staging dir, which Node can write). Until signed
+gateway self-updates land, the gateway changes only when the user re-runs the installer, or
+through apt.
 
 - Remote updates move only the server child. The launcher named in the unit moves only on
   `f10 update` or `f10 service install` from a host terminal, so with a gateway unit it never
