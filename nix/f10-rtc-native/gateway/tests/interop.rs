@@ -255,3 +255,70 @@ mod browser {
         }
     }
 }
+
+/// A remote session with a STUN server: the answer waits for the srflx candidate (or the 1.5 s
+/// gathering deadline when the server stays silent) and the session still connects.
+#[test]
+fn remote_session_gathers_srflx() {
+    use std::net::{IpAddr, SocketAddr, UdpSocket};
+    use std::time::{Duration, Instant};
+
+    let Some(ip) = client_ip(Reach::Remote, "remote_session_gathers_srflx") else {
+        return;
+    };
+    let mapped_ip: IpAddr = "203.0.113.5".parse().unwrap();
+    for answers in [true, false] {
+        let server = UdpSocket::bind(SocketAddr::new(ip, 0)).unwrap();
+        server.set_nonblocking(true).unwrap();
+        let mut client = Client::new(ClientOpts::new(ip));
+        let started = Instant::now();
+        let mut gw = Gw::new(
+            &client.offer,
+            f10_gateway::peers::PeerOptions {
+                stun: vec![server.local_addr().unwrap()],
+                ..options(Reach::Remote)
+            },
+        );
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let answer = loop {
+            let mut req = [0u8; 64];
+            if let Ok((n, from)) = server.recv_from(&mut req)
+                && answers
+                && n >= 20
+            {
+                // Binding success with XOR-MAPPED-ADDRESS = 203.0.113.5:<the request's port>.
+                let mut res = vec![0x01, 0x01, 0x00, 0x0c];
+                res.extend_from_slice(&req[4..20]);
+                res.extend_from_slice(&[0x00, 0x20, 0x00, 0x08, 0x00, 0x01]);
+                res.extend_from_slice(&(from.port() ^ 0x2112).to_be_bytes());
+                let IpAddr::V4(v4) = mapped_ip else {
+                    unreachable!()
+                };
+                let x = u32::from(v4) ^ 0x2112_a442;
+                res.extend_from_slice(&x.to_be_bytes());
+                server.send_to(&res, from).unwrap();
+            }
+            gw.peer.timeout(Instant::now());
+            for fd in gw.peer.fds() {
+                gw.peer.readable(fd, Instant::now());
+            }
+            if let Some(PeerEvent::Answer(a)) = gw.peer.poll_event() {
+                break a;
+            }
+            assert!(Instant::now() < deadline, "no answer");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let waited = started.elapsed();
+        let srflx = answer
+            .lines()
+            .any(|l| l.contains(" typ srflx") && l.contains("203.0.113.5"));
+        assert_eq!(srflx, answers, "{answer}");
+        if !answers {
+            assert!(waited >= Duration::from_millis(1400), "{waited:?}");
+        }
+        client.accept(&answer);
+        assert!(pump(&mut gw, &mut client, WINDOW, |g, _| g
+            .opened()
+            .contains(&Chan::Rpc)));
+    }
+}
