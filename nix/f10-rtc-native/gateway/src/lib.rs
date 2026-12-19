@@ -20,6 +20,6 @@ pub mod update;
 // Pinned in Cargo.toml ahead of the steps that use them (the approved set); drop each from here
 // once code uses it.
 use {
-    aws_lc_rs as _, base64 as _, f10_rtc_core as _, f10_rtc_crypto as _, landlock as _, libc as _,
-    rustls as _, serde as _, serde_json as _, str0m as _, ureq as _, webpki_roots as _,
+    aws_lc_rs as _, base64 as _, f10_rtc_core as _, f10_rtc_crypto as _, landlock as _,
+    rustls as _, str0m as _, ureq as _, webpki_roots as _,
 };
