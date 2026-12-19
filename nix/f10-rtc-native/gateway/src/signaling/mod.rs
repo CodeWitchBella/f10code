@@ -2,6 +2,7 @@
 
 pub mod checks;
 pub mod frames;
+pub mod keys;
 pub mod limits;
 pub mod local;
 pub mod ntfy;
