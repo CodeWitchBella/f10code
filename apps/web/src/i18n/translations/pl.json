@@ -3727,6 +3727,12 @@
     " nie zgadza się z jego podpisaną odpowiedzią."
   ],
   "2e5ce60e94b0f4e9": "Nie udało się odczytać certyfikatu połączenia, więc nie można go zweryfikować. Spróbuj ponownie; jeśli błąd się powtarza, zaktualizuj tę przeglądarkę lub użyj aplikacji desktopowej.",
+  "a35c6f428da9f2a7": "Ta przeglądarka nie obsługuje szyfrowania wymaganego przez F10 (DTLS 1.3). Zaktualizuj ją lub użyj aplikacji desktopowej albo mobilnej.",
+  "1f73bc568753cb4e": [
+    "Nie udało się dokończyć szyfrowanego uzgadniania połączenia z ",
+    ["host"],
+    ". Sieć może gubić pakiety."
+  ],
   "8797980903924fdc": "Oferta połączenia jest za duża dla serwera sygnalizacyjnego.",
   "79724c9722d08991": "Wcześniej:",
   "2682ac8c9cb59733": "Nie udało się przesłać. Dotknij, aby spróbować ponownie.",

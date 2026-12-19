@@ -7463,6 +7463,12 @@
     " presented does not match its signed answer."
   ],
   "2e5ce60e94b0f4e9": "The connection's certificate could not be read, so it cannot be verified. Retry; if it keeps failing, update this browser or use the desktop app.",
+  "a35c6f428da9f2a7": "This browser doesn't support the encryption F10 needs (DTLS 1.3). Update it, or use the desktop or mobile app.",
+  "1f73bc568753cb4e": [
+    "Could not finish the encrypted handshake with ",
+    ["host"],
+    ". The network may be dropping packets."
+  ],
   "8797980903924fdc": "The connection offer is too large for the signaling server.",
   "79724c9722d08991": "Before that:",
   "2682ac8c9cb59733": "Upload failed. Tap to retry.",

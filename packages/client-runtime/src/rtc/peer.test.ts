@@ -122,6 +122,12 @@ class FakePeerConnection {
   addEventListener(type: string, listener: () => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
+  removeEventListener(type: string, listener: () => void) {
+    this.listeners.set(
+      type,
+      (this.listeners.get(type) ?? []).filter((value) => value !== listener),
+    );
+  }
   getStats() {
     return Promise.resolve({ values: () => [] });
   }

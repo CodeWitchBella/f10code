@@ -5,6 +5,7 @@
 import {
   type EnvironmentId,
   isRtcStunUrl,
+  RTC_DEVICE_LABEL_MAX_LENGTH,
   type RtcEnvironmentPins,
   type RtcAnswer,
   type RtcAnswerRefusal,
@@ -14,6 +15,7 @@ import {
   type RtcReplyTopic,
   RtcServerInfo,
   RtcSignalingFailureCategory,
+  withoutHiddenCharacters,
 } from "@t3tools/contracts";
 import { DataChannelWebSocket, type DataChannelLike } from "@t3tools/shared/rtc/dataChannelSocket";
 import {
@@ -58,8 +60,8 @@ const REPLY_TIMEOUT = Duration.seconds(15);
 /** ICE, DTLS and the channel opening, after the answer is applied. */
 const CONNECT_TIMEOUT = Duration.seconds(15);
 /**
- * Past ICE connecting, a DTLS handshake still unfinished: the environment speaks DTLS 1.3 only,
- * and a browser without it never completes one.
+ * Measured from ICE connecting: a DTLS handshake still unfinished. The environment speaks DTLS 1.3
+ * only, and a browser without it never completes one; a lossy path can take this long too.
  */
 const DTLS_STALL_TIMEOUT = Duration.seconds(5);
 /**
@@ -96,7 +98,7 @@ export class RtcDialError extends Schema.TaggedError<RtcDialError>()("RtcDialErr
     "certificate_unavailable",
     "unsupported",
     "offer_too_large",
-    /** ICE connected but DTLS never finished: likely a browser without DTLS 1.3. */
+    /** ICE connected but DTLS didn't finish in time: a lossy path, or a browser without DTLS 1.3. */
     "dtls_stalled",
   ]),
   /** `pairing`: the answer to a pair-offer, which only arrives while the link is valid. */
@@ -113,6 +115,8 @@ export class RtcDialError extends Schema.TaggedError<RtcDialError>()("RtcDialErr
   httpStatus: Schema.optionalKey(Schema.Int),
   /** `peer_failed` on a dial that used no STUN server, so only host candidates were tried. */
   withoutStun: Schema.optionalKey(Schema.Literal(true)),
+  /** `dtls_stalled` on the route's previous dial too, so a lossy path is unlikely. */
+  repeated: Schema.optionalKey(Schema.Literal(true)),
 }) {
   override get message() {
     return `RTC dial failed: ${this.reason}`;
@@ -277,9 +281,15 @@ const verifyCertificate = Effect.fn("RtcDialer.verifyCertificate")(function* (
 });
 
 const awaitOpen = Effect.fn("RtcDialer.awaitOpen")(function* (peer: RtcPeer) {
-  let iceConnected = false;
-  const stalled = () => iceConnected && peer.dtlsConnected?.() === false;
-  const failure = () => (stalled() ? new RtcDialError({ reason: "dtls_stalled" }) : peerFailed());
+  let iceConnectedAt: number | undefined;
+  // A handshake that had less than the stall window may only be slow (lost flights, a restart).
+  const stalledFor = (now: number) =>
+    iceConnectedAt !== undefined &&
+    now - iceConnectedAt >= Duration.toMillis(DTLS_STALL_TIMEOUT) &&
+    peer.dtlsConnected?.() === false;
+  const failure = Effect.map(Clock.currentTimeMillis, (now) =>
+    stalledFor(now) ? new RtcDialError({ reason: "dtls_stalled" }) : peerFailed(),
+  );
   const opened = Effect.callback<void, RtcDialError>((resume) => {
     const { channel } = peer;
     if (channel.readyState === "open") return resume(Effect.void);
@@ -289,20 +299,20 @@ const awaitOpen = Effect.fn("RtcDialer.awaitOpen")(function* (peer: RtcPeer) {
   });
   // Never resumes where the platform can't report ICE.
   const dtlsStall = Effect.callback<void>((resume) => {
-    peer.onIceConnected?.(() => {
-      iceConnected = true;
-      resume(Effect.void);
-    });
+    peer.onIceConnected?.(() => resume(Effect.void));
   }).pipe(
+    Effect.andThen(Clock.currentTimeMillis),
+    Effect.map((now) => {
+      iceConnectedAt = now;
+    }),
     Effect.andThen(Effect.sleep(DTLS_STALL_TIMEOUT)),
-    Effect.andThen(
-      Effect.suspend(() =>
-        stalled() ? Effect.fail(new RtcDialError({ reason: "dtls_stalled" })) : Effect.never,
-      ),
+    Effect.andThen(failure),
+    Effect.flatMap((error) =>
+      error.reason === "dtls_stalled" ? Effect.fail(error) : Effect.never,
     ),
   );
   return yield* Effect.raceFirst(opened, dtlsStall).pipe(
-    Effect.timeoutOrElse({ duration: CONNECT_TIMEOUT, orElse: () => Effect.fail(failure()) }),
+    Effect.timeoutOrElse({ duration: CONNECT_TIMEOUT, orElse: () => Effect.flip(failure) }),
   );
 });
 
@@ -490,6 +500,22 @@ export interface RtcDialInput {
 }
 
 /**
+ * `dtls_stalled` dials in a row per environment. One stall is often a lossy path; only a repeat
+ * suggests a browser without DTLS 1.3. Any other outcome clears it.
+ */
+const dtlsStalls = new Map<EnvironmentId, number>();
+
+const countDtlsStalls = (environmentId: EnvironmentId, error: RtcDialError) => {
+  if (error.reason !== "dtls_stalled") {
+    dtlsStalls.delete(environmentId);
+    return error;
+  }
+  const stalls = (dtlsStalls.get(environmentId) ?? 0) + 1;
+  dtlsStalls.set(environmentId, stalls);
+  return stalls < 2 ? error : new RtcDialError({ reason: "dtls_stalled", repeated: true });
+};
+
+/**
  * Reconnects to a paired environment through its device mailbox; the caller closes the peer.
  * An answer naming another STUN server than the offer was gathered with closes that attempt at
  * once and dials again, once, with the answer's: its candidates would miss the srflx ones the
@@ -534,8 +560,12 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
           : error,
       ),
     );
+    dtlsStalls.delete(input.environmentId);
     return peer!;
-  }).pipe(Effect.onError(() => Effect.sync(() => peer?.close())));
+  }).pipe(
+    Effect.mapError((error) => countDtlsStalls(input.environmentId, error)),
+    Effect.onError(() => Effect.sync(() => peer?.close())),
+  );
 });
 
 export const awaitForeground = (gate: RtcDialGate["Service"], foreground: boolean) =>
@@ -664,7 +694,11 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
         _tag: "pair",
         pairingCode: fragment.token,
         recipient: link.keys,
-        label: clampLength(input.label?.trim() ?? "", 80).trim() || undefined,
+        label:
+          clampLength(
+            withoutHiddenCharacters(input.label ?? "").trim(),
+            RTC_DEVICE_LABEL_MAX_LENGTH,
+          ).trim() || undefined,
       },
       peer,
     }).pipe(Effect.ensuring(Effect.sync(peer.close))),
