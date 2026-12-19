@@ -61,9 +61,7 @@ import {
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
-import { ensureRtcTopicPrefixChangeAllowed } from "./auth/rtcTopicPrefixLock.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
-import * as AuthSessions from "./persistence/AuthSessions.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
@@ -998,7 +996,6 @@ const make = Effect.gen(function* () {
     : undefined;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const sql = yield* SqlClient.SqlClient;
-  const authSessions = yield* AuthSessions.AuthSessionRepository;
   const {
     settings: managed,
     providers: managedProviders,
@@ -1587,11 +1584,6 @@ const make = Effect.gen(function* () {
             withEchoedSecretReferences(current, yield* update(current)),
           ),
         );
-        yield* ensureRtcTopicPrefixChangeAllowed({
-          currentTopicPrefix: current.rtcSignaling.topicPrefix,
-          nextTopicPrefix: updated.rtcSignaling.topicPrefix,
-          settingsPath,
-        }).pipe(Effect.provideService(AuthSessions.AuthSessionRepository, authSessions));
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
         const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
         if (vetted._tag === "Locked") {
@@ -1845,9 +1837,7 @@ const make = Effect.gen(function* () {
   } satisfies ServerSettingsService["Service"];
 });
 
-export const layer = Layer.effect(ServerSettingsService, make).pipe(
-  Layer.provide(AuthSessions.layer),
-);
+export const layer = Layer.effect(ServerSettingsService, make);
 
 /**
  * Whether the user turned off `server`'s MCP sign-in notice on this environment, or turned the

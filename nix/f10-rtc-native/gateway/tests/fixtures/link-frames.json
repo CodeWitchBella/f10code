@@ -1,0 +1,325 @@
+{
+  "version": 1,
+  "about": "Golden frames for the f10-gateway <-> Node link (design-phase6-impl.md section 5.2). `bytes` is the whole frame in hex. g2n = gateway to Node, n2g = Node to gateway. JSON payloads are compact, keys in the order listed here. `invalid` holds frames Node refuses (reason = Node's LinkProtocolError reason).",
+  "frames": [
+    {
+      "name": "hello",
+      "dir": "g2n",
+      "type": 1,
+      "chan": 0,
+      "json": {
+        "proto": 1,
+        "gateway": "0.6.0",
+        "environmentId": "env-1",
+        "dev": false,
+        "fence": "full"
+      },
+      "bytes": "0000005501000000007b2270726f746f223a312c2267617465776179223a22302e362e30222c22656e7669726f6e6d656e744964223a22656e762d31222c22646576223a66616c73652c2266656e6365223a2266756c6c227d"
+    },
+    {
+      "name": "hello without a pinned environment",
+      "dir": "g2n",
+      "type": 1,
+      "chan": 0,
+      "json": {
+        "proto": 1,
+        "gateway": "0.6.0",
+        "environmentId": null,
+        "dev": true,
+        "fence": "none"
+      },
+      "bytes": "0000005101000000007b2270726f746f223a312c2267617465776179223a22302e362e30222c22656e7669726f6e6d656e744964223a6e756c6c2c22646576223a747275652c2266656e6365223a226e6f6e65227d"
+    },
+    {
+      "name": "open rpc",
+      "dir": "g2n",
+      "type": 2,
+      "chan": 1,
+      "json": {
+        "peer": 1,
+        "kind": "rpc",
+        "query": "orchestrationProtocol=2&clientSurface=web",
+        "identity": {
+          "sessionId": "sess-phone",
+          "subject": "one-time-token",
+          "label": "Phone",
+          "scopes": ["orchestration:read", "access:read"],
+          "kid": "rtc1:3q2-7w",
+          "issuedAt": 1766000000000,
+          "expiresAt": 1768592000000,
+          "local": false
+        }
+      },
+      "bytes": "0000012402000000017b2270656572223a312c226b696e64223a22727063222c227175657279223a226f726368657374726174696f6e50726f746f636f6c3d3226636c69656e74537572666163653d776562222c226964656e74697479223a7b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73657d7d"
+    },
+    {
+      "name": "open http",
+      "dir": "g2n",
+      "type": 2,
+      "chan": 2,
+      "json": {
+        "peer": 1,
+        "kind": "http",
+        "identity": {
+          "sessionId": "sess-phone",
+          "subject": "one-time-token",
+          "label": "Phone",
+          "scopes": ["orchestration:read", "access:read"],
+          "kid": "rtc1:3q2-7w",
+          "issuedAt": 1766000000000,
+          "expiresAt": 1768592000000,
+          "local": false
+        }
+      },
+      "bytes": "000000f102000000027b2270656572223a312c226b696e64223a2268747470222c226964656e74697479223a7b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73657d7d"
+    },
+    {
+      "name": "open hook (no identity)",
+      "dir": "g2n",
+      "type": 2,
+      "chan": 3,
+      "json": {
+        "peer": 2,
+        "kind": "hook"
+      },
+      "bytes": "0000001d02000000037b2270656572223a322c226b696e64223a22686f6f6b227d"
+    },
+    {
+      "name": "data text",
+      "dir": "g2n",
+      "type": 3,
+      "chan": 1,
+      "text": "{\"_tag\":\"Ping\"} é",
+      "bytes": "0000001703000000017b225f746167223a2250696e67227d20c3a9"
+    },
+    {
+      "name": "data binary",
+      "dir": "g2n",
+      "type": 4,
+      "chan": 2,
+      "hex": "0001feff",
+      "bytes": "0000000904000000020001feff"
+    },
+    {
+      "name": "close channel",
+      "dir": "g2n",
+      "type": 5,
+      "chan": 1,
+      "json": {
+        "reason": "idle"
+      },
+      "bytes": "0000001605000000017b22726561736f6e223a2269646c65227d"
+    },
+    {
+      "name": "close peer",
+      "dir": "g2n",
+      "type": 5,
+      "chan": 0,
+      "json": {
+        "peer": 1,
+        "reason": "revoked"
+      },
+      "bytes": "0000002205000000007b2270656572223a312c22726561736f6e223a227265766f6b6564227d"
+    },
+    {
+      "name": "credit",
+      "dir": "g2n",
+      "type": 6,
+      "chan": 1,
+      "u32": 65536,
+      "bytes": "00000009060000000100010000"
+    },
+    {
+      "name": "sessions",
+      "dir": "g2n",
+      "type": 7,
+      "chan": 0,
+      "json": {
+        "sessions": [
+          {
+            "sessionId": "sess-phone",
+            "subject": "one-time-token",
+            "label": "Phone",
+            "scopes": ["orchestration:read", "access:read"],
+            "kid": "rtc1:3q2-7w",
+            "issuedAt": 1766000000000,
+            "expiresAt": 1768592000000,
+            "local": false,
+            "connected": true
+          }
+        ]
+      },
+      "bytes": "000000ed07000000007b2273657373696f6e73223a5b7b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73652c22636f6e6e6563746564223a747275657d5d7d"
+    },
+    {
+      "name": "session with a scope this server doesn't know",
+      "dir": "g2n",
+      "type": 8,
+      "chan": 0,
+      "json": {
+        "sessionId": "sess-phone",
+        "subject": "one-time-token",
+        "label": "Phone (renamed)",
+        "scopes": ["orchestration:read", "future:scope"],
+        "kid": "rtc1:3q2-7w",
+        "issuedAt": 1766000000000,
+        "expiresAt": 1768592000000,
+        "local": false
+      },
+      "expectScopes": ["orchestration:read"],
+      "bytes": "000000d808000000007b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65202872656e616d656429222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226675747572653a73636f7065225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73657d"
+    },
+    {
+      "name": "revoked",
+      "dir": "g2n",
+      "type": 9,
+      "chan": 0,
+      "json": {
+        "sessionId": "sess-phone"
+      },
+      "bytes": "0000001f09000000007b2273657373696f6e4964223a22736573732d70686f6e65227d"
+    },
+    {
+      "name": "status",
+      "dir": "g2n",
+      "type": 10,
+      "chan": 0,
+      "json": {
+        "remote": "ready",
+        "fence": "full",
+        "warnings": []
+      },
+      "bytes": "000000340a000000007b2272656d6f7465223a227265616479222c2266656e6365223a2266756c6c222c227761726e696e6773223a5b5d7d"
+    },
+    {
+      "name": "hello",
+      "dir": "n2g",
+      "type": 1,
+      "chan": 0,
+      "json": {
+        "proto": [1, 1],
+        "server": "0.6.0",
+        "op": 2,
+        "environmentId": "env-1",
+        "name": "Build box"
+      },
+      "bytes": "0000005701000000007b2270726f746f223a5b312c315d2c22736572766572223a22302e362e30222c226f70223a322c22656e7669726f6e6d656e744964223a22656e762d31222c226e616d65223a224275696c6420626f78227d"
+    },
+    {
+      "name": "info",
+      "dir": "n2g",
+      "type": 16,
+      "chan": 0,
+      "json": {
+        "name": "Renamed box"
+      },
+      "bytes": "0000001b10000000007b226e616d65223a2252656e616d656420626f78227d"
+    },
+    {
+      "name": "data text",
+      "dir": "n2g",
+      "type": 3,
+      "chan": 1,
+      "text": "{\"_tag\":\"Pong\"}",
+      "bytes": "0000001403000000017b225f746167223a22506f6e67227d"
+    },
+    {
+      "name": "data binary",
+      "dir": "n2g",
+      "type": 4,
+      "chan": 2,
+      "hex": "00ff",
+      "bytes": "00000007040000000200ff"
+    },
+    {
+      "name": "close channel",
+      "dir": "n2g",
+      "type": 5,
+      "chan": 1,
+      "json": {},
+      "bytes": "0000000705000000017b7d"
+    },
+    {
+      "name": "revoke",
+      "dir": "n2g",
+      "type": 17,
+      "chan": 0,
+      "json": {
+        "sessionId": "sess-phone"
+      },
+      "bytes": "0000001f11000000007b2273657373696f6e4964223a22736573732d70686f6e65227d"
+    },
+    {
+      "name": "revoke others",
+      "dir": "n2g",
+      "type": 18,
+      "chan": 0,
+      "json": {
+        "keepSessionId": "sess-laptop"
+      },
+      "bytes": "0000002412000000007b226b65657053657373696f6e4964223a22736573732d6c6170746f70227d"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "length shorter than the header",
+      "dir": "g2n",
+      "bytes": "0000000401000000",
+      "reason": "frame_length"
+    },
+    {
+      "name": "length over 1 MiB",
+      "dir": "g2n",
+      "bytes": "00100001",
+      "reason": "frame_length"
+    },
+    {
+      "name": "unknown type",
+      "dir": "g2n",
+      "bytes": "000000077f000000007b7d",
+      "reason": "unknown_type"
+    },
+    {
+      "name": "a Node-to-gateway type (REVOKE)",
+      "dir": "g2n",
+      "bytes": "0000001611000000007b2273657373696f6e4964223a2278227d",
+      "reason": "unknown_type"
+    },
+    {
+      "name": "control payload is not JSON",
+      "dir": "g2n",
+      "bytes": "0000000a08000000007b6e6f7065",
+      "reason": "payload"
+    },
+    {
+      "name": "control payload misses a field",
+      "dir": "g2n",
+      "bytes": "0000000709000000007b7d",
+      "reason": "payload"
+    },
+    {
+      "name": "DATA_TEXT is not UTF-8",
+      "dir": "g2n",
+      "bytes": "000000070300000001fffe",
+      "reason": "payload"
+    },
+    {
+      "name": "CREDIT is not a u32",
+      "dir": "g2n",
+      "bytes": "000000080600000001000100",
+      "reason": "payload"
+    },
+    {
+      "name": "OPEN on the control channel",
+      "dir": "g2n",
+      "bytes": "000000f002000000007b2270656572223a312c226b696e64223a22727063222c226964656e74697479223a7b2273657373696f6e4964223a22736573732d70686f6e65222c227375626a656374223a226f6e652d74696d652d746f6b656e222c226c6162656c223a2250686f6e65222c2273636f706573223a5b226f726368657374726174696f6e3a72656164222c226163636573733a72656164225d2c226b6964223a22727463313a3371322d3777222c226973737565644174223a313736363030303030303030302c22657870697265734174223a313736383539323030303030302c226c6f63616c223a66616c73657d7d",
+      "reason": "payload"
+    },
+    {
+      "name": "CLOSE on chan 0 without a peer",
+      "dir": "g2n",
+      "bytes": "0000000705000000007b7d",
+      "reason": "payload"
+    }
+  ]
+}

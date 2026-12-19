@@ -34,6 +34,7 @@ import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
+import * as GatewayLink from "./gateway/GatewayLink.ts";
 import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
@@ -47,9 +48,6 @@ import {
 import { pointServicePathAtRuntime, resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import * as SandboxMode from "./sandboxMode.ts";
-import * as RtcEnvironmentKeys from "./rtc/RtcEnvironmentKeys.ts";
-import * as RtcPeers from "./rtc/RtcPeers.ts";
-import * as RtcSignaling from "./rtc/RtcSignaling.ts";
 import * as Ws from "./ws.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
@@ -407,12 +405,18 @@ const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
     const migrationProgress = yield* DatabaseMigrationProgress.DatabaseMigrationProgress;
+    // Under a gateway only it takes outside callers: Node listens for local processes (agents,
+    // /mcp, the VM guest proxy), on an ephemeral port so no host port forward can collide. Dev
+    // keeps its port for Vite's proxy.
+    const linked = Option.isSome(yield* GatewayLink.gatewayFd);
+    const host = linked ? "127.0.0.1" : config.host;
+    const port = linked && ServerConfig.telemetryChannel !== "dev" ? 0 : config.port;
     // Before binding: a host the policy does not allow must never listen, not even briefly.
     const policy = yield* ManagedPolicy.ManagedPolicy;
     const bindHost = yield* ManagedLimits.checkServerReachability(policy, {
       authPolicy: EnvironmentAuthPolicy.resolveServerAuthPolicy(config),
-      host: config.host,
-      tailscaleServeEnabled: config.tailscaleServeEnabled,
+      host,
+      tailscaleServeEnabled: config.tailscaleServeEnabled && !linked,
       privateNetworkOnly: config.privateNetworkOnly,
     });
     yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
@@ -432,7 +436,7 @@ const layerHttpServer = Layer.unwrap(
       },
       {
         host: bindHost,
-        port: config.port,
+        port,
         gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
         // Context takeover stays enabled (ws default) so the compression
         // window is shared across frames — that also makes small frames cheap
@@ -1013,11 +1017,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   Layer.provide(layerServerSettings),
-  Layer.provide(
-    RtcSignaling.layer.pipe(
-      Layer.provide(Layer.mergeAll(RtcPeers.layer, RtcEnvironmentKeys.layer)),
-    ),
-  ),
+  Layer.provide(GatewayLink.layer),
   Layer.provide(PreviewAutomationBroker.layer),
   Layer.provide(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
   Layer.provide(ProviderMaintenanceRunner.layer),
@@ -1029,6 +1029,14 @@ const layerMakeRoutes = Layer.mergeAll(
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
+    yield* GatewayLink.requireGateway({
+      channel: ServerConfig.telemetryChannel,
+      platform: yield* HostProcess.Platform,
+      fd: yield* GatewayLink.gatewayFd,
+    });
+    // The gateway owns remote access; Tailscale serve would be a way around it.
+    const tailscaleServeEnabled =
+      config.tailscaleServeEnabled && Option.isNone(yield* GatewayLink.gatewayFd);
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     const activation = yield* Deferred.make<void>();
@@ -1092,7 +1100,7 @@ const layerMakeServer = Layer.unwrap(
           );
       }),
     );
-    const layerTailscaleServe = config.tailscaleServeEnabled
+    const layerTailscaleServe = tailscaleServeEnabled
       ? Layer.effectDiscard(
           Effect.gen(function* () {
             yield* Deferred.succeed(tailscaleParked, undefined).pipe(Effect.orDie);
@@ -1124,7 +1132,7 @@ const layerMakeServer = Layer.unwrap(
         [
           Deferred.await(runtimeStateParked),
           Deferred.await(routesReady),
-          ...(config.tailscaleServeEnabled ? [Deferred.await(tailscaleParked)] : []),
+          ...(tailscaleServeEnabled ? [Deferred.await(tailscaleParked)] : []),
         ],
         { concurrency: "unbounded" },
       ).pipe(Effect.asVoid),

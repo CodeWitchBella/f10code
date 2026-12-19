@@ -1,0 +1,351 @@
+// The gateway ↔ Node link on fd 8: `u32 BE len | u8 type | u32 BE chan | payload`. The Rust codec
+// tests against the same fixture (nix/f10-rtc-native/gateway/tests/fixtures/link-frames.json).
+// Node may only narrow access: it never sends anything that grants.
+import { AuthEnvironmentScope, AuthSessionId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+export const LINK_PROTOCOL = { min: 1, max: 1 } as const;
+
+export const T_HELLO = 0x01;
+export const T_OPEN = 0x02;
+export const T_DATA_TEXT = 0x03;
+export const T_DATA_BIN = 0x04;
+export const T_CLOSE = 0x05;
+export const T_CREDIT = 0x06;
+export const T_SESSIONS = 0x07;
+export const T_SESSION = 0x08;
+export const T_REVOKED = 0x09;
+const T_STATUS = 0x0a;
+const T_INFO = 0x10;
+export const T_REVOKE = 0x11;
+export const T_REVOKE_OTHERS = 0x12;
+
+const HEADER_BYTES = 9;
+/** Bytes after the length field: type, chan and payload. */
+const MAX_FRAME_LENGTH = 1024 * 1024;
+/** One SCTP message: what a data channel carries at most. */
+export const MAX_DATA_BYTES = 256 * 1024;
+
+export class LinkProtocolError extends Schema.TaggedError<LinkProtocolError>()(
+  "LinkProtocolError",
+  {
+    reason: Schema.Literals([
+      "frame_length",
+      "unknown_type",
+      "payload",
+      "order",
+      "channel",
+      "credit",
+      "dev_gateway",
+    ]),
+    frameType: Schema.optionalKey(Schema.Number),
+  },
+) {
+  override get message() {
+    return `The gateway link broke its protocol: ${this.reason}`;
+  }
+}
+
+export const isLinkProtocolError = Schema.is(LinkProtocolError);
+
+/**
+ * Who a channel belongs to. Times are epoch milliseconds. `kid` is the device's key id; `local`
+ * marks a session over the desktop's local signaling.
+ */
+const IdentityWire = Schema.Struct({
+  sessionId: AuthSessionId,
+  subject: Schema.String,
+  label: Schema.String,
+  scopes: Schema.Array(Schema.String),
+  kid: Schema.String,
+  issuedAt: Schema.Number,
+  expiresAt: Schema.Number,
+  local: Schema.Boolean,
+});
+
+const isScope = Schema.is(AuthEnvironmentScope);
+
+export interface Identity extends Omit<typeof IdentityWire.Type, "scopes"> {
+  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
+}
+
+/** Scope names this server doesn't know are dropped: dropping one only narrows. */
+const toIdentity = (wire: typeof IdentityWire.Type): Identity => ({
+  ...wire,
+  scopes: wire.scopes.filter(isScope),
+});
+
+const GatewayHello = Schema.Struct({
+  proto: Schema.Number,
+  gateway: Schema.String,
+  environmentId: Schema.NullOr(Schema.String),
+  dev: Schema.Boolean,
+  fence: Schema.Literals(["full", "no-network", "scopes-only", "none"]),
+});
+
+const Open = Schema.Struct({
+  peer: Schema.Number,
+  kind: Schema.Literals(["rpc", "http", "hook"]),
+  query: Schema.optionalKey(Schema.String),
+  identity: Schema.optionalKey(IdentityWire),
+});
+
+const Close = Schema.Struct({
+  peer: Schema.optionalKey(Schema.Number),
+  reason: Schema.optionalKey(Schema.String),
+});
+
+const Sessions = Schema.Struct({
+  sessions: Schema.Array(Schema.Struct({ ...IdentityWire.fields, connected: Schema.Boolean })),
+});
+
+const Revoked = Schema.Struct({ sessionId: AuthSessionId });
+
+const Status = Schema.Struct({
+  remote: Schema.Literals(["off", "unconfigured", "starting", "ready", "error"]),
+  fence: Schema.String,
+  warnings: Schema.Array(Schema.String),
+});
+
+export type GatewayStatus = typeof Status.Type;
+
+export type GatewayFrame =
+  | { readonly type: "hello"; readonly hello: typeof GatewayHello.Type }
+  | {
+      readonly type: "open";
+      readonly chan: number;
+      readonly peer: number;
+      readonly kind: "rpc" | "http" | "hook";
+      readonly query: string;
+      readonly identity: Identity | undefined;
+    }
+  | { readonly type: "data"; readonly chan: number; readonly data: string | Uint8Array }
+  | { readonly type: "close"; readonly chan: number; readonly reason: string | undefined }
+  | { readonly type: "closePeer"; readonly peer: number; readonly reason: string | undefined }
+  | { readonly type: "credit"; readonly chan: number; readonly bytes: number }
+  | { readonly type: "sessions"; readonly sessions: ReadonlyArray<Identity> }
+  | { readonly type: "session"; readonly identity: Identity }
+  | { readonly type: "revoked"; readonly sessionId: AuthSessionId }
+  | { readonly type: "status"; readonly status: GatewayStatus };
+
+export type NodeFrame =
+  | {
+      readonly type: "hello";
+      readonly server: string;
+      readonly op: number;
+      readonly environmentId: string;
+      readonly name: string;
+    }
+  | {
+      readonly type: "info";
+      readonly name?: string;
+      readonly server?: string;
+      readonly op?: number;
+    }
+  | { readonly type: "data"; readonly chan: number; readonly data: string | Uint8Array }
+  | { readonly type: "close"; readonly chan: number; readonly reason?: string }
+  | { readonly type: "revoke"; readonly sessionId: AuthSessionId }
+  | { readonly type: "revokeOthers"; readonly keepSessionId: AuthSessionId };
+
+const encoder = new TextEncoder();
+const textDecoder = new TextDecoder("utf-8", { fatal: true });
+
+const frame = (type: number, chan: number, payload: Uint8Array): Uint8Array => {
+  const bytes = new Uint8Array(HEADER_BYTES + payload.byteLength);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, HEADER_BYTES - 4 + payload.byteLength);
+  view.setUint8(4, type);
+  view.setUint32(5, chan);
+  bytes.set(payload, HEADER_BYTES);
+  return bytes;
+};
+
+const json = (type: number, chan: number, value: unknown) =>
+  frame(type, chan, encoder.encode(JSON.stringify(value)));
+
+/** Throws a RangeError for DATA over one SCTP message; the caller checked the size already. */
+export const encodeNodeFrame = (message: NodeFrame): Uint8Array => {
+  switch (message.type) {
+    case "hello":
+      return json(T_HELLO, 0, {
+        proto: [LINK_PROTOCOL.min, LINK_PROTOCOL.max],
+        server: message.server,
+        op: message.op,
+        environmentId: message.environmentId,
+        name: message.name,
+      });
+    case "info": {
+      const { type: _, ...info } = message;
+      return json(T_INFO, 0, info);
+    }
+    case "data": {
+      const text = typeof message.data === "string";
+      const payload = text ? encoder.encode(message.data as string) : (message.data as Uint8Array);
+      if (payload.byteLength > MAX_DATA_BYTES) throw new RangeError("DATA over one message");
+      return frame(text ? T_DATA_TEXT : T_DATA_BIN, message.chan, payload);
+    }
+    case "close":
+      return json(
+        T_CLOSE,
+        message.chan,
+        message.reason === undefined ? {} : { reason: message.reason },
+      );
+    case "revoke":
+      return json(T_REVOKE, 0, { sessionId: message.sessionId });
+    case "revokeOthers":
+      return json(T_REVOKE_OTHERS, 0, { keepSessionId: message.keepSessionId });
+  }
+};
+
+const decodeHello = Schema.decodeUnknownOption(Schema.fromJsonString(GatewayHello));
+const decodeOpen = Schema.decodeUnknownOption(Schema.fromJsonString(Open));
+const decodeClose = Schema.decodeUnknownOption(Schema.fromJsonString(Close));
+const decodeSessions = Schema.decodeUnknownOption(Schema.fromJsonString(Sessions));
+const decodeIdentity = Schema.decodeUnknownOption(Schema.fromJsonString(IdentityWire));
+const decodeRevoked = Schema.decodeUnknownOption(Schema.fromJsonString(Revoked));
+const decodeStatus = Schema.decodeUnknownOption(Schema.fromJsonString(Status));
+
+const text = (type: number, payload: Uint8Array) => {
+  try {
+    return textDecoder.decode(payload);
+  } catch {
+    throw new LinkProtocolError({ reason: "payload", frameType: type });
+  }
+};
+
+const control = <A>(
+  decode: (input: unknown) => Option.Option<A>,
+  type: number,
+  payload: Uint8Array,
+): A => {
+  const decoded = decode(text(type, payload));
+  if (Option.isNone(decoded)) throw new LinkProtocolError({ reason: "payload", frameType: type });
+  return decoded.value;
+};
+
+const isU32 = (value: number) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+
+/** One frame the gateway sent, or a LinkProtocolError for anything Node must never accept. */
+export const decodeGatewayFrame = (
+  type: number,
+  chan: number,
+  payload: Uint8Array,
+): GatewayFrame => {
+  switch (type) {
+    case T_HELLO:
+      return { type: "hello", hello: control(decodeHello, type, payload) };
+    case T_OPEN: {
+      const open = control(decodeOpen, type, payload);
+      if (chan === 0 || !isU32(open.peer)) {
+        throw new LinkProtocolError({ reason: "payload", frameType: type });
+      }
+      return {
+        type: "open",
+        chan,
+        peer: open.peer,
+        kind: open.kind,
+        query: open.query ?? "",
+        identity: open.identity === undefined ? undefined : toIdentity(open.identity),
+      };
+    }
+    case T_DATA_TEXT: {
+      if (payload.byteLength > MAX_DATA_BYTES) {
+        throw new LinkProtocolError({ reason: "payload", frameType: type });
+      }
+      return { type: "data", chan, data: text(type, payload) };
+    }
+    case T_DATA_BIN:
+      if (payload.byteLength > MAX_DATA_BYTES) {
+        throw new LinkProtocolError({ reason: "payload", frameType: type });
+      }
+      // A copy: the payload is a view into the socket's chunk, which may be a pooled Buffer.
+      return { type: "data", chan, data: new Uint8Array(payload) };
+    case T_CLOSE: {
+      const close = control(decodeClose, type, payload);
+      if (chan !== 0) return { type: "close", chan, reason: close.reason };
+      if (close.peer === undefined || !isU32(close.peer)) {
+        throw new LinkProtocolError({ reason: "payload", frameType: type });
+      }
+      return { type: "closePeer", peer: close.peer, reason: close.reason };
+    }
+    case T_CREDIT:
+      if (payload.byteLength !== 4) {
+        throw new LinkProtocolError({ reason: "payload", frameType: type });
+      }
+      return {
+        type: "credit",
+        chan,
+        bytes: new DataView(payload.buffer, payload.byteOffset, 4).getUint32(0),
+      };
+    case T_SESSIONS:
+      return {
+        type: "sessions",
+        sessions: control(decodeSessions, type, payload).sessions.map(
+          ({ connected: _, ...identity }) => toIdentity(identity),
+        ),
+      };
+    case T_SESSION:
+      return { type: "session", identity: toIdentity(control(decodeIdentity, type, payload)) };
+    case T_REVOKED:
+      return { type: "revoked", sessionId: control(decodeRevoked, type, payload).sessionId };
+    case T_STATUS:
+      return { type: "status", status: control(decodeStatus, type, payload) };
+    default:
+      throw new LinkProtocolError({ reason: "unknown_type", frameType: type });
+  }
+};
+
+/**
+ * Splits the link's byte stream into frames, copying only a frame that spans chunks. A length
+ * outside the header..cap range is fatal at once, before the rest of the frame arrives.
+ */
+export class LinkFrameReader {
+  private chunks: Array<Uint8Array> = [];
+  private size = 0;
+
+  /** Every complete frame in what has arrived so far. */
+  push(chunk: Uint8Array): Array<{ type: number; chan: number; payload: Uint8Array }> {
+    const frames: Array<{ type: number; chan: number; payload: Uint8Array }> = [];
+    this.chunks.push(chunk);
+    this.size += chunk.byteLength;
+    while (this.size >= 4) {
+      let head = this.chunks[0]!;
+      if (head.byteLength < 4) head = this.join();
+      const length = new DataView(head.buffer, head.byteOffset, 4).getUint32(0);
+      if (length < HEADER_BYTES - 4 || length > MAX_FRAME_LENGTH) {
+        throw new LinkProtocolError({ reason: "frame_length" });
+      }
+      const total = 4 + length;
+      if (this.size < total) break;
+      if (head.byteLength < total) head = this.join();
+      const view = new DataView(head.buffer, head.byteOffset, HEADER_BYTES);
+      frames.push({
+        type: view.getUint8(4),
+        chan: view.getUint32(5),
+        payload: head.subarray(HEADER_BYTES, total),
+      });
+      const rest = head.subarray(total);
+      this.chunks.shift();
+      if (rest.byteLength > 0) this.chunks.unshift(rest);
+      this.size -= total;
+    }
+    return frames;
+  }
+
+  /** Bytes of a frame that hasn't fully arrived: the link ending here truncated it. */
+  get pending() {
+    return this.size;
+  }
+
+  private join() {
+    const joined = new Uint8Array(this.size);
+    let offset = 0;
+    for (const chunk of this.chunks) {
+      joined.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    this.chunks = [joined];
+    return joined;
+  }
+}

@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import type {
@@ -416,8 +417,6 @@ export class SessionStore extends Context.Service<
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
       readonly renewalWindow?: Duration.Duration;
-      /** Set for a device paired over RTC; `proofKeyThumbprint` is then its key id. */
-      readonly rtcDevice?: AuthSessions.AuthSessionRtcDevice;
     }) => Effect.Effect<IssuedSession, SessionCredentialInternalError>;
     /** Trades a renewable token, even an expired one, for a fresh token on the same session. */
     readonly renew: (
@@ -496,23 +495,6 @@ export class SessionStore extends Context.Service<
     ) => Effect.Effect<number, SessionCredentialInternalError>;
     readonly markConnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
     readonly markDisconnected: (sessionId: AuthSessionId) => Effect.Effect<void, never>;
-    readonly listRtcDevices: () => Effect.Effect<
-      ReadonlyArray<AuthSessions.AuthSessionRtcDeviceRecord>,
-      SessionCredentialInternalError
-    >;
-    readonly rtcDeviceByKeyId: (
-      kid: string,
-    ) => Effect.Effect<
-      Option.Option<AuthSessions.AuthSessionRtcDeviceRecord>,
-      SessionCredentialInternalError
-    >;
-    /** RTC devices revoked within `window` whose sessions have not expired since. */
-    readonly listRevokedRtcDevices: (
-      window: Duration.Duration,
-    ) => Effect.Effect<
-      ReadonlyArray<AuthSessions.AuthSessionRevokedRtcDeviceRecord>,
-      SessionCredentialInternalError
-    >;
   }
 >()("t3/auth/SessionStore") {}
 
@@ -589,6 +571,7 @@ const make = Effect.gen(function* () {
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
+  const gatewaySessions = yield* GatewaySessions.GatewaySessions;
   const signer = yield* PayloadSigner.fromSecret(
     yield* secretStore.getOrCreateRandom(SIGNING_SECRET_NAME, 32),
   );
@@ -685,7 +668,10 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // The gateway tracks its devices' presence; Node's rows and access stream don't list them.
   const markConnected: SessionStore["Service"]["markConnected"] = (sessionId) =>
+    gatewaySessions.owns(sessionId) ? Effect.void : markRowConnected(sessionId);
+  const markRowConnected = (sessionId: AuthSessionId) =>
     Ref.modify(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const wasDisconnected = !next.has(sessionId);
@@ -720,6 +706,8 @@ const make = Effect.gen(function* () {
     );
 
   const markDisconnected: SessionStore["Service"]["markDisconnected"] = (sessionId) =>
+    gatewaySessions.owns(sessionId) ? Effect.void : markRowDisconnected(sessionId);
+  const markRowDisconnected = (sessionId: AuthSessionId) =>
     Ref.update(connectedSessionsRef, (current) => {
       const next = new Map(current);
       const remaining = (next.get(sessionId) ?? 0) - 1;
@@ -810,7 +798,6 @@ const make = Effect.gen(function* () {
         issuedAt,
         expiresAt: sessionExpiresAt,
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
-        ...(input?.rtcDevice ? { rtcDevice: input.rtcDevice } : {}),
       } satisfies AuthSessions.CreateAuthSessionInput;
       const replacedSessionIds = yield* (
         input?.replaceSessionId !== undefined || input?.replaceActiveForSubjectAndMethod
@@ -848,7 +835,6 @@ const make = Effect.gen(function* () {
           expiresAt: sessionExpiresAt,
           lastConnectedAt: null,
           connected: false,
-          ...(input?.rtcDevice ? { transport: "rtc" as const } : {}),
         }),
       );
 
@@ -1291,6 +1277,7 @@ const make = Effect.gen(function* () {
   const currentGrant: SessionStore["Service"]["currentGrant"] = Effect.fn(
     "SessionStore.currentGrant",
   )(function* (sessionId) {
+    if (gatewaySessions.owns(sessionId)) return yield* gatewaySessions.currentGrant(sessionId);
     const row = yield* getSessionRow({ sessionId }).pipe(
       Effect.mapError((cause) => new SessionCredentialVerificationError({ sessionId, cause })),
     );
@@ -1313,6 +1300,7 @@ const make = Effect.gen(function* () {
     sessionId: AuthSessionId,
     proofKeyThumbprint?: string,
   ) {
+    if (gatewaySessions.owns(sessionId)) return yield* gatewaySessions.awaitInvalidation(sessionId);
     return yield* Effect.scoped(
       Effect.gen(function* () {
         // Subscribe before reading: revocation can race with the WebSocket upgrade.
@@ -1388,36 +1376,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const listRtcDevices: SessionStore["Service"]["listRtcDevices"] = Effect.fn(
-    "SessionStore.listRtcDevices",
-  )(function* () {
-    const now = yield* DateTime.now;
-    return yield* authSessions
-      .listLiveRtcDevices({ now })
-      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
-  });
-
-  const rtcDeviceByKeyId: SessionStore["Service"]["rtcDeviceByKeyId"] = Effect.fn(
-    "SessionStore.rtcDeviceByKeyId",
-  )(function* (kid) {
-    const now = yield* DateTime.now;
-    return yield* authSessions
-      .getLiveRtcDevice({ kid, now })
-      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
-  });
-
-  const listRevokedRtcDevices: SessionStore["Service"]["listRevokedRtcDevices"] = Effect.fn(
-    "SessionStore.listRevokedRtcDevices",
-  )(function* (window) {
-    const now = yield* DateTime.now;
-    return yield* authSessions
-      .listRevokedRtcDevices({
-        revokedSince: DateTime.subtract(now, { milliseconds: Duration.toMillis(window) }),
-        now,
-      })
-      .pipe(Effect.mapError((cause) => new ProofKeySessionsError({ operation: "lookup", cause })));
-  });
-
   return SessionStore.of({
     cookieName,
     legacyCookieName,
@@ -1439,10 +1397,10 @@ const make = Effect.gen(function* () {
     revokeByProofKey,
     markConnected,
     markDisconnected,
-    listRtcDevices,
-    rtcDeviceByKeyId,
-    listRevokedRtcDevices,
   });
 });
 
-export const layer = Layer.effect(SessionStore, make).pipe(Layer.provideMerge(AuthSessions.layer));
+export const layer = Layer.effect(SessionStore, make).pipe(
+  Layer.provideMerge(AuthSessions.layer),
+  Layer.provideMerge(GatewaySessions.layer),
+);

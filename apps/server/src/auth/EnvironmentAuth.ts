@@ -24,18 +24,12 @@ import {
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
   mcpClientScopes,
-  type RtcKeyId,
-  type RtcMailboxId,
-  type RtcPublicKeys,
 } from "@t3tools/contracts";
-import { keyId as rtcKeyId } from "@t3tools/shared/rtc/protocol";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import { clampLength } from "@t3tools/shared/String";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Base64Url from "effect/encoding/Base64Url";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -50,9 +44,9 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerConfig from "../config.ts";
 import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
+import * as GatewaySessions from "../gateway/GatewaySessions.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as AuthPairingLinks from "../persistence/AuthPairingLinks.ts";
-import type * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { RtcChannelRequest } from "../rtc/RtcChannelRequest.ts";
 import * as SessionStore from "./SessionStore.ts";
@@ -102,9 +96,6 @@ const PEER_LINK_RENEWAL_STEP = Duration.days(1);
 // the device stays signed in while used. One idle for the whole window pairs again.
 const RENEWABLE_ACCESS_TOKEN_TTL = Duration.hours(1);
 const RENEWABLE_SESSION_WINDOW = Duration.days(30);
-const RTC_REVOKED_REPLY_WINDOW = Duration.days(30);
-/** A reconnect moves the expiry only once it has slipped this far, so reconnects don't all write. */
-const RTC_RESUME_EXTENSION_STEP = Duration.hours(1);
 const RTC_CLIENT_LABEL_MAX_LENGTH = 80;
 
 /**
@@ -406,36 +397,6 @@ export class ServerAuthMcpApprovalCodeError extends Schema.TaggedError<ServerAut
   }
 }
 
-/** Why an RTC pair-offer did not create a session. No session was created and no code was spent. */
-export class ServerAuthRtcPairingRefusedError extends Schema.TaggedError<ServerAuthRtcPairingRefusedError>()(
-  "ServerAuthRtcPairingRefusedError",
-  { reason: Schema.Literals(["invalid_credential", "not_plain_pairing_link"]) },
-) {
-  override get message(): string {
-    return this.reason === "not_plain_pairing_link"
-      ? "Only a plain pairing link can pair a device over RTC."
-      : "That pairing code is unknown, expired, or already used.";
-  }
-}
-
-/** An RTC offer whose key id has no live session, or whose stored keys differ from the signer's. */
-export class ServerAuthRtcSessionUnavailableError extends Schema.TaggedError<ServerAuthRtcSessionUnavailableError>()(
-  "ServerAuthRtcSessionUnavailableError",
-  { reason: Schema.Literals(["no_live_session", "keys_mismatch"]) },
-) {
-  override get message(): string {
-    return this.reason === "keys_mismatch"
-      ? "The RTC client's keys do not match its paired session."
-      : "No live session is paired with this RTC client key.";
-  }
-}
-
-export interface RtcPairedDevice {
-  readonly session: AuthenticatedSession;
-  readonly kid: RtcKeyId;
-  readonly mailboxId: RtcMailboxId;
-}
-
 export class ServerAuthForbiddenOperationError extends Schema.TaggedError<ServerAuthForbiddenOperationError>()(
   "ServerAuthForbiddenOperationError",
   {},
@@ -491,44 +452,6 @@ export class EnvironmentAuth extends Context.Service<
     ) => Effect.Effect<
       AuthAccessTokenResult,
       ServerAuthInvalidCredentialError | ServerAuthInternalError
-    >;
-    /**
-     * Spends a plain pairing link's code for a device whose pair-offer opened under it, and binds
-     * the new session to the device's key id with its public keys and a new device mailbox.
-     */
-    readonly pairRtcDevice: (input: {
-      readonly credential: string;
-      readonly keys: RtcPublicKeys;
-      readonly label?: string;
-    }) => Effect.Effect<
-      RtcPairedDevice,
-      ServerAuthRtcPairingRefusedError | ServerAuthInternalError
-    >;
-    /** A verified reconnect offer: extends its live session like a DPoP renewal does. */
-    readonly resumeRtcSession: (input: {
-      readonly kid: RtcKeyId;
-      readonly keys: RtcPublicKeys;
-    }) => Effect.Effect<
-      AuthenticatedSession,
-      ServerAuthRtcSessionUnavailableError | ServerAuthInternalError
-    >;
-    /** Live RTC devices with their keys and mailboxes, for signaling only. */
-    readonly listRtcDevices: () => Effect.Effect<
-      ReadonlyArray<AuthSessions.AuthSessionRtcDeviceRecord>,
-      ServerAuthInternalError
-    >;
-    /**
-     * Revoked RTC devices whose offers still get a "revoked" refusal, for signaling only: for 30
-     * days after revocation, or until the session would have expired, whichever comes first.
-     */
-    readonly listRevokedRtcDevices: () => Effect.Effect<
-      ReadonlyArray<AuthSessions.AuthSessionRevokedRtcDeviceRecord>,
-      ServerAuthInternalError
-    >;
-    /** Unspent plain pairing links with their codes and mailboxes, for signaling only. */
-    readonly listRtcPairingLinks: () => Effect.Effect<
-      ReadonlyArray<AuthPairingLinks.AuthRtcPairingLinkRecord>,
-      ServerAuthInternalError
     >;
     readonly createPairingLink: (input?: {
       readonly ttl?: Duration.Duration;
@@ -804,12 +727,12 @@ export const make = Effect.gen(function* () {
   const policy = yield* EnvironmentAuthPolicy.EnvironmentAuthPolicy;
   const bootstrapCredentials = yield* PairingGrantStore.PairingGrantStore;
   const sessions = yield* SessionStore.SessionStore;
+  const gatewaySessions = yield* GatewaySessions.GatewaySessions;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
   const descriptor = yield* policy.getDescriptor();
   const config = yield* ServerConfig.ServerConfig;
   const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
-  const random = yield* SecureRandom.SecureRandom;
   const devAuth = resolveReusableDevAuth(config);
 
   const authenticateToken = (
@@ -1194,115 +1117,6 @@ export const make = Effect.gen(function* () {
       );
     };
 
-  const newRtcMailboxId = random.randomBytes(16).pipe(
-    Effect.map((bytes): RtcMailboxId => Base64Url.encode(bytes)),
-    Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })),
-  );
-
-  const pairRtcDevice: EnvironmentAuth["Service"]["pairRtcDevice"] = Effect.fn(
-    "EnvironmentAuth.pairRtcDevice",
-  )(
-    function* ({ credential, keys, label }) {
-      const kid = yield* rtcKeyId(keys.sig);
-      const mailboxId = yield* newRtcMailboxId;
-      const grant = yield* bootstrapCredentials.consumeRtcPairingLink(credential).pipe(
-        Effect.mapError((cause) =>
-          PairingGrantStore.isBootstrapCredentialInternalError(cause)
-            ? new ServerAuthBootstrapCredentialValidationError({ cause })
-            : new ServerAuthRtcPairingRefusedError({
-                reason:
-                  cause._tag === "BootstrapCredentialNotRtcPairableError"
-                    ? "not_plain_pairing_link"
-                    : "invalid_credential",
-              }),
-        ),
-      );
-      // The admin's link label wins; the name typed on the device names an unlabelled link's device.
-      const clientLabel = cleanLabel(grant.label) ?? cleanLabel(label);
-      // The token it mints is dropped: an RTC device holds keys, not a bearer credential.
-      const issued = yield* sessions
-        .issue({
-          method: "dpop-access-token",
-          subject: grant.subject,
-          scopes: grant.scopes,
-          proofKeyThumbprint: kid,
-          ttl: RENEWABLE_ACCESS_TOKEN_TTL,
-          renewalWindow: RENEWABLE_SESSION_WINDOW,
-          rtcDevice: { keys, mailboxId },
-          client: {
-            deviceType: "unknown",
-            ...(clientLabel === undefined ? {} : { label: clientLabel }),
-          },
-        })
-        .pipe(Effect.mapError((cause) => new ServerAuthAuthenticatedSessionIssueError({ cause })));
-      return {
-        session: {
-          sessionId: issued.sessionId,
-          subject: grant.subject,
-          method: issued.method,
-          scopes: issued.scopes,
-          proofKeyThumbprint: kid,
-        },
-        kid,
-        mailboxId,
-      } satisfies RtcPairedDevice;
-    },
-    // Spending a code and issuing its session take turns with "revoke all others", as DPoP exchanges do.
-    (effect) => sessionIssueLock.withPermits(1)(effect),
-  );
-
-  const resumeRtcSession: EnvironmentAuth["Service"]["resumeRtcSession"] = Effect.fn(
-    "EnvironmentAuth.resumeRtcSession",
-  )(function* ({ kid, keys }) {
-    const device = yield* sessions
-      .rtcDeviceByKeyId(kid)
-      .pipe(Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })));
-    if (Option.isNone(device)) {
-      return yield* new ServerAuthRtcSessionUnavailableError({ reason: "no_live_session" });
-    }
-    if (device.value.keys.sig !== keys.sig || device.value.keys.kem !== keys.kem) {
-      return yield* new ServerAuthRtcSessionUnavailableError({ reason: "keys_mismatch" });
-    }
-    const now = yield* DateTime.now;
-    const expiresAt = yield* sessions
-      .extend(
-        device.value.sessionId,
-        DateTime.add(now, { milliseconds: Duration.toMillis(RENEWABLE_SESSION_WINDOW) }),
-        RTC_RESUME_EXTENSION_STEP,
-      )
-      .pipe(Effect.mapError((cause) => new ServerAuthSessionCredentialValidationError({ cause })));
-    // Revoked or expired between the lookup and the update.
-    if (Option.isNone(expiresAt)) {
-      return yield* new ServerAuthRtcSessionUnavailableError({ reason: "no_live_session" });
-    }
-    return {
-      sessionId: device.value.sessionId,
-      subject: device.value.subject,
-      method: device.value.method,
-      scopes: device.value.scopes,
-      proofKeyThumbprint: device.value.kid,
-      expiresAt: expiresAt.value,
-    } satisfies AuthenticatedSession;
-  });
-
-  const listRtcDevices: EnvironmentAuth["Service"]["listRtcDevices"] = () =>
-    sessions.listRtcDevices().pipe(
-      Effect.mapError((cause) => new ServerAuthSessionsListError({ cause })),
-      Effect.withSpan("EnvironmentAuth.listRtcDevices"),
-    );
-
-  const listRevokedRtcDevices: EnvironmentAuth["Service"]["listRevokedRtcDevices"] = () =>
-    sessions.listRevokedRtcDevices(RTC_REVOKED_REPLY_WINDOW).pipe(
-      Effect.mapError((cause) => new ServerAuthSessionsListError({ cause })),
-      Effect.withSpan("EnvironmentAuth.listRevokedRtcDevices"),
-    );
-
-  const listRtcPairingLinks: EnvironmentAuth["Service"]["listRtcPairingLinks"] = () =>
-    bootstrapCredentials.listRtcPairingLinks().pipe(
-      Effect.mapError((cause) => new ServerAuthPairingLinksListError({ cause })),
-      Effect.withSpan("EnvironmentAuth.listRtcPairingLinks"),
-    );
-
   const toPairingCredential = (issued: IssuedPairingLink): AuthPairingCredentialResult => ({
     id: issued.id,
     credential: issued.credential,
@@ -1511,6 +1325,8 @@ export const make = Effect.gen(function* () {
   const revokeClient: EnvironmentAuth["Service"]["revokeClient"] = Effect.fn(
     "EnvironmentAuth.revokeClient",
   )(function* (sessionId) {
+    // The gateway owns its devices: Node asks it to revoke, and stops serving the session now.
+    if (gatewaySessions.owns(sessionId)) return yield* gatewaySessions.revoke(sessionId);
     // Every session held by the same device key goes with it.
     return yield* Option.match(yield* proofKeyOf(sessionId), {
       onNone: () => revokeSession(sessionId),
@@ -1545,7 +1361,8 @@ export const make = Effect.gen(function* () {
         yield* bootstrapCredentials
           .revokeUnspentExcept(Option.getOrNull(currentProofKey))
           .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
-        return yield* revokeOtherSessionsExcept(currentSessionId);
+        const revoked = yield* revokeOtherSessionsExcept(currentSessionId);
+        return revoked + (yield* gatewaySessions.revokeOthers(currentSessionId));
       }).pipe(
         // Counted last, after unspent links and session rows are gone, so whatever reads the
         // new count can no longer use either.
@@ -1789,11 +1606,6 @@ export const make = Effect.gen(function* () {
     createBrowserSession,
     exchangeBootstrapCredentialForAccessToken,
     renewAccessToken,
-    pairRtcDevice,
-    resumeRtcSession,
-    listRtcDevices,
-    listRevokedRtcDevices,
-    listRtcPairingLinks,
     createPairingLink,
     issuePairingCredential,
     issueStartupPairingCredential,
