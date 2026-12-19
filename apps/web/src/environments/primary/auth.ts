@@ -19,6 +19,12 @@ import {
 } from "@t3tools/shared/remote";
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
+import {
+  bootstrapLocalRtc,
+  localRtcCredentials,
+  readDesktopGatewayPrimary,
+  type DesktopGatewayPrimary,
+} from "./localRtc";
 import { runPrimaryHttp } from "../../lib/runtime";
 import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
@@ -311,7 +317,30 @@ function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
 
+export class DesktopLocalPairingRefusedError extends Schema.TaggedError<DesktopLocalPairingRefusedError>()(
+  "DesktopLocalPairingRefusedError",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+/** The window pairs once over its local transport; a refusal is shown, with no token form to try. */
+async function bootstrapLocalRtcAuth(primary: DesktopGatewayPrimary): Promise<ServerAuthGateState> {
+  const stored = await Effect.runPromiseExit(localRtcCredentials);
+  if (stored._tag === "Success") return { status: "authenticated" };
+  const result = await Effect.runPromise(bootstrapLocalRtc(primary));
+  if (result._tag === "Refused") {
+    throw new DesktopLocalPairingRefusedError({ detail: result.message });
+  }
+  return { status: "authenticated" };
+}
+
 async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
+  const gatewayPrimary = readDesktopGatewayPrimary();
+  if (gatewayPrimary !== null) return bootstrapLocalRtcAuth(gatewayPrimary);
+
   const currentSession = await fetchSessionState();
   if (currentSession.authenticated && !urlCredential) {
     return { status: "authenticated" };
@@ -362,7 +391,7 @@ export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGat
   } else if (peekPairingTokenFromUrl()) {
     explicitPairingRequested = true;
   }
-  if (explicitPairingRequested) {
+  if (explicitPairingRequested && readDesktopGatewayPrimary() === null) {
     const currentSession = await fetchSessionState();
     return { status: "requires-auth", auth: currentSession.auth };
   }
