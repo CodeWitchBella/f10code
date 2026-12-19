@@ -13,6 +13,7 @@ use crate::auth_ops::{self, AuthError, Ctx, ErrorCode, Outcome, Reply};
 use crate::auth_probe::{self, ProbeError};
 use crate::cli::json::{LastFailure, StatusJson};
 use crate::peers::Chan;
+use crate::store::{State, Subject};
 
 /// How often subscribed channels are checked for changes nothing announced (a peer came or went,
 /// a session expired, ntfy reconnected). Changes made through `f10-auth` or the admin socket go
@@ -337,6 +338,22 @@ impl Gateway {
     }
 }
 
+/// `state_reset` shows until a non-desktop device pairs after the reset (the fix the warning asks
+/// for). A desktop's own re-bootstrap doesn't count: the phones it lost would stay unexplained.
+pub(super) fn state_reset_pending(
+    state: Option<&State>,
+    startup: Option<u64>,
+    now_ms: u64,
+) -> bool {
+    let reset_at = state.map_or(startup, |s| s.data.reset_at);
+    reset_at.is_some_and(|at| {
+        !state.is_some_and(|s| {
+            s.live_devices(now_ms)
+                .any(|d| d.created_at >= at && d.subject != Subject::Desktop)
+        })
+    })
+}
+
 /// Sessions with an attached peer now.
 fn connected_sessions(gateway: &Gateway) -> Vec<String> {
     gateway
@@ -348,4 +365,31 @@ fn connected_sessions(gateway: &Gateway) -> Vec<String> {
             PeerKind::Pairing { .. } => None,
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::state_reset_pending;
+    use crate::store::Subject;
+    use crate::store::tests::{NOW, paired, state};
+
+    /// S6 review F6: only a non-desktop device paired after the reset clears the warning.
+    #[test]
+    fn state_reset_clears_on_a_remote_pairing_only() {
+        assert!(!state_reset_pending(None, None, NOW));
+        assert!(state_reset_pending(None, Some(NOW), NOW));
+        let mut state = state();
+        state.data.reset_at = Some(NOW);
+        assert!(state_reset_pending(Some(&state), None, NOW));
+        paired(&mut state, Subject::Desktop, &["access:write"]);
+        assert!(
+            state_reset_pending(Some(&state), None, NOW),
+            "the desktop's re-bootstrap"
+        );
+        paired(&mut state, Subject::Device, &["orchestration:read"]);
+        assert!(!state_reset_pending(Some(&state), None, NOW));
+        // Devices paired before the reset don't count.
+        state.data.reset_at = Some(NOW + 1);
+        assert!(state_reset_pending(Some(&state), None, NOW));
+    }
 }

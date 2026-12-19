@@ -214,11 +214,23 @@ pub fn dispatch(
             Ok(Outcome::result(settings_json(ctx.state, ctx.now_ms)))
         }
         "settings.update" => {
-            need(ACCESS_WRITE)?;
+            // DECISIONS-phase6 round 8 (S6 review F3): the web app and ntfy URLs decide where
+            // future links and the token go, so only a device that could grant everything may
+            // change them.
+            if !scopes::GRANT_SCOPES
+                .iter()
+                .all(|scope| scopes::holds(&me.scopes, scope))
+            {
+                return Err(AuthError::with(ErrorCode::Forbidden, SETTINGS_NEED_ALL));
+            }
             settings_update(args, ctx)
         }
         "settings.test" => {
+            // No proposed values: it tests the stored settings.
             need(ACCESS_WRITE)?;
+            if !ntfy_url_allowed(&ctx.state.settings().ntfy_url) {
+                return Err(invalid(NTFY_URL_RULE));
+            }
             Ok(Outcome {
                 reply: Reply::SettingsTest,
                 ..Outcome::result(Value::Null)
@@ -488,6 +500,13 @@ pub fn settings_update(args: &Map<String, Value>, ctx: &mut Ctx<'_>) -> Result<O
         next.remote_enabled = value.as_bool().ok_or_else(|| invalid("remoteEnabled"))?;
     }
     if let Some(value) = url("ntfyUrl")? {
+        if !ntfy_url_allowed(&value) {
+            return Err(invalid(NTFY_URL_RULE));
+        }
+        // S6 review F2: the token belongs to the old server.
+        if origin(&value) != origin(&next.ntfy_url) && !args.contains_key("ntfyToken") {
+            next.ntfy_token.clear();
+        }
         next.ntfy_url = value;
     }
     if let Some(value) = url("webAppUrl")? {
@@ -531,6 +550,45 @@ pub fn settings_update(args: &Map<String, Value>, ctx: &mut Ctx<'_>) -> Result<O
     ctx.state.data.settings = next;
     let outcome = Outcome::result(settings_json(ctx.state, ctx.now_ms));
     Ok(if changed { outcome.changed() } else { outcome })
+}
+
+const SETTINGS_NEED_ALL: &str =
+    "changing remote access settings needs a device that holds every scope";
+const NTFY_URL_RULE: &str =
+    "ntfyUrl: https, and not this machine's loopback, link-local or unspecified address";
+
+/// `scheme://host[:port]` of a normalized service URL.
+fn origin(url: &str) -> &str {
+    let start = url.find("://").map_or(0, |i| i + 3);
+    url[start..]
+        .find('/')
+        .map_or(url, |end| &url[..start + end])
+}
+
+/// S6 review F4: the gateway runs in the host's network namespace, so in release builds it
+/// doesn't send the token or `settings.test` probes over plain http or to this machine's
+/// loopback, link-local or unspecified addresses. https to a LAN host (a self-hosted ntfy) is
+/// fine. A DNS name that resolves to such an address is not caught.
+fn ntfy_url_allowed(url: &str) -> bool {
+    if cfg!(feature = "dev") || url.is_empty() {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    if authority.starts_with('[') {
+        // `normalize_service_url` accepts no IPv6 literal but `[::1]`.
+        return false;
+    }
+    let host = authority.split(':').next().unwrap_or("");
+    if host == "localhost" || host.ends_with(".localhost") {
+        return false;
+    }
+    match host.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => !(ip.is_loopback() || ip.is_link_local() || ip.octets()[0] == 0),
+        Err(_) => true,
+    }
 }
 
 fn scope_fields(scopes: &[String]) -> (Value, Value) {
@@ -668,10 +726,14 @@ mod tests {
             &["orchestration:read", "access:read"],
         );
         let other = paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let (link, _) = state
+            .create_link(Subject::Device, None, vec![], 600_000, "admin", NOW)
+            .unwrap();
         let policy = Policy::none();
         let before = state.data.clone();
         for (op, args) in [
             ("pairing.create", json!({})),
+            ("pairing.revoke", json!({ "pairingLinkId": link.id })),
             ("device.revoke", json!({ "sessionId": other.session_id })),
             ("device.revokeOthers", json!({})),
             ("settings.update", json!({ "stunUrl": "" })),
@@ -714,6 +776,182 @@ mod tests {
             )),
             ErrorCode::Forbidden
         );
+    }
+
+    /// Reads need `access:read`; with it alone, a narrow device can read settings.
+    #[test]
+    fn reads_need_access_read() {
+        let mut state = state();
+        ready(&mut state);
+        let narrow = paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let reader = paired(&mut state, Subject::Device, &["access:read"]);
+        let policy = Policy::none();
+        for op in ["access.subscribe", "settings.get", "status.subscribe"] {
+            assert_eq!(
+                code(run(&mut state, &policy, &narrow.session_id, op, json!({}))),
+                ErrorCode::Forbidden,
+                "{op}"
+            );
+            assert!(
+                run(&mut state, &policy, &reader.session_id, op, json!({})).is_ok(),
+                "{op}"
+            );
+        }
+    }
+
+    /// Round 8 (S6 review F3): changing settings needs every grant scope; `access:write` alone
+    /// would let a narrow device send future all-scope links to its own page.
+    #[test]
+    fn settings_update_needs_every_scope() {
+        let mut state = state();
+        ready(&mut state);
+        let policy = Policy::none();
+        let all_but_one: Vec<&str> = ALL
+            .iter()
+            .copied()
+            .filter(|scope| *scope != "terminal:operate")
+            .collect();
+        let writer = paired(&mut state, Subject::Device, &all_but_one);
+        let owner = paired(&mut state, Subject::Device, ALL);
+        let evil = json!({ "webAppUrl": "https://evil.example" });
+        let before = state.data.settings.clone();
+        let error = run(
+            &mut state,
+            &policy,
+            &writer.session_id,
+            "settings.update",
+            evil.clone(),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Forbidden);
+        assert_eq!(error.detail.as_deref(), Some(SETTINGS_NEED_ALL));
+        assert_eq!(state.data.settings, before);
+        assert!(
+            run(
+                &mut state,
+                &policy,
+                &writer.session_id,
+                "settings.get",
+                json!({})
+            )
+            .is_ok()
+        );
+        assert!(
+            run(
+                &mut state,
+                &policy,
+                &owner.session_id,
+                "settings.update",
+                evil
+            )
+            .is_ok()
+        );
+        assert_eq!(state.data.settings.web_app_url, "https://evil.example/");
+    }
+
+    /// S6 review F2: a new ntfy origin drops the stored token, unless the patch sets one.
+    #[test]
+    fn new_ntfy_origin_clears_the_token() {
+        let mut state = state();
+        ready(&mut state);
+        let owner = paired(&mut state, Subject::Device, ALL);
+        let policy = Policy::none();
+        let update = |state: &mut State, args: Value| {
+            run(state, &policy, &owner.session_id, "settings.update", args).unwrap();
+            state.data.settings.ntfy_token.clone()
+        };
+        assert_eq!(
+            update(&mut state, json!({ "ntfyToken": "tk_old" })),
+            "tk_old"
+        );
+        assert_eq!(
+            update(
+                &mut state,
+                json!({ "ntfyUrl": "https://ntfy.example.org/sub" })
+            ),
+            "tk_old",
+            "same origin"
+        );
+        assert_eq!(
+            update(
+                &mut state,
+                json!({ "ntfyUrl": "https://ntfy.example.org:8443/" })
+            ),
+            "",
+            "another port"
+        );
+        update(&mut state, json!({ "ntfyToken": "tk_old" }));
+        assert_eq!(
+            update(&mut state, json!({ "ntfyUrl": "https://attacker.example" })),
+            ""
+        );
+        assert_eq!(
+            update(
+                &mut state,
+                json!({ "ntfyUrl": "https://ntfy.example.org", "ntfyToken": "tk_new" })
+            ),
+            "tk_new"
+        );
+        assert_eq!(
+            origin("https://a.example:8443/x/y"),
+            "https://a.example:8443"
+        );
+        assert_eq!(origin("https://a.example"), "https://a.example");
+    }
+
+    /// S6 review F4: release builds keep the token and probes off plain http and this machine's
+    /// own addresses; https to a LAN host is fine.
+    #[test]
+    fn ntfy_url_targets() {
+        let mut state = state();
+        ready(&mut state);
+        let owner = paired(&mut state, Subject::Device, ALL);
+        let policy = Policy::none();
+        for url in [
+            "https://192.168.1.10",
+            "https://10.0.0.2:8443/ntfy",
+            "https://ntfy.example.org",
+        ] {
+            assert!(ntfy_url_allowed(url), "{url}");
+        }
+        let local = [
+            "http://localhost:8080/",
+            "http://127.0.0.1/",
+            "https://127.0.0.2/",
+            "https://localhost/",
+            "https://a.localhost/",
+            "https://[::1]/",
+            "https://169.254.169.254/",
+            "https://0.0.0.0/",
+        ];
+        for url in local {
+            assert_eq!(ntfy_url_allowed(url), cfg!(feature = "dev"), "{url}");
+        }
+        let result = run(
+            &mut state,
+            &policy,
+            &owner.session_id,
+            "settings.update",
+            json!({ "ntfyUrl": "http://127.0.0.1:9" }),
+        );
+        let test = |state: &mut State| {
+            run(
+                state,
+                &policy,
+                &owner.session_id,
+                "settings.test",
+                json!({}),
+            )
+        };
+        if cfg!(feature = "dev") {
+            assert!(result.is_ok());
+            assert!(test(&mut state).is_ok());
+        } else {
+            assert_eq!(code(result), ErrorCode::Invalid);
+            // A stored loopback URL (from a dev build's state) is not probed either.
+            state.data.settings.ntfy_url = "http://127.0.0.1:9/".into();
+            assert_eq!(code(test(&mut state)), ErrorCode::Invalid);
+        }
     }
 
     /// P2/P12: a link may not carry a scope the caller lacks.

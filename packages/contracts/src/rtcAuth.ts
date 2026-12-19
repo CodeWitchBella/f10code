@@ -126,7 +126,11 @@ export const RtcGatewaySettings = Schema.Struct({
 });
 export type RtcGatewaySettings = typeof RtcGatewaySettings.Type;
 
-/** Keys left out keep their value; an empty string clears a field (`ntfyToken` included). */
+/**
+ * Keys left out keep their value; an empty string clears a field (`ntfyToken` included). A new
+ * `ntfyUrl` origin clears the stored token unless the same patch sets one. Release gateways also
+ * refuse an `ntfyUrl` over plain http or to the host's loopback or link-local addresses.
+ */
 export const RtcGatewaySettingsPatch = Schema.Struct({
   remoteEnabled: Schema.optionalKey(Schema.Boolean),
   ntfyUrl: Schema.optionalKey(allowedServiceUrl("an https ntfy URL")),
@@ -212,9 +216,9 @@ export const RTC_AUTH_OPS = {
   },
   /** `access:read`. */
   "settings.get": { args: NoArgs, result: RtcGatewaySettings },
-  /** `access:write`. Answers the settings as saved. */
+  /** Every grant scope (`AuthGrantScope`), else `forbidden`. Answers the settings as saved. */
   "settings.update": { args: RtcGatewaySettingsPatch, result: RtcGatewaySettings },
-  /** `access:write`. */
+  /** `access:write`. Tests the stored settings. */
   "settings.test": { args: NoArgs, result: RtcTestSignalingResult },
   /** `access:read`. */
   "status.subscribe": { args: NoArgs, result: RtcGatewayStatus, event: "status" },

@@ -1,8 +1,8 @@
-//! Admin socket (design §7.1): `pair`, `devices`, `revoke`, `config`, `status` from a host
-//! terminal. An abstract Unix socket named after the state dir; one JSON request per connection
-//! (a line, at most 16 KiB), one JSON response, then close. Only same-uid peers outside Node's
-//! process tree are served ([`server`]). Node can't reach it on fenced installs: another network
-//! namespace on servers, Landlock's abstract-socket scope everywhere (S14).
+//! Admin socket (design §7.1, DECISIONS-phase6 round 8): `pair`, `devices`, `revoke`, `config`,
+//! `status` from a host terminal. A pathname Unix socket in the `0700` state dir; one JSON request
+//! per connection (a line, at most 16 KiB), one JSON response, then close. Both ends check the
+//! other's `SO_PEERCRED` uid ([`server`], [`client`]). Node can't reach it on fenced installs: the
+//! server fence's mount namespace hides `<S>`, and Flatpak's Landlock profile does (S14).
 //!
 //! The ops are pure functions over the store here; the run loop applies their outcomes (saves,
 //! closes revoked sessions' peers, tells Node, resubscribes ntfy).
@@ -10,7 +10,7 @@
 pub mod client;
 pub mod server;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
@@ -26,19 +26,12 @@ pub const MAX_MESSAGE: usize = 16 * 1024;
 pub const DEFAULT_PAIR_TTL_SECONDS: u64 = auth_ops::DEFAULT_PAIRING_TTL_MINUTES * 60;
 pub const MAX_PAIR_TTL_SECONDS: u64 = auth_ops::MAX_PAIRING_TTL_MINUTES * 60;
 
-/// `"\0f10-gateway/" + hex(sha256(realpath(<S>)))[..16]` without the leading NUL (std adds it).
-pub fn socket_name(state: &Path) -> std::io::Result<Vec<u8>> {
-    let real = std::fs::canonicalize(state)?;
-    let digest = aws_lc_rs::digest::digest(
-        &aws_lc_rs::digest::SHA256,
-        real.as_os_str().as_encoded_bytes(),
-    );
-    let hex: String = digest.as_ref()[..8]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    Ok(format!("f10-gateway/{hex}").into_bytes())
+/// The admin socket inside the state dir.
+pub fn socket_path(state: &Path) -> PathBuf {
+    state.join(SOCKET_FILE)
 }
+
+pub const SOCKET_FILE: &str = "admin.sock";
 
 /// `config set` keys (kebab-case, as typed in a terminal) → `RtcGatewaySettingsPatch` fields.
 pub const CONFIG_KEYS: &[(&str, &str)] = &[
@@ -298,16 +291,6 @@ mod tests {
             assert_eq!(out.response["ok"], json!(true), "{key}: {}", out.response);
             assert!(out.changed);
         }
-    }
-
-    #[test]
-    fn socket_name_follows_the_real_path() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf();
-        let name = socket_name(&dir).unwrap();
-        assert!(name.starts_with(b"f10-gateway/"));
-        assert_eq!(name.len(), "f10-gateway/".len() + 16);
-        assert_eq!(name, socket_name(&dir.join(".")).unwrap());
-        assert!(socket_name(Path::new("/nonexistent/f10")).is_err());
     }
 
     #[test]
