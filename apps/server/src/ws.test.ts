@@ -1826,7 +1826,14 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
   Effect.gen(function* () {
     const fake = yield* makeFakeGateway;
     const gatewaySessions = Context.get(
-      yield* Layer.build(GatewaySessions.layer),
+      yield* Layer.build(
+        GatewaySessions.layer.pipe(
+          Layer.provide(
+            ServerConfigModule.layerTest(process.cwd(), { prefix: "t3-ws-gateway-test-" }),
+          ),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
       GatewaySessions.GatewaySessions,
     );
     const services = Layer.mergeAll(

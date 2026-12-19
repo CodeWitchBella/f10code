@@ -1326,7 +1326,11 @@ export const make = Effect.gen(function* () {
     "EnvironmentAuth.revokeClient",
   )(function* (sessionId) {
     // The gateway owns its devices: Node asks it to revoke, and stops serving the session now.
-    if (gatewaySessions.owns(sessionId)) return yield* gatewaySessions.revoke(sessionId);
+    if (gatewaySessions.owns(sessionId)) {
+      return yield* gatewaySessions
+        .revoke(sessionId)
+        .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
+    }
     // Every session held by the same device key goes with it.
     return yield* Option.match(yield* proofKeyOf(sessionId), {
       onNone: () => revokeSession(sessionId),
@@ -1362,7 +1366,10 @@ export const make = Effect.gen(function* () {
           .revokeUnspentExcept(Option.getOrNull(currentProofKey))
           .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
         const revoked = yield* revokeOtherSessionsExcept(currentSessionId);
-        return revoked + (yield* gatewaySessions.revokeOthers(currentSessionId));
+        const gatewayRevoked = yield* gatewaySessions
+          .revokeOthers(currentSessionId)
+          .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
+        return revoked + gatewayRevoked;
       }).pipe(
         // Counted last, after unspent links and session rows are gone, so whatever reads the
         // new count can no longer use either.

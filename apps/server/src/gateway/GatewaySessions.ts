@@ -10,9 +10,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
-import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 
 import type { AuthenticatedSession } from "../auth/EnvironmentAuth.ts";
+import * as ServerConfig from "../config.ts";
 import type { Identity } from "./linkFrames.ts";
 
 /** Gateway sessions are bound to a device key, like the RTC sessions they replace. */
@@ -22,6 +24,22 @@ const GATEWAY_SESSION_METHOD = "dpop-access-token" as const;
 export type Narrowing =
   | { readonly type: "revoke"; readonly sessionId: AuthSessionId }
   | { readonly type: "revokeOthers"; readonly keepSessionId: AuthSessionId };
+
+/** Node took access away here, but the link was gone before the gateway was told. */
+export class GatewayLinkClosedError extends Schema.TaggedError<GatewayLinkClosedError>()(
+  "GatewayLinkClosedError",
+  {},
+) {
+  override get message() {
+    return "The gateway link is closed; the gateway was not told. Revoke the device again once F10 restarts.";
+  }
+}
+
+/**
+ * Hands a narrowing to the link. Succeeds once its frame is in the link socket's kernel buffer,
+ * which the gateway reads even if Node dies right after; the gateway stores the revocation.
+ */
+export type SendNarrowing = (narrowing: Narrowing) => Effect.Effect<void, GatewayLinkClosedError>;
 
 export const authenticatedSession = (identity: Identity): AuthenticatedSession => ({
   sessionId: identity.sessionId,
@@ -59,20 +77,30 @@ export class GatewaySessions extends Context.Service<
     readonly upsert: (identity: Identity) => Effect.Effect<void>;
     /** REVOKED. */
     readonly end: (sessionId: AuthSessionId) => Effect.Effect<void>;
-    /** Ends a live gateway session here at once and asks the gateway to revoke it. */
-    readonly revoke: (sessionId: AuthSessionId) => Effect.Effect<boolean>;
-    /** Ends every live gateway session but `keep` and asks the gateway to do the same. */
-    readonly revokeOthers: (keep: AuthSessionId) => Effect.Effect<number>;
-    readonly narrowings: Queue.Dequeue<Narrowing>;
+    /**
+     * Ends a live gateway session here at once and tells the gateway, the authority; fails when
+     * the link can no longer carry it.
+     */
+    readonly revoke: (sessionId: AuthSessionId) => Effect.Effect<boolean, GatewayLinkClosedError>;
+    /**
+     * Ends every live gateway session but `keep` and tells the gateway, which may know sessions
+     * Node hasn't seen. Without a gateway there is nothing to revoke.
+     */
+    readonly revokeOthers: (keep: AuthSessionId) => Effect.Effect<number, GatewayLinkClosedError>;
+    /** The running link carries narrowings until the scope closes. */
+    readonly attach: (send: SendNarrowing) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/gateway/GatewaySessions") {}
 
 const make = Effect.gen(function* () {
   const sessions = new Map<AuthSessionId, Entry>();
   const changed = yield* PubSub.unbounded<AuthSessionId>();
-  const narrowings = yield* Queue.unbounded<Narrowing>();
-  // Set by the first SESSIONS: only then is there a gateway to ask.
-  let linked = false;
+  // Set while a link runs. A server a gateway started has one to ask even before the link runs;
+  // one without a gateway has none.
+  let send: SendNarrowing | undefined;
+  let linked = (yield* ServerConfig.ServerConfig).gatewayFd !== undefined;
+  const sendNarrowing = (narrowing: Narrowing) =>
+    send === undefined ? Effect.fail(new GatewayLinkClosedError({})) : send(narrowing);
 
   const live = (entry: Entry | undefined, now: number) =>
     entry !== undefined && !entry.ended && entry.identity.expiresAt > now;
@@ -122,7 +150,6 @@ const make = Effect.gen(function* () {
 
   const replace: GatewaySessions["Service"]["replace"] = (identities) =>
     Effect.suspend(() => {
-      linked = true;
       const listed = new Set(identities.map((identity) => identity.sessionId));
       const touched: Array<AuthSessionId> = [];
       for (const id of sessions.keys()) if (!listed.has(id) && endEntry(id)) touched.push(id);
@@ -147,8 +174,8 @@ const make = Effect.gen(function* () {
   const revoke: GatewaySessions["Service"]["revoke"] = Effect.fn("GatewaySessions.revoke")(
     function* (sessionId) {
       if (!endEntry(sessionId)) return false;
-      yield* Queue.offer(narrowings, { type: "revoke", sessionId });
       yield* PubSub.publish(changed, sessionId);
+      yield* sendNarrowing({ type: "revoke", sessionId });
       return true;
     },
   );
@@ -158,11 +185,23 @@ const make = Effect.gen(function* () {
   )(function* (keep) {
     if (!linked) return 0;
     const ended = [...sessions.keys()].filter((id) => id !== keep && endEntry(id));
-    // Sent even when nothing here was live: the gateway may know sessions Node hasn't seen.
-    yield* Queue.offer(narrowings, { type: "revokeOthers", keepSessionId: keep });
     yield* publish(ended);
+    // Sent even when nothing here was live, and before any SESSIONS arrived.
+    yield* sendNarrowing({ type: "revokeOthers", keepSessionId: keep });
     return ended.length;
   });
+
+  const attach: GatewaySessions["Service"]["attach"] = (sender) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        send = sender;
+        linked = true;
+      }),
+      () =>
+        Effect.sync(() => {
+          if (send === sender) send = undefined;
+        }),
+    );
 
   return GatewaySessions.of({
     owns: (sessionId) => sessions.has(sessionId),
@@ -173,7 +212,7 @@ const make = Effect.gen(function* () {
     end,
     revoke,
     revokeOthers,
-    narrowings,
+    attach,
   });
 });
 

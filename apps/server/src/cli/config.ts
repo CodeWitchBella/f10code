@@ -24,6 +24,7 @@ import { Argument, Flag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
 import { readBootstrapEnvelope } from "../bootstrap.ts";
+import { takeGatewayFd } from "../gateway/gatewayFd.ts";
 import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
@@ -288,7 +289,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ) => Effect.Effect<number, NetService.NetError | CliError.UserError>;
   },
 ) {
-  const { findAvailablePort } = yield* NetService.NetService;
+  const { findAvailablePort, reserveLoopbackPort } = yield* NetService.NetService;
+  // Under f10-gateway only the gateway takes outside callers: Node listens on loopback for local
+  // processes (agents, /mcp, the VM guest proxy). Set here so every consumer sees that listener.
+  const gatewayFd = Option.getOrUndefined(yield* takeGatewayFd);
+  const linked = gatewayFd !== undefined;
   const selectAutomaticPort = options?.selectAutomaticPort ?? findAvailablePort;
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
@@ -418,6 +423,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   );
   // The Flatpak sandbox has no tailscale CLI to serve with.
   const tailscaleServeEnabled =
+    !linked &&
     !(yield* detectSandboxMode) &&
     Option.getOrElse(
       resolveOptionPrecedence(
@@ -453,6 +459,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   // service; one installed before T3CODE_LAN existed keeps listening.
   const lan = resolveOptionPrecedence(normalizedFlags.lan, Option.fromUndefinedOr(env.lan));
   const privateNetworkOnly =
+    !linked &&
     Option.isNone(explicitHost) &&
     mode === "web" &&
     (Option.isSome(lan)
@@ -461,25 +468,32 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
           Effect.map((launcher) => launcher.managed),
           Effect.orElseSucceed(() => false),
         ));
-  const host = Option.getOrElse(explicitHost, () =>
-    privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
-  );
-  const port = yield* Option.match(
-    resolveOptionPrecedence(
-      normalizedFlags.port,
-      Option.fromUndefinedOr(env.port),
-      Option.fromUndefinedOr(bootstrap?.port),
-    ),
-    {
-      onSome: (value) => Effect.succeed(value),
-      onNone: () => {
-        if (mode === "desktop") {
-          return Effect.succeed(ServerConfig.DEFAULT_PORT);
-        }
-        return selectAutomaticPort(ServerConfig.DEFAULT_PORT, host);
-      },
-    },
-  );
+  const host = linked
+    ? "127.0.0.1"
+    : Option.getOrElse(explicitHost, () =>
+        privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
+      );
+  // Ephemeral so no host port forward of the fence can collide; a dev gateway keeps the port
+  // Vite's proxy uses.
+  const port =
+    linked && ServerConfig.packaged
+      ? yield* reserveLoopbackPort(host)
+      : yield* Option.match(
+          resolveOptionPrecedence(
+            normalizedFlags.port,
+            Option.fromUndefinedOr(env.port),
+            Option.fromUndefinedOr(bootstrap?.port),
+          ),
+          {
+            onSome: (value) => Effect.succeed(value),
+            onNone: () => {
+              if (mode === "desktop") {
+                return Effect.succeed(ServerConfig.DEFAULT_PORT);
+              }
+              return selectAutomaticPort(ServerConfig.DEFAULT_PORT, host);
+            },
+          },
+        );
   const logLevel = Option.getOrElse(cliLogLevel, () => env.logLevel);
 
   const otel = yield* OtelEnvironment.load;
@@ -565,6 +579,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     logWebSocketEvents,
     tailscaleServeEnabled,
     tailscaleServePort,
+    ...(gatewayFd === undefined ? {} : { gatewayFd }),
   };
 
   return config;

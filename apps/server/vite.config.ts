@@ -66,6 +66,13 @@ if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
   );
 }
 
+// Release workflows set F10_PACKAGED=1 on every server bundle they ship (archive, executable,
+// desktop, Flatpak); packaged Linux servers refuse to run without f10-gateway. Dev and tests: unset.
+const f10Packaged = process.env.F10_PACKAGED?.trim() || "0";
+if (f10Packaged !== "0" && f10Packaged !== "1") {
+  throw new Error(`F10_PACKAGED must be 0 or 1, got "${f10Packaged}".`);
+}
+
 // tsdown SEA needs one chunk (sourcemaps count) and Node >=25.7, so package separately.
 // "bundle" emits the embedded CLI. "1" builds dist-exe/t3 from the bootstrap.
 const packMode = process.env.T3CODE_PACK_EXE;
@@ -186,6 +193,7 @@ export default mergeConfig(
         __T3CODE_VM_GUEST_IMAGE__: JSON.stringify(vmGuestImage),
         __T3CODE_VM_GUEST_AGENT__: JSON.stringify(vmGuestAgent),
         __T3CODE_VM_HOST_FILES__: JSON.stringify(vmHostFiles),
+        __F10_PACKAGED__: JSON.stringify(f10Packaged === "1"),
       },
     },
     test: {

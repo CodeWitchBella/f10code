@@ -12,20 +12,17 @@ import {
 } from "@t3tools/contracts";
 import { type DataChannelLike, DataChannelWebSocket } from "@t3tools/shared/rtc/dataChannelSocket";
 import { clampLength } from "@t3tools/shared/String";
-import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
-import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { telemetryChannel } from "../config.ts";
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
 import { rtcWsRequest } from "../rtc/RtcWsRequest.ts";
@@ -45,9 +42,6 @@ import {
   type NodeFrame,
 } from "./linkFrames.ts";
 
-/** The environment variable naming the link's fd (8 on every install). */
-const GATEWAY_FD_ENV = "F10_GATEWAY_FD";
-
 export class GatewayRequiredError extends Schema.TaggedError<GatewayRequiredError>()(
   "GatewayRequiredError",
   {},
@@ -57,22 +51,16 @@ export class GatewayRequiredError extends Schema.TaggedError<GatewayRequiredErro
   }
 }
 
-/** The link's fd from the environment; none when no gateway started this process. */
-export const gatewayFd = Config.Int(GATEWAY_FD_ENV).pipe(
-  Config.option,
-  Effect.orElseSucceed(() => Option.none<number>()),
-);
-
 /**
  * Packaged Linux builds refuse to serve without a gateway, so nothing reaches Node unauthenticated
  * by the gateway; dev builds and other platforms (no gateway there) serve without one.
  */
 export const requireGateway = (input: {
-  readonly channel: typeof telemetryChannel;
+  readonly packaged: boolean;
   readonly platform: NodeJS.Platform;
-  readonly fd: Option.Option<number>;
+  readonly fd: number | undefined;
 }): Effect.Effect<void, GatewayRequiredError> =>
-  input.channel !== "dev" && input.platform === "linux" && Option.isNone(input.fd)
+  input.packaged && input.platform === "linux" && input.fd === undefined
     ? Effect.fail(new GatewayRequiredError({}))
     : Effect.void;
 
@@ -187,6 +175,16 @@ class Link {
     this.socket.write(encodeNodeFrame(frame));
   }
 
+  /** Succeeds once the frame is in the socket's kernel buffer, where the gateway will read it. */
+  writeFlushed(frame: NodeFrame): Effect.Effect<void, GatewaySessions.GatewayLinkClosedError> {
+    return Effect.callback((resume) => {
+      if (this.closed) return resume(Effect.fail(new GatewaySessions.GatewayLinkClosedError({})));
+      this.socket.write(encodeNodeFrame(frame), (error) =>
+        resume(error ? Effect.fail(new GatewaySessions.GatewayLinkClosedError({})) : Effect.void),
+      );
+    });
+  }
+
   /** Every channel closes like a revoke; nothing more is written. */
   shut() {
     if (this.closed) return;
@@ -229,8 +227,11 @@ const make = Effect.fn("GatewayLink.make")(function* (
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     const ended = yield* Deferred.make<LinkEnd>();
     const link = new Link(socket);
+    // Before any frame: a session the gateway opens can always be revoked through the link.
+    yield* sessions.attach((narrowing) => link.writeFlushed(narrowing));
     const reader = new LinkFrameReader();
     let greeted = false;
+    let compatible = true;
     let lastChan = 0;
 
     const serveChannel = (channel: LinkChannel, open: Extract<GatewayFrame, { type: "open" }>) => {
@@ -244,7 +245,8 @@ const make = Effect.fn("GatewayLink.make")(function* (
               yield* route.serve(rtcWsRequest(open.query, ws), Effect.succeed(session));
             }).pipe(Effect.scoped)
           : httpChannel.serve(channel, session).pipe(Effect.scoped);
-      return served.pipe(
+      // Revoked or expired in Node: the http channel's streams (upgrades, previews) end with it.
+      return Effect.raceFirst(served, sessions.awaitInvalidation(identity.sessionId)).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("A gateway channel ended with an error", { kind: open.kind, cause }),
         ),
@@ -254,6 +256,8 @@ const make = Effect.fn("GatewayLink.make")(function* (
 
     const open = (frame: Extract<GatewayFrame, { type: "open" }>) => {
       if (frame.chan <= lastChan) throw new LinkProtocolError({ reason: "channel" });
+      // The gateway opens nothing after an incompatible HELLO; one that does is broken.
+      if (!compatible) throw new LinkProtocolError({ reason: "incompatible" });
       lastChan = frame.chan;
       const channel = new LinkChannel(link, frame.chan, frame.peer);
       link.channels.set(frame.chan, channel);
@@ -275,6 +279,7 @@ const make = Effect.fn("GatewayLink.make")(function* (
         }
         if (frame.hello.proto < LINK_PROTOCOL.min || frame.hello.proto > LINK_PROTOCOL.max) {
           // The gateway sees no overlap either and opens nothing; Node stays up for the CLI.
+          compatible = false;
           runSync(
             Effect.logWarning("The gateway speaks another link protocol; run `f10 update`.", {
               gatewayProtocol: frame.hello.proto,
@@ -349,11 +354,6 @@ const make = Effect.fn("GatewayLink.make")(function* (
       name: yield* environmentName,
     });
 
-    yield* Queue.take(sessions.narrowings).pipe(
-      Effect.tap((narrowing) => Effect.sync(() => link.write(narrowing))),
-      Effect.forever,
-      Effect.forkScoped,
-    );
     // Display name only: the gateway shows it in pairing links and status.
     yield* settings.streamChanges.pipe(
       Stream.map(nameOf),
@@ -388,18 +388,18 @@ const unlinked = GatewayLink.of({
 export const layerSocket = (socket: NodeStream.Duplex, options: GatewayLinkOptions) =>
   Layer.effect(GatewayLink, make(socket, options));
 
-/** The fd named by F10_GATEWAY_FD; serves nothing without one (dev, non-Linux). */
+/** The fd F10_GATEWAY_FD named at startup; serves nothing without one (dev, non-Linux). */
 export const layer = Layer.effect(
   GatewayLink,
   Effect.gen(function* () {
-    const fd = yield* gatewayFd;
-    if (Option.isNone(fd)) return unlinked;
+    const { gatewayFd } = yield* ServerConfig.ServerConfig;
+    if (gatewayFd === undefined) return unlinked;
     const socket = yield* Effect.acquireRelease(
-      Effect.sync(() => new NodeNet.Socket({ fd: fd.value, readable: true, writable: true })),
+      Effect.sync(() => new NodeNet.Socket({ fd: gatewayFd, readable: true, writable: true })),
       (socket) => Effect.sync(() => socket.destroy()),
     );
     return yield* make(socket, {
-      packaged: telemetryChannel !== "dev",
+      packaged: ServerConfig.packaged,
       // As a SIGTERM would: the server's shutdown path runs, then the gateway restarts it.
       onEnd: () => Effect.sync(() => void process.emit("SIGTERM")),
     });

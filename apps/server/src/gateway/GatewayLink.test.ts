@@ -35,7 +35,7 @@ const layerEnvironment = Layer.mergeAll(
   ServerEnvironment.layerIdentity,
   ServerSettings.layerTest({ environmentName: " Test box " }),
 ).pipe(
-  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-gateway-link-test-" })),
+  Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-gateway-link-test-" })),
   Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
@@ -214,6 +214,8 @@ describe("GatewayLink", () => {
     withLink(({ fake, sessions, run }) =>
       Effect.gen(function* () {
         yield* run(unusedRoute);
+        // Node sends HELLO once the link runs and carries revocations.
+        yield* fake.next(T_HELLO);
         const now = yield* Clock.currentTimeMillis;
         fake.hello();
         yield* sessions.replace([identity("phone", SCOPES, now), identity("laptop", SCOPES, now)]);
@@ -223,6 +225,66 @@ describe("GatewayLink", () => {
         assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE_OTHERS)), {
           keepSessionId: "laptop",
         });
+      }),
+    ),
+  );
+
+  it.effect("ends an http channel's streams when Node or the gateway revokes its session", () =>
+    withLink(({ fake, sessions, run }) =>
+      Effect.gen(function* () {
+        // Stands in for an upgraded stream (/ws/voice, a preview): it never ends on its own.
+        yield* run(unusedRoute, () => Effect.never);
+        const now = yield* Clock.currentTimeMillis;
+        fake.hello();
+        fake.open(1, { peer: 1, kind: "http", identity: identity("phone", SCOPES, now) });
+        fake.open(2, { peer: 2, kind: "http", identity: identity("laptop", SCOPES, now) });
+        // Opened before revoking, so the revoke ends a live stream.
+        yield* Effect.yieldNow;
+
+        fake.revoked("phone");
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);
+        assert.isTrue(yield* sessions.revoke(AuthSessionId.make("laptop")));
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 2);
+      }),
+    ),
+  );
+
+  it.effect(
+    "sends REVOKE_OTHERS before any SESSIONS, and fails a revoke the link can't carry",
+    () =>
+      withLink(({ fake, ended, sessions, run }) =>
+        Effect.gen(function* () {
+          yield* run(unusedRoute);
+          yield* fake.next(T_HELLO);
+          fake.hello();
+          assert.strictEqual(yield* sessions.revokeOthers(AuthSessionId.make("laptop")), 0);
+          assert.deepStrictEqual(jsonOf(yield* fake.next(T_REVOKE_OTHERS)), {
+            keepSessionId: "laptop",
+          });
+
+          yield* sessions.upsert(identity("phone", SCOPES, yield* Clock.currentTimeMillis));
+          fake.end();
+          yield* Deferred.await(ended);
+          const error = yield* Effect.flip(sessions.revoke(AuthSessionId.make("phone")));
+          assert.strictEqual(error._tag, "GatewayLinkClosedError");
+          // Still ended here: Node never serves a session it was asked to revoke.
+          assert.isTrue(Option.isNone(yield* sessions.currentGrant(AuthSessionId.make("phone"))));
+        }),
+      ),
+  );
+
+  it.effect("stops when a gateway that speaks another protocol opens a channel anyway", () =>
+    withLink(({ fake, ended, run }) =>
+      Effect.gen(function* () {
+        yield* run(unusedRoute);
+        fake.hello({ proto: 2 });
+        fake.open(1, {
+          peer: 1,
+          kind: "rpc",
+          identity: identity("phone", SCOPES, yield* Clock.currentTimeMillis),
+        });
+        const end = yield* Deferred.await(ended);
+        assert.strictEqual(end._tag === "Fault" ? end.error.reason : end._tag, "incompatible");
       }),
     ),
   );
@@ -255,10 +317,12 @@ describe("GatewayLink", () => {
     Effect.gen(function* () {
       const refused = (input: Parameters<typeof GatewayLink.requireGateway>[0]) =>
         Effect.isFailure(GatewayLink.requireGateway(input));
-      assert.isTrue(yield* refused({ channel: "stable", platform: "linux", fd: Option.none() }));
-      assert.isFalse(yield* refused({ channel: "stable", platform: "linux", fd: Option.some(8) }));
-      assert.isFalse(yield* refused({ channel: "dev", platform: "linux", fd: Option.none() }));
-      assert.isFalse(yield* refused({ channel: "stable", platform: "darwin", fd: Option.none() }));
+      // F10 releases report "dev" telemetry; only the packaged flag decides.
+      assert.strictEqual(ServerConfig.telemetryChannel, "dev");
+      assert.isTrue(yield* refused({ packaged: true, platform: "linux", fd: undefined }));
+      assert.isFalse(yield* refused({ packaged: true, platform: "linux", fd: 8 }));
+      assert.isFalse(yield* refused({ packaged: false, platform: "linux", fd: undefined }));
+      assert.isFalse(yield* refused({ packaged: true, platform: "darwin", fd: undefined }));
     }),
   );
 });

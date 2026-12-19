@@ -344,6 +344,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
         const sessions = yield* SessionStore.SessionStore;
         const gateway = yield* GatewaySessions.GatewaySessions;
+        const narrowings = yield* Queue.unbounded<GatewaySessions.Narrowing>();
+        yield* gateway.attach((narrowing) => Effect.asVoid(Queue.offer(narrowings, narrowing)));
         const admin = yield* serverAuth.issueSession({ label: "Owner" });
         const now = yield* DateTime.now;
         const device = (id: string) => ({
@@ -360,7 +362,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const phone = AuthSessionId.make("phone");
 
         expect(yield* serverAuth.revokeClientSession(admin.sessionId, phone)).toBe(true);
-        expect(yield* Queue.take(gateway.narrowings)).toEqual({ type: "revoke", sessionId: phone });
+        expect(yield* Queue.take(narrowings)).toEqual({ type: "revoke", sessionId: phone });
         expect(Option.isNone(yield* sessions.currentGrant(phone))).toBe(true);
         // Ends at once: the gateway's REVOKED is a second path, not the one Node waits for.
         yield* sessions.awaitInvalidation(phone);
@@ -375,7 +377,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
 
         // From a gateway session: the other device goes, Node's own sessions too.
         expect(yield* serverAuth.revokeOtherClientSessions(AuthSessionId.make("laptop"))).toBe(2);
-        expect(yield* Queue.take(gateway.narrowings)).toEqual({
+        expect(yield* Queue.take(narrowings)).toEqual({
           type: "revokeOthers",
           keepSessionId: AuthSessionId.make("laptop"),
         });
@@ -391,7 +393,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(Option.isNone(yield* sessions.currentGrant(AuthSessionId.make("tablet")))).toBe(
           true,
         );
-      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" }))),
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(layerEnvironmentAuth({ mode: "web", host: "192.168.1.50" })),
+      ),
     );
 
     it.effect("renews a peer link's session while it is used, and no other MCP client's", () =>

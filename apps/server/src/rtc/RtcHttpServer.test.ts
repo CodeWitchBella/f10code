@@ -47,7 +47,7 @@ import { requestUrl } from "../requestUrl.ts";
 import * as RtcHttpServer from "./RtcHttpServer.ts";
 import * as GatewayLink from "../gateway/GatewayLink.ts";
 import { identity, makeFakeGateway } from "../gateway/GatewayLink.testkit.ts";
-import { T_DATA_BIN } from "../gateway/linkFrames.ts";
+import { T_CLOSE, T_DATA_BIN } from "../gateway/linkFrames.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { WsRpcRoute } from "../wsRpcRoute.ts";
 import { RtcHttpChannel } from "./RtcHttpChannel.ts";
@@ -587,7 +587,7 @@ describe("RtcHttpServer", () => {
 });
 
 describe("RtcHttpServer over the gateway link", () => {
-  it.effect("serves an http channel as the gateway's session and re-reads its grant", () =>
+  it.effect("serves an http channel as the gateway's session until it is revoked", () =>
     withChannel(
       Effect.gen(function* () {
         yield* addRoutes();
@@ -637,9 +637,10 @@ describe("RtcHttpServer over the gateway link", () => {
         const whole = yield* client.response(client.request(get("/api/assets/x")));
         assert.deepStrictEqual(whole.body, ASSET);
 
+        // The whole channel ends with the session, streams included; the per-request re-read
+        // (tested above) covers a request that races the revoke.
         fake.revoked("phone");
-        const refused = yield* client.response(client.request(get("/api/projects")));
-        assert.strictEqual(refused.status, 401);
+        assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);
       }),
     ),
   );
