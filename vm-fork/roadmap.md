@@ -109,6 +109,10 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   `f10code://pair?pairingUrl=…` with the pairing token (`apps/server/src/cli/pair.ts`,
   `startupAccess.ts`); any phone app registering `f10code` can intercept it and pair as a device.
   RTC links never use custom schemes. Found in the phase-5 attack pass (2026-12-19).
+- **Upstream mobile app links while F10's isn't published.** The web/desktop Settings "Mobile app"
+  row (`apps/web/src/components/settings/MobileAppSettingsRow.tsx`) and the marketing site
+  (`apps/marketing/src/lib/site.ts`) still show upstream T3 Code's App Store/Google Play QR codes and
+  links. Found in the phase-5 docs review (2026-12-19).
 
 ## Speed, last
 
