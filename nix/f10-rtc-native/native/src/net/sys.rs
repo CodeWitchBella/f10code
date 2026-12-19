@@ -112,3 +112,17 @@ pub(crate) fn poll_readable(
     ready.extend(pfds.iter().map(|p| p.revents != 0));
     Ok(())
 }
+
+/// Asks for a socket receive buffer of `bytes`; the kernel caps it at `net.core.rmem_max`.
+pub(crate) fn set_receive_buffer(fd: RawFd, bytes: libc::c_int) {
+    // SAFETY: setsockopt on a descriptor the caller owns, with a valid c_int.
+    unsafe {
+        libc::setsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUF,
+            (&bytes as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+}
