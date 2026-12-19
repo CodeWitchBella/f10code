@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::policy::Policy;
 use crate::scopes::{self, ACCESS_READ, ACCESS_WRITE};
+use crate::signaling::keys::wipe_string;
 use crate::signaling::pairing_link::{
     LinkFragment, compress_point, format_link, is_hooks_listen, normalize_service_url,
     stun_url_problem,
@@ -238,12 +239,28 @@ fn string_arg<'a>(args: &'a Map<String, Value>, key: &str) -> Result<&'a str, Au
         .ok_or_else(|| invalid(key))
 }
 
-/// A created link: its id, the link URL (the code is inside, shown once) and its expiry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A created link: its id, the link URL (the code is inside, shown once) and its expiry. The URL
+/// is wiped on drop and left out of `Debug`.
+#[derive(Clone, PartialEq, Eq)]
 pub struct CreatedLink {
     pub link: PairingLink,
     pub url: String,
     pub fragment: LinkFragment,
+}
+
+impl Drop for CreatedLink {
+    fn drop(&mut self) {
+        wipe_string(&mut self.url);
+    }
+}
+
+impl std::fmt::Debug for CreatedLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreatedLink")
+            .field("link", &self.link)
+            .field("fragment", &self.fragment)
+            .finish_non_exhaustive()
+    }
 }
 
 impl CreatedLink {
@@ -470,7 +487,7 @@ fn settings_update(args: &Map<String, Value>, ctx: &mut Ctx<'_>) -> Result<Outco
         if !value.is_empty() {
             if !is_hooks_listen(&value) {
                 return Err(invalid(
-                    "hooksListen: host:port, no wildcard host, port ≥ 1024",
+                    "hooksListen: IP:port or localhost:port, no wildcard host, port ≥ 1024",
                 ));
             }
             if !ctx.policy.webhook_tasks {

@@ -165,9 +165,14 @@ impl AnswerPayload {
             return None;
         }
         self.env = js_trim(&self.env).to_owned();
-        // As the TS union: a non-empty `sdp` decodes as an accepted answer, `error` ignored.
+        // As the TS union: a non-empty `sdp` decodes as an accepted answer, `error` ignored. A
+        // refusal needs a reason (stricter than TS, which takes `""`).
         if self.sdp.is_empty() {
-            return self.error.is_some().then_some(self);
+            return self
+                .error
+                .as_deref()
+                .is_some_and(|error| !js_trim(error).is_empty())
+                .then_some(self);
         }
         self.error = None;
         if !sdp_ok(&self.sdp)
@@ -343,5 +348,39 @@ mod tests {
         assert!(is_reply_topic("f10-reply-AAAAAAAAAAAAAAAAAAAAAA"));
         assert!(!is_reply_topic("f10-reply-AAAAAAAAAAAAAAAAAAAAA="));
         assert!(is_kid("rtc1:ckEjlpQFKaLJysSig2Bf3AD1vAymWJJ0T8tRL1IM5I8"));
+    }
+
+    #[test]
+    fn a_refusal_needs_a_reason() {
+        let refusal = |error: Option<&str>| AnswerPayload {
+            v: 1,
+            typ: "answer".into(),
+            env: "env".into(),
+            kid: "rtc1:ckEjlpQFKaLJysSig2Bf3AD1vAymWJJ0T8tRL1IM5I8".into(),
+            iat: 1,
+            nonce: "AAAAAAAAAAAAAAAAAAAAAA".into(),
+            re: "AAAAAAAAAAAAAAAAAAAAAA".into(),
+            srv: ServerInfo {
+                op: 1,
+                sv: "1".into(),
+            },
+            sdp: String::new(),
+            stun: None,
+            keys: None,
+            mb: None,
+            name: None,
+            error: error.map(str::to_owned),
+        };
+        assert!(
+            refusal(Some("revoked"))
+                .validated(MessageType::Answer)
+                .is_some()
+        );
+        for error in [None, Some(""), Some("  ")] {
+            assert!(
+                refusal(error).validated(MessageType::Answer).is_none(),
+                "{error:?}"
+            );
+        }
     }
 }

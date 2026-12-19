@@ -2,12 +2,13 @@
 //! compressed points, and the URL rules of `packages/contracts/src/rtc.ts` for the URLs the
 //! gateway stores. Same output as `formatRtcPairingLink` (the shared fixtures check it).
 
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use f10_rtc_crypto::PUBLIC_KEY_LEN;
 
 use super::frames::b64url_encode;
+use super::keys::wipe_string;
 use super::payload::{is_mailbox_topic, js_trim};
 
 pub const PAIRING_CODE_ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -53,8 +54,9 @@ pub fn compress_point(raw: &[u8; PUBLIC_KEY_LEN]) -> Option<String> {
     Some(b64url_encode(&out))
 }
 
-/// The fragment of a pairing link, in link order.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// The fragment of a pairing link, in link order. `token` is the pairing code: wiped on drop,
+/// never in `Debug`.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LinkFragment {
     pub token: String,
     pub env: String,
@@ -62,6 +64,22 @@ pub struct LinkFragment {
     pub kem: String,
     pub nt: String,
     pub mb: String,
+}
+
+impl Drop for LinkFragment {
+    fn drop(&mut self) {
+        wipe_string(&mut self.token);
+    }
+}
+
+impl std::fmt::Debug for LinkFragment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LinkFragment")
+            .field("env", &self.env)
+            .field("nt", &self.nt)
+            .field("mb", &self.mb)
+            .finish_non_exhaustive()
+    }
 }
 
 /// `encodeURIComponent`, keeping `:` and `/` (legal in a fragment; smaller QR codes).
@@ -240,13 +258,23 @@ pub fn is_host_port(value: &str) -> bool {
     matches!(split_host_port(value), Some((host, Some(port))) if parse_port(port).is_some() && is_well_formed_host(host))
 }
 
-/// The webhook listener address: `host:port`, never a wildcard host or a privileged port.
+/// The webhook listener address: `host:port` with an IP literal or `localhost` (a DNS name would
+/// make the bind target depend on resolution), never a wildcard host or a privileged port. An
+/// IPv4-mapped address is judged as IPv4: Linux binds `[::ffff:0.0.0.0]` to every IPv4 address.
 pub fn is_hooks_listen(value: &str) -> bool {
     let Some((host, Some(port))) = split_host_port(value) else {
         return false;
     };
-    let wildcard = host == "0.0.0.0" || bracketed_ipv6(host).is_some_and(|ip| ip.is_unspecified());
-    is_host_port(value) && !wildcard && parse_port(port).is_some_and(|port| port >= 1024)
+    let ip = if host == "localhost" {
+        None
+    } else if let Some(v6) = bracketed_ipv6(host) {
+        Some(v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4))
+    } else if is_ipv4(host) {
+        host.parse::<Ipv4Addr>().ok().map(IpAddr::V4)
+    } else {
+        return false;
+    };
+    ip.is_none_or(|ip| !ip.is_unspecified()) && parse_port(port).is_some_and(|port| port >= 1024)
 }
 
 fn path_ok(path: &str) -> bool {
@@ -416,5 +444,27 @@ mod tests {
         assert!(!is_hooks_listen("[::]:8787"));
         assert!(!is_hooks_listen("127.0.0.1:80"));
         assert!(!is_hooks_listen("127.0.0.1"));
+        assert!(is_hooks_listen("localhost:8787"));
+        assert!(is_hooks_listen("192.168.1.20:8787"));
+        assert!(is_hooks_listen("[::ffff:127.0.0.1]:8787"));
+        for wildcard in [
+            "[::ffff:0.0.0.0]:8787",
+            "[::ffff:0:0]:8787",
+            "[0:0:0:0:0:0:0:0]:8787",
+            "[::0.0.0.0]:8787",
+        ] {
+            assert!(!is_hooks_listen(wildcard), "{wildcard}");
+        }
+        for name in [
+            "hooks.example.org:8787",
+            "LOCALHOST:8787",
+            "app.localhost:8787",
+            "0x7f000001:8787",
+            "127.1:8787",
+            "[fe80::1%eth0]:8787",
+            "localhost:1023",
+        ] {
+            assert!(!is_hooks_listen(name), "{name}");
+        }
     }
 }

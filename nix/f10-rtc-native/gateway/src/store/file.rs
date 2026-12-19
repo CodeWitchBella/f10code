@@ -1,32 +1,40 @@
 //! The state directory `<S>` and `<S>/gateway.json` on disk (design §4.1, §4.2 with DECISIONS
 //! round 5): `0700` dir owned by us, single instance (`flock` on `<S>/lock`), atomic `0600`
-//! writes, `O_NOFOLLOW` reads, a corrupt file moved aside for a fresh start, and the one-time
-//! import of the environment keys from Node's key file (deleted once the state is durable).
+//! writes that are read back before they replace the file, `O_NOFOLLOW|O_NONBLOCK` reads, a
+//! corrupt file moved aside for a fresh start (a newer gateway's file is refused instead), and the
+//! one-time import of the environment keys from Node's key file, deleted once the state is
+//! durable and retried at every start until it is gone.
 
-use std::ffi::OsStr;
+use std::ffi::{CString, OsStr};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
-use std::os::unix::io::AsRawFd;
+use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::path::{Path, PathBuf};
 
-use super::{Imported, State, StateData};
-use crate::signaling::keys::{EnvironmentKeys, PrivateKeyJwks};
+use super::{Decoded, Imported, State, Undecodable};
+use crate::signaling::keys::{EnvironmentKeys, PrivateKeyJwks, wipe};
 
 pub const STATE_FILE: &str = "gateway.json";
 const TEMP_FILE: &str = "gateway.json.tmp";
 const LOCK_FILE: &str = "lock";
+const NODE_SECRETS_DIR: &str = "secrets";
+const NODE_KEY_NAME: &str = "rtc-environment-p384-keys.bin";
 /// Node's environment keys (`RtcPrivateKeyJwks` JSON in its secret store), relative to `<N>`.
 pub const NODE_KEY_FILE: &str = "secrets/rtc-environment-p384-keys.bin";
-const MAX_STATE_BYTES: u64 = 8 << 20;
-const MAX_KEY_FILE_BYTES: u64 = 64 << 10;
+pub const MAX_STATE_BYTES: usize = 8 << 20;
+const MAX_KEY_FILE_BYTES: usize = 64 << 10;
 
 #[derive(Debug)]
 pub enum StoreError {
     /// Another gateway holds this state directory.
     AlreadyRunning,
-    /// The directory or file is not what we created (owner, mode, symlink, file type).
+    /// The directory or file is not what we created (owner, mode, symlink, file type, size).
     Unsafe(String),
+    /// `gateway.json` came from a newer gateway: refuse to start rather than reset it.
+    Newer(String),
+    /// A state this gateway would not read back the same (too large, a record failing its check).
+    WontWrite(String),
     Io(String, io::Error),
 }
 
@@ -35,6 +43,13 @@ impl std::fmt::Display for StoreError {
         match self {
             Self::AlreadyRunning => f.write_str("another f10-gateway uses this state directory"),
             Self::Unsafe(reason) => write!(f, "refusing the gateway state: {reason}"),
+            Self::Newer(detail) => write!(
+                f,
+                "{STATE_FILE} was written by a newer f10-gateway ({detail}); refusing to start \
+                 rather than reset it. Run that version again, or move the file aside to start \
+                 over (every device then pairs again)"
+            ),
+            Self::WontWrite(reason) => write!(f, "not writing the gateway state: {reason}"),
             Self::Io(context, error) => write!(f, "{context}: {error}"),
         }
     }
@@ -47,14 +62,34 @@ fn io_error(context: impl Into<String>) -> impl FnOnce(io::Error) -> StoreError 
     move |error| StoreError::Io(context, error)
 }
 
+/// Bytes that hold private keys: wiped when dropped.
+struct Secret(Vec<u8>);
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+
 pub enum Loaded {
-    State(Box<State>),
+    State {
+        state: Box<State>,
+        /// Records dropped on load (a status warning); the next write leaves them out.
+        dropped: Vec<String>,
+    },
     /// No state file: first start (design §4.2).
     Missing,
-    /// The file was unreadable as a state and was moved to `moved_to`; start fresh.
-    Reset {
-        moved_to: PathBuf,
-    },
+    /// The file was not a state (or its keys failed `d·G`) and was moved to `moved_to`; start
+    /// fresh.
+    Reset { moved_to: PathBuf },
+}
+
+/// Node's key file as read before Node starts (design §4.2): the import happens at first start,
+/// after HELLO pins the environment id.
+pub enum NodeKeys {
+    Missing,
+    /// Present; `Some` when it holds a key pair that passes `d·G`. Deleted either way.
+    Found(Option<Box<EnvironmentKeys>>),
 }
 
 /// An open, locked state directory. The lock lasts as long as this value.
@@ -70,6 +105,10 @@ fn euid() -> u32 {
 
 fn no_follow() -> i32 {
     libc::O_NOFOLLOW | libc::O_CLOEXEC
+}
+
+fn is_not_found(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound
 }
 
 impl StateDir {
@@ -129,20 +168,33 @@ impl StateDir {
         &self.path
     }
 
-    /// Reads `gateway.json`. A file that doesn't decode or check out is moved to
-    /// `gateway.json.corrupt-<now_ms>`; a symlink or non-regular file is refused instead.
-    pub fn load(&self, now_ms: u64) -> Result<Loaded, StoreError> {
+    /// Reads `gateway.json`. Only a file that is not a state, or whose keys fail `d·G`, is moved
+    /// to `gateway.json.corrupt-<now_ms>`. A newer gateway's file, a symlink, a non-regular file or
+    /// one over [`MAX_STATE_BYTES`] (never written by us) is refused. A pending delete of Node's
+    /// key file is retried first; failing it refuses the start.
+    pub fn load(&self, node_state: &Path, now_ms: u64) -> Result<Loaded, StoreError> {
         let path = self.path.join(STATE_FILE);
         let Some(bytes) = read_no_follow(&path, MAX_STATE_BYTES)? else {
             return Ok(Loaded::Missing);
         };
-        let state = bytes
-            .as_deref()
-            .and_then(|bytes| serde_json::from_slice::<StateData>(bytes).ok())
-            .and_then(|data| State::from_data(data).ok());
-        match state {
-            Some(state) => Ok(Loaded::State(Box::new(state))),
-            None => {
+        let Some(bytes) = bytes else {
+            return Err(StoreError::Unsafe(format!(
+                "{} is larger than {MAX_STATE_BYTES} bytes",
+                path.display()
+            )));
+        };
+        match State::decode(&bytes.0) {
+            Ok(Decoded { mut state, dropped }) => {
+                if state.data.node_key_file_pending {
+                    self.finish_key_import(&mut state, node_state)?;
+                }
+                Ok(Loaded::State {
+                    state: Box::new(state),
+                    dropped,
+                })
+            }
+            Err(Undecodable::Newer(detail)) => Err(StoreError::Newer(detail)),
+            Err(Undecodable::Corrupt) => {
                 let moved_to = self.path.join(format!("{STATE_FILE}.corrupt-{now_ms}"));
                 fs::rename(&path, &moved_to).map_err(io_error("move the corrupt state aside"))?;
                 sync_dir(&self.path)?;
@@ -151,15 +203,35 @@ impl StateDir {
         }
     }
 
+    /// Checks the encoded state reads back identically and fits [`MAX_STATE_BYTES`], then
     /// `gateway.json.tmp` (`O_CREAT|O_EXCL|O_NOFOLLOW`, `0600`), fsync, rename, fsync the dir.
     pub fn write(&self, state: &State) -> Result<(), StoreError> {
-        let mut json = serde_json::to_vec_pretty(&state.data)
-            .map_err(|error| StoreError::Io("encode the state".into(), io::Error::other(error)))?;
-        json.push(b'\n');
+        let mut json =
+            Secret(serde_json::to_vec_pretty(&state.data).map_err(|error| {
+                StoreError::Io("encode the state".into(), io::Error::other(error))
+            })?);
+        json.0.push(b'\n');
+        if json.0.len() > MAX_STATE_BYTES {
+            return Err(StoreError::WontWrite(format!(
+                "it would be {} bytes, over {MAX_STATE_BYTES}",
+                json.0.len()
+            )));
+        }
+        match State::decode(&json.0) {
+            Ok(decoded) if decoded.dropped.is_empty() && decoded.state.data == state.data => {}
+            Ok(decoded) if !decoded.dropped.is_empty() => {
+                return Err(StoreError::WontWrite(decoded.dropped.join("; ")));
+            }
+            _ => {
+                return Err(StoreError::WontWrite(
+                    "it does not read back the same".into(),
+                ));
+            }
+        }
         let temp = self.path.join(TEMP_FILE);
         match fs::remove_file(&temp) {
             Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) if is_not_found(&error) => {}
             Err(error) => return Err(io_error("remove a stale temporary state")(error)),
         }
         let mut file = OpenOptions::new()
@@ -169,7 +241,7 @@ impl StateDir {
             .custom_flags(no_follow())
             .open(&temp)
             .map_err(io_error("create the temporary state"))?;
-        file.write_all(&json)
+        file.write_all(&json.0)
             .and_then(|()| file.sync_all())
             .map_err(io_error("write the temporary state"))?;
         drop(file);
@@ -178,65 +250,106 @@ impl StateDir {
     }
 
     /// First start (no state file, or one just moved aside): the environment keys from Node's key
-    /// file when it holds a valid pair (`d·G` checked), else fresh ones. Settings and devices are
-    /// not imported. Node's key file is deleted once the new state is durable, so a downgraded
-    /// Node regenerates keys and fails closed instead of reviving devices the gateway never knew.
+    /// file when it held a valid pair, else fresh ones. Settings and devices are not imported.
+    /// Node's key file is deleted once the new state is durable (and, should that fail, at every
+    /// later start), so a downgraded Node regenerates keys and fails closed instead of reviving
+    /// devices the gateway never knew.
     pub fn first_start(
         &self,
+        node_keys: NodeKeys,
         node_state: &Path,
         environment_id: &str,
         reset_at: Option<u64>,
         now_ms: u64,
     ) -> Result<State, StoreError> {
-        let key_path = node_state.join(NODE_KEY_FILE);
-        let node_keys = read_no_follow(&key_path, MAX_KEY_FILE_BYTES).unwrap_or(None);
-        let imported = node_keys
-            .as_ref()
-            .and_then(Option::as_deref)
-            .and_then(|bytes| serde_json::from_slice::<PrivateKeyJwks>(bytes).ok())
-            .and_then(|jwks| EnvironmentKeys::from_jwks(&jwks).ok());
-        let (keys, imported) = match imported {
-            Some(keys) => (
-                keys,
+        let found = matches!(node_keys, NodeKeys::Found(_));
+        let (keys, imported) = match node_keys {
+            NodeKeys::Found(Some(keys)) => (
+                *keys,
                 Some(Imported {
-                    keys_from: key_path.display().to_string(),
+                    keys_from: node_state.join(NODE_KEY_FILE).display().to_string(),
                     at: now_ms,
                 }),
             ),
-            None => (
+            _ => (
                 EnvironmentKeys::generate().map_err(|_| {
                     StoreError::Io("generate keys".into(), io::Error::other("crypto"))
                 })?,
                 None,
             ),
         };
-        let state = State::new(environment_id, keys, imported, reset_at)
+        let mut state = State::new(environment_id, keys, imported, reset_at)
             .map_err(|_| StoreError::Unsafe("an empty environment id".into()))?;
+        state.data.node_key_file_pending = found;
         self.write(&state)?;
-        if node_keys.is_some() {
-            match fs::remove_file(&key_path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(io_error("delete Node's key file")(error)),
-            }
-            if let Some(parent) = key_path.parent() {
-                sync_dir(parent)?;
-            }
+        if found {
+            self.finish_key_import(&mut state, node_state)?;
         }
         Ok(state)
     }
+
+    fn finish_key_import(&self, state: &mut State, node_state: &Path) -> Result<(), StoreError> {
+        delete_node_key_file(node_state)?;
+        state.data.node_key_file_pending = false;
+        self.write(state)
+    }
 }
 
-/// `Ok(None)` when missing; `Ok(Some(None))` when present but not a readable regular file of at
-/// most `max` bytes (treated as corrupt); a symlink is unsafe.
-fn read_no_follow(path: &Path, max: u64) -> Result<Option<Option<Vec<u8>>>, StoreError> {
-    let mut file = match OpenOptions::new()
+/// `openat(dir, name)` with `O_CLOEXEC` added.
+fn open_at(dir: &File, name: &str, flags: i32) -> io::Result<File> {
+    let name = CString::new(name).map_err(io::Error::other)?;
+    // SAFETY: a valid directory fd and a NUL-terminated name; the result is checked below.
+    let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a fresh descriptor that nothing else owns.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// `<N>/secrets`, never through a symlink; `None` when it or `<N>` is missing. `<N>` itself comes
+/// from our own configuration and may be a symlink; what is inside it is Node's to change.
+fn open_node_secrets(node_state: &Path) -> Result<Option<File>, StoreError> {
+    let secrets = node_state.join(NODE_SECRETS_DIR);
+    let base = match OpenOptions::new()
         .read(true)
-        .custom_flags(no_follow())
-        .open(path)
+        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(node_state)
     {
+        Ok(base) => base,
+        Err(error) if is_not_found(&error) => return Ok(None),
+        Err(error) => return Err(io_error(format!("open {}", node_state.display()))(error)),
+    };
+    match open_at(
+        &base,
+        NODE_SECRETS_DIR,
+        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
+    ) {
+        Ok(dir) => Ok(Some(dir)),
+        Err(error) if is_not_found(&error) => Ok(None),
+        Err(error) if matches!(error.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) => Err(
+            StoreError::Unsafe(format!("{} is not a real directory", secrets.display())),
+        ),
+        Err(error) => Err(io_error(format!("open {}", secrets.display()))(error)),
+    }
+}
+
+/// Reads Node's key file; run before Node starts. Missing means no import; any other failure to
+/// read it (a symlink, a FIFO, permissions) refuses the start rather than silently rotating the
+/// keys. Content that doesn't hold a valid key pair gives `Found(None)`: fresh keys, file deleted.
+pub fn read_node_keys(node_state: &Path) -> Result<NodeKeys, StoreError> {
+    let path = node_state.join(NODE_KEY_FILE);
+    let Some(secrets) = open_node_secrets(node_state)? else {
+        return Ok(NodeKeys::Missing);
+    };
+    // O_NONBLOCK: a FIFO would otherwise block the open until a writer shows up.
+    let file = match open_at(
+        &secrets,
+        NODE_KEY_NAME,
+        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+    ) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if is_not_found(&error) => return Ok(NodeKeys::Missing),
         Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
             return Err(StoreError::Unsafe(format!(
                 "{} is a symlink",
@@ -245,6 +358,62 @@ fn read_no_follow(path: &Path, max: u64) -> Result<Option<Option<Vec<u8>>>, Stor
         }
         Err(error) => return Err(io_error(format!("open {}", path.display()))(error)),
     };
+    let keys = read_regular(file, &path, MAX_KEY_FILE_BYTES)?.and_then(|bytes| {
+        serde_json::from_slice::<PrivateKeyJwks>(&bytes.0)
+            .ok()
+            .and_then(|jwks| EnvironmentKeys::from_jwks(&jwks).ok())
+            .map(Box::new)
+    });
+    Ok(NodeKeys::Found(keys))
+}
+
+/// Unlinks Node's key file (already gone is fine) and syncs its directory.
+fn delete_node_key_file(node_state: &Path) -> Result<(), StoreError> {
+    let path = node_state.join(NODE_KEY_FILE);
+    let context = || {
+        format!(
+            "delete Node's key file {} (delete it by hand; every start retries)",
+            path.display()
+        )
+    };
+    let Some(secrets) = open_node_secrets(node_state)? else {
+        return Ok(());
+    };
+    let name = CString::new(NODE_KEY_NAME)
+        .map_err(|error| io_error(context())(io::Error::other(error)))?;
+    // SAFETY: a valid directory fd and a NUL-terminated name.
+    if unsafe { libc::unlinkat(secrets.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+        let error = io::Error::last_os_error();
+        if !is_not_found(&error) {
+            return Err(io_error(context())(error));
+        }
+    }
+    secrets.sync_all().map_err(io_error(context()))
+}
+
+/// `Ok(None)` when missing; `Ok(Some(None))` when larger than `max`. A symlink or anything but a
+/// regular file is unsafe; `O_NONBLOCK` keeps a FIFO from blocking the open.
+fn read_no_follow(path: &Path, max: usize) -> Result<Option<Option<Secret>>, StoreError> {
+    let file = match OpenOptions::new()
+        .read(true)
+        .custom_flags(no_follow() | libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if is_not_found(&error) => return Ok(None),
+        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
+            return Err(StoreError::Unsafe(format!(
+                "{} is a symlink",
+                path.display()
+            )));
+        }
+        Err(error) => return Err(io_error(format!("open {}", path.display()))(error)),
+    };
+    read_regular(file, path, max).map(Some)
+}
+
+/// The content of an open regular file, `None` when larger than `max`.
+fn read_regular(mut file: File, path: &Path, max: usize) -> Result<Option<Secret>, StoreError> {
     let meta = file
         .metadata()
         .map_err(io_error(format!("stat {}", path.display())))?;
@@ -254,15 +423,15 @@ fn read_no_follow(path: &Path, max: u64) -> Result<Option<Option<Vec<u8>>>, Stor
             path.display()
         )));
     }
-    if meta.len() > max {
-        return Ok(Some(None));
+    if meta.len() > max as u64 {
+        return Ok(None);
     }
-    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    let mut bytes = Secret(Vec::with_capacity(meta.len() as usize));
     Read::by_ref(&mut file)
-        .take(max + 1)
-        .read_to_end(&mut bytes)
+        .take(max as u64 + 1)
+        .read_to_end(&mut bytes.0)
         .map_err(io_error(format!("read {}", path.display())))?;
-    Ok(Some((bytes.len() as u64 <= max).then_some(bytes)))
+    Ok((bytes.0.len() <= max).then_some(bytes))
 }
 
 fn sync_dir(path: &Path) -> Result<(), StoreError> {

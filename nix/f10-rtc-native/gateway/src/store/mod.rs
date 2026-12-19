@@ -1,7 +1,10 @@
 //! `gateway.json` (design §4): the gateway's devices, pairing links, settings and keys. Pure
 //! in-memory operations with an explicit `now`; [`file`] persists and imports.
 
+mod decode;
 pub mod file;
+
+pub use decode::{Decoded, Undecodable};
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use f10_rtc_crypto::{PAIRING_PSK_ID, PairingPsk, kid, pairing_psk};
@@ -9,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::scopes;
 use crate::signaling::frames::{b64url_decode, b64url_encode};
-use crate::signaling::keys::{EnvironmentKeys, PrivateKeyJwks, raw_public_keys};
+use crate::signaling::keys::{EnvironmentKeys, PrivateKeyJwks, checked_public_keys};
 use crate::signaling::pairing_link::{self, normalize_service_url, stun_url_problem};
 use crate::signaling::payload::{
     PublicKeys, device_label, is_base64url, is_kid, is_topic_prefix, js_trim, mailbox_topic,
@@ -50,8 +53,8 @@ impl Subject {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub remote_enabled: bool,
     pub ntfy_url: String,
@@ -60,6 +63,20 @@ pub struct Settings {
     pub web_app_url: String,
     pub stun_url: String,
     pub hooks_listen: String,
+}
+
+impl std::fmt::Debug for Settings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Settings")
+            .field("remote_enabled", &self.remote_enabled)
+            .field("ntfy_url", &self.ntfy_url)
+            .field("ntfy_token_set", &!self.ntfy_token.is_empty())
+            .field("topic_prefix", &self.topic_prefix)
+            .field("web_app_url", &self.web_app_url)
+            .field("stun_url", &self.stun_url)
+            .field("hooks_listen", &self.hooks_listen)
+            .finish()
+    }
 }
 
 impl Default for Settings {
@@ -77,13 +94,33 @@ impl Default for Settings {
 }
 
 impl Settings {
-    fn is_valid(&self) -> bool {
-        (self.ntfy_url.is_empty() || normalize_service_url(&self.ntfy_url).is_some())
-            && (self.web_app_url.is_empty() || normalize_service_url(&self.web_app_url).is_some())
-            && (self.topic_prefix.is_empty() || is_topic_prefix(&self.topic_prefix))
-            && (self.stun_url.is_empty() || stun_url_problem(&self.stun_url).is_none())
-            && (self.hooks_listen.is_empty() || pairing_link::is_hooks_listen(&self.hooks_listen))
-            && is_ntfy_token(&self.ntfy_token)
+    /// Clears each field that fails its check (an invalid STUN URL counts as none, as in the
+    /// spec); returns their names.
+    fn sanitize(&mut self) -> Vec<&'static str> {
+        let mut cleared = Vec::new();
+        let mut check = |name: &'static str, field: &mut String, ok: fn(&str) -> bool| {
+            if !field.is_empty() && !ok(field) {
+                field.clear();
+                cleared.push(name);
+            }
+        };
+        check("ntfyUrl", &mut self.ntfy_url, |v| {
+            normalize_service_url(v).is_some()
+        });
+        check("webAppUrl", &mut self.web_app_url, |v| {
+            normalize_service_url(v).is_some()
+        });
+        check("topicPrefix", &mut self.topic_prefix, is_topic_prefix);
+        check("stunUrl", &mut self.stun_url, |v| {
+            stun_url_problem(v).is_none()
+        });
+        check(
+            "hooksListen",
+            &mut self.hooks_listen,
+            pairing_link::is_hooks_listen,
+        );
+        check("ntfyToken", &mut self.ntfy_token, is_ntfy_token);
+        cleared
     }
 
     /// Everything a pairing link and a device mailbox need.
@@ -143,14 +180,14 @@ impl Device {
         let keys = self.keys();
         is_uuid(&self.session_id)
             && is_kid(&self.kid)
-            && raw_public_keys(&keys).is_some_and(|(sig, _)| kid(&sig) == self.kid)
+            && checked_public_keys(&keys).is_some_and(|(sig, _)| kid(&sig) == self.kid)
             && is_base64url(&self.mailbox, 22)
             && labels_ok(self.label.as_deref())
             && scopes_ok(&self.scopes)
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingLink {
     pub id: String,
@@ -163,6 +200,21 @@ pub struct PairingLink {
     pub created_at: u64,
     pub expires_at: u64,
     pub created_by: String,
+}
+
+impl std::fmt::Debug for PairingLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PairingLink")
+            .field("id", &self.id)
+            .field("mailbox", &self.mailbox)
+            .field("subject", &self.subject)
+            .field("label", &self.label)
+            .field("scopes", &self.scopes)
+            .field("created_at", &self.created_at)
+            .field("expires_at", &self.expires_at)
+            .field("created_by", &self.created_by)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PairingLink {
@@ -204,10 +256,11 @@ pub struct Imported {
     pub at: u64,
 }
 
-/// The file's JSON. Unknown fields are refused: a newer gateway's state this one cannot
-/// represent is treated as corrupt rather than half-read.
+/// The file's JSON, read back by [`State::decode`] (a field it doesn't know means a newer
+/// gateway wrote the file: refused, not half-read). `Debug` shows no secret: the private keys,
+/// the ntfy token and the link PSKs have redacting `Debug`s.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct StateData {
     pub v: u32,
     /// Pinned from Node's first HELLO; never changed after.
@@ -216,6 +269,9 @@ pub struct StateData {
     pub imported: Option<Imported>,
     /// When a corrupt state file was moved aside and this one started fresh (a status warning).
     pub reset_at: Option<u64>,
+    /// Node's key file existed at first start and is not deleted yet: every start retries.
+    #[serde(default)]
+    pub node_key_file_pending: bool,
     pub settings: Settings,
     pub devices: Vec<Device>,
     pub pairing_links: Vec<PairingLink>,
@@ -238,7 +294,6 @@ impl std::fmt::Debug for State {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvalidState {
-    Version,
     Keys,
     Record,
 }
@@ -257,6 +312,14 @@ pub enum MailboxKind {
     Revoked {
         session_id: String,
     },
+}
+
+/// Where a signaling frame came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameSource {
+    Ntfy,
+    /// The parent fd (the desktop window on this machine).
+    Local,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -328,29 +391,13 @@ impl State {
                 keys: keys.to_jwks().map_err(|_| InvalidState::Keys)?,
                 imported,
                 reset_at,
+                node_key_file_pending: false,
                 settings: Settings::default(),
                 devices: Vec::new(),
                 pairing_links: Vec::new(),
             },
             keys,
         })
-    }
-
-    /// Checks a decoded file: version, keys (`d·G`), and every record.
-    pub fn from_data(data: StateData) -> Result<Self, InvalidState> {
-        if data.v != STATE_VERSION {
-            return Err(InvalidState::Version);
-        }
-        let keys = EnvironmentKeys::from_jwks(&data.keys).map_err(|_| InvalidState::Keys)?;
-        let records_ok = !js_trim(&data.environment_id).is_empty()
-            && data.environment_id == js_trim(&data.environment_id)
-            && data.settings.is_valid()
-            && data.devices.iter().all(Device::is_valid)
-            && data.pairing_links.iter().all(PairingLink::is_valid);
-        if !records_ok {
-            return Err(InvalidState::Record);
-        }
-        Ok(Self { data, keys })
     }
 
     pub fn environment_id(&self) -> &str {
@@ -399,10 +446,15 @@ impl State {
         self.data.pairing_links.iter().find(|link| link.id == id)
     }
 
-    /// A paired non-desktop device reads a mailbox under the prefix, so it can't change.
+    /// A paired non-desktop device or an open non-desktop link reads a mailbox under the prefix
+    /// (the link's `mb` already carries it), so it can't change. Revoked devices don't lock it:
+    /// after a change they get no "revoked" refusal, only silence.
     pub fn topic_prefix_locked(&self, now_ms: u64) -> bool {
         self.live_devices(now_ms)
             .any(|device| device.subject != Subject::Desktop)
+            || self
+                .open_links(now_ms)
+                .any(|link| link.subject != Subject::Desktop)
     }
 
     /// The desktop bootstrap (DECISIONS round 5): while no device is paired or every live device
@@ -450,10 +502,20 @@ impl State {
         links.chain(devices).collect()
     }
 
-    /// What `topic` means now, for a frame that arrived on it (ntfy or the parent fd).
-    pub fn mailbox(&self, topic: &str, now_ms: u64) -> Option<MailboxKind> {
+    /// What `topic` means now, for a frame that arrived on it from `source`. Over ntfy only what
+    /// [`State::mailboxes`] subscribes counts: never a desktop link or device, and nothing without
+    /// a configured prefix (a hostile ntfy can put any topic in a stream message).
+    pub fn mailbox(&self, topic: &str, source: FrameSource, now_ms: u64) -> Option<MailboxKind> {
+        let ntfy = source == FrameSource::Ntfy;
+        if ntfy && self.data.settings.topic_prefix.is_empty() {
+            return None;
+        }
         let id = topic.strip_prefix(&format!("f10-in-{}-", self.topic_prefix()))?;
-        if let Some(link) = self.open_links(now_ms).find(|link| link.mailbox == id) {
+        let reachable = |subject: Subject| !ntfy || subject != Subject::Desktop;
+        if let Some(link) = self
+            .open_links(now_ms)
+            .find(|link| link.mailbox == id && reachable(link.subject))
+        {
             return Some(MailboxKind::Pairing {
                 link_id: link.id.clone(),
             });
@@ -462,7 +524,7 @@ impl State {
             .data
             .devices
             .iter()
-            .find(|device| device.mailbox == id)?;
+            .find(|device| device.mailbox == id && reachable(device.subject))?;
         let session_id = device.session_id.clone();
         if device.is_live(now_ms) {
             Some(MailboxKind::Device { session_id })
@@ -531,7 +593,7 @@ impl State {
             .find(|link| link.id == link_id)
             .cloned()
             .ok_or(PairError::LinkGone)?;
-        let (sig, _) = raw_public_keys(keys).ok_or(PairError::Keys)?;
+        let (sig, _) = checked_public_keys(keys).ok_or(PairError::Keys)?;
         let device_kid = kid(&sig);
         if self
             .data
@@ -548,7 +610,9 @@ impl State {
             kem: keys.kem.clone(),
             mailbox: new_mailbox_id().ok_or(PairError::Random)?,
             subject: link.subject,
-            label: offer_label.and_then(device_label).or(link.label),
+            // The creator's label wins; the device's own only fills in when the link has none
+            // (spec: `f10 pair --rtc` sets no label "so the device's own label wins").
+            label: link.label.or_else(|| offer_label.and_then(device_label)),
             scopes: link.scopes,
             created_at: now_ms,
             expires_at: now_ms.saturating_add(DEVICE_TTL_MS),
@@ -622,6 +686,7 @@ impl State {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use serde_json::json;
 
     pub const NOW: u64 = 1_800_000_000_000;
     pub const ENV: &str = "6f1a9c2e-3b4d-4e5f-8a7b-0c1d2e3f4a5b";
@@ -665,7 +730,7 @@ pub(crate) mod tests {
         );
         let topic = mailbox_topic("test", &link.mailbox);
         assert_eq!(
-            state.mailbox(&topic, NOW),
+            state.mailbox(&topic, FrameSource::Ntfy, NOW),
             Some(MailboxKind::Pairing {
                 link_id: link.id.clone()
             })
@@ -674,16 +739,20 @@ pub(crate) mod tests {
         let device = state
             .pair_device(&link.id, &keys, Some(" Pixel "), NOW)
             .unwrap();
-        assert_eq!(device.label.as_deref(), Some("Pixel"));
+        assert_eq!(
+            device.label.as_deref(),
+            Some("Link"),
+            "the creator's label wins"
+        );
         assert_eq!(device.scopes, vec!["orchestration:read".to_owned()]);
         assert_eq!(
             state.pair_device(&link.id, &client_keys(), None, NOW),
             Err(PairError::LinkGone)
         );
-        assert_eq!(state.mailbox(&topic, NOW), None);
+        assert_eq!(state.mailbox(&topic, FrameSource::Ntfy, NOW), None);
         let device_topic = mailbox_topic("test", &device.mailbox);
         assert_eq!(
-            state.mailbox(&device_topic, NOW),
+            state.mailbox(&device_topic, FrameSource::Ntfy, NOW),
             Some(MailboxKind::Device {
                 session_id: device.session_id.clone()
             })
@@ -749,15 +818,15 @@ pub(crate) mod tests {
         assert!(state.bootstrap_allowed(NOW + 3_000));
         let topic = mailbox_topic("test", &device.mailbox);
         assert_eq!(
-            state.mailbox(&topic, NOW + 3_000),
+            state.mailbox(&topic, FrameSource::Ntfy, NOW + 3_000),
             Some(MailboxKind::Revoked {
                 session_id: device.session_id.clone()
             })
         );
         // Retention ends at the device's expiry when that is sooner.
         let ends = NOW + 1_000 + DEVICE_TTL_MS;
-        assert!(state.mailbox(&topic, ends - 1).is_some());
-        assert_eq!(state.mailbox(&topic, ends), None);
+        assert!(state.mailbox(&topic, FrameSource::Ntfy, ends - 1).is_some());
+        assert_eq!(state.mailbox(&topic, FrameSource::Ntfy, ends), None);
         assert!(state.prune(ends));
         assert!(state.device(&device.session_id).is_none());
     }
@@ -784,27 +853,261 @@ pub(crate) mod tests {
         assert!(state.bootstrap_allowed(NOW));
     }
 
+    fn encode(data: &StateData) -> serde_json::Value {
+        serde_json::to_value(data).unwrap()
+    }
+
+    fn decode(value: &serde_json::Value) -> Result<Decoded, Undecodable> {
+        State::decode(&serde_json::to_vec(value).unwrap())
+    }
+
     #[test]
-    fn invalid_records_are_refused() {
+    fn an_invalid_record_is_dropped_and_the_keys_stay() {
         let mut state = state();
-        let device = paired(&mut state, Subject::Device, &["orchestration:read"]);
-        let good = state.data.clone();
-        assert!(State::from_data(good.clone()).is_ok());
+        let kept = paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let doomed = paired(&mut state, Subject::Device, &["orchestration:read"]);
+        let good = encode(&state.data);
+        let decoded = decode(&good).unwrap();
+        assert!(decoded.dropped.is_empty());
+        assert_eq!(decoded.state.data, state.data);
+
+        for (path, value) in [
+            (
+                "kid",
+                json!("rtc1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+            ),
+            ("scopes", json!(["review:write"])),
+            ("label", json!("a\u{202E}b")),
+            ("createdAt", json!("yesterday")),
+        ] {
+            let mut bad = good.clone();
+            bad["devices"][1][path] = value;
+            let decoded = decode(&bad).unwrap();
+            assert_eq!(decoded.dropped.len(), 1, "{path}");
+            assert_eq!(decoded.state.keys.public, state.keys.public);
+            assert_eq!(decoded.state.data.devices, vec![kept.clone()]);
+        }
+        let _ = doomed;
+
         let mut bad = good.clone();
-        bad.devices[0].kid = "rtc1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".into();
-        assert_eq!(State::from_data(bad).err(), Some(InvalidState::Record));
+        bad["settings"]["ntfyUrl"] = json!("ftp://example.org");
+        bad["settings"]["topicPrefix"] = json!("ok");
+        let decoded = decode(&bad).unwrap();
+        assert_eq!(
+            decoded.dropped,
+            vec!["settings.ntfyUrl was invalid and was cleared".to_owned()]
+        );
+        assert_eq!(decoded.state.data.settings.topic_prefix, "ok");
+        assert_eq!(decoded.state.data.devices.len(), 2);
+    }
+
+    #[test]
+    fn a_newer_state_is_refused_not_reset() {
+        let mut state = state();
+        paired(&mut state, Subject::Device, &["orchestration:read"]);
+        state.data.imported = Some(Imported {
+            keys_from: "/x".into(),
+            at: NOW,
+        });
+        let good = encode(&state.data);
+        let newer = |edit: &dyn Fn(&mut serde_json::Value)| {
+            let mut value = good.clone();
+            edit(&mut value);
+            match decode(&value) {
+                Err(Undecodable::Newer(detail)) => detail,
+                Err(other) => panic!("{other:?}"),
+                Ok(_) => panic!("accepted"),
+            }
+        };
+        assert_eq!(newer(&|v| v["v"] = json!(2)), "state version 2");
+        assert_eq!(newer(&|v| v["later"] = json!(1)), "unknown field later");
+        assert_eq!(
+            newer(&|v| v["keys"]["sig"]["alg"] = json!("ES384")),
+            "unknown field keys.sig.alg"
+        );
+        assert_eq!(
+            newer(&|v| v["settings"]["turnUrl"] = json!("turn:x")),
+            "unknown field settings.turnUrl"
+        );
+        assert_eq!(
+            newer(&|v| v["devices"][0]["platform"] = json!("ios")),
+            "unknown field devices[0].platform"
+        );
+        assert_eq!(
+            newer(&|v| v["imported"]["by"] = json!("x")),
+            "unknown field imported.by"
+        );
+    }
+
+    #[test]
+    fn only_a_non_state_or_bad_keys_is_corrupt() {
+        let state = state();
+        let good = encode(&state.data);
+        let corrupt =
+            |value: serde_json::Value| matches!(decode(&value), Err(Undecodable::Corrupt));
+        assert!(matches!(
+            State::decode(b"not json"),
+            Err(Undecodable::Corrupt)
+        ));
+        assert!(corrupt(json!({})));
+        assert!(corrupt(json!([])));
         let mut bad = good.clone();
-        bad.devices[0].scopes = vec!["review:write".into()];
-        assert_eq!(State::from_data(bad).err(), Some(InvalidState::Record));
+        bad["v"] = json!(0);
+        assert!(corrupt(bad));
         let mut bad = good.clone();
-        bad.devices[0].label = Some("a\u{202E}b".into());
-        assert_eq!(State::from_data(bad).err(), Some(InvalidState::Record));
+        bad["keys"]["sig"]["d"] = good["keys"]["kem"]["d"].clone();
+        assert!(corrupt(bad));
         let mut bad = good.clone();
-        bad.v = 2;
-        assert_eq!(State::from_data(bad).err(), Some(InvalidState::Version));
-        let mut bad = good;
-        bad.keys.sig.d = bad.keys.kem.d.clone();
-        assert_eq!(State::from_data(bad).err(), Some(InvalidState::Keys));
-        let _ = device;
+        bad["environmentId"] = json!(" ");
+        assert!(corrupt(bad));
+        let mut bad = good.clone();
+        bad["devices"] = json!({});
+        assert!(corrupt(bad));
+        // Optional parts left out still decode.
+        let mut sparse = good;
+        let top = sparse.as_object_mut().unwrap();
+        top.remove("imported");
+        top.remove("nodeKeyFilePending");
+        top["settings"] = json!({ "topicPrefix": "abc" });
+        let decoded = decode(&sparse).unwrap();
+        assert!(decoded.dropped.is_empty());
+        assert_eq!(decoded.state.data.settings.topic_prefix, "abc");
+        assert_eq!(decoded.state.data.settings.stun_url, DEFAULT_STUN_URL);
+    }
+
+    #[test]
+    fn debug_shows_no_secret() {
+        let mut state = state();
+        state.data.settings.ntfy_token = "tk_secret_token".into();
+        let (link, code) = state
+            .create_link(
+                Subject::Device,
+                None,
+                scopes::normalize(&["orchestration:read"]).unwrap(),
+                600_000,
+                "admin",
+                NOW,
+            )
+            .unwrap();
+        let text = format!("{:?} {:?}", state.data, link);
+        for secret in [
+            "tk_secret_token",
+            link.psk.as_str(),
+            state.data.keys.sig.d.as_str(),
+            state.data.keys.kem.d.as_str(),
+            code.as_str(),
+        ] {
+            assert!(!text.contains(secret), "{secret}");
+        }
+        assert!(text.contains("ntfy_token_set: true"));
+    }
+
+    #[test]
+    fn an_open_link_locks_the_prefix() {
+        let mut state = state();
+        assert!(!state.topic_prefix_locked(NOW));
+        let scopes = scopes::normalize(&["orchestration:read"]).unwrap();
+        let (link, _) = state
+            .create_link(
+                Subject::Desktop,
+                None,
+                scopes.clone(),
+                600_000,
+                "bootstrap",
+                NOW,
+            )
+            .unwrap();
+        assert!(
+            !state.topic_prefix_locked(NOW),
+            "desktop links use no ntfy topic"
+        );
+        state.revoke_link(&link.id);
+        let (link, _) = state
+            .create_link(Subject::Device, None, scopes, 600_000, "admin", NOW)
+            .unwrap();
+        assert!(state.topic_prefix_locked(NOW));
+        assert!(!state.topic_prefix_locked(link.expires_at));
+        state.revoke_link(&link.id);
+        assert!(!state.topic_prefix_locked(NOW));
+    }
+
+    #[test]
+    fn the_link_label_wins_over_the_offer() {
+        let mut state = state();
+        let scopes = scopes::normalize(&["orchestration:read"]).unwrap();
+        let (named, _) = state
+            .create_link(
+                Subject::Device,
+                Some("Ana's phone".into()),
+                scopes.clone(),
+                600_000,
+                "admin",
+                NOW,
+            )
+            .unwrap();
+        let device = state
+            .pair_device(&named.id, &client_keys(), Some("Desktop"), NOW)
+            .unwrap();
+        assert_eq!(device.label.as_deref(), Some("Ana's phone"));
+        let (unnamed, _) = state
+            .create_link(Subject::Device, None, scopes, 600_000, "admin", NOW)
+            .unwrap();
+        let device = state
+            .pair_device(&unnamed.id, &client_keys(), Some(" Pixel "), NOW)
+            .unwrap();
+        assert_eq!(device.label.as_deref(), Some("Pixel"));
+    }
+
+    #[test]
+    fn pairing_refuses_a_point_off_the_curve() {
+        let mut state = state();
+        let scopes = scopes::normalize(&["orchestration:read"]).unwrap();
+        let (link, _) = state
+            .create_link(Subject::Device, None, scopes, 600_000, "admin", NOW)
+            .unwrap();
+        let keys = client_keys();
+        let mut kem = b64url_decode(&keys.kem).unwrap();
+        kem[96] ^= 1;
+        let bad = PublicKeys {
+            sig: keys.sig,
+            kem: b64url_encode(&kem),
+        };
+        assert_eq!(
+            state.pair_device(&link.id, &bad, None, NOW),
+            Err(PairError::Keys)
+        );
+        assert!(state.link(&link.id).is_some(), "the link stays usable");
+    }
+
+    #[test]
+    fn ntfy_frames_never_reach_desktop_mailboxes() {
+        let mut state = state();
+        let desktop = paired(&mut state, Subject::Desktop, scopes::GRANT_SCOPES);
+        let scopes = scopes::normalize(&["orchestration:read"]).unwrap();
+        let (bootstrap, _) = state
+            .create_link(Subject::Desktop, None, scopes, 600_000, "bootstrap", NOW)
+            .unwrap();
+        let local = |id: &str| mailbox_topic(LOCAL_TOPIC_PREFIX, id);
+        // No prefix configured: nothing over ntfy, the local transport still works.
+        assert_eq!(
+            state.mailbox(&local(&desktop.mailbox), FrameSource::Ntfy, NOW),
+            None
+        );
+        assert!(
+            state
+                .mailbox(&local(&desktop.mailbox), FrameSource::Local, NOW)
+                .is_some()
+        );
+        assert!(
+            state
+                .mailbox(&local(&bootstrap.mailbox), FrameSource::Local, NOW)
+                .is_some()
+        );
+        state.data.settings.topic_prefix = "test".into();
+        let topic = |id: &str| mailbox_topic("test", id);
+        for id in [&desktop.mailbox, &bootstrap.mailbox] {
+            assert_eq!(state.mailbox(&topic(id), FrameSource::Ntfy, NOW), None);
+            assert!(state.mailbox(&topic(id), FrameSource::Local, NOW).is_some());
+        }
     }
 }

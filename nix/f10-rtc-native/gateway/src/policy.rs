@@ -6,6 +6,8 @@
 use std::io::{self, Read};
 use std::path::Path;
 
+use crate::signaling::payload::js_trim;
+
 pub const POLICY_PATH: &str = "/etc/t3code/policy.json";
 const MAX_POLICY_BYTES: u64 = 1 << 20;
 const CLIENTS: &[&str] = &["desktop", "local-browser", "remote"];
@@ -71,7 +73,7 @@ impl Policy {
         if document.get("schemaVersion")?.as_u64()? != 1 {
             return None;
         }
-        let organization = document.get("organization")?.as_str()?.trim();
+        let organization = js_trim(document.get("organization")?.as_str()?);
         if organization.is_empty() {
             return None;
         }
@@ -137,6 +139,8 @@ mod tests {
             r#"{"organization":"Example"}"#,
             r#"{"schemaVersion":2,"organization":"Example"}"#,
             r#"{"schemaVersion":1,"organization":"  "}"#,
+            // JS `trim` drops U+FEFF too (Rust's `trim` doesn't), as Node's reader does.
+            "{\"schemaVersion\":1,\"organization\":\"\u{FEFF}\"}",
             r#"{"schemaVersion":1,"organization":"E","limits":[]}"#,
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":[]}}"#,
             r#"{"schemaVersion":1,"organization":"E","limits":{"clients":["remote","phone"]}}"#,

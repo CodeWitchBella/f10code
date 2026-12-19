@@ -2,6 +2,10 @@
 //! decision (a restart reopens the 60 s window). When full it refuses rather than evicting, since
 //! evicting would reopen a replay; each signer (`kid`) gets at most `per_kid` of it, so one paired
 //! or revoked device can't fill it for the others. Port of `makeReplayWindow` in protocol.ts.
+//!
+//! [`ReplayWindows`] keeps pair-offers apart: their `kid` comes from keys the sender just made up,
+//! so the per-kid share doesn't bound them. They get their own small window, shared per pairing
+//! link, and can never use up the room paired devices need to reconnect.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -10,6 +14,9 @@ use super::frames::Reason;
 
 pub const CAPACITY: usize = 10_000;
 pub const PER_KID: usize = 64;
+/// Pair-offers per open pairing link in a window, and their total (one share per open link).
+pub const PAIR_OFFERS_PER_LINK: usize = 64;
+pub const PAIR_OFFER_CAPACITY: usize = crate::store::MAX_OPEN_PAIRING_LINKS * PAIR_OFFERS_PER_LINK;
 
 struct Entry {
     seq: u64,
@@ -114,6 +121,46 @@ impl ReplayWindow {
     }
 }
 
+/// Who a verified message's nonce is charged to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signer<'a> {
+    /// An `offer` (or an answer a client checks): the stored device key's `kid`.
+    Device { kid: &'a str },
+    /// A `pair-offer`: the pairing link it arrived for, whatever keys it carries.
+    Pairing { link_id: &'a str },
+}
+
+/// The gateway's two windows: device traffic and pair-offers never share capacity.
+pub struct ReplayWindows {
+    devices: ReplayWindow,
+    pairing: ReplayWindow,
+}
+
+impl Default for ReplayWindows {
+    fn default() -> Self {
+        Self {
+            devices: ReplayWindow::default(),
+            pairing: ReplayWindow::new(PAIR_OFFER_CAPACITY, PAIR_OFFERS_PER_LINK),
+        }
+    }
+}
+
+impl ReplayWindows {
+    /// [`ReplayWindow::accept`] in the signer's window.
+    pub fn accept(
+        &mut self,
+        signer: Signer<'_>,
+        nonce: &str,
+        iat: u64,
+        now_ms: u64,
+    ) -> Result<(), Reason> {
+        match signer {
+            Signer::Device { kid } => self.devices.accept(kid, nonce, iat, now_ms),
+            Signer::Pairing { link_id } => self.pairing.accept(link_id, nonce, iat, now_ms),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,6 +225,53 @@ mod tests {
             Err(Reason::ReplayWindowFull)
         );
         window.accept("b", "n3", NOW, NOW).unwrap();
+    }
+
+    #[test]
+    fn pair_offers_cannot_crowd_out_reconnects() {
+        let mut windows = ReplayWindows::default();
+        let link = Signer::Pairing { link_id: "link-a" };
+        for index in 0..PAIR_OFFERS_PER_LINK {
+            windows
+                .accept(link, &format!("p{index}"), NOW, NOW)
+                .unwrap();
+        }
+        // Fresh keys per offer don't help: the share is the link's.
+        assert_eq!(
+            windows.accept(link, "one more", NOW, NOW),
+            Err(Reason::ReplayWindowFull)
+        );
+        for link_index in 1..crate::store::MAX_OPEN_PAIRING_LINKS {
+            let link_id = format!("link-{link_index}");
+            for index in 0..PAIR_OFFERS_PER_LINK {
+                windows
+                    .accept(
+                        Signer::Pairing { link_id: &link_id },
+                        &format!("q{link_index}-{index}"),
+                        NOW,
+                        NOW,
+                    )
+                    .unwrap();
+            }
+        }
+        assert_eq!(
+            windows.accept(
+                Signer::Pairing {
+                    link_id: "link-new"
+                },
+                "x",
+                NOW,
+                NOW
+            ),
+            Err(Reason::ReplayWindowFull)
+        );
+        windows
+            .accept(Signer::Device { kid: "rtc1:device" }, "d1", NOW, NOW)
+            .unwrap();
+        assert_eq!(
+            windows.accept(Signer::Device { kid: "rtc1:device" }, "d1", NOW, NOW),
+            Err(Reason::Replay)
+        );
     }
 
     #[test]
