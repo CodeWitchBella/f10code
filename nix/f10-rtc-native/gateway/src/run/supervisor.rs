@@ -2,7 +2,7 @@
 //! SIGKILL by the PID captured at spawn; backoff 1 s doubling to 30 s; three deaths within 30 s of
 //! their start mean `node_crash_loop` until a run lasts 30 s. A launcher that exits with
 //! [`RELINK_EXIT_CODE`] wants a fresh link at once (one link per Node, S13): no backoff, at most
-//! [`MAX_RELINKS`] a minute. The fence (S14) wraps this spawn.
+//! [`MAX_RELINKS`] a minute. The fence (design §9) wraps this spawn.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -12,6 +12,9 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
+
+use crate::fence::Fence;
+use crate::fence::pasta::Pasta;
 
 pub const LINK_FD_ENV: &str = "F10_GATEWAY_FD";
 pub const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -36,6 +39,8 @@ pub struct NodeCommand {
     pub pass_fds: Vec<RawFd>,
     /// Node's RLIMIT_NOFILE soft limit, as the gateway was started with (it raises its own).
     pub nofile_soft: Option<libc::rlim_t>,
+    /// Applied around every spawn (design §9).
+    pub fence: Fence,
 }
 
 struct Running {
@@ -49,6 +54,8 @@ struct Running {
     term_at: Option<Instant>,
     /// The gateway stopped it (fault, shutdown): its exit code means nothing.
     stopping: bool,
+    /// Node's network; stopped when this run is dropped (Node reaped).
+    _pasta: Option<Pasta>,
 }
 
 pub struct Supervisor {
@@ -81,6 +88,13 @@ impl Supervisor {
         self.running.as_ref().map(|r| r.child.id())
     }
 
+    /// The pasta attached to the running Node (servers).
+    pub fn pasta_pid(&self) -> Option<i32> {
+        self.running
+            .as_ref()
+            .and_then(|r| r._pasta.as_ref().map(Pasta::pid))
+    }
+
     /// Three quick deaths in a row, and no run has lasted [`STABLE_RUN`] since.
     pub fn crash_loop(&self) -> bool {
         self.quick_deaths >= CRASH_LOOP_DEATHS
@@ -106,13 +120,30 @@ impl Supervisor {
         let nofile = self.command.nofile_soft;
         // SAFETY: getpid has no preconditions.
         let parent = unsafe { libc::getpid() };
-        // SAFETY: only async-signal-safe calls (dup2, fcntl, close_range, prctl, getppid, kill,
-        // setrlimit) between fork and exec.
+        let fence = self.command.fence.prepare()?;
+        let steps = fence.child();
+        // SAFETY: only async-signal-safe calls (dup2, fcntl, close_range, prctl, getppid,
+        // setrlimit, and the fence's raw syscalls on prebuilt buffers) between fork and exec.
         unsafe {
-            command.pre_exec(move || child_setup(node_end, link_fd, &keep, nofile, parent));
+            command.pre_exec(move || {
+                steps.enter(parent)?;
+                child_setup(node_end, link_fd, &keep, nofile, parent)?;
+                steps.seal()
+            });
         }
-        let child = command.spawn()?;
+        let spawned = command.spawn();
         drop(theirs);
+        let pasta = fence.finish();
+        let child = spawned?;
+        let pasta = match pasta {
+            Ok(pasta) => pasta,
+            Err(error) => {
+                let mut child = child;
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
         let pidfd = pidfd_open(child.id());
         self.running = Some(Running {
             child,
@@ -121,6 +152,7 @@ impl Supervisor {
             kill_at: None,
             term_at: None,
             stopping: false,
+            _pasta: pasta,
         });
         self.starts += 1;
         Ok(ours)
@@ -301,7 +333,7 @@ fn child_setup(
     }
     // SAFETY: getppid has no preconditions. The gateway died before the prctl took effect.
     if unsafe { libc::getppid() } != parent {
-        return Err(io::Error::other("the gateway exited"));
+        return Err(io::Error::from_raw_os_error(libc::ESRCH));
     }
     if let Some(soft) = nofile {
         let mut limit = libc::rlimit {
@@ -368,6 +400,7 @@ mod tests {
             link_fd: 8,
             pass_fds: Vec::new(),
             nofile_soft: None,
+            fence: Fence::none(),
         })
     }
 
