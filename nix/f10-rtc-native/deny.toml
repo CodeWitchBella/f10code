@@ -1,13 +1,20 @@
-# cargo-deny for what the mobile library links (dev-dependencies excluded): licences, bans and
-# sources. Advisories come from cargo-audit on Cargo.lock (nix/flake.nix), which also covers the
-# dev-dependencies.
+# cargo-deny for what the mobile library and the gateway link (dev-dependencies excluded): licences,
+# bans and sources. Advisories come from cargo-audit on Cargo.lock (nix/flake.nix), which also covers
+# the dev-dependencies.
 
 [graph]
-targets = ["aarch64-linux-android", "x86_64-linux-android", "x86_64-unknown-linux-gnu"]
+targets = [
+  "aarch64-linux-android",
+  "x86_64-linux-android",
+  "x86_64-unknown-linux-gnu",
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+]
 exclude-dev = true
 
 [licenses]
-allow = ["MIT", "Apache-2.0", "ISC", "BSD-3-Clause", "Unicode-3.0"]
+# CDLA-Permissive-2.0: webpki-roots (Mozilla's root list, for ntfy over HTTPS).
+allow = ["MIT", "Apache-2.0", "ISC", "BSD-3-Clause", "Unicode-3.0", "CDLA-Permissive-2.0"]
 confidence-threshold = 0.9
 
 [bans]

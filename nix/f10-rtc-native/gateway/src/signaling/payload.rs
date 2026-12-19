@@ -1,0 +1,1 @@
+//! Signaling payload JSON (serde).
