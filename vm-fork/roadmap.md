@@ -105,6 +105,10 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   downloaded" (Piper's row does show one).
 - **Relative files 404 in an HTML preview opened from a draft thread** (CSS, images, scripts), over
   direct HTTP too: the absolute path gets a single-file asset token, so sibling files aren't served.
+- **Cookie pairing prints a token in a custom-scheme app link.** `f10 pair` and startup access print
+  `f10code://pair?pairingUrl=…` with the pairing token (`apps/server/src/cli/pair.ts`,
+  `startupAccess.ts`); any phone app registering `f10code` can intercept it and pair as a device.
+  RTC links never use custom schemes. Found in the phase-5 attack pass (2026-12-19).
 
 ## Speed, last
 
