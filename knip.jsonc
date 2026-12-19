@@ -58,6 +58,8 @@
         "src/bin.ts!",
         "src/claude-history-worker.ts!",
         "scripts/cli.ts",
+        // The skill scripts (rtc-up.sh, pair-client.sh) run it.
+        "scripts/dev-gateway-state.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
         "scripts/update-test-shard-weights.ts",
