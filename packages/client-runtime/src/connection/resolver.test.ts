@@ -61,6 +61,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly credentials?: ReadonlyArray<readonly [string, ConnectionCredential]>;
   readonly authorizeBearer?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeBearer"];
   readonly primaryBearerToken?: string;
+  readonly primaryRtc?: ClientCapabilities.PrimaryEnvironmentRtc["Service"];
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
   readonly descriptorProtocolVersion?: number | null | undefined;
   readonly rtcKeys?: ReadonlyArray<readonly [string, RtcKeys]>;
@@ -170,6 +171,9 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
     ),
     Layer.succeed(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, remote),
     Layer.succeed(ClientCapabilities.SshEnvironmentGateway, ssh),
+    options?.primaryRtc === undefined
+      ? Layer.empty
+      : Layer.succeed(ClientCapabilities.PrimaryEnvironmentRtc, options.primaryRtc),
   );
 
   return Effect.succeed(ConnectionResolver.layer.pipe(Layer.provide(layerDependencies)));
@@ -326,6 +330,61 @@ describe("ConnectionResolver", () => {
 
       expect(error).toMatchObject({ reason: "unsupported" });
       expect(error.message).toContain("Update T3 Code on Compatible environment");
+    }),
+  );
+
+  it.effect("dials the desktop's primary over its local transport, and nothing else does", () =>
+    Effect.gen(function* () {
+      const keys = yield* generateRtcKeys();
+      const reads: Array<string> = [];
+      const pins = {
+        mailbox: `f10-in-test-${"M".repeat(22)}`,
+        keys: keys.publicKeys,
+        clientKid: keys.kid,
+      } as const;
+      const primaryRtc = ClientCapabilities.PrimaryEnvironmentRtc.of({
+        credentials: Effect.sync(() => {
+          reads.push("credentials");
+          return { pins, keys };
+        }),
+        signaling: { local: true, exchange: () => Effect.die("unused") },
+        onDialError: () => undefined,
+      });
+      const connectionId = rtcConnectionId(ENVIRONMENT_ID);
+      const requests: Array<string> = [];
+      const broker = yield* ConnectionResolver.ConnectionResolver.pipe(
+        Effect.provide(
+          yield* makeDependencies({ primaryRtc, rtcKeys: [[connectionId, keys]], requests }),
+        ),
+      );
+
+      // A saved RTC route keeps its own (ntfy) signaling and never reads the window's credentials.
+      const route = new RtcConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        connectionId,
+      });
+      const profile = new RtcConnectionProfile({
+        connectionId,
+        environmentId: ENVIRONMENT_ID,
+        label: "Desk",
+        rtc: { ...pins, nt: "https://ntfy.example.test" },
+      });
+      yield* broker.prepare(catalogEntry(route, Option.some(profile)));
+      expect(reads).toEqual([]);
+
+      const target = new PrimaryConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Local environment",
+        httpBaseUrl: "https://rtc.invalid/",
+        wsBaseUrl: "wss://rtc.invalid/",
+      });
+      const prepared = yield* broker.prepare(catalogEntry(target));
+      expect(reads).toEqual(["credentials"]);
+      expect(requests).toEqual([]);
+      expect(prepared).toMatchObject({ http: "unavailable", httpAuthorization: null, target });
+      expect(prepared.descriptor).toBeUndefined();
+      expect(prepared.rtcHttp).toBeDefined();
     }),
   );
 

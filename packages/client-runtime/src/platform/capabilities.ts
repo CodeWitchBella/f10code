@@ -9,6 +9,9 @@ import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
 import type { ConnectionAttemptError } from "../connection/model.ts";
+import type { RtcDialError, RtcSignalingTransport } from "../rtc/dialer.ts";
+import type { RtcEnvironmentPins } from "@t3tools/contracts";
+import type { RtcKeys } from "@t3tools/shared/rtc/protocol";
 
 export interface PreparedSshEnvironment {
   readonly bootstrap: DesktopSshEnvironmentBootstrap;
@@ -46,6 +49,24 @@ export class PrimaryEnvironmentAuth extends Context.Service<
     readonly bearerToken: Effect.Effect<Option.Option<string>, ConnectionAttemptError>;
   }
 >()("@t3tools/client-runtime/platform/capabilities/PrimaryEnvironmentAuth") {}
+
+/**
+ * The desktop window's own environment runs under its gateway: the primary dials it over WebRTC,
+ * signaled through the desktop app. Only the platform provides this, so no pairing link or saved
+ * route can choose the local transport.
+ */
+export class PrimaryEnvironmentRtc extends Context.Service<
+  PrimaryEnvironmentRtc,
+  {
+    /** From the window's bootstrap pairing. */
+    readonly credentials: Effect.Effect<
+      { readonly pins: RtcEnvironmentPins; readonly keys: RtcKeys },
+      ConnectionAttemptError
+    >;
+    readonly signaling: RtcSignalingTransport;
+    readonly onDialError: (error: RtcDialError) => void;
+  }
+>()("@t3tools/client-runtime/platform/capabilities/PrimaryEnvironmentRtc") {}
 
 export class SshEnvironmentGateway extends Context.Service<
   SshEnvironmentGateway,

@@ -300,7 +300,8 @@ export type RtcPairingLinkFragment = typeof RtcPairingLinkFragment.Type;
 
 /** Public pins a client saves for an RTC environment. Its private keys stay in IndexedDB. */
 export const RtcEnvironmentPins = Schema.Struct({
-  nt: RtcNtfyUrl,
+  /** Absent for the desktop window's own environment, which it signals over IPC. */
+  nt: Schema.optionalKey(RtcNtfyUrl),
   /** Device mailbox from the pair answer. */
   mailbox: RtcMailboxTopic,
   /** The environment's keys, pinned from the pairing link. */

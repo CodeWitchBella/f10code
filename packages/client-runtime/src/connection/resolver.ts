@@ -3,6 +3,7 @@ import { translatableDetail } from "../errors/translatable.ts";
 import type {
   AuthClientPresentationMetadata,
   ExecutionEnvironmentDescriptor,
+  RtcEnvironmentPins,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -57,7 +58,13 @@ import {
 } from "./compatibility.ts";
 import { credentialConnectionId } from "./routes.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
-import { makeRtcWebSocket, RTC_SOCKET_OPEN_TIMEOUT } from "../rtc/dialer.ts";
+import {
+  makeRtcWebSocket,
+  RTC_SOCKET_OPEN_TIMEOUT,
+  type RtcDialError,
+  type RtcSignalingTransport,
+} from "../rtc/dialer.ts";
+import type { RtcKeys } from "@t3tools/shared/rtc/protocol";
 import { rtcKeysMissingError, rtcUnsupportedError } from "../rtc/failures.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { makeRtcHttpLink, RtcHttpBridge } from "../rtc/httpLink.ts";
@@ -149,9 +156,22 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
 
+  const localRtc = yield* Effect.serviceOption(ClientCapabilities.PrimaryEnvironmentRtc);
+  const prepareRtc = yield* makeRtcPreparer();
+
   return Effect.fn("clientRuntime.connection.broker.primary")(function* (
     target: PrimaryConnectionTarget,
   ) {
+    if (Option.isSome(localRtc)) {
+      const { pins, keys } = yield* localRtc.value.credentials;
+      return yield* prepareRtc({
+        target,
+        pins,
+        keys,
+        signaling: localRtc.value.signaling,
+        onDialError: localRtc.value.onDialError,
+      });
+    }
     const bearerToken = yield* auth.bearerToken;
     if (Option.isNone(bearerToken)) {
       return {
@@ -303,8 +323,8 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
   });
 });
 
-const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(function* () {
-  const keyStore = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
+/** What every RTC route prepares once it has pins and keys, whatever carries its signaling. */
+const makeRtcPreparer = Effect.fn("clientRuntime.connection.broker.makeRtcPreparer")(function* () {
   const peers = yield* Effect.serviceOption(RtcPeerFactory);
   const dialGate = yield* Effect.serviceOption(RtcDialGate);
   const httpBridge = yield* Effect.serviceOption(RtcHttpBridge);
@@ -312,7 +332,77 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
   const crypto = yield* RtcCrypto;
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const httpClient = yield* HttpClient.HttpClient;
+
+  return Effect.fn("clientRuntime.connection.broker.prepareRtc")(function* <
+    T extends PreparedConnection["target"],
+  >(input: {
+    readonly target: T;
+    readonly pins: RtcEnvironmentPins;
+    readonly keys: RtcKeys;
+    readonly signaling?: RtcSignalingTransport;
+    readonly saveStun?: (stun: string | undefined) => Effect.Effect<void>;
+    readonly onDialError?: (error: RtcDialError) => void;
+  }) {
+    const { target } = input;
+    if (Option.isNone(peers)) return yield* rtcUnsupportedError();
+    const base = Context.make(RtcPeerFactory, peers.value).pipe(
+      Context.add(HttpClient.HttpClient, httpClient),
+      Context.add(RtcCrypto, crypto),
+    );
+    const context = Option.isSome(dialGate) ? Context.add(base, RtcDialGate, dialGate.value) : base;
+    const socketUrl = new URL("/ws", RTC_HTTP_BASE_URL.replace(/^https:/, "wss:"));
+    appendClientConnectionParams(
+      socketUrl,
+      presentation.metadata,
+      undefined,
+      yield* readClientOwnerParams,
+    );
+    const httpBaseUrl = Option.match(httpBridge, {
+      onNone: () => RTC_HTTP_BASE_URL,
+      onSome: (bridge) => bridge.baseUrl(target.environmentId),
+    });
+    const http = makeRtcHttpLink({
+      environmentId: target.environmentId,
+      baseUrl: httpBaseUrl,
+      bridge: httpBridge,
+    });
+    return {
+      environmentId: target.environmentId,
+      label: target.label,
+      httpBaseUrl,
+      socketUrl: socketUrl.toString(),
+      httpAuthorization: null,
+      // Until the supervisor sees the link ready.
+      http: "unavailable",
+      rtcHttp: http.link,
+      socketTransport: {
+        webSocketConstructor: (url) =>
+          makeRtcWebSocket(
+            context,
+            {
+              environmentId: target.environmentId,
+              pins: input.pins,
+              keys: input.keys,
+              query: new URL(url).search.replace(/^\?/, ""),
+              ...(input.signaling === undefined ? {} : { signaling: input.signaling }),
+              ...(input.saveStun === undefined ? {} : { saveStun: input.saveStun }),
+              ...(input.onDialError === undefined ? {} : { onDialError: input.onDialError }),
+            },
+            http.attach,
+          ),
+        // A gated dial is held in the background and times out each foreground try itself.
+        openTimeout: Option.isSome(dialGate) ? Duration.infinity : RTC_SOCKET_OPEN_TIMEOUT,
+      },
+      target,
+    } satisfies PreparedConnection;
+  });
+});
+
+const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(function* () {
+  const keyStore = yield* Effect.serviceOption(RtcClientKeyStore.RtcClientKeyStore);
+  const peers = yield* Effect.serviceOption(RtcPeerFactory);
   const profiles = yield* ConnectionProfileStore.ConnectionProfileStore;
+  const prepare = yield* makeRtcPreparer();
 
   return Effect.fn("clientRuntime.connection.broker.rtc")(function* (
     entry: ConnectionCatalogEntry & { readonly target: RtcConnectionTarget },
@@ -362,18 +452,6 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
     if (Option.isNone(keys) || keys.value.kid !== profile.rtc.clientKid) {
       return yield* rtcKeysMissingError();
     }
-    const base = Context.make(RtcPeerFactory, peers.value).pipe(
-      Context.add(HttpClient.HttpClient, httpClient),
-      Context.add(RtcCrypto, crypto),
-    );
-    const context = Option.isSome(dialGate) ? Context.add(base, RtcDialGate, dialGate.value) : base;
-    const socketUrl = new URL("/ws", RTC_HTTP_BASE_URL.replace(/^https:/, "wss:"));
-    appendClientConnectionParams(
-      socketUrl,
-      presentation.metadata,
-      undefined,
-      yield* readClientOwnerParams,
-    );
     // The store, not the registry's entry, has the STUN server earlier answers saved.
     const stored = yield* storedRtcProfile(
       profiles,
@@ -390,42 +468,7 @@ const makeRtcBroker = Effect.fn("clientRuntime.connection.broker.makeRtc")(funct
         ),
       );
     };
-    const httpBaseUrl = Option.match(httpBridge, {
-      onNone: () => RTC_HTTP_BASE_URL,
-      onSome: (bridge) => bridge.baseUrl(target.environmentId),
-    });
-    const http = makeRtcHttpLink({
-      environmentId: target.environmentId,
-      baseUrl: httpBaseUrl,
-      bridge: httpBridge,
-    });
-    return {
-      environmentId: target.environmentId,
-      label: target.label,
-      httpBaseUrl,
-      socketUrl: socketUrl.toString(),
-      httpAuthorization: null,
-      // Until the supervisor sees the link ready.
-      http: "unavailable",
-      rtcHttp: http.link,
-      socketTransport: {
-        webSocketConstructor: (url) =>
-          makeRtcWebSocket(
-            context,
-            {
-              environmentId: target.environmentId,
-              pins,
-              keys: keys.value,
-              query: new URL(url).search.replace(/^\?/, ""),
-              saveStun,
-            },
-            http.attach,
-          ),
-        // A gated dial is held in the background and times out each foreground try itself.
-        openTimeout: Option.isSome(dialGate) ? Duration.infinity : RTC_SOCKET_OPEN_TIMEOUT,
-      },
-      target,
-    } satisfies PreparedConnection;
+    return yield* prepare({ target, pins, keys: keys.value, saveStun });
   });
 });
 
@@ -460,8 +503,7 @@ export const make = Effect.gen(function* () {
       }
     })();
     // The answer's signed `srv` checks compatibility instead: there is no HTTP to ask.
-    if (target._tag === "RtcConnectionTarget")
-      return { prepared: authorized, descriptor: undefined };
+    if (authorized.rtcHttp !== undefined) return { prepared: authorized, descriptor: undefined };
     const { descriptor: authorizedDescriptor, ...prepared } = authorized;
     const descriptor =
       authorizedDescriptor ??

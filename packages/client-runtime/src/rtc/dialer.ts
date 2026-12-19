@@ -10,6 +10,8 @@ import {
   type RtcAnswer,
   type RtcAnswerRefusal,
   type RtcMailboxTopic,
+  type RtcNtfyUrl,
+  type RtcPairingLinkFragment,
   type RtcPairAnswer,
   type RtcPublicKeys,
   type RtcReplyTopic,
@@ -497,7 +499,14 @@ export interface RtcDialInput {
   readonly query: string;
   /** Saves the STUN server a verified answer named, when it differs from the pins'. */
   readonly saveStun?: (stun: string | undefined) => Effect.Effect<void>;
+  /** Told of every failed socket dial, after the dial gave up. */
+  readonly onDialError?: (error: RtcDialError) => void;
 }
+
+const defaultSignaling = (nt: string | undefined) =>
+  nt === undefined
+    ? Effect.fail(new RtcDialError({ reason: "unsupported" }))
+    : Effect.succeed(ntfySignaling({ baseUrl: nt }));
 
 /**
  * `dtls_stalled` dials in a row per environment. One stall is often a lossy path; only a repeat
@@ -523,12 +532,15 @@ const countDtlsStalls = (environmentId: EnvironmentId, error: RtcDialError) => {
  */
 export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) {
   let peer: RtcPeer | undefined;
+  const signaling = input.signaling ?? (yield* defaultSignaling(input.pins.nt));
+  // Both ends are on this machine and use loopback only: a STUN server adds nothing.
+  const usable = (stun: string | undefined) => (signaling.local ? undefined : usableStun(stun));
   const attempt = Effect.fnUntraced(function* (stun: string | undefined) {
     peer?.close();
     peer = yield* createPeer(stun);
     return yield* negotiate({
       environmentId: input.environmentId,
-      signaling: input.signaling ?? ntfySignaling({ baseUrl: input.pins.nt }),
+      signaling,
       mailbox: input.pins.mailbox,
       keys: input.keys,
       query: input.query,
@@ -544,15 +556,15 @@ export const dial = Effect.fn("RtcDialer.dial")(function* (input: RtcDialInput) 
     return input.saveStun(stun);
   };
   return yield* Effect.gen(function* () {
-    const offered = usableStun(input.pins.stun);
+    const offered = usable(input.pins.stun);
     let answer = yield* attempt(offered);
-    const answered = usableStun(answer.stun);
+    const answered = usable(answer.stun);
     yield* save(answered);
     if (answered !== offered) {
       answer = yield* attempt(answered);
-      yield* save(usableStun(answer.stun));
+      yield* save(usable(answer.stun));
     }
-    const stun = usableStun(answer.stun);
+    const stun = usable(answer.stun);
     yield* connect(peer!, answer.sdp).pipe(
       Effect.mapError((error) =>
         error.reason === "peer_failed" && stun === undefined
@@ -641,6 +653,7 @@ export const makeRtcWebSocket = (
         },
         onFailure: (cause) => {
           const error = cause.reasons.find((reason) => reason._tag === "Fail")?.error;
+          if (error?._tag === "RtcDialError") input.onDialError?.(error);
           socket.fail(error ?? peerFailed(), "RTC dial failed");
         },
       }),
@@ -672,7 +685,11 @@ export interface RtcPairing {
  * network path that fails later is a connection failure, not a pairing failure.
  */
 export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
-  readonly link: Extract<RtcPairingLinkParse, { readonly _tag: "Valid" }>;
+  /** A parsed link, or the desktop window's bootstrap link, which has no ntfy server. */
+  readonly link: {
+    readonly fragment: Omit<RtcPairingLinkFragment, "nt"> & { readonly nt?: RtcNtfyUrl };
+    readonly keys: Extract<RtcPairingLinkParse, { readonly _tag: "Valid" }>["keys"];
+  };
   /** From `generateKeys`; the pair-answer binds the new session to their `kid`. */
   readonly keys: RtcKeys;
   readonly query: string;
@@ -683,10 +700,11 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
 }) {
   const { link, keys } = input;
   const { fragment } = link;
+  const signaling = input.signaling ?? (yield* defaultSignaling(fragment.nt));
   const answer = yield* withPeer(undefined, (peer) =>
     negotiate({
       environmentId: fragment.env,
-      signaling: input.signaling ?? ntfySignaling({ baseUrl: fragment.nt }),
+      signaling,
       mailbox: fragment.mb,
       keys,
       query: input.query,
@@ -704,11 +722,11 @@ export const pair = Effect.fn("RtcDialer.pair")(function* (input: {
     }).pipe(Effect.ensuring(Effect.sync(peer.close))),
   );
   if (answer.typ !== "pair-answer") return yield* new RtcDialError({ reason: "peer_failed" });
-  const stun = usableStun(answer.stun);
+  const stun = signaling.local ? undefined : usableStun(answer.stun);
   return {
     environmentId: fragment.env,
     pins: {
-      nt: fragment.nt,
+      ...(fragment.nt === undefined ? {} : { nt: fragment.nt }),
       mailbox: answer.mb,
       keys: { sig: link.keys.sig, kem: link.keys.kem },
       clientKid: keys.kid,
