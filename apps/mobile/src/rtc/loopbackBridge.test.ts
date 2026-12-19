@@ -91,12 +91,14 @@ const settle = async () => {
 describe("loopbackResponseHead", () => {
   const base = `http://127.0.0.1:4100/${SECRET}/`;
 
-  it("drops cookies and sandboxes environment documents without scripts", () => {
+  it("drops cookies and CORS, and sandboxes environment documents without scripts", () => {
     const head = loopbackResponseHead({
       status: 200,
       headers: [
         ["content-type", "image/svg+xml"],
         ["set-cookie", "a=b"],
+        ["access-control-allow-origin", "*"],
+        ["Access-Control-Expose-Headers", "etag"],
         ["cache-control", "max-age=60"],
       ],
       kind: "env",
@@ -110,11 +112,15 @@ describe("loopbackResponseHead", () => {
     });
   });
 
-  it("leaves render grants' CSP to the native bridge", () => {
+  it("leaves render grants' CSP to the native bridge and drops their CORS", () => {
     expect(
       loopbackResponseHead({
         status: 200,
-        headers: [["content-type", "text/html"]],
+        headers: [
+          ["content-type", "text/html"],
+          ["access-control-allow-origin", "*"],
+          ["access-control-allow-methods", "GET"],
+        ],
         kind: "render",
         base,
         path: "/index.html",

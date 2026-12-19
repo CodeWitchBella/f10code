@@ -111,8 +111,13 @@ export function loopbackResponseHead(input: {
   /** Path and query under `base`, starting with `/`. */
   readonly path: string;
 }): { readonly status: number; readonly headers: string } {
+  // The server's wildcard CORS would let any web page read the bridge; only the reader's opaque
+  // origin needs CORS, and it gets its own below.
   const headers = envResponseHeaders(input.headers).filter(
-    ([name, value]) => !/[\r\n]/.test(name) && !/[\r\n]/.test(value),
+    ([name, value]) =>
+      !/[\r\n]/.test(name) &&
+      !/[\r\n]/.test(value) &&
+      !name.toLowerCase().startsWith("access-control-"),
   );
   // 304 answers a revalidation of what the WebView cached; it redirects nowhere.
   if (input.status >= 300 && input.status < 400 && input.status !== 304) {
@@ -129,15 +134,10 @@ export function loopbackResponseHead(input: {
   }
   if (input.kind === "reader") {
     // The sandbox's opaque origin loads module scripts, fonts and the book with CORS.
-    const own = headers.filter(([name]) => name.toLowerCase() !== "access-control-allow-origin");
-    own.push(
+    headers.push(
       ["Access-Control-Allow-Origin", "*"],
       ["Content-Security-Policy", readerCsp(input.base, input.book)],
     );
-    return {
-      status: input.status,
-      headers: own.map(([name, value]) => `${name}: ${value}`).join("\r\n"),
-    };
   }
   return {
     status: input.status,
