@@ -117,6 +117,20 @@ The build then audits Firecracker, `f10-vm-launch` and both sidecars. For the si
 
 To bump one, change the version and source hash in the flake (or `nix flake update` for nixpkgs) and push. Anyone can check a published file: `nix build ./nix#vmlinux` and compare `sha256sum result` with the manifest of that commit's `nix/`. A file with new bytes changes the image's inputs, so every server downloads it again.
 
+### Mobile RTC library
+
+The Android app links the static library that [`prebuilt.json`](../../apps/mobile/modules/f10-rtc/prebuilt.json) pins: the `nixHash` it was built from, the sha256 and size of each ABI's `.zst` archive and of the unpacked `.a`, the C header and `NOTICES.txt`. The module's [`CMakeLists.txt`](../../apps/mobile/modules/f10-rtc/android/CMakeLists.txt) reads its sha256s from that file and fails the build on any mismatch, so there is no second hash to edit. `vp run mobile:rtc-native [abi…]` ([`scripts/mobile-rtc-native.ts`](../../scripts/mobile-rtc-native.ts)) puts the pinned library in `modules/f10-rtc/prebuilt/`, downloaded from `deps/<sha256>/` or else built with Nix and checked against the pin; a native Android build from `vp run mobile:install android` runs it first, unless `F10_RTC_NATIVE_DEV` is set.
+
+After a change under `nix/` that changes the library (its Rust code, `Cargo.lock`, the toolchain, the NDK, nixpkgs):
+
+1. Build and test locally: `nix build ./nix#f10-rtc-native-android`.
+2. Re-pin: `vp run mobile:rtc-native --pin`, then `vp fmt apps/mobile/modules/f10-rtc/prebuilt.json`. It builds the archives and notices with Nix, rewrites `prebuilt.json` and `NOTICES.txt`, and, when CI has already published that `nixHash`, fails unless its sha256s match the local build (a reproducibility check). Commit both files with the `nix/` change.
+3. Push to `main`: **F10 host files** publishes the archives and notices like the other host files. Until it has, `mobile:rtc-native` falls back to the local Nix build. Re-running `--pin` after publishing confirms CI built the same bytes.
+
+`mobile:rtc-native` also refuses when the header or `NOTICES.txt` changed since the pin: re-pin.
+
+For debug builds while working on the library, skip the pin: `nix build ./nix#f10-rtc-native-android --out-link <dir>/result` and set `F10_RTC_NATIVE_DEV=<dir>/result` (or Gradle's `-Pf10RtcNativeDev=`). CMake then links `<result>/lib/<abi>/libf10_rtc_native.a` with `<result>/include`, and release builds refuse it. Rebuild into that out-link after every change and never point it at a store path from an earlier build: an old output's header no longer matches the C++ module, and linking fails with undefined `f10_*` symbols.
+
 ## VM root filesystem
 
 Packaged servers don't build the VM image's `rootfs.ext4`; they download the one CI built from their own guest files (`downloadRootfs` in [`guestImage.ts`](../../packages/vm-firecracker/src/guestImage.ts)), from the bucket's `vm/rootfs/<inputsHash>/`: `rootfs.ext4.zst` and `manifest.json`. `<inputsHash>` is the sha256 of the root filesystem's inputs (`rootfsInputsHash`), the hashes of the files in [`packages/vm-firecracker/image`](../../packages/vm-firecracker/image), so a folder is built once per change to that folder and is never replaced. Dev servers and `vp run vm:image` still build locally.

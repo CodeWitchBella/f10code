@@ -248,6 +248,52 @@ peer.
   that serves another window's loads fails them (a GET retries on another window) instead of
   stalling.
 
+### On mobile
+
+Android runs the same client runtime over a native data-channel library (Rust, str0m; built in
+[`nix/f10-rtc-native`](../../nix/f10-rtc-native), bound through the Nitro module in
+[`apps/mobile/modules/f10-rtc`](../../apps/mobile/modules/f10-rtc)). iOS has the module's vault
+code but no build yet, so its RTC routes report unsupported.
+
+- **Crypto goes through the `RtcCrypto` seam** ([`rtcCrypto.ts`](../../packages/shared/src/rtc/rtcCrypto.ts)).
+  The default is WebCrypto with `@hpke/core`; mobile provides
+  [`nativeRtcCrypto.ts`](../../apps/mobile/src/rtc/nativeRtcCrypto.ts), where keys are opaque
+  `RtcNativeKey` handles in the native vault, addressed by alias. Native private keys are never
+  exported to JS; never add a path that does, and never hand a native key to the WebCrypto
+  provider (it throws `RtcCryptoDefect`). Both providers must stay byte-compatible with the server.
+- **Native loaders reach env HTTP through a loopback bridge, not a worker.** Images, video, PDFs,
+  read-aloud audio and WebViews can only load URLs, so the native library listens on `127.0.0.1`
+  ([`bridge/mod.rs`](../../nix/f10-rtc-native/native/src/bridge/mod.rs), JS side
+  [`loopbackBridge.ts`](../../apps/mobile/src/rtc/loopbackBridge.ts)) and forwards each load to the
+  route's executor. Any app on the phone can reach loopback, so a request needs a registered random
+  secret as its first path segment, the exact `Host`, GET/HEAD and a read-only path; the app's own
+  requests never use it. Secrets are grants: one per environment (`env`), one per HTML render
+  confined to its asset prefix (`render`), and for the EPUB reader a long-lived statics grant plus
+  one per book that only the reader page may read. Only the reader's grants get CORS (its sandbox
+  has an opaque origin); the server's wildcard CORS is stripped everywhere else, or any web page
+  could read the bridge.
+- **The port is held for the process.** The bridge serves only while the app is in the foreground
+  with an RTC route attached. Otherwise it is paused (connections
+  close, new ones are accepted and closed unread) instead of unbinding: another app could bind a
+  freed port and receive the secret URLs that open WebViews and media retries still hold. If the
+  port ever changes anyway, JS drops every secret and routes re-dial.
+- **No bridge URL may leave the app.** `tryOpenExternalUrl`/`tryOpenWebLink` refuse them
+  ([`openExternalUrl.ts`](../../apps/mobile/src/lib/openExternalUrl.ts)), so "Open in browser" is
+  hidden for bridge files; Save/Share copy the bytes instead. Nothing logs paths or secrets.
+- **One bridge owner per JS runtime.** `bridgeStart` is called once per runtime; a start from a new
+  runtime (a reload) unregisters every secret of the old one, so reloads don't exhaust the secret
+  table and the old runtime's in-flight requests end.
+- **Dials happen only in the foreground.** The `RtcDialGate` ([`nativeRtcLayer.ts`](../../apps/mobile/src/rtc/nativeRtcLayer.ts),
+  [`dialInForeground`](../../packages/client-runtime/src/rtc/dialer.ts)) cancels a dial the app
+  leaves for the background and starts a fresh one on return, without counting a failure: iOS
+  suspends a backgrounded app and fails its DTLS handshakes, and Android reports in-app activities
+  (picker, share sheet) as background too. There is no background ntfy listening.
+- **A network change re-dials an RTC route at once** (supervisor, `network-changed`). A path is
+  pinned to the interface it was gathered on and there is no ICE restart, so probing is useless.
+  [`network-state.ts`](../../apps/mobile/src/connection/network-state.ts) settles events and counts
+  only a new network type or interface address set; that fingerprint is a hash of private
+  addresses and must never be logged or sent.
+
 ## Desktop previews tunnel loopback
 
 A desktop webview for a remote environment keeps `localhost` URLs and tunnels loopback connections

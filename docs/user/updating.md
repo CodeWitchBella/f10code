@@ -43,7 +43,7 @@ Open **Settings → Providers** and click **Update now** on individual providers
 ## Mobile updates
 
 - Update connected environments and providers from **Settings → Environments** on mobile.
-- Update the mobile app via the App Store or Google Play (background over-the-air updates apply on next app switch and preserve drafts/queued messages).
+- The F10 Code mobile app isn't published yet, so it has no store or over-the-air updates.
 
 ## Troubleshooting
 

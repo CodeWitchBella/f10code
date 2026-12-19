@@ -6,7 +6,7 @@ Use it when you want remote access without trusting the network or a relay in be
 
 ## What works today
 
-- **Clients**: the desktop app, and the web app when you host it yourself. Not `app.t3.codes`, and not the mobile apps yet.
+- **Clients**: the desktop app, the web app when you host it yourself, and the Android app (see [Mobile](#mobile)). Not `app.t3.codes`, and not the iOS app yet.
 - **Browsers**: Browsers that can report the connection's certificate, such as Chromium-based browsers and current Firefox, also check it against the computer's signed answer. Browsers that can't, such as older Safari, rely on their own certificate check. Files and media load through a service worker that the app installs the first time you connect this way; where a browser can't run one (some private windows, for example), files, browser previews and voice are marked unavailable instead.
 - **Features**: threads, chat, terminals, settings, and everything else that runs over the app's live connection. Also images and attachments, file previews and downloads, uploads, pull request diffs, older messages in long threads, Sharing & access, browser previews, voice input and read aloud, and the device hub, and in the desktop app port forwarding, HTML renders and HTML file previews. Some features aren't available yet: HTML renders and HTML file previews in the web app, MCP apps, and device streams that only offer WebRTC (most simulators stream another way and work). The app marks each of them as not available over this end-to-end encrypted connection.
 - **Networks**: it works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. With a [STUN server](#stun-server) (on by default) it also works when both sides are behind their own home router, as long as each router keeps one public address and port per connection. It does not work behind carrier-grade or "symmetric" NAT (common on mobile networks and some corporate networks) or where outbound UDP is blocked: that needs a relay (TURN), which is not supported yet.
@@ -112,7 +112,7 @@ Open UDP port 3478 and enter `stun:your-host:3478`. Use host networking: port pu
 ## Pair a device
 
 1. On the computer, open **Settings → Sharing & access** and, under **End-to-end encrypted remote access**, choose **Pair a device…**. It is available once signaling is live. Pick the device's access, choose **Create link**, then copy the link or show its QR code. On a headless server, run `t3 pair --rtc`.
-2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
+2. On the device, either paste the link into **Settings → Environments → Add environment** in the desktop app, or open it in a browser (scan the QR code). On a phone, scan or paste it in the app instead ([Mobile](#mobile)). If the link's web app is a server page you aren't signed in to, sign in there first, or use the desktop app.
 3. Check the device name and confirm. Pairing can take up to half a minute. It is done once the computer's signed answer arrives: the device saves the computer and then connects, so a network path that doesn't work shows as a connection problem on the saved computer, not as a failed pairing.
 
 To pair a device again, for example after it was removed, open a new link the same way. If the device already has an encrypted pairing for that computer, it asks before replacing it; the old pairing stays until the computer accepts the new one, and the computer's other routes are kept.
@@ -120,6 +120,22 @@ To pair a device again, for example after it was removed, open a new link the sa
 Treat the link like a password until it's used: anyone who has it can pair. It works once and expires like other pairing links. Typing a host and code is not supported for encrypted pairing; use the link or QR code.
 
 A paired device stays paired as long as it connects at least once every 30 days. Its keys live in that app or browser: clearing the browser's site data, or opening the desktop app from a different frontend, means pairing again.
+
+## Mobile
+
+The Android app connects over encrypted connections too. The iOS app can't yet. The F10 Code mobile app isn't published yet, so this applies to builds you make yourself.
+
+**Pair** in the app: open **Add environment**, then scan the QR code from **Pair a device…** or paste the link. Opening the link from another app (a browser, chat or email) doesn't start pairing in F10 Code, on purpose: another app could claim the link and take the code. The link expires five minutes after you create it; if pairing gets no answer, create a new one.
+
+**What works**: threads, chat and terminals; images, attachments, file previews and downloads, video and audio (with seeking), PDFs, EPUB books, uploads, HTML renders, and read aloud. HTML attachments show without running their scripts.
+
+**What doesn't**: live browser previews and port forwarding, the device hub, and MCP apps are marked not available over this end-to-end encrypted connection. Files load from inside the app only, so **Open in browser** isn't offered for them; use **Save** or **Share** to get a file out.
+
+**Networks**: the app connects again by itself when you switch between Wi-Fi and mobile data, and when you come back to it after it was in the background; it doesn't connect while in the background. Mobile networks often put phones behind carrier-grade or symmetric NAT, which blocks direct connections, and there is no relay to fall back on. If it fails on mobile data, use the same Wi-Fi as the computer, a VPN that reaches it such as Tailscale, or public IPv6 on the computer's network.
+
+**Revoked, Pair again, Remove**: a phone removed on the computer shows "This device was removed from …" with **Pair again** beside the environment's **Remove**. **Pair again** opens the same scan-or-paste screen for a new link; **Remove** deletes the environment and its keys from the phone.
+
+**Keys stay on this phone.** They are kept in the phone's secure storage, left out of backups and device-to-device transfers, and never leave the app. Moving to a new phone, restoring a backup, clearing the app's data, or uninstalling the Android app means pairing again.
 
 ## Manage devices
 
