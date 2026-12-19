@@ -445,23 +445,22 @@ const layerHttpServer = Layer.unwrap(
       },
     );
     const socketPath = config.hostCliSocketPath;
-    const layerHostCliSocket =
-      socketPath === undefined
-        ? Layer.empty
-        : Layer.effectDiscard(
-            Effect.gen(function* () {
-              yield* HttpServer.HttpServer;
-              if (nodeServer === undefined) return;
-              yield* HostCliSocket.listen(nodeServer, socketPath).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logWarning("Commands on this host cannot reach the server", {
-                    socketPath,
-                    cause,
-                  }),
-                ),
-              );
-            }),
-          );
+    const layerHostCliSocket = Layer.effect(
+      HostCliSocket.HostCliSocketPath,
+      Effect.gen(function* () {
+        yield* HttpServer.HttpServer;
+        if (socketPath === undefined || nodeServer === undefined) return { path: undefined };
+        return yield* HostCliSocket.listen(nodeServer, socketPath).pipe(
+          Effect.as({ path: socketPath }),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Commands on this host cannot reach the server", {
+              socketPath,
+              cause,
+            }).pipe(Effect.as({ path: undefined })),
+          ),
+        );
+      }),
+    );
     return layerHostCliSocket.pipe(
       Layer.provideMerge(layerNodeHttpServer),
       Layer.merge(layerSpawner),
@@ -1106,8 +1105,10 @@ const layerMakeServer = Layer.unwrap(
         }
 
         const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
+        const hostSocket = yield* Effect.serviceOption(HostCliSocket.HostCliSocketPath);
         const state = yield* makePersistedServerRuntimeState({
           config,
+          socketPath: Option.getOrUndefined(hostSocket)?.path,
           port: address.port,
           serviceManaged: launcher.managed,
           managedPolicy: yield* ManagedPolicy.loadedPolicy(yield* ManagedPolicy.ManagedPolicy),

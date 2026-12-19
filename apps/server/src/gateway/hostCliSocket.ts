@@ -9,8 +9,10 @@ import * as NodeNet from "node:net";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { loadUndici } from "../outboundHttp.ts";
@@ -24,20 +26,39 @@ const hostCliSocketPath = (path: Path.Path, runtimeDir: string, baseDir: string)
     "server.sock",
   );
 
-/** The socket for `baseDir` in this user's runtime dir; none without one. */
+/**
+ * The socket for `baseDir` in this user's runtime dir: `XDG_RUNTIME_DIR`, else `/run/user/<uid>`,
+ * whichever exists, is ours and has mode 0700 (anything looser could let another user in
+ * between mkdir and chmod). None without one.
+ */
 export const resolveHostCliSocketPath = Effect.fn("HostCliSocket.resolvePath")(function* (
   baseDir: string,
 ) {
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const xdg = yield* Config.String("XDG_RUNTIME_DIR").pipe(Config.withDefault(""));
   const uid = yield* HostProcess.UserId;
-  const runtimeDir = path.isAbsolute(xdg)
-    ? xdg
-    : uid === undefined
-      ? undefined
-      : `/run/user/${uid}`;
-  return runtimeDir === undefined ? undefined : hostCliSocketPath(path, runtimeDir, baseDir);
+  if (uid === undefined) return undefined;
+  const xdg = yield* Config.String("XDG_RUNTIME_DIR").pipe(Config.withDefault(""));
+  for (const runtimeDir of [xdg, `/run/user/${uid}`]) {
+    if (!path.isAbsolute(runtimeDir)) continue;
+    const info = yield* fs.stat(runtimeDir).pipe(Effect.option);
+    if (
+      Option.isSome(info) &&
+      info.value.type === "Directory" &&
+      Option.contains(info.value.uid, uid) &&
+      (info.value.mode & 0o777) === 0o700
+    ) {
+      return hostCliSocketPath(path, runtimeDir, baseDir);
+    }
+  }
+  return undefined;
 });
+
+/** The host socket's path once it listens; servers record only a socket that works. */
+export class HostCliSocketPath extends Context.Service<
+  HostCliSocketPath,
+  { readonly path: string | undefined }
+>()("t3/gateway/hostCliSocket/HostCliSocketPath") {}
 
 /**
  * Serves `server`'s router on `socketPath` until the scope closes. The caller holds the server

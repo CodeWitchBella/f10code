@@ -66,9 +66,11 @@ const runtimeOriginForConfig = (
 export const makePersistedServerRuntimeState = (input: {
   readonly config: Pick<
     ServerConfig.ServerConfig["Service"],
-    "host" | "privateNetworkOnly" | "devUrl" | "hostCliSocketPath"
+    "host" | "privateNetworkOnly" | "devUrl"
   >;
   readonly port: number;
+  /** The host CLI socket, only once it listens. */
+  readonly socketPath?: string | undefined;
   readonly serviceManaged?: boolean;
   readonly managedPolicy?: PersistedServerRuntimeState["managedPolicy"];
 }): Effect.Effect<PersistedServerRuntimeState> =>
@@ -79,7 +81,7 @@ export const makePersistedServerRuntimeState = (input: {
     ...(input.config.privateNetworkOnly ? { privateNetworkOnly: true } : {}),
     port: input.port,
     origin: runtimeOriginForConfig(input.config, input.port),
-    ...(input.config.hostCliSocketPath ? { socketPath: input.config.hostCliSocketPath } : {}),
+    ...(input.socketPath ? { socketPath: input.socketPath } : {}),
     ...(input.config.devUrl ? { devUrl: input.config.devUrl.toString() } : {}),
     startedAt: DateTime.formatIso(now),
     ...(input.serviceManaged ? { serviceManaged: true } : {}),
