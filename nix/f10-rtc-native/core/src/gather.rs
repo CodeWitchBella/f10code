@@ -14,7 +14,7 @@ const RECEIVE_BUFFER: libc::c_int = 1024 * 1024;
 
 /// The addresses host candidates are gathered on, deduplicated and capped. `loopback` is for tests
 /// on a host without another reachable address.
-pub(crate) fn usable_addresses(interfaces: &[Interface], loopback: bool) -> Vec<IpAddr> {
+pub fn usable_addresses(interfaces: &[Interface], loopback: bool) -> Vec<IpAddr> {
     let mut out: Vec<IpAddr> = Vec::new();
     for i in interfaces {
         if i.is_usable(loopback) && !out.contains(&i.addr) {
@@ -27,14 +27,14 @@ pub(crate) fn usable_addresses(interfaces: &[Interface], loopback: bool) -> Vec<
     out
 }
 
-pub(crate) struct HostSocket {
-    pub(crate) socket: UdpSocket,
-    pub(crate) local: SocketAddr,
+pub struct HostSocket {
+    pub socket: UdpSocket,
+    pub local: SocketAddr,
 }
 
 /// Binds a socket on each address. An address the OS refuses (Android may for some VPN addresses)
 /// is skipped.
-pub(crate) fn bind_all(addrs: &[IpAddr]) -> Vec<HostSocket> {
+pub fn bind_all(addrs: &[IpAddr]) -> Vec<HostSocket> {
     addrs
         .iter()
         .filter_map(|&ip| {

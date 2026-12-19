@@ -1,4 +1,5 @@
-//! An in-process str0m answerer: the phase-6 gateway's shape (str0m, DTLS 1.3 only), or DTLS 1.2.
+//! An in-process str0m answerer: the gateway's shape (`f10_rtc_config()`, DTLS 1.3 only), or the
+//! same on another DTLS version for the downgrade tests.
 
 use std::net::UdpSocket;
 use std::sync::Arc;
@@ -11,6 +12,15 @@ use str0m::change::SdpOffer;
 use str0m::config::DtlsVersion;
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, RtcConfig};
+
+/// The downgrade tests' answerer: the gateway's config with another DTLS version.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "test-only answerer that is not DTLS 1.3-only, to prove the phone refuses it"
+)]
+fn with_version(config: RtcConfig, version: DtlsVersion) -> RtcConfig {
+    config.set_dtls_version(version)
+}
 
 use super::AnswerSetup;
 
@@ -40,11 +50,12 @@ impl Answerer {
             AnswerSetup::Passive => offer.to_owned(),
             AnswerSetup::Active => offer.replace("a=setup:actpass", "a=setup:passive"),
         };
-        let mut rtc = RtcConfig::new()
-            .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
-            .set_dtls_version(version)
-            .set_sctp_max_message_size(262_144)
-            .build(Instant::now());
+        let config = f10_rtc_core::f10_rtc_config().unwrap();
+        let config = match version {
+            DtlsVersion::Dtls13 => config,
+            other => with_version(config, other),
+        };
+        let mut rtc = config.build(Instant::now());
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         let local = socket.local_addr().unwrap();
         rtc.add_local_candidate(Candidate::host(local, "udp").unwrap())

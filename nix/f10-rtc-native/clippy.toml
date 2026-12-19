@@ -1,0 +1,13 @@
+# DTLS 1.3 only, fingerprint verification on, one crypto backend: str0m's config is set in exactly
+# one place, core/src/config.rs `f10_rtc_config()`, which carries the only #[expect] outside tests.
+# `Rtc::new`/`Rtc::builder` would start from str0m's default, DTLS 1.2. Tests that build a 1.2 or
+# Auto peer on purpose carry their own #[expect]. nix/flake.nix greps for what clippy can't see,
+# including `RtcConfig::default()` (a trait impl's method has no path clippy can match).
+disallowed-methods = [
+  { path = "str0m::RtcConfig::new", reason = "use f10_rtc_core::f10_rtc_config()" },
+  { path = "str0m::RtcConfig::set_dtls_version", reason = "DTLS 1.3 only, set in f10_rtc_config()" },
+  { path = "str0m::RtcConfig::set_crypto_provider", reason = "aws-lc-rs only, set in f10_rtc_config()" },
+  { path = "str0m::RtcConfig::set_fingerprint_verification", reason = "fingerprint verification is never turned off" },
+  { path = "str0m::Rtc::new", reason = "str0m's default config is DTLS 1.2: use f10_rtc_config()" },
+  { path = "str0m::Rtc::builder", reason = "str0m's default config is DTLS 1.2: use f10_rtc_config()" },
+]

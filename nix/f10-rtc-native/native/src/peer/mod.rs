@@ -1,11 +1,8 @@
 //! A WebRTC data-channel peer (the offering side), driven by its own reactor thread.
 
 mod channels;
-mod fingerprint;
-pub(crate) mod gather;
 pub(crate) mod path;
 mod reactor;
-mod stun;
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -15,15 +12,14 @@ use std::thread::JoinHandle;
 
 use crate::net::sys::WakePipe;
 
-use fingerprint::answer_fingerprint_ok;
+use f10_rtc_core::sdp_checks::fingerprint_ok;
 pub use path::{CandidateType, PathEnd, SelectedPath};
 
 /// Channel ids, as the sidecar numbers them.
 pub const CHAN_RPC: u8 = 1;
 pub const CHAN_HTTP: u8 = 2;
 
-/// The largest message either side sends (the sidecar's and the server's limit).
-pub const MAX_MESSAGE: usize = 256 * 1024;
+pub use f10_rtc_core::MAX_MESSAGE;
 
 /// Why a peer failed. Values are the C ABI's `F10_FAIL_*`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,7 +202,7 @@ impl Peer {
         {
             return Err(PeerError::State);
         }
-        if !answer_fingerprint_ok(sdp) {
+        if !fingerprint_ok(sdp) {
             self.shared.push(Cmd::Fail(FailReason::Answer))?;
             return Err(PeerError::Answer);
         }

@@ -1,9 +1,7 @@
-//! Test harness: the native peer driven through its C ABI, the Pion sidecar over its frame pipe,
-//! and an in-process str0m answerer.
+//! Test harness: the native peer driven through its C ABI and an in-process str0m answerer.
 #![allow(dead_code)]
 
 pub mod answerer;
-pub mod sidecar;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Mutex;
@@ -286,7 +284,7 @@ pub fn setup_of(sdp: &str) -> &str {
 /// The DTLS role the answerer should take, by what its answer says.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AnswerSetup {
-    /// The answerer is the DTLS client and the phone the server (Pion's default).
+    /// The answerer is the DTLS client and the phone the server.
     Active,
     /// The phone is the DTLS client.
     Passive,

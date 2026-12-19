@@ -16,9 +16,7 @@ use super::{CHAN_HTTP, CHAN_RPC};
 /// Messages str0m hasn't taken, per channel, past which the peer fails. JS pauses at 1 MiB
 /// buffered, so only a sender ignoring backpressure gets here.
 pub(crate) const MAX_OVERFLOW: u64 = 16 * 1024 * 1024;
-/// str0m's SCTP send buffer per channel. Above JS's 1 MiB pause line, so `Channel::write` refuses
-/// only in a real overflow.
-pub(crate) const SCTP_MAX_BUFFERED: usize = 2 * 1024 * 1024;
+pub(crate) use f10_rtc_core::SCTP_MAX_BUFFERED;
 /// A buffered amount past this can only end in an overflow, so `send` fails the peer at once
 /// instead of growing the command queue.
 pub(crate) const MAX_BUFFERED: u64 = MAX_OVERFLOW + SCTP_MAX_BUFFERED as u64;

@@ -1,3 +1,2 @@
 pub(crate) mod fingerprint;
-pub(crate) mod ifaddrs;
-pub(crate) mod sys;
+pub(crate) use f10_rtc_core::net::{ifaddrs, sys};

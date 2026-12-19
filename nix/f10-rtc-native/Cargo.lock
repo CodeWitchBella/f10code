@@ -428,6 +428,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "f10-rtc-core"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "libc",
+ "str0m",
+]
+
+[[package]]
 name = "f10-rtc-crypto"
 version = "0.1.0"
 dependencies = [
@@ -443,6 +452,7 @@ name = "f10-rtc-native"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "f10-rtc-core",
  "f10-rtc-crypto",
  "f10-rtc-native",
  "libc",

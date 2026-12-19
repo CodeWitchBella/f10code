@@ -20,10 +20,10 @@ const DEFAULT_PORT: u16 = 3478;
 /// Retransmits after the first request, measured from it.
 const RETRANSMITS: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(1000)];
 /// Gathering gives up on STUN this long after it starts; the shared TS offer timing waits as long.
-pub(crate) const GATHER_DEADLINE: Duration = Duration::from_millis(1500);
+pub const GATHER_DEADLINE: Duration = Duration::from_millis(1500);
 
 /// `stun:host[:port]` (already validated by the shared TS `isRtcStunUrl`; checked again here).
-pub(crate) fn parse_url(url: &str) -> Option<(String, u16)> {
+pub fn parse_url(url: &str) -> Option<(String, u16)> {
     let rest = url.strip_prefix("stun:")?;
     if rest.is_empty() || rest.contains(['/', '?', '#', '@']) {
         return None;
@@ -48,9 +48,9 @@ pub(crate) fn parse_url(url: &str) -> Option<(String, u16)> {
     Some((host.to_owned(), port))
 }
 
-pub(crate) type TxnId = [u8; 12];
+pub type TxnId = [u8; 12];
 
-pub(crate) fn request(id: &TxnId) -> [u8; HEADER] {
+pub fn request(id: &TxnId) -> [u8; HEADER] {
     let mut out = [0u8; HEADER];
     out[0..2].copy_from_slice(&BINDING_REQUEST.to_be_bytes());
     out[4..8].copy_from_slice(&MAGIC_COOKIE.to_be_bytes());
@@ -59,7 +59,7 @@ pub(crate) fn request(id: &TxnId) -> [u8; HEADER] {
 }
 
 /// The transaction id of a datagram shaped like a STUN message (first two bits 0, our cookie).
-pub(crate) fn txn_of(buf: &[u8]) -> Option<TxnId> {
+pub fn txn_of(buf: &[u8]) -> Option<TxnId> {
     if buf.len() < HEADER || buf[0] & 0xC0 != 0 || buf[4..8] != MAGIC_COOKIE.to_be_bytes() {
         return None;
     }
@@ -67,7 +67,7 @@ pub(crate) fn txn_of(buf: &[u8]) -> Option<TxnId> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Response {
+pub enum Response {
     Mapped(SocketAddr),
     /// An error response: this server won't tell us.
     Refused,
@@ -76,7 +76,7 @@ pub(crate) enum Response {
 }
 
 /// Parses a Binding response. The first XOR-MAPPED-ADDRESS wins over MAPPED-ADDRESS.
-pub(crate) fn parse_response(buf: &[u8]) -> Response {
+pub fn parse_response(buf: &[u8]) -> Response {
     let Some(id) = txn_of(buf) else {
         return Response::Malformed;
     };
@@ -192,15 +192,15 @@ struct Txn {
 }
 
 /// A request the reactor must put on the wire.
-pub(crate) struct Send {
-    pub(crate) socket: usize,
-    pub(crate) server: SocketAddr,
-    pub(crate) bytes: [u8; HEADER],
+pub struct Send {
+    pub socket: usize,
+    pub server: SocketAddr,
+    pub bytes: [u8; HEADER],
 }
 
 /// What a datagram turned out to be.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Demux {
+pub enum Demux {
     /// Not ours: hand it to str0m.
     NotOurs,
     /// Ours, and nothing new came of it.
@@ -213,7 +213,7 @@ pub(crate) enum Demux {
 }
 
 /// The client for one gathering run.
-pub(crate) struct StunClient {
+pub struct StunClient {
     rng: SystemRandom,
     deadline: Instant,
     /// None while the server name is resolving (or without STUN).
@@ -221,13 +221,13 @@ pub(crate) struct StunClient {
     resolving: bool,
     /// Every mapping a valid response reported, also those equal to their base (path typing
     /// needs them; `Demux::Srflx` only reports new distinct ones).
-    pub(crate) mappings: Vec<(SocketAddr, SocketAddr)>,
+    pub mappings: Vec<(SocketAddr, SocketAddr)>,
     complete: bool,
 }
 
 impl StunClient {
     /// `resolving`: a server name lookup is underway; without one the client is complete at once.
-    pub(crate) fn new(now: Instant, resolving: bool) -> StunClient {
+    pub fn new(now: Instant, resolving: bool) -> StunClient {
         StunClient {
             rng: SystemRandom::new(),
             deadline: now + GATHER_DEADLINE,
@@ -240,7 +240,7 @@ impl StunClient {
 
     /// The server's addresses (empty if it didn't resolve). Starts one transaction per host socket
     /// whose family the server has (its first address of that family). Late results are ignored.
-    pub(crate) fn resolved(
+    pub fn resolved(
         &mut self,
         now: Instant,
         servers: &[SocketAddr],
@@ -280,13 +280,7 @@ impl StunClient {
     }
 
     /// Classifies a datagram received on `socket` from `source`.
-    pub(crate) fn demux(
-        &mut self,
-        now: Instant,
-        socket: usize,
-        source: SocketAddr,
-        buf: &[u8],
-    ) -> Demux {
+    pub fn demux(&mut self, now: Instant, socket: usize, source: SocketAddr, buf: &[u8]) -> Demux {
         let Some(id) = txn_of(buf) else {
             return Demux::NotOurs;
         };
@@ -324,7 +318,7 @@ impl StunClient {
     }
 
     /// Retransmits that are due; gives up at the deadline.
-    pub(crate) fn tick(&mut self, now: Instant) -> Vec<Send> {
+    pub fn tick(&mut self, now: Instant) -> Vec<Send> {
         if self.complete {
             return Vec::new();
         }
@@ -346,7 +340,7 @@ impl StunClient {
     }
 
     /// When the reactor must next call `tick`.
-    pub(crate) fn next_wake(&self) -> Option<Instant> {
+    pub fn next_wake(&self) -> Option<Instant> {
         if self.complete {
             return None;
         }
@@ -372,16 +366,16 @@ impl StunClient {
         false
     }
 
-    pub(crate) fn is_complete(&self) -> bool {
+    pub fn is_complete(&self) -> bool {
         self.complete
     }
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
 
-    pub(crate) fn success(id: &TxnId, mapped: SocketAddr, xor: bool) -> Vec<u8> {
+    pub fn success(id: &TxnId, mapped: SocketAddr, xor: bool) -> Vec<u8> {
         let mut value = vec![0u8];
         let mut port = mapped.port();
         if xor {
@@ -411,7 +405,7 @@ pub(crate) mod tests {
         message(BINDING_SUCCESS, id, &[(attr, value)])
     }
 
-    pub(crate) fn message(kind: u16, id: &TxnId, attrs: &[(u16, Vec<u8>)]) -> Vec<u8> {
+    pub fn message(kind: u16, id: &TxnId, attrs: &[(u16, Vec<u8>)]) -> Vec<u8> {
         let mut body = Vec::new();
         for (t, v) in attrs {
             body.extend(t.to_be_bytes());
