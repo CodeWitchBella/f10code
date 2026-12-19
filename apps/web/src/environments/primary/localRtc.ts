@@ -1,4 +1,6 @@
+import { appendClientConnectionParams } from "@t3tools/client-runtime/authorization";
 import {
+  appendOrchestrationProtocol,
   ConnectionBlockedError,
   ConnectionTransientError,
 } from "@t3tools/client-runtime/connection";
@@ -17,6 +19,7 @@ import * as Schema from "effect/Schema";
 import { FetchHttpClient } from "effect/http";
 import { msg } from "gt-react";
 
+import { defaultDeviceLabel } from "../../connection/clientMetadata";
 import { m } from "../../i18n/messages";
 import * as RtcKeyStore from "../../rtc/rtcKeyStore";
 
@@ -120,10 +123,20 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
       message: m(msg("This window cannot use WebRTC, which it needs to reach its environment.")),
     } satisfies LocalRtcBootstrapResult;
   }
+  // Lazy: platform.ts imports this module, and only the desktop's gateway mode needs it.
+  const { currentClientMetadata } = yield* Effect.promise(
+    () => import("../../connection/platform"),
+  );
+  const metadata = currentClientMetadata();
+  const socketUrl = new URL("wss://rtc.invalid/ws");
+  appendClientConnectionParams(socketUrl, metadata);
   const paired = yield* pairLocal({
     link: result.link,
     signaling: makeLocalSignaling(primary.bridge),
-    label: primary.entry.label,
+    query: new URL(appendOrchestrationProtocol(socketUrl.toString(), { http: false })).search.slice(
+      1,
+    ),
+    label: defaultDeviceLabel(metadata),
   }).pipe(
     Effect.provide(Layer.merge(RtcPeer.layerW3c(peerConnection.value), FetchHttpClient.layer)),
   );

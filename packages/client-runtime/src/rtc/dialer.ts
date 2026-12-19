@@ -762,6 +762,8 @@ export const pairLocal = Effect.fn("RtcDialer.pairLocal")(function* (input: {
     readonly mb: string;
   };
   readonly signaling: RtcSignalingTransport;
+  /** The `/ws` query, as for `pair`: the environment refuses an incompatible orchestration protocol. */
+  readonly query: string;
   readonly label?: string | undefined;
 }) {
   const { link } = input;
@@ -776,8 +778,7 @@ export const pairLocal = Effect.fn("RtcDialer.pairLocal")(function* (input: {
   return yield* pair({
     link: { fragment: fragment.value, keys: pinned.value },
     keys,
-    // Pairing opens no session, so no `/ws` parameters ride on it.
-    query: "",
+    query: input.query,
     label: input.label,
     signaling: input.signaling,
   });
