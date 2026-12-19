@@ -38,12 +38,6 @@ import {
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
-  DEFAULT_RTC_STUN_URL,
-  isAllowedRtcServiceUrl,
-  isRtcStunUrl,
-  RtcTopicPrefix,
-} from "./rtc.ts";
-import {
   EnvironmentMachineKind,
   EnvironmentName,
   ThreadEnvMode,
@@ -1473,48 +1467,6 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
-/** Signaling for end-to-end encrypted remote access; checked when used, so a hand edit never blocks settings. */
-export const RtcSignalingSettings = Schema.Struct({
-  ntfyUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  ntfyToken: SettingsSecretValue.pipe(
-    Schema.withDecodingDefault(Effect.succeed("")),
-    secretSetting,
-  ),
-  /** The `<prefix>` of the ntfy ACL `f10-in-<prefix>-*` for this environment's token. */
-  topicPrefix: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** Self-hosted web app that opens pairing links (`<webAppUrl>/pair#…`). */
-  webAppUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** `stun:host[:port]` for the environment's peers and its clients; empty: no STUN. */
-  stunUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_RTC_STUN_URL))),
-});
-export type RtcSignalingSettings = typeof RtcSignalingSettings.Type;
-
-const RtcSignalingSettingsPatch = Schema.Struct({
-  ntfyUrl: Schema.optionalKey(
-    TrimmedString.check(
-      Schema.makeFilter((url: string) => url === "" || isAllowedRtcServiceUrl(url), {
-        expected: "an https ntfy URL",
-      }),
-    ),
-  ),
-  ntfyToken: Schema.optionalKey(SettingsSecretValue),
-  topicPrefix: Schema.optionalKey(Schema.Union([Schema.Literal(""), RtcTopicPrefix])),
-  webAppUrl: Schema.optionalKey(
-    TrimmedString.check(
-      Schema.makeFilter((url: string) => url === "" || isAllowedRtcServiceUrl(url), {
-        expected: "an https web app URL",
-      }),
-    ),
-  ),
-  stunUrl: Schema.optionalKey(
-    TrimmedString.check(
-      Schema.makeFilter((url: string) => url === "" || isRtcStunUrl(url), {
-        expected: "a stun:host[:port] URL",
-      }),
-    ),
-  ),
-});
-
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1549,11 +1501,6 @@ export const ServerSettings = Schema.Struct({
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** Experimental: end-to-end encrypted remote access over WebRTC, signaled through ntfy. */
-  rtcRemoteAccessEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  rtcSignaling: RtcSignalingSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  /** Off: the WebRTC peer sends no multicast DNS queries for browsers' `.local` candidates. */
-  rtcResolveMdns: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(
       Effect.succeed({ openai: "", xai: "", openrouter: "", elevenlabs: "" }),
@@ -2195,9 +2142,6 @@ export const ServerSettingsOperation = Schema.Literals([
   "prepare-directory",
   "write-managed-setting",
   "use-disallowed-provider",
-  /** The ntfy ACL binds paired RTC devices' mailboxes to the topic prefix. */
-  "change-rtc-topic-prefix",
-  "check-rtc-devices",
 ]);
 export type ServerSettingsOperation = typeof ServerSettingsOperation.Type;
 
@@ -2223,9 +2167,6 @@ export class ServerSettingsError extends Schema.TaggedError<ServerSettingsError>
   override get message(): string {
     if (this.operation === "write-managed-setting") {
       return `${this.managedSetting ?? "This setting"} is managed by ${this.managedBy ?? "your organization"} and cannot be changed.`;
-    }
-    if (this.operation === "change-rtc-topic-prefix") {
-      return "Revoke paired RTC devices before changing the topic prefix.";
     }
     if (this.operation === "use-disallowed-provider") {
       return disallowedProviderMessage(
@@ -2313,9 +2254,6 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
-  rtcRemoteAccessEnabled: Schema.optionalKey(Schema.Boolean),
-  rtcSignaling: Schema.optionalKey(RtcSignalingSettingsPatch),
-  rtcResolveMdns: Schema.optionalKey(Schema.Boolean),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
@@ -2498,11 +2436,8 @@ export function requiredScopesForServerSettingsPatch(
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue;
     if (
-      key === "enablePreviewTunnel" ||
-      // Who can reach this environment from outside, and through which signaling server.
-      key === "rtcRemoteAccessEnabled" ||
-      key === "rtcSignaling" ||
-      key === "rtcResolveMdns"
+      // Who can reach this environment's local servers from outside.
+      key === "enablePreviewTunnel"
     ) {
       changesAccess = true;
     } else if (

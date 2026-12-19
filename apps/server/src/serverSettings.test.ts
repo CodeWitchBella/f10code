@@ -1136,10 +1136,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         readonly serverUrl: string;
         readonly hubUrl: string;
         readonly baseUrl: string;
-        readonly ntfyUrl: string;
         readonly secret: SettingsSecretValue;
       }) => ({
-        rtcSignaling: { ntfyUrl: input.ntfyUrl, ntfyToken: input.secret },
         providerInstances: {
           [openCode]: {
             driver: ProviderDriverKind.make("opencode"),
@@ -1167,22 +1165,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         serverUrl: "http://127.0.0.1:4096",
         hubUrl: "https://hub.test",
         baseUrl: "https://router.test/v1",
-        ntfyUrl: "https://ntfy.test",
       };
       const elsewhere = {
         serverUrl: "http://elsewhere.test:4096",
         hubUrl: "https://elsewhere.test",
         baseUrl: "https://elsewhere.test/v1",
-        ntfyUrl: "https://elsewhere.test",
       };
       const secrets = (settings: ServerSettings) => [
         (settings.providerInstances[openCode]?.config as { serverPassword?: unknown } | undefined)
           ?.serverPassword,
         settings.usageLimitSources[hub]?.managementKey,
         settings.textGenerators[router]?.apiKey,
-        settings.rtcSignaling.ntfyToken,
       ];
-      const kept = (secret: SettingsSecretValue) => [secret, secret, secret, secret];
+      const kept = (secret: SettingsSecretValue) => [secret, secret, secret];
       yield* decodeServerSettingsPatch({
         secretProviders: {
           personal: { kind: "one_password", label: "Personal", config: { account: "my" } },
@@ -1356,7 +1351,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     Effect.sync(() => {
       // Shipped clients decode these as strings. Each must be covered by the older-client case above.
       assert.deepEqual(strictSecretReferencePaths(ServerSettings.ast), [
-        "rtcSignaling.ntfyToken",
         "cloudSpeechCredentials.openai",
         "cloudSpeechCredentials.xai",
         "cloudSpeechCredentials.openrouter",

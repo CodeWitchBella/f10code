@@ -1902,10 +1902,10 @@ it.live("a gateway rpc channel runs /ws with its identity's scopes until revoked
     request("1", WS_METHODS.authRevokeClient, { sessionId: "laptop" });
     assert.include(yield* reply("1"), "EnvironmentAuthorizationError");
     // Needs orchestration:read, which it holds.
-    request("2", WS_METHODS.rtcSubscribeStatus, {});
-    const status = yield* reply("2");
-    assert.include(status, '"subscription":"off"');
-    assert.notInclude(status, "EnvironmentAuthorizationError");
+    request("2", WS_METHODS.serverGetSettings, {});
+    const settings = yield* reply("2");
+    assert.include(settings, '"_tag":"Exit"');
+    assert.notInclude(settings, "EnvironmentAuthorizationError");
 
     fake.revoked("phone");
     assert.strictEqual((yield* fake.next(T_CLOSE)).chan, 1);

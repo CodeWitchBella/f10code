@@ -61,7 +61,8 @@ import { usePeerLinkHosts } from "~/state/peerLinks";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { RtcRemoteAccessSettings } from "./RtcRemoteAccessSettings";
-import { countRtcDevices, suggestRtcWebAppUrl } from "./RtcRemoteAccessSettings.logic";
+import { holdsEveryGrantScope, suggestRtcWebAppUrl } from "./RtcRemoteAccessSettings.logic";
+import { GatewayDevicesSettings } from "./GatewayDevicesSettings";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -458,6 +459,8 @@ function ConnectionsSettingsContent({
   // A direct pairing link is issued over HTTP, which an RTC route does not carry.
   const accessHttpUnavailable = useEnvironmentHttpUnavailable(accessEnvironmentId);
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
+  // Reached through its gateway, which alone decides who may connect: no network exposure here.
+  const isGatewayAccess = accessEnvironment?.entry.target._tag === "RtcConnectionTarget";
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
   const authAccessChanges = useEnvironmentQuery(
@@ -477,7 +480,9 @@ function ConnectionsSettingsContent({
     reportFailure: false,
   });
   const desktopNetworkAccess = useEnvironmentQuery(
-    showsAccess && canManageLocalBackend && desktopBridge ? desktopNetworkAccessStateAtom : null,
+    showsAccess && canManageLocalBackend && desktopBridge && !isGatewayAccess
+      ? desktopNetworkAccessStateAtom
+      : null,
     m,
   );
   const desktopWsl = useEnvironmentQuery(
@@ -1385,16 +1390,21 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
-            {canManageLocalBackend && desktopBridge ? (
+            {isGatewayAccess ? (
+              <SettingsRow
+                title={searchableSetting("network-access").title}
+                description={gt`Accepts only end-to-end encrypted connections from paired devices. Its gateway manages them below.`}
+              />
+            ) : canManageLocalBackend && desktopBridge ? (
               <>
                 {renderNetworkAccessRow()}
                 {renderEndpointRows()}
                 {primaryServerConfig?.sandboxMode ? null : renderTailscaleRow()}
-                {renderWslRow()}
               </>
             ) : canManageLocalBackend ? (
               renderDisabledNetworkAccessRow()
             ) : null}
+            {canManageLocalBackend && desktopBridge ? renderWslRow() : null}
             {isPrimaryAccess && accessEnvironment ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
             ) : null}
@@ -1415,9 +1425,13 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
-            {accessHttpUnavailable ? (
+            {isGatewayAccess && accessEnvironment?.connection.phase !== "connected" ? (
               <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
-                {gt`Pairing links for direct connections can't be created over this end-to-end encrypted connection. Use Pair a device (end-to-end encrypted) below.`}
+                <T>
+                  Devices and remote access settings load once this environment connects. If its
+                  server keeps crashing, manage devices on the host with{" "}
+                  <code>f10-gateway devices</code> and <code>f10-gateway revoke</code>.
+                </T>
               </p>
             ) : null}
             {accessEnvironment ? (
@@ -1437,26 +1451,29 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
-          {accessEnvironment?.connection.phase === "connected" ? (
+          {isGatewayAccess && accessEnvironment?.connection.phase === "connected" ? (
             <RtcRemoteAccessSettings
               environmentId={accessEnvironmentId}
-              canWriteAccess={canWriteAccess}
-              rtcDeviceCount={
-                canReadAccess && authAccessChanges.data?.type === "snapshot"
-                  ? countRtcDevices(desktopClientSessions)
-                  : null
-              }
+              canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}
+              canTest={canWriteAccess}
               webAppUrlSuggestion={suggestRtcWebAppUrl([
-                ...(isPrimaryAccess
-                  ? desktopAdvertisedEndpoints.map((endpoint) => endpoint.httpBaseUrl)
-                  : []),
                 accessEnvironment.displayUrl,
                 desktopBridge ? null : window.location.origin,
               ])}
+            />
+          ) : null}
+          {isGatewayAccess && canReadAccess ? (
+            <GatewayDevicesSettings
+              environmentId={accessEnvironmentId}
+              pairingLinks={desktopPairingLinks}
+              clientSessions={desktopClientSessions}
+              isLoading={isLoadingDesktopAccessManagement}
+              error={desktopAccessManagementError}
+              canWrite={canWriteAccess}
               delegatableScopes={currentSessionScopes ?? []}
             />
           ) : null}
-          {canReadAccess || canWriteAccess ? (
+          {!isGatewayAccess && (canReadAccess || canWriteAccess) ? (
             <FoldedSettingsSection
               id="authorized-clients"
               title={gt`Authorized clients`}

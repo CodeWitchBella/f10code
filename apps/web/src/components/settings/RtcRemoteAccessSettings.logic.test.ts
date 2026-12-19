@@ -1,18 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  countRtcDevices,
   generateRtcTopicPrefix,
   rtcTestHitRateLimit,
   suggestRtcWebAppUrl,
 } from "./RtcRemoteAccessSettings.logic";
 
 describe("RTC remote access settings", () => {
-  it("locks the topic prefix only for sessions paired over RTC", () => {
-    expect(countRtcDevices([{}, { transport: undefined }])).toBe(0);
-    expect(countRtcDevices([{}, { transport: "rtc" }, { transport: "rtc" }])).toBe(2);
-  });
-
   it("generates prefixes the server accepts", () => {
     expect(generateRtcTopicPrefix()).toMatch(/^[A-Za-z0-9_-]{12}$/);
   });

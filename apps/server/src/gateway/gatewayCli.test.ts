@@ -126,8 +126,7 @@ it.layer(NodeServices.layer)("f10-gateway from the host CLI", (it) => {
       const status = yield* gatewayStatus({ gateway: stub.gateway, stateDir: "/s" });
       assert.deepEqual(yield* stub.argv, ["status", "--json", "--state", "/s"]);
       assert.equal(status.fence, "flatpak");
-      // `node_crash_loop` is one this client doesn't know: dropped, not an error.
-      assert.deepEqual(status.warnings, ["update_pending", "state_dropped"]);
+      assert.deepEqual(status.warnings, ["update_pending", "state_dropped", "node_crash_loop"]);
     }).pipe(Effect.scoped, Effect.provide(ProcessRunner.layer)),
   );
 });

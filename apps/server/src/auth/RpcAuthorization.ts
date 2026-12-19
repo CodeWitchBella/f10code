@@ -264,7 +264,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,
   // Any session may read its own grants: it answers only for the caller, as /api/auth/session does.
   [WS_METHODS.authGetSession]: null,
-  [WS_METHODS.rtcSubscribeStatus]: AuthOrchestrationReadScope,
 } as const satisfies Readonly<Record<WsRpcMethod, AuthEnvironmentScope | null>>;
 
 export function requiredScopeForRpcMethod(method: string): AuthEnvironmentScope | null {
