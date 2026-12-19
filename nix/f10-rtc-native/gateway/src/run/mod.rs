@@ -2,5 +2,147 @@
 
 pub mod event_loop;
 pub mod link;
+mod offers;
 pub mod stun_dns;
 pub mod supervisor;
+
+use std::os::fd::{FromRawFd, RawFd};
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::ExitCode;
+
+use event_loop::{Gateway, Startup, log, now_ms};
+use supervisor::NodeCommand;
+
+use crate::cli::RunArgs;
+use crate::policy::{POLICY_PATH, Policy};
+use crate::store::file::{Loaded, StateDir, read_node_keys};
+
+/// The gateway's own file limit: peers hold up to 16 UDP sockets each.
+const NOFILE_WANTED: libc::rlim_t = 8192;
+
+fn is_open(fd: RawFd) -> bool {
+    // SAFETY: F_GETFD only reads the descriptor's flags.
+    unsafe { libc::fcntl(fd, libc::F_GETFD) >= 0 }
+}
+
+fn is_socket(fd: RawFd) -> bool {
+    // SAFETY: fstat into a zeroed stat buffer.
+    unsafe {
+        let mut stat: libc::stat = std::mem::zeroed();
+        libc::fstat(fd, &mut stat) == 0 && (stat.st_mode & libc::S_IFMT) == libc::S_IFSOCK
+    }
+}
+
+fn set_cloexec(fd: RawFd) {
+    // SAFETY: fcntl on a descriptor we were handed.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFD);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+        }
+    }
+}
+
+fn fail(message: impl AsRef<str>) -> ExitCode {
+    log(format!("refusing to start: {}", message.as_ref()));
+    ExitCode::FAILURE
+}
+
+/// Startup (design §4, §5.1, §8.1): the state directory and file, Node's key file read before Node
+/// starts when there is no state yet (S3 review F3), the parent fd, then the loop.
+pub fn run(args: RunArgs) -> ExitCode {
+    #[cfg(feature = "dev")]
+    let dev = args.dev;
+    #[cfg(not(feature = "dev"))]
+    let dev = false;
+
+    for &fd in &args.pass_fds {
+        if !is_open(fd) {
+            return fail(format!("--pass-fd {fd} is not open"));
+        }
+    }
+    let parent = match args.parent_fd {
+        None => None,
+        Some(fd) if is_socket(fd) => {
+            // Never reaches Node.
+            set_cloexec(fd);
+            // SAFETY: an inherited socket handed to us by number, owned from here on.
+            Some(unsafe { UnixStream::from_raw_fd(fd) })
+        }
+        Some(fd) => return fail(format!("--parent-fd {fd} is not a socket")),
+    };
+    if parent.is_some() {
+        // The desktop's main process going away ends the gateway (and Node with it).
+        // SAFETY: prctl with integer arguments.
+        unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) };
+    }
+
+    let dir = match StateDir::open(&args.state) {
+        Ok(dir) => dir,
+        Err(error) => return fail(error.to_string()),
+    };
+    let (state, needs_keys, reset_at, warnings) = match dir.load(&args.node_state, now_ms()) {
+        Ok(Loaded::State { state, dropped }) => {
+            for detail in &dropped {
+                log(format!("state: {detail}"));
+            }
+            let warnings = dropped
+                .iter()
+                .map(|d| format!("state_dropped: {d}"))
+                .collect();
+            (Some(*state), false, None, warnings)
+        }
+        Ok(Loaded::Missing) => (None, true, None, Vec::new()),
+        Ok(Loaded::Reset { moved_to }) => {
+            log(format!(
+                "the state file was corrupt and was moved to {}; starting fresh (every device pairs again)",
+                moved_to.display()
+            ));
+            (None, true, Some(now_ms()), Vec::new())
+        }
+        // A newer gateway's file, an unsafe file, or Node's key file that can't be deleted.
+        Err(error) => return fail(error.to_string()),
+    };
+    let node_keys = if needs_keys {
+        match read_node_keys(&args.node_state) {
+            Ok(keys) => Some(keys),
+            Err(error) => return fail(error.to_string()),
+        }
+    } else {
+        None
+    };
+
+    let (nofile_soft, fd_limit) = supervisor::raise_nofile(NOFILE_WANTED);
+    let startup = Startup {
+        dir,
+        node_state: args.node_state,
+        state,
+        node_keys,
+        reset_at,
+        warnings,
+        node: NodeCommand {
+            argv: args.node,
+            link_fd: args.link_fd,
+            pass_fds: args.pass_fds,
+            nofile_soft,
+        },
+        parent,
+        policy: Policy::load(Path::new(POLICY_PATH)),
+        dev,
+        // S14 sets the level from the fence it applied.
+        fence: "none",
+        fd_limit: fd_limit as usize,
+    };
+    let gateway = match Gateway::new(startup) {
+        Ok(gateway) => gateway,
+        Err(error) => return fail(error.to_string()),
+    };
+    match gateway.run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            log(format!("stopped: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}

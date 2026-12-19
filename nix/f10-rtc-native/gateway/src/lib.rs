@@ -21,5 +21,5 @@ pub mod update;
 // once code uses it.
 use {
     aws_lc_rs as _, base64 as _, f10_rtc_core as _, f10_rtc_crypto as _, landlock as _,
-    rustls as _, str0m as _, ureq as _, webpki_roots as _,
+    rustls as _, str0m as _, webpki_roots as _,
 };

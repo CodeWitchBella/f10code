@@ -605,3 +605,28 @@ pub fn expire(gw: &mut Gw, after: Duration) -> Option<Ended> {
     }
     gw.ended()
 }
+
+/// Runs only the client (the gateway is another process) until `until` holds or `window` passes.
+pub fn pump_client(client: &mut Client, window: Duration, until: impl Fn(&Client) -> bool) -> bool {
+    let deadline = Instant::now() + window;
+    let mut ready = Vec::new();
+    loop {
+        if until(client) {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        let wake = deadline
+            .min(client.wake())
+            .min(now + Duration::from_millis(20));
+        sys::poll_readable(
+            &[client.socket.as_raw_fd()],
+            &mut ready,
+            wake.saturating_duration_since(now),
+        )
+        .unwrap();
+        client.step(Instant::now());
+    }
+}
