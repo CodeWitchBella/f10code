@@ -100,6 +100,10 @@ export const DEV_RTC_PEER_DIRECTORY = new URL("../rtc-peer/", import.meta.url);
 export const DEV_RTC_PEER = new URL("f10-rtc-peer", DEV_RTC_PEER_DIRECTORY);
 export const DEV_RTC_TEST_PEER = new URL("f10-rtc-peer-testpeer", DEV_RTC_PEER_DIRECTORY);
 
+/** The dev gateway (`run --dev` enabled) that `vp run gateway` links here (gitignored). */
+export const DEV_GATEWAY_OUT_LINK = new URL("../gateway/result", import.meta.url);
+export const DEV_GATEWAY = new URL("../gateway/result/bin/f10-gateway", import.meta.url);
+
 /** Whether this server's bundle names its host files: a packaged server's does. */
 export const HOST_FILES_BUNDLED = bundled !== undefined;
 

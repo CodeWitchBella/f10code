@@ -2,6 +2,7 @@
 // fd 8. The gateway binary lives where Node can never write it (design §0.1, §9.5): the `.deb`'s
 // root-owned copy, or `<home>/gateway/bin/f10-gateway`, which only the installer writes and the
 // fence hides. Never the copy inside a runtime version dir, which Node's self-update writes.
+import { DEV_GATEWAY } from "@t3tools/host-files/manifest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -80,12 +81,19 @@ export class GatewayMissingError extends Schema.TaggedError<GatewayMissingError>
   }
 }
 
-/** This install's gateway; a development build may name one in F10_GATEWAY_PATH. */
+/**
+ * This install's gateway. A development build takes F10_GATEWAY_BIN, else the checkout's
+ * `vp run gateway` out-link.
+ */
 export const resolveGatewayBinary = Effect.fn("gateway.resolveBinary")(function* (baseDir: string) {
-  const env = yield* HostProcess.Environment;
-  const dev = env.F10_GATEWAY_PATH?.trim();
-  if (!ServerConfig.packaged && dev) return dev;
   const fs = yield* FileSystem.FileSystem;
+  if (!ServerConfig.packaged) {
+    const env = yield* HostProcess.Environment;
+    const named = env.F10_GATEWAY_BIN?.trim();
+    if (named) return named;
+    const outLink = yield* (yield* Path.Path).fromFileUrl(DEV_GATEWAY);
+    if (yield* fs.exists(outLink).pipe(Effect.orElseSucceed(() => false))) return outLink;
+  }
   const gateway = yield* gatewayBinaryPath(baseDir);
   if (!(yield* fs.exists(gateway).pipe(Effect.orElseSucceed(() => false)))) {
     return yield* new GatewayMissingError({ path: gateway });

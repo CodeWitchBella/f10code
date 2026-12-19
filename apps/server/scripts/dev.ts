@@ -3,6 +3,10 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
+
+import { DEV_GATEWAY } from "@t3tools/host-files/manifest";
+import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 
 const serverDir = NodePath.resolve(import.meta.dirname, "..");
 const entry = "src/bin.ts";
@@ -34,13 +38,38 @@ const isWrittenSinceStart = ([path, event]: [string, NodeFS.WatchEventType]) => 
   }
 };
 
+const gateway = NodeURL.fileURLToPath(DEV_GATEWAY);
+// Same state directory as the server's deriveServerPaths: an explicit T3CODE_HOME keeps its
+// userdata; the implicit home's dev server uses `dev`, and its gateway must not be the live one.
+const explicitHome = process.env.T3CODE_HOME?.trim() || undefined;
+const home = explicitHome ?? NodePath.join(NodeOS.homedir(), HOME_DIRECTORY_NAME);
+const nodeState = NodePath.join(home, explicitHome ? "userdata" : "dev");
+const gatewayState = NodePath.join(home, explicitHome ? "gateway" : "dev-gateway");
+
+// oxlint-disable-next-line t3code/no-global-process-runtime -- The standalone launcher has no Effect runtime.
+const linux = NodeOS.platform() === "linux";
+
+// Node runs under the dev gateway (no fence; it keeps this port and direct auth), and a change
+// restarts the gateway, which starts a fresh Node with a fresh link. Without one, Node runs alone.
+const command = () => {
+  const node = [entry, ...process.argv.slice(2)];
+  if (!linux) return { file: process.execPath, args: node };
+  if (!NodeFS.existsSync(gateway)) {
+    console.log("[dev] No dev gateway, so no RTC pairing: run `vp run gateway` to build it.");
+    return { file: process.execPath, args: node };
+  }
+  const run = ["run", "--dev", "--link-fd", "8", "--state", gatewayState];
+  return {
+    file: gateway,
+    args: [...run, "--node-state", nodeState, "--", process.execPath, ...node],
+  };
+};
+
 const start = () => {
   startedAt = Date.now();
   restartPending = false;
-  child = NodeChildProcess.spawn(process.execPath, [entry, ...process.argv.slice(2)], {
-    cwd: serverDir,
-    stdio: "inherit",
-  });
+  const { file, args } = command();
+  child = NodeChildProcess.spawn(file, args, { cwd: serverDir, stdio: "inherit" });
   child.on("error", (error) => console.error(error));
   child.on("exit", (code, signal) => {
     child = undefined;
@@ -71,8 +100,6 @@ const onChange = (path: string, event: NodeFS.WatchEventType) => {
   debounce ??= setTimeout(flush, 200);
 };
 
-// oxlint-disable-next-line t3code/no-global-process-runtime -- The standalone launcher has no Effect runtime.
-const linux = NodeOS.platform() === "linux";
 // Linux recursive watches stay on a replaced directory's old inode, so watch each directory
 // itself and reattach a child whenever its name is renamed.
 const watchSrc = (src: string, nested = false): { close(): void } | undefined => {

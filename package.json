@@ -64,6 +64,7 @@
     "clean": "rm -rf node_modules apps/*/node_modules packages/*/node_modules apps/*/dist apps/*/dist-electron packages/*/dist .vite-plus apps/*/.vite-plus packages/*/.vite-plus",
     "sync:repos": "node scripts/sync-reference-repos.ts",
     "rtc:peer": "node scripts/rtc-peer.ts",
+    "gateway": "node scripts/gateway.ts",
     "vm:image": "node scripts/vm-image.ts",
     "vm:prove": "node scripts/vm-prove.ts"
   },
