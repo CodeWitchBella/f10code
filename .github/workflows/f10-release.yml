@@ -41,7 +41,7 @@ env:
 jobs:
   preflight:
     name: Resolve version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       build: ${{ steps.resolve.outputs.build }}
@@ -104,7 +104,7 @@ jobs:
     needs: [preflight, vm_host]
     if: >-
       ${{ !cancelled() && needs.preflight.outputs.build == 'true' && needs.vm_host.result != 'failure' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     outputs:
       references: ${{ steps.references.outputs.references }}
@@ -207,7 +207,7 @@ jobs:
       relay_client_tracing: false
       relay_url: ""
       label: Linux x64
-      runner: ubuntu-24.04
+      runner: ubuntu-26.04
       platform: linux
       target: dir
       arch: x64
@@ -230,7 +230,7 @@ jobs:
       relay_client_tracing: false
       relay_url: ""
       label: Linux arm64
-      runner: ubuntu-24.04-arm
+      runner: ubuntu-26.04-arm
       platform: linux
       target: dir
       arch: arm64
@@ -287,7 +287,7 @@ jobs:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish nightly' || 'Stage for Stable' }}
     needs: [preflight, bundle, desktop_x64, desktop_arm64, mirror, vm_rootfs]
     if: github.event_name == 'schedule' || inputs.publish
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: f10-release
     permissions:
@@ -349,7 +349,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.preflight.outputs.stage == 'true'
       && (needs.publish.result == 'success' || needs.preflight.outputs.build == 'false') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: write
@@ -375,7 +375,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: x64, runner: ubuntu-26.04 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     env:
@@ -407,7 +407,7 @@ jobs:
           name: cli-linux-${{ matrix.arch }}
           path: build
 
-      # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor; flatpak-builder's
+      # Ubuntu confines unprivileged user namespaces with AppArmor; flatpak-builder's
       # bubblewrap needs them.
       - name: Install flatpak-builder
         run: |
@@ -467,7 +467,7 @@ jobs:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish Flatpak' || 'Stage Flatpak' }}
     needs: [preflight, publish, flatpak]
     if: github.event_name == 'schedule' || inputs.publish
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     environment: f10-release
     concurrency:
@@ -526,7 +526,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.bundle.result == 'success' && needs.vm_host.result == 'success'
       && needs.desktop_x64.result == 'success' && needs.desktop_arm64.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
       VERSION: ${{ needs.preflight.outputs.version }}
@@ -571,7 +571,7 @@ jobs:
     name: ${{ (inputs.channel || 'nightly') == 'nightly' && 'Publish apt' || 'Stage apt' }}
     needs: [preflight, publish, apt_debs]
     if: github.event_name == 'schedule' || inputs.publish
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     environment: f10-release
     # Not f10-feed: a third job queued there would cancel this one while it waits. It writes

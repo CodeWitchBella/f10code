@@ -41,7 +41,7 @@ f10 service install   # run it as a systemd user service
 f10 pair              # print a pairing link for the desktop app
 ```
 
-On Debian 13 and Ubuntu 26.04+, the apt repository's `f10code-server` package installs the same server as a system service; `apt upgrade` updates it. See [Debian and Ubuntu](./docs/user/install.md#debian-and-ubuntu).
+On Ubuntu 26.04+, the apt repository's `f10code-server` package installs the same server, which `f10 service install` runs as a systemd user service; `apt upgrade` updates it. See [Ubuntu](./docs/user/install.md#ubuntu). F10 Code supports the latest Fedora and Ubuntu 26.04+ on Linux.
 
 ### Sign in to an agent
 

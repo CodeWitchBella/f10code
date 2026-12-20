@@ -40,7 +40,7 @@ permissions:
 jobs:
   host:
     name: Build host files
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Building the guest kernel and Firecracker, when nix/ changes, takes most of it.
     timeout-minutes: 120
     environment: f10-release
