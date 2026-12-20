@@ -33,6 +33,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { devGatewayStateDir, devGatewayStateRefusal } from "@t3tools/host-files/manifest";
 import { formatGatewayPairOutput, pairThroughGateway } from "../gateway/gatewayCli.ts";
 import {
   devGatewayBinary,
@@ -198,7 +199,7 @@ export class RtcPairingUnavailableError extends Schema.TaggedError<RtcPairingUna
       case "with_tailscale":
         return "Encrypted pairing links come from f10-gateway, not Tailscale. Drop --tailscale.";
       case "no_gateway":
-        return "This server was not started by f10-gateway, so it has no encrypted pairing links.";
+        return "No dev server here runs under the dev f10-gateway, so there are no encrypted pairing links. Run `vp run gateway`, then `vp run dev`.";
     }
   }
 }
@@ -302,60 +303,60 @@ interface DiscoveredPairTarget {
   readonly descriptor: ExecutionEnvironmentDescriptor;
 }
 
+const resolvePairBase = Effect.fn("pair.resolvePairBase")(function* (
+  explicitBaseDir: string | undefined,
+) {
+  if (explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0) {
+    return { baseDir: yield* resolveBaseDir(explicitBaseDir), inLinkedWorktree: false };
+  }
+  // Same precedence as dev-runner: inside a linked worktree only its own
+  // `.t3` counts. Minting opens the target database with this checkout's
+  // migrations, so falling back to the shared home could migrate the live
+  // install with unreleased schema.
+  const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
+  if (worktreeHome !== undefined) return { baseDir: worktreeHome, inLinkedWorktree: true };
+  const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
+  return {
+    baseDir: yield* resolveBaseDir(Option.getOrUndefined(envHome)),
+    inLinkedWorktree: false,
+  };
+});
+
 const discoverPairTarget = Effect.fn("pair.discoverPairTarget")(function* (
   explicitBaseDir: string | undefined,
 ) {
-  const bases: Array<string> = [];
-  let inLinkedWorktree = false;
   const hasExplicitBaseDir = explicitBaseDir !== undefined && explicitBaseDir.trim().length > 0;
-  if (hasExplicitBaseDir) {
-    bases.push(yield* resolveBaseDir(explicitBaseDir));
-  } else {
-    // Same precedence as dev-runner: inside a linked worktree only its own
-    // `.t3` counts. Minting opens the target database with this checkout's
-    // migrations, so falling back to the shared home could migrate the live
-    // install with unreleased schema.
-    const worktreeHome = yield* resolveWorktreeT3Home(yield* HostProcess.WorkingDirectory);
-    if (worktreeHome !== undefined) {
-      bases.push(worktreeHome);
-      inLinkedWorktree = true;
-    } else {
-      const envHome = yield* Config.String("T3CODE_HOME").pipe(Config.option);
-      bases.push(yield* resolveBaseDir(Option.getOrUndefined(envHome)));
-    }
-  }
+  const { baseDir, inLinkedWorktree } = yield* resolvePairBase(explicitBaseDir);
 
   const checkedStatePaths: Array<string> = [];
-  for (const baseDir of new Set(bases)) {
-    for (const variant of ["userdata", "dev"] as const) {
-      const derivedPaths = yield* ServerConfig.deriveServerPaths(
-        baseDir,
-        variant === "dev" ? DEV_VARIANT_PLACEHOLDER_URL : undefined,
-        {},
-      );
-      const statePath = derivedPaths.serverRuntimeStatePath;
-      checkedStatePaths.push(statePath);
-      const state = yield* readPersistedServerRuntimeState(statePath);
-      if (Option.isNone(state)) {
-        continue;
-      }
-      // A dead server's port may be reused; do not mint tokens in its old database for another server.
-      if (!isProcessAlive(state.value.pid)) {
-        continue;
-      }
-      const probed = yield* probeEnvironmentDescriptor(state.value.origin).pipe(
-        viaHostSocket(state.value.socketPath),
-      );
-      if (probed._tag !== "descriptor") {
-        continue;
-      }
-      return {
-        baseDir,
-        variant,
-        state: state.value,
-        descriptor: probed.descriptor,
-      } satisfies DiscoveredPairTarget;
+  for (const variant of ["userdata", "dev"] as const) {
+    const derivedPaths = yield* ServerConfig.deriveServerPaths(
+      baseDir,
+      variant === "dev" ? DEV_VARIANT_PLACEHOLDER_URL : undefined,
+      {},
+    );
+    const statePath = derivedPaths.serverRuntimeStatePath;
+    checkedStatePaths.push(statePath);
+    const state = yield* readPersistedServerRuntimeState(statePath);
+    if (Option.isNone(state)) {
+      continue;
     }
+    // A dead server's port may be reused; do not mint tokens in its old database for another server.
+    if (!isProcessAlive(state.value.pid)) {
+      continue;
+    }
+    const probed = yield* probeEnvironmentDescriptor(state.value.origin).pipe(
+      viaHostSocket(state.value.socketPath),
+    );
+    if (probed._tag !== "descriptor") {
+      continue;
+    }
+    return {
+      baseDir,
+      variant,
+      state: state.value,
+      descriptor: probed.descriptor,
+    } satisfies DiscoveredPairTarget;
   }
   const baseDirArgs = hasExplicitBaseDir ? ["--base-dir", explicitBaseDir] : [];
   return yield* new NoRunningServerError({
@@ -625,22 +626,21 @@ export const pairCommand = Command.make("pair", {
           flags,
         );
       }
-      const target = yield* discoverPairTarget(explicitBaseDir);
       if (flags.rtc) {
-        // Only a server under a gateway has a host socket; a dev one keeps direct pairing too.
-        if (flags.tailscale || target.state.socketPath === undefined) {
-          return yield* new RtcPairingUnavailableError({
-            reason: flags.tailscale ? "with_tailscale" : "no_gateway",
-          });
+        if (flags.tailscale) {
+          return yield* new RtcPairingUnavailableError({ reason: "with_tailscale" });
         }
-        const path = yield* Path.Path;
-        // apps/server/scripts/dev.ts: the implicit home's dev gateway stays off the live one's state.
-        const stateDir =
-          target.variant === "dev"
-            ? path.join(target.baseDir, "dev-gateway")
-            : gatewayStateDir(path, target.baseDir);
+        // A checkout mints only through the gateway its dev server started, never the live
+        // install's, whichever servers run: the same state rule as apps/server/scripts/dev.ts.
+        const { baseDir } = yield* resolvePairBase(explicitBaseDir);
+        const userHome = yield* HostProcess.HomeDirectory;
+        const stateDir = devGatewayStateDir(baseDir, userHome);
+        if (devGatewayStateRefusal(stateDir, userHome) !== undefined) {
+          return yield* new RtcPairingUnavailableError({ reason: "no_gateway" });
+        }
         return yield* printGatewayLink(yield* devGatewayBinary, stateDir, flags);
       }
+      const target = yield* discoverPairTarget(explicitBaseDir);
       // Each protocol keeps auth in its own database, so a token minted here
       // for another protocol's server would never be accepted by it. Refuse
       // before any local layer opens (and migrates) that database.

@@ -1,7 +1,13 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- The reference's default reads a dev checkout's record synchronously, before any service exists.
 import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- The dev gateway rule runs in standalone dev scripts too.
+import * as NodePath from "node:path";
 
-import { WEBSITE_URL } from "@t3tools/shared/distribution";
+import {
+  HOME_DIRECTORY_NAME,
+  UPSTREAM_HOME_DIRECTORY_NAME,
+  WEBSITE_URL,
+} from "@t3tools/shared/distribution";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -103,6 +109,50 @@ export const DEV_RTC_TEST_PEER = new URL("f10-rtc-peer-testpeer", DEV_RTC_PEER_D
 /** The dev gateway (`run --dev` enabled) that `vp run gateway` links here (gitignored). */
 export const DEV_GATEWAY_OUT_LINK = new URL("../gateway/result", import.meta.url);
 export const DEV_GATEWAY = new URL("../gateway/result/bin/f10-gateway", import.meta.url);
+
+/** `apps/server/scripts/dev.ts` writes this into its gateway's state; live installs never do. */
+export const DEV_GATEWAY_MARKER = "started-by-dev-server";
+
+const realPath = (path: string) => {
+  try {
+    return NodeFS.realpathSync(path);
+  } catch {
+    return NodePath.resolve(path);
+  }
+};
+
+/**
+ * The dev server's gateway state for its T3 `home`: `<home>/gateway`, except for the user's own
+ * F10 or T3 home, where `gateway` is the live install's and the dev one uses `dev-gateway`. The
+ * one rule for `vp run dev`, the dev `f10 pair --rtc` and the skill scripts.
+ */
+export const devGatewayStateDir = (home: string, userHome: string) => {
+  const real = realPath(home);
+  const live = [HOME_DIRECTORY_NAME, UPSTREAM_HOME_DIRECTORY_NAME].some(
+    (name) => real === realPath(NodePath.join(userHome, name)),
+  );
+  return NodePath.join(real, live ? "dev-gateway" : "gateway");
+};
+
+/** Why tools must not touch `stateDir` as a dev gateway's, or undefined when a dev server owns it. */
+export const devGatewayStateRefusal = (stateDir: string, userHome: string) => {
+  const real = realPath(stateDir);
+  for (const name of [HOME_DIRECTORY_NAME, UPSTREAM_HOME_DIRECTORY_NAME]) {
+    if (real === realPath(NodePath.join(userHome, name, "gateway"))) {
+      return `${real} is the installed F10's gateway state, never a dev server's.`;
+    }
+  }
+  if (!NodeFS.existsSync(NodePath.join(real, DEV_GATEWAY_MARKER))) {
+    return `No dev server started a gateway at ${real}: start \`vp run dev\` with the dev gateway first.`;
+  }
+  return undefined;
+};
+
+/** Marks `stateDir` as a dev server's gateway state before the gateway opens it (mode 0700). */
+export const markDevGatewayState = (stateDir: string) => {
+  NodeFS.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+  NodeFS.writeFileSync(NodePath.join(stateDir, DEV_GATEWAY_MARKER), "", { mode: 0o600 });
+};
 
 /** Whether this server's bundle names its host files: a packaged server's does. */
 export const HOST_FILES_BUNDLED = bundled !== undefined;

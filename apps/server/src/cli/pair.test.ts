@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthStandardClientScopes, ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
+import { markDevGatewayState } from "@t3tools/host-files/manifest";
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, describe, expect, it } from "@effect/vitest";
@@ -490,6 +491,49 @@ describe("t3 pair", () => {
         ]);
       }),
     ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  // S15 review F2: with the live install running, a checkout's `pair --rtc` must not reach it.
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- The fake gateway is a POSIX shell script.
+  it.effect.skipIf(process.platform === "win32")(
+    "pair --rtc mints only through the dev server's gateway, never the live install's",
+    () =>
+      Effect.gen(function* () {
+        const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-pair-rtc-test-"));
+        const userHome = NodePath.join(root, "home");
+        const home = NodePath.join(userHome, ".f10");
+        const cwd = NodePath.join(root, "plain");
+        NodeFS.mkdirSync(cwd, { recursive: true });
+        NodeFS.mkdirSync(NodePath.join(home, "gateway"), { recursive: true });
+        // The live install: linked, so it has a host socket.
+        yield* persistServerRuntimeState({
+          path: NodePath.join(home, "userdata", "server-runtime.json"),
+          state: { ...baseState, pid: process.pid, socketPath: NodePath.join(root, "live.sock") },
+        });
+        const argsFile = NodePath.join(root, "gateway-args");
+        const gateway = NodePath.join(root, "f10-gateway");
+        NodeFS.writeFileSync(gateway, `#!/bin/sh\necho "$@" > '${argsFile}'\nexit 1\n`, {
+          mode: 0o700,
+        });
+        const pairRtc = runCli(["pair", "--rtc"]).pipe(
+          Effect.flip,
+          Effect.provideService(HostProcess.WorkingDirectory, cwd),
+          Effect.provideService(HostProcess.HomeDirectory, userHome),
+          Effect.provideService(HostProcess.Environment, { F10_GATEWAY_BIN: gateway }),
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
+          provideCliTestLayers,
+        );
+
+        assert.include(String(yield* pairRtc), "No dev server here runs under the dev f10-gateway");
+        assert.isFalse(NodeFS.existsSync(argsFile));
+
+        // `vp run dev` marked its gateway's state: the link comes from there.
+        markDevGatewayState(NodePath.join(home, "dev-gateway"));
+        yield* pairRtc;
+        const args = NodeFS.readFileSync(argsFile, "utf8");
+        assert.include(args, `--state ${NodePath.join(home, "dev-gateway")} `);
+        assert.notInclude(args, NodePath.join(home, "gateway"));
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   // regression: #15492 an older CLI minted into a V1 database the protocol 2
