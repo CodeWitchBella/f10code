@@ -23133,7 +23133,7 @@
   "080ef65b235039f8": "Invalid pairing token. Check the token and try again.",
   "eeb1387135b7fac1": "Timed out waiting for authenticated session after bootstrap.",
   "aee0d3fc14ca731a": "Enter a pairing token to continue.",
-  "5323bec4a9f85a32": "This window was removed from Sharing & access again within a minute of pairing, so it did not pair itself again. Try again to pair it now.",
+  "3eb81cb2c140dfe7": "This window was removed from Sharing & access again within a minute of pairing, so it did not pair itself again. Reload the app to pair it now.",
   "9d34c69060d89e59": "This desktop window is not paired with its environment.",
   "64e0748e34ef6cb2": ["Could not read this window's keys: ", ["cause"]],
   "0b2c33c31370894b": "This window was removed from Sharing & access. It pairs again only while every paired device is a desktop: revoke the others from another device, or on the host with f10-gateway revoke, then reopen F10 Code.",

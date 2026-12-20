@@ -23405,7 +23405,7 @@
   "080ef65b235039f8": "El token de emparejamiento no es válido. Revísalo e inténtalo de nuevo.",
   "eeb1387135b7fac1": "Se agotó el tiempo de espera de la sesión autenticada tras el arranque.",
   "aee0d3fc14ca731a": "Introduce un token de emparejamiento para continuar.",
-  "5323bec4a9f85a32": "Esta ventana se volvió a quitar de Compartir y acceso menos de un minuto después de vincularse, así que no se ha vuelto a vincular sola. Pulsa Volver a intentar para vincularla ahora.",
+  "3eb81cb2c140dfe7": "Esta ventana se volvió a quitar de Compartir y acceso menos de un minuto después de vincularse, así que no se ha vuelto a vincular sola. Recarga la app para vincularla ahora.",
   "9d34c69060d89e59": "Esta ventana de escritorio no está vinculada con su entorno.",
   "64e0748e34ef6cb2": ["No se pudieron leer las claves de esta ventana: ", ["cause"]],
   "0b2c33c31370894b": "Esta ventana se quitó de Compartir y acceso. Solo se vuelve a vincular mientras todos los dispositivos vinculados sean de escritorio: revoca los demás desde otro dispositivo o en el host con f10-gateway revoke y luego vuelve a abrir F10 Code.",

@@ -178,13 +178,19 @@ export function noteLocalRtcRevoked(now = Date.now()): void {
   } catch {}
 }
 
-/** True once after a held revoke; the next attempt (the user's click) pairs again. */
+let heldThisLoad: boolean | undefined;
+
+/**
+ * True for the whole page load after a held revoke: the auth gate runs more than once per load, and
+ * only the user's reload may pair again.
+ */
 export function takeLocalRtcHold(): boolean {
+  if (heldThisLoad !== undefined) return heldThisLoad;
   try {
-    const held = window.localStorage.getItem(HOLD_STORAGE_KEY) !== null;
+    heldThisLoad = window.localStorage.getItem(HOLD_STORAGE_KEY) !== null;
     window.localStorage.removeItem(HOLD_STORAGE_KEY);
-    return held;
   } catch {
-    return false;
+    heldThisLoad = false;
   }
+  return heldThisLoad;
 }

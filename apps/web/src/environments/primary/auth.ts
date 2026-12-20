@@ -335,7 +335,7 @@ async function bootstrapLocalRtcAuth(primary: DesktopGatewayPrimary): Promise<Se
     throw new DesktopLocalPairingRefusedError({
       detail: m(
         msg(
-          "This window was removed from Sharing & access again within a minute of pairing, so it did not pair itself again. Try again to pair it now.",
+          "This window was removed from Sharing & access again within a minute of pairing, so it did not pair itself again. Reload the app to pair it now.",
         ),
       ),
     });

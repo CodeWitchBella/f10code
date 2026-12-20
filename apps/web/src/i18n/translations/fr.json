@@ -23496,7 +23496,7 @@
   "080ef65b235039f8": "Jeton d’appairage non valide. Vérifiez le jeton et réessayez.",
   "eeb1387135b7fac1": "Délai dépassé en attendant la session authentifiée après l’amorçage.",
   "aee0d3fc14ca731a": "Saisissez un jeton d’appairage pour continuer.",
-  "5323bec4a9f85a32": "Cette fenêtre a de nouveau été retirée de Partage et accès moins d’une minute après son association, elle ne s’est donc pas réassociée d’elle-même. Choisissez Réessayer pour l’associer maintenant.",
+  "3eb81cb2c140dfe7": "Cette fenêtre a de nouveau été retirée de Partage et accès moins d’une minute après son association, elle ne s’est donc pas réassociée d’elle-même. Rechargez l’app pour l’associer maintenant.",
   "9d34c69060d89e59": "Cette fenêtre de bureau n’est pas associée à son environnement.",
   "64e0748e34ef6cb2": ["Impossible de lire les clés de cette fenêtre : ", ["cause"]],
   "0b2c33c31370894b": "Cette fenêtre a été retirée de Partage et accès. Elle ne s’associe à nouveau que tant que tous les appareils associés sont des ordinateurs de bureau : révoquez les autres depuis un autre appareil, ou sur l’hôte avec f10-gateway revoke, puis rouvrez F10 Code.",

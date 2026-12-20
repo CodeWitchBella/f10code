@@ -23427,7 +23427,7 @@
   "080ef65b235039f8": "Token de pareamento inválido. Verifique o token e tente novamente.",
   "eeb1387135b7fac1": "Tempo esgotado aguardando a sessão autenticada após a inicialização.",
   "aee0d3fc14ca731a": "Informe um token de pareamento para continuar.",
-  "5323bec4a9f85a32": "Esta janela foi removida de Compartilhamento e acesso de novo menos de um minuto depois de parear, então não se pareou sozinha de novo. Escolha Tentar novamente para pareá-la agora.",
+  "3eb81cb2c140dfe7": "Esta janela foi removida de Compartilhamento e acesso de novo menos de um minuto depois de parear, então não se pareou sozinha de novo. Recarregue o app para pareá-la agora.",
   "9d34c69060d89e59": "Esta janela da área de trabalho não está pareada com o ambiente.",
   "64e0748e34ef6cb2": ["Não foi possível ler as chaves desta janela: ", ["cause"]],
   "0b2c33c31370894b": "Esta janela foi removida de Compartilhamento e acesso. Ela só se pareia de novo enquanto todos os dispositivos pareados forem desktops: revogue os outros em outro dispositivo, ou no host com f10-gateway revoke, e depois reabra o F10 Code.",

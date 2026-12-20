@@ -23448,7 +23448,7 @@
   "080ef65b235039f8": "Ungültiges Kopplungstoken. Prüfe das Token und versuch es erneut.",
   "eeb1387135b7fac1": "Zeitüberschreitung beim Warten auf eine authentifizierte Sitzung nach dem Bootstrap.",
   "aee0d3fc14ca731a": "Gib ein Kopplungstoken ein, um fortzufahren.",
-  "5323bec4a9f85a32": "Dieses Fenster wurde innerhalb einer Minute nach dem Koppeln erneut aus Freigabe & Zugriff entfernt und hat sich daher nicht selbst neu gekoppelt. Wähle „Erneut versuchen“, um es jetzt zu koppeln.",
+  "3eb81cb2c140dfe7": "Dieses Fenster wurde innerhalb einer Minute nach dem Koppeln erneut aus Freigabe & Zugriff entfernt und hat sich daher nicht selbst neu gekoppelt. Lade die App neu, um es jetzt zu koppeln.",
   "9d34c69060d89e59": "Dieses Desktop-Fenster ist nicht mit seiner Umgebung gekoppelt.",
   "64e0748e34ef6cb2": ["Die Schlüssel dieses Fensters konnten nicht gelesen werden: ", ["cause"]],
   "0b2c33c31370894b": "Dieses Fenster wurde aus Freigabe & Zugriff entfernt. Es koppelt sich nur neu, solange jedes gekoppelte Gerät ein Desktop ist: Widerrufe die anderen von einem anderen Gerät aus oder auf dem Host mit f10-gateway revoke und öffne dann F10 Code erneut.",
