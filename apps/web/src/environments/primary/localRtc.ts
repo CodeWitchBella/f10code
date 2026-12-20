@@ -33,7 +33,7 @@ const PINS_STORAGE_KEY = "f10:desktop-local-rtc";
 const PAIRED_AT_STORAGE_KEY = "f10:desktop-local-rtc-paired-at";
 const HOLD_STORAGE_KEY = "f10:desktop-local-rtc-hold";
 /** A revoke this soon after pairing stops the automatic re-pair, so a revoke loop can't reload forever. */
-export const LOCAL_RTC_REPAIR_GUARD_MS = 60_000;
+const LOCAL_RTC_REPAIR_GUARD_MS = 60_000;
 
 const StoredLocalRtc = Schema.Struct({
   environmentId: EnvironmentId,
