@@ -11,10 +11,10 @@
     ", którego piaskownica nie może odczytać. Wątków i terminali na Twoim komputerze tu już nie ma; ta aplikacja uruchamia agentów tylko w wątkach VM."
   ],
   "9e9176b5199facb6": "Zaloguj się ponownie do Claude. Twoje ustawienia Claude, serwery MCP i umiejętności z komputera również nie zostały przeniesione.",
-  "be31a633899eb721": [
-    "Do wątków na komputerze i wcześniejszych danych używaj AppImage lub pakietu .deb, które nadal korzystają z ",
+  "c024b0c2f42a3d2f": [
+    "Do wątków na komputerze i wcześniejszych danych zainstaluj na tym komputerze serwer T3 Code (pakiet f10code-server lub install.sh), który korzysta z ",
     ["home"],
-    "."
+    ", i dodaj go tutaj jako środowisko zdalne."
   ],
   "12d1d96f47340b19": "T3 Code działa teraz w piaskownicy",
   "0d4569fb5cff90e0": "Sprawdzanie, czy jest nowsza wersja…",

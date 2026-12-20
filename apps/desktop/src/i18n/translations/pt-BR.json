@@ -11,10 +11,10 @@
     ", que o sandbox não consegue ler. As conversas e terminais no seu computador não estão mais aqui; este app executa agentes apenas em conversas de VM."
   ],
   "9e9176b5199facb6": "Entre no Claude novamente. Suas configurações do Claude, servidores MCP e skills do seu computador também não foram transferidos.",
-  "be31a633899eb721": [
-    "Para conversas no seu computador e seus dados anteriores, use o AppImage ou o .deb, que continuam usando ",
+  "c024b0c2f42a3d2f": [
+    "Para conversas no seu computador e seus dados anteriores, instale o servidor do T3 Code neste computador (o pacote f10code-server ou install.sh), que usa ",
     ["home"],
-    "."
+    ", e adicione-o aqui como ambiente remoto."
   ],
   "12d1d96f47340b19": "O T3 Code agora é executado em um sandbox",
   "0d4569fb5cff90e0": "Verificando se há uma versão mais recente…",

@@ -11,10 +11,10 @@
     ", das die Sandbox nicht lesen kann. Threads und Terminals auf deinem Computer gibt es hier nicht mehr; diese App führt Agenten nur in VM-Threads aus."
   ],
   "9e9176b5199facb6": "Melde dich erneut bei Claude an. Deine Claude-Einstellungen, MCP-Server und Skills von deinem Computer werden ebenfalls nicht übernommen.",
-  "be31a633899eb721": [
-    "Für Threads auf deinem Computer und deine früheren Daten verwende das AppImage oder das .deb-Paket, die weiterhin ",
+  "c024b0c2f42a3d2f": [
+    "Für Threads auf deinem Computer und deine früheren Daten installiere den T3-Code-Server auf diesem Computer (das Paket f10code-server oder install.sh), der ",
     ["home"],
-    " verwenden."
+    " verwendet, und füge ihn hier als Remote-Umgebung hinzu."
   ],
   "12d1d96f47340b19": "T3 Code läuft jetzt in einer Sandbox",
   "0d4569fb5cff90e0": "Nach einer neueren Version wird gesucht…",

@@ -49,13 +49,13 @@ it.effect("tells an install updated from the host-server Flatpak once what didn'
     const { isDue, show, shown, writeWindowData } = yield* setup;
     yield* writeWindowData;
 
-    assert.isFalse(yield* isDue(false), "the AppImage, .deb and host-server Flatpak keep ~/.f10");
+    assert.isFalse(yield* isDue(false), "an unsandboxed server keeps ~/.f10");
     assert.isTrue(yield* isDue(true));
     yield* show;
     assert.equal(shown.length, 1);
     assert.include(shown[0]?.detail ?? "", "~/.f10");
     assert.include(shown[0]?.detail ?? "", "Sign in to Claude again");
-    assert.include(shown[0]?.detail ?? "", "AppImage");
+    assert.include(shown[0]?.detail ?? "", "f10code-server");
     assert.isFalse(yield* isDue(true));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

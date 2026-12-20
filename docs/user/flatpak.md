@@ -1,6 +1,6 @@
 # F10 Code as a Flatpak
 
-F10 Code's Linux desktop app also comes as a Flatpak, from F10 Code's own repository at f10code.app, not Flathub, with Stable and Nightly as the repository's `stable` and `nightly` branches. Unlike the AppImage and the `.deb`, it's a sandbox: F10 Code itself runs inside it, and agents run only in [VM threads](./vm-threads.md). It runs on x86-64 with a Wayland session only. On ARM64 or X11, or to run agents directly on your computer, use the [AppImage or the `.deb`](./install.md).
+F10 Code's Linux desktop app is a Flatpak, from F10 Code's own repository at f10code.app, not Flathub, with Stable and Nightly as the repository's `stable` and `nightly` branches. It's a sandbox: F10 Code itself runs inside it, and agents run only in [VM threads](./vm-threads.md). It runs on x86-64 with a Wayland session only; there is no desktop app for ARM64 or X11. To run agents directly on your computer, install the [F10 Code server](./install.md#debian-and-ubuntu) there (`f10code-server`, or `install.sh` on other distributions) and add it to the Flatpak as a remote environment ([pair a device](./remote-access-encrypted.md#pair-a-device)).
 
 ## Install
 
@@ -111,5 +111,5 @@ flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
 Older versions of the Flatpak ran F10 Code's server outside the sandbox, with your files and `~/.f10`. The sandboxed version starts fresh, and says so once on its first start:
 
 - Threads, projects, settings, saved connections and provider logins don't carry over. Sign in to Claude again, as in [Claude](#claude); your `~/.claude` config doesn't carry over either.
-- Your old data stays in `~/.f10`. A server installed with `install.sh` on the same computer uses it; pair the Flatpak with it to reach those threads.
+- Your old data stays in `~/.f10`. A server installed on the same computer (`f10code-server`, or `install.sh`) uses it; add it to the Flatpak as a remote environment to reach those threads.
 - The older Flatpak set up an `f10` command at `~/.f10/bin/f10` that runs F10 Code's server from the Flatpak's files outside the sandbox, on `~/.f10`. It still does that when you run it. If you don't want it, and `grep app.f10code.F10Code ~/.f10/bin/f10` finds the Flatpak in it, remove it and the `f10` link to it in `~/.local/bin` or `~/bin`: `rm ~/.f10/bin/f10 ~/.local/bin/f10` (or `~/bin/f10`). A server installed with `install.sh` sets up its own again.

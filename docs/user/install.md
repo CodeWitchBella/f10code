@@ -57,13 +57,13 @@ Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or
 
 If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
 
-- **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). Update AUR packages via your AUR helper (`yay -Syu`).
+- **Arch Linux**: update AUR packages via your AUR helper (`yay -Syu`).
 - **Linux Flatpak**: F10 Code's desktop app for Linux (x86-64), from its own repository, with what the sandbox does and doesn't do: [Flatpak](./flatpak.md). F10 Code has no AppImage or desktop `.deb`.
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
 ### Debian and Ubuntu
 
-On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, F10 Code's apt repository has the server as a system service, `f10code-server`, for a machine you reach from F10 Code's apps. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher` (x86-64).
+On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher` (x86-64).
 
 ```bash
 sudo install -d /usr/share/keyrings
