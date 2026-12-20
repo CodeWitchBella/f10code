@@ -239,6 +239,7 @@ cmd_smoke() {
   runtime="runtime/$(manifest_value runtime)/$(uname -m)/$(manifest_value runtime-version)"
   deployed="${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}/$runtime"
   [[ -d "$deployed/active/files" ]] || die "$deployed is missing; run deps first"
+  deployed="$(realpath -e "$deployed")"
   # Not /tmp: the sandbox has its own.
   work="$(mktemp -d "${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}}/f10-flatpak-smoke.XXXXXX")"
   trap 'rm -rf "$work"' EXIT
@@ -259,8 +260,9 @@ cmd_smoke() {
   mkdir -p "$run"/{host-home,home,xdg/config,xdg/data,xdg/cache,xdg/state}
   # No network: the smoke must not reach stun.f10code.app or ntfy. flatpak puts the app's
   # ~/.var/app dir under the host's $HOME and its runtime dir under XDG_RUNTIME_DIR, so both point
-  # at scratch too, away from a running copy of the app.
-  HOME="$run/host-home" XDG_RUNTIME_DIR="$host_runtime" \
+  # at scratch too, away from a running copy of the app. No session bus, as on CI: the
+  # developer's own bus is not the smoke's to use.
+  env -u DBUS_SESSION_BUS_ADDRESS HOME="$run/host-home" XDG_RUNTIME_DIR="$host_runtime" \
     flatpak run --user --unshare=network --filesystem="$work" \
     --env=HOME="$run/home" --env=XDG_CONFIG_HOME="$run/xdg/config" \
     --env=XDG_DATA_HOME="$run/xdg/data" --env=XDG_CACHE_HOME="$run/xdg/cache" \
