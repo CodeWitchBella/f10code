@@ -678,6 +678,30 @@
         dontFixup = true;
       };
 
+      # The SPDX ids in the licences of the crates f10-gateway-notices covers, sorted, for the label
+      # third-party-licenses.config.json shows beside those notices.
+      gatewayLicenseIds = pkgs.stdenv.mkDerivation {
+        name = "f10-gateway-license-ids";
+        src = rtcNativeSrc;
+        cargoDeps = rtcNativeVendor;
+        nativeBuildInputs = [
+          rustGateway
+          pkgs.rustPlatform.cargoSetupHook
+        ];
+        env.CARGO_NET_OFFLINE = "true";
+        buildPhase = ''
+          export CARGO_HOME=$TMPDIR/cargo-home
+          mkdir -p "$CARGO_HOME"
+          for triple in ${gatewayX64.triple} ${gatewayArm64.triple}; do
+            cargo tree -p f10-gateway -e normal,no-proc-macro --target $triple --offline \
+              --prefix none --format '{l}'
+          done | grep -oE '[A-Za-z0-9.+-]+' | grep -vxE 'AND|OR|WITH' | LC_ALL=C sort -u |
+            paste -sd, | sed 's/,/, /g' > $out
+        '';
+        dontInstall = true;
+        dontFixup = true;
+      };
+
       # The gateway's tests (with and without `dev`), rustfmt, clippy, the DTLS grep and cargo-deny;
       # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`,
       # it refuses `run --dev` as an unknown flag (exit 2), it lacks the test hatch, and builds bit
@@ -850,6 +874,12 @@
         pkgs.runCommand "f10-gateway-notices-check" { } ''
           cmp ${f10-gateway-notices} ${../third-party-licenses/gateway/NOTICES.txt} || {
             echo "third-party-licenses/gateway/NOTICES.txt is stale: copy nix build ./nix#f10-gateway-notices there" >&2
+            exit 1
+          }
+          label="$(${lib.getExe pkgs.jq} -r '.customNotices[] | select(.noticeFile == "third-party-licenses/gateway/NOTICES.txt") | .license' \
+            ${../third-party-licenses.config.json})"
+          [ "$label" = "$(cat ${gatewayLicenseIds})" ] || {
+            echo "third-party-licenses.config.json labels the gateway's notices \"$label\"; set it to \"$(cat ${gatewayLicenseIds})\"" >&2
             exit 1
           }
           touch $out
