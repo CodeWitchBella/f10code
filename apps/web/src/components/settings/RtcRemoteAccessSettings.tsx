@@ -10,7 +10,6 @@ import {
   DEFAULT_RTC_STUN_URL,
   type EnvironmentId,
   isAllowedRtcServiceUrl,
-  isRtcHostPort,
   isRtcStunUrl,
   rtcStunUrlProblem,
   RtcAuthRequestError,
@@ -464,7 +463,6 @@ export function RtcRemoteAccessForm({
   const [saving, setSaving] = useState(false);
   const [ntfyUrlInvalid, setNtfyUrlInvalid] = useState(false);
   const [webAppUrlInvalid, setWebAppUrlInvalid] = useState(false);
-  const [hooksListenInvalid, setHooksListenInvalid] = useState(false);
   // Kept in the field so the user can fix it; never saved.
   const [rejectedStun, setRejectedStun] = useState<{
     readonly value: string;
@@ -726,32 +724,6 @@ export function RtcRemoteAccessForm({
               const valid = trimmed === "" || isAllowedRtcServiceUrl(trimmed);
               setWebAppUrlInvalid(!valid);
               if (valid && trimmed !== settings.webAppUrl) void save({ webAppUrl: trimmed });
-            }}
-          />
-        }
-      />
-      <SettingsRow
-        title={<label htmlFor="rtc-hooks-listen">{gt`Webhook listener`}</label>}
-        description={gt`An address on this host where the gateway accepts webhook deliveries for workflows, as host:port. Empty: off.`}
-        status={
-          hooksListenInvalid ? (
-            <span className="text-destructive">{gt`Enter host:port, such as 127.0.0.1:8787.`}</span>
-          ) : null
-        }
-        control={
-          <DraftInput
-            id="rtc-hooks-listen"
-            size="sm"
-            className={FIELD_CLASSNAME}
-            value={settings.hooksListen}
-            placeholder={gt({ context: "an empty webhook listener field" })`Off`}
-            disabled={readOnly}
-            spellCheck={false}
-            onCommit={(next) => {
-              const trimmed = next.trim();
-              const valid = trimmed === "" || isRtcHostPort(trimmed);
-              setHooksListenInvalid(!valid);
-              if (valid && trimmed !== settings.hooksListen) void save({ hooksListen: trimmed });
             }}
           />
         }

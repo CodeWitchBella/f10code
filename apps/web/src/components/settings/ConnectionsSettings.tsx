@@ -1353,7 +1353,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
               </div>
             ) : null}
-            {canManageLocalBackend ? (
+            {canManageLocalBackend && !isGatewayAccess ? (
               <SettingsRow
                 title={gt`Version`}
                 description={
@@ -1413,7 +1413,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               renderDisabledNetworkAccessRow()
             ) : null}
             {canManageLocalBackend && desktopBridge ? renderWslRow() : null}
-            {isPrimaryAccess && accessEnvironment ? (
+            {isPrimaryAccess && accessEnvironment && !isGatewayAccess ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
             ) : null}
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
