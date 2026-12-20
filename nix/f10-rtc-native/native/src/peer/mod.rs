@@ -18,6 +18,20 @@ pub use path::{CandidateType, PathEnd, SelectedPath};
 /// Channel ids, as the sidecar numbers them.
 pub const CHAN_RPC: u8 = 1;
 pub const CHAN_HTTP: u8 = 2;
+pub const CHAN_AUTH: u8 = 3;
+
+/// The label of each channel this side opens after "rpc"; any other id is refused.
+pub(crate) fn later_channel_label(chan: u8) -> Option<&'static str> {
+    match chan {
+        CHAN_HTTP => Some("http"),
+        CHAN_AUTH => Some("f10-auth"),
+        _ => None,
+    }
+}
+
+fn is_channel(chan: u8) -> bool {
+    matches!(chan, CHAN_RPC | CHAN_HTTP | CHAN_AUTH)
+}
 
 pub use f10_rtc_core::MAX_MESSAGE;
 
@@ -98,7 +112,8 @@ pub(crate) enum Cmd {
     StartGathering,
     FinishOffer(OfferReply),
     AcceptAnswer(String),
-    OpenHttp,
+    /// Opens "http" or "f10-auth" (`later_channel_label`).
+    Open(u8),
     Send {
         chan: u8,
         binary: bool,
@@ -125,9 +140,10 @@ pub(crate) struct Shared {
     ended: AtomicBool,
     offer_requested: AtomicBool,
     answered: AtomicBool,
-    http_requested: AtomicBool,
+    /// Bit `1 << chan` per channel `open_channel` was called for.
+    requested: AtomicU8,
     /// The exact buffered amount per channel id (index 0 unused); see `channels.rs`.
-    buffered: [AtomicU64; 3],
+    buffered: [AtomicU64; 4],
 }
 
 impl Shared {
@@ -172,7 +188,7 @@ impl Peer {
             ended: AtomicBool::new(false),
             offer_requested: AtomicBool::new(false),
             answered: AtomicBool::new(false),
-            http_requested: AtomicBool::new(false),
+            requested: AtomicU8::new(0),
             buffered: Default::default(),
         });
         let thread = reactor::spawn(shared.clone(), options, sink).map_err(|_| PeerError::Io)?;
@@ -209,22 +225,23 @@ impl Peer {
         self.shared.push(Cmd::AcceptAnswer(sdp.to_owned()))
     }
 
-    /// Opens the "http" channel (in-band DCEP, no renegotiation). "rpc" is part of the offer.
+    /// Opens "http" or "f10-auth" (in-band DCEP, no renegotiation), each once. "rpc" is part of
+    /// the offer.
     pub fn open_channel(&self, chan: u8) -> Result<(), PeerError> {
-        if chan != CHAN_HTTP {
+        if later_channel_label(chan).is_none() {
             return Err(PeerError::BadChannel);
         }
         if self.shared.open.load(Ordering::Acquire) & (1 << CHAN_RPC) == 0 {
             return Err(PeerError::NotOpen);
         }
-        if self.shared.http_requested.swap(true, Ordering::AcqRel) {
+        if self.shared.requested.fetch_or(1 << chan, Ordering::AcqRel) & (1 << chan) != 0 {
             return Err(PeerError::State);
         }
-        self.shared.push(Cmd::OpenHttp)
+        self.shared.push(Cmd::Open(chan))
     }
 
     pub fn send(&self, chan: u8, binary: bool, data: &[u8]) -> Result<(), PeerError> {
-        if chan != CHAN_RPC && chan != CHAN_HTTP {
+        if !is_channel(chan) {
             return Err(PeerError::BadChannel);
         }
         if data.is_empty() {
@@ -261,15 +278,16 @@ impl Peer {
 
     /// Bytes `send` accepted on `chan` that have not left str0m's buffer yet (0 for a bad channel).
     pub fn buffered(&self, chan: u8) -> u64 {
-        match chan {
-            CHAN_RPC | CHAN_HTTP => self.shared.buffered[chan as usize].load(Ordering::Acquire),
-            _ => 0,
+        if is_channel(chan) {
+            self.shared.buffered[chan as usize].load(Ordering::Acquire)
+        } else {
+            0
         }
     }
 
     /// `BufferedLow` fires when the buffered amount falls from above `bytes` to at or below it.
     pub fn set_low_threshold(&self, chan: u8, bytes: u64) -> Result<(), PeerError> {
-        if chan != CHAN_RPC && chan != CHAN_HTTP {
+        if !is_channel(chan) {
             return Err(PeerError::BadChannel);
         }
         self.shared.push(Cmd::SetThreshold { chan, bytes })

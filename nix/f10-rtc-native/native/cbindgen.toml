@@ -15,6 +15,7 @@ exclude = [
   "FailReason",
   "CHAN_RPC",
   "CHAN_HTTP",
+  "CHAN_AUTH",
   "MAX_MESSAGE",
   "MAX_CONNECTIONS",
   "MAX_CHUNK",

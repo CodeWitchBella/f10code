@@ -639,6 +639,7 @@ export default defineConfig({
           "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
           "apps/web/src/components/settings/GatewayDevicesSettings.tsx",
           "apps/mobile/src/features/updates/app-updates.ts",
+          "apps/mobile/src/features/settings/SettingsEnvironmentDevicesRouteScreen.tsx",
           "apps/web/src/components/device/DevicePhoneViewport.tsx",
           "apps/web/src/components/device/DeviceDuoViewport.tsx",
         ],

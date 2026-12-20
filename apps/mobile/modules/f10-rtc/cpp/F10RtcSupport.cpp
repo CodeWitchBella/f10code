@@ -89,7 +89,8 @@ const uint8_t* viewOf(const char* operation, const std::shared_ptr<ArrayBuffer>&
 }
 
 uint8_t channelOf(const char* operation, double channel) {
-  if (channel == F10_CHAN_RPC || channel == F10_CHAN_HTTP) return static_cast<uint8_t>(channel);
+  if (channel == F10_CHAN_RPC || channel == F10_CHAN_HTTP || channel == F10_CHAN_AUTH)
+    return static_cast<uint8_t>(channel);
   throw std::invalid_argument(std::string("F10Rtc.") + operation + ": unknown channel");
 }
 

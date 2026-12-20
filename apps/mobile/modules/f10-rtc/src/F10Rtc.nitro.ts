@@ -1,7 +1,7 @@
 import type { HybridObject } from "react-native-nitro-modules";
 
 // The JS face of libf10_rtc_native (nix/f10-rtc-native, C ABI in include/f10_rtc.h). Bytes cross
-// as ArrayBuffer, never base64. Channels are 1 ("rpc") and 2 ("http").
+// as ArrayBuffer, never base64. Channels are 1 ("rpc"), 2 ("http") and 3 ("f10-auth").
 
 export type F10RtcEventKind =
   | "gather"
@@ -26,7 +26,7 @@ export type F10RtcFailure =
 
 export interface F10RtcEvent {
   readonly kind: F10RtcEventKind;
-  /** 1 or 2; 0 for peer-wide events. */
+  /** 1, 2 or 3; 0 for peer-wide events. */
   readonly channel: number;
   /** gather: a server-reflexive candidate was added. */
   readonly srflx: boolean;
@@ -57,7 +57,7 @@ export interface F10RtcPeer extends HybridObject<{ ios: "c++"; android: "c++" }>
   /** Once per peer: the offer with the candidates gathered so far. */
   finishOffer(): Promise<string>;
   acceptAnswer(sdp: string): void;
-  /** Opens "http" (2) once "rpc" is open. */
+  /** Opens "http" (2) or "f10-auth" (3), each once, after "rpc" is open. */
   openChannel(channel: number): void;
   sendText(channel: number, text: string): void;
   /** Copies `data[offset, offset + length)` before returning; at most 256 KiB. */
