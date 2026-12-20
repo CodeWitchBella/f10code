@@ -29,6 +29,7 @@ import {
   STAGE_INSTALL_ARGS,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
+import { scanGlibcNeeds } from "./linux-glibc.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
@@ -88,6 +89,15 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
 ) {
   override get message(): string {
     return `Missing ${this.inputPath}. ${this.hint}`;
+  }
+}
+
+export class CliArchiveGlibcError extends Schema.TaggedError<CliArchiveGlibcError>()(
+  "CliArchiveGlibcError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `The Linux archive fails the glibc check: ${this.cause instanceof Error ? this.cause.message : String(this.cause)}`;
   }
 }
 
@@ -664,6 +674,11 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
     yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    // The Flatpak runs this archive as its server, on its runtime's glibc.
+    yield* Effect.tryPromise({
+      try: () => scanGlibcNeeds(contentDir),
+      catch: (cause) => new CliArchiveGlibcError({ cause }),
+    });
   }
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);
