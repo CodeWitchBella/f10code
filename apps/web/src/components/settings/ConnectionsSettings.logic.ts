@@ -526,3 +526,18 @@ export function resolveAccessEnvironmentId(input: {
       ?.environmentId ?? null
   );
 }
+
+/** What Sharing & access shows for an environment behind its gateway; nothing when it isn't. */
+export function gatewayAccessSections(input: {
+  readonly gateway: boolean;
+  readonly connected: boolean;
+  readonly canReadAccess: boolean;
+}) {
+  const { gateway, connected, canReadAccess } = input;
+  return {
+    waitingNote: gateway && !connected,
+    noAccessNote: gateway && connected && !canReadAccess,
+    remoteAccess: gateway && connected && canReadAccess,
+    devices: gateway && canReadAccess,
+  };
+}

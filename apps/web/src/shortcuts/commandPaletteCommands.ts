@@ -12,7 +12,11 @@ import { toggleThemeEditorForTheme } from "../components/settings/themeEditorSto
 import { toastManager } from "../components/ui/toast";
 import { getThemeSnapshot, setAppearanceMode } from "../hooks/useTheme";
 import { m } from "../i18n/messages";
-import { readPairableGatewayEnvironments, requestGatewayPairing } from "../state/gatewayPairing";
+import {
+  gatewayPairingTarget,
+  readPairableGatewayEnvironments,
+  requestGatewayPairing,
+} from "../state/gatewayPairing";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { type CommandHandler, type CommandScopeOptions, registerCommands } from "./dispatcher";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -123,15 +127,13 @@ export function installCommandPaletteCommands(
         consume(event);
         if (event.repeat) return;
         dispatchCommandPalette({ _tag: "SetOpen", open: false });
-        // Only an unambiguous target: a request nothing can take would open the dialog later, unasked.
-        const pairable = readPairableGatewayEnvironments();
-        const [only] = pairable;
-        if (pairable.length !== 1 || only === undefined) {
+        const target = gatewayPairingTarget(readPairableGatewayEnvironments());
+        if (target === null) {
           void router.navigate({ to: "/settings/access" });
           return;
         }
-        requestGatewayPairing(only);
-        void router.navigate({ to: "/settings/access", search: { machine: only } });
+        requestGatewayPairing(target);
+        void router.navigate({ to: "/settings/access", search: { machine: target } });
       },
       "commandPalette.toggle": toggleOverlay("commandPalette.toggle"),
       "filePicker.toggle": toggleOverlay("filePicker.toggle"),
