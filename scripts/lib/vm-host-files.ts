@@ -187,6 +187,7 @@ export const checkHostFiles = Effect.gen(function* () {
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native`,
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-audit`,
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-android`,
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-notices`,
     ],
     { inherit: true },
   );

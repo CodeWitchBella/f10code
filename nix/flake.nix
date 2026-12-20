@@ -678,29 +678,46 @@
         dontFixup = true;
       };
 
-      # The SPDX ids in the licences of the crates f10-gateway-notices covers, sorted, for the label
-      # third-party-licenses.config.json shows beside those notices.
-      gatewayLicenseIds = pkgs.stdenv.mkDerivation {
-        name = "f10-gateway-license-ids";
-        src = rtcNativeSrc;
-        cargoDeps = rtcNativeVendor;
-        nativeBuildInputs = [
-          rustGateway
-          pkgs.rustPlatform.cargoSetupHook
-        ];
-        env.CARGO_NET_OFFLINE = "true";
-        buildPhase = ''
-          export CARGO_HOME=$TMPDIR/cargo-home
-          mkdir -p "$CARGO_HOME"
-          for triple in ${gatewayX64.triple} ${gatewayArm64.triple}; do
-            cargo tree -p f10-gateway -e normal,no-proc-macro --target $triple --offline \
-              --prefix none --format '{l}'
-          done | grep -oE '[A-Za-z0-9.+-]+' | grep -vxE 'AND|OR|WITH' | LC_ALL=C sort -u |
-            paste -sd, | sed 's/,/, /g' > $out
+      # The SPDX ids in the licences of the crates `crate` links for `triples` (the set rustNotices
+      # covers), sorted, for the label third-party-licenses.config.json shows beside its notices.
+      rustLicenseIds =
+        {
+          crate,
+          rust,
+          triples,
+        }:
+        pkgs.stdenv.mkDerivation {
+          name = "${crate}-license-ids";
+          src = rtcNativeSrc;
+          cargoDeps = rtcNativeVendor;
+          nativeBuildInputs = [
+            rust
+            pkgs.rustPlatform.cargoSetupHook
+          ];
+          env.CARGO_NET_OFFLINE = "true";
+          buildPhase = ''
+            export CARGO_HOME=$TMPDIR/cargo-home
+            mkdir -p "$CARGO_HOME"
+            for triple in ${lib.concatStringsSep " " triples}; do
+              cargo tree -p ${crate} -e normal,no-proc-macro --target $triple --offline \
+                --prefix none --format '{l}'
+            done | grep -oE '[A-Za-z0-9.+-]+' | grep -vxE 'AND|OR|WITH' | LC_ALL=C sort -u |
+              paste -sd, | sed 's/,/, /g' > $out
+          '';
+          dontInstall = true;
+          dontFixup = true;
+        };
+      # Fails when third-party-licenses.config.json's label for `noticeFile` isn't `ids`.
+      checkLicenseLabel =
+        { noticeFile, ids }:
+        ''
+          label="$(${lib.getExe pkgs.jq} -r --arg file ${noticeFile} '.customNotices[] | select(.noticeFile == $file) | .license' \
+            ${../third-party-licenses.config.json})"
+          [ "$label" = "$(cat ${ids})" ] || {
+            echo "third-party-licenses.config.json labels ${noticeFile} \"$label\"; set it to \"$(cat ${ids})\"" >&2
+            exit 1
+          }
         '';
-        dontInstall = true;
-        dontFixup = true;
-      };
 
       # The gateway's tests (with and without `dev`), rustfmt, clippy, the DTLS grep and cargo-deny;
       # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`,
@@ -876,12 +893,31 @@
             echo "third-party-licenses/gateway/NOTICES.txt is stale: copy nix build ./nix#f10-gateway-notices there" >&2
             exit 1
           }
-          label="$(${lib.getExe pkgs.jq} -r '.customNotices[] | select(.noticeFile == "third-party-licenses/gateway/NOTICES.txt") | .license' \
-            ${../third-party-licenses.config.json})"
-          [ "$label" = "$(cat ${gatewayLicenseIds})" ] || {
-            echo "third-party-licenses.config.json labels the gateway's notices \"$label\"; set it to \"$(cat ${gatewayLicenseIds})\"" >&2
-            exit 1
-          }
+          ${checkLicenseLabel {
+            noticeFile = "third-party-licenses/gateway/NOTICES.txt";
+            ids = rustLicenseIds {
+              crate = "f10-gateway";
+              rust = rustGateway;
+              triples = [
+                gatewayX64.triple
+                gatewayArm64.triple
+              ];
+            };
+          }}
+          touch $out
+        '';
+      # The mobile library's label; its NOTICES.txt is the published one prebuilt.json pins
+      # (scripts/mobile-rtc-native.ts), so only the label is checked here.
+      checks.x86_64-linux.f10-rtc-native-notices =
+        pkgs.runCommand "f10-rtc-native-notices-check" { } ''
+          ${checkLicenseLabel {
+            noticeFile = "apps/mobile/modules/f10-rtc/NOTICES.txt";
+            ids = rustLicenseIds {
+              crate = "f10-rtc-native";
+              rust = rustAndroid;
+              triples = lib.attrValues androidAbis;
+            };
+          }}
           touch $out
         '';
 
