@@ -18,6 +18,11 @@ Usage: scripts/f10-flatpak.sh <command>
                                 Build the Flatpak of this architecture into an unsigned OSTree
                                 repository, tarred, from the release's unpacked Linux app
                                 (electron-builder's `dir` target, tarred) and server archive
+  smoke <repo.tar> <nightly|stable>
+                                Install build's output and start its backend as the desktop
+                                does (scripts/f10-flatpak-smoke.py): fails unless Node gets past
+                                the Flatpak fence and the gateway hands out the window's link.
+                                Refuses where the app is installed already, as it uninstalls it
   stage <dir> <version>         Put a stable build's tarred repositories (dir/*.tar) beside its
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
@@ -62,6 +67,7 @@ fresh="Cache-Control: no-cache"
 # Global, for the EXIT traps that remove them.
 work=""
 pending_dir=""
+smoke_branch=""
 
 log() { printf '==> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -221,6 +227,41 @@ cmd_build() {
   log "Built $out"
 }
 
+# The only run of Node under the Flatpak fence before release: the archive smoke's server fence has
+# no Landlock network rules, so a fixed-port bind that EACCESes here passes there.
+smoke_cleanup() {
+  flatpak uninstall --user --noninteractive "$app_id//$smoke_branch" >/dev/null 2>&1 || true
+  flatpak remote-delete --user --force f10-smoke >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+
+cmd_smoke() {
+  local repo_tar="$1" run
+  smoke_branch="$2"
+  check_branch "$smoke_branch"
+  [[ -f "$repo_tar" ]] || die "$repo_tar is missing"
+  if flatpak info --user "$app_id//$smoke_branch" >/dev/null 2>&1; then
+    die "$app_id//$smoke_branch is installed already; smoke installs and removes its own copy, so run it where it isn't"
+  fi
+  # Not /tmp: the sandbox has its own.
+  work="$(mktemp -d "${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}}/f10-flatpak-smoke.XXXXXX")"
+  trap smoke_cleanup EXIT
+  mkdir "$work/repo"
+  tar -xf "$repo_tar" -C "$work/repo"
+  flatpak remote-add --user --no-gpg-verify f10-smoke "$work/repo"
+  # deps installed the runtime; nothing else is fetched.
+  flatpak install --user --noninteractive --no-deps f10-smoke "$app_id//$smoke_branch"
+  run="$work/run"
+  mkdir -p "$run"/{home,xdg/config,xdg/data,xdg/cache,xdg/state}
+  # No network: the smoke must not reach stun.f10code.app or ntfy.
+  flatpak run --user --unshare=network --filesystem="$work" \
+    --env=HOME="$run/home" --env=XDG_CONFIG_HOME="$run/xdg/config" \
+    --env=XDG_DATA_HOME="$run/xdg/data" --env=XDG_CACHE_HOME="$run/xdg/cache" \
+    --env=XDG_STATE_HOME="$run/xdg/state" \
+    --command=python3 "$app_id//$smoke_branch" -I - "$run" 120 <"$root/scripts/f10-flatpak-smoke.py"
+  log "The Flatpak's backend started under its fence"
+}
+
 # The stable build is staged next to its release. scripts/f10-release.sh promote moves its builds to
 # flatpak/pending/v<version>/, where they wait until `publish-pending` gets them out.
 cmd_stage() {
@@ -376,6 +417,7 @@ case "${1:-}" in
   deps) (($# == 1)) || { usage >&2; exit 2; }; install_deps ;;
   tools) (($# == 1)) || { usage >&2; exit 2; }; cmd_tools ;;
   build) (($# == 5)) || { usage >&2; exit 2; }; cmd_build "$2" "$3" "$4" "$5" ;;
+  smoke) (($# == 3)) || { usage >&2; exit 2; }; cmd_smoke "$2" "$3" ;;
   stage) (($# == 3)) || { usage >&2; exit 2; }; cmd_stage "$2" "$3" ;;
   publish) (($# == 4)) || { usage >&2; exit 2; }; cmd_publish "$2" "$3" "$4" ;;
   pending) (($# == 1)) || { usage >&2; exit 2; }; cmd_pending ;;

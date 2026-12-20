@@ -450,6 +450,11 @@ jobs:
             "build/t3-$VERSION-linux-${{ matrix.arch }}.tar.gz" "$BRANCH" \
             "flatpak/app.f10code.F10Code-$arch.tar"
 
+      # Starts the installed build's backend as the desktop does, under the Flatpak fence that
+      # the archive smoke never runs (Landlock: Node may bind only TCP port 0).
+      - name: Smoke-test the Flatpak's backend
+        run: scripts/f10-flatpak.sh smoke "flatpak/app.f10code.F10Code-$(uname -m).tar" "$BRANCH"
+
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
