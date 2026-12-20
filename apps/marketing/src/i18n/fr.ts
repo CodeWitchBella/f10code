@@ -91,7 +91,9 @@ export const fr: Messages = {
     nightly: "Nightly",
     intelNote: "Sur un Mac Intel ? {link}.",
     intelLink: "Téléchargez la version x64",
-    armNote: "Sur ARM ? Téléchargez le {deb} ou l'{appimage} arm64.",
+    linuxServer: "Serveur, Ubuntu 26.04+",
+    linuxNote:
+      "L'app de bureau existe uniquement pour x86_64 ; le serveur fonctionne aussi sur arm64.",
     mobile: "Mobile",
     iphoneIpad: "iPhone et iPad",
     terminal: "Terminal",
