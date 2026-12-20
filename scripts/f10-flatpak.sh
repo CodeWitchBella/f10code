@@ -22,7 +22,8 @@ Usage: scripts/f10-flatpak.sh <command>
                                 Install build's output and start its backend as the desktop
                                 does (scripts/f10-flatpak-smoke.py): fails unless Node gets past
                                 the Flatpak fence and the gateway hands out the window's link.
-                                Refuses where the app is installed already, as it uninstalls it
+                                Refuses where any branch of the app is installed already, as it
+                                uninstalls it; the app's ~/.var/app dir goes to scratch
   stage <dir> <version>         Put a stable build's tarred repositories (dir/*.tar) beside its
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
@@ -240,9 +241,11 @@ cmd_smoke() {
   smoke_branch="$2"
   check_branch "$smoke_branch"
   [[ -f "$repo_tar" ]] || die "$repo_tar is missing"
-  if flatpak info --user "$app_id//$smoke_branch" >/dev/null 2>&1; then
-    die "$app_id//$smoke_branch is installed already; smoke installs and removes its own copy, so run it where it isn't"
+  # Any branch: installing a second one would change the current branch and its exports.
+  if flatpak info --user "$app_id" >/dev/null 2>&1; then
+    die "$app_id is installed already; smoke installs and removes its own copy, so run it where it isn't"
   fi
+  local user_dir="${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}"
   # Not /tmp: the sandbox has its own.
   work="$(mktemp -d "${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}}/f10-flatpak-smoke.XXXXXX")"
   trap smoke_cleanup EXIT
@@ -252,9 +255,11 @@ cmd_smoke() {
   # deps installed the runtime; nothing else is fetched.
   flatpak install --user --noninteractive --no-deps f10-smoke "$app_id//$smoke_branch"
   run="$work/run"
-  mkdir -p "$run"/{home,xdg/config,xdg/data,xdg/cache,xdg/state}
-  # No network: the smoke must not reach stun.f10code.app or ntfy.
-  flatpak run --user --unshare=network --filesystem="$work" \
+  mkdir -p "$run"/{host-home,home,xdg/config,xdg/data,xdg/cache,xdg/state}
+  # No network: the smoke must not reach stun.f10code.app or ntfy. flatpak puts the app's
+  # ~/.var/app dir under the host's $HOME, so that points at scratch too; the installation stays.
+  HOME="$run/host-home" FLATPAK_USER_DIR="$user_dir" \
+    flatpak run --user --unshare=network --filesystem="$work" \
     --env=HOME="$run/home" --env=XDG_CONFIG_HOME="$run/xdg/config" \
     --env=XDG_DATA_HOME="$run/xdg/data" --env=XDG_CACHE_HOME="$run/xdg/cache" \
     --env=XDG_STATE_HOME="$run/xdg/state" \
