@@ -1371,6 +1371,11 @@ it.effect.each([
     if (sandboxMode) {
       const error = yield* service.readiness().pipe(Effect.flip);
       expect(error.message).toContain("runs in a sandbox");
+      // Its hub forward needs a fixed local port, which the Flatpak fence refuses.
+      const ssh = yield* service
+        .testHost({ kind: "ssh", id: "ssh-host", label: "Mac", target: "mac.example" })
+        .pipe(Effect.flip);
+      expect(ssh.message).toContain("not available in the Flatpak sandbox");
     }
   }).pipe(
     Effect.provide(

@@ -33,6 +33,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SourceControlDiscovery from "../sourceControl/SourceControlDiscovery.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
+import { SandboxMode } from "../sandboxMode.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
 import { VmThreadWorkspace } from "./VmThreadWorkspace.ts";
 
@@ -135,6 +136,8 @@ const make = Effect.gen(function* () {
   const workspace = yield* VmThreadWorkspace;
   const launcher = yield* ExternalLauncher.ExternalLauncher;
   const linux = (yield* HostProcess.Platform) === "linux";
+  // Zed's SSH entry needs a fixed port, and the Flatpak fence lets the server bind only port 0.
+  const sandboxMode = yield* SandboxMode;
 
   const http = yield* HttpClient.HttpClient;
   const digest = yield* Digest.Digest;
@@ -416,6 +419,7 @@ const make = Effect.gen(function* () {
     if (!linux) {
       return yield* new ThreadVmEditorError({ threadId, reason: "disabled" });
     }
+    if (sandboxMode) return yield* new ThreadVmEditorError({ threadId, reason: "sandbox" });
     const thread = yield* vmThread(threadId);
     if (thread === null) return yield* new ThreadVmEditorError({ threadId, reason: "not-vm" });
     yield* hostKey.pipe(Effect.mapError(failed));

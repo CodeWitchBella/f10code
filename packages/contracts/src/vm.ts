@@ -367,7 +367,7 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
   "ThreadVmEditorError",
   {
     threadId: ThreadId,
-    reason: Schema.Literals(["disabled", "not-vm", "sign-in", "failed"]),
+    reason: Schema.Literals(["disabled", "not-vm", "sign-in", "sandbox", "failed"]),
     detail: Schema.optional(Schema.String),
     /** With `sign-in`: the keys Zed offered and the VM refused. */
     offeredKeys: Schema.optional(
@@ -393,6 +393,8 @@ export class ThreadVmEditorError extends Schema.TaggedError<ThreadVmEditorError>
             ? ` with the keys it offered (${this.offeredKeys.map((key) => key.fingerprint).join(", ")}): confirm which is yours in F10 Code`
             : ": ssh offered no key, or the VM's host key was refused"
         }.`;
+      case "sandbox":
+        return "Opening VM threads in Zed is not available in the Flatpak sandbox yet.";
       case "failed":
         return `Could not open the thread's VM in Zed${this.detail ? `: ${this.detail}` : "."}`;
     }

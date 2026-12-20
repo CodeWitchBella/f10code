@@ -462,6 +462,14 @@ export function DeviceSourcesSettings(props: {
         );
         if (!held)
           return { environmentId: member.environmentId, label: member.label, added: false };
+        // The server doesn't start SSH hosts in the Flatpak sandbox (fixed-port forward).
+        if (member.sandboxed)
+          return {
+            environmentId: member.environmentId,
+            label: member.label,
+            added: true,
+            status: { tone: "error", label: gt`Not available in the Flatpak sandbox yet` } as const,
+          };
         const status = testing
           ? ({ tone: "pending", label: gt`Testing connection` } as const)
           : hostStatus(member.state, held.host.id, m);
@@ -571,6 +579,7 @@ export function DeviceSourcesSettings(props: {
     }
   }
 
+  const sshUnavailable = members.length > 0 && members.every((member) => member.sandboxed);
   const addMenu = (
     <Menu>
       <MenuTrigger
@@ -581,6 +590,7 @@ export function DeviceSourcesSettings(props: {
       </MenuTrigger>
       <MenuPopup align="end">
         <MenuItem
+          disabled={sshUnavailable}
           onClick={() =>
             setEditing({
               kind: "ssh",
@@ -589,7 +599,11 @@ export function DeviceSourcesSettings(props: {
             })
           }
         >
-          <T>Machine over SSH</T>
+          {sshUnavailable ? (
+            <T>Machine over SSH (not available in the Flatpak sandbox yet)</T>
+          ) : (
+            <T>Machine over SSH</T>
+          )}
         </MenuItem>
         {props.supportsEas ? (
           <MenuItem

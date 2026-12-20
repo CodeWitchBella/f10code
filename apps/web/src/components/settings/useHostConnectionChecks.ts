@@ -3,7 +3,9 @@ import { readEnvironmentScope } from "../../state/session";
 import { useRef, useState } from "react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { SshDeviceHostConfig } from "@t3tools/contracts";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { deviceEnvironment } from "../../state/device";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   checkDeviceHostConnections,
@@ -30,6 +32,10 @@ export function useHostConnectionChecks(targets: ReadonlyArray<DeviceHostCheckTa
       async (environmentId, input) => {
         if (!readEnvironmentScope(environmentId, AuthSettingsWriteScope)) {
           throw new Error(m(msg("This connection cannot test device hosts.")));
+        }
+        // The server refuses too; this says so in the user's language.
+        if (appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.sandboxMode) {
+          throw new Error(m(msg("SSH device hosts are not available in the Flatpak sandbox yet.")));
         }
         const result = await test({ environmentId, input });
         if (result._tag === "Failure") throw squashAtomCommandFailure(result);

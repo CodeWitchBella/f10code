@@ -329,7 +329,10 @@ export interface AgentDeviceLaunchers {
 }
 
 const SANDBOX_LOCAL_DEVICES =
-  "This app runs in a sandbox, so devices on this machine are not available. Add an SSH, EAS or Simlock device host in Settings → Devices.";
+  "This app runs in a sandbox, so devices on this machine are not available. Add an EAS or Simlock device host in Settings → Devices.";
+// An SSH device host forwards its hub to a fixed local port, and the Flatpak fence lets the
+// server bind only port 0.
+const SANDBOX_SSH_DEVICES = "SSH device hosts are not available in the Flatpak sandbox yet.";
 
 export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* (
   hosts: ReadonlyMap<DeviceHostId, DeviceHost.DeviceHost["Service"]>,
@@ -1702,37 +1705,38 @@ export const make = Effect.gen(function* () {
   const service = yield* makeWithHosts(
     hosts,
     (host) =>
-      Effect.gen(function* () {
-        if (yield* isLocalSshDeviceHost(host).pipe(Effect.provide(localTargetContext))) {
-          if (sandboxMode) {
-            return yield* new DeviceHostUnavailableError({
+      sandboxMode
+        ? Effect.fail(
+            new DeviceHostUnavailableError({
               hostId: host.id,
               hostLabel: host.label,
-              reason: SANDBOX_LOCAL_DEVICES,
-            });
-          }
-          return yield* localHost.summary;
-        }
-        return yield* SshDeviceHost.probe(host).pipe(Effect.provide(probeContext));
-      }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "DeviceHostError" &&
-          (isSshCommandError(error.cause) ||
-            SshDeviceHost.isSshConnectError(error.cause) ||
-            SshDeviceHost.isSshWindowsHostError(error.cause))
-            ? new DeviceHostUnavailableError({
-                hostId: host.id,
-                hostLabel: host.label,
-                reason: sshProbeFailureMessage(error),
-                cause: error,
-              })
-            : new DeviceOperationError({
-                operation: "probe host",
-                reason: "request_failed",
-                cause: error,
-              }),
-        ),
-      ),
+              reason: SANDBOX_SSH_DEVICES,
+            }),
+          )
+        : Effect.gen(function* () {
+            if (yield* isLocalSshDeviceHost(host).pipe(Effect.provide(localTargetContext))) {
+              return yield* localHost.summary;
+            }
+            return yield* SshDeviceHost.probe(host).pipe(Effect.provide(probeContext));
+          }).pipe(
+            Effect.mapError((error) =>
+              error._tag === "DeviceHostError" &&
+              (isSshCommandError(error.cause) ||
+                SshDeviceHost.isSshConnectError(error.cause) ||
+                SshDeviceHost.isSshWindowsHostError(error.cause))
+                ? new DeviceHostUnavailableError({
+                    hostId: host.id,
+                    hostLabel: host.label,
+                    reason: sshProbeFailureMessage(error),
+                    cause: error,
+                  })
+                : new DeviceOperationError({
+                    operation: "probe host",
+                    reason: "request_failed",
+                    cause: error,
+                  }),
+            ),
+          ),
     configureAgent,
     (tool) =>
       (tool === "hub" ? ensureDeviceHub(config.baseDir) : ensureAgentDevice(config.baseDir)).pipe(
@@ -1785,9 +1789,10 @@ export const make = Effect.gen(function* () {
   const reconcile = Effect.fn("DeviceService.reconcile")(function* (
     configuredHosts: ReadonlyArray<DeviceHostConfig>,
   ) {
-    const next = yield* remoteSshDeviceHosts(configuredHosts).pipe(
+    // In sandbox mode SSH hosts are not started: Settings says why and testHost refuses.
+    const next = (yield* remoteSshDeviceHosts(configuredHosts).pipe(
       Effect.provide(localTargetContext),
-    );
+    )).filter((host) => !sandboxMode || host.kind !== "ssh");
     const removed = yield* service.withLifecycleLock(
       Effect.gen(function* () {
         const removed: Array<{ id: string; scope: Scope.Closeable }> = [];

@@ -33,7 +33,7 @@ Device video streams through the environment server (works over LAN and Tailscal
 
 ## SSH device hosts
 
-Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build host from Linux/Windows):
+Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build host from Linux/Windows) — not yet from the [Flatpak](./flatpak.md#not-in-the-flatpak):
 
 1. Open **Settings → Devices → Add source → Machine over SSH** and enter an SSH alias or `user@host` (uses the environment server's SSH config/keys; no password prompts).
 2. Run **Test connection** to verify SSH, Node.js 22.12+, npm, and SDK tools (Android on SSH hosts requires full SDK tools + `ffmpeg` for emulators).

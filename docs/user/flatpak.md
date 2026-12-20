@@ -83,7 +83,7 @@ F10 Code can then sign with every key loaded in your agent while it runs, but ne
 
 ## Open in editor
 
-**Open in** offers VS Code, VS Code Insiders, VSCodium, Cursor, Zed and your file manager, and opens them through your desktop's portal, which may ask which app to use. Other editors and terminals aren't offered. An editor that is itself a Flatpak sees only the folders it has access to. VM threads open in Zed over SSH instead: see [Open a VM in Zed](./vm-threads.md#open-a-vm-in-zed).
+**Open in** offers VS Code, VS Code Insiders, VSCodium, Cursor, Zed and your file manager, and opens them through your desktop's portal, which may ask which app to use. Other editors and terminals aren't offered. An editor that is itself a Flatpak sees only the folders it has access to. VM threads don't open in Zed from the Flatpak yet.
 
 ## Claude
 
@@ -104,7 +104,8 @@ flatpak run --command="$HOME/.local/bin/claude" app.f10code.F10Code auth login
 - Tailscale. To reach the app from your phone or another computer on the same network, [pair over a LAN](./remote-access.md#pair-over-a-lan-or-private-network).
 - GitHub sign-in through `gh`; save a token in **Settings → Source control & issues** instead.
 - Importing projects and threads from your agents' history, on the Welcome page or in **Settings → Projects**. The sandbox's Claude starts with no history, and it can't open the folders yours names.
-- Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel (remote device hosts work).
+- Importing cookies from other browsers, the `f10` command, the GNOME SnapShot extension, and devices on this computer in the Device panel.
+- SSH device hosts and opening VM threads in Zed, for now. EAS and Simlock device hosts work.
 
 ## Updating from an older Flatpak
 

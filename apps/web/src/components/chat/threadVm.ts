@@ -80,7 +80,10 @@ export async function openThreadVmInEditor(threadRef: ScopedThreadRef) {
       stackedThreadToast({
         type: "error",
         title: m(msg("Could not open the VM in Zed")),
-        description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+        description:
+          isThreadVmEditorError(error) && error.reason === "sandbox"
+            ? m(msg("Opening VM threads in Zed is not available in the Flatpak sandbox yet."))
+            : (thrownErrorMessage(error, m) ?? m(msg("An error occurred."))),
       }),
     );
   }
