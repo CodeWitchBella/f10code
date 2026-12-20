@@ -151,6 +151,7 @@ const command = Command.make("f10-vm-host").pipe(
       {
         live: Flag.Boolean("live").pipe(
           Flag.withDescription("Fetch the current RustSec database instead of the pinned one."),
+          Flag.withDefault(false),
         ),
       },
       auditPublished,
