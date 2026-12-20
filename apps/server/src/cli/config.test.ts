@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
@@ -24,6 +25,9 @@ import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { HttpServer } from "effect/http";
+import * as NetAddress from "effect/net/NetAddress";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import packageJson from "../../package.json" with { type: "json" };
 import { ServiceLauncherHostProcess } from "../cloud/serviceLauncherClient.ts";
@@ -31,6 +35,7 @@ import {
   SERVICE_LAUNCHER_CONTEXT_ENV,
   SERVICE_LAUNCHER_PROTOCOL,
 } from "../cloud/serviceProtocol.ts";
+import * as ServerConfig from "../config.ts";
 import { deriveServerPaths } from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { acquireServerOwnership } from "../serverOwnership.ts";
@@ -537,6 +542,33 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         // A dev build keeps the port Vite's proxy uses; packaged builds take an ephemeral one.
         expect(config.port).toBe(4123);
       }),
+  );
+
+  it.effect("gives the layers built on a port-0 listener the port it bound", () =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      expect(config.port).toBeGreaterThan(0);
+      const { address } = yield* HttpServer.HttpServer;
+      assert(NetAddress.isInetAddress(address));
+      expect(config.port).toBe(address.port);
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerBound.pipe(
+          Layer.provideMerge(
+            NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
+          ),
+          Layer.provideMerge(
+            Layer.effect(
+              ServerConfig.ServerConfig,
+              Effect.map(ServerConfig.ServerConfig, (config) => ({ ...config, port: 0 })),
+            ).pipe(
+              Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-bound-port-" })),
+            ),
+          ),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 
   it.effect("uses the automatic port selector only when no port is configured", () =>

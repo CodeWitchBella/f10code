@@ -7,6 +7,8 @@ import * as LogLevel from "effect/LogLevel";
 import * as Path from "effect/Path";
 import type * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { HttpServer } from "effect/http";
+import * as NetAddress from "effect/net/NetAddress";
 
 import type { OtlpEndpointSource } from "@t3tools/contracts";
 import { sweepStalePendingAttachments } from "./attachmentStore.ts";
@@ -294,6 +296,17 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
 
 export const layerTest = (cwd: string, baseDirOrPrefix: string | { readonly prefix: string }) =>
   Layer.effect(ServerConfig, makeTest(cwd, baseDirOrPrefix));
+
+// Under a gateway config asks for port 0 (cli/config.ts), so the layers built on the listener
+// read the port it got.
+export const layerBound = Layer.effect(
+  ServerConfig,
+  Effect.gen(function* () {
+    const config = yield* ServerConfig;
+    const { address } = yield* HttpServer.HttpServer;
+    return NetAddress.isInetAddress(address) ? { ...config, port: address.port } : config;
+  }),
+);
 
 export const resolveStaticDir = Effect.fn(function* () {
   const { join, resolve } = yield* Path.Path;
