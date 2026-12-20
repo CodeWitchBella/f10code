@@ -19,7 +19,6 @@
     "dev:built": "vp run dev",
     "build:bundle": "vp pack",
     "build:exe": "node scripts/cli.ts build-exe",
-    "smoke:requires-gateway": "node scripts/smoke-requires-gateway.ts",
     "start": "node dist/bin.mjs",
     "speech:catalog:sync": "node scripts/sync-speech-catalog.ts",
     "speech:catalog:check": "node scripts/sync-speech-catalog.ts --check",

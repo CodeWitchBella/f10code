@@ -550,10 +550,15 @@ jobs:
             --output-dir release-cli \
             ${extra_args[@]+"${extra_args[@]}"}
 
+      # On Linux: serve refuses without f10-gateway and runs the archive's own. Ubuntu 24.04 runners
+      # have no pasta and restrict user namespaces, so there the gateway must refuse to fence; a
+      # supported host (Fedora, Ubuntu 26.04 with f10code-server) runs it with --gateway-fence full.
       - name: Smoke-test CLI archive
         if: inputs.cli_archive && inputs.verify_runner == ''
         shell: bash
-        run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
+        run: >-
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
+          ${{ inputs.platform == 'linux' && '--gateway-fence refused' || '' }}
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive
