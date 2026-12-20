@@ -607,6 +607,10 @@ jobs:
           unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
           echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
+      # The ubuntu-26.04 image does not ship apt-ftparchive.
+      - name: Install apt-utils
+        run: sudo apt-get update && sudo apt-get install -y apt-utils
+
       - name: Publish apt
         if: env.CHANNEL == 'nightly'
         env:
