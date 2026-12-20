@@ -167,7 +167,7 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
   return { _tag: "Paired" } satisfies LocalRtcBootstrapResult;
 }, Effect.provide(RtcKeyStore.layer));
 
-export const forgetLocalRtc = Effect.gen(function* () {
+const forgetLocalRtc = Effect.gen(function* () {
   yield* Effect.sync(() => {
     try {
       window.localStorage.removeItem(PINS_STORAGE_KEY);
@@ -178,7 +178,7 @@ export const forgetLocalRtc = Effect.gen(function* () {
 }).pipe(Effect.provide(RtcKeyStore.layer));
 
 /** Called on a revoke, before the reload: a revoke right after pairing holds the next automatic one. */
-export function noteLocalRtcRevoked(now = Date.now()): void {
+function noteLocalRtcRevoked(now = Date.now()): void {
   try {
     const pairedAt = Number(window.localStorage.getItem(PAIRED_AT_STORAGE_KEY) ?? Number.NaN);
     if (now - pairedAt < LOCAL_RTC_REPAIR_GUARD_MS) {
