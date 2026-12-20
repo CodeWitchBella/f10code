@@ -104,7 +104,7 @@ jobs:
         with:
           extra_nix_config: |
             extra-substituters = https://nix.f10code.app
-            extra-trusted-public-keys = f10-nix-1:hXrY/WItcAH6EcnqoALBwiQsH6ilOsP+9tQ3BiKopi4=
+            extra-trusted-public-keys = f10-nix-1:hXrY/WItcAH6EcnqoALBwiQsH6ilOsP+9tQ3BiKopi4= f10-nix-local-1:YMuh635L+Y/enBFZdK0N1rRGLYsTOykYjav37nWDPH8=
             fallback = true
             connect-timeout = 10
 
@@ -138,8 +138,7 @@ jobs:
 
       # What this job built or fetched from outside cache.nixos.org, so a rerun, or a change to part
       # of nix/, doesn't build the rest again. It runs after a failed build too: what did build is
-      # what a rerun needs. Never fails the job. Paths over 1 GiB (the Android SDK) are cheaper to
-      # build than to fetch back. Each path goes up before the narinfo that names it.
+      # what a rerun needs. Never fails the job.
       - name: Push to the Nix cache
         if: ${{ !cancelled() && steps.check.outputs.nix == 'true' }}
         continue-on-error: true
@@ -153,24 +152,9 @@ jobs:
           RCLONE_CONFIG_NIX_SECRET_ACCESS_KEY: ${{ secrets.F10_NIX_CACHE_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
-          key="$RUNNER_TEMP/nix-cache-key"
-          dir="$RUNNER_TEMP/nix-cache"
-          (umask 077; printf '%s' "$SIGNING_KEY" > "$key")
-          # JSON keyed by path (or a list of them, before Nix 2.19), with or without /nix/store/.
-          nix path-info --all --json 2>/dev/null | jq -r '
-            (if type == "array" then map({key: .path, value: .}) | from_entries else . end)
-            | to_entries[]
-            | select((.value.signatures // []) | length == 0)
-            | select((.value.narSize // 0) < 1073741824)
-            | "/nix/store/" + (.key | ltrimstr("/nix/store/"))
-            | select(endswith(".drv") | not)' | LC_ALL=C sort > "$RUNNER_TEMP/store-unsigned"
-          LC_ALL=C comm -13 "$RUNNER_TEMP/store-before" "$RUNNER_TEMP/store-unsigned" > "$RUNNER_TEMP/store-new"
-          echo "Pushing $(wc -l < "$RUNNER_TEMP/store-new") store paths"
-          xargs -a "$RUNNER_TEMP/store-new" -r nix copy --no-recursive \
-            --to "file://$dir?compression=zstd&secret-key=$key"
-          immutable="Cache-Control: public, max-age=31536000, immutable"
-          rclone copy --ignore-existing --header-upload "$immutable" --exclude '*.narinfo' "$dir" nix:f10-nix
-          rclone copy --ignore-existing --header-upload "$immutable" --include '*.narinfo' "$dir" nix:f10-nix
+          export F10_NIX_CACHE_KEY_FILE="$RUNNER_TEMP/nix-cache-key"
+          (umask 077; printf '%s' "$SIGNING_KEY" > "$F10_NIX_CACHE_KEY_FILE")
+          scripts/f10-nix-cache-push.sh since "$RUNNER_TEMP/store-before"
 
       # Each file at the key its bytes name, never replaced; the manifest goes last, as servers, releases and this job's check read it as "published".
       - name: Upload
