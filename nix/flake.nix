@@ -732,9 +732,14 @@
               exit 1
             fi
             set +e
-            ${gateway} run --dev --link-fd 8 --state s --node-state n -- true 2>stderr
+            # A build that accepts --dev keeps restarting `true` instead of exiting.
+            timeout -k 5 20 ${gateway} run --dev --link-fd 8 --state s --node-state n -- true 2>stderr
             code=$?
             set -e
+            if [ $code = 124 ] || [ $code = 137 ]; then
+              echo "${gateway} accepted run --dev (still running after 20 s)" >&2
+              exit 1
+            fi
             if [ $code != 2 ] || ! grep -q 'unknown flag --dev' stderr; then
               cat stderr
               echo "${gateway} must refuse run --dev as an unknown flag (exit $code)" >&2

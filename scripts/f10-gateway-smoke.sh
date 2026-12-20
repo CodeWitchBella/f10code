@@ -32,9 +32,11 @@ version="$("${run[@]}" --version)" || die "--version failed"
 echo "ok: $version"
 
 set +e
-"${run[@]}" run --dev --link-fd 8 --state "$work/s" --node-state "$work/n" -- true 2>"$work/dev.err"
+# A build that accepts --dev keeps restarting `true` instead of exiting.
+timeout -k 5 20 "${run[@]}" run --dev --link-fd 8 --state "$work/s" --node-state "$work/n" -- true 2>"$work/dev.err"
 code=$?
 set -e
+[[ $code != 124 && $code != 137 ]] || die "run --dev was accepted (still running after 20 s)"
 if [[ $code != 2 ]] || ! grep -q 'unknown flag --dev' "$work/dev.err"; then
   die "run --dev must fail as an unknown flag (exit $code: $(cat "$work/dev.err"))"
 fi
