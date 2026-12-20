@@ -180,11 +180,14 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
   const output = gated.output();
   if (!output.includes(READY_LOG)) {
     yield* gated.stop;
+    const exitCode = Option.flatMap(gated.outcome, (outcome) => outcome.exitCode);
     return yield* new CliArchiveSmokeError({
       step: `serving under ${gateway}`,
       detail: output.includes(REFUSED_LOG)
         ? `the gateway can't fence Node on this host, which a supported host must allow\n${output}`
-        : `Node's HELLO never reached the gateway within 60s\n${output}`,
+        : Option.isSome(exitCode)
+          ? `it exited with code ${exitCode.value} before Node's HELLO reached the gateway\n${output}`
+          : `Node's HELLO never reached the gateway within 60s\n${output}`,
     });
   }
   const status = yield* spawner
