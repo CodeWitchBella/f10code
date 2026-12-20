@@ -1139,7 +1139,10 @@ pub(crate) mod tests {
             state.mailbox(&topic(&remote.mailbox), FrameSource::Ntfy, NOW),
             Some(MailboxKind::Device { .. })
         ));
-        for other in [local(&remote.mailbox), mailbox_topic("other", &remote.mailbox)] {
+        for other in [
+            local(&remote.mailbox),
+            mailbox_topic("other", &remote.mailbox),
+        ] {
             assert_eq!(state.mailbox(&other, FrameSource::Ntfy, NOW), None);
         }
         assert_eq!(state.mailbox("f10-in-x", FrameSource::Local, NOW), None);
