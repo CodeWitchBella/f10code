@@ -134,6 +134,10 @@ export const GatewayStatus = Schema.Struct({
 });
 export type GatewayStatus = typeof GatewayStatus.Type;
 
+/** The gateway restarts Node, but each run dies before its HELLO (design §5.3). */
+export const isNodeCrashLooping = (status: GatewayStatus): boolean =>
+  !status.nodeReady && status.warnings.includes("node_crash_loop");
+
 const BootstrapLink = Schema.Struct({
   env: Schema.String,
   sig: Schema.String,
@@ -183,7 +187,10 @@ export class DesktopGatewayParent extends Context.Service<
   DesktopGatewayParent,
   {
     /** One backend run's fd 9; ends with the run's scope. */
-    readonly attach: (socket: GatewayParentSocket) => Effect.Effect<void, never, Scope.Scope>;
+    readonly attach: (
+      socket: GatewayParentSocket,
+      onStatus?: (status: GatewayStatus) => Effect.Effect<void>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
     /** A sealed frame for `topic` (base64url, as on ntfy); the sealed answer, or null. */
     readonly signal: (
       topic: string,
@@ -203,7 +210,10 @@ export const make = Effect.gen(function* () {
   const status = yield* Ref.make(Option.none<GatewayStatus>());
   let nextId = 1;
 
-  const attach = Effect.fn("desktop.gateway.attach")(function* (socket: GatewayParentSocket) {
+  const attach = Effect.fn("desktop.gateway.attach")(function* (
+    socket: GatewayParentSocket,
+    onStatus?: (status: GatewayStatus) => Effect.Effect<void>,
+  ) {
     const outbox = yield* Queue.unbounded<Uint8Array>();
     const current: Connection = {
       send: (frame) => Queue.offer(outbox, frame).pipe(Effect.asVoid),
@@ -218,7 +228,10 @@ export const make = Effect.gen(function* () {
     // Untraced: one call per frame from the gateway.
     const onMessage = Effect.fnUntraced(function* (message: unknown) {
       const event = decodeStatus(message);
-      if (Option.isSome(event)) return yield* Ref.set(status, event);
+      if (Option.isSome(event)) {
+        yield* Ref.set(status, event);
+        return yield* onStatus?.(event.value) ?? Effect.void;
+      }
       const reply = decodeReply(message);
       if (Option.isNone(reply)) return;
       const waiter = current.pending.get(reply.value.id);
@@ -278,7 +291,12 @@ export const make = Effect.gen(function* () {
     bootstrap: Effect.fn("desktop.gateway.bootstrap")(function* (label) {
       const reply = yield* request({ op: "bootstrap", label }, BOOTSTRAP_TIMEOUT);
       if (reply?.link !== undefined) return { _tag: "Link", link: reply.link } as const;
-      return { _tag: "Refused", error: reply?.error ?? "not_ready" } as const;
+      const error = reply?.error ?? "not_ready";
+      const crashLooping = Option.exists(yield* Ref.get(status), isNodeCrashLooping);
+      return {
+        _tag: "Refused",
+        error: error === "not_ready" && crashLooping ? "node_crash_loop" : error,
+      } as const;
     }),
     status: Ref.get(status),
     attached: Ref.get(connection).pipe(Effect.map(Option.isSome)),

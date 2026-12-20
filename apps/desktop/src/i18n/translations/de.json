@@ -53,6 +53,60 @@
     ". T3 Code versucht es im Hintergrund erneut. Logs: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": [["entry"], " konnte nicht übernommen werden."],
+  "23536896b1d6db1b": [["upstream"], " läuft"],
+  "738a51cee9c66d74": [
+    "Beende ",
+    ["upstream"],
+    " und stoppe jeden ",
+    ["command"],
+    "-Server, der ",
+    ["upstreamHome"],
+    " verwendet, und wähle dann erneut."
+  ],
+  "995f5ef4140db523": [["product"], " konnte nicht abschließen"],
+  "d0b736dd409bc52e": [
+    "Es wurde nichts gelöscht. Öffne ",
+    ["product"],
+    " erneut, um dort weiterzumachen, wo es aufgehört hat."
+  ],
+  "191ffc46b65992a3": "Neu beginnen",
+  "ab74db6a16f540b5": "Verschieben",
+  "5f9d97e3bc8b61f6": "Kopieren",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " speichert seine Daten in ",
+    ["home"],
+    ". Deine Threads, Projekte, Einstellungen und Anmeldungen aus ",
+    ["upstream"],
+    " liegen in ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Verschieben: ",
+    ["product"],
+    " übernimmt die Daten, und ",
+    ["upstream"],
+    " startet leer."
+  ],
+  "87fc899a869b7dde": "Kopieren: Jede App behält ab jetzt ihre eigene Kopie. VM-Threads starten neue VMs.",
+  "d3fccb1c3a11dd27": [
+    "In beiden Fällen bleiben Worktrees und „Kein Projekt“-Ordner in ",
+    ["upstreamHome"],
+    ", wo deine Threads sie erwarten. ",
+    ["product"],
+    " startet neu, wenn es fertig ist."
+  ],
+  "e7cd50187718af6d": ["Deine ", ["upstream"], "-Daten in ", ["product"], " übernehmen?"],
+  "b7c7689fa8038ac9": ["Deine ", ["upstream"], "-Daten werden kopiert"],
+  "189f026cb92c9cdf": [
+    "Das kann einige Minuten dauern. ",
+    ["product"],
+    " öffnet sich, wenn es fertig ist."
+  ],
+  "1ce45b7ebb05827b": "Der Server stürzt immer wieder ab, bevor er bereit ist (f10-gateway: node_crash_loop).",
+  "d727d9bff27ebe3d": "T3 Code neu starten",
   "4f12f349194f1c68": "Das WSL-Backend ist weiterhin nicht verfügbar",
   "1f0546c43b56fda7": "T3 Code verwendet für diesen Start das Windows-Backend und versucht es beim nächsten App-Start erneut mit WSL.",
   "1d2cdba7f33a334f": "Das WSL-Backend konnte nicht starten",
@@ -90,11 +144,6 @@
     ["port"],
     "). Wenn eine T3-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne T3 Code erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "8d0e24a49eef1cd1": "Prüfe den Entwicklungsserver und versuche es erneut.",
-  "84da4a267b180590": "Baue die Web-App in diesen Ordner. Das Fenster lädt neu, sobald index.html erscheint.",
-  "248cca9d2ff58753": "Eigenes Frontend nicht verfügbar",
-  "54aa046892677e0e": "Erneut versuchen",
-  "986a47a9a75b3176": "Mitgeliefertes Frontend verwenden",
   "90ccaf218f2b1927": "Bildschirmaufnahme einrichten",
   "bec9cd92b8557fb9": "Bedienungshilfen einrichten",
   "b4083a48aa3b4572": "Festplattenvollzugriff einrichten",
@@ -222,67 +271,19 @@
   "5b9857a9cd0e7a6f": "Nutzungsbedingungen",
   "da5fddb339325f89": "Anleitung für eigene Frontends",
   "cb27bf7770f47446": "Vertrauen und verwenden",
-  "0b5b18ce5695dd0c": "Die Identität des Frontend-Servers hat sich geändert",
-  "15966797423d9820": "Diesem Frontend-Server vertrauen?",
+  "248cca9d2ff58753": "Eigenes Frontend nicht verfügbar",
+  "8d0e24a49eef1cd1": "Prüfe den Entwicklungsserver und versuche es erneut.",
+  "84da4a267b180590": "Baue die Web-App in diesen Ordner. Das Fenster lädt neu, sobald index.html erscheint.",
+  "54aa046892677e0e": "Erneut versuchen",
+  "986a47a9a75b3176": "Mitgeliefertes Frontend verwenden",
   "b98a6454af6f04d4": "Über unverschlüsseltes HTTP können andere deinen Code und den Hot-Reload-Datenverkehr mitlesen. Nutze in gemeinsam genutzten Netzwerken HTTPS oder Tailscale.",
   "4a406815f8830c75": "Vergleiche diesen Fingerabdruck mit der Ausgabe im Serverterminal. Fahre nur fort, wenn beide übereinstimmen und du dem Netzwerk vertraust.",
+  "0b5b18ce5695dd0c": "Die Identität des Frontend-Servers hat sich geändert",
+  "15966797423d9820": "Diesem Frontend-Server vertrauen?",
   "45e4a6de6b15817b": "Keine Vorschläge",
   "65f3b974446a77d7": "Link kopieren",
   "699e785bd8e7ccee": "E-Mail-Adresse kopieren",
   "7b82ecc522028dbb": "Bild kopieren",
   "a99041bf11de0677": "Desktop-Konfiguration",
-  "4188ef53a7b02ef1": "Bilder",
-  "e27979b23bf954ce": [["entry"], " konnte nicht übernommen werden."],
-  "23536896b1d6db1b": [["upstream"], " läuft"],
-  "738a51cee9c66d74": [
-    "Beende ",
-    ["upstream"],
-    " und stoppe jeden ",
-    ["command"],
-    "-Server, der ",
-    ["upstreamHome"],
-    " verwendet, und wähle dann erneut."
-  ],
-  "995f5ef4140db523": [["product"], " konnte nicht abschließen"],
-  "d0b736dd409bc52e": [
-    "Es wurde nichts gelöscht. Öffne ",
-    ["product"],
-    " erneut, um dort weiterzumachen, wo es aufgehört hat."
-  ],
-  "191ffc46b65992a3": "Neu beginnen",
-  "ab74db6a16f540b5": "Verschieben",
-  "5f9d97e3bc8b61f6": "Kopieren",
-  "0dc3119c8996aeae": [
-    ["product"],
-    " speichert seine Daten in ",
-    ["home"],
-    ". Deine Threads, Projekte, Einstellungen und Anmeldungen aus ",
-    ["upstream"],
-    " liegen in ",
-    ["upstreamHome"],
-    "."
-  ],
-  "0731f418f5e879f5": [
-    "Verschieben: ",
-    ["product"],
-    " übernimmt die Daten, und ",
-    ["upstream"],
-    " startet leer."
-  ],
-  "87fc899a869b7dde": "Kopieren: Jede App behält ab jetzt ihre eigene Kopie. VM-Threads starten neue VMs.",
-  "d3fccb1c3a11dd27": [
-    "In beiden Fällen bleiben Worktrees und „Kein Projekt“-Ordner in ",
-    ["upstreamHome"],
-    ", wo deine Threads sie erwarten. ",
-    ["product"],
-    " startet neu, wenn es fertig ist."
-  ],
-  "e7cd50187718af6d": ["Deine ", ["upstream"], "-Daten in ", ["product"], " übernehmen?"],
-  "b7c7689fa8038ac9": ["Deine ", ["upstream"], "-Daten werden kopiert"],
-  "189f026cb92c9cdf": [
-    "Das kann einige Minuten dauern. ",
-    ["product"],
-    " öffnet sich, wenn es fertig ist."
-  ],
-  "d727d9bff27ebe3d": "T3 Code neu starten"
+  "4188ef53a7b02ef1": "Bilder"
 }

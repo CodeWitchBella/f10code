@@ -14,6 +14,8 @@ import {
   DesktopGatewayParent,
   encodeParentFrame,
   gatewayArgs,
+  type GatewayStatus,
+  isNodeCrashLooping,
   layer,
   makeParentFrameReader,
   MAX_PARENT_FRAME,
@@ -130,11 +132,15 @@ describe("DesktopGatewayParent", () => {
       const parent = yield* DesktopGatewayParent;
       const fromGateway = yield* Queue.unbounded<Uint8Array>();
       const toGateway = yield* Queue.unbounded<Uint8Array>();
+      const statuses = yield* Queue.unbounded<GatewayStatus>();
       assert.isFalse(yield* parent.attached);
-      yield* parent.attach({
-        read: Stream.fromQueue(fromGateway),
-        write: Sink.forEach((chunk: Uint8Array) => Queue.offer(toGateway, chunk)),
-      });
+      yield* parent.attach(
+        {
+          read: Stream.fromQueue(fromGateway),
+          write: Sink.forEach((chunk: Uint8Array) => Queue.offer(toGateway, chunk)),
+        },
+        (status) => Queue.offer(statuses, status).pipe(Effect.asVoid),
+      );
       const gateway = makeParentFrameReader();
       const nextRequest = Queue.take(toGateway).pipe(
         Effect.map((chunk) => gateway(chunk)![0] as Record<string, unknown>),
@@ -156,6 +162,7 @@ describe("DesktopGatewayParent", () => {
       yield* Queue.offer(fromGateway, encodeParentFrame({ id: request.id, body: "answer" }));
       assert.equal(yield* Fiber.join(signal), "answer");
       assert.deepInclude(Option.getOrThrow(yield* parent.status), { nodeReady: true });
+      assert.deepInclude(yield* Queue.take(statuses), { nodeReady: true });
 
       const bootstrap = yield* parent.bootstrap("Desk").pipe(Effect.forkScoped);
       const asked = yield* nextRequest;
@@ -165,6 +172,21 @@ describe("DesktopGatewayParent", () => {
         _tag: "Refused",
         error: "devices_exist",
       });
+
+      // Node dies before its HELLO: the window is told why instead of "still starting".
+      const crashLoop = {
+        ev: "status",
+        nodeReady: false,
+        remote: "off",
+        fence: "flatpak",
+        warnings: ["node_crash_loop"],
+      } as const;
+      yield* Queue.offer(fromGateway, encodeParentFrame(crashLoop));
+      assert.isTrue(isNodeCrashLooping(yield* Queue.take(statuses)));
+      const refused = yield* parent.bootstrap("Desk").pipe(Effect.forkScoped);
+      const notReady = yield* nextRequest;
+      yield* Queue.offer(fromGateway, encodeParentFrame({ id: notReady.id, error: "not_ready" }));
+      assert.deepEqual(yield* Fiber.join(refused), { _tag: "Refused", error: "node_crash_loop" });
 
       // A body that makes the frame exactly 4 + MAX_PARENT_FRAME bytes, for the next request's id.
       const fitting = (id: number) =>

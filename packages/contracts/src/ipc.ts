@@ -406,7 +406,8 @@ export const DesktopRtcLocalBootstrapResult = Schema.Union([
       mb: Schema.String,
     }),
   }),
-  /** `devices_exist`: another device is paired, so the window can't pair itself. */
+  /** `devices_exist`: another device is paired, so the window can't pair itself; `node_crash_loop`:
+   * the server dies before it can serve. */
   Schema.TaggedStruct("Refused", { error: Schema.String }),
 ]);
 export type DesktopRtcLocalBootstrapResult = typeof DesktopRtcLocalBootstrapResult.Type;

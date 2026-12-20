@@ -55,6 +55,56 @@
     ". T3 Code försöker igen i bakgrunden. Loggar: ",
     ["logDir"]
   ],
+  "e27979b23bf954ce": ["Kunde inte flytta över ", ["entry"], "."],
+  "23536896b1d6db1b": [["upstream"], " körs"],
+  "738a51cee9c66d74": [
+    "Avsluta ",
+    ["upstream"],
+    " och stoppa alla ",
+    ["command"],
+    "-servrar som använder ",
+    ["upstreamHome"],
+    ", och välj sedan igen."
+  ],
+  "995f5ef4140db523": [["product"], " kunde inte slutföra"],
+  "d0b736dd409bc52e": [
+    "Inget raderades. Öppna ",
+    ["product"],
+    " igen för att fortsätta där det stannade."
+  ],
+  "191ffc46b65992a3": "Börja om",
+  "ab74db6a16f540b5": "Flytta",
+  "5f9d97e3bc8b61f6": "Kopiera",
+  "0dc3119c8996aeae": [
+    ["product"],
+    " sparar sina data i ",
+    ["home"],
+    ". Dina trådar, projekt, inställningar och inloggningar från ",
+    ["upstream"],
+    " finns i ",
+    ["upstreamHome"],
+    "."
+  ],
+  "0731f418f5e879f5": [
+    "Flytta: ",
+    ["product"],
+    " tar över datan och ",
+    ["upstream"],
+    " startar tomt."
+  ],
+  "87fc899a869b7dde": "Kopiera: varje app behåller sin egen kopia från och med nu. VM-trådar startar nya VM:ar.",
+  "d3fccb1c3a11dd27": [
+    "I båda fallen stannar worktrees och mappar för ”Inget projekt” i ",
+    ["upstreamHome"],
+    ", där dina trådar förväntar sig dem. ",
+    ["product"],
+    " startar om när det är klart."
+  ],
+  "e7cd50187718af6d": ["Ta med dina ", ["upstream"], "-data till ", ["product"], "?"],
+  "b7c7689fa8038ac9": ["Kopierar dina ", ["upstream"], "-data"],
+  "189f026cb92c9cdf": ["Det här kan ta några minuter. ", ["product"], " öppnas när det är klart."],
+  "1ce45b7ebb05827b": "Servern kraschar hela tiden innan den kan svara (f10-gateway: node_crash_loop).",
+  "d727d9bff27ebe3d": "Starta om T3 Code",
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "1f0546c43b56fda7": "T3 Code använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
@@ -92,11 +142,6 @@
     ["port"],
     "). Om en T3 Code-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna T3 Code igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "8d0e24a49eef1cd1": "Kontrollera utvecklingsservern och försök igen.",
-  "84da4a267b180590": "Bygg webbappen till den här mappen. Fönstret laddas om när index.html dyker upp.",
-  "248cca9d2ff58753": "Eget gränssnitt är inte tillgängligt",
-  "54aa046892677e0e": "Försök igen",
-  "986a47a9a75b3176": "Använd det medföljande gränssnittet",
   "90ccaf218f2b1927": "Konfigurera skärminspelning",
   "bec9cd92b8557fb9": "Konfigurera hjälpmedel",
   "b4083a48aa3b4572": "Konfigurera Full skivåtkomst",
@@ -224,63 +269,19 @@
   "5b9857a9cd0e7a6f": "Användarvillkor",
   "da5fddb339325f89": "Guide till anpassade gränssnitt",
   "cb27bf7770f47446": "Lita på och använd",
-  "0b5b18ce5695dd0c": "Gränssnittsserverns identitet har ändrats",
-  "15966797423d9820": "Litar du på den här gränssnittsservern?",
+  "248cca9d2ff58753": "Eget gränssnitt är inte tillgängligt",
+  "8d0e24a49eef1cd1": "Kontrollera utvecklingsservern och försök igen.",
+  "84da4a267b180590": "Bygg webbappen till den här mappen. Fönstret laddas om när index.html dyker upp.",
+  "54aa046892677e0e": "Försök igen",
+  "986a47a9a75b3176": "Använd det medföljande gränssnittet",
   "b98a6454af6f04d4": "Med okrypterad HTTP kan andra se din kod och trafiken vid direktuppdateringar. Använd HTTPS eller Tailscale i delade nätverk.",
   "4a406815f8830c75": "Jämför fingeravtrycket med det som visas i serverns terminal. Fortsätt bara om de stämmer överens och du litar på nätverket.",
+  "0b5b18ce5695dd0c": "Gränssnittsserverns identitet har ändrats",
+  "15966797423d9820": "Litar du på den här gränssnittsservern?",
   "45e4a6de6b15817b": "Inga förslag",
   "65f3b974446a77d7": "Kopiera länk",
   "699e785bd8e7ccee": "Kopiera e-postadress",
   "7b82ecc522028dbb": "Kopiera bild",
   "a99041bf11de0677": "Skrivbordskonfiguration",
-  "4188ef53a7b02ef1": "Bilder",
-  "e27979b23bf954ce": ["Kunde inte flytta över ", ["entry"], "."],
-  "23536896b1d6db1b": [["upstream"], " körs"],
-  "738a51cee9c66d74": [
-    "Avsluta ",
-    ["upstream"],
-    " och stoppa alla ",
-    ["command"],
-    "-servrar som använder ",
-    ["upstreamHome"],
-    ", och välj sedan igen."
-  ],
-  "995f5ef4140db523": [["product"], " kunde inte slutföra"],
-  "d0b736dd409bc52e": [
-    "Inget raderades. Öppna ",
-    ["product"],
-    " igen för att fortsätta där det stannade."
-  ],
-  "191ffc46b65992a3": "Börja om",
-  "ab74db6a16f540b5": "Flytta",
-  "5f9d97e3bc8b61f6": "Kopiera",
-  "0dc3119c8996aeae": [
-    ["product"],
-    " sparar sina data i ",
-    ["home"],
-    ". Dina trådar, projekt, inställningar och inloggningar från ",
-    ["upstream"],
-    " finns i ",
-    ["upstreamHome"],
-    "."
-  ],
-  "0731f418f5e879f5": [
-    "Flytta: ",
-    ["product"],
-    " tar över datan och ",
-    ["upstream"],
-    " startar tomt."
-  ],
-  "87fc899a869b7dde": "Kopiera: varje app behåller sin egen kopia från och med nu. VM-trådar startar nya VM:ar.",
-  "d3fccb1c3a11dd27": [
-    "I båda fallen stannar worktrees och mappar för ”Inget projekt” i ",
-    ["upstreamHome"],
-    ", där dina trådar förväntar sig dem. ",
-    ["product"],
-    " startar om när det är klart."
-  ],
-  "e7cd50187718af6d": ["Ta med dina ", ["upstream"], "-data till ", ["product"], "?"],
-  "b7c7689fa8038ac9": ["Kopierar dina ", ["upstream"], "-data"],
-  "189f026cb92c9cdf": ["Det här kan ta några minuter. ", ["product"], " öppnas när det är klart."],
-  "d727d9bff27ebe3d": "Starta om T3 Code"
+  "4188ef53a7b02ef1": "Bilder"
 }

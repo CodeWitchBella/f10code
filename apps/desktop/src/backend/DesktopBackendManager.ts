@@ -40,6 +40,8 @@ import * as DesktopGateway from "../gateway/DesktopGateway.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 
 const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
@@ -834,6 +836,21 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
   const { logWarning: logInstanceWarning, logError: logInstanceError } =
     DesktopObservability.makeComponentLogger(`desktop-backend-instance:${spec.id}`);
 
+  // The gateway stays up while Node dies before its HELLO, so no exit or readiness timeout would
+  // persist the output or show the failure.
+  let crashLoopReportedRun: number | null = null;
+  const reportGatewayCrashLoop = Effect.fn("desktop.backendInstance.reportGatewayCrashLoop")(
+    function* (runId: number) {
+      if (crashLoopReportedRun === runId) return;
+      crashLoopReportedRun = runId;
+      yield* logInstanceError("the gateway reports that the server keeps crashing");
+      yield* backendOutputLog.persistFailureSnapshot({ details: "gateway: node_crash_loop" });
+      yield* reportStartupFailure(
+        m(msg("The server keeps crashing before it can serve (f10-gateway: node_crash_loop).")),
+      );
+    },
+  );
+
   const updateActiveRun = (runId: number, f: (run: ActiveBackendRun) => ActiveBackendRun) =>
     SubscriptionRef.update(state, withActiveRun(runId, f));
 
@@ -1093,7 +1110,14 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
             desktopBrowserStream: desktopBrowserHost.events,
             onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
             ...(Option.isSome(gatewayParent)
-              ? { onGatewayParent: gatewayParent.value.attach }
+              ? {
+                  onGatewayParent: (socket) =>
+                    gatewayParent.value.attach(socket, (status) =>
+                      DesktopGateway.isNodeCrashLooping(status)
+                        ? reportGatewayCrashLoop(runId)
+                        : Effect.void,
+                    ),
+                }
               : {}),
             onDesktopTelemetryControl: (message) =>
               desktopTelemetryPublisher.handleControlForSource(spec.id, message),

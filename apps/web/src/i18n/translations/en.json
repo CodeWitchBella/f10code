@@ -23133,6 +23133,7 @@
   "9d34c69060d89e59": "This desktop window is not paired with its environment.",
   "64e0748e34ef6cb2": ["Could not read this window's keys: ", ["cause"]],
   "0b2c33c31370894b": "This window was removed from Sharing & access. It pairs again only while every paired device is a desktop: revoke the others from another device, or on the host with f10-gateway revoke, then reopen F10 Code.",
+  "7a4fa5c57808f8c7": "The local environment keeps crashing while it starts. The startup error window shows its output, and server-child.log in the app's logs folder has all of it. Quit and reopen F10 Code; if it happens again, report it with that log.",
   "d3cde5baca6780af": "The local environment is still starting. Try again in a moment.",
   "424f82574a296365": "This window cannot use WebRTC, which it needs to reach its environment.",
   "819c3ca502415a0b": "The local environment is disabled.",

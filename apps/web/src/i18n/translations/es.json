@@ -23405,6 +23405,7 @@
   "9d34c69060d89e59": "Esta ventana de escritorio no está vinculada con su entorno.",
   "64e0748e34ef6cb2": ["No se pudieron leer las claves de esta ventana: ", ["cause"]],
   "0b2c33c31370894b": "Esta ventana se quitó de Compartir y acceso. Solo se vuelve a vincular mientras todos los dispositivos vinculados sean de escritorio: revoca los demás desde otro dispositivo o en el host con f10-gateway revoke y luego vuelve a abrir F10 Code.",
+  "7a4fa5c57808f8c7": "El entorno local se bloquea una y otra vez al iniciarse. La ventana del error de inicio muestra su salida, y server-child.log, en la carpeta de registros de la app, la contiene completa. Cierra y vuelve a abrir F10 Code; si vuelve a ocurrir, infórmalo con ese registro.",
   "d3cde5baca6780af": "El entorno local todavía se está iniciando. Inténtalo de nuevo en un momento.",
   "424f82574a296365": "Esta ventana no puede usar WebRTC, que necesita para llegar a su entorno.",
   "819c3ca502415a0b": "El entorno local está desactivado.",

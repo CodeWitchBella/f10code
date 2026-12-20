@@ -25030,6 +25030,7 @@
   "9d34c69060d89e59": "To okno aplikacji nie jest sparowane ze swoim środowiskiem.",
   "64e0748e34ef6cb2": ["Nie udało się odczytać kluczy tego okna: ", ["cause"]],
   "0b2c33c31370894b": "To okno zostało usunięte z sekcji Udostępnianie i dostęp. Paruje się ponownie tylko wtedy, gdy każde sparowane urządzenie jest komputerem: unieważnij pozostałe z innego urządzenia albo na hoście poleceniem f10-gateway revoke, a potem ponownie otwórz F10 Code.",
+  "7a4fa5c57808f8c7": "Lokalne środowisko ciągle ulega awarii podczas uruchamiania. Okno błędu uruchamiania pokazuje jego wyjście, a całość jest w pliku server-child.log w folderze logów aplikacji. Zamknij i ponownie otwórz F10 Code; jeśli to się powtórzy, zgłoś problem, dołączając ten log.",
   "d3cde5baca6780af": "Lokalne środowisko wciąż się uruchamia. Spróbuj ponownie za chwilę.",
   "424f82574a296365": "To okno nie może korzystać z WebRTC, którego potrzebuje, by połączyć się ze swoim środowiskiem.",
   "819c3ca502415a0b": "Lokalne środowisko jest wyłączone.",

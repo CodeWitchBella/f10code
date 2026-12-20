@@ -127,7 +127,13 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
                 "This window was removed from Sharing & access. It pairs again only while every paired device is a desktop: revoke the others from another device, or on the host with f10-gateway revoke, then reopen F10 Code.",
               ),
             )
-          : m(msg("The local environment is still starting. Try again in a moment.")),
+          : result.error === "node_crash_loop"
+            ? m(
+                msg(
+                  "The local environment keeps crashing while it starts. The startup error window shows its output, and server-child.log in the app's logs folder has all of it. Quit and reopen F10 Code; if it happens again, report it with that log.",
+                ),
+              )
+            : m(msg("The local environment is still starting. Try again in a moment.")),
     } satisfies LocalRtcBootstrapResult;
   }
   const peerConnection = RtcPeer.w3cPeerConnection();
