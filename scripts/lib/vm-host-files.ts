@@ -192,13 +192,18 @@ export const checkHostFiles = Effect.gen(function* () {
   );
 }).pipe(Effect.withSpan("vmHostFiles.check"));
 
-/** Runs the flake's `audit` app (cargo audit, with its ignore list) on `files`. */
+/**
+ * Runs the flake's `audit` app (cargo audit, with its ignore list) on `files`: against the pinned
+ * RustSec database for a release, the current one for the weekly re-audit (`live`).
+ */
 export const auditHostFiles = Effect.fn("vmHostFiles.audit")(function* (
   files: ReadonlyArray<string>,
+  options: { readonly live: boolean },
 ) {
   const path = yield* Path.Path;
   const flake = path.join(yield* repositoryRoot, "nix");
-  yield* run("nix", ["run", `path:${flake}#audit`, "--", ...files], { inherit: true }).pipe(
+  const args = [...(options.live ? ["--live"] : []), ...files];
+  yield* run("nix", ["run", `path:${flake}#audit`, "--", ...args], { inherit: true }).pipe(
     Effect.mapError(
       (cause) =>
         new VmHostFilesError({

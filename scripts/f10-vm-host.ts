@@ -47,10 +47,13 @@ const build = Effect.fn("vmHost.build")(function* (input: { readonly out: string
   const root = yield* repositoryRoot;
   const files = yield* buildHostFiles(out, PUBLISHED_FILE_NAMES);
   yield* checkHostFiles;
-  yield* auditHostFiles([
-    ...AUDITED.map((name) => path.join(out, name)),
-    ...AUDITED_LOCKFILES.map((file) => path.join(root, file)),
-  ]);
+  yield* auditHostFiles(
+    [
+      ...AUDITED.map((name) => path.join(out, name)),
+      ...AUDITED_LOCKFILES.map((file) => path.join(root, file)),
+    ],
+    { live: false },
+  );
   const runUrl =
     env.GITHUB_RUN_ID && env.GITHUB_REPOSITORY
       ? `${env.GITHUB_SERVER_URL ?? "https://github.com"}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
@@ -102,7 +105,12 @@ const auditPublished = Effect.fn("vmHost.auditPublished")(function* () {
     }),
   );
   const root = yield* repositoryRoot;
-  yield* auditHostFiles([...downloaded, ...AUDITED_LOCKFILES.map((file) => path.join(root, file))]);
+  yield* auditHostFiles(
+    [...downloaded, ...AUDITED_LOCKFILES.map((file) => path.join(root, file))],
+    {
+      live: true,
+    },
+  );
   yield* checkHostFiles;
 }, Effect.scoped);
 

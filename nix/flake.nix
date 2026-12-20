@@ -10,8 +10,9 @@
     url = "github:oxalica/rust-overlay/7fa794cf6ea35b7d64455be9972fdd967d5748d5";
     inputs.nixpkgs.follows = "nixpkgs";
   };
-  # RustSec advisories for the sandboxed audit of f10-rtc-native's Cargo.lock; `nix flake update
-  # advisory-db` bumps it. The `audit` app checks against the live database.
+  # RustSec advisories for the sandboxed audit of f10-rtc-native's Cargo.lock and the `audit` app's
+  # release gate; `nix flake update advisory-db` bumps it. Only `audit --live` (the weekly
+  # re-audit) fetches the current database.
   inputs.advisory-db = {
     url = "github:rustsec/advisory-db";
     flake = false;
@@ -780,7 +781,8 @@
       # feature graph and fails if a bump ever links ring.
       auditIgnores = { };
       # Checks the binaries given against RustSec, from the dependency list cargo-auditable embeds
-      # (or a Cargo.lock given instead). A sandboxed check could not fetch the DB, so this is an app.
+      # (or a Cargo.lock given instead). An app, as binaries downloaded from deps/ are its input.
+      # Against the pinned advisory-db; `--live` first fetches the current one instead.
       audit = pkgs.writeShellApplication {
         name = "audit";
         runtimeInputs = [
@@ -788,6 +790,11 @@
           pkgs.binutils-unwrapped
         ];
         text = ''
+          db=(--db ${advisory-db} --no-fetch --stale)
+          if [[ "''${1:-}" == --live ]]; then
+            shift
+            db=()
+          fi
           rust=()
           locks=()
           for file in "$@"; do
@@ -804,12 +811,12 @@
             fi
           done
           if [ ''${#rust[@]} -gt 0 ]; then
-            cargo-audit audit ${
+            cargo-audit audit "''${db[@]}" ${
               lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
             } bin "''${rust[@]}"
           fi
           for lock in "''${locks[@]}"; do
-            cargo-audit audit ${
+            cargo-audit audit "''${db[@]}" ${
               lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
             } -f "$lock"
           done
