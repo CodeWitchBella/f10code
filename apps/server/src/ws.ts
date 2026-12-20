@@ -2,8 +2,6 @@ import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
-  RtcSignalingError,
-  type RtcSignalingStatus,
   vmWorkspaceThreadId,
 } from "@t3tools/contracts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
@@ -358,14 +356,6 @@ import * as VmWorkspaceFiles from "./vm/VmWorkspaceFiles.ts";
 import * as VmEditorAccess from "./vm/VmEditorAccess.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
-/** Node no longer signals: the gateway does, and reports its status over f10-auth. */
-const RTC_SIGNALING_IN_GATEWAY: RtcSignalingStatus = {
-  enabled: false,
-  configured: false,
-  subscription: "off",
-  mailboxes: 0,
-  liveChannels: 0,
-};
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
   Orchestrator.OrchestratorThreadAlreadyExistsError,
@@ -4755,13 +4745,6 @@ export const layerWsRpc = (
               Stream.concat(Stream.make(latest), changes),
             ),
           ),
-        // Handled by the gateway over f10-auth; these go when the clients stop calling them.
-        [WS_METHODS.rtcCreatePairingLink]: (_input) =>
-          Effect.fail(new RtcSignalingError({ reason: "unavailable" })),
-        [WS_METHODS.rtcTestSignaling]: (_input) =>
-          Effect.fail(new RtcSignalingError({ reason: "unavailable" })),
-        [WS_METHODS.rtcSubscribeStatus]: (_input) =>
-          Stream.concat(Stream.make(RTC_SIGNALING_IN_GATEWAY), Stream.never),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
       const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =

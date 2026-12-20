@@ -1,8 +1,16 @@
 import {
   type AuthClientSession,
+  AuthGrantScope,
+  type AuthEnvironmentScope,
   isAllowedRtcServiceUrl,
+  type RtcAuthErrorCode,
+  type RtcGatewayFenceLevel,
+  type RtcGatewayWarning,
   type RtcSignalingCheck,
 } from "@t3tools/contracts";
+import { msg, type Msg } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 /** A fresh `RtcTopicPrefix`: 12 base64url characters, 72 random bits. */
 export function generateRtcTopicPrefix(): string {
@@ -10,11 +18,6 @@ export function generateRtcTopicPrefix(): string {
   return btoa(String.fromCharCode(...bytes))
     .replaceAll("+", "-")
     .replaceAll("/", "_");
-}
-
-/** The ntfy ACL binds paired devices' mailboxes to the prefix, so it stays while any is paired. */
-export function countRtcDevices(sessions: ReadonlyArray<Pick<AuthClientSession, "transport">>) {
-  return sessions.filter((session) => session.transport === "rtc").length;
 }
 
 /** The first HTTPS origin this environment is reachable at, to open pairing links. */
@@ -52,4 +55,129 @@ export function ntfySetupCommands(topicPrefix: string): string {
 /** ntfy answered 429 to one of the test's requests; its per-IP budget refills within a minute. */
 export function rtcTestHitRateLimit(checks: ReadonlyArray<RtcSignalingCheck>): boolean {
   return checks.some((check) => check.httpStatus === 429);
+}
+
+/** The gateway lets only a device that could grant every scope change its settings. */
+export function holdsEveryGrantScope(scopes: ReadonlyArray<AuthEnvironmentScope>): boolean {
+  return AuthGrantScope.literals.every((scope) => scopes.includes(scope));
+}
+
+export const GATEWAY_WARNING_LABELS: Record<RtcGatewayWarning, Msg | string> = {
+  state_reset: msg(
+    "The gateway's saved state could not be read and was reset. Every device has to pair again.",
+  ),
+  update_pending: msg(
+    "A gateway update is ready. Restart F10 Code from a terminal on the host to apply it.",
+  ),
+  state_dropped: msg(
+    "Some saved devices or pairing links no longer checked out and were removed. The gateway log names them.",
+  ),
+  environment_mismatch: msg(
+    "The server reports a different environment than the gateway holds. Check the F10 Code install on the host.",
+  ),
+  node_crash_loop: msg(
+    "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
+  ),
+  node_incompatible: msg(
+    "The server and the gateway are from different versions, so no device can connect. Run f10 update on the host.",
+  ),
+  policy_invalid: msg("The managed policy file could not be read, so remote devices are refused."),
+};
+
+export const GATEWAY_FENCE_LABELS: Record<RtcGatewayFenceLevel, Msg | string> = {
+  full: msg("Full: the server runs in its own namespaces under Landlock."),
+  flatpak: msg("Flatpak sandbox, with Landlock rules around the gateway."),
+  none: msg("None: the server runs without a fence (development build)."),
+  unknown: msg("A level this app doesn't know yet. Update the app."),
+};
+
+/** What the gateway's `invalid` detail names, from its first word. */
+function invalidMessage(detail: string | undefined): Msg | string {
+  const field = detail?.split(/[:\s]/u)[0];
+  switch (field) {
+    case "ntfyUrl":
+      return msg(
+        "The ntfy server must use HTTPS and can't be this machine's loopback, link-local or unspecified address.",
+      );
+    case "webAppUrl":
+      return msg("Enter an https:// URL.");
+    case "hooksListen":
+      return msg(
+        "Enter an IP address or localhost with a port of 1024 or higher, such as 127.0.0.1:8787. Addresses that listen everywhere are refused.",
+      );
+    case "label":
+      return msg("Use 1 to 80 characters, without control characters.");
+    case "ntfyToken":
+      return msg("That doesn't look like an ntfy access token.");
+    case "stunUrl":
+      return msg("Enter stun:host or stun:host:port.");
+    case "topicPrefix":
+      return msg("Use 1 to 32 letters, digits, - or _.");
+    case "ttlMinutes":
+      return msg("A pairing link can last at most 7 days.");
+    default:
+      return msg("The gateway refused this value.");
+  }
+}
+
+/** A refusal from the environment's gateway (`RtcAuthRequestError`), in words. */
+export function gatewayErrorMessage(
+  error: { readonly code: RtcAuthErrorCode; readonly detail?: string | undefined },
+  resolve: MessageResolver = m,
+): string {
+  switch (error.code) {
+    case "forbidden":
+      return error.detail?.includes("every scope")
+        ? resolve(msg("Only a device that holds every permission can change these settings."))
+        : resolve(msg("This device isn't allowed to do that."));
+    case "scope_not_held":
+      return resolve(msg("A pairing link can't grant permissions this device doesn't hold."));
+    case "invalid":
+      return resolve(invalidMessage(error.detail));
+    case "busy":
+      return resolve(
+        msg(
+          "The gateway is busy: at most 16 pairing links can be open, and one test runs at a time.",
+        ),
+      );
+    case "prefix_locked":
+      return resolve(
+        msg(
+          "The topic prefix can't change while a remote device is paired or a pairing link is open. Revoke them first.",
+        ),
+      );
+    case "policy":
+      return resolve(msg("Your organization's policy doesn't allow this."));
+    case "unavailable":
+      if (error.detail === "rate_limited") {
+        return resolve(msg("ntfy rate limit hit, wait a minute"));
+      }
+      if (error.detail?.startsWith("remote access is not set up")) {
+        return resolve(msg("Set the ntfy server, topic prefix and web app URL first."));
+      }
+      if (error.detail === "web app URL") {
+        return resolve(msg("Set a valid web app URL first."));
+      }
+      return resolve(msg("The gateway can't do this right now."));
+    case "unknown_op":
+    case "duplicate_id":
+      return resolve(msg("The gateway doesn't support this. Update F10 Code on the host."));
+  }
+}
+
+/**
+ * Revoking every other device from a remote one also revokes the desktop window on the host,
+ * which can then pair itself again only once no remote device is left (S3 review F8).
+ */
+export function revokeOthersLocksOutDesktop(
+  sessions: ReadonlyArray<Pick<AuthClientSession, "current" | "client">>,
+): boolean {
+  const isDesktop = ({ client: { deviceType } }: Pick<AuthClientSession, "client">) =>
+    deviceType === "desktop";
+  const currentSession = sessions.find(({ current }) => current);
+  return (
+    currentSession !== undefined &&
+    !isDesktop(currentSession) &&
+    sessions.some((clientSession) => !clientSession.current && isDesktop(clientSession))
+  );
 }

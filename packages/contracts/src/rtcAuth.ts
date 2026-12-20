@@ -173,6 +173,14 @@ export const RtcGatewayWarning = Schema.Literals([
   "update_pending",
   /** Records in the state file no longer checked out and were dropped (the gateway log names them). */
   "state_dropped",
+  /** Node reports another environment id than the gateway's state. */
+  "environment_mismatch",
+  /** Node keeps exiting soon after it starts. Clients can't reach f10-auth until it runs again. */
+  "node_crash_loop",
+  /** Node speaks no link protocol this gateway does; it runs but refuses every session. */
+  "node_incompatible",
+  /** The managed policy file is unreadable, so remote clients are refused. */
+  "policy_invalid",
 ]);
 export type RtcGatewayWarning = typeof RtcGatewayWarning.Type;
 

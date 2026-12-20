@@ -51,13 +51,6 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
-  RtcCreatePairingLinkInput,
-  RtcCreatePairingLinkResult,
-  RtcSignalingError,
-  RtcSignalingStatus,
-  RtcTestSignalingResult,
-} from "./rtc.ts";
-import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
   ChatGptImportProfileInput,
@@ -821,9 +814,6 @@ export const WS_METHODS = {
   authRevokeClient: "auth.revokeClient",
   authRevokeOtherClients: "auth.revokeOtherClients",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
-  rtcCreatePairingLink: "rtc.createPairingLink",
-  rtcTestSignaling: "rtc.testSignaling",
-  rtcSubscribeStatus: "rtc.subscribeStatus",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2781,25 +2771,6 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
-const WsRtcCreatePairingLinkRpc = Rpc.make(WS_METHODS.rtcCreatePairingLink, {
-  payload: RtcCreatePairingLinkInput,
-  success: RtcCreatePairingLinkResult,
-  error: Schema.Union([RtcSignalingError, EnvironmentAuthorizationError]),
-});
-
-const WsRtcTestSignalingRpc = Rpc.make(WS_METHODS.rtcTestSignaling, {
-  payload: Schema.Struct({}),
-  success: RtcTestSignalingResult,
-  error: Schema.Union([RtcSignalingError, EnvironmentAuthorizationError]),
-});
-
-const WsRtcSubscribeStatusRpc = Rpc.make(WS_METHODS.rtcSubscribeStatus, {
-  payload: Schema.Struct({}),
-  success: RtcSignalingStatus,
-  error: EnvironmentAuthorizationError,
-  stream: true,
-});
-
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
   { error: EnvironmentAuthorizationError },
@@ -3065,9 +3036,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsAuthRevokeClientRpc,
   WsAuthRevokeOtherClientsRpc,
   WsSubscribeResourceTelemetryRpc,
-  WsRtcCreatePairingLinkRpc,
-  WsRtcTestSignalingRpc,
-  WsRtcSubscribeStatusRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,

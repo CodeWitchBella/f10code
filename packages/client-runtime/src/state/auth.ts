@@ -6,10 +6,9 @@ import type {
   AuthRevokeClientSessionInput,
   AuthRevokePairingLinkInput,
   AuthSessionId,
-  RtcCreatePairingLinkInput,
+  RtcAuthPairingCreateArgs,
   RtcGatewaySettingsPatch,
   RtcGatewayStatus,
-  RtcSignalingStatus,
 } from "@t3tools/contracts";
 import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -268,25 +267,17 @@ export function createAuthEnvironmentAtoms<R, E>(
         viaGateway((auth) => auth.request("device.rename", input)),
     }),
     /** End-to-end encrypted pairing: the link carries the code in its fragment, never to a host. */
-    rtcCreatePairingLink: createEnvironmentRpcCommand(runtime, {
+    rtcCreatePairingLink: createEnvironmentCommand(runtime, {
       label: "environment-data:server:rtc-create-pairing-link",
-      tag: WS_METHODS.rtcCreatePairingLink,
-      execute: (input: RtcCreatePairingLinkInput) =>
-        viaGatewayOr(
-          (auth) => auth.request("pairing.create", input),
-          requestGuarded(WS_METHODS.rtcCreatePairingLink, input),
-        ),
+      execute: (input: RtcAuthPairingCreateArgs) =>
+        viaGateway((auth) => auth.request("pairing.create", input)),
     }),
-    rtcTestSignaling: createEnvironmentRpcCommand(runtime, {
+    /** Tests the gateway's saved ntfy settings. */
+    rtcTestSignaling: createEnvironmentCommand(runtime, {
       label: "environment-data:server:rtc-test-signaling",
-      tag: WS_METHODS.rtcTestSignaling,
-      execute: (input) =>
-        viaGatewayOr(
-          (auth) => auth.request("settings.test", {}),
-          requestGuarded(WS_METHODS.rtcTestSignaling, input),
-        ),
+      execute: (_input: object) => viaGateway((auth) => auth.request("settings.test", {})),
     }),
-    /** On an RTC route, the gateway's status: fence level, warnings and its version too. */
+    /** The gateway's status (RTC routes only; other routes never emit). */
     rtcStatus: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:rtc-status",
       idleTtlMs: 0,
@@ -295,8 +286,8 @@ export function createAuthEnvironmentAtoms<R, E>(
           (auth) =>
             auth
               .subscribe("status.subscribe")
-              .pipe(Stream.map((update): RtcGatewayStatus | RtcSignalingStatus => update.value)),
-          subscribe(WS_METHODS.rtcSubscribeStatus, {}),
+              .pipe(Stream.map((update): RtcGatewayStatus => update.value)),
+          Stream.never,
         ),
     }),
     /** The gateway's remote access settings (RTC routes only). */

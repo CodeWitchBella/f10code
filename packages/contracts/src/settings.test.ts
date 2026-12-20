@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { DEFAULT_RTC_STUN_URL, isAllowedRtcServiceUrl, rtcStunUrlProblem } from "./rtc.ts";
+import { RtcGatewaySettingsPatch } from "./rtcAuth.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
@@ -343,6 +344,8 @@ it.each(["chatgpt", "openai"])(
   },
 );
 
+const decodeGatewayPatch = Schema.decodeUnknownSync(RtcGatewaySettingsPatch);
+
 describe("RTC web app URL", () => {
   it.each([
     ["https://f10.example", true],
@@ -355,8 +358,8 @@ describe("RTC web app URL", () => {
     ["http://127.0.0.1.nip.io:8080/", false],
     ["http://localhost.evil.example/", false],
   ])("%s is accepted: %s", (webAppUrl, accepted) => {
-    const decode = () => decodeServerSettingsPatch({ rtcSignaling: { webAppUrl } });
-    if (accepted) expect(decode().rtcSignaling?.webAppUrl).toBe(webAppUrl);
+    const decode = () => decodeGatewayPatch({ webAppUrl });
+    if (accepted) expect(decode().webAppUrl).toBe(webAppUrl);
     else expect(decode).toThrow();
   });
 
@@ -367,11 +370,6 @@ describe("RTC web app URL", () => {
 });
 
 describe("RTC STUN URL", () => {
-  it("defaults on, also for settings saved before it existed", () => {
-    const settings = decodeServerSettings({ rtcSignaling: { ntfyUrl: "https://ntfy.example" } });
-    expect(settings.rtcSignaling.stunUrl).toBe(DEFAULT_RTC_STUN_URL);
-  });
-
   it.each([
     ["", true],
     [DEFAULT_RTC_STUN_URL, true],
@@ -411,8 +409,8 @@ describe("RTC STUN URL", () => {
     ["stun:[::ffff:0.0.0.0]", false],
     ["stun:localhost.example", true],
   ])("%s is accepted: %s", (stunUrl, accepted) => {
-    const decode = () => decodeServerSettingsPatch({ rtcSignaling: { stunUrl } });
-    if (accepted) expect(decode().rtcSignaling?.stunUrl).toBe(stunUrl);
+    const decode = () => decodeGatewayPatch({ stunUrl });
+    if (accepted) expect(decode().stunUrl).toBe(stunUrl);
     else expect(decode).toThrow();
   });
 

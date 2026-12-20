@@ -47,6 +47,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
@@ -69,6 +71,7 @@ import {
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
+  KeyRoundIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
@@ -138,6 +141,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
+import { requestGatewayPairing } from "~/state/gatewayPairing";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -2034,6 +2038,47 @@ function OpenCommandPaletteDialog(props: {
         await navigate({ to: "/workflows" });
       },
     });
+  }
+
+  // Environments reached through their gateway, which pairs and manages devices over f10-auth.
+  const gatewayEnvironments = environments.filter(
+    (environment) =>
+      environment.entry.target._tag === "RtcConnectionTarget" &&
+      environment.connection.phase === "connected",
+  );
+  const severalGateways = gatewayEnvironments.length > 1;
+  for (const environment of gatewayEnvironments) {
+    const { environmentId } = environment;
+    const description = severalGateways ? environment.label : undefined;
+    if (readEnvironmentScope(environmentId, AuthAccessWriteScope)) {
+      actionItems.push({
+        kind: "action",
+        value: `action:access-pair-device:${environmentId}`,
+        searchTerms: ["pair", "device", "pairing link", "qr", "invite", "access", "phone"],
+        title: gt`Pair a device…`,
+        ...(description === undefined ? {} : { description }),
+        icon: <KeyRoundIcon className={ITEM_ICON_CLASS} />,
+        ...(severalGateways ? {} : { shortcutCommand: "access.pairDevice" as const }),
+        run: async () => {
+          requestGatewayPairing(environmentId);
+          await navigate({ to: "/settings/access", search: { machine: environmentId } });
+        },
+      });
+    }
+    if (readEnvironmentScope(environmentId, AuthAccessReadScope)) {
+      actionItems.push({
+        kind: "action",
+        value: `action:access-manage-devices:${environmentId}`,
+        searchTerms: ["devices", "revoke", "rename", "sharing", "access", "paired", "clients"],
+        title: gt`Manage devices`,
+        ...(description === undefined ? {} : { description }),
+        icon: <KeyRoundIcon className={ITEM_ICON_CLASS} />,
+        ...(severalGateways ? {} : { shortcutCommand: "access.manageDevices" as const }),
+        run: async () => {
+          await navigate({ to: "/settings/access", search: { machine: environmentId } });
+        },
+      });
+    }
   }
 
   actionItems.push({

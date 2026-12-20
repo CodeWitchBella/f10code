@@ -1,0 +1,98 @@
+import {
+  AuthGrantScope,
+  AuthSessionId,
+  EnvironmentId,
+  type RtcGatewaySettings,
+  type RtcGatewayStatus,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import "~/index.css";
+import { render } from "../../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "~/rpc/atomRegistry";
+import { requestedGatewayPairingAtom } from "~/state/gatewayPairing";
+import type { ServerClientSessionRecord } from "~/environments/primary";
+import { GatewayDevicesSettings } from "./GatewayDevicesSettings";
+import { RtcRemoteAccessForm } from "./RtcRemoteAccessSettings";
+
+const environmentId = EnvironmentId.make("gateway-env");
+
+const device = (id: string): ServerClientSessionRecord => ({
+  sessionId: AuthSessionId.make(id),
+  subject: "pairing",
+  scopes: [...AuthGrantScope.literals],
+  method: "dpop-access-token",
+  client: { deviceType: "unknown" },
+  issuedAt: "2026-01-01T00:00:00.000Z",
+  expiresAt: "2999-01-01T00:00:00.000Z",
+  lastConnectedAt: null,
+  connected: true,
+  current: true,
+  transport: "rtc",
+});
+
+describe("GatewayDevicesSettings", () => {
+  it("opens the pairing dialog the command palette asked for", async () => {
+    appAtomRegistry.set(requestedGatewayPairingAtom, environmentId);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <GatewayDevicesSettings
+          environmentId={environmentId}
+          pairingLinks={[]}
+          clientSessions={[device("me")]}
+          isLoading={false}
+          error={null}
+          canWrite
+          delegatableScopes={[...AuthGrantScope.literals]}
+        />
+      </AppAtomRegistryProvider>,
+    );
+
+    await expect
+      .element(screen.getByRole("heading", { name: "Pair a device (end-to-end encrypted)" }))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    expect(appAtomRegistry.get(requestedGatewayPairingAtom)).toBeNull();
+  });
+});
+
+describe("RtcRemoteAccessForm", () => {
+  it("is read only for a device without every permission", async () => {
+    const status: RtcGatewayStatus = {
+      enabled: true,
+      configured: true,
+      subscription: "live",
+      mailboxes: 2,
+      liveChannels: 1,
+      fence: "none",
+      warnings: ["node_crash_loop"],
+      gatewayVersion: "0.1.0",
+    };
+    const settings: RtcGatewaySettings = {
+      remoteEnabled: true,
+      ntfyUrl: "https://ntfy.example",
+      ntfyTokenSet: true,
+      topicPrefix: "prefix",
+      topicPrefixLocked: true,
+      webAppUrl: "https://f10.example",
+      stunUrl: "stun:stun.example",
+      hooksListen: "",
+    };
+    await using screen = await render(
+      <RtcRemoteAccessForm
+        environmentId={environmentId}
+        status={status}
+        settings={settings}
+        canEditSettings={false}
+        canTest
+        webAppUrlSuggestion={null}
+        onSaved={() => {}}
+      />,
+    );
+
+    await expect.element(screen.getByText(/^Read only/)).toBeVisible();
+    await expect.element(screen.getByLabelText("ntfy server")).toBeDisabled();
+    await expect.element(screen.getByText(/f10-gateway devices/)).toBeVisible();
+    await expect.element(screen.getByText(/^None: the server runs without a fence/)).toBeVisible();
+  });
+});
