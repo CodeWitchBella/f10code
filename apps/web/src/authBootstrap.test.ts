@@ -166,6 +166,25 @@ describe("resolveInitialServerAuthGateState", () => {
     expect(testApi.calls.browserSession).toEqual([{ credential: "desktop-bootstrap-token" }]);
   });
 
+  it("selects the local RTC transport only from the desktop's own rtcLocal entry", async () => {
+    const testWindow = installTestBrowser("http://localhost/");
+    const entry = { id: "primary", label: "Desk", httpBaseUrl: "", wsBaseUrl: "" };
+    const bridge = (entries: ReadonlyArray<object>) =>
+      ({
+        getLocalEnvironmentBootstraps: () => entries,
+        rtcLocalSignal: async () => null,
+        rtcLocalBootstrap: async () => ({ _tag: "Refused", error: "not_ready" }),
+      }) as unknown as DesktopBridge;
+    const { readDesktopGatewayPrimary } = await import("./environments/primary/localRtc");
+
+    testWindow.desktopBridge = bridge([entry]);
+    expect(readDesktopGatewayPrimary()).toBeNull();
+    testWindow.desktopBridge = bridge([{ ...entry, id: "wsl", rtcLocal: true }]);
+    expect(readDesktopGatewayPrimary()).toBeNull();
+    testWindow.desktopBridge = bridge([{ ...entry, rtcLocal: true }]);
+    expect(readDesktopGatewayPrimary()?.entry.label).toBe("Desk");
+  });
+
   it("retries the desktop bootstrap while the backend is still unreachable", async () => {
     const nextSession = sequence(
       unauthenticatedSession(DESKTOP_AUTH),

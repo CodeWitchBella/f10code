@@ -6,7 +6,6 @@ import {
   NonNegativeInt,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
-import { AuthGrantScopes } from "./auth.ts";
 
 // Wire shapes for end-to-end encrypted remote access: WebRTC signaled through a self-hosted ntfy.
 // Sealing, signing and the checks on open live in `@t3tools/shared/rtc`.
@@ -312,12 +311,6 @@ export const RtcEnvironmentPins = Schema.Struct({
   turn: Schema.optionalKey(RtcTurnCredentials),
 });
 export type RtcEnvironmentPins = typeof RtcEnvironmentPins.Type;
-
-export const RtcCreatePairingLinkInput = Schema.Struct({
-  label: Schema.optionalKey(RtcDeviceLabel),
-  scopes: Schema.optionalKey(AuthGrantScopes),
-});
-export type RtcCreatePairingLinkInput = typeof RtcCreatePairingLinkInput.Type;
 
 export const RtcCreatePairingLinkResult = Schema.Struct({
   pairingLinkId: TrimmedNonEmptyString,

@@ -22,6 +22,7 @@ import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import {
   bootstrapLocalRtc,
   localRtcCredentials,
+  takeLocalRtcHold,
   readDesktopGatewayPrimary,
   type DesktopGatewayPrimary,
 } from "./localRtc";
@@ -330,6 +331,15 @@ export class DesktopLocalPairingRefusedError extends Schema.TaggedError<DesktopL
 async function bootstrapLocalRtcAuth(primary: DesktopGatewayPrimary): Promise<ServerAuthGateState> {
   const stored = await Effect.runPromiseExit(localRtcCredentials);
   if (stored._tag === "Success") return { status: "authenticated" };
+  if (takeLocalRtcHold()) {
+    throw new DesktopLocalPairingRefusedError({
+      detail: m(
+        msg(
+          "This window was removed from Sharing & access again within a minute of pairing, so it did not pair itself again. Reload the app to pair it now.",
+        ),
+      ),
+    });
+  }
   const result = await Effect.runPromise(bootstrapLocalRtc(primary));
   if (result._tag === "Refused") {
     throw new DesktopLocalPairingRefusedError({ detail: result.message });

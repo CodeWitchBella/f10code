@@ -1,4 +1,5 @@
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { isGatewayTarget } from "@t3tools/client-runtime/connection";
 import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
@@ -460,7 +461,8 @@ function ConnectionsSettingsContent({
   const accessHttpUnavailable = useEnvironmentHttpUnavailable(accessEnvironmentId);
   const canMaintain = useEnvironmentScope(accessEnvironmentId, AuthEnvironmentMaintainScope);
   // Reached through its gateway, which alone decides who may connect: no network exposure here.
-  const isGatewayAccess = accessEnvironment?.entry.target._tag === "RtcConnectionTarget";
+  const isGatewayAccess =
+    accessEnvironment !== null && isGatewayTarget(accessEnvironment.entry.target);
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
   const authAccessChanges = useEnvironmentQuery(
@@ -1434,6 +1436,16 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 </T>
               </p>
             ) : null}
+            {isGatewayAccess &&
+            accessEnvironment?.connection.phase === "connected" &&
+            !canReadAccess ? (
+              <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
+                <T>
+                  This device was paired without permission to see access, so remote access settings
+                  and devices are hidden here.
+                </T>
+              </p>
+            ) : null}
             {accessEnvironment ? (
               <details className="group px-3 sm:px-4">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -1451,7 +1463,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
-          {isGatewayAccess && accessEnvironment?.connection.phase === "connected" ? (
+          {isGatewayAccess &&
+          accessEnvironment?.connection.phase === "connected" &&
+          canReadAccess ? (
             <RtcRemoteAccessSettings
               environmentId={accessEnvironmentId}
               canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}

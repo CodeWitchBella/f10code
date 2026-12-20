@@ -8906,6 +8906,7 @@
   "584160a2f4e6cbc8": ["No se pudo cargar la credencial principal del escritorio: ", ["cause"]],
   "a35015b99f6767d7": "Los entornos SSH solo están disponibles en la app de escritorio.",
   "56bf3393b6277ba5": ["No se pudo desconectar el entorno SSH: ", ["cause"]],
+  "b37b04a5658fd3e7": "Esta ventana de escritorio aún no está vinculada con su entorno.",
   "286aeaf4c29719a2": ["El backend local del escritorio ", ["id"], " aún no está listo."],
   "e0481a08ad44c426": ["No se pudo abrir el catálogo de conexiones local: ", ["cause"]],
   "4a07bc71be027b42": ["No se pudo leer el catálogo de conexiones local: ", ["cause"]],
@@ -16748,6 +16749,7 @@
     },
     "."
   ],
+  "e262627bde9206cb": "Este dispositivo se vinculó sin permiso para ver el acceso, así que aquí se ocultan los ajustes de acceso remoto y los dispositivos.",
   "5efa21c55ba2ac54": "Esta conexión puede crear enlaces de acceso, pero no puede ver los clientes autorizados.",
   "40335d08877bc746": "Aplicando…",
   "84fc63fcbcce915e": "¿Desactivar HTTPS de Tailscale?",
@@ -17384,7 +17386,7 @@
   "bf146b49e3592927": [["device"], " revocado"],
   "9a5cbda6f54635b3": "Necesita un nuevo enlace de vinculación para volver a conectarse.",
   "495adccdce09ec07": "No se pudo revocar el dispositivo",
-  "0c1357def7d75583": "¿Revocar todos los demás dispositivos? Cada uno necesitará un nuevo enlace de vinculación para volver a conectarse.\n\nEsto incluye la app de escritorio de F10 Code en el host. No podrá volver a vincularse sola mientras este dispositivo siga vinculado: ejecuta f10 pair en el host o abre en ella un enlace creado aquí.",
+  "1a935309cd589430": "¿Revocar todos los demás dispositivos? Cada uno necesitará un nuevo enlace de vinculación para volver a conectarse.\n\nEsto incluye la app de escritorio F10 Code en el host. Solo se vuelve a vincular sola mientras todos los dispositivos vinculados sean de escritorio, así que queda fuera mientras este dispositivo siga vinculado. Para dejarla entrar de nuevo, revoca también este dispositivo o ejecuta f10-gateway revoke en el host y luego vuelve a abrir F10 Code.",
   "8b7a217cbcc1f6a4": "¿Revocar todos los demás dispositivos? Cada uno necesitará un nuevo enlace de vinculación para volver a conectarse.",
   "1ccfeb726c42a388": [
     [
@@ -18940,6 +18942,11 @@
   "e1d93276c02f18c6": "El servidor sigue fallando. Mientras esté caído, los dispositivos no pueden conectarse: gestiónalos en el host con f10-gateway devices y f10-gateway revoke.",
   "e725bcb460cdec9e": "El servidor y el gateway son de versiones distintas, así que ningún dispositivo puede conectarse. Ejecuta f10 update en el host.",
   "764e43df42d43d0a": "No se pudo leer el archivo de política gestionada, así que se rechazan los dispositivos remotos.",
+  "be48716e5ee11ca9": "El acceso remoto no funciona: no se puede contactar con el servidor ntfy.",
+  "361ae09239a84810": "El acceso remoto no funciona: ntfy rechazó el token.",
+  "01a4b2b5ca295b82": "El acceso remoto no funciona: el token no tiene acceso a este prefijo de tema.",
+  "f7c72ed3c4a901d0": "El acceso remoto está en pausa: se alcanzó el límite de solicitudes de ntfy. Espera un minuto.",
+  "aa2286e0c827389f": "El acceso remoto no funciona: ntfy respondió de forma inesperada.",
   "cafb0e6aa3dde593": "Completo: el servidor se ejecuta en sus propios espacios de nombres bajo Landlock.",
   "b87ffd94fa403064": "Sandbox de Flatpak, con reglas de Landlock alrededor del gateway.",
   "691761510f0b04c5": "Ninguno: el servidor se ejecuta sin aislamiento (compilación de desarrollo).",
@@ -23398,6 +23405,12 @@
   "080ef65b235039f8": "El token de emparejamiento no es válido. Revísalo e inténtalo de nuevo.",
   "eeb1387135b7fac1": "Se agotó el tiempo de espera de la sesión autenticada tras el arranque.",
   "aee0d3fc14ca731a": "Introduce un token de emparejamiento para continuar.",
+  "3eb81cb2c140dfe7": "Esta ventana se volvió a quitar de Compartir y acceso menos de un minuto después de vincularse, así que no se ha vuelto a vincular sola. Recarga la app para vincularla ahora.",
+  "9d34c69060d89e59": "Esta ventana de escritorio no está vinculada con su entorno.",
+  "64e0748e34ef6cb2": ["No se pudieron leer las claves de esta ventana: ", ["cause"]],
+  "0b2c33c31370894b": "Esta ventana se quitó de Compartir y acceso. Solo se vuelve a vincular mientras todos los dispositivos vinculados sean de escritorio: revoca los demás desde otro dispositivo o en el host con f10-gateway revoke y luego vuelve a abrir F10 Code.",
+  "d3cde5baca6780af": "El entorno local todavía se está iniciando. Inténtalo de nuevo en un momento.",
+  "424f82574a296365": "Esta ventana no puede usar WebRTC, que necesita para llegar a su entorno.",
   "819c3ca502415a0b": "El entorno local está desactivado.",
   "79183ccad52902e4": "Entrada de la terminal",
   "44d5235a44eca3e1": "Historial de desplazamiento de la terminal",
@@ -23557,11 +23570,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "b37b04a5658fd3e7": "Esta ventana de escritorio aún no está vinculada con su entorno.",
-  "9d34c69060d89e59": "Esta ventana de escritorio no está vinculada con su entorno.",
-  "64e0748e34ef6cb2": ["No se pudieron leer las claves de esta ventana: ", ["cause"]],
-  "3e95e3c267e93a63": "Esta ventana se quitó de «Compartir y acceso». Podrá vincularse de nuevo cuando no haya otros dispositivos vinculados: revócalos desde otro dispositivo y vuelve a abrir F10 Code.",
-  "d3cde5baca6780af": "El entorno local todavía se está iniciando. Inténtalo de nuevo en un momento.",
-  "424f82574a296365": "Esta ventana no puede usar WebRTC, que necesita para llegar a su entorno."
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

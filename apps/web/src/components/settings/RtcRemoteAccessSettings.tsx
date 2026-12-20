@@ -352,11 +352,15 @@ export function RtcPairDeviceDialog({
 function GatewayHealthRows({ status }: { readonly status: RtcGatewayStatus }) {
   const gt = useGT();
   const m = useMessages();
+  // The status line already names the last ntfy failure.
+  const warnings = status.warnings.filter(
+    (warning) => status.lastFailure === undefined || !warning.startsWith("ntfy_"),
+  );
   return (
     <>
-      {status.warnings.length > 0 ? (
+      {warnings.length > 0 ? (
         <div className="space-y-1.5 px-3 py-2 sm:px-4" role="status">
-          {status.warnings.map((warning) => (
+          {warnings.map((warning) => (
             <p key={warning} className="flex items-start gap-2 text-xs text-warning">
               <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
               <span>{m(GATEWAY_WARNING_LABELS[warning])}</span>

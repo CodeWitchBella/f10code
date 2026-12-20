@@ -8934,6 +8934,7 @@
   ],
   "a35015b99f6767d7": "Les environnements SSH ne sont disponibles que dans l’app desktop.",
   "56bf3393b6277ba5": ["Impossible de déconnecter l’environnement SSH : ", ["cause"]],
+  "b37b04a5658fd3e7": "Cette fenêtre de bureau n’est pas encore associée à son environnement.",
   "286aeaf4c29719a2": ["Le backend local de l’app desktop ", ["id"], " n’est pas encore prêt."],
   "e0481a08ad44c426": ["Impossible d’ouvrir le catalogue de connexions local : ", ["cause"]],
   "4a07bc71be027b42": ["Impossible de lire le catalogue de connexions local : ", ["cause"]],
@@ -16810,6 +16811,7 @@
     },
     "."
   ],
+  "e262627bde9206cb": "Cet appareil a été associé sans l’autorisation de voir les accès : les réglages d’accès à distance et les appareils sont donc masqués ici.",
   "5efa21c55ba2ac54": "Cette connexion peut créer des liens d’accès, mais ne peut pas voir les clients autorisés.",
   "40335d08877bc746": "Application…",
   "84fc63fcbcce915e": "Désactiver Tailscale HTTPS ?",
@@ -17454,7 +17456,7 @@
   "bf146b49e3592927": [["device"], " révoqué"],
   "9a5cbda6f54635b3": "Il lui faut un nouveau lien d'association pour se reconnecter.",
   "495adccdce09ec07": "Impossible de révoquer l'appareil",
-  "0c1357def7d75583": "Révoquer tous les autres appareils ? Chacun aura besoin d'un nouveau lien d'association pour se reconnecter.\n\nCela inclut l'app de bureau F10 Code sur l'hôte. Elle ne pourra pas s'associer de nouveau d'elle-même tant que cet appareil reste associé : lancez f10 pair sur l'hôte, ou ouvrez-y un lien créé ici.",
+  "1a935309cd589430": "Révoquer tous les autres appareils ? Chacun aura besoin d’un nouveau lien d’association pour se reconnecter.\n\nCela inclut l’application de bureau F10 Code sur l’hôte. Elle ne s’associe à nouveau d’elle-même que tant que tous les appareils associés sont des ordinateurs de bureau ; elle reste donc exclue tant que cet appareil est associé. Pour la laisser revenir, révoquez aussi cet appareil, ou exécutez f10-gateway revoke sur l’hôte, puis rouvrez F10 Code.",
   "8b7a217cbcc1f6a4": "Révoquer tous les autres appareils ? Chacun aura besoin d'un nouveau lien d'association pour se reconnecter.",
   "1ccfeb726c42a388": [
     [
@@ -19012,6 +19014,11 @@
   "e1d93276c02f18c6": "Le serveur plante sans cesse. Tant qu'il est arrêté, aucun appareil ne peut se connecter : gérez-les sur l'hôte avec f10-gateway devices et f10-gateway revoke.",
   "e725bcb460cdec9e": "Le serveur et la passerelle ne sont pas de la même version, donc aucun appareil ne peut se connecter. Lancez f10 update sur l'hôte.",
   "764e43df42d43d0a": "Le fichier de stratégie gérée est illisible, donc les appareils distants sont refusés.",
+  "be48716e5ee11ca9": "L’accès à distance est interrompu : le serveur ntfy est injoignable.",
+  "361ae09239a84810": "L’accès à distance est interrompu : ntfy a refusé le jeton.",
+  "01a4b2b5ca295b82": "L’accès à distance est interrompu : le jeton n’a pas accès à ce préfixe de sujet.",
+  "f7c72ed3c4a901d0": "L’accès à distance est en pause : la limite de débit de ntfy est atteinte. Patientez une minute.",
+  "aa2286e0c827389f": "L’accès à distance est interrompu : ntfy a répondu de manière inattendue.",
   "cafb0e6aa3dde593": "Complète : le serveur tourne dans ses propres espaces de noms sous Landlock.",
   "b87ffd94fa403064": "Bac à sable Flatpak, avec des règles Landlock autour de la passerelle.",
   "691761510f0b04c5": "Aucune : le serveur tourne sans cloisonnement (version de développement).",
@@ -23489,6 +23496,12 @@
   "080ef65b235039f8": "Jeton d’appairage non valide. Vérifiez le jeton et réessayez.",
   "eeb1387135b7fac1": "Délai dépassé en attendant la session authentifiée après l’amorçage.",
   "aee0d3fc14ca731a": "Saisissez un jeton d’appairage pour continuer.",
+  "3eb81cb2c140dfe7": "Cette fenêtre a de nouveau été retirée de Partage et accès moins d’une minute après son association, elle ne s’est donc pas réassociée d’elle-même. Rechargez l’app pour l’associer maintenant.",
+  "9d34c69060d89e59": "Cette fenêtre de bureau n’est pas associée à son environnement.",
+  "64e0748e34ef6cb2": ["Impossible de lire les clés de cette fenêtre : ", ["cause"]],
+  "0b2c33c31370894b": "Cette fenêtre a été retirée de Partage et accès. Elle ne s’associe à nouveau que tant que tous les appareils associés sont des ordinateurs de bureau : révoquez les autres depuis un autre appareil, ou sur l’hôte avec f10-gateway revoke, puis rouvrez F10 Code.",
+  "d3cde5baca6780af": "L’environnement local est encore en cours de démarrage. Réessayez dans un instant.",
+  "424f82574a296365": "Cette fenêtre ne peut pas utiliser WebRTC, dont elle a besoin pour joindre son environnement.",
   "819c3ca502415a0b": "L’environnement local est désactivé.",
   "79183ccad52902e4": "Saisie du terminal",
   "44d5235a44eca3e1": "Historique du terminal",
@@ -23642,11 +23655,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "b37b04a5658fd3e7": "Cette fenêtre de bureau n’est pas encore associée à son environnement.",
-  "9d34c69060d89e59": "Cette fenêtre de bureau n’est pas associée à son environnement.",
-  "64e0748e34ef6cb2": ["Impossible de lire les clés de cette fenêtre : ", ["cause"]],
-  "3e95e3c267e93a63": "Cette fenêtre a été retirée de « Partage et accès ». Elle pourra être associée de nouveau lorsqu’aucun autre appareil ne sera associé : révoquez-les depuis un autre appareil, puis rouvrez F10 Code.",
-  "d3cde5baca6780af": "L’environnement local est encore en cours de démarrage. Réessayez dans un instant.",
-  "424f82574a296365": "Cette fenêtre ne peut pas utiliser WebRTC, dont elle a besoin pour joindre son environnement."
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

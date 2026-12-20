@@ -175,7 +175,7 @@ export interface GatewayParentSocket {
 }
 
 interface Connection {
-  readonly send: (value: unknown) => Effect.Effect<void>;
+  readonly send: (frame: Uint8Array) => Effect.Effect<void>;
   readonly pending: Map<number, Deferred.Deferred<typeof Reply.Type | null>>;
 }
 
@@ -206,7 +206,7 @@ export const make = Effect.gen(function* () {
   const attach = Effect.fn("desktop.gateway.attach")(function* (socket: GatewayParentSocket) {
     const outbox = yield* Queue.unbounded<Uint8Array>();
     const current: Connection = {
-      send: (value) => Queue.offer(outbox, encodeParentFrame(value)).pipe(Effect.asVoid),
+      send: (frame) => Queue.offer(outbox, frame).pipe(Effect.asVoid),
       pending: new Map(),
     };
     yield* Stream.fromQueue(outbox).pipe(
@@ -256,9 +256,12 @@ export const make = Effect.gen(function* () {
     const current = yield* Ref.get(connection);
     if (Option.isNone(current)) return yield* new GatewayParentUnavailableError();
     const id = nextId++;
+    const frame = encodeParentFrame({ ...payload, id });
+    // The gateway treats an oversized frame as a broken link and stops, taking Node with it.
+    if (frame.length > 4 + MAX_PARENT_FRAME) return null;
     const waiter = yield* Deferred.make<typeof Reply.Type | null>();
     current.value.pending.set(id, waiter);
-    yield* current.value.send({ ...payload, id });
+    yield* current.value.send(frame);
     return yield* Deferred.await(waiter).pipe(
       Effect.timeoutOption(timeout),
       Effect.map(Option.getOrNull),

@@ -371,9 +371,7 @@ export function GatewayDevicesSettings({
   const [requestedPairing, setRequestedPairing] = useAtom(requestedGatewayPairingAtom);
   const [pairOpenHere, setPairOpenHere] = useState(false);
   // The palette's request holds the dialog open until it closes.
-  const pairOpen =
-    pairOpenHere ||
-    (canWrite && (requestedPairing === environmentId || requestedPairing === "shown"));
+  const pairOpen = pairOpenHere || (canWrite && requestedPairing === environmentId);
   const setPairOpen = (open: boolean) => {
     setPairOpenHere(open);
     if (!open) setRequestedPairing(null);
@@ -431,7 +429,7 @@ export function GatewayDevicesSettings({
     const message = revokeOthersLocksOutDesktop(clientSessions)
       ? gt`Revoke every other device? Each needs a new pairing link to connect again.
 
-This includes the F10 Code desktop app on the host. It can't pair itself again while this device stays paired: run f10 pair on the host, or open a link from here in it.`
+This includes the F10 Code desktop app on the host. It pairs itself again only while every paired device is a desktop, so it stays out while this device is paired. To let it back in, revoke this device too, or run f10-gateway revoke on the host, then reopen F10 Code.`
       : gt`Revoke every other device? Each needs a new pairing link to connect again.`;
     if ((await requestConfirmDialog(message, { variant: "destructive" })) !== true) return;
     setRevokingOthers(true);

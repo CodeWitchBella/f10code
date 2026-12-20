@@ -181,6 +181,12 @@ export const RtcGatewayWarning = Schema.Literals([
   "node_incompatible",
   /** The managed policy file is unreadable, so remote clients are refused. */
   "policy_invalid",
+  /** The last ntfy request failed, by `RtcSignalingFailureCategory`. */
+  "ntfy_unreachable",
+  "ntfy_unauthorized",
+  "ntfy_forbidden",
+  "ntfy_rate_limited",
+  "ntfy_protocol",
 ]);
 export type RtcGatewayWarning = typeof RtcGatewayWarning.Type;
 

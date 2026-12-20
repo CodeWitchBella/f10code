@@ -9807,6 +9807,7 @@
   "584160a2f4e6cbc8": ["Nie udało się wczytać podstawowego poświadczenia desktopa: ", ["cause"]],
   "a35015b99f6767d7": "Środowiska SSH są dostępne tylko w aplikacji desktopowej.",
   "56bf3393b6277ba5": ["Nie udało się rozłączyć środowiska SSH: ", ["cause"]],
+  "b37b04a5658fd3e7": "To okno aplikacji nie jest jeszcze sparowane ze swoim środowiskiem.",
   "286aeaf4c29719a2": ["Backend lokalny desktopa ", ["id"], " nie jest jeszcze gotowy."],
   "e0481a08ad44c426": ["Nie udało się otworzyć katalogu połączeń lokalnych: ", ["cause"]],
   "4a07bc71be027b42": ["Nie udało się odczytać katalogu połączeń lokalnych: ", ["cause"]],
@@ -18122,6 +18123,7 @@
     },
     "."
   ],
+  "e262627bde9206cb": "To urządzenie sparowano bez uprawnienia do wglądu w dostęp, więc ustawienia dostępu zdalnego i urządzenia są tu ukryte.",
   "5efa21c55ba2ac54": "To połączenie może tworzyć linki dostępu, ale nie może wyświetlać autoryzowanych klientów.",
   "40335d08877bc746": "Zastosowywanie…",
   "84fc63fcbcce915e": "Wyłączyć Tailscale HTTPS?",
@@ -18796,7 +18798,7 @@
   "bf146b49e3592927": ["Unieważniono ", ["device"]],
   "9a5cbda6f54635b3": "Aby połączyć się ponownie, potrzebuje nowego linku parowania.",
   "495adccdce09ec07": "Nie udało się unieważnić urządzenia",
-  "0c1357def7d75583": "Unieważnić wszystkie inne urządzenia? Każde będzie potrzebować nowego linku parowania, aby połączyć się ponownie.\n\nDotyczy to też aplikacji desktopowej F10 Code na hoście. Nie sparuje się sama ponownie, dopóki to urządzenie pozostaje sparowane: uruchom f10 pair na hoście albo otwórz w niej link utworzony tutaj.",
+  "1a935309cd589430": "Unieważnić wszystkie inne urządzenia? Każde będzie potrzebować nowego linku parowania, aby połączyć się ponownie.\n\nDotyczy to też aplikacji desktopowej F10 Code na hoście. Paruje się ona ponownie sama tylko wtedy, gdy każde sparowane urządzenie jest komputerem, więc pozostaje odcięta, dopóki to urządzenie jest sparowane. Aby ją wpuścić z powrotem, unieważnij też to urządzenie albo uruchom f10-gateway revoke na hoście, a potem ponownie otwórz F10 Code.",
   "8b7a217cbcc1f6a4": "Unieważnić wszystkie inne urządzenia? Każde będzie potrzebować nowego linku parowania, aby połączyć się ponownie.",
   "1ccfeb726c42a388": [
     [
@@ -20358,6 +20360,11 @@
   "e1d93276c02f18c6": "Serwer wciąż się zawiesza. Dopóki nie działa, urządzenia nie mogą się połączyć: zarządzaj nimi na hoście za pomocą f10-gateway devices i f10-gateway revoke.",
   "e725bcb460cdec9e": "Serwer i bramka pochodzą z różnych wersji, więc żadne urządzenie nie może się połączyć. Uruchom f10 update na hoście.",
   "764e43df42d43d0a": "Nie udało się odczytać pliku zarządzanych zasad, więc zdalne urządzenia są odrzucane.",
+  "be48716e5ee11ca9": "Dostęp zdalny nie działa: serwer ntfy jest nieosiągalny.",
+  "361ae09239a84810": "Dostęp zdalny nie działa: ntfy odrzucił token.",
+  "01a4b2b5ca295b82": "Dostęp zdalny nie działa: token nie ma dostępu do tego prefiksu tematów.",
+  "f7c72ed3c4a901d0": "Dostęp zdalny jest wstrzymany: osiągnięto limit żądań ntfy. Poczekaj minutę.",
+  "aa2286e0c827389f": "Dostęp zdalny nie działa: ntfy odpowiedział nieoczekiwanie.",
   "cafb0e6aa3dde593": "Pełna: serwer działa we własnych przestrzeniach nazw pod Landlockiem.",
   "b87ffd94fa403064": "Piaskownica Flatpak z regułami Landlock wokół bramki.",
   "691761510f0b04c5": "Brak: serwer działa bez izolacji (wersja deweloperska).",
@@ -25023,6 +25030,12 @@
   "080ef65b235039f8": "Nieprawidłowy token parowania. Sprawdź token i spróbuj ponownie.",
   "eeb1387135b7fac1": "Przekroczono limit czasu oczekiwania na uwierzytelnioną sesję po bootstrapie.",
   "aee0d3fc14ca731a": "Podaj token parowania, aby kontynuować.",
+  "3eb81cb2c140dfe7": "To okno zostało ponownie usunięte z sekcji Udostępnianie i dostęp w ciągu minuty od sparowania, więc nie sparowało się samo ponownie. Odśwież aplikację, aby sparować je teraz.",
+  "9d34c69060d89e59": "To okno aplikacji nie jest sparowane ze swoim środowiskiem.",
+  "64e0748e34ef6cb2": ["Nie udało się odczytać kluczy tego okna: ", ["cause"]],
+  "0b2c33c31370894b": "To okno zostało usunięte z sekcji Udostępnianie i dostęp. Paruje się ponownie tylko wtedy, gdy każde sparowane urządzenie jest komputerem: unieważnij pozostałe z innego urządzenia albo na hoście poleceniem f10-gateway revoke, a potem ponownie otwórz F10 Code.",
+  "d3cde5baca6780af": "Lokalne środowisko wciąż się uruchamia. Spróbuj ponownie za chwilę.",
+  "424f82574a296365": "To okno nie może korzystać z WebRTC, którego potrzebuje, by połączyć się ze swoim środowiskiem.",
   "819c3ca502415a0b": "Lokalne środowisko jest wyłączone.",
   "79183ccad52902e4": "Wejście terminala",
   "44d5235a44eca3e1": "Historia przewijania terminala",
@@ -25185,11 +25198,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "b37b04a5658fd3e7": "To okno aplikacji nie jest jeszcze sparowane ze swoim środowiskiem.",
-  "9d34c69060d89e59": "To okno aplikacji nie jest sparowane ze swoim środowiskiem.",
-  "64e0748e34ef6cb2": ["Nie udało się odczytać kluczy tego okna: ", ["cause"]],
-  "3e95e3c267e93a63": "To okno usunięto z sekcji „Udostępnianie i dostęp”. Można je sparować ponownie, gdy nie będzie innych sparowanych urządzeń: unieważnij je z innego urządzenia, a potem otwórz F10 Code ponownie.",
-  "d3cde5baca6780af": "Lokalne środowisko wciąż się uruchamia. Spróbuj ponownie za chwilę.",
-  "424f82574a296365": "To okno nie może korzystać z WebRTC, którego potrzebuje, by połączyć się ze swoim środowiskiem."
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

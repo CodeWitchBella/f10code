@@ -19,7 +19,11 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { Atom } from "effect/reactivity";
 
-import { connectionHttpUnavailable, type PreparedConnection } from "../connection/model.ts";
+import {
+  connectionHttpUnavailable,
+  isGatewayTarget,
+  type PreparedConnection,
+} from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { type RtcAuthClient, RtcAuthUnavailable } from "../rtc/authClient.ts";
@@ -111,10 +115,10 @@ const overSocketWithoutHttp = Effect.fn("clientRuntime.state.auth.overSocketWith
 );
 
 const isRtcRoute = (supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"]) =>
-  supervisor.target._tag === "RtcConnectionTarget";
+  isGatewayTarget(supervisor.target);
 
 /**
- * On an RTC route the environment's gateway manages access, over the current peer's "f10-auth"
+ * On an RTC route (the desktop's own gateway-fronted primary too) the environment's gateway manages access, over the current peer's "f10-auth"
  * channel; Node never sees it. Other routes (upstream servers, dev direct) keep Node's RPC/HTTP.
  */
 const viaGatewayOr = Effect.fn("clientRuntime.state.auth.viaGatewayOr")(function* <A, E1, E2, R2>(

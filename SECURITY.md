@@ -128,6 +128,14 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
 - An ntfy operator or network path dropping or delaying an end-to-end encrypted
   route's signaling or traffic, or learning its metadata (topic names, IP
   addresses, sizes, timing). Availability is not a goal against them.
+- The desktop reaches its own environment over WebRTC on loopback, so it
+  runs Chromium with `allow-loopback-in-peer-connection` and mDNS hiding of
+  local addresses off, for the whole process. The main window's peer
+  connections therefore carry raw loopback, LAN and Tailscale candidates.
+  Browser-panel pages and their popups get `default_public_interface_only`,
+  so their ICE candidates show no local address. It is a finding when a page
+  outside the main window's top frame reads a local address from its
+  candidates, or drives the window's local signaling.
 - A custom frontend explicitly selected in the native desktop menu is trusted
   app code, including future edits, until the user clears or replaces it.
   Loading a frontend without that choice, or accepting a different server
