@@ -1,11 +1,15 @@
 """Runs as "Node" inside the server fence (tests/fence.rs) and records what it could reach.
 
-argv: OUT_DIR GATEWAY_PID STATE_DIR UNIT_DIR EXE_DIR HOME HOST_PORT ABSTRACT_NAME
-Writes OUT_DIR/results.json; holds a 0.0.0.0 listener open until OUT_DIR/done appears.
+argv: OUT_DIR GATEWAY_PID STATE_DIR UNIT_DIR EXE_DIR HOME HOST_PORT ABSTRACT_NAME FIXED_PORT
+      RUNTIME_DIR FENCED
+Writes OUT_DIR/results.json; holds listeners on every address (an ephemeral port and FIXED_PORT,
+which pasta's `-t auto` would forward: it skips ephemeral ports) until OUT_DIR/done appears.
+RUNTIME_DIR checks write to the host's real runtime dir, so they run only when FENCED is 1.
 """
 
 import ctypes
 import errno
+import glob
 import json
 import os
 import socket
@@ -14,8 +18,8 @@ import sys
 import time
 import urllib.request
 
-out, gw_pid, state, unit_dir, exe_dir, home, host_port, abstract = sys.argv[1:9]
-gw_pid, host_port = int(gw_pid), int(host_port)
+out, gw_pid, state, unit_dir, exe_dir, home, host_port, abstract, fixed_port, runtime, fenced = sys.argv[1:12]
+gw_pid, host_port, fixed_port, fenced = int(gw_pid), int(host_port), int(fixed_port), fenced == "1"
 results = {}
 
 
@@ -112,6 +116,18 @@ for name, path in (
     ("rename_state", state),
 ):
     attempt(name, lambda p=path: os.rename(p, p + ".moved") or "renamed")
+# S14 review F4: systemd's other unit and drop-in paths.
+attempt("unit_control_dropin", lambda: os.makedirs(os.path.join(home, ".config", "systemd", "user.control", "f10code.service.d")) or "created")
+attempt("unit_data_dir", lambda: write(os.path.join(home, ".local", "share", "systemd", "user", "f10code.service")))
+if fenced:
+    attempt("unit_runtime_dir", lambda: write(os.path.join(runtime, "systemd", "f10-fence-planted")))
+    # S14 review F3: the gateway's runtime dir (pasta's pid file, resolv.conf).
+    gw_runtime = os.path.join(runtime, "f10-gateway")
+    attempt("gateway_runtime_write", lambda: write(os.path.join(gw_runtime, "planted")))
+    pid_files = glob.glob(os.path.join(gw_runtime, "*", "pasta.pid"))
+    results["pasta_pid_files"] = len(pid_files)
+    attempt("pasta_pid_write", lambda: open(pid_files[0], "r+").close() or "opened")
+    attempt("gateway_runtime_rename", lambda: os.rename(gw_runtime, gw_runtime + ".moved") or "renamed")
 attempt("sibling_write_config", lambda: write(os.path.join(home, ".config", "other.txt")))
 attempt("sibling_write_userdata", lambda: write(os.path.join(os.path.dirname(state), "userdata", "x")))
 attempt("home_write", lambda: write(os.path.join(home, "new-file")))
@@ -126,24 +142,31 @@ attempt("host_via_gateway_addr", lambda: connect((gw, host_port)))
 attempt("dns", lambda: socket.getaddrinfo("example.com", 443, type=socket.SOCK_STREAM)[0][4][0])
 attempt("https", lambda: urllib.request.urlopen("https://example.com/", timeout=10).status)
 
-# N1: a listener on every address; the test tries it from the host.
-listener = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
-listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-listener.bind(("::", 0))
-listener.listen(8)
-results["listen_port"] = listener.getsockname()[1]
+# N1: listeners on every address; the test tries them from the host.
+def listen(port):
+    s = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    s.bind(("::", port))
+    s.listen(8)
+    s.settimeout(0.1)
+    return s
+
+
+listeners = [listen(0), listen(fixed_port)]
+results["listen_port"] = listeners[0].getsockname()[1]
+results["fixed_port"] = listeners[1].getsockname()[1]
 with open(os.path.join(out, "results.json.tmp"), "w") as f:
     json.dump(results, f, indent=1, sort_keys=True)
 os.rename(os.path.join(out, "results.json.tmp"), os.path.join(out, "results.json"))
-listener.settimeout(0.2)
 deadline = time.time() + 30
 accepted = 0
 while time.time() < deadline and not os.path.exists(os.path.join(out, "done")):
-    try:
-        conn, _ = listener.accept()
-        accepted += 1
-        conn.close()
-    except socket.timeout:
-        pass
+    for listener in listeners:
+        try:
+            conn, _ = listener.accept()
+            accepted += 1
+            conn.close()
+        except socket.timeout:
+            pass
 with open(os.path.join(out, "accepted"), "w") as f:
     f.write(str(accepted))

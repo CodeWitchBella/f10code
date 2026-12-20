@@ -120,7 +120,13 @@ impl Supervisor {
         let nofile = self.command.nofile_soft;
         // SAFETY: getpid has no preconditions.
         let parent = unsafe { libc::getpid() };
-        let fence = self.command.fence.prepare()?;
+        let reserved = keep
+            .iter()
+            .copied()
+            .chain([link_fd])
+            .max()
+            .unwrap_or(link_fd);
+        let fence = self.command.fence.prepare(reserved)?;
         let steps = fence.child();
         // SAFETY: only async-signal-safe calls (dup2, fcntl, close_range, prctl, getppid,
         // setrlimit, and the fence's raw syscalls on prebuilt buffers) between fork and exec.

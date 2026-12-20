@@ -1859,6 +1859,38 @@ fn refuses_to_start_without_its_admin_socket() {
     );
 }
 
+/// Round 10 (S14 review F5): a fenced start refuses a `--state` through a symlink, before it
+/// opens anything there (Node could swap the link and plant a state).
+#[test]
+fn refuses_a_symlinked_state_dir() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("run")
+        .join("linked_state");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("real")).unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("f10")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
+        .args(["run", "--link-fd", "8", "--state"])
+        .arg(dir.join("f10/gateway"))
+        .arg("--node-state")
+        .arg(dir.join("f10/userdata"))
+        .args(["--", "/bin/true"])
+        .env_remove(f10_gateway::fence::TEST_UNFENCED_ENV)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{log}");
+    assert!(
+        log.contains("refusing to start: --state") && log.contains("symbolic link"),
+        "{log}"
+    );
+    assert!(
+        !dir.join("real/gateway").exists(),
+        "nothing created through the link"
+    );
+}
+
 /// The desktop bootstrap (DECISIONS round 5): allowed while no device is live or every live device
 /// is a desktop; refused once a remote device is paired; allowed again after it is revoked.
 #[test]

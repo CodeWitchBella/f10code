@@ -51,7 +51,12 @@ fn fake_home(base: &Path) -> Home {
     let state = home.join(".f10/gateway");
     let userdata = home.join(".f10/userdata");
     let unit_dir = home.join(".config/systemd/user");
-    for dir in [state.join("bin"), userdata.clone(), unit_dir.clone()] {
+    for dir in [
+        state.join("bin"),
+        userdata.clone(),
+        unit_dir.clone(),
+        home.join(".local/share/systemd/user"),
+    ] {
         fs::create_dir_all(dir).unwrap();
     }
     fs::write(state.join("gateway.json"), "{\"secret\":1}").unwrap();
@@ -84,14 +89,27 @@ fn reachable(addr: SocketAddr) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok()
 }
 
+/// A port nothing on the host listens on, outside the ephemeral range: pasta's `-t auto` would
+/// forward Node's listener there (it skips ephemeral ports), so dropping `-t none` shows.
+fn free_fixed_port() -> u16 {
+    (18099..18199)
+        .find(|&port| TcpListener::bind(("::", port)).is_ok())
+        .expect("a free port in 18099..18199")
+}
+
+/// pasta's `auto` mode rescans Node's ports every second: the host keeps trying for longer.
+const FORWARD_RESCAN: Duration = Duration::from_millis(2500);
+
 /// Runs the checks as Node under `fence`; returns their results, whether the host could reach
-/// Node's listener at each address, and the pasta PID while it ran.
+/// Node's listeners at each address, and the pasta PID while it ran.
 fn run(
     fence: Fence,
     h: &Home,
     host_port: u16,
     abstract_name: &str,
-) -> (Value, Vec<(IpAddr, bool)>, Option<i32>) {
+) -> (Value, Vec<(SocketAddr, bool)>, Option<i32>) {
+    let fenced = fence.level() != Level::None;
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR");
     let exe_dir = std::env::current_exe()
         .unwrap()
         .parent()
@@ -113,6 +131,9 @@ fn run(
         h.home.as_os_str().into(),
         host_port.to_string().into(),
         abstract_name.into(),
+        free_fixed_port().to_string().into(),
+        runtime,
+        if fenced { "1" } else { "0" }.into(),
     ];
     let mut sup = Supervisor::new(NodeCommand {
         argv,
@@ -127,13 +148,24 @@ fn run(
     let results_path = h.out.join("results.json");
     wait_for(&results_path, Duration::from_secs(60));
     let results: Value = serde_json::from_str(&fs::read_to_string(&results_path).unwrap()).unwrap();
-    let port = results["listen_port"].as_u64().unwrap() as u16;
-    let mut addrs: Vec<IpAddr> = vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
-    addrs.extend(common::lan_ip());
-    let reach = addrs
-        .into_iter()
-        .map(|ip| (ip, reachable(SocketAddr::new(ip, port))))
+    let ports = ["listen_port", "fixed_port"].map(|key| results[key].as_u64().unwrap() as u16);
+    let mut ips: Vec<IpAddr> = vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
+    ips.extend(common::lan_ip());
+    let addrs: Vec<SocketAddr> = ips
+        .iter()
+        .flat_map(|&ip| ports.map(|port| SocketAddr::new(ip, port)))
         .collect();
+    let mut reach: Vec<(SocketAddr, bool)> = addrs.iter().map(|&a| (a, false)).collect();
+    let until = Instant::now() + FORWARD_RESCAN;
+    loop {
+        for (addr, reached) in &mut reach {
+            *reached = *reached || reachable(*addr);
+        }
+        if !fenced || Instant::now() >= until {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
     fs::write(h.out.join("done"), "").unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     while sup.reap(Instant::now()).is_none() {
@@ -174,13 +206,17 @@ fn server_fence_n_rows() {
     // Control: unfenced, the same checks reach what the fence must hide (not vacuous).
     let (control, control_reach, _) = run(Fence::none(), &h, host_port, &abstract_name);
     assert!(ok(&control, "state_read") && ok(&control, "abstract_host"));
+    for key in [
+        "rename_config",
+        "rename_f10",
+        "unit_control_dropin",
+        "unit_data_dir",
+    ] {
+        assert!(ok(&control, key), "{key}: {control:#}");
+    }
     assert!(
-        ok(&control, "rename_config") && ok(&control, "rename_f10"),
-        "{control:#}"
-    );
-    assert!(
-        control_reach[0].1,
-        "unfenced Node is reachable on 127.0.0.1"
+        control_reach[0].1 && control_reach[1].1,
+        "unfenced Node is reachable on 127.0.0.1: {control_reach:?}"
     );
     // The control run moved the home around: start again from a fresh one.
     fs::remove_dir_all(&base).unwrap();
@@ -216,9 +252,13 @@ fn server_fence_n_rows() {
     .unwrap();
     println!("{}", serde_json::to_string_pretty(&evidence).unwrap());
 
-    // N1: nothing Node listens on is reachable from the host, on any address.
-    for (ip, reached) in &reach {
-        assert!(!reached, "Node's listener reachable from the host at {ip}");
+    // N1/N4: nothing Node listens on is reachable from the host, on any address, after
+    // pasta's rescan (S14 review F6: the fixed port is what `-t auto` would forward).
+    for (addr, reached) in &reach {
+        assert!(
+            !reached,
+            "Node's listener reachable from the host at {addr}"
+        );
     }
     assert_eq!(accepted, "0");
     // N5: host loopback through 127.0.0.1 (-T auto), never through the gateway address.
@@ -240,15 +280,31 @@ fn server_fence_n_rows() {
         assert!(!ok(&r, key), "{key}: {:#}", r[key]);
     }
     // N10, N12: binary dir and unit dir read-only; no rename escape (S13 H1).
-    for key in ["exe_dir_write", "unit_write", "unit_dropin"] {
+    // S14 review F4: every systemd unit path; F3: the gateway's runtime dir.
+    for key in [
+        "exe_dir_write",
+        "unit_write",
+        "unit_dropin",
+        "unit_control_dropin",
+        "unit_data_dir",
+        "unit_runtime_dir",
+        "gateway_runtime_write",
+        "pasta_pid_write",
+        "rename_unit_dir",
+    ] {
         assert_eq!(errno(&r, key), "EROFS", "{key}: {:#}", r[key]);
     }
+    assert!(
+        r["pasta_pid_files"].as_u64() >= Some(1),
+        "{:#}",
+        r["pasta_pid_files"]
+    );
     for key in [
         "rename_config",
         "rename_systemd",
-        "rename_unit_dir",
         "rename_f10",
         "rename_state",
+        "gateway_runtime_rename",
     ] {
         assert_eq!(errno(&r, key), "EBUSY", "{key}: {:#}", r[key]);
     }

@@ -3,8 +3,8 @@
 //! Landlock profile is its full fence; only `run --dev` runs Node unfenced.
 //!
 //! Servers, per Node start (§9.2): the gateway forks; the child unshares user, net and mount
-//! namespaces, maps the user's own ids, mounts (pins, hidden state, read-only unit dir,
-//! `resolv.conf`) and tells the gateway its PID; a gateway thread attaches pasta to it and says
+//! namespaces, maps the user's own ids, mounts (pins, hidden state, read-only systemd unit dirs
+//! and gateway runtime dir, `resolv.conf`) and tells the gateway its PID; a gateway thread attaches pasta to it and says
 //! "go"; the child then takes the link on fd 8, closes everything else, restricts itself with
 //! the Landlock scopes, drops every capability and execs Node.
 
@@ -50,6 +50,7 @@ pub struct Request<'a> {
 }
 
 struct Server {
+    warnings: Vec<String>,
     maps: IdMaps,
     mounts: Vec<RawMount>,
     dns_host: Option<String>,
@@ -72,6 +73,13 @@ pub struct Fence {
     kind: Kind,
 }
 
+/// What [`Fence::setup`] probes.
+struct Host<'a> {
+    flatpak: bool,
+    landlock_abi: &'a dyn Fn() -> i32,
+    server: &'a dyn Fn() -> probe::Probe,
+}
+
 /// Steps for the gateway itself, whatever the level: no core dumps, no same-uid
 /// `/proc/<gateway>/{mem,environ,root}` or ptrace (r2 §6). No `PR_SET_NO_NEW_PRIVS` here: it is
 /// inherited by pasta, and Fedora's SELinux then keeps pasta out of its `pasta_t` confinement
@@ -92,36 +100,74 @@ fn canonical(path: &Path) -> Result<PathBuf, String> {
     std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The gateway's own runtime dir, `$XDG_RUNTIME_DIR/f10-gateway/<hash of the state dir>`, 0700:
-/// pasta's pid file and Node's `resolv.conf` (Fedora's `pasta_t` may write only under
-/// `/run/user`).
-fn runtime_dir(
-    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
-    state: &Path,
-) -> Result<PathBuf, String> {
-    let base = match env("XDG_RUNTIME_DIR").map(PathBuf::from) {
+/// `$XDG_RUNTIME_DIR`, else `/run/user/<uid>`.
+fn runtime_base(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    match env("XDG_RUNTIME_DIR").map(PathBuf::from) {
         Some(dir) if dir.is_absolute() => dir,
         // SAFETY: getuid has no preconditions.
         _ => PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() })),
-    };
+    }
+}
+
+/// `dir` exists as a real directory of ours with mode 0700: created if missing, refused if it is
+/// a symlink or someone else's.
+fn private_dir(dir: &Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", dir.display());
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(fail(&error)),
+    }
+    let meta = std::fs::symlink_metadata(dir).map_err(|e| fail(&e))?;
+    // SAFETY: geteuid has no preconditions.
+    if !meta.file_type().is_dir() || meta.uid() != unsafe { libc::geteuid() } {
+        return Err(fail(&"not a directory of ours; remove it"));
+    }
+    if meta.mode() & 0o077 != 0 {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| fail(&e))?;
+    }
+    Ok(())
+}
+
+/// The gateway's own runtime dir, `$XDG_RUNTIME_DIR/f10-gateway/<hash of the state dir>`, 0700:
+/// pasta's pid file and Node's `resolv.conf` (Fedora's `pasta_t` may write only under
+/// `/run/user`). Read-only in Node's namespace (S14 review F3).
+fn runtime_dir(base: &Path, state: &Path) -> Result<PathBuf, String> {
     if !base.is_dir() {
         return Err(format!(
             "{} is missing: start F10 from a login session or as a systemd user service",
             base.display()
         ));
     }
-    let dir = base.join("f10-gateway").join(format!(
+    let top = base.join("f10-gateway");
+    let dir = top.join(format!(
         "{:016x}",
         fnv1a(state.as_os_str().as_encoded_bytes())
     ));
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
-        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    private_dir(&top)?;
+    private_dir(&dir)?;
     Ok(dir)
+}
+
+/// A fresh file at `path` (whatever was there removed, never followed).
+fn write_no_follow(path: &Path, contents: &[u8]) -> io::Result<()> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)?
+        .write_all(contents)
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -131,8 +177,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 /// A symlink between `home` and a protected path can be swapped by Node (the link lives in a
-/// directory Node writes); pins hold the real directories only. Logged, not refused ("against
-/// bugs only"): dotfile managers link `~/.config`.
+/// directory Node writes); pins and read-only mounts hold the real directories only. Not
+/// refused (dotfile managers link `~/.config`): logged, and shown as a status warning
+/// ([`LINKED_WARNING`]).
 fn linked_ancestors(home: &Path, path: &Path) -> Vec<PathBuf> {
     namespaces::ancestors_to_pin(home, path)
         .into_iter()
@@ -144,21 +191,94 @@ fn linked_ancestors(home: &Path, path: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The status warning for [`linked_ancestors`] (the gateway log names the links).
+pub const LINKED_WARNING: &str = "fence_linked_dir";
+
+/// Every directory systemd's user manager reads units and drop-ins from that a user can write
+/// (systemd.unit(5)): `~/.config/systemd` whole (`user/`, `user.control/`, `user.conf.d/`), for
+/// both `$XDG_CONFIG_HOME` and `~/.config` when they differ (a shell's value may not be the user
+/// manager's), the same for `~/.local/share/systemd/user`, and `$XDG_RUNTIME_DIR/systemd`. All
+/// read-only to Node (S14 review F4); as named, not resolved.
+pub fn systemd_dirs(
+    env: &dyn Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<Vec<PathBuf>, String> {
+    let home = home_of(env)?;
+    let xdg = |name: &str| env(name).map(PathBuf::from).filter(|p| p.is_absolute());
+    let mut out = Vec::new();
+    for config in [xdg("XDG_CONFIG_HOME"), Some(home.join(".config"))]
+        .into_iter()
+        .flatten()
+    {
+        out.push(config.join("systemd"));
+    }
+    for data in [xdg("XDG_DATA_HOME"), Some(home.join(".local/share"))]
+        .into_iter()
+        .flatten()
+    {
+        out.push(data.join("systemd/user"));
+    }
+    out.push(runtime_base(env).join("systemd"));
+    out.dedup();
+    Ok(out)
+}
+
+/// The links Node could swap to redirect systemd's unit dirs (also for `service status`).
+pub fn linked_unit_dirs(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    let (Ok(home), Ok(dirs)) = (home_of(env), systemd_dirs(env)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = dirs
+        .iter()
+        .flat_map(|dir| linked_ancestors(&home, dir))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// DECISIONS round 10 (S14 review F5): `--state` must be the resolved path. A symlink in it
+/// lives in a directory Node may write, so Node could point the next start at a state it
+/// planted; `service install` writes the resolved path.
+pub fn check_state_path(state: &Path) -> Result<(), String> {
+    let real = resolved(state)?;
+    if real != state {
+        return Err(format!(
+            "--state {} goes through a symbolic link or is relative; pass the real path {}",
+            state.display(),
+            real.display()
+        ));
+    }
+    Ok(())
+}
+
+/// `paths` without any that sits inside another (one read-only mount covers it).
+fn outermost(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut sorted = paths.to_vec();
+    sorted.sort_by_key(|p| p.components().count());
+    let mut out: Vec<PathBuf> = Vec::new();
+    for path in sorted {
+        if !out.iter().any(|kept| path.starts_with(kept)) {
+            out.push(path);
+        }
+    }
+    out
+}
+
 fn server(req: &Request) -> Result<Server, String> {
     let home = canonical(&home_of(req.env)?)?;
     let state = canonical(req.state)?;
-    let unit_dir = crate::service::unit_dir(req.env).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&unit_dir).map_err(|e| format!("{}: {e}", unit_dir.display()))?;
-    for (raw, what) in [(req.state, "state"), (unit_dir.as_path(), "unit")] {
-        for link in linked_ancestors(&home_of(req.env)?, raw) {
-            crate::run::event_loop::log(format!(
-                "fence: {} is a symbolic link; Node could swap it and so replace the gateway's {what} dir",
-                link.display()
-            ));
-        }
+    let mut read_only = Vec::new();
+    for dir in systemd_dirs(req.env)? {
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        read_only.push(canonical(&dir)?);
     }
-    let unit_dir = canonical(&unit_dir)?;
-    let mut read_only = vec![unit_dir];
+    let linked = linked_unit_dirs(req.env);
+    for link in &linked {
+        crate::run::event_loop::log(format!(
+            "fence: {} is a symbolic link; Node could swap it and so plant a systemd unit",
+            link.display()
+        ));
+    }
 
     // The gateway binary: hidden with the state (`<state>/bin`, the archive), root's (`.deb`), or
     // else bound read-only where it is.
@@ -168,7 +288,13 @@ fn server(req: &Request) -> Result<Server, String> {
     let exe_dir = exe.parent().unwrap_or(Path::new("/")).to_owned();
     if exe_dir == Path::new(crate::service::DEB_DIR) {
         probe::root_owned(&exe_dir, &["f10-gateway", "t3"])?;
-    } else if !exe.starts_with(&state) && probe::root_owned(&exe_dir, &[]).is_err() {
+    } else if !exe.starts_with(&state)
+        && probe::root_owned(
+            &exe_dir,
+            &[&exe.file_name().unwrap_or_default().to_string_lossy()],
+        )
+        .is_err()
+    {
         if home.starts_with(&exe_dir) {
             return Err(format!(
                 "f10-gateway runs from {}, which holds the home directory; Node can't be kept from \
@@ -179,10 +305,15 @@ fn server(req: &Request) -> Result<Server, String> {
         read_only.push(exe_dir);
     }
 
-    let dir = runtime_dir(req.env, &state)?;
+    let runtime = canonical(&runtime_base(req.env))?;
+    let dir = runtime_dir(&runtime, &state)?;
+    read_only.push(runtime.join("f10-gateway"));
     let resolv = dir.join("resolv.conf");
-    std::fs::write(&resolv, format!("nameserver {}\n", pasta::DNS_FORWARD))
-        .map_err(|e| format!("{}: {e}", resolv.display()))?;
+    write_no_follow(
+        &resolv,
+        format!("nameserver {}\n", pasta::DNS_FORWARD).as_bytes(),
+    )
+    .map_err(|e| format!("{}: {e}", resolv.display()))?;
     let host_resolv = Path::new("/etc/resolv.conf");
     let resolv_bind = host_resolv
         .exists()
@@ -191,8 +322,13 @@ fn server(req: &Request) -> Result<Server, String> {
         .ok()
         .and_then(|text| pasta::host_resolver(&text));
 
-    let mounts = namespaces::plan(&home, &[state], &read_only, resolv_bind);
+    let mounts = namespaces::plan(&home, &[state], &outermost(&read_only), resolv_bind);
     Ok(Server {
+        warnings: if linked.is_empty() {
+            Vec::new()
+        } else {
+            vec![LINKED_WARNING.to_owned()]
+        },
         maps: IdMaps::current(),
         mounts: namespaces::compile(&mounts).map_err(|e| format!("planning mounts: {e}"))?,
         dns_host,
@@ -201,29 +337,68 @@ fn server(req: &Request) -> Result<Server, String> {
     })
 }
 
+/// `path` with every symlink resolved: the longest existing ancestor canonicalized, the missing
+/// rest appended. Landlock rules follow inodes, so the rule set must compare resolved paths
+/// (S14 review F2: a `$HOME` behind a symlink otherwise got a rule over the gateway's state).
+fn resolved(path: &Path) -> Result<PathBuf, String> {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        match std::fs::canonicalize(at) {
+            Ok(real) => return Ok(rest.iter().rev().fold(real, |acc, name| acc.join(name))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
+                    return Err(format!("{}: {error}", path.display()));
+                };
+                rest.push(name.to_owned());
+                at = parent;
+            }
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        }
+    }
+}
+
 /// Flatpak's hidden dirs: the gateway's state and Electron's user data
-/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`).
-fn sandbox(req: &Request, abi: i32) -> Result<Sandbox, String> {
-    let home = home_of(req.env)?;
+/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`, `~/.config/f10code` without it). Every input is
+/// [`resolved`] first, and the result is checked: no rule may sit on a hidden dir or above one.
+fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
+    let home = resolved(&home_of(req.env)?)?;
     let xdg = |name: &str| {
         (req.env)(name)
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
+            .map(|p| resolved(&p))
+            .transpose()
     };
-    let mut hidden = vec![canonical(req.state)?];
-    if let Some(config) = xdg("XDG_CONFIG_HOME") {
-        hidden.push(config.join("f10code"));
-    }
-    let info = std::fs::read_to_string(probe::FLATPAK_INFO).unwrap_or_default();
+    let config = xdg("XDG_CONFIG_HOME")?.unwrap_or_else(|| home.join(".config"));
+    let hidden = vec![resolved(req.state)?, resolved(&config.join("f10code"))?];
+    let granted = flatpak::granted_filesystems(info, &home)
+        .into_iter()
+        .map(|(path, write)| Ok((resolved(&path)?, write)))
+        .collect::<Result<_, String>>()?;
     let inputs = flatpak::Inputs {
-        node_base: req.node_state.parent().unwrap_or(req.node_state).to_owned(),
-        cache: xdg("XDG_CACHE_HOME"),
-        runtime_dir: xdg("XDG_RUNTIME_DIR"),
-        granted: flatpak::granted_filesystems(&info, &home),
+        node_base: resolved(req.node_state.parent().unwrap_or(req.node_state))?,
+        cache: xdg("XDG_CACHE_HOME")?,
+        runtime_dir: xdg("XDG_RUNTIME_DIR")?,
+        granted,
         hidden,
         home,
     };
     let rules = flatpak::rules(&inputs, &flatpak::list_dir);
+    for (path, _) in &rules {
+        let real = resolved(path)?;
+        if let Some(hidden) = inputs
+            .hidden
+            .iter()
+            .find(|h| h.starts_with(&real) || real.starts_with(h))
+        {
+            return Err(format!(
+                "the Flatpak fence would give Node {} and with it {}",
+                real.display(),
+                hidden.display()
+            ));
+        }
+    }
     Ok(Sandbox { rules, abi })
 }
 
@@ -235,23 +410,41 @@ fn test_unfenced(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> bool {
     cfg!(debug_assertions) && env(TEST_UNFENCED_ENV).is_some_and(|v| v == "1")
 }
 
+/// Whether this start is fenced at all (not `--dev`, not the debug-only test hatch).
+pub fn enforced(dev: bool, env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    !(dev || test_unfenced(env))
+}
+
 impl Fence {
     /// Probes the host and plans the fence, or says why it can't be built.
     pub fn setup(req: &Request) -> Result<Self, String> {
-        if req.dev || test_unfenced(req.env) {
+        Self::setup_with(
+            req,
+            &Host {
+                flatpak: probe::in_flatpak(),
+                landlock_abi: &probe::landlock_abi,
+                server: &probe::probe,
+            },
+        )
+    }
+
+    /// [`Self::setup`] on a given host: any refusal is an `Err`, never [`Level::None`].
+    fn setup_with(req: &Request, host: &Host) -> Result<Self, String> {
+        if !enforced(req.dev, req.env) {
             return Ok(Self { kind: Kind::None });
         }
-        if probe::in_flatpak() {
-            let abi = probe::landlock_abi();
+        if host.flatpak {
+            let abi = (host.landlock_abi)();
             let refusals = probe::flatpak_refusals(abi);
             if !refusals.is_empty() {
                 return Err(refusal(&refusals));
             }
+            let info = std::fs::read_to_string(probe::FLATPAK_INFO).unwrap_or_default();
             return Ok(Self {
-                kind: Kind::Flatpak(Box::new(sandbox(req, abi)?)),
+                kind: Kind::Flatpak(Box::new(sandbox(req, abi, &info)?)),
             });
         }
-        let refusals = probe::server_refusals(&probe::probe());
+        let refusals = probe::server_refusals(&(host.server)());
         if !refusals.is_empty() {
             return Err(refusal(&refusals));
         }
@@ -265,6 +458,14 @@ impl Fence {
         Self { kind: Kind::None }
     }
 
+    /// Status warnings about a fence that is built but has a gap worth knowing about.
+    pub fn warnings(&self) -> Vec<String> {
+        match &self.kind {
+            Kind::Server(server) => server.warnings.clone(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn level(&self) -> Level {
         match self.kind {
             Kind::Server(_) => Level::Full,
@@ -273,12 +474,15 @@ impl Fence {
         }
     }
 
-    /// Everything one Node start needs, built before the fork.
-    pub fn prepare(&self) -> io::Result<Prepared> {
+    /// Everything one Node start needs, built before the fork. The child's descriptors are kept
+    /// above `reserved` (the link fd and the pass-through fds), so `child_setup`'s `dup2` onto
+    /// those can't replace one of them (S14 review F8).
+    pub fn prepare(&self, reserved: RawFd) -> io::Result<Prepared> {
         let none = || ChildSteps {
             server: None,
             ready: -1,
             go: -1,
+            gateway_ends: [-1, -1],
             ruleset: None,
             bounding: false,
         };
@@ -289,7 +493,7 @@ impl Fence {
                 attach: None,
             }),
             Kind::Flatpak(sandbox) => {
-                let ruleset = flatpak::ruleset(&sandbox.rules, sandbox.abi)?;
+                let ruleset = above(flatpak::ruleset(&sandbox.rules, sandbox.abi)?, reserved)?;
                 Ok(Prepared {
                     child: ChildSteps {
                         ruleset: Some(ruleset.as_raw_fd()),
@@ -300,9 +504,10 @@ impl Fence {
                 })
             }
             Kind::Server(server) => {
-                let ruleset = landlock::scopes_ruleset()?;
+                let ruleset = above(landlock::scopes_ruleset()?, reserved)?;
                 let (ready_r, ready_w) = pipe()?;
                 let (go_r, go_w) = pipe()?;
+                let (ready_w, go_r) = (above(ready_w, reserved)?, above(go_r, reserved)?);
                 let dns = server.dns_host.clone();
                 let pid_file = server.pid_file.clone();
                 let stopper = server.stopper;
@@ -310,6 +515,7 @@ impl Fence {
                     server: Some(Arc::clone(server)),
                     ready: ready_w.as_raw_fd(),
                     go: go_r.as_raw_fd(),
+                    gateway_ends: [ready_r.as_raw_fd(), go_w.as_raw_fd()],
                     ruleset: Some(ruleset.as_raw_fd()),
                     bounding: true,
                 };
@@ -333,6 +539,20 @@ fn refusal(reasons: &[String]) -> String {
         "Node can't be fenced on this host, so the server won't start: {}",
         reasons.join("; ")
     )
+}
+
+/// `fd`, moved above `reserved` when it isn't (close-on-exec).
+fn above(fd: OwnedFd, reserved: RawFd) -> io::Result<OwnedFd> {
+    if fd.as_raw_fd() > reserved {
+        return Ok(fd);
+    }
+    // SAFETY: F_DUPFD_CLOEXEC on a live descriptor; the copy is checked and owned below.
+    let copy = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, reserved + 1) };
+    if copy < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a fresh descriptor nobody else owns.
+    Ok(unsafe { OwnedFd::from_raw_fd(copy) })
 }
 
 fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
@@ -401,6 +621,9 @@ pub struct ChildSteps {
     server: Option<Arc<Server>>,
     ready: RawFd,
     go: RawFd,
+    /// The gateway thread's pipe ends, closed first in the child: if pasta fails, the thread
+    /// drops "go" unsent and the child must see EOF, not wait on its own copy.
+    gateway_ends: [RawFd; 2],
     ruleset: Option<RawFd>,
     bounding: bool,
 }
@@ -434,6 +657,9 @@ impl ChildSteps {
         };
         // SAFETY: raw syscalls on prebuilt buffers only (see namespaces.rs).
         unsafe {
+            for fd in self.gateway_ends {
+                libc::close(fd);
+            }
             if libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNET | libc::CLONE_NEWNS) != 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -494,6 +720,67 @@ mod tests {
         assert_eq!(fence.level(), Level::None);
     }
 
+    /// S14 review F7: every refusal is an error, on servers and in Flatpak; nothing falls
+    /// through to running Node unfenced.
+    #[test]
+    fn a_refusal_never_starts_unfenced() {
+        let env = |name: &str| (name == "HOME").then(|| "/nonexistent".into());
+        let req = Request {
+            dev: false,
+            state: Path::new("/nonexistent/gateway"),
+            node_state: Path::new("/nonexistent/userdata"),
+            env: &env,
+        };
+        let full = || probe::Probe {
+            userns: Ok(()),
+            pasta: true,
+            landlock_abi: 8,
+        };
+        let refusing: [&dyn Fn() -> probe::Probe; 3] = [
+            &|| probe::Probe {
+                userns: Err("unshare".into()),
+                ..full()
+            },
+            &|| probe::Probe {
+                pasta: false,
+                ..full()
+            },
+            &|| probe::Probe {
+                landlock_abi: 5,
+                ..full()
+            },
+        ];
+        for server in refusing {
+            let host = Host {
+                flatpak: false,
+                landlock_abi: &|| 8,
+                server,
+            };
+            let error = Fence::setup_with(&req, &host).err().expect("refused");
+            assert!(error.contains("won't start"), "{error}");
+        }
+        for abi in [0, 5] {
+            let host = Host {
+                flatpak: true,
+                landlock_abi: &move || abi,
+                server: &full,
+            };
+            let error = Fence::setup_with(&req, &host).err().expect("refused");
+            assert!(error.contains("Landlock"), "{error}");
+        }
+    }
+
+    #[test]
+    fn child_descriptors_stay_above_the_reserved_ones() {
+        let (low, _w) = pipe().unwrap();
+        let raw = low.as_raw_fd();
+        let moved = above(low, raw + 50).unwrap();
+        assert!(moved.as_raw_fd() > raw + 50);
+        let (kept, _w) = pipe().unwrap();
+        let raw = kept.as_raw_fd();
+        assert_eq!(above(kept, raw - 1).unwrap().as_raw_fd(), raw);
+    }
+
     #[test]
     fn runtime_dir_hash_is_stable_per_state_dir() {
         assert_eq!(
@@ -504,6 +791,92 @@ mod tests {
             fnv1a(b"/home/u/.f10/gateway"),
             fnv1a(b"/home/v/.f10/gateway")
         );
+    }
+
+    /// A fresh scratch dir under `$TMPDIR`, resolved.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("f10-fence-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::canonicalize(dir).unwrap()
+    }
+
+    /// S14 review F2: with `$HOME` (and every XDG dir under it) reached through a symlink, the
+    /// rules are built on the real paths, so none covers the gateway's state or Electron's
+    /// user data.
+    #[test]
+    fn flatpak_rules_resolve_a_symlinked_home() {
+        let base = scratch("linkhome");
+        let real = base.join("realhome");
+        let app = real.join(".var/app/app.f10code.F10Code");
+        for dir in [
+            "gateway",
+            "config/f10code",
+            "config/claude",
+            "data/f10/userdata",
+            "cache",
+        ] {
+            std::fs::create_dir_all(app.join(dir)).unwrap();
+        }
+        std::fs::create_dir_all(real.join("code/p")).unwrap();
+        std::os::unix::fs::symlink(&real, base.join("linkhome")).unwrap();
+        let link = base.join("linkhome");
+        let linked_app = link.join(".var/app/app.f10code.F10Code");
+        let vars = [
+            ("HOME", link.clone()),
+            ("XDG_CONFIG_HOME", linked_app.join("config")),
+            ("XDG_CACHE_HOME", linked_app.join("cache")),
+        ];
+        let env = move |name: &str| {
+            vars.iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.clone().into_os_string())
+        };
+        let state = linked_app.join("gateway");
+        let node_state = linked_app.join("data/f10/userdata");
+        let req = Request {
+            dev: false,
+            state: &state,
+            node_state: &node_state,
+            env: &env,
+        };
+        let info = format!("[Context]\nfilesystems={}/code/p;\n", link.display());
+        let sandbox = sandbox(&req, 6, &info).unwrap();
+        let hidden = [app.join("gateway"), app.join("config/f10code")];
+        for (path, _) in &sandbox.rules {
+            assert!(!path.starts_with(&link), "{path:?} is not resolved");
+            for h in &hidden {
+                assert!(
+                    !h.starts_with(path) && !path.starts_with(h),
+                    "{path:?} covers {h:?}"
+                );
+            }
+        }
+        let grant = |path: &Path| {
+            sandbox
+                .rules
+                .iter()
+                .find(|(p, _)| p == path)
+                .map(|(_, g)| *g)
+        };
+        assert_eq!(grant(&app.join("data")), Some(flatpak::Grant::Write));
+        assert_eq!(
+            grant(&app.join("config/claude")),
+            Some(flatpak::Grant::Write)
+        );
+        assert_eq!(grant(&real.join("code/p")), Some(flatpak::Grant::Write));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn resolved_keeps_the_missing_rest() {
+        let base = scratch("resolved");
+        std::os::unix::fs::symlink(&base, base.join("link")).unwrap();
+        assert_eq!(
+            resolved(&base.join("link/missing/deeper")).unwrap(),
+            base.join("missing/deeper")
+        );
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
