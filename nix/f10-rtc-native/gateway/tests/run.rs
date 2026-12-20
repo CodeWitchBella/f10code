@@ -1869,7 +1869,7 @@ fn refuses_a_symlinked_state_dir() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("real")).unwrap();
     std::os::unix::fs::symlink(dir.join("real"), dir.join("f10")).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
+    let mut gw = Command::new(env!("CARGO_BIN_EXE_f10-gateway"))
         .args(["run", "--link-fd", "8", "--state"])
         .arg(dir.join("f10/gateway"))
         .arg("--node-state")
@@ -1877,10 +1877,25 @@ fn refuses_a_symlinked_state_dir() {
         .args(["--", "/bin/true"])
         .env_remove(f10_gateway::fence::TEST_UNFENCED_ENV)
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::null())
+        .stderr(fs::File::create(dir.join("gateway.log")).unwrap())
+        .spawn()
         .unwrap();
-    let log = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success(), "{log}");
+    // A refusal exits at once; a gateway that started anyway is stopped and fails the test.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut status = gw.try_wait().unwrap();
+    while status.is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+        status = gw.try_wait().unwrap();
+    }
+    if status.is_none() {
+        // SIGTERM: the gateway stops its Node and pasta itself.
+        // SAFETY: signalling our own child by its pid; it is not reaped yet.
+        unsafe { libc::kill(gw.id() as libc::pid_t, libc::SIGTERM) };
+        let _ = gw.wait();
+    }
+    let log = fs::read_to_string(dir.join("gateway.log")).unwrap();
+    assert!(status.is_some_and(|s| !s.success()), "{status:?}: {log}");
     assert!(
         log.contains("refusing to start: --state") && log.contains("symbolic link"),
         "{log}"

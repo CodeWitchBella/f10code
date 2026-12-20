@@ -146,6 +146,7 @@ mod tests {
                 .collect();
             // SAFETY: a valid pollfd array of its own length.
             unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 20) };
+            server.tick(Instant::now());
             for fd in fds.iter().filter(|p| p.revents != 0).map(|p| p.fd) {
                 for (conn, _) in server.ready(fd, Instant::now()) {
                     server.respond(conn, &json!({ "ok": true, "result": "pong" }));
@@ -311,7 +312,7 @@ mod tests {
             let path = super::super::socket_path(&dir);
             std::thread::spawn(move || {
                 [
-                    orphan_exchange(&path, &request),
+                    orphan_exchange(&path, &[b"\n", &request[..]].concat()),
                     orphan_exchange(&path, &[&token[..], b"\n", &request].concat()),
                 ]
             })
@@ -362,6 +363,7 @@ mod tests {
                     libc::_exit(1);
                 }
                 libc::write(fd, bytes.as_ptr().cast(), bytes.len());
+                libc::shutdown(fd, libc::SHUT_WR);
                 let mut buf = [0u8; 256];
                 loop {
                     let n = libc::read(fd, buf.as_mut_ptr().cast(), buf.len());
