@@ -1101,6 +1101,7 @@ pub(crate) mod tests {
     fn ntfy_frames_never_reach_desktop_mailboxes() {
         let mut state = state();
         let desktop = paired(&mut state, Subject::Desktop, scopes::GRANT_SCOPES);
+        let remote = paired(&mut state, Subject::Device, &["orchestration:read"]);
         let scopes = scopes::normalize(&["orchestration:read"]).unwrap();
         let (bootstrap, _) = state
             .create_link(Subject::Desktop, None, scopes, 600_000, "bootstrap", NOW)
@@ -1111,6 +1112,9 @@ pub(crate) mod tests {
             state.mailbox(&local(&desktop.mailbox), FrameSource::Ntfy, NOW),
             None
         );
+        for topic in [mailbox_topic("", &remote.mailbox), local(&remote.mailbox)] {
+            assert_eq!(state.mailbox(&topic, FrameSource::Ntfy, NOW), None);
+        }
         assert!(
             state
                 .mailbox(&local(&desktop.mailbox), FrameSource::Local, NOW)
@@ -1129,6 +1133,14 @@ pub(crate) mod tests {
             // Saving a prefix doesn't strand a window that paired under the old one.
             assert!(state.mailbox(&local(id), FrameSource::Local, NOW).is_some());
             assert_eq!(state.mailbox(&local(id), FrameSource::Ntfy, NOW), None);
+        }
+        // A remote device is reached over ntfy only under the configured prefix.
+        assert!(matches!(
+            state.mailbox(&topic(&remote.mailbox), FrameSource::Ntfy, NOW),
+            Some(MailboxKind::Device { .. })
+        ));
+        for other in [local(&remote.mailbox), mailbox_topic("other", &remote.mailbox)] {
+            assert_eq!(state.mailbox(&other, FrameSource::Ntfy, NOW), None);
         }
         assert_eq!(state.mailbox("f10-in-x", FrameSource::Local, NOW), None);
     }
