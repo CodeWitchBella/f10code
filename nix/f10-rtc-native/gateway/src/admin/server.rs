@@ -189,19 +189,36 @@ impl AdminServer {
         self.conns.values().map(|c| c.deadline).min()
     }
 
-    /// Drops connections past their deadline.
-    pub fn tick(&mut self, now: Instant) {
+    /// Drops connections past their deadline. One without its token yet gets a last read first:
+    /// a slow run-loop pass must not reset a CLI whose token is already buffered. Returns the
+    /// requests that read completes, as [`Self::ready`] does.
+    pub fn tick(&mut self, now: Instant) -> Vec<(RawFd, Value)> {
+        let late: Vec<RawFd> = self
+            .conns
+            .iter()
+            .filter(|(_, conn)| now >= conn.deadline && !conn.authed && !conn.taken)
+            .map(|(&fd, _)| fd)
+            .collect();
+        let mut requests = Vec::new();
+        for fd in late {
+            requests.extend(self.read(fd, now));
+        }
         self.conns.retain(|_, conn| now < conn.deadline);
+        requests
     }
 
     /// `fd` is ready: accepts, reads or writes. Returns the requests that are now complete, by
     /// connection.
     pub fn ready(&mut self, fd: RawFd, now: Instant) -> Vec<(RawFd, Value)> {
-        let mut requests = Vec::new();
         if fd == self.listener.as_raw_fd() {
             self.accept(now);
-            return requests;
+            return Vec::new();
         }
+        self.read(fd, now)
+    }
+
+    fn read(&mut self, fd: RawFd, now: Instant) -> Vec<(RawFd, Value)> {
+        let mut requests = Vec::new();
         let Some(conn) = self.conns.get_mut(&fd) else {
             return requests;
         };

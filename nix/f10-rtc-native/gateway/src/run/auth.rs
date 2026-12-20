@@ -310,6 +310,10 @@ impl Gateway {
             return;
         };
         let requests = admin.ready(fd, now);
+        self.admin_answer(requests, now);
+    }
+
+    pub(super) fn admin_answer(&mut self, requests: Vec<(RawFd, Value)>, now: Instant) {
         for (conn, request) in requests {
             let response = self.admin_request(&request, now);
             if let Some(admin) = self.admin.as_mut() {

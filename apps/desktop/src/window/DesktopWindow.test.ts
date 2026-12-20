@@ -74,6 +74,7 @@ function makeFakeBrowserWindow() {
     id: 1,
     session: {
       setPermissionRequestHandler: vi.fn(),
+      setPermissionCheckHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
       getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
       setSpellCheckerLanguages: vi.fn(),
@@ -969,6 +970,21 @@ describe("DesktopWindow", () => {
           return callback.mock.lastCall?.[0];
         });
         assert.deepEqual(answers, [false, true]);
+        // Only top frames pass the `media` check that lifts mDNS hiding of ICE candidates.
+        const checkPermission = vi.mocked(
+          fakeWindow.window.webContents.session.setPermissionCheckHandler,
+        ).mock.lastCall?.[0];
+        if (!checkPermission) {
+          return yield* Effect.die("permission check handler was not registered");
+        }
+        const checks = [true, false].map((isMainFrame) =>
+          checkPermission(fakeWindow.window.webContents, "media", "http://127.0.0.1:3773", {
+            isMainFrame,
+            requestingUrl: "http://127.0.0.1:3773/",
+            embeddingOrigin: "http://127.0.0.1:3773",
+          }),
+        );
+        assert.deepEqual(checks, [true, false]);
       }).pipe(Effect.provide(layer));
     }),
   );

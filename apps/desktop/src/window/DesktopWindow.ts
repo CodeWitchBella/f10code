@@ -1,5 +1,8 @@
 import * as Clock from "effect/Clock";
-import { grantsMainWindowPermission } from "./mainWindowPermissions.ts";
+import {
+  grantsMainWindowPermission,
+  grantsMainWindowPermissionCheck,
+} from "./mainWindowPermissions.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -840,6 +843,10 @@ export const make = Effect.gen(function* () {
     });
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
       callback(grantsMainWindowPermission(permission)),
+    );
+    window.webContents.session.setPermissionCheckHandler(
+      (_contents, permission, _origin, details) =>
+        grantsMainWindowPermissionCheck(permission, details.isMainFrame),
     );
     // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
     if (environment.platform !== "darwin") {

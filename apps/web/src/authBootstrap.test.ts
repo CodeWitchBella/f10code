@@ -197,7 +197,8 @@ describe("resolveInitialServerAuthGateState", () => {
       setItem: (key, value) => void storage.set(key, value),
       removeItem: (key) => void storage.delete(key),
     };
-    testWindow.location.reload = () => {};
+    const reload = vi.fn();
+    testWindow.location.reload = reload;
     const rtcLocalBootstrap = vi.fn(async () => ({ _tag: "Refused", error: "not_ready" }));
     testWindow.desktopBridge = {
       getLocalEnvironmentBootstraps: () => [
@@ -217,8 +218,16 @@ describe("resolveInitialServerAuthGateState", () => {
       onLocalRtcDialError({ reason: "refused", refusal: "revoked" });
     };
 
+    // Only a revoke drops the keys: a gateway still starting must not wipe them and reload.
+    storage.set("f10:desktop-local-rtc", "pins");
+    onLocalRtcDialError({ reason: "refused", refusal: "not_ready" });
+    onLocalRtcDialError({ reason: "timeout" });
+    expect(storage.get("f10:desktop-local-rtc")).toBe("pins");
+
     revokedPairedAgo(55_000);
     await expect(resolveInitialServerAuthGateState()).rejects.toThrow(/within a minute/);
+    expect(storage.has("f10:desktop-local-rtc")).toBe(false);
+    expect(reload).toHaveBeenCalledOnce();
     await expect(resolveInitialServerAuthGateState()).rejects.toThrow(/within a minute/);
     expect(rtcLocalBootstrap).not.toHaveBeenCalled();
 

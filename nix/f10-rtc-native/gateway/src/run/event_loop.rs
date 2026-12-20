@@ -582,9 +582,12 @@ impl Gateway {
 
     fn timers(&mut self, now: Instant) {
         self.sup.tick(now);
-        if let Some(admin) = self.admin.as_mut() {
-            admin.tick(now);
-        }
+        let requests = self
+            .admin
+            .as_mut()
+            .map(|admin| admin.tick(now))
+            .unwrap_or_default();
+        self.admin_answer(requests, now);
         let due: Vec<u32> = self
             .peers
             .iter()
