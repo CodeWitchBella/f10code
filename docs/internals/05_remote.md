@@ -111,7 +111,7 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   [install.md](../user/install.md#what-the-linux-servers-fence-changes)):
   - `--state` must already be the resolved path: a symlink in it sits where Node can write, so
     `run` refuses one instead of resolving it. Whoever builds the command resolves it: `service
-    install` and the desktop do; a foreground `t3 serve` passes `<home>/gateway` as given.
+    install`, the desktop and a foreground `t3 serve` do.
   - The `.deb`'s AppArmor profile is `unconfined` with `userns`, and children inherit the label, so
     the packaged `f10-gateway` lifts Ubuntu's user-namespace restriction for every local user.
   - Under the gateway Node listens only on loopback inside the fence, and the webhook proxy is

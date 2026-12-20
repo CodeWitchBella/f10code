@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { gatewayRunArgs } from "./gatewayEntry.ts";
+import { gatewayRunArgs, resolveGatewayStateDirs } from "./gatewayEntry.ts";
 
 it.layer(NodeServices.layer)("starting Node under f10-gateway", (it) => {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- execve and /bin/sh are POSIX-only.
@@ -51,6 +51,30 @@ it.layer(NodeServices.layer)("starting Node under f10-gateway", (it) => {
         assert.equal(code, 0);
         assert.equal((yield* fs.readFileString(gatewayPid)).trim(), String(serve.pid));
         assert.equal(yield* fs.readFileString(nodePid), String(serve.pid));
+      }).pipe(Effect.scoped),
+  );
+
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- symlinks and modes are POSIX-only here.
+  it.effect.skipIf(process.platform === "win32")(
+    "a symlinked T3CODE_HOME reaches the gateway as real, created state dirs",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "f10-home-" }));
+        const real = path.join(dir, "real");
+        const linked = path.join(dir, "linked");
+        yield* fs.makeDirectory(real);
+        yield* fs.symlink(real, linked);
+        const dirs = yield* resolveGatewayStateDirs({
+          gatewayStateDir: path.join(linked, "gateway"),
+          nodeStateDir: path.join(linked, "userdata"),
+        });
+        assert.deepStrictEqual(dirs, {
+          gatewayStateDir: path.join(real, "gateway"),
+          nodeStateDir: path.join(real, "userdata"),
+        });
+        assert.equal((yield* fs.stat(dirs.gatewayStateDir)).mode & 0o777, 0o700);
       }).pipe(Effect.scoped),
   );
 });
