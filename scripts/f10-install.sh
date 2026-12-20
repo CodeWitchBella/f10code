@@ -52,6 +52,26 @@ esac
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 
+# The first release with f10-gateway: its upstream base X.Y.Z and N, the commit count every F10
+# version ends with (f10-release.sh cmd_version). No release has one yet; 587 is the count of the
+# branch that adds it, which only grows when it merges. Set both to the first f10/v* tag with it.
+first_gateway_release=0.1.16.587
+
+# Whether release $1 is older than the first one with f10-gateway, comparing X.Y.Z, then N.
+before_gateway() {
+  gv="$1" gf="$first_gateway_release"
+  case "$gv" in *-*) gv="${gv%%-*}.${gv##*.}" ;; *) gv="$gv.0" ;; esac
+  while [ -n "$gf" ]; do
+    ga="${gv%%.*}" gb="${gf%%.*}"
+    case "$ga" in '' | *[!0-9]*) return 1 ;; esac
+    [ "$ga" -lt "$gb" ] && return 0
+    [ "$ga" -gt "$gb" ] && return 1
+    gv="${gv#"$ga"}" gf="${gf#"$gb"}"
+    gv="${gv#.}" gf="${gf#.}"
+  done
+  return 1
+}
+
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 130' INT
@@ -96,7 +116,7 @@ gateway_member="$(tar -tzf "$work/${archive}" | grep -E '^(\./)?[^/]+/f10-gatewa
 # Every release from the feed carries one (f10-release.sh refuses to publish without it); a server
 # without one won't start. Only a T3CODE_VERSION from before f10-gateway installs without it.
 if [ -z "$gateway_member" ]; then
-  [ -n "$pinned_version" ] ||
+  { [ -n "$pinned_version" ] && before_gateway "$version"; } ||
     fail "${archive} has no f10-gateway, which the server needs to start, so it can't be installed"
   step "${archive} has no f10-gateway (a release from before it); installing without it."
 fi
