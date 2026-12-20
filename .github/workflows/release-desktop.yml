@@ -70,6 +70,12 @@ on:
         required: false
         default: true
         type: boolean
+      # Whether the build will be published (F10): a Linux server archive must then carry
+      # f10-gateway, so a failed host-files manifest fetch fails the job.
+      publish:
+        required: false
+        default: false
+        type: boolean
       # Whether the job opens the packaged app against a seeded database and
       # opens a thread before uploading it. Linux AppImage or macOS DMG.
       launch_check:
@@ -395,12 +401,17 @@ jobs:
       - name: Fetch the host files' manifest
         if: inputs.cli_archive && inputs.platform == 'linux'
         shell: bash
+        env:
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           url="https://f10code.app/vm/host/$(node scripts/f10-vm-host.ts hash)/manifest.json"
           manifest="$RUNNER_TEMP/vm-host-files.json"
           if curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
             echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
+          elif [[ "$PUBLISH" == true ]]; then
+            echo "::error::$url could not be fetched, and a published archive needs f10-gateway"
+            exit 1
           else
             echo "::warning::$url is not published: this executable downloads no VM image, and the archive has no f10-gateway"
           fi
