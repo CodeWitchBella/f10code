@@ -8,7 +8,6 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   resolveLinuxDisableFeaturesSwitch,
   WEBRTC_LOOPBACK_SWITCH,
-  WEBRTC_MDNS_FEATURE,
 } from "./DesktopEarlyElectronStartup.ts";
 import { grantsMainWindowPermission } from "../window/mainWindowPermissions.ts";
 import { GUEST_WEBRTC_IP_HANDLING_POLICY, restrictGuestWebRtc } from "../preview/guestWebRtc.ts";
@@ -22,11 +21,11 @@ const sources = (dir: string): ReadonlyArray<string> =>
     return entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") ? [path] : [];
   });
 
-// The window's own environment is WebRTC on loopback; without both, it fails offline (p1 runs).
+// The window's own environment is WebRTC on loopback; without the switch it fails offline (p1 runs).
 describe("the window's local WebRTC", () => {
-  it("passes the loopback switch and turns mDNS hiding off", () => {
+  // mDNS hiding stays on: main-window frames (MCP apps, HTML renders) must not read raw local IPs.
+  it("passes the loopback switch and keeps mDNS hiding on", () => {
     assert.equal(WEBRTC_LOOPBACK_SWITCH, "allow-loopback-in-peer-connection");
-    assert.equal(WEBRTC_MDNS_FEATURE, "WebRtcHideLocalIpsWithMdns");
     const preReady = NodeFS.readFileSync(NodePath.join(srcDir, "app/DesktopPreReadyPlatform.ts"));
     assert.include(
       preReady.toString(),
@@ -39,9 +38,10 @@ describe("the window's local WebRTC", () => {
       disableFeatures: "Foo",
       readHyprctlVersionJson: () => "",
     });
-    assert.include(disabled?.split(",") ?? [], WEBRTC_MDNS_FEATURE);
+    assert.notInclude(disabled?.split(",") ?? [], "WebRtcHideLocalIpsWithMdns");
   });
 
+  // Without `media`, Chromium hides the window's candidates, loopback too, behind mDNS names.
   it("never denies the main window `media`", () => {
     assert.isTrue(grantsMainWindowPermission("media"));
     // Only preview pages (their own session) may answer permission checks.
@@ -54,7 +54,7 @@ describe("the window's local WebRTC", () => {
     );
   });
 
-  // Those switches are process-wide: Browser-panel pages must not read local addresses from ICE.
+  // The loopback switch is process-wide: Browser-panel pages must not read local addresses from ICE.
   it("keeps local IPs out of Browser-panel pages and their popups", () => {
     const policies: Array<string> = [];
     restrictGuestWebRtc({

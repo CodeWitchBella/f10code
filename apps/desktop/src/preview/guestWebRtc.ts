@@ -1,6 +1,6 @@
-// The window's own environment needs loopback candidates and mDNS hiding off process-wide
-// (`DesktopEarlyElectronStartup`), which would let any Browser-panel page read the host's LAN,
-// Tailscale and loopback addresses from its ICE candidates. Pages keep STUN/TURN but no local IPs.
+// The window's own environment needs loopback candidates process-wide (`DesktopEarlyElectronStartup`),
+// and Chromium lifts mDNS hiding for a page granted `media`: without this a Browser-panel page the
+// user lets use the camera could read the host's LAN, Tailscale and loopback addresses from ICE.
 export const GUEST_WEBRTC_IP_HANDLING_POLICY = "default_public_interface_only";
 
 export const restrictGuestWebRtc = (
