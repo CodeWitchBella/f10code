@@ -256,9 +256,14 @@ cmd_smoke() {
   flatpak install --user --noninteractive --no-deps f10-smoke "$app_id//$smoke_branch"
   run="$work/run"
   mkdir -p "$run"/{host-home,home,xdg/config,xdg/data,xdg/cache,xdg/state}
+  # flatpak's D-Bus proxy socket goes under it (+36 bytes), within the 108-byte socket path limit.
+  local host_runtime="$work/rt"
+  ((${#host_runtime} <= 70)) || die "$host_runtime is too long for flatpak's sockets; use a shorter RUNNER_TEMP"
+  mkdir -m 700 "$host_runtime"
   # No network: the smoke must not reach stun.f10code.app or ntfy. flatpak puts the app's
-  # ~/.var/app dir under the host's $HOME, so that points at scratch too; the installation stays.
-  HOME="$run/host-home" FLATPAK_USER_DIR="$user_dir" \
+  # ~/.var/app dir under the host's $HOME and its runtime dir under XDG_RUNTIME_DIR, so both point
+  # at scratch too, away from a running copy of the app; the installation stays.
+  HOME="$run/host-home" XDG_RUNTIME_DIR="$host_runtime" FLATPAK_USER_DIR="$user_dir" \
     flatpak run --user --unshare=network --filesystem="$work" \
     --env=HOME="$run/home" --env=XDG_CONFIG_HOME="$run/xdg/config" \
     --env=XDG_DATA_HOME="$run/xdg/data" --env=XDG_CACHE_HOME="$run/xdg/cache" \
