@@ -446,7 +446,8 @@ const make = Effect.gen(function* () {
     });
   });
 
-  return { available: linux, open };
+  // The refusal in open stays for clients that offer it anyway.
+  return { available: linux && !sandboxMode, open };
 });
 
 export const layer = Layer.effect(VmEditorAccess, make);

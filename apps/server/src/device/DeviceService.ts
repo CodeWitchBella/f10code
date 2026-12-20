@@ -1790,9 +1790,9 @@ export const make = Effect.gen(function* () {
     configuredHosts: ReadonlyArray<DeviceHostConfig>,
   ) {
     // In sandbox mode SSH hosts are not started: Settings says why and testHost refuses.
-    const next = (yield* remoteSshDeviceHosts(configuredHosts).pipe(
-      Effect.provide(localTargetContext),
-    )).filter((host) => !sandboxMode || host.kind !== "ssh");
+    const next = yield* remoteSshDeviceHosts(
+      sandboxMode ? configuredHosts.filter((host) => host.kind !== "ssh") : configuredHosts,
+    ).pipe(Effect.provide(localTargetContext));
     const removed = yield* service.withLifecycleLock(
       Effect.gen(function* () {
         const removed: Array<{ id: string; scope: Scope.Closeable }> = [];
