@@ -59,9 +59,6 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   return { stdout, stderr, exitCode };
 });
 
-/** What the archive's own f10-gateway must do with `t3 serve` on this host (`--gateway-fence`). */
-const GatewayFence = Schema.Literals(["full", "refused"]);
-
 const decodeStatus = Schema.decodeEffect(
   Schema.fromJsonString(Schema.Struct({ fence: Schema.String })),
 );
@@ -71,14 +68,15 @@ const REFUSED_LOG = "f10-gateway: refusing to start: Node can't be fenced on thi
 
 /**
  * Packaged Linux `t3 serve` runs only under f10-gateway, fenced where the host can't reach it, so
- * readiness is Node's HELLO in the gateway log and the full fence in its admin `status`. A host
- * that can't fence (no pasta, restricted user namespaces) must make the gateway refuse.
+ * readiness is Node's HELLO in the gateway log and the full fence in its admin `status`. The host
+ * must be a supported one (pasta, and user namespaces or the `.deb`'s AppArmor profile).
+ * `installed` is the `f10code-server` package's dir: its `t3` and gateway, the archive's bytes.
  */
 const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
   readonly contentDir: string;
   readonly executable: string;
   readonly scratch: string;
-  readonly expectFence: typeof GatewayFence.Type;
+  readonly installed: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -96,9 +94,12 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
     // The fence keeps pasta's files and Node's resolv.conf in the user's runtime dir.
     ...(environment.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: environment.XDG_RUNTIME_DIR } : {}),
   };
-  const serve = Effect.fn("serve")(function* (until: (output: string) => boolean) {
+  const serve = Effect.fn("serve")(function* (
+    executable: string,
+    until: (output: string) => boolean,
+  ) {
     const server = yield* spawner.spawn(
-      ChildProcess.make(input.executable, ["serve", "--no-browser"], {
+      ChildProcess.make(executable, ["serve", "--no-browser"], {
         cwd: input.contentDir,
         env,
         extendEnv: false,
@@ -132,7 +133,7 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
     };
   });
 
-  const missing = yield* serve(() => false);
+  const missing = yield* serve(input.executable, () => false);
   yield* missing.stop;
   const refusedMissing = Option.flatMap(missing.outcome, (outcome) => outcome.exitCode);
   if (
@@ -146,41 +147,49 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
     });
   }
 
-  // Where install.sh puts it: <home>/gateway/bin, inside the 0700 state dir the fence hides.
   const state = path.join(home, "gateway");
-  const installed = path.join(state, "bin", "f10-gateway");
-  yield* fs.makeDirectory(path.dirname(installed), { recursive: true, mode: 0o700 });
-  yield* fs.chmod(state, 0o700);
-  yield* fs.copyFile(path.join(input.contentDir, "f10-gateway"), installed);
-  yield* fs.chmod(installed, 0o755);
+  let executable = input.executable;
+  let gateway: string;
+  if (Option.isSome(input.installed)) {
+    // The package's t3 runs its own gateway beside it (gatewayEntry.ts runningFromDeb).
+    for (const name of ["t3", "f10-gateway"]) {
+      const shipped = yield* fs.readFile(path.join(input.contentDir, name));
+      const packaged = yield* fs.readFile(path.join(input.installed.value, name));
+      if (Buffer.compare(shipped, packaged) !== 0) {
+        return yield* new CliArchiveSmokeError({
+          step: "checking the installed package",
+          detail: `${path.join(input.installed.value, name)} differs from the archive's ${name}`,
+        });
+      }
+    }
+    executable = path.join(input.installed.value, "t3");
+    gateway = path.join(input.installed.value, "f10-gateway");
+  } else {
+    // Where install.sh puts it: <home>/gateway/bin, inside the 0700 state dir the fence hides.
+    gateway = path.join(state, "bin", "f10-gateway");
+    yield* fs.makeDirectory(path.dirname(gateway), { recursive: true, mode: 0o700 });
+    yield* fs.chmod(state, 0o700);
+    yield* fs.copyFile(path.join(input.contentDir, "f10-gateway"), gateway);
+    yield* fs.chmod(gateway, 0o755);
+  }
 
   const gated = yield* serve(
+    executable,
     (output) => output.includes(READY_LOG) || output.includes(REFUSED_LOG),
   );
   const output = gated.output();
-  if (input.expectFence === "refused") {
-    yield* gated.stop;
-    const exitCode = Option.flatMap(gated.outcome, (outcome) => outcome.exitCode);
-    if (!output.includes(REFUSED_LOG) || (Option.isSome(exitCode) && exitCode.value === 0)) {
-      return yield* new CliArchiveSmokeError({
-        step: "serving under f10-gateway on a host that can't fence",
-        detail: `expected the gateway to refuse, naming what is missing\n${output}`,
-      });
-    }
-    return "t3 serve ran its f10-gateway, which refused to start since this host can't fence Node";
-  }
   if (!output.includes(READY_LOG)) {
     yield* gated.stop;
     return yield* new CliArchiveSmokeError({
-      step: "serving under f10-gateway",
+      step: `serving under ${gateway}`,
       detail: output.includes(REFUSED_LOG)
-        ? `the gateway can't fence Node on this host; pass --gateway-fence refused only for such a host\n${output}`
+        ? `the gateway can't fence Node on this host, which a supported host must allow\n${output}`
         : `Node's HELLO never reached the gateway within 60s\n${output}`,
     });
   }
   const status = yield* spawner
     .string(
-      ChildProcess.make(installed, ["status", "--state", state, "--json"], {
+      ChildProcess.make(gateway, ["status", "--state", state, "--json"], {
         env: { PATH: "", HOME: home },
         extendEnv: false,
       }),
@@ -195,13 +204,13 @@ const smokeLinuxServe = Effect.fn("smokeLinuxServe")(function* (input: {
       detail: `fence ${fence.fence}\n${output}`,
     });
   }
-  return "t3 serve ran under its f10-gateway, fenced, and Node's HELLO reached it";
+  return `${executable} serve ran under ${gateway}, fenced, and Node's HELLO reached it`;
 });
 
 const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   readonly archive: string;
   readonly expectVersion: string;
-  readonly gatewayFence: typeof GatewayFence.Type;
+  readonly installed: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -293,7 +302,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
       contentDir,
       executable,
       scratch,
-      expectFence: input.gatewayFence,
+      installed: input.installed,
     });
     yield* Effect.log(`[cli-smoke] ${root}: --version and __service-launcher passed; ${served}.`);
     return;
@@ -365,11 +374,11 @@ const command = Command.make(
   {
     archive: Flag.String("archive"),
     expectVersion: Flag.String("expect-version"),
-    gatewayFence: Flag.Literals("gateway-fence", GatewayFence.literals).pipe(
+    installed: Flag.String("installed").pipe(
       Flag.withDescription(
-        "Linux: whether this host lets f10-gateway fence Node (full) or must make it refuse (refused).",
+        "Linux: the installed f10code-server package's dir (/usr/lib/f10code-server), whose t3 and f10-gateway must be the archive's; serve runs from there.",
       ),
-      Flag.withDefault("full" as const),
+      Flag.optional,
     ),
   },
   (input) => smokeCliArchive(input).pipe(Effect.scoped),

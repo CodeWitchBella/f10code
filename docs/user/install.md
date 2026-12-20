@@ -4,6 +4,8 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 ## Requirements
 
+On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer, on x86-64 and ARM64; its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
+
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 
 ## Command line
@@ -61,9 +63,9 @@ If you haven't added the Extras bucket, run `scoop bucket add extras` before ins
 - **Linux Flatpak**: F10 Code's desktop app for Linux (x86-64), from its own repository, with what the sandbox does and doesn't do: [Flatpak](./flatpak.md). F10 Code has no AppImage or desktop `.deb`.
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
-### Debian and Ubuntu
+### Ubuntu
 
-On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher` (x86-64).
+On Ubuntu 26.04 or newer, on x86-64 and ARM64, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher` (x86-64).
 
 ```bash
 sudo install -d /usr/share/keyrings
@@ -87,7 +89,7 @@ The repository used to have the desktop app as the `f10code` package. It gets no
 F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) starts only under its gateway, `f10-gateway`, which runs it in its own user, network and mount namespaces. Remote apps reach it only through the gateway. Things to know:
 
 - **Agents can't use some host tools.** `sudo`, `ping`, rootless `podman` and `fusermount` (sshfs, AppImages) fail inside the server. Agents also can't add systemd user units by writing them to `~/.config/systemd` or `~/.local/share/systemd/user`, which are read-only to the server.
-- **Real paths only.** The gateway refuses to start when the path of its state folder (`~/.f10/gateway`, or `gateway` in your `T3CODE_HOME`) goes through a symbolic link, and names the real path to use. If `~/.config`, `~/.config/systemd` or another systemd unit folder is a symbolic link (a dotfile manager's, say), the server still starts, but `f10-gateway status` shows the warning `fence_linked_dir`: the server could swap that link to add a unit.
+- **Linked systemd folders show a warning.** If `~/.config`, `~/.config/systemd` or another systemd unit folder is a symbolic link (a dotfile manager's, say), the server still starts, but `f10-gateway status` shows the warning `fence_linked_dir`: the server could swap that link to add a unit.
 - **On Ubuntu, the package lifts a restriction for every user.** Ubuntu lets unprivileged programs create user namespaces only under an AppArmor profile that allows it. `f10code-server` installs one for `/usr/lib/f10code-server/f10-gateway`, and anything that program starts inherits it. So once the package is installed, any local user can create user namespaces through it.
 - **Webhook tasks get no deliveries.** The server listens only inside its fence, and the gateway doesn't forward webhooks yet, so a task started by a webhook never receives one.
 - **Fedora: a crash can leave pasta running.** If the gateway is killed or crashes outside its systemd service, its `pasta` network helper keeps running until the gateway starts again, which stops it.

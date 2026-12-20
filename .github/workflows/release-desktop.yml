@@ -550,15 +550,35 @@ jobs:
             --output-dir release-cli \
             ${extra_args[@]+"${extra_args[@]}"}
 
-      # On Linux: serve refuses without f10-gateway and runs the archive's own. Ubuntu 24.04 runners
-      # have no pasta and restrict user namespaces, so there the gateway must refuse to fence; a
-      # supported host (Fedora, Ubuntu 26.04 with f10code-server) runs it with --gateway-fence full.
+      # Linux runs the smoke as a supported host does: the f10code-server .deb built from this
+      # archive, installed with apt, which brings Ubuntu's passt and loads the package's AppArmor
+      # profile (user namespaces for its gateway only, no sysctl). The smoke checks that serve
+      # refuses without f10-gateway, then that the package's t3 starts under its gateway with a full
+      # fence and Node's HELLO reaches it.
+      - name: Install f10code-server from the archive
+        id: deb
+        if: inputs.cli_archive && inputs.verify_runner == '' && inputs.platform == 'linux'
+        shell: bash
+        env:
+          DEB_ARCH: ${{ inputs.arch == 'arm64' && 'arm64' || 'amd64' }}
+        run: |
+          set -euo pipefail
+          archives=(release-cli/*.tar.gz)
+          scripts/f10-apt.sh build-server "${{ inputs.version }}" "$DEB_ARCH" "${archives[0]}" "$RUNNER_TEMP/deb"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "$RUNNER_TEMP"/deb/f10code-server_*.deb
+          sudo aa-status --json | jq -e '.profiles["f10-gateway"]' > /dev/null || {
+            echo "::error::f10code-server's postinst did not load the f10-gateway AppArmor profile"
+            exit 1
+          }
+          echo "args=--installed /usr/lib/f10code-server" >> "$GITHUB_OUTPUT"
+
       - name: Smoke-test CLI archive
         if: inputs.cli_archive && inputs.verify_runner == ''
         shell: bash
         run: >-
           node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
-          ${{ inputs.platform == 'linux' && '--gateway-fence refused' || '' }}
+          ${{ steps.deb.outputs.args }}
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive

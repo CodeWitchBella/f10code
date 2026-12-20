@@ -102,6 +102,27 @@ export const devGatewayBinary = Effect.gen(function* () {
   return named || NodeURL.fileURLToPath(DEV_GATEWAY);
 });
 
+/**
+ * The gateway refuses a `--state` through a symlink (a symlinked `T3CODE_HOME`, or Silverblue's
+ * /home → /var/home), so pass both dirs resolved, created first as the desktop does. On failure
+ * the path goes through unresolved and the gateway names the problem.
+ */
+export const resolveGatewayStateDirs = Effect.fn("gateway.resolveStateDirs")(function* (input: {
+  readonly gatewayStateDir: string;
+  readonly nodeStateDir: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const real = (dir: string, mode?: number) =>
+    fs.makeDirectory(dir, { recursive: true, ...(mode === undefined ? {} : { mode }) }).pipe(
+      Effect.andThen(fs.realPath(dir)),
+      Effect.orElseSucceed(() => dir),
+    );
+  return {
+    gatewayStateDir: yield* real(input.gatewayStateDir, 0o700),
+    nodeStateDir: yield* real(input.nodeStateDir),
+  };
+});
+
 /** This process's command line, as the gateway runs it again: a SEA binary has no script. */
 const reexecCommand = Effect.gen(function* () {
   const argv = yield* HostProcess.Arguments;
@@ -127,8 +148,10 @@ export const execUnderGateway = Effect.fn("gateway.execUnderGateway")(function* 
   if (env[GATEWAY_FD_ENV] !== undefined || env[SERVICE_LAUNCHER_CONTEXT_ENV] !== undefined) return;
   const gateway = yield* resolveGatewayBinary(input.baseDir);
   const args = gatewayRunArgs({
-    gatewayStateDir: gatewayStateDir(yield* Path.Path, input.baseDir),
-    nodeStateDir: input.nodeStateDir,
+    ...(yield* resolveGatewayStateDirs({
+      gatewayStateDir: gatewayStateDir(yield* Path.Path, input.baseDir),
+      nodeStateDir: input.nodeStateDir,
+    })),
     command: yield* reexecCommand,
   });
   const execve = process.execve;
