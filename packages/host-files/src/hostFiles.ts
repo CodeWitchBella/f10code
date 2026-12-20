@@ -14,15 +14,23 @@ import * as Schema from "effect/Schema";
 
 /**
  * The host files `nix/flake.nix` builds: for VMs, Firecracker, the rootless launcher, bwrap and
- * the guest kernel; for RTC, the f10-rtc-peer sidecar per architecture. CI builds them once per
+ * the guest kernel; the auth gateway per architecture and its notices. CI builds them once per
  * change to `nix/` (scripts/f10-vm-host.ts) and publishes each at `deps/<sha256>/<name>`, with a
  * manifest of their sha256s and sizes that release bundles carry.
  */
 export const VM_HOST_FILE_NAMES = ["firecracker", "f10-vm-launch", "bwrap", "vmlinux"] as const;
 export type VmHostFileName = (typeof VM_HOST_FILE_NAMES)[number];
-const RTC_PEER_FILE_NAMES = ["f10-rtc-peer", "f10-rtc-peer-arm64"] as const;
-export type RtcPeerFileName = (typeof RTC_PEER_FILE_NAMES)[number];
-export const HOST_FILE_NAMES = [...VM_HOST_FILE_NAMES, ...RTC_PEER_FILE_NAMES] as const;
+/**
+ * The gateway ships inside every install (the server archive, the `.deb` and the Flatpak take
+ * these bytes at build time); no server ever downloads it.
+ */
+export const GATEWAY_FILE_NAMES = [
+  "f10-gateway",
+  "f10-gateway-arm64",
+  "f10-gateway-notices",
+] as const;
+export type GatewayFileName = (typeof GATEWAY_FILE_NAMES)[number];
+export const HOST_FILE_NAMES = [...VM_HOST_FILE_NAMES, ...GATEWAY_FILE_NAMES] as const;
 export type HostFileName = (typeof HOST_FILE_NAMES)[number];
 /**
  * The mobile app's native RTC library (nix/f10-rtc-native) per Android ABI, zstd-compressed, and
@@ -49,8 +57,9 @@ export const VmHostFiles = Schema.Struct({
 export type VmHostFiles = typeof VmHostFiles.Type;
 export const HostFiles = Schema.Struct({
   ...VmHostFiles.fields,
-  "f10-rtc-peer": HostFile,
-  "f10-rtc-peer-arm64": HostFile,
+  "f10-gateway": HostFile,
+  "f10-gateway-arm64": HostFile,
+  "f10-gateway-notices": HostFile,
   "f10-rtc-native-arm64-v8a": Schema.optionalKey(HostFile),
   "f10-rtc-native-x86_64": Schema.optionalKey(HostFile),
   "f10-rtc-native-notices": Schema.optionalKey(HostFile),
@@ -59,7 +68,7 @@ export type HostFiles = typeof HostFiles.Type;
 
 /**
  * What a server reads from a published `manifest.json`; the rest is the build's record. VMs read
- * only their files, so records and bundles from before the RTC files still decode.
+ * only their files, so records and bundles from before or after the gateway files still decode.
  */
 export const VmHostFilesManifest = Schema.Struct({ nixHash: Schema.String, files: VmHostFiles });
 /** What CI publishes for each build of `nix/`, and `vp run vm:image` records. */
@@ -79,32 +88,14 @@ export const vmHostFileUrl = (name: PublishedFileName, sha256: string) =>
 export const DEV_HOST_FILES_RECORD = new URL("../host-files.json", import.meta.url);
 
 declare const __T3CODE_VM_HOST_FILES__:
-  | {
-      readonly files: typeof VmHostFiles.Encoded &
-        Partial<Record<RtcPeerFileName, typeof HostFile.Encoded>>;
-    }
+  | { readonly files: typeof VmHostFiles.Encoded }
   | null
   | undefined;
 
-const bundledFiles =
+const bundled: VmHostFiles | undefined =
   typeof __T3CODE_VM_HOST_FILES__ !== "undefined" && __T3CODE_VM_HOST_FILES__ !== null
     ? __T3CODE_VM_HOST_FILES__.files
     : undefined;
-const bundled: VmHostFiles | undefined = bundledFiles;
-
-/**
- * The RTC sidecar this server's bundle pins, which it downloads to its T3 home at first use. A
- * bundle made before the manifest had RTC files pins none, and then has no sidecar.
- */
-export const bundledRtcPeerFile = (name: RtcPeerFileName) => bundledFiles?.[name];
-
-/**
- * A dev checkout's sidecar and its test peer, which `vp run rtc:peer` puts here (gitignored). Only
- * a server whose bundle names no host files (`HOST_FILES_BUNDLED`) looks here.
- */
-export const DEV_RTC_PEER_DIRECTORY = new URL("../rtc-peer/", import.meta.url);
-export const DEV_RTC_PEER = new URL("f10-rtc-peer", DEV_RTC_PEER_DIRECTORY);
-export const DEV_RTC_TEST_PEER = new URL("f10-rtc-peer-testpeer", DEV_RTC_PEER_DIRECTORY);
 
 /** The dev gateway (`run --dev` enabled) that `vp run gateway` links here (gitignored). */
 export const DEV_GATEWAY_OUT_LINK = new URL("../gateway/result", import.meta.url);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds the host files (VMs' and the RTC sidecar) and the mobile RTC library for Android with
+// Builds the host files (VMs' and the auth gateway) and the mobile RTC library for Android with
 // nix/flake.nix and writes their manifest, which CI publishes at f10code.app/vm/host/<nixHash>/
 // and release bundles carry. CI runs this from .github/workflows/f10-vm-host.yml.
 // Runbook: docs/operations/06_f10-release.md.
@@ -31,11 +31,8 @@ import {
   VmHostFilesError,
 } from "./lib/vm-host-files.ts";
 
-/**
- * Built with cargo-auditable, whose embedded dependency list the audit checks, or with Go, whose
- * build info and symbols govulncheck checks.
- */
-const AUDITED = ["firecracker", "f10-vm-launch", "f10-rtc-peer", "f10-rtc-peer-arm64"] as const;
+/** Built with cargo-auditable, whose embedded dependency list the audit checks. */
+const AUDITED = ["firecracker", "f10-vm-launch", "f10-gateway", "f10-gateway-arm64"] as const;
 /** The mobile RTC library is static, which cargo-auditable doesn't reach: its lockfile is audited. */
 const AUDITED_LOCKFILES = ["nix/f10-rtc-native/Cargo.lock"] as const;
 
@@ -106,7 +103,6 @@ const auditPublished = Effect.fn("vmHost.auditPublished")(function* () {
   );
   const root = yield* repositoryRoot;
   yield* auditHostFiles([...downloaded, ...AUDITED_LOCKFILES.map((file) => path.join(root, file))]);
-  // The notices check reads third-party-licenses.config.json, which changes outside nix/.
   yield* checkHostFiles;
 }, Effect.scoped);
 
@@ -144,7 +140,7 @@ const command = Command.make("f10-vm-host").pipe(
     ),
     Command.make("audit", {}, auditPublished).pipe(
       Command.withDescription(
-        "Audit the published Firecracker, launcher and RTC sidecars and the mobile RTC library's Cargo.lock, and run the flake's checks.",
+        "Audit the published Firecracker, launcher and gateways and the RTC workspace's Cargo.lock, and run the flake's checks.",
       ),
     ),
   ]),

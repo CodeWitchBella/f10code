@@ -1,13 +1,14 @@
 name: F10 host files
 
-# Builds the host files (for VMs Firecracker, the rootless launcher, bwrap and the guest kernel; for
-# RTC the f10-rtc-peer sidecar, x64 and arm64) and the mobile app's native RTC library (a
-# zstd-compressed static library per Android ABI, and its notices) with nix/flake.nix once per
+# Builds the host files (for VMs Firecracker, the rootless launcher, bwrap and the guest kernel; the
+# auth gateway f10-gateway, x64 and arm64, and its notices) and the mobile app's native RTC library
+# (a zstd-compressed static library per Android ABI, and its notices) with nix/flake.nix once per
 # change to nix/, and publishes each at f10code.app/deps/<sha256>/<name>, with their manifest at
 # f10code.app/vm/host/<nixHash>/ (the path predates the RTC files). Release bundles carry the
-# manifest, so f10-release.yml runs this before bundling; the mobile app pins its library files
-# from it. The weekly run audits the published binaries and the mobile library's Cargo.lock, and
-# reruns the flake's checks.
+# manifest, so f10-release.yml runs this before bundling; the server archive, the Flatpak and the
+# server .deb take the gateway from it, and the mobile app pins its library files from it. The
+# weekly run audits the published binaries and the RTC workspace's Cargo.lock, and reruns the
+# flake's checks.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -82,8 +83,7 @@ jobs:
         if: steps.check.outputs.published == 'false' || github.event_name == 'schedule'
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
-      # Fails on a failed flake check, a RustSec advisory or a called Go advisory before anything
-      # goes up.
+      # Fails on a failed flake check or a RustSec advisory before anything goes up.
       - name: Build
         if: steps.check.outputs.published == 'false'
         run: node scripts/f10-vm-host.ts build --out "$RUNNER_TEMP/host"
@@ -120,8 +120,8 @@ jobs:
           immutable="Cache-Control: public, max-age=31536000, immutable"
           manifest="$RUNNER_TEMP/host/manifest.json"
           [[ "$(jq -r .nixHash "$manifest")" == "$HASH" ]] || { echo "::error::the build is not of nix/ $HASH"; exit 1; }
-          for name in firecracker f10-vm-launch bwrap vmlinux f10-rtc-peer f10-rtc-peer-arm64 \
-            f10-rtc-native-arm64-v8a f10-rtc-native-x86_64 f10-rtc-native-notices; do
+          for name in firecracker f10-vm-launch bwrap vmlinux f10-gateway f10-gateway-arm64 \
+            f10-gateway-notices f10-rtc-native-arm64-v8a f10-rtc-native-x86_64 f10-rtc-native-notices; do
             sha="$(jq -r --arg name "$name" '.files[$name].sha256' "$manifest")"
             url="https://f10code.app/deps/$sha/$name"
             # The key names the bytes, so one already there is these; rclone would refuse it for

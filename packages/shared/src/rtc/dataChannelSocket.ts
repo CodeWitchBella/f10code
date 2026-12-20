@@ -3,8 +3,7 @@
 import * as Schema from "effect/Schema";
 
 /**
- * The W3C surface of a browser data channel, which the server's RTC peer sidecar channel also
- * implements. Binary messages arrive as `ArrayBuffer` (browsers need `binaryType` set for that).
+ * The W3C surface of a browser data channel, which the server's RTC channels also implement. Binary messages arrive as `ArrayBuffer` (browsers need `binaryType` set for that).
  */
 export interface DataChannelLike {
   readonly readyState: string;

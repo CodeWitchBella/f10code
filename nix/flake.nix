@@ -166,137 +166,6 @@
         install -m 0755 ${f10-vm-launch-build}/bin/f10-vm-launch $out
       '';
 
-      # nixpkgs' Go without its patches that point the standard library at /nix/store data files
-      # (protocols, services, mime.types, zoneinfo), so the binaries read the host's like upstream Go
-      # and hold no store path a nixpkgs bump would change.
-      goUnpatched = pkgs.go.overrideAttrs (old: {
-        patches = lib.filter (
-          patch:
-          !lib.any (name: lib.hasInfix name (toString patch)) [
-            "iana-etc"
-            "mailcap"
-            "tzdata"
-          ]
-        ) old.patches;
-      });
-
-      # Answers WebRTC offers for the server over a pipe (the header of f10-rtc-peer/main.go). Static,
-      # CGO-free Go, with nixpkgs' -trimpath and empty build ID. arm64 is native Go told GOARCH:
-      # pkgsCross gives even a CGO-free binary a /nix/store interpreter.
-      rtcPeerModule =
-        {
-          pname,
-          subPackage,
-          goarch ? "amd64",
-          doCheck ? false,
-        }:
-        let
-          build = (pkgs.buildGoModule.override { go = goUnpatched; }) {
-            inherit pname doCheck;
-            version = "1";
-            src = lib.fileset.toSource {
-              root = ./f10-rtc-peer;
-              fileset = lib.fileset.unions [
-                ./f10-rtc-peer/go.mod
-                ./f10-rtc-peer/go.sum
-                (lib.fileset.fileFilter (file: file.hasExt "go") ./f10-rtc-peer)
-              ];
-            };
-            vendorHash = "sha256-TWh6YIkoGMnLSI0yD6FIkDPXycSw4rzrsqRe8wXNMjE=";
-            subPackages = [ subPackage ];
-            env.CGO_ENABLED = "0";
-            # No -s: govulncheck needs the symbol table to tell called code from linked modules, and
-            # without it reports every advisory of every module.
-            ldflags = [ "-w" ];
-            # The tests build the test peer themselves and connect over loopback, which the sandbox has.
-            preCheck = ''
-              unformatted=$(gofmt -l ./*.go testpeer)
-              [ -z "$unformatted" ] || { echo "gofmt: $unformatted" >&2; exit 1; }
-              go vet ./...
-            '';
-          };
-        in
-        # After buildGoModule, which sets GOARCH to the host's.
-        build.overrideAttrs (old: {
-          env = old.env // {
-            GOARCH = goarch;
-          };
-        });
-      rtcPeerFile =
-        name: build: path:
-        pkgs.runCommand name { } ''
-          install -m 0755 ${build}/bin/${path} $out
-        '';
-      f10-rtc-peer = rtcPeerFile "f10-rtc-peer" (rtcPeerModule {
-        pname = "f10-rtc-peer";
-        subPackage = ".";
-      }) "f10-rtc-peer";
-      f10-rtc-peer-arm64 = rtcPeerFile "f10-rtc-peer-arm64" (rtcPeerModule {
-        pname = "f10-rtc-peer";
-        subPackage = ".";
-        goarch = "arm64";
-      }) "linux_arm64/f10-rtc-peer";
-      # Plays the browser in tests and benchmarks; never shipped.
-      f10-rtc-peer-testpeer = rtcPeerFile "f10-rtc-peer-testpeer" (rtcPeerModule {
-        pname = "f10-rtc-peer-testpeer";
-        subPackage = "testpeer";
-      }) "testpeer";
-
-      # Fails when either sidecar build links a Go module that no "rtc-peer" notice in
-      # third-party-licenses.config.json lists under goModules, or a notice lists one it doesn't
-      # link; when a notice's generated preamble names other modules than its goModules; or when
-      # the Go notice lacks a golang.org/x module's PATENTS grant, verbatim from the vendored source.
-      rtcPeerNotices =
-        let
-          notices = lib.filter (
-            notice: lib.elem "rtc-peer" (notice.bundles or [ ])
-          ) (lib.importJSON ../third-party-licenses.config.json).customNotices;
-          noticed = lib.concatMap (notice: notice.goModules or [ ]) notices;
-          # Module paths are the preamble's words with a slash, less a sentence's final period.
-          preambleModules =
-            notice:
-            lib.pipe (notice.generatedNotices or [ ]) [
-              (lib.concatMap (generated: generated.preamble or [ ]))
-              (lib.concatMap (text: lib.filter lib.isString (builtins.split "[ ,]+" text)))
-              (map (word: lib.removeSuffix "." word))
-              (lib.filter (lib.hasInfix "/"))
-            ];
-          preambleDrift = lib.filter (
-            notice:
-            preambleModules notice != [ ]
-            && lib.sort lib.lessThan (preambleModules notice) != lib.sort lib.lessThan (notice.goModules or [ ])
-          ) notices;
-          goNotice = ../third-party-licenses/rtc-peer/go.txt;
-          vendored =
-            (rtcPeerModule {
-              pname = "f10-rtc-peer";
-              subPackage = ".";
-            }).goModules;
-          xModules = lib.filter (lib.hasPrefix "golang.org/x/") noticed;
-        in
-        assert lib.assertMsg (preambleDrift == [ ])
-          "The preamble of these rtc-peer notices names other modules than their goModules: ${
-            lib.concatMapStringsSep ", " (notice: notice.name) preambleDrift
-          }";
-        pkgs.runCommand "f10-rtc-peer-notices" { nativeBuildInputs = [ goUnpatched ]; } ''
-          printf '%s\n' ${lib.escapeShellArgs noticed} | LC_ALL=C sort > noticed
-          for binary in ${f10-rtc-peer} ${f10-rtc-peer-arm64}; do
-            go version -m "$binary" | awk '$1 == "dep" { print $2 }' | LC_ALL=C sort > linked
-            diff -u noticed linked || {
-              echo "Update the rtc-peer notices in third-party-licenses.config.json (- noticed, + linked) for $binary." >&2
-              exit 1
-            }
-          done
-          for module in ${lib.escapeShellArgs xModules}; do
-            patents=${vendored}/$module/PATENTS
-            tail -c "$(wc -c < "$patents")" ${goNotice} | cmp -s - "$patents" || {
-              echo "third-party-licenses/rtc-peer/go.txt must end with $module's PATENTS file." >&2
-              exit 1
-            }
-          done
-          touch $out
-        '';
-
       # The mobile app's native RTC library (nix/f10-rtc-native: str0m data channels, signaling
       # crypto, the loopback bridge), a static library per Android ABI that the app's Nitro module
       # links. Built with the official Rust std for Android (same version as nixpkgs' rustc) and
@@ -810,7 +679,8 @@
 
       # The gateway's tests (with and without `dev`), rustfmt, clippy, the DTLS grep and cargo-deny;
       # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`,
-      # it refuses `run --dev` as an unknown flag (exit 2), and builds bit for bit the same twice.
+      # it refuses `run --dev` as an unknown flag (exit 2), it lacks the test hatch, and builds bit
+      # for bit the same twice. scripts/f10-gateway-smoke.sh repeats this on real hardware.
       gatewayTests = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-gateway-tests";
         version = gatewayVersion;
@@ -876,6 +746,13 @@
             "${pkgs.qemu-user}/bin/qemu-aarch64 ${f10-gateway-arm64}"
           ]
         }
+        # The debug-only test hatch (fence/mod.rs TEST_UNFENCED_ENV) is compiled out of releases.
+        for gateway in ${f10-gateway} ${f10-gateway-arm64}; do
+          if grep -qa F10_GATEWAY_TEST_UNFENCED $gateway; then
+            echo "$gateway has the F10_GATEWAY_TEST_UNFENCED test hatch" >&2
+            exit 1
+          fi
+        done
         ${lib.concatMapStrings
           (arch: ''
             cmp ${gatewayBinary arch} ${gatewayBinary (arch // { rebuild = true; })} || {
@@ -897,73 +774,27 @@
       # audit, ignore it here with that reason and keep deny.toml's ring ban, which checks the real
       # feature graph and fails if a bump ever links ring.
       auditIgnores = { };
-      # Go advisories (GO-YYYY-NNNN) that govulncheck finds called but don't apply, each with the
-      # reason. govulncheck has no ignore flag, so the audit filters its JSON findings.
-      govulncheckIgnores = {
-        # encoding/json error blowup on malicious input, fixed in Go 1.27.5. The sidecar's only
-        # decode is parseConfig (sidecar.go) on the server's CONFIG frame from stdin; Pion's JSON
-        # methods (stats, policy enums, ICEServer) are never called, and peers' SDP/ICE isn't JSON.
-        # Drop at the nixpkgs bump that brings Go >= 1.27.5.
-        "GO-2026-7038" = "decodes only its parent's JSON";
-      };
-
-      # Checks the binaries given against the advisory DBs: Rust ones against RustSec, from the
-      # dependency list cargo-auditable embeds (or a Cargo.lock given instead), and Go ones with
-      # govulncheck, from their build info and symbols. A sandboxed check could not fetch the DBs,
-      # so this is an app.
+      # Checks the binaries given against RustSec, from the dependency list cargo-auditable embeds
+      # (or a Cargo.lock given instead). A sandboxed check could not fetch the DB, so this is an app.
       audit = pkgs.writeShellApplication {
         name = "audit";
         runtimeInputs = [
           pkgs.cargo-audit
-          pkgs.govulncheck
           pkgs.binutils-unwrapped
-          pkgs.jq
         ];
         text = ''
           rust=()
           locks=()
-          findings=$(mktemp)
-          trap 'rm -f "$findings"' EXIT
           for file in "$@"; do
             # A static library carries no cargo-auditable list, so its Cargo.lock is audited.
             if [[ "$file" == *Cargo.lock ]]; then
               locks+=("$file")
               continue
             fi
-            sections=$(readelf -S "$file")
-            if grep -q '\.go\.buildinfo' <<<"$sections"; then
-              govulncheck -mode=binary -format json "$file" >"$findings"
-              # Fails closed: a stream without govulncheck's config message, or a finding without an
-              # advisory and a trace, means the format changed, and filtering it would pass silently.
-              jq -e -s '
-                any(.[]; (.config.protocol_version | type) == "string")
-                and all(.[] | select(has("finding")) | .finding;
-                  (.osv | type) == "string" and (.trace | type) == "array" and (.trace | length) > 0)
-              ' "$findings" >/dev/null || {
-                echo "govulncheck's JSON for $file is not in the format this audit reads" >&2
-                exit 1
-              }
-              # As the text report counts them: findings that reach a function the binary calls.
-              called=$(
-                jq -r --argjson ignored ${lib.escapeShellArg (builtins.toJSON (lib.attrNames govulncheckIgnores))} '
-                  select(has("finding")) | .finding
-                  | select(.trace[0].function != null and (.osv as $id | $ignored | index($id) | not))
-                  | .osv
-                ' "$findings" | sort -u
-              ) || {
-                echo "Reading govulncheck's findings for $file failed" >&2
-                exit 1
-              }
-              if [ -n "$called" ]; then
-                govulncheck -mode=binary -show traces "$file" || true
-                echo "$file calls code with these Go advisories: $called" >&2
-                exit 1
-              fi
-              echo "$file: no called Go advisories"
-            elif grep -q '\.dep-v0' <<<"$sections"; then
+            if grep -q '\.dep-v0' <<<"$(readelf -S "$file")"; then
               rust+=("$file")
             else
-              echo "$file has no cargo-auditable dependency list or Go build info" >&2
+              echo "$file has no cargo-auditable dependency list" >&2
               exit 1
             fi
           done
@@ -986,7 +817,6 @@
         inherit firecracker;
         inherit f10-vm-launch;
         inherit bwrap;
-        inherit f10-rtc-peer f10-rtc-peer-arm64 f10-rtc-peer-testpeer;
         inherit f10-rtc-native-host f10-rtc-native-android f10-rtc-native-notices;
         f10-rtc-native-arm64-v8a = rtcNativeArchive "arm64-v8a";
         f10-rtc-native-x86_64 = rtcNativeArchive "x86_64";
@@ -998,17 +828,20 @@
           ;
       };
 
-      checks.x86_64-linux.f10-rtc-peer-notices = rtcPeerNotices;
       checks.x86_64-linux.f10-rtc-native = f10-rtc-native-host;
       checks.x86_64-linux.f10-rtc-native-android = f10-rtc-native-android;
       checks.x86_64-linux.f10-rtc-native-audit = rtcNativeAudit;
       checks.x86_64-linux.f10-gateway = gatewayCheck;
-
-      checks.x86_64-linux.f10-rtc-peer = rtcPeerModule {
-        pname = "f10-rtc-peer-check";
-        subPackage = ".";
-        doCheck = true;
-      };
+      # The notices the app's licence page shows (third-party-licenses.config.json) are the shipped
+      # ones. Outside nix/, so evaluate the checkout as a git+file flake (scripts/lib/vm-host-files.ts).
+      checks.x86_64-linux.f10-gateway-notices =
+        pkgs.runCommand "f10-gateway-notices-check" { } ''
+          cmp ${f10-gateway-notices} ${../third-party-licenses/gateway/NOTICES.txt} || {
+            echo "third-party-licenses/gateway/NOTICES.txt is stale: copy nix build ./nix#f10-gateway-notices there" >&2
+            exit 1
+          }
+          touch $out
+        '';
 
       apps.x86_64-linux.audit = {
         type = "app";
