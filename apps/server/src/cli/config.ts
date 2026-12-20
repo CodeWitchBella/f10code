@@ -290,7 +290,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ) => Effect.Effect<number, NetService.NetError | CliError.UserError>;
   },
 ) {
-  const { findAvailablePort, reserveLoopbackPort } = yield* NetService.NetService;
+  const { findAvailablePort } = yield* NetService.NetService;
   // Under f10-gateway only the gateway takes outside callers: Node listens on loopback for local
   // processes (agents, /mcp, the VM guest proxy). Set here so every consumer sees that listener.
   const gatewayFd = Option.getOrUndefined(yield* takeGatewayFd);
@@ -478,10 +478,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
         privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
       );
   // Ephemeral so no host port forward of the fence can collide; a dev gateway keeps the port
-  // Vite's proxy uses.
+  // Vite's proxy uses. Port 0 itself, not a reserved number: the Flatpak fence lets Node bind
+  // only port 0. The server puts the bound port into ServerConfig once it listens.
   const port =
     linked && ServerConfig.packaged
-      ? yield* reserveLoopbackPort(host)
+      ? 0
       : yield* Option.match(
           resolveOptionPrecedence(
             normalizedFlags.port,
