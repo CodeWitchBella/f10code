@@ -9,7 +9,10 @@ import {
   resolveLinuxDisableFeaturesSwitch,
   WEBRTC_LOOPBACK_SWITCH,
 } from "./DesktopEarlyElectronStartup.ts";
-import { grantsMainWindowPermission } from "../window/mainWindowPermissions.ts";
+import {
+  grantsMainWindowPermission,
+  grantsMainWindowPermissionCheck,
+} from "../window/mainWindowPermissions.ts";
 import { GUEST_WEBRTC_IP_HANDLING_POLICY, restrictGuestWebRtc } from "../preview/guestWebRtc.ts";
 
 const srcDir = NodePath.dirname(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)));
@@ -23,7 +26,7 @@ const sources = (dir: string): ReadonlyArray<string> =>
 
 // The window's own environment is WebRTC on loopback; without the switch it fails offline (p1 runs).
 describe("the window's local WebRTC", () => {
-  // mDNS hiding stays on: main-window frames (MCP apps, HTML renders) must not read raw local IPs.
+  // mDNS hiding stays on: main-window iframes (MCP apps, HTML renders) must not read raw local IPs.
   it("passes the loopback switch and keeps mDNS hiding on", () => {
     assert.equal(WEBRTC_LOOPBACK_SWITCH, "allow-loopback-in-peer-connection");
     const preReady = NodeFS.readFileSync(NodePath.join(srcDir, "app/DesktopPreReadyPlatform.ts"));
@@ -41,17 +44,21 @@ describe("the window's local WebRTC", () => {
     assert.notInclude(disabled?.split(",") ?? [], "WebRtcHideLocalIpsWithMdns");
   });
 
-  // Without `media`, Chromium hides the window's candidates, loopback too, behind mDNS names.
-  it("never denies the main window `media`", () => {
+  // Chromium lifts mDNS hiding for a frame whose `media` check passes: the window's top frame must
+  // (or loopback is dropped too), its iframes (MCP apps allowed camera or microphone) must not.
+  it("passes the `media` check for top frames only", () => {
+    assert.isTrue(grantsMainWindowPermissionCheck("media", true));
+    assert.isFalse(grantsMainWindowPermissionCheck("media", false));
+    assert.isTrue(grantsMainWindowPermissionCheck("clipboard-sanitized-write", false));
     assert.isTrue(grantsMainWindowPermission("media"));
-    // Only preview pages (their own session) may answer permission checks.
+    // DesktopWindow.test.ts checks the window registers it.
     const checkers = sources(srcDir).filter((path) =>
       NodeFS.readFileSync(path, "utf8").includes("setPermissionCheckHandler"),
     );
-    assert.deepEqual(
-      checkers.map((path) => NodePath.relative(srcDir, path)),
-      ["preview/BrowserSession.ts"],
-    );
+    assert.deepEqual(checkers.map((path) => NodePath.relative(srcDir, path)).toSorted(), [
+      "preview/BrowserSession.ts",
+      "window/DesktopWindow.ts",
+    ]);
   });
 
   // The loopback switch is process-wide: Browser-panel pages must not read local addresses from ICE.
