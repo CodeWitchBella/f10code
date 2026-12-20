@@ -8,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 
 import * as ConnectionResolver from "./resolver.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
@@ -68,6 +69,8 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly rtcKeyStore?: RtcClientKeyStore.RtcClientKeyStore["Service"];
   /** Every HTTP request the resolver sends. */
   readonly requests?: Array<string>;
+  readonly onRequest?: (url: string) => void;
+  readonly peers?: RtcPeerFactory["Service"];
 }) => {
   const profiles = new Map(
     (options?.profiles ?? []).map((profile) => [profile.connectionId, profile]),
@@ -129,6 +132,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   const layerDependencies = Layer.mergeAll(
     RpcHttp.layerRemoteHttpClient(((input: RequestInfo | URL) => {
       options?.requests?.push(String(input));
+      options?.onRequest?.(String(input));
       return Promise.resolve(
         Response.json({
           environmentId: ENVIRONMENT_ID,
@@ -147,11 +151,14 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
     options?.rtcKeyStore === undefined
       ? RtcClientKeyStore.layerMemory(options?.rtcKeys ?? [])
       : Layer.succeed(RtcClientKeyStore.RtcClientKeyStore, options.rtcKeyStore),
-    Layer.succeed(RtcPeerFactory, {
-      create: () => {
-        throw new Error("unused");
+    Layer.succeed(
+      RtcPeerFactory,
+      options?.peers ?? {
+        create: () => {
+          throw new Error("unused");
+        },
       },
-    }),
+    ),
     Layer.succeed(
       ConnectionProfileStore.ConnectionProfileStore,
       options?.profileStore ?? profileStore,
@@ -342,19 +349,59 @@ describe("ConnectionResolver", () => {
         keys: keys.publicKeys,
         clientKid: keys.kid,
       } as const;
+      // Settles with whichever signaling the first offer goes out on.
+      let offeredOn: (via: string) => void = () => undefined;
+      const firstOffer = new Promise<string>((resolve) => {
+        offeredOn = resolve;
+      });
       const primaryRtc = ClientCapabilities.PrimaryEnvironmentRtc.of({
         credentials: Effect.sync(() => {
           reads.push("credentials");
           return { pins, keys };
         }),
-        signaling: { local: true, exchange: () => Effect.die("unused") },
+        signaling: {
+          local: true,
+          exchange: () =>
+            Effect.sync(() => {
+              offeredOn("local");
+              return Stream.never;
+            }),
+        },
         onDialError: () => undefined,
       });
       const connectionId = rtcConnectionId(ENVIRONMENT_ID);
       const requests: Array<string> = [];
+      const channel = {
+        readyState: "connecting",
+        bufferedAmount: 0,
+        bufferedAmountLowThreshold: 0,
+        send: () => {},
+        close: () => {},
+        addEventListener: () => {},
+      };
+      const peers = RtcPeerFactory.of({
+        create: () => ({
+          channel,
+          httpChannel: () => ({ ...channel }),
+          createOffer: async () => "v=0\r\n",
+          acceptAnswer: async () => {},
+          remoteCertificates: () => "unsupported",
+          onFailed: () => {},
+          path: async () => undefined,
+          close: () => {},
+        }),
+      });
       const broker = yield* ConnectionResolver.ConnectionResolver.pipe(
         Effect.provide(
-          yield* makeDependencies({ primaryRtc, rtcKeys: [[connectionId, keys]], requests }),
+          yield* makeDependencies({
+            primaryRtc,
+            rtcKeys: [[connectionId, keys]],
+            requests,
+            onRequest: (url) => {
+              if (url.startsWith("https://ntfy.example.test/")) offeredOn("ntfy");
+            },
+            peers,
+          }),
         ),
       );
 
@@ -370,8 +417,13 @@ describe("ConnectionResolver", () => {
         label: "Desk",
         rtc: { ...pins, nt: "https://ntfy.example.test" },
       });
-      yield* broker.prepare(catalogEntry(route, Option.some(profile)));
+      const saved = yield* broker.prepare(catalogEntry(route, Option.some(profile)));
       expect(reads).toEqual([]);
+      // Dialing it sends its offer through its own ntfy server, never the window's local signaling.
+      const socket = saved.socketTransport!.webSocketConstructor(saved.socketUrl);
+      expect(yield* Effect.promise(() => firstOffer)).toBe("ntfy");
+      socket.close();
+      requests.length = 0;
 
       const target = new PrimaryConnectionTarget({
         environmentId: ENVIRONMENT_ID,
