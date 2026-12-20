@@ -368,8 +368,22 @@ pub fn is_uuid(value: &str) -> bool {
         })
 }
 
+/// `new_mailbox_id`: 16 bytes, base64url without padding.
+const MAILBOX_ID_LEN: usize = 22;
+
 fn new_mailbox_id() -> Option<String> {
     random_bytes::<16>().map(|bytes| b64url_encode(&bytes))
+}
+
+/// The mailbox id of a local topic, whatever prefix the window paired under: desktops don't lock
+/// the prefix, and a window keeps the topic it was given until it pairs again.
+fn local_mailbox_id(topic: &str) -> Option<&str> {
+    let rest = topic.strip_prefix("f10-in-")?;
+    let split = rest.len().checked_sub(MAILBOX_ID_LEN)?;
+    if split < 2 || !rest.is_char_boundary(split) || rest.as_bytes()[split - 1] != b'-' {
+        return None;
+    }
+    Some(&rest[split..])
 }
 
 impl State {
@@ -510,7 +524,11 @@ impl State {
         if ntfy && self.data.settings.topic_prefix.is_empty() {
             return None;
         }
-        let id = topic.strip_prefix(&format!("f10-in-{}-", self.topic_prefix()))?;
+        let id = if ntfy {
+            topic.strip_prefix(&format!("f10-in-{}-", self.topic_prefix()))?
+        } else {
+            local_mailbox_id(topic)?
+        };
         let reachable = |subject: Subject| !ntfy || subject != Subject::Desktop;
         if let Some(link) = self
             .open_links(now_ms)
@@ -1108,6 +1126,10 @@ pub(crate) mod tests {
         for id in [&desktop.mailbox, &bootstrap.mailbox] {
             assert_eq!(state.mailbox(&topic(id), FrameSource::Ntfy, NOW), None);
             assert!(state.mailbox(&topic(id), FrameSource::Local, NOW).is_some());
+            // Saving a prefix doesn't strand a window that paired under the old one.
+            assert!(state.mailbox(&local(id), FrameSource::Local, NOW).is_some());
+            assert_eq!(state.mailbox(&local(id), FrameSource::Ntfy, NOW), None);
         }
+        assert_eq!(state.mailbox("f10-in-x", FrameSource::Local, NOW), None);
     }
 }
