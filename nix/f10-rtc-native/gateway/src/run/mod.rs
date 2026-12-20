@@ -90,6 +90,12 @@ pub fn run(args: RunArgs) -> ExitCode {
         unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong) };
     }
 
+    let env = |name: &str| std::env::var_os(name);
+    if fence::enforced(dev, &env)
+        && let Err(error) = fence::check_state_path(&args.state)
+    {
+        return fail(error);
+    }
     let dir = match StateDir::open(&args.state) {
         Ok(dir) => dir,
         Err(error) => return fail(error.to_string()),
@@ -136,7 +142,6 @@ pub fn run(args: RunArgs) -> ExitCode {
         None
     };
 
-    let env = |name: &str| std::env::var_os(name);
     let fence = match Fence::setup(&fence::Request {
         dev,
         state: dir.path(),
@@ -148,6 +153,8 @@ pub fn run(args: RunArgs) -> ExitCode {
     };
     let level = fence.level().as_str();
     log(format!("fence: {level}"));
+    let mut warnings = warnings;
+    warnings.extend(fence.warnings());
 
     let (nofile_soft, fd_limit) = supervisor::raise_nofile(NOFILE_WANTED);
     let startup = Startup {

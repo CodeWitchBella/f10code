@@ -71,6 +71,17 @@ fn request_as(state: &Path, request: &Value, uid: u32) -> Result<Value, ClientEr
     stream
         .set_write_timeout(Some(TIMEOUT))
         .map_err(ClientError::Io)?;
+    // The socket answers whoever can read `<S>`; this read is what the gateway checks.
+    let mut token = super::read_token(state).map_err(|error| {
+        ClientError::Io(io::Error::new(
+            error.kind(),
+            format!(
+                "reading {}: {error}",
+                state.join(super::TOKEN_FILE).display()
+            ),
+        ))
+    })?;
+    token.push(b'\n');
     let mut line = request.to_string().into_bytes();
     line.push(b'\n');
     if line.len() > MAX_MESSAGE {
@@ -79,7 +90,8 @@ fn request_as(state: &Path, request: &Value, uid: u32) -> Result<Value, ClientEr
             detail: Some("request too large".into()),
         });
     }
-    stream.write_all(&line).map_err(ClientError::Io)?;
+    token.extend_from_slice(&line);
+    stream.write_all(&token).map_err(ClientError::Io)?;
     let mut text = Vec::new();
     (&mut stream)
         .take(MAX_RESPONSE)
@@ -134,6 +146,7 @@ mod tests {
                 .collect();
             // SAFETY: a valid pollfd array of its own length.
             unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 20) };
+            server.tick(Instant::now());
             for fd in fds.iter().filter(|p| p.revents != 0).map(|p| p.fd) {
                 for (conn, _) in server.ready(fd, Instant::now()) {
                     server.respond(conn, &json!({ "ok": true, "result": "pong" }));
@@ -189,6 +202,189 @@ mod tests {
         );
         drop(server);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Sends `bytes` raw and returns everything the server sent back before closing.
+    fn raw_exchange(dir: &Path, bytes: Vec<u8>) -> Vec<u8> {
+        let mut stream = UnixStream::connect(super::super::socket_path(dir)).unwrap();
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        // The server may close before reading everything.
+        let _ = stream.write_all(&bytes);
+        let _ = stream.shutdown(std::net::Shutdown::Write);
+        let mut out = Vec::new();
+        let _ = stream.read_to_end(&mut out);
+        out
+    }
+
+    /// Round 10 (S14 review F1): no token, a wrong one, or one sent late gets nothing; the CLI's
+    /// token gets an answer. The file is ours, `0600`, fresh per start.
+    #[test]
+    fn the_admin_token_is_required() {
+        let dir = state_dir("token");
+        let mut server = AdminServer::bind_serving(&dir, euid(), u32::MAX).unwrap();
+        let token = super::super::read_token(&dir).unwrap();
+        let meta = std::fs::symlink_metadata(dir.join(super::super::TOKEN_FILE)).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        assert_eq!(token.len(), 64);
+        let mut wrong = token.clone();
+        wrong[0] = if wrong[0] == b'0' { b'1' } else { b'0' };
+        let request = b"{\"op\":\"status\"}\n".to_vec();
+        let with = |prefix: &[u8]| [prefix, &request].concat();
+        let cases = vec![
+            request.clone(),
+            with(b"\n"),
+            with(&[&wrong[..], b"\n"].concat()),
+            with(&[&token[..63], b"\n"].concat()),
+            [&request[..], &token, b"\n"].concat(),
+            token.clone(),
+            with(&[&token[..], b"\n"].concat()),
+        ];
+        let stale = with(&[&token[..], b"\n"].concat());
+        let client = {
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                cases
+                    .into_iter()
+                    .map(|bytes| raw_exchange(&dir, bytes))
+                    .collect::<Vec<_>>()
+            })
+        };
+        let answers = serve(&mut server, client);
+        for (i, answer) in answers[..6].iter().enumerate() {
+            assert!(answer.is_empty(), "case {i}: {answer:?}");
+        }
+        assert_eq!(answers[6], b"{\"ok\":true,\"result\":\"pong\"}\n");
+
+        // A new start, a new token: the old one is refused.
+        drop(server);
+        assert!(
+            !dir.join(super::super::TOKEN_FILE).exists(),
+            "removed on drop"
+        );
+        let mut server = AdminServer::bind_serving(&dir, euid(), u32::MAX).unwrap();
+        assert_ne!(super::super::read_token(&dir).unwrap(), token);
+        let client = {
+            let dir = dir.clone();
+            std::thread::spawn(move || raw_exchange(&dir, stale))
+        };
+        assert!(serve(&mut server, client).is_empty());
+        drop(server);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The token is read safely: never through a symlink, never a file another mode would leak.
+    #[test]
+    fn the_client_reads_only_our_token_file() {
+        let dir = state_dir("token-file");
+        let path = dir.join(super::super::TOKEN_FILE);
+        assert!(super::super::read_token(&dir).is_err(), "missing");
+        let token = super::super::write_token(&dir).unwrap();
+        assert_eq!(super::super::read_token(&dir).unwrap(), token);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
+        assert!(super::super::read_token(&dir).is_err(), "group-readable");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(dir.join("elsewhere"), &token).unwrap();
+        std::fs::set_permissions(
+            dir.join("elsewhere"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere"), &path).unwrap();
+        assert!(super::super::read_token(&dir).is_err(), "symlink");
+        // Writing replaces the planted link, never its target.
+        let fresh = super::super::write_token(&dir).unwrap();
+        assert_eq!(std::fs::read(dir.join("elsewhere")).unwrap(), token);
+        assert_eq!(super::super::read_token(&dir).unwrap(), fresh);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// S14 review F1: a process that left the gateway's tree (double fork, reparented to a
+    /// subreaper or init) passes the ancestry check; only the token keeps it out. The orphan
+    /// with the token proves the ancestry check is not what refuses the one without.
+    #[test]
+    fn an_orphaned_descendant_without_the_token_is_refused() {
+        let dir = state_dir("orphan");
+        // This test process plays the gateway: the orphans start as its grandchildren.
+        let mut server = AdminServer::bind_serving(&dir, euid(), std::process::id()).unwrap();
+        let token = super::super::read_token(&dir).unwrap();
+        let request = b"{\"op\":\"status\"}\n".to_vec();
+        let client = {
+            let path = super::super::socket_path(&dir);
+            std::thread::spawn(move || {
+                [
+                    orphan_exchange(&path, &[b"\n", &request[..]].concat()),
+                    orphan_exchange(&path, &[&token[..], b"\n", &request].concat()),
+                ]
+            })
+        };
+        let [without, with] = serve(&mut server, client);
+        assert!(without.is_empty(), "{without:?}");
+        assert_eq!(with, b"{\"ok\":true,\"result\":\"pong\"}\n");
+        drop(server);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Forks, forks again and lets the middle process exit; the grandchild sends `bytes` to the
+    /// socket at `path` and hands back the answer through a pipe. Raw syscalls only after fork.
+    fn orphan_exchange(path: &Path, bytes: &[u8]) -> Vec<u8> {
+        use std::os::fd::FromRawFd;
+        use std::os::unix::ffi::OsStrExt;
+
+        // SAFETY: zeroed sockaddr_un, filled with a path shorter than sun_path.
+        let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        for (dst, src) in addr.sun_path.iter_mut().zip(path.as_os_str().as_bytes()) {
+            *dst = *src as libc::c_char;
+        }
+        let mut fds = [0; 2];
+        // SAFETY: pipe2 fills two descriptors.
+        assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+        let [read_end, write_end] = fds;
+        // SAFETY: between fork and _exit only async-signal-safe syscalls on prebuilt buffers.
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            unsafe {
+                let middle = libc::getpid();
+                if libc::fork() != 0 {
+                    libc::_exit(0);
+                }
+                // The grandchild: wait until the middle process is gone and we are reparented.
+                while libc::getppid() == middle {
+                    libc::sched_yield();
+                }
+                let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
+                if libc::connect(
+                    fd,
+                    (&addr as *const libc::sockaddr_un).cast(),
+                    std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+                ) != 0
+                {
+                    libc::_exit(1);
+                }
+                libc::write(fd, bytes.as_ptr().cast(), bytes.len());
+                libc::shutdown(fd, libc::SHUT_WR);
+                let mut buf = [0u8; 256];
+                loop {
+                    let n = libc::read(fd, buf.as_mut_ptr().cast(), buf.len());
+                    if n <= 0 {
+                        break;
+                    }
+                    libc::write(write_end, buf.as_ptr().cast(), n as usize);
+                }
+                libc::_exit(0);
+            }
+        }
+        // SAFETY: closing our copy of the write end; reaping the middle process.
+        unsafe {
+            libc::close(write_end);
+            libc::waitpid(pid, std::ptr::null_mut(), 0);
+        }
+        // SAFETY: the read end is ours alone.
+        let mut pipe = unsafe { std::fs::File::from_raw_fd(read_end) };
+        let mut out = Vec::new();
+        pipe.read_to_end(&mut out).unwrap();
+        out
     }
 
     /// The gateway refuses to start without its socket (an unsafe dir, something in its place,

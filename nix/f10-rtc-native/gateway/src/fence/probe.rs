@@ -127,8 +127,10 @@ fn step_error(step: usize, errno: i32) -> String {
 }
 
 const USERNS_FIX: &str = "On Ubuntu install the f10code-server package (its AppArmor profile lets \
-     the gateway make them); elsewhere allow unprivileged user namespaces \
-     (sysctl user.max_user_namespaces above 0, and kernel.unprivileged_userns_clone=1 where it exists)";
+     the gateway make them; if it is installed, load the profile with \
+     sudo apparmor_parser -r /etc/apparmor.d/f10-gateway); elsewhere allow unprivileged user \
+     namespaces (sysctl user.max_user_namespaces above 0, and kernel.unprivileged_userns_clone=1 \
+     where it exists)";
 const PASTA_FIX: &str = "install passt (Fedora: sudo dnf install passt; Ubuntu: sudo apt install \
      f10code-server, which depends on it, or sudo apt install passt)";
 

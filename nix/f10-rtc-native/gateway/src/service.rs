@@ -163,6 +163,29 @@ pub fn plan(
     Ok(plan)
 }
 
+/// [`plan`] for `install`: the state dir resolved (the unit names the real path, since `run`
+/// refuses a `--state` through a symlink, S14 review F5), and the gateway it names installed.
+pub fn install_plan(
+    exe: &Path,
+    state: &Path,
+    command: &[OsString],
+    install_bin_dir: Option<OsString>,
+) -> Result<UnitPlan, ServiceError> {
+    let state = fs::canonicalize(state).map_err(|e| io_fail("resolving", state, e))?;
+    let gateway = unit_gateway(exe, &state);
+    match fs::metadata(&gateway) {
+        Ok(meta) if meta.is_file() && meta.permissions().mode() & 0o111 != 0 => {}
+        _ => {
+            return fail(format!(
+                "f10-gateway is not installed at {}. Run the F10 installer \
+                 (curl -fsSL https://f10code.app/install.sh | sh), then this again.",
+                gateway.display()
+            ));
+        }
+    }
+    plan(gateway, &state, command, install_bin_dir)
+}
+
 /// systemd refuses quotes, backslashes and control characters in an executable even quoted;
 /// the same rule for every path keeps quoting to whitespace only.
 fn systemd_safe(path: &Path) -> bool {
@@ -332,18 +355,7 @@ pub fn run(
             let exe = std::env::current_exe()
                 .and_then(fs::canonicalize)
                 .map_err(|e| ServiceError(format!("could not find this executable: {e}")))?;
-            let gateway = unit_gateway(&exe, &state);
-            match fs::metadata(&gateway) {
-                Ok(meta) if meta.is_file() && meta.permissions().mode() & 0o111 != 0 => {}
-                _ => {
-                    return fail(format!(
-                        "f10-gateway is not installed at {}. Run the F10 installer \
-                         (curl -fsSL https://f10code.app/install.sh | sh), then this again.",
-                        gateway.display()
-                    ));
-                }
-            }
-            let plan = plan(gateway, &state, command, env("T3CODE_INSTALL_BIN_DIR"))?;
+            let plan = install_plan(&exe, &state, command, env("T3CODE_INSTALL_BIN_DIR"))?;
             let logs = plan.log.parent().unwrap_or(&plan.node_state);
             fs::create_dir_all(logs).map_err(|e| io_fail("creating", logs, e))?;
             write_atomically(&unit_path, &render(&plan))?;
@@ -371,13 +383,29 @@ pub fn run(
                 return Ok(format!("not installed ({})\n", unit_path.display()));
             }
             let active = systemctl(&["is-active", UNIT_FILE])?;
-            Ok(format!(
+            let mut out = format!(
                 "installed ({}), {}\n",
                 unit_path.display(),
                 String::from_utf8_lossy(&active.stdout).trim()
-            ))
+            );
+            out.push_str(&linked_warning(&crate::fence::linked_unit_dirs(&env)));
+            Ok(out)
         }
     }
+}
+
+/// S14 review F5: a symlink in the way to a systemd unit dir lives in a directory Node writes.
+fn linked_warning(links: &[PathBuf]) -> String {
+    links
+        .iter()
+        .map(|link| {
+            format!(
+                "warning: {} is a symbolic link; the fence can't keep Node from swapping it and \
+                 planting a systemd unit. Replace it with a real directory.\n",
+                link.display()
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -509,6 +537,37 @@ mod tests {
             unit_dir(env(&[("HOME", "/home/u"), ("XDG_CONFIG_HOME", "/cfg")])),
             Ok(PathBuf::from("/cfg/systemd/user"))
         );
+    }
+
+    /// S14 review F5: `~/.f10` behind a symlink; the unit names the real state dir, which
+    /// `run` accepts.
+    #[test]
+    fn install_names_the_resolved_state_dir() {
+        let base = std::env::temp_dir().join(format!("f10-gateway-linked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let real = base.join("data/f10");
+        fs::create_dir_all(real.join("gateway/bin")).unwrap();
+        let gateway = real.join("gateway/bin/f10-gateway");
+        fs::write(&gateway, "").unwrap();
+        fs::set_permissions(&gateway, fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(&real, base.join(".f10")).unwrap();
+        let linked = base.join(".f10/gateway");
+        let t3 = "/opt/t3";
+        let plan = install_plan(
+            Path::new("/somewhere/f10-gateway"),
+            &linked,
+            &os(&[t3, LAUNCHER_ARG]),
+            None,
+        )
+        .unwrap();
+        let real = fs::canonicalize(&real).unwrap();
+        assert_eq!(plan.state, real.join("gateway"));
+        assert_eq!(plan.gateway, real.join("gateway/bin/f10-gateway"));
+        assert_eq!(plan.node_state, real.join("userdata"));
+        assert!(crate::fence::check_state_path(&plan.state).is_ok());
+        let refused = crate::fence::check_state_path(&linked).unwrap_err();
+        assert!(refused.contains("symbolic link"), "{refused}");
+        fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
