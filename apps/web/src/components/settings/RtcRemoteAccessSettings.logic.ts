@@ -24,7 +24,9 @@ export function generateRtcTopicPrefix(): string {
 export function suggestRtcWebAppUrl(candidates: ReadonlyArray<string | null | undefined>) {
   for (const candidate of candidates) {
     if (!candidate || !URL.canParse(candidate)) continue;
-    const origin = new URL(candidate).origin;
+    const { origin, hostname } = new URL(candidate);
+    // `.invalid` never resolves: the desktop's gateway primary uses `rtc.invalid` as a placeholder.
+    if (hostname.endsWith(".invalid")) continue;
     if (origin.startsWith("https:") && isAllowedRtcServiceUrl(origin)) return origin;
   }
   return null;

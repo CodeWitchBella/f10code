@@ -27,6 +27,9 @@ describe("RTC remote access settings", () => {
 
   it("suggests only an HTTPS origin for the web app", () => {
     expect(suggestRtcWebAppUrl([null, "http://192.168.1.5:3773", "app://index.html"])).toBeNull();
+    expect(suggestRtcWebAppUrl(["https://rtc.invalid/", "https://box.tail.ts.net/some/path"])).toBe(
+      "https://box.tail.ts.net",
+    );
     expect(suggestRtcWebAppUrl(["http://10.0.0.1", "https://box.tail.ts.net/some/path"])).toBe(
       "https://box.tail.ts.net",
     );
