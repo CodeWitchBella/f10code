@@ -416,7 +416,6 @@ const mobileEndorsementRows = [
   import { fetchLatestRelease, RELEASES_URL, type ReleaseAsset } from "../../lib/releases";
   import { startHomeMotion } from "../../lib/homeMotion";
   import { detectPlatform, getMobileStoreUrl, type Platform } from "../../lib/platform";
-  import { F10_FLATPAK_URL } from "../../lib/site";
 
   // Browser architecture hints are unreliable; serve arm64 and let Intel users choose on /download.
   function pickAsset(assets: ReleaseAsset[], platform: Platform): string | null {
@@ -425,6 +424,10 @@ const mobileEndorsementRows = [
     }
     if (platform.os === "mac") {
       return assets.find((a) => a.name.endsWith("-arm64.dmg"))?.browser_download_url ?? null;
+    }
+    if (platform.os === "linux") {
+      const suffix = platform.arch === "arm64" ? "-arm64.AppImage" : "-x86_64.AppImage";
+      return assets.find((a) => a.name.endsWith(suffix))?.browser_download_url ?? null;
     }
     return null;
   }
@@ -445,8 +448,7 @@ const mobileEndorsementRows = [
     if (platformLabel && ctaLabel) ctaLabel.textContent = platformLabel;
     if (kbd && platform.os !== "mac" && platform.os !== "ios") kbd.textContent = "Ctrl ⏎";
 
-    const storeUrl =
-      getMobileStoreUrl(platform) ?? (platform.os === "linux" ? F10_FLATPAK_URL : null);
+    const storeUrl = getMobileStoreUrl(platform);
     if (storeUrl) {
       if (btn) btn.href = storeUrl;
       if (ctaBtn) ctaBtn.href = storeUrl;
