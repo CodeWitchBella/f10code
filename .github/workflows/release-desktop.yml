@@ -64,6 +64,12 @@ on:
         required: false
         default: false
         type: boolean
+      # Whether the job builds the desktop app too. F10's Linux arm64 job builds
+      # only the server archive (the Flatpak is x86-64 only).
+      desktop_artifact:
+        required: false
+        default: true
+        type: boolean
       # Whether the job opens the packaged app against a seeded database and
       # opens a thread before uploading it. Linux AppImage or macOS DMG.
       launch_check:
@@ -384,8 +390,8 @@ jobs:
         run: rustup target add x86_64-unknown-linux-musl
 
       # The executable bundles the server again, so it needs the host files' manifest that
-      # f10-release.yml's bundle job fetched (apps/server/vite.config.ts); without it no VM image
-      # and no RTC sidecar (both architectures download one).
+      # f10-release.yml's bundle job fetched (apps/server/vite.config.ts); without it no VM image.
+      # The archive takes f10-gateway from it too.
       - name: Fetch the host files' manifest
         if: inputs.cli_archive && inputs.platform == 'linux'
         shell: bash
@@ -396,7 +402,7 @@ jobs:
           if curl -fsS --retry 3 -H 'Cache-Control: no-cache' -o "$manifest" "$url"; then
             echo "T3CODE_VM_HOST_FILES=$manifest" >> "$GITHUB_ENV"
           else
-            echo "::warning::$url is not published: this executable downloads no VM image or RTC sidecar"
+            echo "::warning::$url is not published: this executable downloads no VM image, and the archive has no f10-gateway"
           fi
 
       - name: Build CLI single-executable
@@ -454,6 +460,32 @@ jobs:
           mkdir -p "$target_dir"
           cp "native/resource-monitor/target/${{ inputs.rust_target }}/release/${binary_name}" "$target_dir/$binary_name"
 
+      # F10: packaged Linux servers start only under f10-gateway, which the archive carries beside
+      # t3: the bytes the manifest pins (nix/flake.nix, whose checks gated their publication),
+      # checked here and smoke-tested on this runner's own architecture (arm64's only run there).
+      - name: Stage f10-gateway for the CLI archive
+        id: gateway
+        if: inputs.cli_archive && inputs.platform == 'linux' && env.T3CODE_VM_HOST_FILES != ''
+        shell: bash
+        env:
+          NAME: ${{ inputs.arch == 'arm64' && 'f10-gateway-arm64' || 'f10-gateway' }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/cli-gateway"
+          mkdir -p "$dir"
+          fetch() {
+            local sha
+            sha="$(jq -r --arg name "$1" '.files[$name].sha256' "$T3CODE_VM_HOST_FILES")"
+            [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::the manifest pins no $1"; exit 1; }
+            curl -fsS --retry 3 -o "$2" "https://f10code.app/deps/$sha/$1"
+            echo "$sha  $2" | sha256sum -c -
+          }
+          fetch "$NAME" "$dir/f10-gateway"
+          fetch f10-gateway-notices "$dir/NOTICES.txt"
+          chmod 0755 "$dir/f10-gateway"
+          scripts/f10-gateway-smoke.sh "$dir/f10-gateway"
+          echo "args=--gateway-dir $dir" >> "$GITHUB_OUTPUT"
+
       - uses: ./.github/actions/setup-apt-mirrors
         if: inputs.platform == 'linux'
 
@@ -503,6 +535,7 @@ jobs:
             --arch "${{ inputs.arch }}" \
             --version "${{ inputs.version }}" \
             --resource-monitor-dir "$RUNNER_TEMP/cli-resource-monitor" \
+            ${{ steps.gateway.outputs.args }} \
             --output-dir release-cli \
             ${extra_args[@]+"${extra_args[@]}"}
 
@@ -510,35 +543,6 @@ jobs:
         if: inputs.cli_archive && inputs.verify_runner == ''
         shell: bash
         run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "${{ inputs.version }}"
-
-      # Servers download the RTC sidecar at first use (apps/server/src/rtc/RtcPeers.ts), so it
-      # isn't in the archive. arm64's is cross-built on x64, and this is its only run on arm64.
-      - name: Smoke-test RTC sidecar
-        if: inputs.cli_archive && inputs.platform == 'linux' && env.T3CODE_VM_HOST_FILES != ''
-        shell: bash
-        env:
-          NAME: ${{ inputs.arch == 'arm64' && 'f10-rtc-peer-arm64' || 'f10-rtc-peer' }}
-        run: |
-          set -euo pipefail
-          sha="$(jq -r --arg name "$NAME" '.files[$name].sha256' "$T3CODE_VM_HOST_FILES")"
-          peer="$RUNNER_TEMP/$NAME"
-          curl -fsS --retry 3 -o "$peer" "https://f10code.app/deps/$sha/$NAME"
-          echo "$sha  $peer" | sha256sum -c -
-          chmod 0755 "$peer"
-          # HELLO (type 0, peer 0, channel 0, protocol 2), then EOF on stdin ends it.
-          hello="$(env -i "$peer" </dev/null | od -An -tx1 | tr -d ' \n')"
-          [[ "$hello" == 0000000a00000000000000000002 ]] || { echo "::error::$NAME said $hello"; exit 1; }
-          echo "$NAME answered HELLO"
-          # A notices-only edit changes no nixHash, so the flake's notices check may not have run on
-          # this ref: compare the modules this build links (its Go build info, as `go version -m`
-          # lists them) with the rtc-peer notices' goModules.
-          LC_ALL=C grep -a $'^dep\t' "$peer" | cut -f2 | LC_ALL=C sort -u > "$RUNNER_TEMP/linked"
-          jq -r '.customNotices[] | select((.bundles // []) | index("rtc-peer")) | (.goModules // [])[]' \
-            third-party-licenses.config.json | LC_ALL=C sort > "$RUNNER_TEMP/noticed"
-          diff -u "$RUNNER_TEMP/noticed" "$RUNNER_TEMP/linked" || {
-            echo "::error::Update the rtc-peer notices in third-party-licenses.config.json (- noticed, + linked) for $NAME"
-            exit 1
-          }
 
       # macOS uploads its archive after "Await CLI notarization" instead.
       - name: Upload CLI archive
@@ -552,7 +556,7 @@ jobs:
           compression-level: 0
 
       - name: Install Linux desktop build libraries
-        if: inputs.platform == 'linux'
+        if: inputs.platform == 'linux' && inputs.desktop_artifact
         shell: bash
         run: |
           sudo apt-get update
@@ -633,6 +637,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Build desktop artifact
+        if: inputs.desktop_artifact
         shell: bash
         env:
           # pnpm only goes to the registry for packages or versions the cache lacks.
@@ -837,10 +842,17 @@ jobs:
           compression-level: 1
 
       - name: Collect release assets
+        if: inputs.desktop_artifact
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p release-publish
+
+          # F10: the unpacked Linux app is the Flatpak's input (scripts/f10-flatpak.sh build),
+          # never published itself.
+          if [[ "${{ inputs.platform }}" == "linux" && "${{ inputs.target }}" == "dir" ]]; then
+            tar -C release -cf "release-publish/f10code-${{ inputs.version }}-linux-${{ inputs.arch }}-unpacked.tar" "$UNPACKED_DIR"
+          fi
 
           shopt -s nullglob
           patterns=(
@@ -895,6 +907,7 @@ jobs:
           cp "$source_path" "$target_dir/$binary_name"
 
       - name: Upload build artifacts
+        if: inputs.desktop_artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ inputs.platform }}-${{ inputs.arch }}

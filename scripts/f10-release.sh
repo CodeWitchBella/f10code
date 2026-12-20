@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# F10 Code's Linux release feed. Each nightly build goes out at once; the stable build of the same
+# F10 Code's Linux release feed: the server archives and the feeds that name them (the desktop app
+# is the Flatpak, scripts/f10-flatpak.sh). Each nightly build goes out at once; the stable build of the same
 # commit waits in staging/ and becomes Stable once its nightly has been out for a week. CI runs
 # this from .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md.
@@ -25,8 +26,8 @@ downloads from the bucket, one per line (`node scripts/f10-mirror.ts --list`, th
 artifacts.json, the record a cleanup of old releases and files reads.
 
 promote copies the promoted build's unsigned Flatpak builds to flatpak/pending/v<version>/, for
-scripts/f10-flatpak.sh publish-pending, and its VM launcher .deb to apt/pending/v<version>/, for
-scripts/f10-apt.sh publish-pending.
+scripts/f10-flatpak.sh publish-pending, and its server and VM launcher .debs to
+apt/pending/v<version>/, for scripts/f10-apt.sh publish-pending.
 
 F10_FEED is the site root, with releases/ and staging/ under it (default r2:f10code); a local
 directory serves as a test feed. An r2: feed needs F10_R2_ENDPOINT (the bucket's S3 API URL without
@@ -100,15 +101,9 @@ cmd_version() {
   esac
 }
 
-# A complete build of both architectures: each feed names an AppImage in dir, and both server
-# archives are there with their checksums.
+# A complete build of both architectures: both server archives with their checksums.
 check_build() {
-  local dir="$1" version="$2" channel="$3" yml
-  for yml in "$channel-linux.yml" "$channel-linux-arm64.yml"; do
-    [[ -f "$dir/$yml" ]] || die "$dir/$yml is missing"
-    [[ "$(yml_value version "$dir/$yml")" == "$version" ]] || die "$dir/$yml is not for $version"
-    [[ -f "$dir/$(yml_value path "$dir/$yml")" ]] || die "$dir/$yml names a missing file"
-  done
+  local dir="$1" version="$2" arch
   for arch in x64 arm64; do
     [[ -f "$dir/t3-$version-linux-$arch.tar.gz" ]] || die "$dir/t3-$version-linux-$arch.tar.gz is missing"
   done
@@ -116,16 +111,28 @@ check_build() {
   (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
 }
 
-# Servers read a feed's databaseMigration before switching tracks: the highest migration the build's
-# server knows, so a database a newer build migrated never moves to one that cannot open it.
-stamp_migration() {
-  local dir="$1" sha="$2" channel="$3" head yml
+feeds() { printf '%s\n' "$1-linux.yml" "$1-linux-arm64.yml"; }
+
+# One feed per track and architecture, which install.sh and servers read (`version:`, and
+# `databaseMigration:`: the highest migration the build's server knows, so a database a newer build
+# migrated never moves to one that cannot open it). electron-builder wrote them with the AppImage
+# before; an AppImage still installed finds no file to update to and stays where it is.
+write_feeds() {
+  local dir="$1" version="$2" sha="$3" channel="$4" head yml
   head="$(git ls-tree --name-only "$sha" apps/server/src/persistence/Migrations/ |
     sed -nE 's#.*/([0-9]+)_[A-Za-z0-9_]+\.ts$#\1#p' | sort -n | tail -1)"
   [[ -n "$head" ]] || die "$sha has no server migrations"
-  for yml in "$channel-linux.yml" "$channel-linux-arm64.yml"; do
-    sed -i '/^databaseMigration: /d' "$dir/$yml"
-    printf 'databaseMigration: %s\n' "$((10#$head))" >>"$dir/$yml"
+  for yml in $(feeds "$channel"); do
+    printf 'version: %s\nreleaseDate: %s\ndatabaseMigration: %s\n' "$version" "$(now)" "$((10#$head))" >"$dir/$yml"
+  done
+}
+
+# A staged build's feeds were written when it was staged.
+check_feeds() {
+  local dir="$1" version="$2" channel="$3" yml
+  for yml in $(feeds "$channel"); do
+    [[ -f "$dir/$yml" ]] || die "$dir/$yml is missing"
+    [[ "$(yml_value version "$dir/$yml")" == "$version" ]] || die "$dir/$yml is not for $version"
   done
 }
 
@@ -154,19 +161,16 @@ write_record() {
 }
 
 # Version files go first, SHA256SUMS last among them, since servers treat a release whose checksums
-# exist as published. The stable download links follow, then the feeds, so a client never reads a
-# feed that names a missing file. Each release keeps its own folder, so the old feed's files stay
+# exist as published. The feeds follow, so a client never reads a feed that names a missing file. Each release keeps its own folder, so the old feed's files stay
 # intact. install.sh only reads the feed and the landing page describes the Stable build, so they go
 # last. Builds staged before the landing page was staged have none.
 upload_release() {
   local dir="$1" version="$2" channel="$3" dest="$feed/releases" file yml served
-  rclone copy "${parallel[@]}" --header-upload "$immutable" --include '/*.AppImage' --include '/*.deb' \
-    --include '/*.blockmap' --include '/t3-*.tar.gz' --include /artifacts.json "$dir" "$dest/v$version"
+  rclone copy "${parallel[@]}" --header-upload "$immutable" \
+    --include '/t3-*.tar.gz' --include /artifacts.json "$dir" "$dest/v$version"
   rclone copyto --header-upload "$immutable" "$dir/SHA256SUMS" "$dest/v$version/SHA256SUMS"
-  rclone copy "${parallel[@]}" --header-upload "Cache-Control: no-cache" --include '/*.AppImage' "$dir" "$dest"
-  for yml in "$channel-linux.yml" "$channel-linux-arm64.yml"; do
-    sed -E "s#^(  - url|path): #&v$version/#" "$dir/$yml" >"$dir/$yml.published"
-    rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml.published" "$dest/$yml"
+  for yml in $(feeds "$channel"); do
+    rclone copyto --header-upload "Cache-Control: no-cache" "$dir/$yml" "$dest/$yml"
   done
   if [[ "$channel" == latest ]]; then
     rclone copyto --header-upload "Cache-Control: public, max-age=300" "$dir/install.sh" "$feed/install.sh"
@@ -176,11 +180,9 @@ upload_release() {
   fi
 
   is_r2 || return 0
-  for yml in "$channel-linux.yml" "$channel-linux-arm64.yml"; do
+  for yml in $(feeds "$channel"); do
     served="$(curl -fsS -H 'Cache-Control: no-cache' "$site_url/releases/$yml" | sed -n 's/^version: //p')"
     [[ "$served" == "$version" ]] || die "$site_url/releases/$yml serves '$served', expected $version"
-    file="$(yml_value path "$dir/$yml")"
-    curl -fsSI "$site_url/releases/v$version/$file" >/dev/null || die "$site_url/releases/v$version/$file is not reachable"
   done
   for file in t3-"$version"-linux-x64.tar.gz t3-"$version"-linux-arm64.tar.gz SHA256SUMS; do
     curl -fsSI "$site_url/releases/v$version/$file" >/dev/null || die "$site_url/releases/v$version/$file is not reachable"
@@ -194,12 +196,12 @@ upload_release() {
 cmd_publish() {
   local dir="$1" version="$2" sha="$3" published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || die "$version is not a nightly version"
-  check_build "$dir" "$version" nightly
+  check_build "$dir" "$version"
   check_references "$dir"
-  stamp_migration "$dir" "$sha" nightly
+  write_feeds "$dir" "$version" "$sha" nightly
   use_feed
-  # electron-updater only moves to a higher version. A folder above the published version is
-  # unreachable until the feed names it, so a retry after a failed upload may overwrite it.
+  # Servers only move to a higher version. A folder above the published version is unreachable
+  # until the feed names it, so a retry after a failed upload may overwrite it.
   published="$(feed_version nightly-linux.yml)"
   newer_than "$version" "$published" || die "$version is not newer than the published nightly $published"
   log "Publishing nightly $version"
@@ -211,9 +213,9 @@ cmd_publish() {
 cmd_stage() {
   local dir="$1" version="$2" sha="$3" nightly="$4" stage published
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-f10\.[0-9]+$ ]] || die "$version is not a stable version"
-  check_build "$dir" "$version" latest
+  check_build "$dir" "$version"
   check_references "$dir"
-  stamp_migration "$dir" "$sha" latest
+  write_feeds "$dir" "$version" "$sha" latest
   use_feed
   stage="$feed/staging/v$version"
   if exists "$stage/STAGED"; then
@@ -226,7 +228,7 @@ cmd_stage() {
   cp "$(git rev-parse --show-toplevel)/scripts/f10-install.sh" "$dir/install.sh"
   cp "$(git rev-parse --show-toplevel)/vm-fork/site/index.html" "$dir/index.html"
   write_record "$dir" "$version" stable "$sha" "$nightly" stagedAt
-  rclone copy "${parallel[@]}" --include '/*.AppImage' --include '/*.deb' --include '/*.blockmap' \
+  rclone copy "${parallel[@]}" \
     --include '/t3-*.tar.gz' --include '/latest-linux*.yml' --include /install.sh --include /index.html \
     --include /artifacts.json --include /SHA256SUMS "$dir" "$stage"
   # Promotion only considers builds whose STAGED file exists, so it goes last.
@@ -264,7 +266,8 @@ cmd_promote() {
   log "Promoting $version (nightly $(staged_value nightly "$meta"), staged $(staged_value date "$meta"))"
   tmp="$(mktemp -d)"
   rclone copy "$feed/staging/v$version/" "$tmp"
-  check_build "$tmp" "$version" latest
+  check_build "$tmp" "$version"
+  check_feeds "$tmp" "$version" latest
   # Promotion is the stable build's publish. Builds staged before records existed have none.
   if [[ -f "$tmp/artifacts.json" ]]; then
     jq --arg at "$(now)" '{version, channel, commit, nightly, stagedAt, publishedAt: $at} + .' \

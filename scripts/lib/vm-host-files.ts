@@ -1,6 +1,6 @@
-// The host files nix/flake.nix builds (VMs' and the RTC sidecar), named by a hash of the checkout's
-// nix/ folder. scripts/f10-vm-host.ts builds and lists them; `vp run vm:image` records them for a
-// dev server, and `vp run rtc:peer` fetches the sidecar.
+// The host files nix/flake.nix builds (VMs' and the auth gateway), named by a hash of the
+// checkout's nix/ folder. scripts/f10-vm-host.ts builds and lists them; `vp run vm:image` records
+// them for a dev server.
 import {
   DEV_HOST_FILES_RECORD,
   HOST_FILE_NAMES,
@@ -169,10 +169,10 @@ export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (
 });
 
 /**
- * Runs the flake's checks: the sidecar's Go tests, and that its notices list every module it
- * links; the mobile RTC library's tests, lints, licences and bans, its Cargo.lock against the
- * flake's pinned RustSec database, and its Android build checks. The sidecar's notices live
- * outside nix/, so this evaluates the whole checkout as the flake's source.
+ * Runs the flake's checks: the gateway's tests, lints, licences, bans and release-binary checks,
+ * and that the app's copy of its notices is current (outside nix/, hence the git+file flake);
+ * the mobile RTC library's tests, lints, licences and bans, the workspace's Cargo.lock against the
+ * flake's pinned RustSec database, and its Android build checks.
  */
 export const checkHostFiles = Effect.gen(function* () {
   const root = yield* repositoryRoot;
@@ -182,8 +182,8 @@ export const checkHostFiles = Effect.gen(function* () {
       "build",
       "--no-link",
       "--print-build-logs",
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-peer`,
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-peer-notices`,
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-gateway`,
+      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-gateway-notices`,
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native`,
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-audit`,
       `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-android`,
@@ -192,7 +192,7 @@ export const checkHostFiles = Effect.gen(function* () {
   );
 }).pipe(Effect.withSpan("vmHostFiles.check"));
 
-/** Runs the flake's `audit` app (cargo audit or govulncheck, with their ignore lists) on `files`. */
+/** Runs the flake's `audit` app (cargo audit, with its ignore list) on `files`. */
 export const auditHostFiles = Effect.fn("vmHostFiles.audit")(function* (
   files: ReadonlyArray<string>,
 ) {

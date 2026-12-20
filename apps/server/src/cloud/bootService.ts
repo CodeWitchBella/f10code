@@ -457,7 +457,7 @@ function gatewayManager(input: {
     owner: {
       install: (plan) => ({
         command: input.gateway,
-        // `plan.program` ends with `-- <t3> __service-launcher`.
+        // `plan.program` ends with `-- <t3> __service-launcher` (the `.deb`: `serve`).
         args: ["service", "install", "--state", input.stateDir, ...plan.program.slice(-3)],
       }),
       runs: (unit, plan) =>
@@ -1163,7 +1163,9 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           }),
     });
     const unitPath = manager?.unitPath ?? "";
-    const launcher = [launcherEntry, "__service-launcher"];
+    // The `.deb`'s server runs as is: no runtime for the launcher to pick or trial-update
+    // (f10-gateway service.rs SERVE_ARG).
+    const launcher = [launcherEntry, fromDeb ? "serve" : "__service-launcher"];
     const plan: BootServicePlan = {
       program:
         gateway === undefined

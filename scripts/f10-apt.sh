@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# F10 Code's apt repository: builds the VM launcher's and the server's .debs, and publishes them with the app's .debs
-# to the signed repository f10code.app/apt serves. CI runs this from
+# F10 Code's apt repository: builds the VM launcher's and the server's .debs, and publishes them to
+# the signed repository f10code.app/apt serves. The desktop app is Flatpak only; the repository has
+# no app .deb since phase 6 (a host that installed one keeps its last version). CI runs this from
 # .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#apt-repository.
 set -euo pipefail
@@ -16,11 +17,11 @@ Usage: scripts/f10-apt.sh <command>
                                 Build f10code-server_<version>_<arch>.deb from the Linux server
                                 archive (t3 and f10-gateway in /usr/lib/f10code-server, the
                                 gateway's AppArmor profile, Depends: passt)
-  stage <dir> <version>         Put a stable build's launcher .deb beside its staged release, for
-                                promotion to pick up
+  stage <dir> <version>         Put a stable build's .debs (server and launcher) beside its staged
+                                release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
-                                Make suite nightly or stable list the .debs in dir (the app's for
-                                amd64 and arm64, and the launcher's), signed
+                                Make suite nightly or stable list the .debs in dir (the server's
+                                for amd64 and arm64, and the launcher's), signed
   publish-pending               Publish the newest promoted build waiting in apt/pending/ to suite
                                 stable, then drop it and any older waiting builds
 
@@ -39,7 +40,6 @@ public_key="$packaging/f10code-archive-keyring.asc"
 feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
 feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://f10code.app}"
-app_package=f10code
 launcher_package=f10code-vm-launcher
 server_package=f10code-server
 immutable="Cache-Control: public, max-age=31536000, immutable"
@@ -55,8 +55,8 @@ is_r2() { [[ "$feed" == r2:* ]]; }
 
 check_suite() { [[ "$1" == nightly || "$1" == stable ]] || die "$1 is neither nightly nor stable"; }
 
-# electron-builder writes the app's .deb version with every - as ~, which dpkg sorts below the
-# release it precedes; the launcher's takes the same, so both packages of a release agree.
+# Every - as ~, which dpkg sorts below the release it precedes (as electron-builder wrote the app
+# .debs the repository once had, so versions keep rising across that change).
 deb_version() { printf '%s' "${1//-/\~}"; }
 
 use_feed() {
@@ -129,7 +129,6 @@ cmd_build_launcher() {
 
 # The server archive as root-owned files at the path the gateway's AppArmor profile names: the
 # gateway refuses to run there unless root owns the directory and both binaries (design §9.4).
-# Publishing it with the other .debs is S17's.
 cmd_build_server() {
   local version="$1" arch="$2" archive="$3" out_dir="$4" debver pkg lib deb file
   [[ "$arch" == amd64 || "$arch" == arm64 ]] || die "$arch is neither amd64 nor arm64"
@@ -169,12 +168,19 @@ cmd_build_server() {
 # The stable build is staged next to its release. scripts/f10-release.sh promote moves it to
 # apt/pending/v<version>/, where it waits until `publish-pending` gets it out.
 cmd_stage() {
-  local dir="$1" version="$2" deb
-  deb="$dir/${launcher_package}_$(deb_version "$version")_amd64.deb"
-  [[ -f "$deb" ]] || die "$deb is missing"
+  local dir="$1" version="$2" debver deb
+  local -a debs
+  debver="$(deb_version "$version")"
+  debs=("$dir/${launcher_package}_${debver}_amd64.deb" "$dir/${server_package}_${debver}_amd64.deb"
+    "$dir/${server_package}_${debver}_arm64.deb")
+  for deb in "${debs[@]}"; do
+    [[ -f "$deb" ]] || die "$deb is missing"
+  done
   use_feed
-  rclone copyto "$deb" "$feed/staging/v$version/apt/$(basename "$deb")"
-  log "Staged the launcher .deb of $version"
+  for deb in "${debs[@]}"; do
+    rclone copyto "$deb" "$feed/staging/v$version/apt/$(basename "$deb")"
+  done
+  log "Staged the .debs of $version"
 }
 
 # Checks the private key against the committed public key, so a wrong secret never signs a
@@ -199,14 +205,15 @@ import_key() {
 
 field() { dpkg-deb --field "$2" "$1"; }
 
-# The suite's published app version, empty when there is none.
+# The suite's published version, empty when there is none: the server's, or before it existed the
+# app's.
 published_version() {
   curl -fsS -H "$fresh" "$site_url/apt/dists/$1/main/binary-amd64/Packages" 2>/dev/null |
-    awk -v p="$app_package" '$1 == "Package:" { cur = $2 } $1 == "Version:" && cur == p { print $2; exit }' ||
+    awk -v s="$server_package" '$1 == "Package:" { cur = $2 } $1 == "Version:" && (cur == s || cur == "f10code") { print $2; exit }' ||
     true
 }
 
-# Each suite lists one release: its two app .debs and its launcher. Files go to pool/<sha256>/,
+# Each suite lists one release: its two server .debs and its launcher. Files go to pool/<sha256>/,
 # immutable; the indexes also to by-hash/ so a client reading the old Release while the
 # new one goes up still finds the files it names, then Release and its signatures last.
 cmd_publish() {
@@ -223,12 +230,12 @@ cmd_publish() {
   shopt -s nullglob
   for deb in "$dir"/*.deb; do
     name="$(field Package "$deb")"
-    [[ "$name" == "$app_package" || "$name" == "$launcher_package" ]] || continue
+    [[ "$name" == "$server_package" || "$name" == "$launcher_package" ]] || continue
     [[ "$(field Version "$deb")" == "$debver" ]] || die "$deb is version $(field Version "$deb"), not $debver"
     debs+=("$deb")
   done
   shopt -u nullglob
-  for want in "$app_package:amd64" "$app_package:arm64" "$launcher_package:amd64"; do
+  for want in "$server_package:amd64" "$server_package:arm64" "$launcher_package:amd64"; do
     for deb in "${debs[@]}"; do
       [[ "$(field Package "$deb"):$(field Architecture "$deb")" == "$want" ]] && continue 2
     done
@@ -302,7 +309,6 @@ cmd_publish() {
 
 # Builds wait in the bucket until a publish succeeds, so a failed one (no signing key yet, say)
 # runs again with the next promotion run. Only the newest matters: the suite lists one release.
-# The app's .debs come from the release promotion published.
 cmd_publish_pending() {
   local listing version v
   local -a versions
@@ -319,7 +325,6 @@ cmd_publish_pending() {
   pending_dir="$(mktemp -d)"
   trap 'rm -rf "$pending_dir"' EXIT
   rclone copy "$feed/apt/pending/v$version/" "$pending_dir"
-  rclone copy --include '*.deb' "$feed/releases/v$version/" "$pending_dir"
   # A subshell, for cmd_publish's own cleanup trap.
   (cmd_publish "$pending_dir" "$version" stable)
   for v in "${versions[@]}"; do

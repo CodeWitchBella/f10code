@@ -120,7 +120,7 @@ const BUNDLE_LABELS: Readonly<Record<string, string>> = {
   "device-tools": msg("Device tools"),
   ios: "iOS",
   mobile: msg("Mobile"),
-  "rtc-peer": "WebRTC",
+  gateway: "f10-gateway",
   server: msg("Server"),
   web: msg("Web"),
 };

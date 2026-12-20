@@ -50,10 +50,8 @@ commit records how.
   provided and this fork dropped. A server setting for this server's public URL
   would feed the existing `GuestShareHost` reference (`GuestShareService.ts`).
 - **Licence notices for Nix-built host binaries.** Firecracker, jailer, bwrap, the guest kernel
-  (GPL-2.0, with a source offer) and the `f10-vm-launch` crates ship without notices; the RTC
-  sidecar's `rtc-peer` bundle and its flake check are the pattern.
-- **Bundle the RTC sidecar (`f10-rtc-peer`) in the Flatpak** instead of downloading it at first
-  use, so turning on encrypted access needs no download.
+  (GPL-2.0, with a source offer) and the `f10-vm-launch` crates ship without notices; the
+  `gateway` bundle and its `f10-gateway-notices` flake check are the pattern.
 - **EPUB over an encrypted connection without serving HTML or scripts over the channel.** Mobile
   opens EPUBs on RTC routes by serving the web reader page, a sandbox shim and flat `/assets/*`
   build files through a render grant. Investigate a reader bundled in the app, so only the book
@@ -85,9 +83,6 @@ it. These came from the v0.1.16 rebase's isolation review and checks (2026-12-12
   (an `apps/docs` peer dependency, `@astrojs/markdown-satteri`), the `HandoffGit.test.ts` and
   `GitManager.test.ts` submodule tests on this host's git 2.56, and
   `VoiceSettingsPanel.browser.test.tsx`, which times out under load but passes alone.
-- **seccomp/Landlock sandbox for the RTC sidecar** (`f10-rtc-peer`). It runs with an empty
-  environment, `/` as its working directory and `PR_SET_NO_NEW_PRIVS`, but no syscall or file
-  restrictions.
 - **Re-pairing an RTC device ("Replace") leaves its old session authorized.** Have the replacement
   pair-offer carry the old kid with an old-key signature so the host revokes it.
 - **`f10 pair --rtc` links take 8–14 s to pair** (10 s reconcile timer). Have the CLI nudge the

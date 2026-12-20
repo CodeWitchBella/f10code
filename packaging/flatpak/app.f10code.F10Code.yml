@@ -1,5 +1,5 @@
-# F10 Code's Flatpak, built from a release's .deb and server archive by scripts/f10-flatpak.sh,
-# which copies both next to this file. The app id is the desktop entry id Electron already reports
+# F10 Code's Flatpak, built from a release's unpacked desktop app and server archive by
+# scripts/f10-flatpak.sh, which copies both next to this file with the pinned f10-gateway. The app id is the desktop entry id Electron already reports
 # as its window class (LINUX_DESKTOP_ENTRY_ID in packages/shared/src/distribution.ts).
 # A real sandbox: the window and the server both run inside it, threads run only in VMs that the
 # host VM broker starts, and nothing here reaches the host's files, keyring or processes.
@@ -92,36 +92,34 @@ modules:
       strip: false
     sources:
       - type: file
-        path: f10code.deb
+        path: unpacked.tar
       - type: file
         path: server.tar.gz
       - type: file
         path: f10code.sh
+      - type: file
+        path: f10code.desktop
+      - type: file
+        path: metainfo.xml
+      - type: file
+        path: icon.svg
     build-commands:
-      - bsdtar -xf f10code.deb data.tar.xz
-      - mkdir deb && bsdtar -xf data.tar.xz -C deb
-      # One folder named after the product, which differs per track.
-      - mv deb/opt/* /app/f10code
+      # electron-builder's unpacked app (linux-unpacked/), whose executable is f10code.
+      - mkdir -p /app/f10code && tar -xf unpacked.tar -C /app/f10code --strip-components=1 --no-same-owner
       # zypak sandboxes Chromium's processes; a setuid helper can't work in Flatpak.
       - rm -f /app/f10code/chrome-sandbox
       - mkdir -p /app/server && tar -xzf server.tar.gz -C /app/server --strip-components=1 --no-same-owner
+      # The archive's gateway: the desktop runs the f10-gateway module's copy instead.
+      - rm -f /app/server/f10-gateway /app/server/f10-gateway-NOTICES.txt
       - install -Dm755 f10code.sh /app/bin/f10code
-      - >-
-        for icon in deb/usr/share/icons/hicolor/*/apps/f10code.png; do
-        size="${icon#deb/usr/share/icons/hicolor/}"; size="${size%%/*}";
-        install -Dm644 "$icon" "/app/share/icons/hicolor/$size/apps/${FLATPAK_ID}.png";
-        done
-      - >-
-        desktop-file-edit --set-key=Exec --set-value='f10code %U' --set-icon="${FLATPAK_ID}"
-        deb/usr/share/applications/f10code.desktop
-      - install -Dm644 deb/usr/share/applications/f10code.desktop "/app/share/applications/${FLATPAK_ID}.desktop"
+      - install -Dm644 icon.svg "/app/share/icons/hicolor/scalable/apps/${FLATPAK_ID}.svg"
+      - install -Dm644 f10code.desktop "/app/share/applications/${FLATPAK_ID}.desktop"
       - >-
         sed -e "s|<id>app.f10code.desktop</id>|<id>${FLATPAK_ID}</id>|"
         -e "s|>f10code.desktop</launchable>|>${FLATPAK_ID}.desktop</launchable>|"
         -e "s|<icon type=\"stock\">f10code</icon>|<icon type=\"stock\">${FLATPAK_ID}</icon>|"
-        deb/usr/share/metainfo/app.f10code.desktop.metainfo.xml
-        > metainfo.xml
-      - install -Dm644 metainfo.xml "/app/share/metainfo/${FLATPAK_ID}.metainfo.xml"
+        metainfo.xml > metainfo.out.xml
+      - install -Dm644 metainfo.out.xml "/app/share/metainfo/${FLATPAK_ID}.metainfo.xml"
 
   # The VM host binaries, PINNED_FILES' bytes, which f10-flatpak.sh fetches and checks against their
   # pins. The host VM broker runs them from here, where the sandbox can't replace them, and
@@ -139,8 +137,8 @@ modules:
       - install -Dm755 -t /app/libexec/f10-vm f10-vm-launch firecracker bwrap
 
   # The auth gateway (nix/flake.nix f10-gateway{,-arm64}, a static musl binary) and its NOTICES.txt,
-  # which f10-flatpak.sh stages for this architecture. The desktop starts the local backend through
-  # it from this fixed path, outside the folders Node can write.
+  # which f10-flatpak.sh stages for this architecture and checks against their pins. The desktop
+  # starts the local backend through it from this fixed path, outside the folders Node can write.
   - name: f10-gateway
     buildsystem: simple
     build-options:

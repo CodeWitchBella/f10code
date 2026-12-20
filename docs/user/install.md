@@ -48,23 +48,22 @@ node apps/server/dist/bin.mjs
 
 Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or install via a package manager:
 
-| Platform                | Command                                                            |
-| ----------------------- | ------------------------------------------------------------------ |
-| macOS                   | `brew install --cask t3-code`                                      |
-| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code`   |
-| Debian / Ubuntu         | F10 Code's apt repository: [Debian and Ubuntu](#debian-and-ubuntu) |
-| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)               |
-| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`       |
+| Platform                | Command                                                          |
+| ----------------------- | ---------------------------------------------------------------- |
+| macOS                   | `brew install --cask t3-code`                                    |
+| Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code` |
+| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
+| Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`     |
 
 If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
 
 - **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). Update AUR packages via your AUR helper (`yay -Syu`).
-- **Linux Flatpak**: F10 Code's own repository, with what the sandbox does and doesn't do: [Flatpak](./flatpak.md).
+- **Linux Flatpak**: F10 Code's desktop app for Linux (x86-64), from its own repository, with what the sandbox does and doesn't do: [Flatpak](./flatpak.md). F10 Code has no AppImage or desktop `.deb`.
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
 ### Debian and Ubuntu
 
-On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, install F10 Code from its own apt repository. `sudo apt upgrade` updates it; the app doesn't update itself. On x86-64 it also installs the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, and `apt upgrade` keeps the two from the same release.
+On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, F10 Code's apt repository has the server as a system service, `f10code-server`, for a machine you reach from F10 Code's apps. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher` (x86-64).
 
 ```bash
 sudo install -d /usr/share/keyrings
@@ -76,10 +75,12 @@ Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/f10code-archive-keyring.gpg
 EOF
-sudo apt update && sudo apt install f10code
+sudo apt update && sudo apt install f10code-server
 ```
 
-For the Nightly track, use `Suites: nightly`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, switch the suite, run `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code=<version>` (add `f10code-vm-launcher=<version>` if you have the VM launcher), where `apt policy f10code` lists the versions.
+For the Nightly track, use `Suites: nightly`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, switch the suite, run `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code-server=<version>` (add `f10code-vm-launcher=<version>` if you have the VM launcher), where `apt policy f10code-server` lists the versions.
+
+The repository used to have the desktop app as the `f10code` package. It gets no more updates: remove it with `sudo apt remove f10code` and install the [Flatpak](./flatpak.md).
 
 ### The `t3` command
 

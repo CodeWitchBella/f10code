@@ -55,7 +55,7 @@ agent HTML on the web stays out, behind `connectionRtcLimited`.
   loads (img, video, frames, downloads) go through the worker. Firefox gives a worker no request body
   stream, so an upload through it would sit whole in memory first.
 - **Losing "http" while "rpc" stays up is a connection failure**, so the normal reconnect dials a
-  peer with both. A server whose sidecar never opens "http" leaves HTTP off without reconnecting.
+  peer with both. A server whose gateway never opens "http" leaves HTTP off without reconnecting.
 - Session permissions and client revocation keep their RPC twins (`auth.getSession`,
   `auth.revoke*`): they work whether or not the channel's HTTP is up.
 

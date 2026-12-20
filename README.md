@@ -25,13 +25,11 @@ Everything else comes from upstream: Claude Code, Codex, OpenCode, Grok Build, A
 
 ## Install
 
-F10 Code ships for Linux on x86-64 and ARM64. It installs next to T3 Code: its data lives in `~/.f10` and its command is `f10`.
+F10 Code ships for Linux: the desktop app on x86-64, the server on x86-64 and ARM64. It installs next to T3 Code: its data lives in `~/.f10` and its command is `f10`.
 
 ### Desktop app
 
-- **AppImage**: [F10-Code-x86_64.AppImage](https://f10code.app/releases/F10-Code-x86_64.AppImage) or [F10-Code-arm64.AppImage](https://f10code.app/releases/F10-Code-arm64.AppImage).
-- **Flatpak**: from F10 Code's own repository, not Flathub. See [F10 Code as a Flatpak](./docs/user/flatpak.md).
-- **Debian 13 / Ubuntu 26.04+**: from F10 Code's apt repository (`f10code`); `apt upgrade` updates the app and the VM launcher together. There's no standalone `.deb` download. See [Debian and Ubuntu](./docs/user/install.md#debian-and-ubuntu).
+The desktop app is a Flatpak, from F10 Code's own repository, not Flathub. See [F10 Code as a Flatpak](./docs/user/flatpak.md). There is no AppImage or desktop `.deb` any more.
 
 ### Server only
 
@@ -42,6 +40,8 @@ curl -fsSL https://f10code.app/install.sh | sh
 f10 service install   # run it as a systemd user service
 f10 pair              # print a pairing link for the desktop app
 ```
+
+On Debian 13 and Ubuntu 26.04+, the apt repository's `f10code-server` package installs the same server as a system service; `apt upgrade` updates it. See [Debian and Ubuntu](./docs/user/install.md#debian-and-ubuntu).
 
 ### Sign in to an agent
 

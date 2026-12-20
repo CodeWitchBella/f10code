@@ -80,7 +80,7 @@ Only the project folder's branch decides the setup, so an agent's change to `.f1
 
 Ubuntu restricts user namespaces with AppArmor, doesn't install `newuidmap` and `newgidmap`, and opens `/dev/kvm` only to the `kvm` group, so out of the box VMs can't run isolated there, and not contained either. F10 Code's VM launcher package, `f10code-vm-launcher`, sets it up. It needs Ubuntu 26.04 or newer; 24.04 isn't supported.
 
-If you installed F10 Code from its [apt repository](./install.md#debian-and-ubuntu), the package comes with it, as a recommended package. For any other install, such as the AppImage, the Flatpak, or a server installed with `install.sh`, enable that repository with the commands in [Debian and Ubuntu](./install.md#debian-and-ubuntu), but install the launcher instead of `f10code`:
+For any install, such as the Flatpak, a server installed with `install.sh`, or the apt package `f10code-server`, enable that repository with the commands in [Debian and Ubuntu](./install.md#debian-and-ubuntu), but install the launcher instead of `f10code-server`:
 
 ```sh
 sudo apt update && sudo apt install f10code-vm-launcher
