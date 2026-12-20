@@ -120,7 +120,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::super::server::{AdminServer, euid};
+    use super::super::server::{AdminServer, TOKEN_TIMEOUT, euid};
     use super::*;
 
     /// A fresh `0700` state dir under `$TMPDIR`.
@@ -146,11 +146,12 @@ mod tests {
                 .collect();
             // SAFETY: a valid pollfd array of its own length.
             unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 20) };
-            server.tick(Instant::now());
+            let mut requests = server.tick(Instant::now());
             for fd in fds.iter().filter(|p| p.revents != 0).map(|p| p.fd) {
-                for (conn, _) in server.ready(fd, Instant::now()) {
-                    server.respond(conn, &json!({ "ok": true, "result": "pong" }));
-                }
+                requests.extend(server.ready(fd, Instant::now()));
+            }
+            for (conn, _) in requests {
+                server.respond(conn, &json!({ "ok": true, "result": "pong" }));
             }
         }
         client.join().unwrap()
@@ -306,6 +307,35 @@ mod tests {
             "{closed_after:?}"
         );
         assert_eq!(answer, b"{\"ok\":true,\"result\":\"pong\"}\n");
+        drop(server);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Review F2: a run-loop pass slower than the token limit doesn't reset a CLI whose token and
+    /// request were already in the socket when it was accepted.
+    #[test]
+    fn a_slow_pass_keeps_a_buffered_token() {
+        let dir = state_dir("slow-pass");
+        let mut server = AdminServer::bind_serving(&dir, euid(), u32::MAX).unwrap();
+        let client = {
+            let dir = dir.clone();
+            std::thread::spawn(move || request(&dir, &json!({ "op": "status" })))
+        };
+        let (listener, _) = server.poll_fds()[0];
+        let mut fd = libc::pollfd {
+            fd: listener,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one valid pollfd.
+        unsafe { libc::poll(&mut fd, 1, 5_000) };
+        assert!(server.ready(listener, Instant::now()).is_empty());
+        std::thread::sleep(TOKEN_TIMEOUT + Duration::from_millis(100));
+        let requests = server.tick(Instant::now());
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].1, json!({ "op": "status" }));
+        server.respond(requests[0].0, &json!({ "ok": true, "result": "pong" }));
+        assert_eq!(serve(&mut server, client).unwrap(), json!("pong"));
         drop(server);
         std::fs::remove_dir_all(&dir).unwrap();
     }
