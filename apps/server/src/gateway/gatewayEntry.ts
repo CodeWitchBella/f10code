@@ -107,7 +107,7 @@ export const devGatewayBinary = Effect.gen(function* () {
  * /home → /var/home), so pass both dirs resolved, created first as the desktop does. On failure
  * the path goes through unresolved and the gateway names the problem.
  */
-export const resolveGatewayStateDirs = Effect.fn("gateway.resolveStateDirs")(function* (input: {
+const resolveGatewayStateDirs = Effect.fn("gateway.resolveStateDirs")(function* (input: {
   readonly gatewayStateDir: string;
   readonly nodeStateDir: string;
 }) {
@@ -146,6 +146,17 @@ export const execUnderGateway = Effect.fn("gateway.execUnderGateway")(function* 
   if (!(yield* gatewayRequired) || input.desktop) return;
   const env = yield* HostProcess.Environment;
   if (env[GATEWAY_FD_ENV] !== undefined || env[SERVICE_LAUNCHER_CONTEXT_ENV] !== undefined) return;
+  const argv = yield* gatewayExecArgv(input);
+  const execve = process.execve;
+  if (execve === undefined) return yield* Effect.die("process.execve needs Node 22.15 or newer");
+  return yield* Effect.sync(() => execve(argv[0], argv, env));
+});
+
+/** The argv `execUnderGateway` execs: this install's gateway running this command as Node. */
+export const gatewayExecArgv = Effect.fn("gateway.execArgv")(function* (input: {
+  readonly baseDir: string;
+  readonly nodeStateDir: string;
+}) {
   const gateway = yield* resolveGatewayBinary(input.baseDir);
   const args = gatewayRunArgs({
     ...(yield* resolveGatewayStateDirs({
@@ -154,7 +165,5 @@ export const execUnderGateway = Effect.fn("gateway.execUnderGateway")(function* 
     })),
     command: yield* reexecCommand,
   });
-  const execve = process.execve;
-  if (execve === undefined) return yield* Effect.die("process.execve needs Node 22.15 or newer");
-  return yield* Effect.sync(() => execve(gateway, [gateway, ...args], env));
+  return [gateway, ...args] as const;
 });

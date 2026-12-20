@@ -3,11 +3,12 @@ import * as NodeChildProcess from "node:child_process";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { gatewayRunArgs, resolveGatewayStateDirs } from "./gatewayEntry.ts";
+import { gatewayExecArgv, gatewayRunArgs } from "./gatewayEntry.ts";
 
 it.layer(NodeServices.layer)("starting Node under f10-gateway", (it) => {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- execve and /bin/sh are POSIX-only.
@@ -66,15 +67,17 @@ it.layer(NodeServices.layer)("starting Node under f10-gateway", (it) => {
         const linked = path.join(dir, "linked");
         yield* fs.makeDirectory(real);
         yield* fs.symlink(real, linked);
-        const dirs = yield* resolveGatewayStateDirs({
-          gatewayStateDir: path.join(linked, "gateway"),
+        const gateway = path.join(dir, "f10-gateway");
+        const argv = yield* gatewayExecArgv({
+          baseDir: linked,
           nodeStateDir: path.join(linked, "userdata"),
-        });
-        assert.deepStrictEqual(dirs, {
-          gatewayStateDir: path.join(real, "gateway"),
-          nodeStateDir: path.join(real, "userdata"),
-        });
-        assert.equal((yield* fs.stat(dirs.gatewayStateDir)).mode & 0o777, 0o700);
+        }).pipe(Effect.provideService(HostProcess.Environment, { F10_GATEWAY_BIN: gateway }));
+        assert.equal(argv[0], gateway);
+        const option = (flag: string) => argv[argv.indexOf(flag) + 1];
+        assert.equal(option("--state"), path.join(real, "gateway"));
+        assert.equal(option("--node-state"), path.join(real, "userdata"));
+        assert.equal((yield* fs.stat(path.join(real, "gateway"))).mode & 0o777, 0o700);
+        assert.equal((yield* fs.stat(path.join(real, "userdata"))).type, "Directory");
       }).pipe(Effect.scoped),
   );
 });
