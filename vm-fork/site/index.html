@@ -449,7 +449,9 @@
           <h2>Install</h2>
           <p id="flatpak">
             F10 Code for Linux is a Flatpak, from F10 Code's own repository rather than Flathub, on
-            x86-64 with Wayland. It updates with <code>flatpak update</code>; for Nightly, install
+            x86-64 with Wayland. It supports the latest Fedora and Ubuntu 26.04 or newer; older
+            distributions such as Ubuntu 24.04 aren't supported. It updates with
+            <code>flatpak update</code>; for Nightly, install
             <code>app.f10code.F10Code//nightly</code>:
           </p>
           <pre>
@@ -491,7 +493,7 @@ sudo usermod -aG kvm "$USER"</pre>
 
         <section id="server" class="steps">
           <h2>Run it on a server</h2>
-          <pre><span class="c"># on the server (x86-64 or ARM64 Linux; VM threads need x86-64 with KVM)</span>
+          <pre><span class="c"># on the server (latest Fedora or Ubuntu 26.04+, x86-64 or ARM64; VM threads need x86-64 with KVM)</span>
 curl -fsSL https://f10code.app/install.sh | sh
 f10 service install
 f10 pair
