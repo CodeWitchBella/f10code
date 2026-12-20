@@ -838,7 +838,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
 
   // The gateway stays up while Node dies before its HELLO, so no exit or readiness timeout would
   // persist the output or show the failure. One report per episode: a gateway run outlives
-  // several Node lives, and a status without the warning ends the episode.
+  // several Node lives, and only a status without the warning ends the episode: the gateway keeps
+  // it until a Node run lasts, so a Node that says HELLO and then dies stays one episode.
   let crashLoopReportedRun: number | null = null;
   const reportGatewayCrashLoop = Effect.fn("desktop.backendInstance.reportGatewayCrashLoop")(
     function* () {
@@ -856,11 +857,13 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     status: DesktopGateway.GatewayStatus,
   ) =>
     Effect.suspend(() => {
-      if (!DesktopGateway.isNodeCrashLooping(status)) {
+      if (!status.warnings.includes("node_crash_loop")) {
         if (crashLoopReportedRun === runId) crashLoopReportedRun = null;
         return Effect.void;
       }
-      if (crashLoopReportedRun === runId) return Effect.void;
+      if (!DesktopGateway.isNodeCrashLooping(status) || crashLoopReportedRun === runId) {
+        return Effect.void;
+      }
       crashLoopReportedRun = runId;
       return Effect.forkIn(reportGatewayCrashLoop(), runScope).pipe(Effect.asVoid);
     });
