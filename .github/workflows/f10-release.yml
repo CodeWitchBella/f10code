@@ -265,6 +265,7 @@ jobs:
     uses: ./.github/workflows/f10-vm-host.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}
+      release: true
     # Without it, the called job's f10-release environment secrets come through empty.
     secrets: inherit
 
