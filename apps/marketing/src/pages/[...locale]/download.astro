@@ -5,7 +5,12 @@ import iconStable from "../../assets/icon.webp";
 import iconNightly from "../../assets/icon-nightly.webp";
 import Layout from "../../layouts/Layout.astro";
 import { RELEASES_URL } from "../../lib/releases";
-import { ANDROID_PLAY_STORE_URL, IOS_APP_STORE_URL } from "../../lib/site";
+import {
+  ANDROID_PLAY_STORE_URL,
+  F10_FLATPAK_URL,
+  F10_SERVER_URL,
+  IOS_APP_STORE_URL,
+} from "../../lib/site";
 import { breadcrumbJsonLd, softwareJsonLd } from "../../lib/seo";
 import { messagesFor } from "../../i18n";
 import { localeStaticPaths, localizedHref, templateParts } from "../../i18n/locales";
@@ -115,34 +120,28 @@ const imageProps = {
           <h2 class="platform-name">Linux</h2>
         </div>
         <div class="download-cards">
-          <a class="download-card" data-asset="amd64.deb" href={RELEASES_URL}>
-            <span class="card-icon">
-              <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
-              <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
-            </span>
-            <span class="card-text">
-              <span class="card-arch">Debian, Ubuntu</span>
-              <span class="card-format">.deb</span>
-            </span>
-          </a>
-          <a class="download-card" data-asset="x86_64.AppImage" href={RELEASES_URL}>
+          <a class="download-card" href={F10_FLATPAK_URL}>
             <span class="card-icon">
               <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
               <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
             </span>
             <span class="card-text">
               <span class="card-arch">x86_64</span>
-              <span class="card-format">AppImage</span>
+              <span class="card-format">Flatpak</span>
+            </span>
+          </a>
+          <a class="download-card" href={F10_SERVER_URL}>
+            <span class="card-icon">
+              <Image class="card-icon--stable" src={iconStable} width={28} height={28} loading="lazy" {...imageProps} />
+              <Image class="card-icon--nightly" src={iconNightly} width={28} height={28} loading="lazy" {...imageProps} />
+            </span>
+            <span class="card-text">
+              <span class="card-arch">{t.linuxServer}</span>
+              <span class="card-format">f10code-server</span>
             </span>
           </a>
         </div>
-        <p class="intel-note">
-          {templateParts(t.armNote).map((part) =>
-            typeof part === "string" ? part
-            : part.key === "deb" ? <a data-asset="arm64.deb" href={RELEASES_URL}>.deb</a>
-            : <a data-asset="arm64.AppImage" href={RELEASES_URL}>AppImage</a>,
-          )}
-        </p>
+        <p class="intel-note">{t.linuxNote}</p>
       </section>
 
       <!-- Mobile has no nightly build. -->

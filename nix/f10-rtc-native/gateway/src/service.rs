@@ -628,6 +628,15 @@ mod tests {
         assert!(meta.is_dir());
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
 
+        // S17 fixes review N5: one that already exists, readable by others, is made private.
+        let loose = base.join("home/.f10/loose");
+        fs::create_dir(&loose).unwrap();
+        fs::set_permissions(&loose, fs::Permissions::from_mode(0o755)).unwrap();
+        let error = install_plan(&deb_gateway, &loose, &command, None).unwrap_err();
+        assert!(error.0.contains("is not installed"), "{error}");
+        let mode = fs::symlink_metadata(&loose).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+
         let elsewhere = base.join("elsewhere");
         fs::create_dir_all(&elsewhere).unwrap();
         let linked = base.join("home/.f10/linked");

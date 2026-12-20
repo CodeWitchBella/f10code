@@ -50,7 +50,7 @@ export const show = Effect.fn("desktop.flatpakMigrationNotice.show")(function* (
       msg`Sign in to Claude again. Your Claude settings, MCP servers and skills from your computer don't carry over either.`,
     ),
     m(
-      msg`For threads on your computer and your earlier data, install the T3 Code server on this computer (the f10code-server package, or install.sh), which uses ${{ home }}, and add it here as a remote environment.`,
+      msg`For threads on your computer and your earlier data, install the F10 Code server on this computer (the f10code-server package, or install.sh), which uses ${{ home }}, and add it here as a remote environment.`,
     ),
   ].join("\n\n");
   yield* dialog

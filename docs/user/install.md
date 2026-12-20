@@ -4,7 +4,7 @@ T3 Code runs coding agents on your computer (or server) and lets you control the
 
 ## Requirements
 
-On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer, on x86-64 and ARM64; its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
+On Linux, F10 Code supports the latest Fedora and Ubuntu 26.04 or newer: the desktop app on x86-64, the server on x86-64 and ARM64. Its Linux builds are made on Ubuntu 26.04, and older distributions such as Ubuntu 24.04 aren't supported.
 
 You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch T3 Code first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
 

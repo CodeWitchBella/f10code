@@ -29,7 +29,7 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   so a pass-through would be a bypass). The pin is no boundary against the caller, who can rewrite
   their own Firecracker between the check and the exec; it only keeps a root-installed launcher
   from running other programs under its profile beyond what ptrace of it allows anyway. It ships in each image folder beside the Firecracker and
-  bwrap it pins. On Ubuntu and Debian it also ships as the `f10code-vm-launcher` package from
+  bwrap it pins. On Ubuntu it also ships as the `f10code-vm-launcher` package from
   F10 Code's apt repository (`packaging/apt/`), at `/usr/libexec/f10-vm` with its AppArmor
   profile, so `apt upgrade` keeps it current. That root install wins while it is root's and not
   group- or world-writable, and its `probe` reports a version in the server's

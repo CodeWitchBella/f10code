@@ -603,11 +603,13 @@
               echo "f10-gateway (${triple}) is not position-independent (no ASLR)" >&2
               exit 1
             }
-            readelf -nW $binary | grep -q 'Build ID' || {
+            notes=$(readelf -nW $binary)
+            sections=$(readelf -SW $binary)
+            grep -q 'Build ID' <<<"$notes" || {
               echo "f10-gateway (${triple}) has no build ID" >&2
               exit 1
             }
-            readelf -SW $binary | grep -q '\.dep-v0' || {
+            grep -q '\.dep-v0' <<<"$sections" || {
               echo "f10-gateway (${triple}) has no cargo-auditable dependency list" >&2
               exit 1
             }

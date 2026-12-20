@@ -11,8 +11,8 @@
     ", som sandlådan inte kan läsa. Trådar och terminaler på din dator finns inte här längre; den här appen kör agenter bara i VM-trådar."
   ],
   "9e9176b5199facb6": "Logga in i Claude igen. Dina Claude-inställningar, MCP-servrar och skills från datorn förs inte heller över.",
-  "c024b0c2f42a3d2f": [
-    "För trådar på din dator och dina tidigare data installerar du T3 Code-servern på den här datorn (paketet f10code-server eller install.sh), som använder ",
+  "c2b2f5465bba5508": [
+    "För trådar på din dator och dina tidigare data installerar du F10 Code-servern på den här datorn (paketet f10code-server eller install.sh), som använder ",
     ["home"],
     ", och lägger till den här som en fjärrmiljö."
   ],

@@ -11,8 +11,8 @@
     ", que el sandbox no puede leer. Los hilos y terminales en tu equipo ya no están disponibles aquí; esta app solo ejecuta agentes en hilos de VM."
   ],
   "9e9176b5199facb6": "Vuelve a iniciar sesión en Claude. Tus ajustes de Claude, servidores MCP y skills de tu equipo tampoco se transfieren.",
-  "c024b0c2f42a3d2f": [
-    "Para los hilos en tu equipo y tus datos anteriores, instala el servidor de T3 Code en este equipo (el paquete f10code-server o install.sh), que usa ",
+  "c2b2f5465bba5508": [
+    "Para los hilos en tu equipo y tus datos anteriores, instala el servidor de F10 Code en este equipo (el paquete f10code-server o install.sh), que usa ",
     ["home"],
     ", y añádelo aquí como entorno remoto."
   ],
