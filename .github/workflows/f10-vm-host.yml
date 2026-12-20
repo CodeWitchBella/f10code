@@ -10,6 +10,7 @@ name: F10 host files
 # release run whose nix/ is already published still reruns the flake's checks (the gateway's
 # notices live outside nix/) and audits the published binaries against the pinned RustSec
 # database; the weekly run audits them against the current one.
+# Builds read and push a Nix cache at nix.f10code.app, so a rerun doesn't build it all again.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -65,6 +66,8 @@ jobs:
       # The hash nixInputsHash computes (scripts/lib/vm-host-files.ts), without installing anything.
       - name: Check for published host files
         id: check
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           set -euo pipefail
           hash="$(git ls-files -z nix | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
@@ -77,21 +80,48 @@ jobs:
             404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::HEAD $url/manifest.json answered $status"; exit 1 ;;
           esac
+          # Whether this job runs Nix: to build, or to check and audit what is published.
+          if [[ "$status" == 404 || "$GITHUB_EVENT_NAME" == schedule || "$RELEASE" == true ]]; then
+            echo "nix=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup dependencies
-        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule' || inputs.release
+        if: steps.check.outputs.nix == 'true'
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=@t3tools/scripts...
 
       # The gateway's remote-session tests need `unshare -rn` inside the Nix sandbox.
       - name: Allow unprivileged user namespaces
-        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule' || inputs.release
+        if: steps.check.outputs.nix == 'true'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      # The cache is read-only here and public; see "Push to the Nix cache". `fallback` builds a path
+      # the cache fails to serve, such as one whose nar is gone.
       - name: Install Nix
-        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule' || inputs.release
+        if: steps.check.outputs.nix == 'true'
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            extra-substituters = https://nix.f10code.app
+            extra-trusted-public-keys = f10-nix-1:hXrY/WItcAH6EcnqoALBwiQsH6ilOsP+9tQ3BiKopi4=
+            fallback = true
+            connect-timeout = 10
+
+      - name: Remember the Nix store
+        if: steps.check.outputs.nix == 'true'
+        run: nix path-info --all | LC_ALL=C sort > "$RUNNER_TEMP/store-before"
+
+      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
+      - name: Install rclone
+        if: steps.check.outputs.nix == 'true'
+        run: |
+          set -euo pipefail
+          zip=rclone-v1.76.1-linux-amd64.zip
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
+          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
+          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
 
       # Fails on a failed flake check or a RustSec advisory before anything goes up.
       - name: Build
@@ -106,16 +136,41 @@ jobs:
         if: steps.check.outputs.published == 'true' && inputs.release
         run: node scripts/f10-vm-host.ts audit
 
-      # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.
-      - name: Install rclone
-        if: steps.check.outputs.published == 'false'
+      # What this job built or fetched from outside cache.nixos.org, so a rerun, or a change to part
+      # of nix/, doesn't build the rest again. It runs after a failed build too: what did build is
+      # what a rerun needs. Never fails the job. Paths over 1 GiB (the Android SDK) are cheaper to
+      # build than to fetch back. Each path goes up before the narinfo that names it.
+      - name: Push to the Nix cache
+        if: ${{ !cancelled() && steps.check.outputs.nix == 'true' }}
+        continue-on-error: true
+        env:
+          SIGNING_KEY: ${{ secrets.F10_NIX_CACHE_SIGNING_KEY }}
+          RCLONE_CONFIG_NIX_TYPE: s3
+          RCLONE_CONFIG_NIX_PROVIDER: Cloudflare
+          RCLONE_CONFIG_NIX_NO_CHECK_BUCKET: "true"
+          RCLONE_CONFIG_NIX_ENDPOINT: ${{ secrets.F10_NIX_CACHE_ENDPOINT }}
+          RCLONE_CONFIG_NIX_ACCESS_KEY_ID: ${{ secrets.F10_NIX_CACHE_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_NIX_SECRET_ACCESS_KEY: ${{ secrets.F10_NIX_CACHE_SECRET_ACCESS_KEY }}
         run: |
           set -euo pipefail
-          zip=rclone-v1.76.1-linux-amd64.zip
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$zip" "https://downloads.rclone.org/v1.76.1/$zip"
-          echo "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31  $RUNNER_TEMP/$zip" | sha256sum -c -
-          unzip -q -j "$RUNNER_TEMP/$zip" '*/rclone' -d "$RUNNER_TEMP/rclone"
-          echo "$RUNNER_TEMP/rclone" >> "$GITHUB_PATH"
+          key="$RUNNER_TEMP/nix-cache-key"
+          dir="$RUNNER_TEMP/nix-cache"
+          (umask 077; printf '%s' "$SIGNING_KEY" > "$key")
+          # JSON keyed by path (or a list of them, before Nix 2.19), with or without /nix/store/.
+          nix path-info --all --json 2>/dev/null | jq -r '
+            (if type == "array" then map({key: .path, value: .}) | from_entries else . end)
+            | to_entries[]
+            | select((.value.signatures // []) | length == 0)
+            | select((.value.narSize // 0) < 1073741824)
+            | "/nix/store/" + (.key | ltrimstr("/nix/store/"))
+            | select(endswith(".drv") | not)' | LC_ALL=C sort > "$RUNNER_TEMP/store-unsigned"
+          LC_ALL=C comm -13 "$RUNNER_TEMP/store-before" "$RUNNER_TEMP/store-unsigned" > "$RUNNER_TEMP/store-new"
+          echo "Pushing $(wc -l < "$RUNNER_TEMP/store-new") store paths"
+          xargs -a "$RUNNER_TEMP/store-new" -r nix copy --no-recursive \
+            --to "file://$dir?compression=zstd&secret-key=$key"
+          immutable="Cache-Control: public, max-age=31536000, immutable"
+          rclone copy --ignore-existing --header-upload "$immutable" --exclude '*.narinfo' "$dir" nix:f10-nix
+          rclone copy --ignore-existing --header-upload "$immutable" --include '*.narinfo' "$dir" nix:f10-nix
 
       # Each file at the key its bytes name, never replaced; the manifest goes last, as servers, releases and this job's check read it as "published".
       - name: Upload
