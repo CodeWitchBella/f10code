@@ -23642,5 +23642,11 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "b37b04a5658fd3e7": "Cette fenêtre de bureau n’est pas encore associée à son environnement.",
+  "9d34c69060d89e59": "Cette fenêtre de bureau n’est pas associée à son environnement.",
+  "64e0748e34ef6cb2": ["Impossible de lire les clés de cette fenêtre : ", ["cause"]],
+  "3e95e3c267e93a63": "Cette fenêtre a été retirée de « Partage et accès ». Elle pourra être associée de nouveau lorsqu’aucun autre appareil ne sera associé : révoquez-les depuis un autre appareil, puis rouvrez F10 Code.",
+  "d3cde5baca6780af": "L’environnement local est encore en cours de démarrage. Réessayez dans un instant.",
+  "424f82574a296365": "Cette fenêtre ne peut pas utiliser WebRTC, dont elle a besoin pour joindre son environnement."
 }

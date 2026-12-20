@@ -23557,5 +23557,11 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "b37b04a5658fd3e7": "Esta ventana de escritorio aún no está vinculada con su entorno.",
+  "9d34c69060d89e59": "Esta ventana de escritorio no está vinculada con su entorno.",
+  "64e0748e34ef6cb2": ["No se pudieron leer las claves de esta ventana: ", ["cause"]],
+  "3e95e3c267e93a63": "Esta ventana se quitó de «Compartir y acceso». Podrá vincularse de nuevo cuando no haya otros dispositivos vinculados: revócalos desde otro dispositivo y vuelve a abrir F10 Code.",
+  "d3cde5baca6780af": "El entorno local todavía se está iniciando. Inténtalo de nuevo en un momento.",
+  "424f82574a296365": "Esta ventana no puede usar WebRTC, que necesita para llegar a su entorno."
 }

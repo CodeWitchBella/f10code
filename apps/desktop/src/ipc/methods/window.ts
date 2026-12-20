@@ -200,6 +200,18 @@ export const getLocalEnvironmentBootstraps = DesktopIpc.makeSyncIpcMethod({
         continue;
       }
       const { bootstrap, httpBaseUrl } = config.value;
+      // Under its gateway the window has no HTTP route or token: it dials over WebRTC.
+      if (config.value.gatewayParentFd !== undefined) {
+        bootstraps.push({
+          id: instance.id,
+          label: yield* instance.label,
+          runningDistro: null,
+          httpBaseUrl: null,
+          wsBaseUrl: null,
+          rtcLocal: true,
+        });
+        continue;
+      }
       const runningDistro = config.value.runningDistro ?? null;
       bootstraps.push({
         id: instance.id,

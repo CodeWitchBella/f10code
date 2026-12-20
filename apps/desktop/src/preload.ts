@@ -178,6 +178,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
+  rtcLocalSignal: (topic, body) =>
+    ipcRenderer.invoke(IpcChannels.RTC_LOCAL_SIGNAL_CHANNEL, { topic, body }),
+  rtcLocalBootstrap: () => ipcRenderer.invoke(IpcChannels.RTC_LOCAL_BOOTSTRAP_CHANNEL),
   getLocalEnvironmentEnabled: () => {
     cachedLocalEnvironmentEnabled ??=
       ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false;

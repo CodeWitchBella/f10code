@@ -25185,5 +25185,11 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "b37b04a5658fd3e7": "To okno aplikacji nie jest jeszcze sparowane ze swoim środowiskiem.",
+  "9d34c69060d89e59": "To okno aplikacji nie jest sparowane ze swoim środowiskiem.",
+  "64e0748e34ef6cb2": ["Nie udało się odczytać kluczy tego okna: ", ["cause"]],
+  "3e95e3c267e93a63": "To okno usunięto z sekcji „Udostępnianie i dostęp”. Można je sparować ponownie, gdy nie będzie innych sparowanych urządzeń: unieważnij je z innego urządzenia, a potem otwórz F10 Code ponownie.",
+  "d3cde5baca6780af": "Lokalne środowisko wciąż się uruchamia. Spróbuj ponownie za chwilę.",
+  "424f82574a296365": "To okno nie może korzystać z WebRTC, którego potrzebuje, by połączyć się ze swoim środowiskiem."
 }

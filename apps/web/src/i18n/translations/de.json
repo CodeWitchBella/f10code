@@ -23592,5 +23592,11 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "b37b04a5658fd3e7": "Dieses Desktop-Fenster ist noch nicht mit seiner Umgebung gekoppelt.",
+  "9d34c69060d89e59": "Dieses Desktop-Fenster ist nicht mit seiner Umgebung gekoppelt.",
+  "64e0748e34ef6cb2": ["Die Schlüssel dieses Fensters konnten nicht gelesen werden: ", ["cause"]],
+  "3e95e3c267e93a63": "Dieses Fenster wurde aus „Freigabe & Zugriff“ entfernt. Es kann sich erst wieder koppeln, wenn keine anderen Geräte gekoppelt sind: Widerrufe sie von einem anderen Gerät aus und öffne F10 Code dann erneut.",
+  "d3cde5baca6780af": "Die lokale Umgebung startet noch. Versuch es gleich noch einmal.",
+  "424f82574a296365": "Dieses Fenster kann WebRTC nicht verwenden, das es braucht, um seine Umgebung zu erreichen."
 }

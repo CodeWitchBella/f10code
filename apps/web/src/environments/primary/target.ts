@@ -243,6 +243,13 @@ function resolveDesktopPrimaryTarget(): PrimaryEnvironmentTarget | null {
   if (!desktopBootstrap) {
     return null;
   }
+  // Reached over RTC only (localRtc.ts); these never resolve, so no HTTP reaches the window origin.
+  if (desktopBootstrap.rtcLocal === true) {
+    return {
+      source: "desktop-managed",
+      target: { httpBaseUrl: "https://rtc.invalid/", wsBaseUrl: "wss://rtc.invalid/" },
+    };
+  }
   if (!desktopBootstrap.httpBaseUrl && !desktopBootstrap.wsBaseUrl) {
     return null;
   }

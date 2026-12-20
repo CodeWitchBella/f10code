@@ -7,4 +7,4 @@ export { makeStreamResponse } from "./streamResponse.ts";
 /** @public */
 export { type RtcAuthClient, RtcAuthUnavailable, type RtcAuthUpdate } from "./authClient.ts";
 /** @public */
-export { localSignaling, type RtcSignalingTransport } from "./dialer.ts";
+export { localSignaling, pairLocal, type RtcSignalingTransport } from "./dialer.ts";

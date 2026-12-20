@@ -1,0 +1,162 @@
+import { appendClientConnectionParams } from "@t3tools/client-runtime/authorization";
+import {
+  appendOrchestrationProtocol,
+  ConnectionBlockedError,
+  ConnectionTransientError,
+} from "@t3tools/client-runtime/connection";
+import { localSignaling, pairLocal, RtcClientKeyStore, RtcPeer } from "@t3tools/client-runtime/rtc";
+import {
+  EnvironmentId,
+  PRIMARY_LOCAL_ENVIRONMENT_ID,
+  RtcEnvironmentPins,
+  type DesktopBridge,
+  type DesktopEnvironmentBootstrap,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { FetchHttpClient } from "effect/http";
+import { msg } from "gt-react";
+
+import { defaultDeviceLabel } from "../../connection/clientMetadata";
+import { m } from "../../i18n/messages";
+import * as RtcKeyStore from "../../rtc/rtcKeyStore";
+
+/**
+ * Under f10-gateway the desktop window reaches its own backend only over RTC, signaled through the
+ * desktop app (design §8). Its keys live in the RTC key store; the pins are public.
+ */
+const KEY_STORE_ID = "desktop-local:primary";
+const PINS_STORAGE_KEY = "f10:desktop-local-rtc";
+
+const StoredLocalRtc = Schema.Struct({
+  environmentId: EnvironmentId,
+  pins: RtcEnvironmentPins,
+});
+type StoredLocalRtc = typeof StoredLocalRtc.Type;
+const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(StoredLocalRtc));
+const encodeStored = Schema.encodeSync(Schema.fromJsonString(StoredLocalRtc));
+
+type LocalRtcBridge = Required<Pick<DesktopBridge, "rtcLocalSignal" | "rtcLocalBootstrap">>;
+
+export interface DesktopGatewayPrimary {
+  readonly entry: DesktopEnvironmentBootstrap;
+  readonly bridge: LocalRtcBridge;
+}
+
+/** Only the desktop app's own entry selects the local transport, never a link or saved route. */
+export function readDesktopGatewayPrimary(): DesktopGatewayPrimary | null {
+  const bridge = window.desktopBridge;
+  if (bridge?.rtcLocalSignal === undefined || bridge.rtcLocalBootstrap === undefined) return null;
+  const entry = bridge
+    .getLocalEnvironmentBootstraps()
+    .find((candidate) => candidate.id === PRIMARY_LOCAL_ENVIRONMENT_ID);
+  if (entry?.rtcLocal !== true) return null;
+  return {
+    entry,
+    bridge: { rtcLocalSignal: bridge.rtcLocalSignal, rtcLocalBootstrap: bridge.rtcLocalBootstrap },
+  };
+}
+
+export function readStoredLocalRtc(): StoredLocalRtc | null {
+  try {
+    const raw = window.localStorage.getItem(PINS_STORAGE_KEY);
+    return raw === null ? null : Option.getOrNull(decodeStored(raw));
+  } catch {
+    return null;
+  }
+}
+
+const notPaired = () =>
+  new ConnectionBlockedError({
+    reason: "authentication",
+    detail: m(msg("This desktop window is not paired with its environment.")),
+  });
+
+export const localRtcCredentials = Effect.gen(function* () {
+  const stored = readStoredLocalRtc();
+  if (stored === null) return yield* notPaired();
+  const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
+  const keys = yield* keyStore.get(KEY_STORE_ID).pipe(
+    Effect.mapError(
+      (cause) =>
+        new ConnectionTransientError({
+          reason: "remote-unavailable",
+          detail: m(msg`Could not read this window's keys: ${{ cause: String(cause) }}`),
+        }),
+    ),
+  );
+  if (Option.isNone(keys)) return yield* notPaired();
+  return { pins: stored.pins, keys: keys.value };
+}).pipe(Effect.provide(RtcKeyStore.layer));
+
+export const makeLocalSignaling = (bridge: LocalRtcBridge) =>
+  localSignaling((topic, body) => bridge.rtcLocalSignal(topic, body));
+
+export type LocalRtcBootstrapResult =
+  | { readonly _tag: "Paired" }
+  | { readonly _tag: "Refused"; readonly message: string };
+
+/** Pairs this window once; the gateway refuses while any device other than a desktop is live. */
+export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
+  primary: DesktopGatewayPrimary,
+) {
+  const result = yield* Effect.promise(() => primary.bridge.rtcLocalBootstrap());
+  if (result._tag === "Refused") {
+    return {
+      _tag: "Refused",
+      message:
+        result.error === "devices_exist"
+          ? m(
+              msg(
+                "This window was removed from Sharing & access. It can pair again once no other devices are paired: revoke them from another device, then reopen F10 Code.",
+              ),
+            )
+          : m(msg("The local environment is still starting. Try again in a moment.")),
+    } satisfies LocalRtcBootstrapResult;
+  }
+  const peerConnection = RtcPeer.w3cPeerConnection();
+  if (Option.isNone(peerConnection)) {
+    return {
+      _tag: "Refused",
+      message: m(msg("This window cannot use WebRTC, which it needs to reach its environment.")),
+    } satisfies LocalRtcBootstrapResult;
+  }
+  // Lazy: platform.ts imports this module, and only the desktop's gateway mode needs it.
+  const { currentClientMetadata } = yield* Effect.promise(
+    () => import("../../connection/platform"),
+  );
+  const metadata = currentClientMetadata();
+  const socketUrl = new URL("wss://rtc.invalid/ws");
+  appendClientConnectionParams(socketUrl, metadata);
+  const paired = yield* pairLocal({
+    link: result.link,
+    signaling: makeLocalSignaling(primary.bridge),
+    query: new URL(appendOrchestrationProtocol(socketUrl.toString(), { http: false })).search.slice(
+      1,
+    ),
+    label: defaultDeviceLabel(metadata),
+  }).pipe(
+    Effect.provide(Layer.merge(RtcPeer.layerW3c(peerConnection.value), FetchHttpClient.layer)),
+  );
+  const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
+  yield* keyStore.put(KEY_STORE_ID, paired.keys);
+  yield* Effect.sync(() =>
+    window.localStorage.setItem(
+      PINS_STORAGE_KEY,
+      encodeStored({ environmentId: paired.environmentId, pins: paired.pins }),
+    ),
+  );
+  return { _tag: "Paired" } satisfies LocalRtcBootstrapResult;
+}, Effect.provide(RtcKeyStore.layer));
+
+export const forgetLocalRtc = Effect.gen(function* () {
+  yield* Effect.sync(() => {
+    try {
+      window.localStorage.removeItem(PINS_STORAGE_KEY);
+    } catch {}
+  });
+  const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
+  yield* keyStore.remove(KEY_STORE_ID).pipe(Effect.ignore);
+}).pipe(Effect.provide(RtcKeyStore.layer));

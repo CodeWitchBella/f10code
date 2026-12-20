@@ -23573,5 +23573,11 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "b37b04a5658fd3e7": "Esta janela da área de trabalho ainda não está pareada com o ambiente.",
+  "9d34c69060d89e59": "Esta janela da área de trabalho não está pareada com o ambiente.",
+  "64e0748e34ef6cb2": ["Não foi possível ler as chaves desta janela: ", ["cause"]],
+  "3e95e3c267e93a63": "Esta janela foi removida de “Compartilhamento e acesso”. Ela poderá ser pareada de novo quando não houver outros dispositivos pareados: revogue-os em outro dispositivo e abra o F10 Code novamente.",
+  "d3cde5baca6780af": "O ambiente local ainda está iniciando. Tente novamente em instantes.",
+  "424f82574a296365": "Esta janela não pode usar WebRTC, de que precisa para alcançar o ambiente."
 }

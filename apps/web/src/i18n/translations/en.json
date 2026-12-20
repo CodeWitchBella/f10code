@@ -23278,5 +23278,11 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "b37b04a5658fd3e7": "This desktop window is not paired with its environment yet.",
+  "9d34c69060d89e59": "This desktop window is not paired with its environment.",
+  "64e0748e34ef6cb2": ["Could not read this window's keys: ", ["cause"]],
+  "3e95e3c267e93a63": "This window was removed from Sharing & access. It can pair again once no other devices are paired: revoke them from another device, then reopen F10 Code.",
+  "d3cde5baca6780af": "The local environment is still starting. Try again in a moment.",
+  "424f82574a296365": "This window cannot use WebRTC, which it needs to reach its environment."
 }

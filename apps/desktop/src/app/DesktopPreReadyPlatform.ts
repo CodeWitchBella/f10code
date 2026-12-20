@@ -215,6 +215,7 @@ export const make = Effect.gen(function* () {
       if (disableFeatures !== null) {
         Electron.app.commandLine.appendSwitch("disable-features", disableFeatures);
       }
+      Electron.app.commandLine.appendSwitch(DesktopEarlyElectronStartup.WEBRTC_LOOPBACK_SWITCH);
     }
 
     return { linux, linuxPasswordStoreCommandLine };

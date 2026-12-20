@@ -100,6 +100,8 @@ import {
   addCliCommandToPath,
 } from "./methods/cliCommand.ts";
 
+import { rtcLocalBootstrap, rtcLocalSignal } from "./methods/rtcLocal.ts";
+
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
@@ -125,6 +127,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setLocalEnvironmentEnabled);
   yield* ipc.handle(getHostEnvironmentId);
   yield* ipc.handle(getLocalEnvironmentBearerToken);
+  yield* ipc.handle(rtcLocalSignal);
+  yield* ipc.handle(rtcLocalBootstrap);
 
   yield* ipc.handle(startFileDrag);
   yield* ipc.handle(restartAudioService);

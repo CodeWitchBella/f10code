@@ -50,6 +50,13 @@ import * as RtcKeyStore from "../rtc/rtcKeyStore";
 import * as RtcPeerLayer from "../rtc/rtcPeerLayer";
 import * as RtcServiceWorkerBridge from "../rtc/serviceWorkerBridge";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
+import {
+  forgetLocalRtc,
+  localRtcCredentials,
+  makeLocalSignaling,
+  readDesktopGatewayPrimary,
+  readStoredLocalRtc,
+} from "../environments/primary/localRtc";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
 import {
   readPrimaryEnvironmentTarget,
@@ -468,10 +475,25 @@ const layerCapabilities = Layer.effectContext(
       }),
     });
 
-    return Context.make(ClientCapabilities.AnalyticsDevice, analyticsDevice).pipe(
+    const base = Context.make(ClientCapabilities.AnalyticsDevice, analyticsDevice).pipe(
       Context.add(ClientCapabilities.PrimaryEnvironmentAuth, primaryAuth),
       Context.add(ClientCapabilities.ClientPresentation, presentation),
       Context.add(ClientCapabilities.SshEnvironmentGateway, ssh),
+    );
+    const gatewayPrimary = readDesktopGatewayPrimary();
+    if (gatewayPrimary === null) return base;
+    return Context.add(
+      base,
+      ClientCapabilities.PrimaryEnvironmentRtc,
+      ClientCapabilities.PrimaryEnvironmentRtc.of({
+        credentials: localRtcCredentials,
+        signaling: makeLocalSignaling(gatewayPrimary.bridge),
+        onDialError: (error) => {
+          if (error.reason !== "refused" || error.refusal !== "revoked") return;
+          // Revoked in Sharing & access: drop the dead keys so the auth gate pairs again, or says why not.
+          void Effect.runPromise(forgetLocalRtc).finally(() => window.location.reload());
+        },
+      }),
     );
   }),
 );
@@ -479,6 +501,24 @@ const layerCapabilities = Layer.effectContext(
 const loadPrimaryConnectionRegistration = Effect.fn(
   "web.connectionPlatform.loadPrimaryConnectionRegistration",
 )(function* (resolved: PrimaryEnvironmentTarget) {
+  const gatewayPrimary = readDesktopGatewayPrimary();
+  if (gatewayPrimary !== null) {
+    const stored = readStoredLocalRtc();
+    if (stored === null) {
+      return yield* new ConnectionTransientError({
+        reason: "endpoint-unavailable",
+        detail: m(msg("This desktop window is not paired with its environment yet.")),
+      });
+    }
+    return new PrimaryConnectionRegistration({
+      target: new PrimaryConnectionTarget({
+        environmentId: stored.environmentId,
+        label: gatewayPrimary.entry.label,
+        httpBaseUrl: resolved.target.httpBaseUrl,
+        wsBaseUrl: resolved.target.wsBaseUrl,
+      }),
+    });
+  }
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: resolved.target.httpBaseUrl,
   }).pipe(
@@ -710,7 +750,7 @@ const layerPlatformConnectionSource = Layer.effect(
         });
       } else if (primaryTopologyRead.target !== null) {
         const primaryTarget = primaryTopologyRead.target;
-        const signature = `primary|${primaryTarget.target.httpBaseUrl}|${primaryTarget.target.wsBaseUrl}`;
+        const signature = `primary|${primaryTarget.target.httpBaseUrl}|${primaryTarget.target.wsBaseUrl}|${readStoredLocalRtc()?.environmentId ?? ""}`;
         const cached = previous.get(PRIMARY_LOCAL_ENVIRONMENT_ID);
         if (
           cached !== undefined &&
