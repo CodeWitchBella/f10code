@@ -31,16 +31,23 @@ case "$mode" in
   *) usage ;;
 esac
 
-# Paths over 1 GiB (the Android SDK) are cheaper to build than to fetch back. The JSON is keyed by
-# path (a list of them before Nix 2.19), with or without /nix/store/. Signed paths came from a cache.
-jq -r '
-  (if type == "array" then map({key: .path, value: .}) | from_entries else . end)
-  | to_entries[]
-  | select((.value.signatures // []) | length == 0)
-  | select((.value.narSize // 0) < 1073741824)
-  | "/nix/store/" + (.key | ltrimstr("/nix/store/"))
-  | select(endswith(".drv") | not)' "$work/info" | sort > "$work/unsigned"
-comm -13 "$work/before" "$work/unsigned" > "$work/new"
+# Candidates: not in `before`, unsigned (a signed path came from a cache), under 1 GiB (the Android
+# SDK is cheaper to build than to fetch back), not a .drv. A binary cache refuses a path whose
+# references it lacks, and one whose references aren't candidates (a script that calls nixpkgs'
+# bash) never gets there, so drop those, and what references them, until none are left. The JSON is
+# keyed by path (a list of them before Nix 2.19), with or without /nix/store/.
+jq -r --rawfile before "$work/before" '
+  def full: "/nix/store/" + ltrimstr("/nix/store/");
+  def closed: . as $c | with_entries(. as $e | select(($e.value.references // []) | map(full) | all(. == $e.key or $c[.] != null)));
+  ($before | split("\n") | map({key: ., value: true}) | from_entries) as $old
+  | (if type == "array" then map({key: .path, value: .}) | from_entries else . end)
+  | with_entries(.key |= full)
+  | with_entries(select(
+      (.value.signatures // []) | length == 0)
+      | select((.value.narSize // 0) < 1073741824)
+      | select(($old[.key] == null) and (.key | endswith(".drv") | not)))
+  | until((closed | length) == length; closed)
+  | keys[]' "$work/info" > "$work/new"
 echo "Pushing $(wc -l < "$work/new") store paths"
 [[ -s "$work/new" ]] || exit 0
 xargs -a "$work/new" nix copy --no-recursive \
