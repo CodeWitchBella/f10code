@@ -82,6 +82,11 @@ export const GATEWAY_WARNING_LABELS: Record<RtcGatewayWarning, Msg | string> = {
     "The server and the gateway are from different versions, so no device can connect. Run f10 update on the host.",
   ),
   policy_invalid: msg("The managed policy file could not be read, so remote devices are refused."),
+  ntfy_unreachable: msg("Remote access is down: the ntfy server cannot be reached."),
+  ntfy_unauthorized: msg("Remote access is down: ntfy rejected the token."),
+  ntfy_forbidden: msg("Remote access is down: the token lacks access to this topic prefix."),
+  ntfy_rate_limited: msg("Remote access is paused: ntfy's rate limit was hit. Wait a minute."),
+  ntfy_protocol: msg("Remote access is down: ntfy answered unexpectedly."),
 };
 
 export const GATEWAY_FENCE_LABELS: Record<RtcGatewayFenceLevel, Msg | string> = {

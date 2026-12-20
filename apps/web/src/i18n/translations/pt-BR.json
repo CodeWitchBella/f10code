@@ -8941,6 +8941,7 @@
   "584160a2f4e6cbc8": ["Não foi possível carregar a credencial principal do desktop: ", ["cause"]],
   "a35015b99f6767d7": "Ambientes SSH só estão disponíveis no app para desktop.",
   "56bf3393b6277ba5": ["Não foi possível desconectar o ambiente SSH: ", ["cause"]],
+  "b37b04a5658fd3e7": "Esta janela da área de trabalho ainda não está pareada com o ambiente.",
   "286aeaf4c29719a2": ["O backend local do desktop ", ["id"], " ainda não está pronto."],
   "e0481a08ad44c426": ["Não foi possível abrir o catálogo de conexões local: ", ["cause"]],
   "4a07bc71be027b42": ["Não foi possível ler o catálogo de conexões local: ", ["cause"]],
@@ -16791,6 +16792,7 @@
     },
     "."
   ],
+  "e262627bde9206cb": "Este dispositivo foi pareado sem permissão para ver o acesso, então as configurações de acesso remoto e os dispositivos ficam ocultos aqui.",
   "5efa21c55ba2ac54": "Esta conexão pode criar links de acesso, mas não pode ver os clientes autorizados.",
   "40335d08877bc746": "Aplicando…",
   "84fc63fcbcce915e": "Desativar o Tailscale HTTPS?",
@@ -17431,7 +17433,7 @@
   "bf146b49e3592927": [["device"], " revogado"],
   "9a5cbda6f54635b3": "Ele precisa de um novo link de pareamento para se conectar de novo.",
   "495adccdce09ec07": "Não foi possível revogar o dispositivo",
-  "0c1357def7d75583": "Revogar todos os outros dispositivos? Cada um vai precisar de um novo link de pareamento para se conectar de novo.\n\nIsso inclui o app de desktop do F10 Code no host. Ele não consegue se parear sozinho de novo enquanto este dispositivo continuar pareado: execute f10 pair no host ou abra nele um link criado aqui.",
+  "1a935309cd589430": "Revogar todos os outros dispositivos? Cada um precisará de um novo link de pareamento para se conectar de novo.\n\nIsso inclui o app de desktop F10 Code no host. Ele só se pareia de novo sozinho enquanto todos os dispositivos pareados forem desktops, então fica de fora enquanto este dispositivo estiver pareado. Para deixá-lo entrar de novo, revogue também este dispositivo ou execute f10-gateway revoke no host e depois reabra o F10 Code.",
   "8b7a217cbcc1f6a4": "Revogar todos os outros dispositivos? Cada um vai precisar de um novo link de pareamento para se conectar de novo.",
   "1ccfeb726c42a388": [
     [
@@ -18970,6 +18972,11 @@
   "e1d93276c02f18c6": "O servidor continua travando. Enquanto ele estiver fora do ar, nenhum dispositivo consegue se conectar: gerencie-os no host com f10-gateway devices e f10-gateway revoke.",
   "e725bcb460cdec9e": "O servidor e o gateway são de versões diferentes, então nenhum dispositivo consegue se conectar. Execute f10 update no host.",
   "764e43df42d43d0a": "Não foi possível ler o arquivo de política gerenciada, então dispositivos remotos são recusados.",
+  "be48716e5ee11ca9": "O acesso remoto está fora do ar: não é possível alcançar o servidor ntfy.",
+  "361ae09239a84810": "O acesso remoto está fora do ar: o ntfy rejeitou o token.",
+  "01a4b2b5ca295b82": "O acesso remoto está fora do ar: o token não tem acesso a este prefixo de tópico.",
+  "f7c72ed3c4a901d0": "O acesso remoto está pausado: o limite de requisições do ntfy foi atingido. Aguarde um minuto.",
+  "aa2286e0c827389f": "O acesso remoto está fora do ar: o ntfy respondeu de forma inesperada.",
   "cafb0e6aa3dde593": "Completo: o servidor roda nos próprios namespaces sob o Landlock.",
   "b87ffd94fa403064": "Sandbox do Flatpak, com regras do Landlock em volta do gateway.",
   "691761510f0b04c5": "Nenhum: o servidor roda sem isolamento (build de desenvolvimento).",
@@ -23420,6 +23427,12 @@
   "080ef65b235039f8": "Token de pareamento inválido. Verifique o token e tente novamente.",
   "eeb1387135b7fac1": "Tempo esgotado aguardando a sessão autenticada após a inicialização.",
   "aee0d3fc14ca731a": "Informe um token de pareamento para continuar.",
+  "5323bec4a9f85a32": "Esta janela foi removida de Compartilhamento e acesso de novo menos de um minuto depois de parear, então não se pareou sozinha de novo. Escolha Tentar novamente para pareá-la agora.",
+  "9d34c69060d89e59": "Esta janela da área de trabalho não está pareada com o ambiente.",
+  "64e0748e34ef6cb2": ["Não foi possível ler as chaves desta janela: ", ["cause"]],
+  "0b2c33c31370894b": "Esta janela foi removida de Compartilhamento e acesso. Ela só se pareia de novo enquanto todos os dispositivos pareados forem desktops: revogue os outros em outro dispositivo, ou no host com f10-gateway revoke, e depois reabra o F10 Code.",
+  "d3cde5baca6780af": "O ambiente local ainda está iniciando. Tente novamente em instantes.",
+  "424f82574a296365": "Esta janela não pode usar WebRTC, de que precisa para alcançar o ambiente.",
   "819c3ca502415a0b": "O ambiente local está desativado.",
   "79183ccad52902e4": "Entrada do terminal",
   "44d5235a44eca3e1": "Histórico de rolagem do terminal",
@@ -23573,11 +23586,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "b37b04a5658fd3e7": "Esta janela da área de trabalho ainda não está pareada com o ambiente.",
-  "9d34c69060d89e59": "Esta janela da área de trabalho não está pareada com o ambiente.",
-  "64e0748e34ef6cb2": ["Não foi possível ler as chaves desta janela: ", ["cause"]],
-  "3e95e3c267e93a63": "Esta janela foi removida de “Compartilhamento e acesso”. Ela poderá ser pareada de novo quando não houver outros dispositivos pareados: revogue-os em outro dispositivo e abra o F10 Code novamente.",
-  "d3cde5baca6780af": "O ambiente local ainda está iniciando. Tente novamente em instantes.",
-  "424f82574a296365": "Esta janela não pode usar WebRTC, de que precisa para alcançar o ambiente."
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

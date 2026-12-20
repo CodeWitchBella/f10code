@@ -8763,6 +8763,7 @@
   "584160a2f4e6cbc8": ["Could not load the desktop primary credential: ", ["cause"]],
   "a35015b99f6767d7": "SSH environments are only available in the desktop app.",
   "56bf3393b6277ba5": ["Could not disconnect the SSH environment: ", ["cause"]],
+  "b37b04a5658fd3e7": "This desktop window is not paired with its environment yet.",
   "286aeaf4c29719a2": ["Desktop-local backend ", ["id"], " is not ready yet."],
   "e0481a08ad44c426": ["Could not open the local connection catalog: ", ["cause"]],
   "4a07bc71be027b42": ["Could not read the local connection catalog: ", ["cause"]],
@@ -16571,6 +16572,7 @@
     },
     "."
   ],
+  "e262627bde9206cb": "This device was paired without permission to see access, so remote access settings and devices are hidden here.",
   "5efa21c55ba2ac54": "This connection can create access links but cannot view authorized clients.",
   "40335d08877bc746": "Applying…",
   "84fc63fcbcce915e": "Disable Tailscale HTTPS?",
@@ -17207,7 +17209,7 @@
   "bf146b49e3592927": [["device"], " revoked"],
   "9a5cbda6f54635b3": "It needs a new pairing link to connect again.",
   "495adccdce09ec07": "Could not revoke the device",
-  "0c1357def7d75583": "Revoke every other device? Each needs a new pairing link to connect again.\n\nThis includes the F10 Code desktop app on the host. It can't pair itself again while this device stays paired: run f10 pair on the host, or open a link from here in it.",
+  "1a935309cd589430": "Revoke every other device? Each needs a new pairing link to connect again.\n\nThis includes the F10 Code desktop app on the host. It pairs itself again only while every paired device is a desktop, so it stays out while this device is paired. To let it back in, revoke this device too, or run f10-gateway revoke on the host, then reopen F10 Code.",
   "8b7a217cbcc1f6a4": "Revoke every other device? Each needs a new pairing link to connect again.",
   "1ccfeb726c42a388": [
     [
@@ -18739,6 +18741,11 @@
   "e1d93276c02f18c6": "The server keeps crashing. While it is down, devices can't connect: manage them on the host with f10-gateway devices and f10-gateway revoke.",
   "e725bcb460cdec9e": "The server and the gateway are from different versions, so no device can connect. Run f10 update on the host.",
   "764e43df42d43d0a": "The managed policy file could not be read, so remote devices are refused.",
+  "be48716e5ee11ca9": "Remote access is down: the ntfy server cannot be reached.",
+  "361ae09239a84810": "Remote access is down: ntfy rejected the token.",
+  "01a4b2b5ca295b82": "Remote access is down: the token lacks access to this topic prefix.",
+  "f7c72ed3c4a901d0": "Remote access is paused: ntfy's rate limit was hit. Wait a minute.",
+  "aa2286e0c827389f": "Remote access is down: ntfy answered unexpectedly.",
   "cafb0e6aa3dde593": "Full: the server runs in its own namespaces under Landlock.",
   "b87ffd94fa403064": "Flatpak sandbox, with Landlock rules around the gateway.",
   "691761510f0b04c5": "None: the server runs without a fence (development build).",
@@ -23126,6 +23133,12 @@
   "080ef65b235039f8": "Invalid pairing token. Check the token and try again.",
   "eeb1387135b7fac1": "Timed out waiting for authenticated session after bootstrap.",
   "aee0d3fc14ca731a": "Enter a pairing token to continue.",
+  "5323bec4a9f85a32": "This window was removed from Sharing & access again within a minute of pairing, so it did not pair itself again. Try again to pair it now.",
+  "9d34c69060d89e59": "This desktop window is not paired with its environment.",
+  "64e0748e34ef6cb2": ["Could not read this window's keys: ", ["cause"]],
+  "0b2c33c31370894b": "This window was removed from Sharing & access. It pairs again only while every paired device is a desktop: revoke the others from another device, or on the host with f10-gateway revoke, then reopen F10 Code.",
+  "d3cde5baca6780af": "The local environment is still starting. Try again in a moment.",
+  "424f82574a296365": "This window cannot use WebRTC, which it needs to reach its environment.",
   "819c3ca502415a0b": "The local environment is disabled.",
   "79183ccad52902e4": "Terminal input",
   "44d5235a44eca3e1": "Terminal scrollback",
@@ -23278,11 +23291,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "b37b04a5658fd3e7": "This desktop window is not paired with its environment yet.",
-  "9d34c69060d89e59": "This desktop window is not paired with its environment.",
-  "64e0748e34ef6cb2": ["Could not read this window's keys: ", ["cause"]],
-  "3e95e3c267e93a63": "This window was removed from Sharing & access. It can pair again once no other devices are paired: revoke them from another device, then reopen F10 Code.",
-  "d3cde5baca6780af": "The local environment is still starting. Try again in a moment.",
-  "424f82574a296365": "This window cannot use WebRTC, which it needs to reach its environment."
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

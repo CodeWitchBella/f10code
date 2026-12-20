@@ -12,6 +12,7 @@ import {
   type DesktopBridge,
   type DesktopEnvironmentBootstrap,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -29,6 +30,10 @@ import * as RtcKeyStore from "../../rtc/rtcKeyStore";
  */
 const KEY_STORE_ID = "desktop-local:primary";
 const PINS_STORAGE_KEY = "f10:desktop-local-rtc";
+const PAIRED_AT_STORAGE_KEY = "f10:desktop-local-rtc-paired-at";
+const HOLD_STORAGE_KEY = "f10:desktop-local-rtc-hold";
+/** A revoke this soon after pairing stops the automatic re-pair, so a revoke loop can't reload forever. */
+export const LOCAL_RTC_REPAIR_GUARD_MS = 60_000;
 
 const StoredLocalRtc = Schema.Struct({
   environmentId: EnvironmentId,
@@ -110,7 +115,7 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
         result.error === "devices_exist"
           ? m(
               msg(
-                "This window was removed from Sharing & access. It can pair again once no other devices are paired: revoke them from another device, then reopen F10 Code.",
+                "This window was removed from Sharing & access. It pairs again only while every paired device is a desktop: revoke the others from another device, or on the host with f10-gateway revoke, then reopen F10 Code.",
               ),
             )
           : m(msg("The local environment is still starting. Try again in a moment.")),
@@ -142,12 +147,14 @@ export const bootstrapLocalRtc = Effect.fn("web.localRtc.bootstrap")(function* (
   );
   const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
   yield* keyStore.put(KEY_STORE_ID, paired.keys);
-  yield* Effect.sync(() =>
+  const pairedAt = yield* Clock.currentTimeMillis;
+  yield* Effect.sync(() => {
     window.localStorage.setItem(
       PINS_STORAGE_KEY,
       encodeStored({ environmentId: paired.environmentId, pins: paired.pins }),
-    ),
-  );
+    );
+    window.localStorage.setItem(PAIRED_AT_STORAGE_KEY, String(pairedAt));
+  });
   return { _tag: "Paired" } satisfies LocalRtcBootstrapResult;
 }, Effect.provide(RtcKeyStore.layer));
 
@@ -160,3 +167,24 @@ export const forgetLocalRtc = Effect.gen(function* () {
   const keyStore = yield* RtcClientKeyStore.RtcClientKeyStore;
   yield* keyStore.remove(KEY_STORE_ID).pipe(Effect.ignore);
 }).pipe(Effect.provide(RtcKeyStore.layer));
+
+/** Called on a revoke, before the reload: a revoke right after pairing holds the next automatic one. */
+export function noteLocalRtcRevoked(now = Date.now()): void {
+  try {
+    const pairedAt = Number(window.localStorage.getItem(PAIRED_AT_STORAGE_KEY) ?? Number.NaN);
+    if (now - pairedAt < LOCAL_RTC_REPAIR_GUARD_MS) {
+      window.localStorage.setItem(HOLD_STORAGE_KEY, "1");
+    }
+  } catch {}
+}
+
+/** True once after a held revoke; the next attempt (the user's click) pairs again. */
+export function takeLocalRtcHold(): boolean {
+  try {
+    const held = window.localStorage.getItem(HOLD_STORAGE_KEY) !== null;
+    window.localStorage.removeItem(HOLD_STORAGE_KEY);
+    return held;
+  } catch {
+    return false;
+  }
+}

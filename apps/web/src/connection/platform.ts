@@ -52,6 +52,7 @@ import * as RtcServiceWorkerBridge from "../rtc/serviceWorkerBridge";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import {
   forgetLocalRtc,
+  noteLocalRtcRevoked,
   localRtcCredentials,
   makeLocalSignaling,
   readDesktopGatewayPrimary,
@@ -491,6 +492,7 @@ const layerCapabilities = Layer.effectContext(
         onDialError: (error) => {
           if (error.reason !== "refused" || error.refusal !== "revoked") return;
           // Revoked in Sharing & access: drop the dead keys so the auth gate pairs again, or says why not.
+          noteLocalRtcRevoked();
           void Effect.runPromise(forgetLocalRtc).finally(() => window.location.reload());
         },
       }),
@@ -516,6 +518,7 @@ const loadPrimaryConnectionRegistration = Effect.fn(
         label: gatewayPrimary.entry.label,
         httpBaseUrl: resolved.target.httpBaseUrl,
         wsBaseUrl: resolved.target.wsBaseUrl,
+        gateway: true,
       }),
     });
   }

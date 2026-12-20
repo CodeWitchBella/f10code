@@ -8849,6 +8849,7 @@
   ],
   "a35015b99f6767d7": "SSH-miljöer finns bara i skrivbordsappen.",
   "56bf3393b6277ba5": ["Kunde inte koppla från SSH-miljön: ", ["cause"]],
+  "b37b04a5658fd3e7": "Det här skrivbordsfönstret är inte parkopplat med sin miljö än.",
   "286aeaf4c29719a2": ["Den lokala skrivbordsbackenden ", ["id"], " är inte redo än."],
   "e0481a08ad44c426": ["Kunde inte öppna den lokala anslutningskatalogen: ", ["cause"]],
   "4a07bc71be027b42": ["Kunde inte läsa den lokala anslutningskatalogen: ", ["cause"]],
@@ -16670,6 +16671,7 @@
     },
     "."
   ],
+  "e262627bde9206cb": "Den här enheten parkopplades utan behörighet att se åtkomst, så inställningar för fjärråtkomst och enheter döljs här.",
   "5efa21c55ba2ac54": "Den här anslutningen kan skapa åtkomstlänkar men kan inte visa auktoriserade klienter.",
   "40335d08877bc746": "Tillämpar…",
   "84fc63fcbcce915e": "Inaktivera Tailscale HTTPS?",
@@ -17301,7 +17303,7 @@
   "bf146b49e3592927": [["device"], " återkallad"],
   "9a5cbda6f54635b3": "Den behöver en ny parkopplingslänk för att ansluta igen.",
   "495adccdce09ec07": "Det gick inte att återkalla enheten",
-  "0c1357def7d75583": "Återkalla alla andra enheter? Var och en behöver en ny parkopplingslänk för att ansluta igen.\n\nDet gäller även F10 Code-skrivbordsappen på värden. Den kan inte parkoppla sig själv igen så länge den här enheten är parkopplad: kör f10 pair på värden eller öppna en länk härifrån i den.",
+  "1a935309cd589430": "Återkalla alla andra enheter? Var och en behöver en ny parkopplingslänk för att ansluta igen.\n\nDet gäller även skrivbordsappen F10 Code på värden. Den parkopplar sig själv igen bara så länge alla parkopplade enheter är skrivbordsdatorer, så den förblir utestängd medan den här enheten är parkopplad. För att släppa in den igen, återkalla även den här enheten eller kör f10-gateway revoke på värden, och öppna sedan F10 Code igen.",
   "8b7a217cbcc1f6a4": "Återkalla alla andra enheter? Var och en behöver en ny parkopplingslänk för att ansluta igen.",
   "1ccfeb726c42a388": [
     [
@@ -18829,6 +18831,11 @@
   "e1d93276c02f18c6": "Servern fortsätter att krascha. Medan den är nere kan inga enheter ansluta: hantera dem på värden med f10-gateway devices och f10-gateway revoke.",
   "e725bcb460cdec9e": "Servern och gatewayen är från olika versioner, så ingen enhet kan ansluta. Kör f10 update på värden.",
   "764e43df42d43d0a": "Den hanterade policyfilen gick inte att läsa, så fjärrenheter nekas.",
+  "be48716e5ee11ca9": "Fjärråtkomsten fungerar inte: ntfy-servern går inte att nå.",
+  "361ae09239a84810": "Fjärråtkomsten fungerar inte: ntfy avvisade token.",
+  "01a4b2b5ca295b82": "Fjärråtkomsten fungerar inte: token saknar åtkomst till det här ämnesprefixet.",
+  "f7c72ed3c4a901d0": "Fjärråtkomsten är pausad: ntfy:s hastighetsgräns nåddes. Vänta en minut.",
+  "aa2286e0c827389f": "Fjärråtkomsten fungerar inte: ntfy svarade oväntat.",
   "cafb0e6aa3dde593": "Fullständig: servern körs i egna namnrymder under Landlock.",
   "b87ffd94fa403064": "Flatpak-sandlåda, med Landlock-regler runt gatewayen.",
   "691761510f0b04c5": "Ingen: servern körs utan avgränsning (utvecklingsversion).",
@@ -23251,6 +23258,12 @@
   "080ef65b235039f8": "Ogiltig parkopplingstoken. Kontrollera token och försök igen.",
   "eeb1387135b7fac1": "Tidsgränsen överskreds i väntan på en autentiserad session efter uppstart.",
   "aee0d3fc14ca731a": "Ange en parkopplingstoken för att fortsätta.",
+  "5323bec4a9f85a32": "Det här fönstret togs bort från Delning och åtkomst igen inom en minut efter parkopplingen, så det parkopplade sig inte själv igen. Välj Försök igen för att parkoppla det nu.",
+  "9d34c69060d89e59": "Det här skrivbordsfönstret är inte parkopplat med sin miljö.",
+  "64e0748e34ef6cb2": ["Det gick inte att läsa det här fönstrets nycklar: ", ["cause"]],
+  "0b2c33c31370894b": "Det här fönstret togs bort från Delning och åtkomst. Det parkopplar sig igen bara så länge alla parkopplade enheter är skrivbordsdatorer: återkalla de andra från en annan enhet, eller på värden med f10-gateway revoke, och öppna sedan F10 Code igen.",
+  "d3cde5baca6780af": "Den lokala miljön startar fortfarande. Försök igen om en stund.",
+  "424f82574a296365": "Det här fönstret kan inte använda WebRTC, som det behöver för att nå sin miljö.",
   "819c3ca502415a0b": "Den lokala miljön är inaktiverad.",
   "79183ccad52902e4": "Terminalinmatning",
   "44d5235a44eca3e1": "Terminalens rullningshistorik",
@@ -23403,11 +23416,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "b37b04a5658fd3e7": "Det här skrivbordsfönstret är inte parkopplat med sin miljö än.",
-  "9d34c69060d89e59": "Det här skrivbordsfönstret är inte parkopplat med sin miljö.",
-  "64e0748e34ef6cb2": ["Det gick inte att läsa det här fönstrets nycklar: ", ["cause"]],
-  "3e95e3c267e93a63": "Det här fönstret togs bort från ”Delning och åtkomst”. Det kan parkopplas igen när inga andra enheter är parkopplade: återkalla dem från en annan enhet och öppna sedan F10 Code igen.",
-  "d3cde5baca6780af": "Den lokala miljön startar fortfarande. Försök igen om en stund.",
-  "424f82574a296365": "Det här fönstret kan inte använda WebRTC, som det behöver för att nå sin miljö."
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

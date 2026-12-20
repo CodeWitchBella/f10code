@@ -18,6 +18,8 @@ export class PrimaryConnectionTarget extends Schema.TaggedClass<PrimaryConnectio
     ...ConnectionTargetBase,
     httpBaseUrl: Schema.String,
     wsBaseUrl: Schema.String,
+    /** The desktop's own environment behind its f10-gateway, reached over the window's local RTC session. */
+    gateway: Schema.optional(Schema.Boolean),
   },
 ) {}
 
@@ -45,6 +47,17 @@ export class RtcConnectionTarget extends Schema.TaggedClass<RtcConnectionTarget>
     connectionId: Schema.String,
   },
 ) {}
+
+/**
+ * An f10-gateway fronts this environment: it alone grants access (over "f10-auth"), and Node's
+ * network exposure does nothing there.
+ */
+export function isGatewayTarget(target: ConnectionTarget): boolean {
+  return (
+    target._tag === "RtcConnectionTarget" ||
+    (target._tag === "PrimaryConnectionTarget" && target.gateway === true)
+  );
+}
 
 export const ConnectionTarget = Schema.Union([
   PrimaryConnectionTarget,

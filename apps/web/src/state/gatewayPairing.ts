@@ -1,17 +1,29 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import { isGatewayTarget } from "@t3tools/client-runtime/connection";
+import { AuthAccessWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { environmentPresentations } from "./presentation";
+import { readEnvironmentScope } from "./session";
 
-/**
- * A request to open "Pair a device" on Sharing & access: for one environment, or `"shown"` for
- * whichever the page shows. Spent when the dialog closes.
- */
-export const requestedGatewayPairingAtom = Atom.make<EnvironmentId | "shown" | null>(null).pipe(
+/** A request to open "Pair a device" on Sharing & access for one environment. Spent when the dialog closes. */
+export const requestedGatewayPairingAtom = Atom.make<EnvironmentId | null>(null).pipe(
   Atom.keepAlive,
   Atom.withLabel("settings:requested-gateway-pairing"),
 );
 
-export function requestGatewayPairing(target: EnvironmentId | "shown"): void {
+export function requestGatewayPairing(target: EnvironmentId): void {
   appAtomRegistry.set(requestedGatewayPairingAtom, target);
+}
+
+/** Connected gateway environments where this client may create pairing links. */
+export function readPairableGatewayEnvironments(): ReadonlyArray<EnvironmentId> {
+  return [...appAtomRegistry.get(environmentPresentations.presentationsAtom)]
+    .filter(
+      ([environmentId, presentation]) =>
+        isGatewayTarget(presentation.entry.target) &&
+        presentation.connection.phase === "connected" &&
+        readEnvironmentScope(environmentId, AuthAccessWriteScope),
+    )
+    .map(([environmentId]) => environmentId);
 }

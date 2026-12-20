@@ -33,7 +33,7 @@ import {
   type AddProjectRemoteSourceReadiness,
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { connectionStatusText } from "@t3tools/client-runtime/connection";
+import { connectionStatusText, isGatewayTarget } from "@t3tools/client-runtime/connection";
 import {
   canPreloadBrowsePath,
   createBrowseNavigationCoordinator,
@@ -2043,8 +2043,7 @@ function OpenCommandPaletteDialog(props: {
   // Environments reached through their gateway, which pairs and manages devices over f10-auth.
   const gatewayEnvironments = environments.filter(
     (environment) =>
-      environment.entry.target._tag === "RtcConnectionTarget" &&
-      environment.connection.phase === "connected",
+      isGatewayTarget(environment.entry.target) && environment.connection.phase === "connected",
   );
   const severalGateways = gatewayEnvironments.length > 1;
   for (const environment of gatewayEnvironments) {

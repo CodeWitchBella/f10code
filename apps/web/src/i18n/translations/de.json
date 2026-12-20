@@ -8937,6 +8937,7 @@
   ],
   "a35015b99f6767d7": "SSH-Umgebungen sind nur in der Desktop-App verfügbar.",
   "56bf3393b6277ba5": ["Die SSH-Umgebung konnte nicht getrennt werden: ", ["cause"]],
+  "b37b04a5658fd3e7": "Dieses Desktop-Fenster ist noch nicht mit seiner Umgebung gekoppelt.",
   "286aeaf4c29719a2": ["Das lokale Desktop-Backend ", ["id"], " ist noch nicht bereit."],
   "e0481a08ad44c426": ["Der lokale Verbindungskatalog konnte nicht geöffnet werden: ", ["cause"]],
   "4a07bc71be027b42": ["Der lokale Verbindungskatalog konnte nicht gelesen werden: ", ["cause"]],
@@ -16787,6 +16788,7 @@
     },
     "."
   ],
+  "e262627bde9206cb": "Dieses Gerät wurde ohne die Berechtigung gekoppelt, den Zugriff zu sehen, daher sind Fernzugriffseinstellungen und Geräte hier ausgeblendet.",
   "5efa21c55ba2ac54": "Diese Verbindung kann Zugriffslinks erstellen, aber keine autorisierten Clients anzeigen.",
   "40335d08877bc746": "Wird angewendet…",
   "84fc63fcbcce915e": "Tailscale HTTPS deaktivieren?",
@@ -17436,7 +17438,7 @@
   "bf146b49e3592927": [["device"], " widerrufen"],
   "9a5cbda6f54635b3": "Es braucht einen neuen Kopplungslink, um sich wieder zu verbinden.",
   "495adccdce09ec07": "Das Gerät konnte nicht widerrufen werden",
-  "0c1357def7d75583": "Alle anderen Geräte widerrufen? Jedes braucht einen neuen Kopplungslink, um sich wieder zu verbinden.\n\nDas betrifft auch die F10 Code Desktop-App auf dem Host. Sie kann sich nicht selbst neu koppeln, solange dieses Gerät gekoppelt bleibt: Führe f10 pair auf dem Host aus oder öffne dort einen Link von hier.",
+  "1a935309cd589430": "Alle anderen Geräte widerrufen? Jedes braucht einen neuen Kopplungslink, um sich wieder zu verbinden.\n\nDazu gehört auch die F10-Code-Desktop-App auf dem Host. Sie koppelt sich nur selbst neu, solange jedes gekoppelte Gerät ein Desktop ist, und bleibt daher draußen, solange dieses Gerät gekoppelt ist. Um sie wieder hereinzulassen, widerrufe auch dieses Gerät oder führe f10-gateway revoke auf dem Host aus und öffne dann F10 Code erneut.",
   "8b7a217cbcc1f6a4": "Alle anderen Geräte widerrufen? Jedes braucht einen neuen Kopplungslink, um sich wieder zu verbinden.",
   "1ccfeb726c42a388": [
     [
@@ -18965,6 +18967,11 @@
   "e1d93276c02f18c6": "Der Server stürzt immer wieder ab. Solange er nicht läuft, können sich keine Geräte verbinden: Verwalte sie auf dem Host mit f10-gateway devices und f10-gateway revoke.",
   "e725bcb460cdec9e": "Server und Gateway stammen aus verschiedenen Versionen, daher kann sich kein Gerät verbinden. Führe f10 update auf dem Host aus.",
   "764e43df42d43d0a": "Die verwaltete Richtliniendatei konnte nicht gelesen werden, daher werden entfernte Geräte abgelehnt.",
+  "be48716e5ee11ca9": "Fernzugriff ist ausgefallen: Der ntfy-Server ist nicht erreichbar.",
+  "361ae09239a84810": "Fernzugriff ist ausgefallen: ntfy hat das Token abgelehnt.",
+  "01a4b2b5ca295b82": "Fernzugriff ist ausgefallen: Das Token hat keinen Zugriff auf dieses Topic-Präfix.",
+  "f7c72ed3c4a901d0": "Fernzugriff ist pausiert: Das Ratenlimit von ntfy wurde erreicht. Warte eine Minute.",
+  "aa2286e0c827389f": "Fernzugriff ist ausgefallen: ntfy hat unerwartet geantwortet.",
   "cafb0e6aa3dde593": "Vollständig: Der Server läuft in eigenen Namespaces unter Landlock.",
   "b87ffd94fa403064": "Flatpak-Sandbox, mit Landlock-Regeln um das Gateway.",
   "691761510f0b04c5": "Keine: Der Server läuft ohne Abschirmung (Entwicklungsbuild).",
@@ -23441,6 +23448,12 @@
   "080ef65b235039f8": "Ungültiges Kopplungstoken. Prüfe das Token und versuch es erneut.",
   "eeb1387135b7fac1": "Zeitüberschreitung beim Warten auf eine authentifizierte Sitzung nach dem Bootstrap.",
   "aee0d3fc14ca731a": "Gib ein Kopplungstoken ein, um fortzufahren.",
+  "5323bec4a9f85a32": "Dieses Fenster wurde innerhalb einer Minute nach dem Koppeln erneut aus Freigabe & Zugriff entfernt und hat sich daher nicht selbst neu gekoppelt. Wähle „Erneut versuchen“, um es jetzt zu koppeln.",
+  "9d34c69060d89e59": "Dieses Desktop-Fenster ist nicht mit seiner Umgebung gekoppelt.",
+  "64e0748e34ef6cb2": ["Die Schlüssel dieses Fensters konnten nicht gelesen werden: ", ["cause"]],
+  "0b2c33c31370894b": "Dieses Fenster wurde aus Freigabe & Zugriff entfernt. Es koppelt sich nur neu, solange jedes gekoppelte Gerät ein Desktop ist: Widerrufe die anderen von einem anderen Gerät aus oder auf dem Host mit f10-gateway revoke und öffne dann F10 Code erneut.",
+  "d3cde5baca6780af": "Die lokale Umgebung startet noch. Versuch es gleich noch einmal.",
+  "424f82574a296365": "Dieses Fenster kann WebRTC nicht verwenden, das es braucht, um seine Umgebung zu erreichen.",
   "819c3ca502415a0b": "Die lokale Umgebung ist deaktiviert.",
   "79183ccad52902e4": "Terminal-Eingabe",
   "44d5235a44eca3e1": "Terminal-Verlauf",
@@ -23592,11 +23605,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "b37b04a5658fd3e7": "Dieses Desktop-Fenster ist noch nicht mit seiner Umgebung gekoppelt.",
-  "9d34c69060d89e59": "Dieses Desktop-Fenster ist nicht mit seiner Umgebung gekoppelt.",
-  "64e0748e34ef6cb2": ["Die Schlüssel dieses Fensters konnten nicht gelesen werden: ", ["cause"]],
-  "3e95e3c267e93a63": "Dieses Fenster wurde aus „Freigabe & Zugriff“ entfernt. Es kann sich erst wieder koppeln, wenn keine anderen Geräte gekoppelt sind: Widerrufe sie von einem anderen Gerät aus und öffne F10 Code dann erneut.",
-  "d3cde5baca6780af": "Die lokale Umgebung startet noch. Versuch es gleich noch einmal.",
-  "424f82574a296365": "Dieses Fenster kann WebRTC nicht verwenden, das es braucht, um seine Umgebung zu erreichen."
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }
