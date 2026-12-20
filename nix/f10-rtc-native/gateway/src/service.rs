@@ -21,8 +21,11 @@ pub const UNIT_FILE: &str = "f10code.service";
 /// Where the `f10code-server` package puts `f10-gateway` and `t3` (root-owned; its AppArmor
 /// profile is tied to this path, design §9.4).
 pub const DEB_DIR: &str = "/usr/lib/f10code-server";
-/// The launcher argument `ExecStart` ends with.
+/// The launcher argument `ExecStart` ends with on an archive install.
 const LAUNCHER_ARG: &str = "__service-launcher";
+/// The `.deb`'s unit runs the server itself: apt updates it, so there is no runtime for Node's
+/// service launcher to pick or trial-update (it would look in `<home>/runtime/versions`).
+const SERVE_ARG: &str = "serve";
 
 /// The launcher exits with this after its server child ends, instead of starting the next child
 /// on the same link: a link carries one Node, so the gateway restarts the launcher at once (no
@@ -62,7 +65,10 @@ pub struct UnitPlan {
     pub state: PathBuf,
     pub node_state: PathBuf,
     pub home: PathBuf,
+    /// `t3`, run as `t3 <node_arg>`.
     pub launcher: PathBuf,
+    /// [`LAUNCHER_ARG`], or [`SERVE_ARG`] for the `.deb`.
+    pub node_arg: &'static str,
     pub log: PathBuf,
     pub install_bin_dir: Option<PathBuf>,
 }
@@ -112,9 +118,18 @@ pub fn plan(
     command: &[OsString],
     install_bin_dir: Option<OsString>,
 ) -> Result<UnitPlan, ServiceError> {
-    let launcher = match command {
-        [launcher, arg] if arg == LAUNCHER_ARG && Path::new(launcher).is_absolute() => {
-            PathBuf::from(launcher)
+    let deb_t3 = Path::new(DEB_DIR).join("t3");
+    let deb = gateway.parent() == Some(Path::new(DEB_DIR));
+    let (launcher, node_arg) = match command {
+        [t3, arg] if deb && arg == SERVE_ARG && Path::new(t3) == deb_t3 => (deb_t3, SERVE_ARG),
+        [launcher, arg] if !deb && arg == LAUNCHER_ARG && Path::new(launcher).is_absolute() => {
+            (PathBuf::from(launcher), LAUNCHER_ARG)
+        }
+        _ if deb => {
+            return fail(format!(
+                "the package's service takes `-- {} {SERVE_ARG}`",
+                deb_t3.display()
+            ));
         }
         _ => {
             return fail(format!(
@@ -139,6 +154,7 @@ pub fn plan(
         home: home.to_owned(),
         node_state,
         launcher,
+        node_arg,
         install_bin_dir: install_bin_dir
             .map(PathBuf::from)
             .filter(|dir| dir.is_absolute()),
@@ -216,7 +232,8 @@ fn quoted(text: String) -> String {
     }
 }
 
-/// `ExecStart`'s argv: the gateway runs the launcher as Node with the link on fd 8.
+/// `ExecStart`'s argv: the gateway runs the launcher (the `.deb`: the server) as Node with the
+/// link on fd 8.
 pub fn exec_start(plan: &UnitPlan) -> Vec<&Path> {
     vec![
         &plan.gateway,
@@ -229,7 +246,7 @@ pub fn exec_start(plan: &UnitPlan) -> Vec<&Path> {
         &plan.node_state,
         Path::new("--"),
         &plan.launcher,
-        Path::new(LAUNCHER_ARG),
+        Path::new(plan.node_arg),
     ]
 }
 
@@ -337,7 +354,8 @@ fn require_user() -> Result<(), ServiceError> {
     Ok(())
 }
 
-/// Runs `f10-gateway service <action>`; `command` is install's `-- T3 __service-launcher`.
+/// Runs `f10-gateway service <action>`; `command` is install's `-- T3 __service-launcher` (the
+/// `.deb`: `-- /usr/lib/f10code-server/t3 serve`).
 pub fn run(
     action: Action,
     state: Option<PathBuf>,
@@ -456,6 +474,26 @@ mod tests {
             unit.contains("\nStandardOutput=append:/home/u/.f10/userdata/logs/boot-service.log\n")
         );
         assert!(unit.contains("\nKillMode=mixed\n"));
+    }
+
+    #[test]
+    fn deb_unit_runs_the_packaged_server_without_the_launcher() {
+        let state = Path::new("/home/u/.f10/gateway");
+        let gateway = Path::new(DEB_DIR).join("f10-gateway");
+        let plan = |command: &[&str]| plan(gateway.clone(), state, &os(command), None);
+        let unit = render(&plan(&["/usr/lib/f10code-server/t3", SERVE_ARG]).unwrap());
+        assert!(unit.contains(
+            "\nExecStart=/usr/lib/f10code-server/f10-gateway run --link-fd 8 \
+             --state /home/u/.f10/gateway --node-state /home/u/.f10/userdata \
+             -- /usr/lib/f10code-server/t3 serve\n"
+        ));
+        for command in [
+            &["/usr/lib/f10code-server/t3", LAUNCHER_ARG][..],
+            &["/home/u/.f10/runtime/versions/1.2.3/t3", SERVE_ARG],
+            &["/usr/lib/f10code-server/t3", SERVE_ARG, "--extra"],
+        ] {
+            assert!(plan(command).is_err(), "{command:?}");
+        }
     }
 
     #[test]
