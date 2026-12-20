@@ -107,7 +107,9 @@ check_build() {
   for arch in x64 arm64; do
     [[ -f "$dir/t3-$version-linux-$arch.tar.gz" ]] || die "$dir/t3-$version-linux-$arch.tar.gz is missing"
     # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
-    tar -tzf "$dir/t3-$version-linux-$arch.tar.gz" | grep -qE '^(\./)?[^/]+/f10-gateway$' ||
+    # grep reads the whole listing: with -q it would exit at the match and pipefail would see
+    # tar's SIGPIPE.
+    tar -tzf "$dir/t3-$version-linux-$arch.tar.gz" | grep -E '^(\./)?[^/]+/f10-gateway$' >/dev/null ||
       die "t3-$version-linux-$arch.tar.gz has no f10-gateway"
   done
   [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz >SHA256SUMS)
