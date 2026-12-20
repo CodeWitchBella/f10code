@@ -20,6 +20,7 @@ import {
 
 import { PrimaryEnvironmentHttpClient } from "./httpClient";
 import {
+  __resetLocalRtcHoldForTests,
   bootstrapLocalRtc,
   localRtcCredentials,
   takeLocalRtcHold,
@@ -447,4 +448,5 @@ export function __resetServerAuthBootstrapForTests() {
   bootstrapPromise = null;
   resolvedAuthenticatedGateState = null;
   explicitPairingRequested = false;
+  __resetLocalRtcHoldForTests();
 }

@@ -3,6 +3,7 @@ import {
   appendOrchestrationProtocol,
   ConnectionBlockedError,
   ConnectionTransientError,
+  PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import { localSignaling, pairLocal, RtcClientKeyStore, RtcPeer } from "@t3tools/client-runtime/rtc";
 import {
@@ -63,6 +64,14 @@ export function readDesktopGatewayPrimary(): DesktopGatewayPrimary | null {
     bridge: { rtcLocalSignal: bridge.rtcLocalSignal, rtcLocalBootstrap: bridge.rtcLocalBootstrap },
   };
 }
+
+/** The window's own environment under the gateway: `gateway` routes access to f10-auth. */
+export const desktopGatewayPrimaryTarget = (input: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly httpBaseUrl: string;
+  readonly wsBaseUrl: string;
+}) => new PrimaryConnectionTarget({ ...input, gateway: true });
 
 export function readStoredLocalRtc(): StoredLocalRtc | null {
   try {
@@ -178,6 +187,19 @@ export function noteLocalRtcRevoked(now = Date.now()): void {
   } catch {}
 }
 
+/** The primary broker's dial errors: revoked in Sharing & access drops the dead keys and reloads,
+ * so the auth gate pairs again, or says why not. */
+export function onLocalRtcDialError(error: {
+  readonly reason: string;
+  readonly refusal?: string | undefined;
+}): void {
+  if (error.reason !== "refused" || error.refusal !== "revoked") return;
+  noteLocalRtcRevoked();
+  void Effect.runPromise(forgetLocalRtc)
+    .catch(() => undefined)
+    .finally(() => window.location.reload());
+}
+
 let heldThisLoad: boolean | undefined;
 
 /**
@@ -193,4 +215,8 @@ export function takeLocalRtcHold(): boolean {
     heldThisLoad = false;
   }
   return heldThisLoad;
+}
+
+export function __resetLocalRtcHoldForTests() {
+  heldThisLoad = undefined;
 }
