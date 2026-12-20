@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# F10 Code's Flatpak: builds it from a release's .deb and server archive, and publishes it to
+# F10 Code's Flatpak: builds it from a release's unpacked desktop app and server archive, with the
+# pinned f10-gateway, and publishes it to
 # the signed OSTree repository f10code.app/flatpak/repo/ serves. CI runs this from
 # .github/workflows/f10-release.yml and f10-promote.yml.
 # Runbook: docs/operations/06_f10-release.md#flatpak.
@@ -13,9 +14,10 @@ Usage: scripts/f10-flatpak.sh <command>
                                 built tools are cached under
   tools                         Build the manifest's from-source tools into .flatpak-builder/,
                                 which CI caches; build does it itself when they're missing
-  build <deb> <server-archive> <nightly|stable> <out.tar>
+  build <unpacked.tar> <server-archive> <nightly|stable> <out.tar>
                                 Build the Flatpak of this architecture into an unsigned OSTree
-                                repository, tarred
+                                repository, tarred, from the release's unpacked Linux app
+                                (electron-builder's `dir` target, tarred) and server archive
   stage <dir> <version>         Put a stable build's tarred repositories (dir/*.tar) beside its
                                 staged release, for promotion to pick up
   publish <dir> <version> <nightly|stable>
@@ -32,10 +34,10 @@ F10_R2_* keys. publish needs F10_FLATPAK_GPG_PRIVATE_KEY, the repository's ASCII
 key without a passphrase, and reads the published repository from F10_SITE_URL (default
 https://f10code.app).
 
-On x86_64, build bundles the VM host binaries the published manifest of nix/ names (see
-scripts/f10-vm-host.ts): f10code.app's copies, or else nix/flake.nix's builds, checked against it.
-F10_PIN_REFERENCES holds `node scripts/f10-vm-host.ts list`'s output; build runs that itself when
-it is unset.
+build bundles f10-gateway for this architecture and its notices, and on x86_64 the VM host
+binaries, as the published manifest of nix/ names them (see scripts/f10-vm-host.ts): f10code.app's
+copies, or else nix/flake.nix's builds, checked against it. F10_PIN_REFERENCES holds
+`node scripts/f10-vm-host.ts list`'s output; build runs that itself when it is unset.
 EOF
 }
 
@@ -44,6 +46,8 @@ app_id=app.f10code.F10Code
 # The host VM broker runs these from the Flatpak's files, which the sandbox can't write.
 vm_binaries=(f10-vm-launch firecracker bwrap)
 vm_directory=libexec/f10-vm
+# The desktop starts its backend through it from here (DesktopBackendConfiguration.ts).
+gateway_directory=libexec/f10-gateway
 feed="${F10_FEED:-r2:${F10_R2_BUCKET:-f10code}}"
 feed="${feed%/}"
 site_url="${F10_SITE_URL:-https://f10code.app}"
@@ -147,32 +151,68 @@ cmd_tools() {
   run_builder --stop-at="$release_module" "$work/build" "$manifest"
 }
 
+# The desktop entry electron-builder used to write into the .deb, for the app id.
+desktop_entry() {
+  local name="F10 Code"
+  [[ "$1" == nightly ]] && name="F10 Code (Nightly)"
+  cat <<EOF
+[Desktop Entry]
+Name=$name
+Comment=Desktop GUI for coding agents
+Exec=f10code %U
+Terminal=false
+Type=Application
+Icon=$app_id
+StartupWMClass=$app_id
+MimeType=x-scheme-handler/f10code;x-scheme-handler/f10code-dev;
+Categories=Development;
+EOF
+}
+
 cmd_build() {
-  local deb="$1" archive="$2" branch="$3" out="$4" references name
-  local -A pins=()
+  local unpacked="$1" archive="$2" branch="$3" out="$4" references name gateway arch
+  local -A pins=() installed=()
   check_branch "$branch"
-  [[ -f "$deb" ]] || die "$deb is missing"
+  [[ -f "$unpacked" ]] || die "$unpacked is missing"
   [[ -f "$archive" ]] || die "$archive is missing"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   cp "$manifest" "$root/packaging/flatpak/f10code.sh" "$work/"
-  cp "$deb" "$work/f10code.deb"
+  cp "$unpacked" "$work/unpacked.tar"
   cp "$archive" "$work/server.tar.gz"
+  desktop_entry "$branch" >"$work/f10code.desktop"
+  cp "$root/apps/desktop/resources/linux/app.f10code.desktop.metainfo.xml" "$work/metainfo.xml"
+  if [[ "$branch" == nightly ]]; then
+    cp "$root/assets/f10-nightly/icon.svg" "$work/icon.svg"
+  else
+    cp "$root/assets/f10/icon.svg" "$work/icon.svg"
+  fi
+  arch="$(uname -m)"
+  references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-vm-host.ts list)}"
+  gateway=f10-gateway
+  [[ "$arch" == aarch64 ]] && gateway=f10-gateway-arm64
+  mkdir "$work/f10-gateway"
+  pins[$gateway]="$(pin_sha256 "$gateway" "$references")"
+  fetch_pinned "$gateway" "${pins[$gateway]}" "$work/f10-gateway/f10-gateway"
+  installed[$gateway]="$gateway_directory/f10-gateway"
+  pins[f10-gateway-notices]="$(pin_sha256 f10-gateway-notices "$references")"
+  fetch_pinned f10-gateway-notices "${pins[f10-gateway-notices]}" "$work/f10-gateway/NOTICES.txt"
+  installed[f10-gateway-notices]="$gateway_directory/NOTICES.txt"
   # The manifest builds them on x86_64 only (only-arches), as VMs run nowhere else.
   mkdir "$work/f10-vm"
-  if [[ "$(uname -m)" == x86_64 ]]; then
-    references="${F10_PIN_REFERENCES:-$(cd "$root" && node scripts/f10-vm-host.ts list)}"
+  if [[ "$arch" == x86_64 ]]; then
     for name in "${vm_binaries[@]}"; do
       pins[$name]="$(pin_sha256 "$name" "$references")"
       fetch_pinned "$name" "${pins[$name]}" "$work/f10-vm/$name"
+      installed[$name]="$vm_directory/$name"
     done
   fi
   install_deps >/dev/null
   run_builder --default-branch="$branch" --repo="$work/repo" "$work/build" "$work/$app_id.yml"
-  # The installed bytes, so nothing in the build (stripping, say) can change what the broker runs.
+  # The installed bytes, so nothing in the build (stripping, say) can change what runs.
   for name in "${!pins[@]}"; do
-    sha256sum --quiet -c - <<<"${pins[$name]}  $work/build/files/$vm_directory/$name" ||
-      die "/app/$vm_directory/$name is not the pinned ${pins[$name]}"
+    sha256sum --quiet -c - <<<"${pins[$name]}  $work/build/files/${installed[$name]}" ||
+      die "/app/${installed[$name]} is not the pinned ${pins[$name]}"
   done
   mkdir -p "$(dirname "$out")"
   # Not a bundle: build-bundle LZMA-compresses the whole app on one core, which took 8 minutes.

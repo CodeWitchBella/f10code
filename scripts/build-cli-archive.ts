@@ -593,6 +593,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
+  readonly gatewayDir: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -639,6 +640,19 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
+  // F10: beside `t3`, where f10-install.sh takes it from the verified archive (and the server
+  // `.deb` from the archive it repackages). Packaged Linux servers start only under it.
+  if (Option.isSome(input.gatewayDir)) {
+    for (const [from, to] of [
+      ["f10-gateway", "f10-gateway"],
+      ["NOTICES.txt", "f10-gateway-NOTICES.txt"],
+    ] as const) {
+      const source = path.join(input.gatewayDir.value, from);
+      yield* requireInput(source, "Stage f10-gateway and its NOTICES.txt from nix/flake.nix.");
+      yield* fs.copyFile(source, path.join(contentDir, to));
+    }
+    yield* fs.chmod(path.join(contentDir, "f10-gateway"), 0o755);
+  }
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -724,6 +738,12 @@ const command = Command.make(
     resourceMonitorDir: Flag.String("resource-monitor-dir").pipe(
       Flag.withDescription(
         "Directory laid out like dist/resource-monitor (defaults to apps/server/dist/resource-monitor).",
+      ),
+      Flag.optional,
+    ),
+    gatewayDir: Flag.String("gateway-dir").pipe(
+      Flag.withDescription(
+        "Linux: directory with f10-gateway and its NOTICES.txt for this architecture (nix/flake.nix f10-gateway{,-arm64}, f10-gateway-notices).",
       ),
       Flag.optional,
     ),

@@ -81,8 +81,8 @@ jobs:
           sudo apt-get install -y flatpak ostree
           scripts/f10-flatpak.sh publish-pending
 
-      # Promoted builds' launcher .debs wait in apt/pending/ until this succeeds; it lists them with
-      # the promoted release's app .debs in suite stable. A failure leaves the promotion done.
+      # Promoted builds' server and launcher .debs wait in apt/pending/ until this succeeds; it lists
+      # them in suite stable. A failure leaves the promotion done.
       - name: Publish apt
         if: ${{ !cancelled() && env.ACTION == 'promote' }}
         env:
