@@ -179,14 +179,19 @@ pub fn plan(
     Ok(plan)
 }
 
-/// [`plan`] for `install`: the state dir resolved (the unit names the real path, since `run`
-/// refuses a `--state` through a symlink, S14 review F5), and the gateway it names installed.
+/// [`plan`] for `install`: the state dir created (the `.deb` installs no `~/.f10/gateway`) and
+/// resolved (the unit names the real path, since `run` refuses a `--state` through a symlink,
+/// S14 review F5), and the gateway it names installed.
 pub fn install_plan(
     exe: &Path,
     state: &Path,
     command: &[OsString],
     install_bin_dir: Option<OsString>,
 ) -> Result<UnitPlan, ServiceError> {
+    if let Some(parent) = state.parent() {
+        fs::create_dir_all(parent).map_err(|e| io_fail("creating", parent, e))?;
+    }
+    crate::fence::private_dir(state).map_err(ServiceError)?;
     let state = fs::canonicalize(state).map_err(|e| io_fail("resolving", state, e))?;
     let gateway = unit_gateway(exe, &state);
     match fs::metadata(&gateway) {
@@ -605,6 +610,30 @@ mod tests {
         assert!(crate::fence::check_state_path(&plan.state).is_ok());
         let refused = crate::fence::check_state_path(&linked).unwrap_err();
         assert!(refused.contains("symbolic link"), "{refused}");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// S17 review F3: after `apt install f10code-server` no `~/.f10/gateway` exists yet.
+    #[test]
+    fn install_creates_a_missing_state_dir_and_refuses_a_linked_one() {
+        let base = std::env::temp_dir().join(format!("f10-gateway-fresh-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let deb_gateway = Path::new(DEB_DIR).join("f10-gateway");
+        let command = os(&[&format!("{DEB_DIR}/t3"), SERVE_ARG]);
+        let state = base.join("home/.f10/gateway");
+        // Fails later on the missing `.deb` gateway, after the state dir step.
+        let error = install_plan(&deb_gateway, &state, &command, None).unwrap_err();
+        assert!(error.0.contains("is not installed"), "{error}");
+        let meta = fs::symlink_metadata(&state).unwrap();
+        assert!(meta.is_dir());
+        assert_eq!(meta.permissions().mode() & 0o777, 0o700);
+
+        let elsewhere = base.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let linked = base.join("home/.f10/linked");
+        std::os::unix::fs::symlink(&elsewhere, &linked).unwrap();
+        let error = install_plan(&deb_gateway, &linked, &command, None).unwrap_err();
+        assert!(error.0.contains("not a directory of ours"), "{error}");
         fs::remove_dir_all(&base).unwrap();
     }
 

@@ -10,8 +10,9 @@
     url = "github:oxalica/rust-overlay/7fa794cf6ea35b7d64455be9972fdd967d5748d5";
     inputs.nixpkgs.follows = "nixpkgs";
   };
-  # RustSec advisories for the sandboxed audit of f10-rtc-native's Cargo.lock; `nix flake update
-  # advisory-db` bumps it. The `audit` app checks against the live database.
+  # RustSec advisories for the sandboxed audit of f10-rtc-native's Cargo.lock and the `audit` app's
+  # release gate; `nix flake update advisory-db` bumps it. Only `audit --live` (the weekly
+  # re-audit) fetches the current database.
   inputs.advisory-db = {
     url = "github:rustsec/advisory-db";
     flake = false;
@@ -677,6 +678,30 @@
         dontFixup = true;
       };
 
+      # The SPDX ids in the licences of the crates f10-gateway-notices covers, sorted, for the label
+      # third-party-licenses.config.json shows beside those notices.
+      gatewayLicenseIds = pkgs.stdenv.mkDerivation {
+        name = "f10-gateway-license-ids";
+        src = rtcNativeSrc;
+        cargoDeps = rtcNativeVendor;
+        nativeBuildInputs = [
+          rustGateway
+          pkgs.rustPlatform.cargoSetupHook
+        ];
+        env.CARGO_NET_OFFLINE = "true";
+        buildPhase = ''
+          export CARGO_HOME=$TMPDIR/cargo-home
+          mkdir -p "$CARGO_HOME"
+          for triple in ${gatewayX64.triple} ${gatewayArm64.triple}; do
+            cargo tree -p f10-gateway -e normal,no-proc-macro --target $triple --offline \
+              --prefix none --format '{l}'
+          done | grep -oE '[A-Za-z0-9.+-]+' | grep -vxE 'AND|OR|WITH' | LC_ALL=C sort -u |
+            paste -sd, | sed 's/,/, /g' > $out
+        '';
+        dontInstall = true;
+        dontFixup = true;
+      };
+
       # The gateway's tests (with and without `dev`), rustfmt, clippy, the DTLS grep and cargo-deny;
       # then the release binaries, arm64 under qemu-user: each starts, its `--version` has no `+dev`,
       # it refuses `run --dev` as an unknown flag (exit 2), it lacks the test hatch, and builds bit
@@ -732,9 +757,14 @@
               exit 1
             fi
             set +e
-            ${gateway} run --dev --link-fd 8 --state s --node-state n -- true 2>stderr
+            # A build that accepts --dev keeps restarting `true` instead of exiting.
+            timeout -k 5 20 ${gateway} run --dev --link-fd 8 --state s --node-state n -- true 2>stderr
             code=$?
             set -e
+            if [ $code = 124 ] || [ $code = 137 ]; then
+              echo "${gateway} accepted run --dev (still running after 20 s)" >&2
+              exit 1
+            fi
             if [ $code != 2 ] || ! grep -q 'unknown flag --dev' stderr; then
               cat stderr
               echo "${gateway} must refuse run --dev as an unknown flag (exit $code)" >&2
@@ -775,7 +805,8 @@
       # feature graph and fails if a bump ever links ring.
       auditIgnores = { };
       # Checks the binaries given against RustSec, from the dependency list cargo-auditable embeds
-      # (or a Cargo.lock given instead). A sandboxed check could not fetch the DB, so this is an app.
+      # (or a Cargo.lock given instead). An app, as binaries downloaded from deps/ are its input.
+      # Against the pinned advisory-db; `--live` first fetches the current one instead.
       audit = pkgs.writeShellApplication {
         name = "audit";
         runtimeInputs = [
@@ -783,6 +814,11 @@
           pkgs.binutils-unwrapped
         ];
         text = ''
+          db=(--db ${advisory-db} --no-fetch --stale)
+          if [[ "''${1:-}" == --live ]]; then
+            shift
+            db=()
+          fi
           rust=()
           locks=()
           for file in "$@"; do
@@ -799,12 +835,12 @@
             fi
           done
           if [ ''${#rust[@]} -gt 0 ]; then
-            cargo-audit audit ${
+            cargo-audit audit "''${db[@]}" ${
               lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
             } bin "''${rust[@]}"
           fi
           for lock in "''${locks[@]}"; do
-            cargo-audit audit ${
+            cargo-audit audit "''${db[@]}" ${
               lib.concatMapStringsSep " " (id: "--ignore ${id}") (lib.attrNames auditIgnores)
             } -f "$lock"
           done
@@ -838,6 +874,12 @@
         pkgs.runCommand "f10-gateway-notices-check" { } ''
           cmp ${f10-gateway-notices} ${../third-party-licenses/gateway/NOTICES.txt} || {
             echo "third-party-licenses/gateway/NOTICES.txt is stale: copy nix build ./nix#f10-gateway-notices there" >&2
+            exit 1
+          }
+          label="$(${lib.getExe pkgs.jq} -r '.customNotices[] | select(.noticeFile == "third-party-licenses/gateway/NOTICES.txt") | .license' \
+            ${../third-party-licenses.config.json})"
+          [ "$label" = "$(cat ${gatewayLicenseIds})" ] || {
+            echo "third-party-licenses.config.json labels the gateway's notices \"$label\"; set it to \"$(cat ${gatewayLicenseIds})\"" >&2
             exit 1
           }
           touch $out

@@ -57,13 +57,13 @@ Download from [GitHub Releases](https://github.com/pingdotgg/t3code/releases) or
 
 If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
 
-- **Linux AppImage**: `chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage` (x86_64 and ARM64). Update AUR packages via your AUR helper (`yay -Syu`).
+- **Arch Linux**: update AUR packages via your AUR helper (`yay -Syu`).
 - **Linux Flatpak**: F10 Code's desktop app for Linux (x86-64), from its own repository, with what the sandbox does and doesn't do: [Flatpak](./flatpak.md). F10 Code has no AppImage or desktop `.deb`.
 - **NixOS / Home Manager**: Add `pkgs.t3code` to `environment.systemPackages` or `home.packages` (`t3code-desktop` launches the app; `t3` is included). Update via Nix rather than the in-app updater.
 
 ### Debian and Ubuntu
 
-On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, F10 Code's apt repository has the server as a system service, `f10code-server`, for a machine you reach from F10 Code's apps. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher` (x86-64).
+On Debian 13 and Ubuntu 26.04 or newer, on x86-64 and ARM64, F10 Code's apt repository has the server, `f10code-server`, for a machine you reach from F10 Code's apps. It doesn't start on its own: run `f10 service install` as the user it should run as, which starts it as that user's systemd user service. `sudo apt upgrade` updates it; it doesn't update itself. The desktop app is the [Flatpak](./flatpak.md). The repository also has the launcher [VM threads](./vm-threads.md#isolated-vms-on-ubuntu) need on Ubuntu, `f10code-vm-launcher` (x86-64).
 
 ```bash
 sudo install -d /usr/share/keyrings
@@ -81,6 +81,17 @@ sudo apt update && sudo apt install f10code-server
 For the Nightly track, use `Suites: nightly`. Nightly versions sort above the Stable release they lead up to, so to go back from Nightly to Stable, switch the suite, run `sudo apt update`, then either wait for the next Stable release or downgrade with `sudo apt install --allow-downgrades f10code-server=<version>` (add `f10code-vm-launcher=<version>` if you have the VM launcher), where `apt policy f10code-server` lists the versions.
 
 The repository used to have the desktop app as the `f10code` package. It gets no more updates: remove it with `sudo apt remove f10code` and install the [Flatpak](./flatpak.md).
+
+### What the Linux server's fence changes
+
+F10 Code's server on Linux (`f10code-server`, or the archive from `install.sh`) starts only under its gateway, `f10-gateway`, which runs it in its own user, network and mount namespaces. Remote apps reach it only through the gateway. Things to know:
+
+- **Agents can't use some host tools.** `sudo`, `ping`, rootless `podman` and `fusermount` (sshfs, AppImages) fail inside the server. Agents also can't add systemd user units by writing them to `~/.config/systemd` or `~/.local/share/systemd/user`, which are read-only to the server.
+- **Real paths only.** The gateway refuses to start when the path of its state folder (`~/.f10/gateway`, or `gateway` in your `T3CODE_HOME`) goes through a symbolic link, and names the real path to use. If `~/.config`, `~/.config/systemd` or another systemd unit folder is a symbolic link (a dotfile manager's, say), the server still starts, but `f10-gateway status` shows the warning `fence_linked_dir`: the server could swap that link to add a unit.
+- **On Ubuntu, the package lifts a restriction for every user.** Ubuntu lets unprivileged programs create user namespaces only under an AppArmor profile that allows it. `f10code-server` installs one for `/usr/lib/f10code-server/f10-gateway`, and anything that program starts inherits it. So once the package is installed, any local user can create user namespaces through it.
+- **Webhook tasks get no deliveries.** The server listens only inside its fence, and the gateway doesn't forward webhooks yet, so a task started by a webhook never receives one.
+- **Fedora: a crash can leave pasta running.** If the gateway is killed or crashes outside its systemd service, its `pasta` network helper keeps running until the gateway starts again, which stops it.
+- **Old desktop installs stop updating.** AppImages and the old `f10code` desktop `.deb` get no more updates. An AppImage shows an update error on every check (`ERR_UPDATER_NO_FILES_PROVIDED`). Move to the [Flatpak](./flatpak.md).
 
 ### The `t3` command
 

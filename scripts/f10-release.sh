@@ -106,6 +106,9 @@ check_build() {
   local dir="$1" version="$2" arch
   for arch in x64 arm64; do
     [[ -f "$dir/t3-$version-linux-$arch.tar.gz" ]] || die "$dir/t3-$version-linux-$arch.tar.gz is missing"
+    # A packaged server starts only under the f10-gateway beside it (install.sh installs it).
+    tar -tzf "$dir/t3-$version-linux-$arch.tar.gz" | grep -qE '^(\./)?[^/]+/f10-gateway$' ||
+      die "t3-$version-linux-$arch.tar.gz has no f10-gateway"
   done
   [[ -f "$dir/SHA256SUMS" ]] || (cd "$dir" && sha256sum t3-*.tar.gz >SHA256SUMS)
   (cd "$dir" && sha256sum --quiet -c SHA256SUMS) || die "$dir/SHA256SUMS does not match its archives"
@@ -116,7 +119,8 @@ feeds() { printf '%s\n' "$1-linux.yml" "$1-linux-arm64.yml"; }
 # One feed per track and architecture, which install.sh and servers read (`version:`, and
 # `databaseMigration:`: the highest migration the build's server knows, so a database a newer build
 # migrated never moves to one that cannot open it). electron-builder wrote them with the AppImage
-# before; an AppImage still installed finds no file to update to and stays where it is.
+# before; an AppImage still installed reads the newer version, finds no file in the feed and shows
+# an updater error (ERR_UPDATER_NO_FILES_PROVIDED) on each check (accepted, DECISIONS round 13).
 write_feeds() {
   local dir="$1" version="$2" sha="$3" channel="$4" head yml
   head="$(git ls-tree --name-only "$sha" apps/server/src/persistence/Migrations/ |

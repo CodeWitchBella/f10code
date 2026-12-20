@@ -47,10 +47,13 @@ const build = Effect.fn("vmHost.build")(function* (input: { readonly out: string
   const root = yield* repositoryRoot;
   const files = yield* buildHostFiles(out, PUBLISHED_FILE_NAMES);
   yield* checkHostFiles;
-  yield* auditHostFiles([
-    ...AUDITED.map((name) => path.join(out, name)),
-    ...AUDITED_LOCKFILES.map((file) => path.join(root, file)),
-  ]);
+  yield* auditHostFiles(
+    [
+      ...AUDITED.map((name) => path.join(out, name)),
+      ...AUDITED_LOCKFILES.map((file) => path.join(root, file)),
+    ],
+    { live: false },
+  );
   const runUrl =
     env.GITHUB_RUN_ID && env.GITHUB_REPOSITORY
       ? `${env.GITHUB_SERVER_URL ?? "https://github.com"}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
@@ -86,8 +89,10 @@ const manifestFlag = Flag.String("manifest").pipe(
   Flag.optional,
 );
 
-// The published binaries, so a new advisory fails the scheduled run too.
-const auditPublished = Effect.fn("vmHost.auditPublished")(function* () {
+// The published binaries, so a new advisory fails the weekly run (`live`) too.
+const auditPublished = Effect.fn("vmHost.auditPublished")(function* (input: {
+  readonly live: boolean;
+}) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
@@ -102,7 +107,10 @@ const auditPublished = Effect.fn("vmHost.auditPublished")(function* () {
     }),
   );
   const root = yield* repositoryRoot;
-  yield* auditHostFiles([...downloaded, ...AUDITED_LOCKFILES.map((file) => path.join(root, file))]);
+  yield* auditHostFiles(
+    [...downloaded, ...AUDITED_LOCKFILES.map((file) => path.join(root, file))],
+    { live: input.live },
+  );
   yield* checkHostFiles;
 }, Effect.scoped);
 
@@ -138,7 +146,15 @@ const command = Command.make("f10-vm-host").pipe(
         "Print the bucket key of each host file, one per line, for a release's artifacts.json.",
       ),
     ),
-    Command.make("audit", {}, auditPublished).pipe(
+    Command.make(
+      "audit",
+      {
+        live: Flag.Boolean("live").pipe(
+          Flag.withDescription("Fetch the current RustSec database instead of the pinned one."),
+        ),
+      },
+      auditPublished,
+    ).pipe(
       Command.withDescription(
         "Audit the published Firecracker, launcher and gateways and the RTC workspace's Cargo.lock, and run the flake's checks.",
       ),

@@ -214,6 +214,7 @@ jobs:
       rust_target: x86_64-unknown-linux-gnu
       resource_key: linux-x64
       cli_archive: true
+      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
 
   desktop_arm64:
     name: Linux arm64
@@ -236,6 +237,7 @@ jobs:
       rust_target: aarch64-unknown-linux-gnu
       resource_key: linux-arm64
       cli_archive: true
+      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
       desktop_artifact: false
 
   # The build downloads third-party files from f10code.app/deps/ at runtime, so they go up first.
@@ -263,6 +265,7 @@ jobs:
     uses: ./.github/workflows/f10-vm-host.yml
     with:
       ref: ${{ needs.preflight.outputs.sha }}
+      release: true
     # Without it, the called job's f10-release environment secrets come through empty.
     secrets: inherit
 

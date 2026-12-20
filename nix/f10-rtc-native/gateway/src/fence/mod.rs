@@ -111,7 +111,7 @@ fn runtime_base(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
 
 /// `dir` exists as a real directory of ours with mode 0700: created if missing, refused if it is
 /// a symlink or someone else's.
-fn private_dir(dir: &Path) -> Result<(), String> {
+pub(crate) fn private_dir(dir: &Path) -> Result<(), String> {
     use std::os::unix::fs::MetadataExt;
 
     let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", dir.display());

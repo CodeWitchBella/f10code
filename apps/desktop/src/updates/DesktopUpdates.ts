@@ -379,7 +379,6 @@ function getAutoUpdateDisabledReason(args: {
   if (args.disabledByEnv) {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
-  // The Flatpak unpacks the .deb, so it carries the .deb's package-type marker too.
   if (args.isFlatpak) {
     return "This Flatpak updates through Flatpak: run flatpak update.";
   }

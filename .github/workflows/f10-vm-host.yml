@@ -6,9 +6,10 @@ name: F10 host files
 # change to nix/, and publishes each at f10code.app/deps/<sha256>/<name>, with their manifest at
 # f10code.app/vm/host/<nixHash>/ (the path predates the RTC files). Release bundles carry the
 # manifest, so f10-release.yml runs this before bundling; the server archive, the Flatpak and the
-# server .deb take the gateway from it, and the mobile app pins its library files from it. The
-# weekly run audits the published binaries and the RTC workspace's Cargo.lock, and reruns the
-# flake's checks.
+# server .deb take the gateway from it, and the mobile app pins its library files from it. A
+# release run whose nix/ is already published still reruns the flake's checks (the gateway's
+# notices live outside nix/) and audits the published binaries against the pinned RustSec
+# database; the weekly run audits them against the current one.
 # Runbook: docs/operations/06_f10-release.md.
 
 on:
@@ -28,6 +29,10 @@ on:
         description: Commit whose host files to build
         type: string
         default: ""
+      release:
+        description: Called by f10-release.yml, which publishes what this checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -74,13 +79,13 @@ jobs:
           esac
 
       - name: Setup dependencies
-        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule'
+        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule' || inputs.release
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=@t3tools/scripts...
 
       - name: Install Nix
-        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule'
+        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule' || inputs.release
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       # Fails on a failed flake check or a RustSec advisory before anything goes up.
@@ -89,7 +94,11 @@ jobs:
         run: node scripts/f10-vm-host.ts build --out "$RUNNER_TEMP/host"
 
       - name: Audit the published binaries
-        if: steps.check.outputs.published == 'true' && github.event_name == 'schedule'
+        if: steps.check.outputs.published == 'true' && github.event_name == 'schedule' && !inputs.release
+        run: node scripts/f10-vm-host.ts audit --live
+
+      - name: Check and audit the published binaries for this release
+        if: steps.check.outputs.published == 'true' && inputs.release
         run: node scripts/f10-vm-host.ts audit
 
       # Ubuntu's rclone 1.60 gets 501s from R2 and does not retry rcat.

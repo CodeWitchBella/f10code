@@ -58,6 +58,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 version="${T3CODE_VERSION:-}"
+pinned_version="$version"
 if [ -z "$version" ]; then
   step "Finding the newest release..."
   if ! fetch "${base_url}/${feed}" "$work/feed"; then
@@ -92,6 +93,13 @@ fetch "${base_url}/v${version}/${archive}" "$work/${archive}" || fail "could not
 # nothing the server can write (the staging dir below included) is ever copied there. Only this
 # installer (and later a signed self-update) replaces it.
 gateway_member="$(tar -tzf "$work/${archive}" | grep -E '^(\./)?[^/]+/f10-gateway$' | head -n 1 || true)"
+# Every release from the feed carries one (f10-release.sh refuses to publish without it); a server
+# without one won't start. Only a T3CODE_VERSION from before f10-gateway installs without it.
+if [ -z "$gateway_member" ]; then
+  [ -n "$pinned_version" ] ||
+    fail "${archive} has no f10-gateway, which the server needs to start, so it can't be installed"
+  step "${archive} has no f10-gateway (a release from before it); installing without it."
+fi
 gateway_bin="${home_dir}/gateway/bin"
 gateway_tmp=""
 if [ -n "$gateway_member" ]; then
