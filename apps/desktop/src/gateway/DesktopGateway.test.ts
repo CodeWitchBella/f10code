@@ -165,6 +165,11 @@ describe("DesktopGatewayParent", () => {
         _tag: "Refused",
         error: "devices_exist",
       });
+
+      // Over the gateway's cap: refused here, so the gateway never sees it and keeps running.
+      assert.isNull(yield* parent.signal("f10-in-x", "a".repeat(MAX_PARENT_FRAME)));
+      assert.equal(yield* Queue.size(toGateway), 0);
+      assert.isTrue(yield* parent.attached);
     }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 

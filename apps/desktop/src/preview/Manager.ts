@@ -75,6 +75,7 @@ import {
 } from "../ipc/channels.ts";
 import * as DesktopBrowserHost from "./DesktopBrowserHost.ts";
 import { flattenBitmapOntoWhite } from "./flattenOntoWhite.ts";
+import { restrictGuestWebRtc } from "./guestWebRtc.ts";
 import * as PreviewPasskeys from "./Passkeys.ts";
 import * as BrowserSession from "./BrowserSession.ts";
 import {
@@ -1647,6 +1648,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     };
     // Popups inherit Electron's unrestricted window handler; block nested popups to bound the chain.
     const windowCreated = (window: Electron.BrowserWindow): void => {
+      restrictGuestWebRtc(window.webContents);
       window.webContents.setIgnoreMenuShortcuts(true);
       window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       window.webContents.on("before-input-event", (_event, input) => {
@@ -2204,6 +2206,9 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     wc: Electron.WebContents,
   ) {
     const webContentsId = wc.id;
+    yield* attempt({ operation: "prepareWebview.restrictWebRtc", webContentsId }, () =>
+      restrictGuestWebRtc(wc),
+    ).pipe(Effect.ignore);
     // A guest can start playing before registration associates it with a visible tab.
     yield* attempt({ operation: "prepareWebview.muteAudio", webContentsId }, () =>
       wc.setAudioMuted(true),

@@ -11,6 +11,7 @@ import {
   WEBRTC_MDNS_FEATURE,
 } from "./DesktopEarlyElectronStartup.ts";
 import { grantsMainWindowPermission } from "../window/mainWindowPermissions.ts";
+import { GUEST_WEBRTC_IP_HANDLING_POLICY, restrictGuestWebRtc } from "../preview/guestWebRtc.ts";
 
 const srcDir = NodePath.dirname(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)));
 
@@ -50,6 +51,25 @@ describe("the window's local WebRTC", () => {
     assert.deepEqual(
       checkers.map((path) => NodePath.relative(srcDir, path)),
       ["preview/BrowserSession.ts"],
+    );
+  });
+
+  // Those switches are process-wide: Browser-panel pages must not read local addresses from ICE.
+  it("keeps local IPs out of Browser-panel pages and their popups", () => {
+    const policies: Array<string> = [];
+    restrictGuestWebRtc({
+      setWebRTCIPHandlingPolicy: (policy) => {
+        policies.push(policy);
+      },
+    });
+    assert.deepEqual(policies, ["default_public_interface_only"]);
+    assert.equal(GUEST_WEBRTC_IP_HANDLING_POLICY, "default_public_interface_only");
+    const manager = NodeFS.readFileSync(NodePath.join(srcDir, "preview/Manager.ts"), "utf8");
+    // Every guest (`prepareWebview`, on did-attach-webview) and every guest popup (`windowCreated`).
+    assert.match(manager, /prepareWebview[\s\S]{0,400}restrictGuestWebRtc\(wc\)/);
+    assert.match(
+      manager,
+      /windowCreated = [\s\S]{0,120}restrictGuestWebRtc\(window\.webContents\)/,
     );
   });
 });
