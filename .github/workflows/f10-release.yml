@@ -124,8 +124,8 @@ jobs:
           install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 
       # The server bundle carries the host files' manifest (apps/server/vite.config.ts), and the
-      # archive, Flatpak and .debs take f10-gateway from it. Without it a build downloads no VM image
-      # and ships no gateway, which only a run that doesn't publish may do.
+      # archive, Flatpak and .debs take f10-gateway from it. Without it a build downloads no VM image,
+      # and the Linux archive jobs fail (an archive without f10-gateway can't be smoke-tested).
       - name: Fetch the host files' manifest
         env:
           PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
@@ -214,7 +214,6 @@ jobs:
       rust_target: x86_64-unknown-linux-gnu
       resource_key: linux-x64
       cli_archive: true
-      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
 
   desktop_arm64:
     name: Linux arm64
@@ -237,7 +236,6 @@ jobs:
       rust_target: aarch64-unknown-linux-gnu
       resource_key: linux-arm64
       cli_archive: true
-      publish: ${{ github.event_name == 'schedule' || inputs.publish }}
       desktop_artifact: false
 
   # The build downloads third-party files from f10code.app/deps/ at runtime, so they go up first.
