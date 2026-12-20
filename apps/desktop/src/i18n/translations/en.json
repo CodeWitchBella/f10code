@@ -11,8 +11,8 @@
     ", which the sandbox can't read. Threads and terminals on your computer are gone here; this app runs agents only in VM threads."
   ],
   "9e9176b5199facb6": "Sign in to Claude again. Your Claude settings, MCP servers and skills from your computer don't carry over either.",
-  "c024b0c2f42a3d2f": [
-    "For threads on your computer and your earlier data, install the T3 Code server on this computer (the f10code-server package, or install.sh), which uses ",
+  "c2b2f5465bba5508": [
+    "For threads on your computer and your earlier data, install the F10 Code server on this computer (the f10code-server package, or install.sh), which uses ",
     ["home"],
     ", and add it here as a remote environment."
   ],

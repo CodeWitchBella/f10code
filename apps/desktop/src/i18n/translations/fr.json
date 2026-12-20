@@ -11,8 +11,8 @@
     ", que le bac à sable ne peut pas lire. Les fils et terminaux sur votre ordinateur ne sont plus disponibles ici ; cette app n'exécute les agents que dans des fils de VM."
   ],
   "9e9176b5199facb6": "Reconnectez-vous à Claude. Vos réglages Claude, serveurs MCP et skills de votre ordinateur ne sont pas repris non plus.",
-  "c024b0c2f42a3d2f": [
-    "Pour les fils sur votre ordinateur et vos anciennes données, installez le serveur T3 Code sur cet ordinateur (le paquet f10code-server ou install.sh), qui utilise ",
+  "c2b2f5465bba5508": [
+    "Pour les fils sur votre ordinateur et vos anciennes données, installez le serveur F10 Code sur cet ordinateur (le paquet f10code-server ou install.sh), qui utilise ",
     ["home"],
     ", puis ajoutez-le ici comme environnement distant."
   ],
