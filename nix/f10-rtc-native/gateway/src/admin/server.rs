@@ -1,11 +1,11 @@
 //! The admin socket's listener, polled by the run loop. It lives in the `0700` state dir, so
 //! only our uid can reach it; every connection's `SO_PEERCRED` uid must equal ours all the same.
+//! Then the connection's first line must be the admin token ([`super::write_token`]): a peer
+//! that can't read `<S>` is closed without a word, whatever its process tree (S14 review F1).
 //! A same-uid process inside Node's process tree (an agent's terminal) is refused too, best
-//! effort: the fence is the real boundary (S14: the server fence's mount namespace hides `<S>`
-//! from Node, Flatpak's Landlock profile does). Unfenced (dev, `none`) this only keeps an agent
-//! from minting credentials by accident (r5 P11); a process that leaves the tree (`setsid`,
-//! `systemd-run --user`) is not seen as Node's, and such a process can also hold all
-//! [`MAX_CONNECTIONS`] slots for [`REQUEST_TIMEOUT`] each.
+//! effort: unfenced (dev, `none`) this only keeps an agent from minting credentials by accident
+//! (r5 P11). A process that connects can hold one of [`MAX_CONNECTIONS`] slots for
+//! [`REQUEST_TIMEOUT`].
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -111,6 +111,8 @@ struct Conn {
     stream: UnixStream,
     inbox: Vec<u8>,
     outbox: Vec<u8>,
+    /// The token line matched.
+    authed: bool,
     /// A request was handed out; nothing more is read.
     taken: bool,
     /// The peer may not use the socket: its request (read first, so closing never resets the
@@ -125,11 +127,13 @@ pub struct AdminServer {
     conns: HashMap<RawFd, Conn>,
     pid: u32,
     uid: u32,
+    token: Vec<u8>,
 }
 
 impl AdminServer {
-    /// Listens on `<S>/admin.sock`. Refuses a state dir that isn't ours and `0700`, and a file in
-    /// the socket's place that is not a stale socket of ours (one nobody listens on).
+    /// Writes a fresh `<S>/admin.token` and listens on `<S>/admin.sock`. Refuses a state dir that
+    /// isn't ours and `0700`, and a file in the socket's place that is not a stale socket of ours
+    /// (one nobody listens on).
     pub fn bind(state: &Path) -> io::Result<Self> {
         Self::bind_serving(state, euid(), std::process::id())
     }
@@ -140,9 +144,14 @@ impl AdminServer {
         let path = super::socket_path(state);
         let context =
             |error: io::Error| io::Error::new(error.kind(), format!("{}: {error}", path.display()));
-        let listener = prepare(state, &path)
-            .and_then(|()| UnixListener::bind(&path))
-            .map_err(context)?;
+        prepare(state, &path).map_err(context)?;
+        let token = super::write_token(state).map_err(|error| {
+            io::Error::new(
+                error.kind(),
+                format!("{}: {error}", state.join(super::TOKEN_FILE).display()),
+            )
+        })?;
+        let listener = UnixListener::bind(&path).map_err(context)?;
         listener.set_nonblocking(true).map_err(context)?;
         Ok(Self {
             listener,
@@ -150,6 +159,7 @@ impl AdminServer {
             conns: HashMap::new(),
             pid,
             uid,
+            token,
         })
     }
 
@@ -204,7 +214,8 @@ impl AdminServer {
                     }
                     Ok(n) => {
                         conn.inbox.extend_from_slice(&buf[..n]);
-                        if conn.inbox.len() > MAX_MESSAGE || conn.inbox.contains(&b'\n') {
+                        let lines = conn.inbox.iter().filter(|&&b| b == b'\n').count();
+                        if conn.inbox.len() > MAX_MESSAGE || lines > usize::from(!conn.authed) {
                             break;
                         }
                     }
@@ -216,6 +227,18 @@ impl AdminServer {
                     }
                 }
             }
+            if !conn.authed {
+                match conn.inbox.iter().position(|&b| b == b'\n') {
+                    Some(end) if super::same_token(&conn.inbox[..end], &self.token) => {
+                        conn.authed = true;
+                        conn.inbox.drain(..=end);
+                    }
+                    // A wrong token, or none: closed without a word.
+                    Some(_) => drop_it = true,
+                    None if eof || conn.inbox.len() > MAX_MESSAGE => drop_it = true,
+                    None => {}
+                }
+            }
             // A line, or everything up to the end of the stream.
             let end = conn
                 .inbox
@@ -224,6 +247,8 @@ impl AdminServer {
                 .or((eof && !conn.inbox.is_empty()).then_some(conn.inbox.len()));
             if drop_it || (eof && end.is_none()) {
                 drop_it = true;
+            } else if !conn.authed {
+                // Still waiting for the token line.
             } else if end.unwrap_or(conn.inbox.len()) > MAX_MESSAGE {
                 conn.taken = true;
                 queue(conn, &error("invalid", "request too large"));
@@ -273,6 +298,7 @@ impl AdminServer {
                 stream,
                 inbox: Vec::new(),
                 outbox: Vec::new(),
+                authed: false,
                 taken: false,
                 refused: None,
                 deadline: now + REQUEST_TIMEOUT,
@@ -304,6 +330,9 @@ impl AdminServer {
 impl Drop for AdminServer {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+        if let Some(state) = self.path.parent() {
+            let _ = std::fs::remove_file(state.join(super::TOKEN_FILE));
+        }
     }
 }
 

@@ -1,8 +1,12 @@
 //! Admin socket (design §7.1, DECISIONS-phase6 round 8): `pair`, `devices`, `revoke`, `config`,
-//! `status` from a host terminal. A pathname Unix socket in the `0700` state dir; one JSON request
-//! per connection (a line, at most 16 KiB), one JSON response, then close. Both ends check the
-//! other's `SO_PEERCRED` uid ([`server`], [`client`]). Node can't reach it on fenced installs: the
-//! server fence's mount namespace hides `<S>`, and Flatpak's Landlock profile does (S14).
+//! `status` from a host terminal. A pathname Unix socket in the `0700` state dir; per connection
+//! the admin token (a line), then one JSON request (a line, at most 16 KiB), one JSON response,
+//! then close. Both ends check the other's `SO_PEERCRED` uid ([`server`], [`client`]).
+//!
+//! The token (DECISIONS-phase6 round 10) is what keeps Node out: the server fence's mount
+//! namespace hides `<S>`, and Flatpak's Landlock read rules do at every ABI, but before ABI 9
+//! Landlock can't stop a `connect()` to the socket (S14 review F1). Whoever can read `<S>` may
+//! administer the gateway; nobody else can, whatever process tree it is in.
 //!
 //! The ops are pure functions over the store here; the run loop applies their outcomes (saves,
 //! closes revoked sessions' peers, tells Node, resubscribes ntfy).
@@ -32,6 +36,90 @@ pub fn socket_path(state: &Path) -> PathBuf {
 }
 
 pub const SOCKET_FILE: &str = "admin.sock";
+/// The admin token, written fresh at every start.
+pub const TOKEN_FILE: &str = "admin.token";
+/// Random bytes in a token; the file holds them hex-encoded.
+const TOKEN_BYTES: usize = 32;
+
+/// `<S>/admin.token`: [`TOKEN_BYTES`] from the kernel's RNG, hex, `0600`. Written to a fresh
+/// `O_EXCL|O_NOFOLLOW` file and renamed over the old one (a rename replaces a planted symlink,
+/// never its target). The state lock is held, so nothing else of ours writes here.
+pub fn write_token(state: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let mut raw = [0u8; TOKEN_BYTES];
+    let mut filled = 0;
+    while filled < raw.len() {
+        // SAFETY: getrandom writes at most the rest of a live buffer.
+        let n =
+            unsafe { libc::getrandom(raw[filled..].as_mut_ptr().cast(), raw.len() - filled, 0) };
+        if n < 0 {
+            let error = std::io::Error::last_os_error();
+            if error.kind() != std::io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+            continue;
+        }
+        filled += n as usize;
+    }
+    let token: Vec<u8> = raw
+        .iter()
+        .flat_map(|b| format!("{b:02x}").into_bytes())
+        .collect();
+    let temp = state.join(format!(".{TOKEN_FILE}.tmp"));
+    let _ = std::fs::remove_file(&temp);
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&temp)?;
+        file.write_all(&token)?;
+        file.sync_all()?;
+        std::fs::rename(&temp, state.join(TOKEN_FILE))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result.map(|()| token)
+}
+
+/// Reads `<S>/admin.token`: a regular file of ours, `0600` or tighter, never through a symlink.
+pub fn read_token(state: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read as _;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    let path = state.join(TOKEN_FILE);
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(&path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file()
+        || meta.uid() != server::euid()
+        || meta.mode() & 0o077 != 0
+        || meta.len() != (TOKEN_BYTES * 2) as u64
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            format!("{} is not the gateway's token", path.display()),
+        ));
+    }
+    let mut token = Vec::with_capacity(TOKEN_BYTES * 2);
+    file.read_to_end(&mut token)?;
+    Ok(token)
+}
+
+/// Compares in time that depends on the lengths only.
+pub(crate) fn same_token(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let diff = a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    std::hint::black_box(diff) == 0
+}
 
 /// `config set` keys (kebab-case, as typed in a terminal) → `RtcGatewaySettingsPatch` fields.
 pub const CONFIG_KEYS: &[(&str, &str)] = &[
