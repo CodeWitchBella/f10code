@@ -107,6 +107,21 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   `http` channel in one scope, so revoke, idle and gateway death end both. Releases bundle it beside
   `t3` and never ship a build that doesn't match the sha256 their bundle pins
   ([host files](../operations/06_f10-release.md#host-files)).
+- **Accepted gaps of the server fence** (user-facing list in
+  [install.md](../user/install.md#what-the-linux-servers-fence-changes)):
+  - `--state` must already be the resolved path: a symlink in it sits where Node can write, so
+    `run` refuses one instead of resolving it. Whoever builds the command resolves it: `service
+    install` and the desktop do; a foreground `t3 serve` passes `<home>/gateway` as given.
+  - The `.deb`'s AppArmor profile is `unconfined` with `userns`, and children inherit the label, so
+    the packaged `f10-gateway` lifts Ubuntu's user-namespace restriction for every local user.
+  - Under the gateway Node listens only on loopback inside the fence, and the webhook proxy is
+    not built (phase 7), so webhook-triggered tasks receive nothing.
+  - Where SELinux confines pasta (Fedora) it runs with `--no-netns-quit`, so a gateway killed outside
+    its unit leaves pasta running; the next start stops it by its pid file.
+  - The desktop adds `--allow-loopback-in-peer-connection` for its own loopback RTC session. The
+    switch is process-wide, so frames in the window can gather loopback candidates too; Browser-panel
+    guests are held to `default_public_interface_only`
+    ([`guestWebRtc.ts`](../../apps/desktop/src/preview/guestWebRtc.ts)).
 - **ICE config travels in answers; a mismatch re-dials.** Every accepted answer names the STUN
   server its SDP was gathered with (`stun`, `turn` later) and the client saves it with its pins. When
   it differs from what the offer was built with, the client drops that attempt as soon as the answer
