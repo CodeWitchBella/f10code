@@ -837,12 +837,11 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     DesktopObservability.makeComponentLogger(`desktop-backend-instance:${spec.id}`);
 
   // The gateway stays up while Node dies before its HELLO, so no exit or readiness timeout would
-  // persist the output or show the failure.
+  // persist the output or show the failure. One report per episode: a gateway run outlives
+  // several Node lives, and a status without the warning ends the episode.
   let crashLoopReportedRun: number | null = null;
   const reportGatewayCrashLoop = Effect.fn("desktop.backendInstance.reportGatewayCrashLoop")(
-    function* (runId: number) {
-      if (crashLoopReportedRun === runId) return;
-      crashLoopReportedRun = runId;
+    function* () {
       yield* logInstanceError("the gateway reports that the server keeps crashing");
       yield* backendOutputLog.persistFailureSnapshot({ details: "gateway: node_crash_loop" });
       yield* reportStartupFailure(
@@ -850,6 +849,21 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
       );
     },
   );
+  // Runs inline in the gateway's frame reader, so the disk write is forked off it.
+  const onGatewayStatus = (
+    runId: number,
+    runScope: Scope.Scope,
+    status: DesktopGateway.GatewayStatus,
+  ) =>
+    Effect.suspend(() => {
+      if (!DesktopGateway.isNodeCrashLooping(status)) {
+        if (crashLoopReportedRun === runId) crashLoopReportedRun = null;
+        return Effect.void;
+      }
+      if (crashLoopReportedRun === runId) return Effect.void;
+      crashLoopReportedRun = runId;
+      return Effect.forkIn(reportGatewayCrashLoop(), runScope).pipe(Effect.asVoid);
+    });
 
   const updateActiveRun = (runId: number, f: (run: ActiveBackendRun) => ActiveBackendRun) =>
     SubscriptionRef.update(state, withActiveRun(runId, f));
@@ -1113,9 +1127,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               ? {
                   onGatewayParent: (socket) =>
                     gatewayParent.value.attach(socket, (status) =>
-                      DesktopGateway.isNodeCrashLooping(status)
-                        ? reportGatewayCrashLoop(runId)
-                        : Effect.void,
+                      onGatewayStatus(runId, runScope, status),
                     ),
                 }
               : {}),
@@ -1175,6 +1187,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
             }),
             onReadinessFailure: Effect.fn("desktop.backendInstance.onReadinessFailure")(
               function* (error) {
+                // Already reported with its precise reason and output.
+                if (crashLoopReportedRun === runId) return;
                 if (
                   (yield* Ref.get(migrationProgress)) !== null ||
                   isRunningDatabaseMigrations(yield* Ref.get(outputTail))
