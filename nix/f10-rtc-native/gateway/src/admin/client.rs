@@ -272,6 +272,44 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Round 12: a peer that sends no token is closed within about 500 ms; once the token is in,
+    /// the request may follow later.
+    #[test]
+    fn a_silent_connection_is_closed_quickly() {
+        let dir = state_dir("silent");
+        let mut server = AdminServer::bind_serving(&dir, euid(), u32::MAX).unwrap();
+        let token = super::super::read_token(&dir).unwrap();
+        let client = {
+            let dir = dir.clone();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let mut silent = UnixStream::connect(super::super::socket_path(&dir)).unwrap();
+                silent.set_read_timeout(Some(TIMEOUT)).unwrap();
+                let mut out = Vec::new();
+                let _ = silent.read_to_end(&mut out);
+                let closed_after = started.elapsed();
+
+                let mut slow = UnixStream::connect(super::super::socket_path(&dir)).unwrap();
+                slow.set_read_timeout(Some(TIMEOUT)).unwrap();
+                let _ = slow.write_all(&[&token[..], b"\n"].concat());
+                std::thread::sleep(Duration::from_secs(1));
+                let _ = slow.write_all(b"{\"op\":\"status\"}\n");
+                let mut answer = Vec::new();
+                let _ = slow.read_to_end(&mut answer);
+                (out, closed_after, answer)
+            })
+        };
+        let (out, closed_after, answer) = serve(&mut server, client);
+        assert!(out.is_empty());
+        assert!(
+            closed_after < Duration::from_millis(900),
+            "{closed_after:?}"
+        );
+        assert_eq!(answer, b"{\"ok\":true,\"result\":\"pong\"}\n");
+        drop(server);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// The token is read safely: never through a symlink, never a file another mode would leak.
     #[test]
     fn the_client_reads_only_our_token_file() {

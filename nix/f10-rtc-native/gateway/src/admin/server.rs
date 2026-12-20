@@ -4,8 +4,8 @@
 //! that can't read `<S>` is closed without a word, whatever its process tree (S14 review F1).
 //! A same-uid process inside Node's process tree (an agent's terminal) is refused too, best
 //! effort: unfenced (dev, `none`) this only keeps an agent from minting credentials by accident
-//! (r5 P11). A process that connects can hold one of [`MAX_CONNECTIONS`] slots for
-//! [`REQUEST_TIMEOUT`].
+//! (r5 P11). A process that connects without the token holds one of [`MAX_CONNECTIONS`] slots
+//! for [`TOKEN_TIMEOUT`]; with it, for [`REQUEST_TIMEOUT`].
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
@@ -19,7 +19,10 @@ use serde_json::{Value, json};
 
 use super::MAX_MESSAGE;
 
-/// A connection that sends no full request by then is dropped.
+/// A connection that sends no token line by then is dropped (DECISIONS round 12): the CLI sends it
+/// at once, and a silent peer that can't read `<S>` must not keep the host CLI in the backlog.
+pub(super) const TOKEN_TIMEOUT: Duration = Duration::from_millis(500);
+/// After the token, a connection that sends no full request by then is dropped.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 /// Connections served at once; more wait in the backlog.
 const MAX_CONNECTIONS: usize = 16;
@@ -231,6 +234,7 @@ impl AdminServer {
                 match conn.inbox.iter().position(|&b| b == b'\n') {
                     Some(end) if super::same_token(&conn.inbox[..end], &self.token) => {
                         conn.authed = true;
+                        conn.deadline = now + REQUEST_TIMEOUT;
                         conn.inbox.drain(..=end);
                     }
                     // A wrong token, or none: closed without a word.
@@ -301,7 +305,7 @@ impl AdminServer {
                 authed: false,
                 taken: false,
                 refused: None,
-                deadline: now + REQUEST_TIMEOUT,
+                deadline: now + TOKEN_TIMEOUT,
             };
             match check_peer(cred, self.uid, self.pid, proc_parent) {
                 Ok(()) => {}

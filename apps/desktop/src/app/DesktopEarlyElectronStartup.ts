@@ -88,11 +88,9 @@ const WAYLAND_COLOR_MANAGER_FEATURE = "WaylandWpColorManagerV1";
 // Chromium 152 copies a whole font file into shared memory for every variable-font instance
 // it serves (Noto CJK collections are 30-55 MiB each); the legacy font path shares the file.
 const FONT_DATA_SERVICE_FEATURE = "FontDataServiceLinux";
-// The window reaches its own environment over WebRTC on loopback (offline too). Chromium gathers
-// loopback only with this switch, and drops it again behind mDNS names if a permission check
-// ever denies `media` unless mDNS hiding is off as well.
+// The window reaches its own environment over WebRTC on loopback (offline too); Chromium gathers
+// loopback only with this switch. mDNS hiding stays on so frames see no raw local addresses.
 export const WEBRTC_LOOPBACK_SWITCH = "allow-loopback-in-peer-connection";
-export const WEBRTC_MDNS_FEATURE = "WebRtcHideLocalIpsWithMdns";
 
 const featureListNames = (value: string | null): ReadonlyArray<string> =>
   (value ?? "").split(",").flatMap((entry) => entry.trim().match(/^\*?([^<:]+)/)?.[1] ?? []);
@@ -145,7 +143,6 @@ export function resolveLinuxDisableFeaturesSwitch(input: {
   const disabled = featureListNames(input.disableFeatures);
   const additions = [
     FONT_DATA_SERVICE_FEATURE,
-    WEBRTC_MDNS_FEATURE,
     ...(input.ozonePlatform === "wayland" &&
     isHyprlandSession(input.env) &&
     hasBrokenColorManager(input.readHyprctlVersionJson)

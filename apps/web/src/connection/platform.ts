@@ -51,10 +51,10 @@ import * as RtcPeerLayer from "../rtc/rtcPeerLayer";
 import * as RtcServiceWorkerBridge from "../rtc/serviceWorkerBridge";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import {
-  forgetLocalRtc,
-  noteLocalRtcRevoked,
+  desktopGatewayPrimaryTarget,
   localRtcCredentials,
   makeLocalSignaling,
+  onLocalRtcDialError,
   readDesktopGatewayPrimary,
   readStoredLocalRtc,
 } from "../environments/primary/localRtc";
@@ -489,12 +489,7 @@ const layerCapabilities = Layer.effectContext(
       ClientCapabilities.PrimaryEnvironmentRtc.of({
         credentials: localRtcCredentials,
         signaling: makeLocalSignaling(gatewayPrimary.bridge),
-        onDialError: (error) => {
-          if (error.reason !== "refused" || error.refusal !== "revoked") return;
-          // Revoked in Sharing & access: drop the dead keys so the auth gate pairs again, or says why not.
-          noteLocalRtcRevoked();
-          void Effect.runPromise(forgetLocalRtc).finally(() => window.location.reload());
-        },
+        onDialError: onLocalRtcDialError,
       }),
     );
   }),
@@ -513,12 +508,11 @@ const loadPrimaryConnectionRegistration = Effect.fn(
       });
     }
     return new PrimaryConnectionRegistration({
-      target: new PrimaryConnectionTarget({
+      target: desktopGatewayPrimaryTarget({
         environmentId: stored.environmentId,
         label: gatewayPrimary.entry.label,
         httpBaseUrl: resolved.target.httpBaseUrl,
         wsBaseUrl: resolved.target.wsBaseUrl,
-        gateway: true,
       }),
     });
   }

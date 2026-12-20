@@ -944,6 +944,21 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  // The gateway refuses a `--state` through a symlink (e.g. Silverblue's /home → /var/home).
+  // On failure the unresolved path goes through and the gateway names the problem.
+  const realDirectory = (dir: string, mode?: number) =>
+    fileSystem
+      .makeDirectory(dir, { recursive: true, ...(mode === undefined ? {} : { mode }) })
+      .pipe(
+        Effect.andThen(fileSystem.realPath(dir)),
+        Effect.orElseSucceed(() => dir),
+      );
+  const resolveGatewayStatePaths = (launch: DesktopGateway.GatewayLaunch) =>
+    Effect.all({
+      stateDir: realDirectory(launch.stateDir, 0o700),
+      nodeStateDir: realDirectory(launch.nodeStateDir),
+    }).pipe(Effect.map((dirs) => ({ ...launch, ...dirs })));
+
   const resolvePrimaryGateway = Effect.gen(function* () {
     const launch = DesktopGateway.resolveGatewayLaunch({
       platform: environment.platform,
@@ -956,9 +971,12 @@ export const make = Effect.gen(function* () {
       env: yield* HostProcess.Environment,
       join: (...segments) => environment.path.join(...segments),
     });
-    if (launch === null || !launch.dev) return launch;
-    if (yield* fileSystem.exists(launch.binary).pipe(Effect.orElseSucceed(() => false))) {
-      return launch;
+    if (launch === null) return launch;
+    if (
+      !launch.dev ||
+      (yield* fileSystem.exists(launch.binary).pipe(Effect.orElseSucceed(() => false)))
+    ) {
+      return yield* resolveGatewayStatePaths(launch);
     }
     yield* Effect.logWarning(
       "No dev gateway, so the window uses its direct route: run `vp run gateway` to build it.",

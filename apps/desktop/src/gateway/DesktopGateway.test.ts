@@ -166,8 +166,20 @@ describe("DesktopGatewayParent", () => {
         error: "devices_exist",
       });
 
-      // Over the gateway's cap: refused here, so the gateway never sees it and keeps running.
-      assert.isNull(yield* parent.signal("f10-in-x", "a".repeat(MAX_PARENT_FRAME)));
+      // A body that makes the frame exactly 4 + MAX_PARENT_FRAME bytes, for the next request's id.
+      const fitting = (id: number) =>
+        "a".repeat(
+          MAX_PARENT_FRAME -
+            JSON.stringify({ op: "signal", topic: "f10-in-x", body: "", id }).length,
+        );
+      const atCap = yield* parent
+        .signal("f10-in-x", fitting(Number(asked.id) + 1))
+        .pipe(Effect.forkScoped);
+      const sent = yield* nextRequest;
+      yield* Queue.offer(fromGateway, encodeParentFrame({ id: sent.id, body: "fits" }));
+      assert.equal(yield* Fiber.join(atCap), "fits");
+      // One byte over the gateway's cap: refused here, so the gateway never sees it and keeps running.
+      assert.isNull(yield* parent.signal("f10-in-x", `${fitting(Number(sent.id) + 1)}a`));
       assert.equal(yield* Queue.size(toGateway), 0);
       assert.isTrue(yield* parent.attached);
     }).pipe(Effect.scoped, Effect.provide(layer)),

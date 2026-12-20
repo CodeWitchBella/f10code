@@ -145,6 +145,7 @@ import {
   isServerNetworkAccessible,
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
+  gatewayAccessSections,
 } from "./ConnectionsSettings.logic";
 import {
   AdvertisedEndpointListRow,
@@ -463,6 +464,11 @@ function ConnectionsSettingsContent({
   // Reached through its gateway, which alone decides who may connect: no network exposure here.
   const isGatewayAccess =
     accessEnvironment !== null && isGatewayTarget(accessEnvironment.entry.target);
+  const gatewaySections = gatewayAccessSections({
+    gateway: isGatewayAccess,
+    connected: accessEnvironment?.connection.phase === "connected",
+    canReadAccess,
+  });
   const canManageLocalBackend = isPrimaryAccess && !isLocalEnvironmentDisabled() && canMaintain;
   const showsAccess = view === "access";
   const authAccessChanges = useEnvironmentQuery(
@@ -1347,7 +1353,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <ManagedByOrganization policy={accessServerConfig.managedPolicy} />
               </div>
             ) : null}
-            {canManageLocalBackend ? (
+            {canManageLocalBackend && !isGatewayAccess ? (
               <SettingsRow
                 title={gt`Version`}
                 description={
@@ -1407,7 +1413,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               renderDisabledNetworkAccessRow()
             ) : null}
             {canManageLocalBackend && desktopBridge ? renderWslRow() : null}
-            {isPrimaryAccess && accessEnvironment ? (
+            {isPrimaryAccess && accessEnvironment && !isGatewayAccess ? (
               <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
             ) : null}
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
@@ -1427,7 +1433,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
-            {isGatewayAccess && accessEnvironment?.connection.phase !== "connected" ? (
+            {gatewaySections.waitingNote ? (
               <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
                 <T>
                   Devices and remote access settings load once this environment connects. If its
@@ -1436,9 +1442,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 </T>
               </p>
             ) : null}
-            {isGatewayAccess &&
-            accessEnvironment?.connection.phase === "connected" &&
-            !canReadAccess ? (
+            {gatewaySections.noAccessNote ? (
               <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
                 <T>
                   This device was paired without permission to see access, so remote access settings
@@ -1463,9 +1467,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
-          {isGatewayAccess &&
-          accessEnvironment?.connection.phase === "connected" &&
-          canReadAccess ? (
+          {gatewaySections.remoteAccess && accessEnvironment ? (
             <RtcRemoteAccessSettings
               environmentId={accessEnvironmentId}
               canEditSettings={holdsEveryGrantScope(currentSessionScopes ?? [])}
@@ -1476,7 +1478,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
               ])}
             />
           ) : null}
-          {isGatewayAccess && canReadAccess ? (
+          {gatewaySections.devices ? (
             <GatewayDevicesSettings
               environmentId={accessEnvironmentId}
               pairingLinks={desktopPairingLinks}

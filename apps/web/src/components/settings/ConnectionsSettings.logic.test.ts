@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { __resetRtcPairingRequestForTests, takeRtcPairingRequest } from "../../rtc/rtcPairingGate";
 import {
+  gatewayAccessSections,
   isServerNetworkAccessible,
   parsePairingUrlFields,
   parseRemotePairingFields,
@@ -77,6 +78,24 @@ describe("selectQrEndpointOption", () => {
     expect(selectQrEndpointOption(options, "tailscale-ip:gone", "nope")?.id).toBe(
       "tailscale-ip:http://100.84.12.7:4780",
     );
+  });
+});
+
+// F9: a device paired without access:read gets a note, not the gateway's settings or devices.
+describe("gatewayAccessSections", () => {
+  it("shows a gateway's access sections only with access:read", () => {
+    const narrow = { gateway: true, connected: true, canReadAccess: false };
+    expect(gatewayAccessSections(narrow)).toEqual({
+      waitingNote: false,
+      noAccessNote: true,
+      remoteAccess: false,
+      devices: false,
+    });
+    expect(gatewayAccessSections({ ...narrow, canReadAccess: true })).toMatchObject({
+      noAccessNote: false,
+      remoteAccess: true,
+      devices: true,
+    });
   });
 });
 

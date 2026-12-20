@@ -1,5 +1,7 @@
+import { isGatewayTarget } from "@t3tools/client-runtime/connection";
 import {
   EnvironmentAuthInvalidError,
+  EnvironmentId,
   type AuthBrowserSessionResult,
   type AuthCreatePairingCredentialInput,
   type AuthSessionState,
@@ -15,7 +17,8 @@ import { installEnvironmentHttpTest } from "../test/environmentHttpTest";
 import { __setPrimaryHttpRunnerForTests } from "./lib/runtime";
 
 type TestWindow = {
-  location: URL;
+  location: URL & { reload?: () => void };
+  localStorage?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   history: {
     state: unknown;
     replaceState: (_data: unknown, _unused: string, url?: string) => void;
@@ -183,6 +186,57 @@ describe("resolveInitialServerAuthGateState", () => {
     expect(readDesktopGatewayPrimary()).toBeNull();
     testWindow.desktopBridge = bridge([{ ...entry, rtcLocal: true }]);
     expect(readDesktopGatewayPrimary()?.entry.label).toBe("Desk");
+  });
+
+  // F4: a revoke within a minute of pairing holds the automatic re-pair for the whole page load.
+  it("holds the window's re-pair after a quick revoke until the user reloads", async () => {
+    const testWindow = installTestBrowser("http://localhost/");
+    const storage = new Map<string, string>();
+    testWindow.localStorage = {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => void storage.set(key, value),
+      removeItem: (key) => void storage.delete(key),
+    };
+    testWindow.location.reload = () => {};
+    const rtcLocalBootstrap = vi.fn(async () => ({ _tag: "Refused", error: "not_ready" }));
+    testWindow.desktopBridge = {
+      getLocalEnvironmentBootstraps: () => [
+        { id: "primary", label: "Desk", httpBaseUrl: "", wsBaseUrl: "", rtcLocal: true },
+      ],
+      rtcLocalSignal: async () => null,
+      rtcLocalBootstrap,
+    } as unknown as DesktopBridge;
+    const { resolveInitialServerAuthGateState, __resetServerAuthBootstrapForTests } =
+      await import("./environments/primary");
+    const { onLocalRtcDialError } = await import("./environments/primary/localRtc");
+    const now = 1_800_000_000_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    const revokedPairedAgo = (ms: number) => {
+      storage.set("f10:desktop-local-rtc-paired-at", String(now - ms));
+      onLocalRtcDialError({ reason: "refused", refusal: "revoked" });
+    };
+
+    revokedPairedAgo(55_000);
+    await expect(resolveInitialServerAuthGateState()).rejects.toThrow(/within a minute/);
+    await expect(resolveInitialServerAuthGateState()).rejects.toThrow(/within a minute/);
+    expect(rtcLocalBootstrap).not.toHaveBeenCalled();
+
+    __resetServerAuthBootstrapForTests();
+    revokedPairedAgo(65_000);
+    await expect(resolveInitialServerAuthGateState()).rejects.toThrow(/still starting/);
+    expect(rtcLocalBootstrap).toHaveBeenCalledOnce();
+  });
+
+  it("routes the desktop's gateway primary to f10-auth", async () => {
+    const { desktopGatewayPrimaryTarget } = await import("./environments/primary/localRtc");
+    const target = desktopGatewayPrimaryTarget({
+      environmentId: EnvironmentId.make("env-1"),
+      label: "Desk",
+      httpBaseUrl: "https://rtc.invalid/",
+      wsBaseUrl: "wss://rtc.invalid/",
+    });
+    expect(isGatewayTarget(target)).toBe(true);
   });
 
   it("retries the desktop bootstrap while the backend is still unreachable", async () => {

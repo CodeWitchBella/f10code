@@ -102,25 +102,21 @@ describe("DesktopEarlyElectronStartup", () => {
           ...brokenHyprland,
           readHyprctlVersionJson: hyprctlVersion(version),
         }),
-        "FontDataServiceLinux,WebRtcHideLocalIpsWithMdns,WaylandWpColorManagerV1",
+        "FontDataServiceLinux,WaylandWpColorManagerV1",
       );
     });
 
     it("disables the font data service on every Linux session, keeping the user's list", () => {
       const session = { ...brokenHyprland, env: {}, ozonePlatform: "x11" };
-      assert.equal(
-        resolveLinuxDisableFeaturesSwitch(session),
-        "FontDataServiceLinux,WebRtcHideLocalIpsWithMdns",
-      );
+      assert.equal(resolveLinuxDisableFeaturesSwitch(session), "FontDataServiceLinux");
       assert.equal(
         resolveLinuxDisableFeaturesSwitch({ ...session, disableFeatures: "Foo" }),
-        "Foo,FontDataServiceLinux,WebRtcHideLocalIpsWithMdns",
+        "Foo,FontDataServiceLinux",
       );
       assert.equal(
         resolveLinuxDisableFeaturesSwitch({
           ...session,
           enableFeatures: "FontDataServiceLinux",
-          disableFeatures: "WebRtcHideLocalIpsWithMdns",
         }),
         null,
       );

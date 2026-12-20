@@ -1,4 +1,4 @@
-import { isGatewayTarget } from "@t3tools/client-runtime/connection";
+import { type EnvironmentPresentation, isGatewayTarget } from "@t3tools/client-runtime/connection";
 import { AuthAccessWriteScope, type EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
@@ -18,12 +18,28 @@ export function requestGatewayPairing(target: EnvironmentId): void {
 
 /** Connected gateway environments where this client may create pairing links. */
 export function readPairableGatewayEnvironments(): ReadonlyArray<EnvironmentId> {
-  return [...appAtomRegistry.get(environmentPresentations.presentationsAtom)]
+  return pairableGatewayEnvironments(
+    appAtomRegistry.get(environmentPresentations.presentationsAtom),
+    (environmentId) => readEnvironmentScope(environmentId, AuthAccessWriteScope),
+  );
+}
+
+export function pairableGatewayEnvironments(
+  presentations: ReadonlyMap<EnvironmentId, Pick<EnvironmentPresentation, "entry" | "connection">>,
+  canWriteAccess: (environmentId: EnvironmentId) => boolean,
+): ReadonlyArray<EnvironmentId> {
+  return [...presentations]
     .filter(
       ([environmentId, presentation]) =>
         isGatewayTarget(presentation.entry.target) &&
         presentation.connection.phase === "connected" &&
-        readEnvironmentScope(environmentId, AuthAccessWriteScope),
+        canWriteAccess(environmentId),
     )
     .map(([environmentId]) => environmentId);
+}
+
+/** The shortcut pairs only on an unambiguous target: a request nothing takes would open later, unasked. */
+export function gatewayPairingTarget(pairable: ReadonlyArray<EnvironmentId>): EnvironmentId | null {
+  const [only] = pairable;
+  return pairable.length === 1 && only !== undefined ? only : null;
 }

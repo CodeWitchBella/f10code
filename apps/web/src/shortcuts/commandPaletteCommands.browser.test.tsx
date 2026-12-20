@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -5,6 +6,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { render } from "../../test/render";
 import { useCommandPaletteMount, useCommandPaletteStore } from "../commandPaletteStore";
 import { useThemeEditorStore } from "../components/settings/themeEditorStore";
+import { gatewayPairingTarget, pairableGatewayEnvironments } from "../state/gatewayPairing";
 import { installCommandPaletteCommands } from "./commandPaletteCommands";
 
 const keybindings = compileResolvedKeybindingsConfig([
@@ -49,5 +51,27 @@ describe("command palette shortcuts", () => {
 
     await screen.rerender(<div />);
     expect(useCommandPaletteStore.getState().open).toBe(false);
+  });
+});
+
+// F8: the pairing shortcut targets the one connected gateway this device may pair on, or none.
+describe("the pairing shortcut's target", () => {
+  it("is the single connected gateway that grants access:write", () => {
+    const [a, b, c] = ["gw-a", "gw-b", "direct"].map((id) => EnvironmentId.make(id));
+    const gateway = {
+      entry: { target: { _tag: "RtcConnectionTarget" } },
+      connection: { phase: "connected" },
+    };
+    const presentations = new Map([
+      [a!, gateway],
+      [b!, gateway],
+      [c!, { ...gateway, entry: { target: { _tag: "BearerConnectionTarget" } } }],
+    ]) as unknown as Parameters<typeof pairableGatewayEnvironments>[0];
+    const pairable = (writable: ReadonlyArray<EnvironmentId>) =>
+      gatewayPairingTarget(
+        pairableGatewayEnvironments(presentations, (id) => writable.includes(id)),
+      );
+    expect(pairable([a!, c!])).toBe(a);
+    expect(pairable([a!, b!])).toBeNull();
   });
 });
