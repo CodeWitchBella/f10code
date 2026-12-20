@@ -84,6 +84,11 @@ jobs:
         with:
           install-args: --filter=@t3tools/scripts...
 
+      # The gateway's remote-session tests need `unshare -rn` inside the Nix sandbox.
+      - name: Allow unprivileged user namespaces
+        if: steps.check.outputs.published == 'false' || github.event_name == 'schedule' || inputs.release
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: Install Nix
         if: steps.check.outputs.published == 'false' || github.event_name == 'schedule' || inputs.release
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
