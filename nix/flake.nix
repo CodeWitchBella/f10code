@@ -173,18 +173,36 @@
       # the NDK react-native pins; aws-lc-sys builds its bundled C with the NDK clang through its
       # cc builder and pregenerated bindings (no CMake, bindgen or NASM).
       rtcNativeVersion = (lib.importTOML ./f10-rtc-native/native/Cargo.toml).package.version;
-      rtcNativeSrc = lib.fileset.toSource {
-        root = ./f10-rtc-native;
-        fileset = lib.fileset.difference (lib.fileset.unions [
-          ./f10-rtc-native/Cargo.toml
-          ./f10-rtc-native/Cargo.lock
-          ./f10-rtc-native/deny.toml
-          ./f10-rtc-native/crypto
-          ./f10-rtc-native/core
-          ./f10-rtc-native/native
-          ./f10-rtc-native/gateway
-        ]) (lib.fileset.maybeMissing ./f10-rtc-native/native/target);
-      };
+      # The workspace with only `crate`'s side in full, so a gateway change doesn't rebuild the
+      # phone's library and back. Cargo still loads every member, so the other keeps its manifest
+      # and gets empty targets; Cargo.lock is unchanged, so `--locked` holds.
+      rtcSrc =
+        crate:
+        let
+          other = if crate == "native" then "gateway" else "native";
+          kept = lib.fileset.toSource {
+            root = ./f10-rtc-native;
+            fileset = lib.fileset.difference (lib.fileset.unions [
+              ./f10-rtc-native/Cargo.toml
+              ./f10-rtc-native/Cargo.lock
+              ./f10-rtc-native/deny.toml
+              ./f10-rtc-native/crypto
+              ./f10-rtc-native/core
+              (./f10-rtc-native + "/${crate}")
+              (./f10-rtc-native + "/${other}/Cargo.toml")
+            ]) (lib.fileset.maybeMissing ./f10-rtc-native/native/target);
+          };
+        in
+        pkgs.runCommand "f10-rtc-${crate}-src" { } ''
+          cp -r ${kept} $out
+          chmod -R u+w $out
+          mkdir $out/${other}/src
+          for file in lib.rs ${lib.optionalString (other == "gateway") "main.rs"}; do
+            echo "// A stub: nix/flake.nix builds ${crate} without ${other}'s sources." > $out/${other}/src/$file
+          done
+        '';
+      rtcNativeSrc = rtcSrc "native";
+      gatewaySrc = rtcSrc "gateway";
       rtcNativeLock = ./f10-rtc-native/Cargo.lock;
       rtcNativeVendor = pkgs.rustPlatform.importCargoLock { lockFile = rtcNativeLock; };
       awsLcEnv = {
@@ -301,11 +319,10 @@
         fi
       '';
 
-      rtcShippedSources = [
+      rtcShippedSources = crate: [
         "core/src"
-        "native/src"
         "crypto/src"
-        "gateway/src"
+        "${crate}/src"
       ];
 
       # Host build and every test (the gateway's have their own check): crypto vectors, str0m interop (a gateway-shaped answerer: DTLS
@@ -342,7 +359,7 @@
         preCheck = ''
           cargo fmt --all --check
           cargo clippy --workspace --exclude f10-gateway --all-targets --offline -- -D warnings
-          ${rtcGrepGuard rtcShippedSources}
+          ${rtcGrepGuard (rtcShippedSources "native")}
           (cd native && cbindgen --config cbindgen.toml --output "$TMPDIR/f10_rtc.h" 2>/dev/null)
           diff -u native/include/f10_rtc.h "$TMPDIR/f10_rtc.h" || {
             echo "native/include/f10_rtc.h is stale: run cbindgen (see native/cbindgen.toml)" >&2
@@ -545,7 +562,7 @@
         in
         pkgs.stdenv.mkDerivation {
           inherit name;
-          src = rtcNativeSrc;
+          src = gatewaySrc;
           cargoDeps = rtcNativeVendor;
           nativeBuildInputs = [
             rustGateway
@@ -636,7 +653,7 @@
       f10-gateway-dev = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-gateway-dev";
         version = gatewayVersion;
-        src = rtcNativeSrc;
+        src = gatewaySrc;
         cargoLock.lockFile = rtcNativeLock;
         cargoBuildFlags = [
           "-p"
@@ -653,7 +670,7 @@
 
       f10-gateway-notices = pkgs.stdenv.mkDerivation {
         name = "f10-gateway-notices";
-        src = rtcNativeSrc;
+        src = gatewaySrc;
         cargoDeps = rtcNativeVendor;
         nativeBuildInputs = [
           rustGateway
@@ -690,7 +707,7 @@
         }:
         pkgs.stdenv.mkDerivation {
           name = "${crate}-license-ids";
-          src = rtcNativeSrc;
+          src = if crate == "f10-gateway" then gatewaySrc else rtcNativeSrc;
           cargoDeps = rtcNativeVendor;
           nativeBuildInputs = [
             rust
@@ -728,7 +745,7 @@
       gatewayTests = pkgs.rustPlatform.buildRustPackage {
         pname = "f10-gateway-tests";
         version = gatewayVersion;
-        src = rtcNativeSrc;
+        src = gatewaySrc;
         cargoLock.lockFile = rtcNativeLock;
         cargoBuildFlags = [
           "-p"
@@ -760,7 +777,7 @@
           cargo fmt --all --check
           cargo clippy -p f10-gateway --all-targets --offline -- -D warnings
           cargo clippy -p f10-gateway --all-targets --features dev --offline -- -D warnings
-          ${rtcGrepGuard rtcShippedSources}
+          ${rtcGrepGuard (rtcShippedSources "gateway")}
           cargo deny --offline check bans licenses sources
           cargo test -p f10-gateway --features dev --offline
         '';
