@@ -25,14 +25,12 @@ const PROBE_TIMEOUT = "15 seconds";
 const MAX_LINE = 1 << 20;
 
 /**
- * The broker's socket, or why there is none. In a Flatpak it is in the app's runtime folder, which
- * Flatpak shares into the sandbox at the same path. The path is what names the peer: never its
- * SO_PEERCRED, which reads pid 0 and uid 65534 inside the sandbox. Outside one (a dev server in
- * sandbox mode) only `T3CODE_VM_BROKER_SOCKET` names it, so it never reaches the installed app's.
+ * The broker's socket, or why there is none. The path names the peer (SO_PEERCRED reads pid 0 in
+ * the sandbox), so a Flatpak uses the fixed `/run/flatpak/app/<id>`, not the `$XDG_RUNTIME_DIR/app`
+ * symlink fenced code can replace. Outside one, only `T3CODE_VM_BROKER_SOCKET` names it.
  */
 export const brokerSocket = (
   environment: {
-    readonly XDG_RUNTIME_DIR?: string | undefined;
     readonly FLATPAK_ID?: string | undefined;
     readonly T3CODE_VM_BROKER_SOCKET?: string | undefined;
   },
@@ -49,14 +47,10 @@ export const brokerSocket = (
       "Outside a Flatpak, a sandboxed server reaches a VM broker only through T3CODE_VM_BROKER_SOCKET, the socket of a broker installed for its own home.",
     );
   }
-  const runtimeDir = environment.XDG_RUNTIME_DIR;
-  if (runtimeDir === undefined || !runtimeDir.startsWith("/")) {
-    return Result.fail("XDG_RUNTIME_DIR is not set.");
-  }
   if (environment.FLATPAK_ID === undefined || environment.FLATPAK_ID === "") {
     return Result.fail("FLATPAK_ID is not set.");
   }
-  return Result.succeed(`${runtimeDir}/app/${environment.FLATPAK_ID}/${BROKER_SOCKET}`);
+  return Result.succeed(`/run/flatpak/app/${environment.FLATPAK_ID}/${BROKER_SOCKET}`);
 };
 
 /** Where a broker installed by an older F10 Code listens, beside the current socket's folder. */

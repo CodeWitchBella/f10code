@@ -311,7 +311,7 @@ pub fn own_dir(path: &Path) -> io::Result<OwnedFd> {
     how.flags = flags as u64;
     how.resolve = libc::RESOLVE_NO_SYMLINKS;
     // SAFETY: openat2 with a NUL-terminated path and a filled open_how of the size passed.
-    let mut fd = unsafe {
+    let fd = unsafe {
         libc::syscall(
             libc::SYS_openat2,
             libc::AT_FDCWD,
@@ -320,17 +320,9 @@ pub fn own_dir(path: &Path) -> io::Result<OwnedFd> {
             std::mem::size_of::<libc::open_how>(),
         )
     } as libc::c_int;
+    // Every Landlock kernel has openat2; failing it means no rule, never a weaker open.
     if fd < 0 {
-        let error = io::Error::last_os_error();
-        // No openat2 (or a seccomp filter refusing it): the last component still isn't followed.
-        if !matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
-            return Err(error);
-        }
-        // SAFETY: open with a NUL-terminated path.
-        fd = unsafe { libc::open(name.as_ptr(), flags) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        return Err(io::Error::last_os_error());
     }
     // SAFETY: fd was just opened and is owned by nothing else.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };

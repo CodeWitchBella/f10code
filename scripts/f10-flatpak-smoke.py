@@ -119,6 +119,9 @@ def landlock_abi():
 
 
 def fence_probe():
+    # First, so a failing run still shows the runner's ABI.
+    abi = landlock_abi()
+    print(f"=== Landlock ABI {abi} ===", flush=True)
     broker_dir = os.path.join(app_runtime, "f10-vm-broker")
     result, go = os.path.join(t3_home, "fence-probe.json"), os.path.join(t3_home, "fence-probe.go")
     # Where Chromium keeps Electron's single-instance socket ($TMPDIR/scoped_dir*/SingletonSocket).
@@ -166,8 +169,6 @@ def fence_probe():
             gw.terminate()
             gw.wait(15)
     print(f"fence probe: {json.dumps(found)}", flush=True)
-    abi = landlock_abi()
-    print(f"=== Landlock ABI {abi} ===", flush=True)
     wanted = {"broker": {"ok"}, "info": {"ok"}, "tmpdir": {"/tmp"}, "mktemp": {"ok"}}
     # Standing in for the broker is refused on every Landlock ABI.
     for key in ("bind", "unlink", "rename", "replace"):

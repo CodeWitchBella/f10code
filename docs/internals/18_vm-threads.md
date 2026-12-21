@@ -94,8 +94,9 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   gateway's Flatpak fence lets Node connect there and nowhere else in the app's runtime folder,
   which holds Electron's single-instance socket. Below ABI 9 the kernel doesn't restrict connect;
   that gap is accepted until ABI 9 is required. On every kernel, Node can't bind, unlink or rename
-  anything in that folder, so it can't stand in for the broker. The gateway takes the folder from `/run/flatpak/app` itself, never
-  through the `$XDG_RUNTIME_DIR/app` symlink, which Node can replace.
+  anything in that folder, so it can't stand in for the broker. The gateway and the server's broker
+  client both name it by `/run/flatpak/app/<id>`, never the `$XDG_RUNTIME_DIR/app` symlink, which
+  fenced code can replace.
 - **`vmRequireIsolation` refuses `contained`.** The server turns it on the first time it sees the
   host can run VMs isolated, and only the user turns it off, behind a confirmation. While it's on, a
   start on a host that can't isolate fails with the fix. A disk never moves to a weaker level,

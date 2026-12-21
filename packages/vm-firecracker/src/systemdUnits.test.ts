@@ -22,7 +22,7 @@ import {
   SYSTEM_LAUNCHER,
   VmLauncherHost,
 } from "./launcher.ts";
-import { brokerInstallCommand, brokerProblem, makeVmBroker } from "./vmBroker.ts";
+import { brokerInstallCommand, brokerProblem, brokerSocket, makeVmBroker } from "./vmBroker.ts";
 import * as VmHost from "./vmHost.ts";
 import { VmRuntimeConfig } from "./VmRuntime.ts";
 import { makeVmSlots, VmSlotHost } from "./vmSlots.ts";
@@ -532,7 +532,7 @@ describe("SystemdUnits through the host VM broker", () => {
         Effect.provideService(VmRuntimeConfig, config),
         Effect.provideService(HostProcess.InFlatpak, true),
         Effect.provideService(HostProcess.Environment, {
-          XDG_RUNTIME_DIR: runtimeDir,
+          T3CODE_VM_BROKER_SOCKET: path.join(appDir, "f10-vm-broker", "broker.sock"),
           FLATPAK_ID: "a.F",
           XDG_DATA_HOME: "/home/ada/.var/app/app.f10code.F10Code/data",
         }),
@@ -562,6 +562,12 @@ describe("SystemdUnits through the host VM broker", () => {
       assert.strictEqual(Context.get(sandboxed, VmLauncherHost).binaries, FLATPAK_VM_DIRECTORY);
       assert.notStrictEqual(Context.get(sandboxed, VmSlotHost).slots, makeVmSlots);
 
+      // In a Flatpak the fixed path, never the $XDG_RUNTIME_DIR/app symlink fenced code can replace.
+      assert.deepStrictEqual(
+        brokerSocket({ FLATPAK_ID: "a.F" }, true),
+        Result.succeed("/run/flatpak/app/a.F/f10-vm-broker/broker.sock"),
+      );
+
       // A broker installed by an older version still listens beside the folder: install again.
       const oldAppDir = path.join(runtimeDir, "app", "cz.example.F10Old");
       yield* fs.makeDirectory(oldAppDir, { recursive: true });
@@ -573,7 +579,7 @@ describe("SystemdUnits through the host VM broker", () => {
         Effect.provideService(VmRuntimeConfig, config),
         Effect.provideService(HostProcess.InFlatpak, true),
         Effect.provideService(HostProcess.Environment, {
-          XDG_RUNTIME_DIR: runtimeDir,
+          T3CODE_VM_BROKER_SOCKET: path.join(oldAppDir, "f10-vm-broker", "broker.sock"),
           FLATPAK_ID: "cz.example.F10Old",
         }),
       );
