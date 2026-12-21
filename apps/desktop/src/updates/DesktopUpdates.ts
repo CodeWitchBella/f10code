@@ -1517,6 +1517,18 @@ export const make = Effect.gen(function* () {
           policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
         });
       }
+      const buildChannel = desktopUpdateChannelOf(environment.appVersion);
+      if (
+        nextChannel !== buildChannel &&
+        environment.platform === "linux" &&
+        (yield* DesktopFlatpak.isSandboxed)
+      ) {
+        const branch = nextChannel === "nightly" ? "nightly" : "stable";
+        return yield* new DesktopUpdateChannelManagedError({
+          channel: nextChannel,
+          policyMessage: `This Flatpak updates only its installed branch: to follow ${trackLabel(nextChannel)}, install app.f10code.F10Code//${branch}.`,
+        });
+      }
       // A background check holds the updater only briefly, so wait it out instead of refusing.
       const activeAction = yield* tryStartChannelChange.pipe(
         Effect.repeat({

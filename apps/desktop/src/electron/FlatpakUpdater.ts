@@ -59,19 +59,20 @@ function readFeedUrl(): string | undefined {
   }
 }
 
-function portalError(error: unknown): Error {
-  const type = (error as { type?: unknown }).type;
-  if (type === "org.freedesktop.DBus.Error.NotSupported") {
+// The portal's Update returns at once and reports refusals in its Progress signal's `error`.
+function portalError(name: unknown, message: unknown): Error {
+  // New permissions, or a desktop without an Access portal: only the message tells them apart.
+  if (name === "org.freedesktop.DBus.Error.NotSupported") {
     return new Error(
-      "This update needs new Flatpak permissions, so Flatpak won't install it from inside the app. Run flatpak update app.f10code.F10Code.",
+      `Flatpak can't install this update from inside the app (${String(message)}). Run flatpak update app.f10code.F10Code.`,
     );
   }
-  if (type === "org.freedesktop.DBus.Error.AccessDenied") {
+  if (name === "org.freedesktop.DBus.Error.AccessDenied") {
     return new Error(
       "Updates from inside the app are not allowed for F10 Code. Allow them in your desktop's app permissions, or run flatpak update app.f10code.F10Code.",
     );
   }
-  return error instanceof Error ? error : new Error(String(error));
+  return new Error(typeof message === "string" && message ? message : "Flatpak update failed.");
 }
 
 /**
@@ -124,19 +125,17 @@ export const make = (): ElectronUpdater["Service"] => {
         monitor.on("Progress", (info: Record<string, Variant>) => {
           const status = Number(variantValue(info, "status") ?? 0);
           if (status === PROGRESS_DONE) return resolve();
+          // Also what an update already installed with flatpak update looks like.
           if (status === PROGRESS_EMPTY) {
             return reject(
               new Error(
-                `F10 Code ${version} isn't in the Flatpak repository yet. Try again later.`,
+                `Flatpak has nothing newer to install. If you already ran flatpak update, restart F10 Code; otherwise F10 Code ${version} isn't in the Flatpak repository yet, so try again later.`,
               ),
             );
           }
           if (status === PROGRESS_ERROR) {
-            const message = variantValue(info, "error_message");
             return reject(
-              new Error(
-                typeof message === "string" && message ? message : "Flatpak update failed.",
-              ),
+              portalError(variantValue(info, "error"), variantValue(info, "error_message")),
             );
           }
           events.emit("download-progress", {
@@ -147,7 +146,9 @@ export const make = (): ElectronUpdater["Service"] => {
             ),
           });
         });
-        call(monitor, "Update", "", {}).catch((error: unknown) => reject(portalError(error)));
+        call(monitor, "Update", "", {}).catch((error: unknown) =>
+          reject(error instanceof Error ? error : new Error(String(error))),
+        );
       });
     } finally {
       await call(monitor, "Close").catch(() => undefined);
