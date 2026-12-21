@@ -632,7 +632,7 @@ mod tests {
     /// test's uid), or `None` where ACLs naming another uid can't be set: a Nix build sandbox
     /// maps only its own uid, and some file systems keep no ACLs.
     fn slot(test: &str) -> Option<Slot> {
-        let root = std::env::temp_dir().join(format!("f10-slot-acl-{test}-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("sa-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join("slots/00042");
         let outside = root.join("outside");

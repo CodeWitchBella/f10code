@@ -512,8 +512,8 @@ describe("SystemdUnits through the host VM broker", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-runtime-" });
-      const appDir = path.join(runtimeDir, "app", "cz.example.F10Test");
+      const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "r" });
+      const appDir = path.join(runtimeDir, "app", "a.F");
       yield* fs.makeDirectory(path.join(appDir, "f10-vm-broker"), { recursive: true });
       const broker = yield* fakeBroker(
         (_request, { send }) => send({ type: "unit", state: ACTIVE }),
@@ -533,7 +533,7 @@ describe("SystemdUnits through the host VM broker", () => {
         Effect.provideService(HostProcess.InFlatpak, true),
         Effect.provideService(HostProcess.Environment, {
           XDG_RUNTIME_DIR: runtimeDir,
-          FLATPAK_ID: "cz.example.F10Test",
+          FLATPAK_ID: "a.F",
           XDG_DATA_HOME: "/home/ada/.var/app/app.f10code.F10Code/data",
         }),
       );
