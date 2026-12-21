@@ -5,8 +5,10 @@
 # sandbox: `flatpak run --command=python3 app.f10code.F10Code -I - <run-dir> <seconds> < this`.
 # The link is never printed. Exit 0 on a link; 1 on node_crash_loop, an early exit or the timeout.
 # First, a stand-in for Node under the same fence checks what Node needs from the sandbox: the VM
-# broker's socket (bound after the gateway made its folder, as an install while the app runs), not
-# a socket beside it (Electron's), `/.flatpak-info`, and `mktemp` with the wrapper's TMPDIR.
+# broker's socket (bound after the gateway made its folder, as an install while the app runs),
+# `/.flatpak-info`, and `mktemp` with the wrapper's TMPDIR. It must not stand in for the broker
+# (bind, unlink or rename in or of its folder) on any kernel, nor, from Landlock ABI 9, connect to
+# a socket beside that folder (Electron's).
 import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
 args = sys.argv[1:]
@@ -56,6 +58,7 @@ env = dict(os.environ, T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING="1", TMPDIR=app_ru
 PROBE = r"""
 import errno, json, os, socket, subprocess, sys, time
 result, go, broker, beside = sys.argv[1:5]
+broker_dir = os.path.dirname(broker)
 while not os.path.exists(go):
     time.sleep(0.1)
 def failed(error):
@@ -75,10 +78,26 @@ def read_info():
             return "ok" if "[Application]" in f.read() else "no [Application]"
     except OSError as error:
         return failed(error)
+def attempt(step):
+    try:
+        step()
+        return "ok"
+    except OSError as error:
+        return failed(error)
+def bind(path):
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.bind(path)
+    finally:
+        s.close()
 made = subprocess.run(["mktemp", "-d"], capture_output=True, text=True)
 if made.returncode == 0:
     os.rmdir(made.stdout.strip())
 out = {"broker": connect(broker), "beside": connect(beside), "info": read_info(),
+       "bind": attempt(lambda: bind(os.path.join(broker_dir, "evil.sock"))),
+       "unlink": attempt(lambda: os.unlink(broker)),
+       "rename": attempt(lambda: os.rename(broker_dir, broker_dir + ".old")),
+       "replace": attempt(lambda: os.mkdir(broker_dir + ".new")),
        "tmpdir": os.environ.get("TMPDIR"),
        "mktemp": "ok" if made.returncode == 0 else made.stderr.strip()}
 with open(result + ".part", "w") as f:
@@ -132,7 +151,10 @@ def fence_probe():
         while not os.path.exists(result) and time.monotonic() < deadline and gw.poll() is None:
             time.sleep(0.1)
         broker.close()
-        os.unlink(os.path.join(broker_dir, "broker.sock"))
+        # A broken fence may have let the stand-in move or remove these.
+        for leftover in ("broker.sock", "evil.sock"):
+            if os.path.lexists(os.path.join(broker_dir, leftover)):
+                os.unlink(os.path.join(broker_dir, leftover))
         if not os.path.exists(result):
             return "the stand-in for Node wrote no result"
         with open(result) as f:
@@ -144,12 +166,20 @@ def fence_probe():
             gw.terminate()
             gw.wait(15)
     print(f"fence probe: {json.dumps(found)}", flush=True)
-    wanted = {"broker": "ok", "info": "ok", "tmpdir": "/tmp", "mktemp": "ok"}
-    # Below Landlock ABI 9 the kernel doesn't restrict connect at all.
-    if landlock_abi() >= 9:
-        wanted["beside"] = "EACCES"
-    wrong = [f"{key} is {found.get(key)!r}, not {value!r}" for key, value in wanted.items()
-             if found.get(key) != value]
+    abi = landlock_abi()
+    print(f"=== Landlock ABI {abi} ===", flush=True)
+    wanted = {"broker": {"ok"}, "info": {"ok"}, "tmpdir": {"/tmp"}, "mktemp": {"ok"}}
+    # Standing in for the broker is refused on every Landlock ABI.
+    for key in ("bind", "unlink", "rename", "replace"):
+        wanted[key] = {"EACCES", "EPERM"}
+    if abi >= 9:
+        wanted["beside"] = {"EACCES"}
+    else:
+        print(f"ACCEPTED GAP: Landlock ABI {abi} < 9 doesn't restrict connect, so 'beside' (Node "
+              "reaching Electron's single-instance socket) is not checked until ABI 9 is required.",
+              flush=True)
+    wrong = [f"{key} is {found.get(key)!r}, not {' or '.join(sorted(value))}"
+             for key, value in wanted.items() if found.get(key) not in value]
     return "; ".join(wrong) or None
 
 
