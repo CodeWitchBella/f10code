@@ -33,6 +33,7 @@ import * as ElectronSafeStorage from "./electron/ElectronSafeStorage.ts";
 import * as ElectronShell from "./electron/ElectronShell.ts";
 import * as ElectronTheme from "./electron/ElectronTheme.ts";
 import * as ElectronUpdater from "./electron/ElectronUpdater.ts";
+import * as FlatpakUpdater from "./electron/FlatpakUpdater.ts";
 import * as ElectronWindow from "./electron/ElectronWindow.ts";
 import * as DesktopApp from "./app/DesktopApp.ts";
 import * as DesktopFlatpak from "./app/DesktopFlatpak.ts";
@@ -149,7 +150,12 @@ const layerElectron = Layer.mergeAll(
   ElectronSafeStorage.layer,
   ElectronShell.layer,
   ElectronTheme.layer,
-  ElectronUpdater.layer,
+  Layer.effect(
+    ElectronUpdater.ElectronUpdater,
+    Effect.map(DesktopFlatpak.isSandboxed, (sandboxed) =>
+      sandboxed ? FlatpakUpdater.make() : ElectronUpdater.make,
+    ),
+  ),
   ElectronWindow.layer,
   DesktopIpc.layer(Electron.ipcMain).pipe(Layer.provide(ElectronWindow.layer)),
   ElectronRenderProtocol.layer.pipe(Layer.provide(ElectronWindow.layer)),

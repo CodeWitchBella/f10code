@@ -379,14 +379,11 @@ function getAutoUpdateDisabledReason(args: {
   if (args.disabledByEnv) {
     return "Automatic updates are disabled by the T3CODE_DISABLE_AUTO_UPDATE setting.";
   }
-  if (args.isFlatpak) {
-    return "This Flatpak updates through Flatpak: run flatpak update.";
-  }
   if (args.isDebPackage) {
     return "This .deb updates through apt: run sudo apt upgrade.";
   }
-  if (args.platform === "linux" && !args.appImage) {
-    return "Automatic updates on Linux require the AppImage.";
+  if (args.platform === "linux" && !args.appImage && !args.isFlatpak) {
+    return "Automatic updates on Linux require the AppImage or the Flatpak.";
   }
   return null;
 }

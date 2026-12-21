@@ -1,0 +1,252 @@
+// oxlint-disable effecttsgo/node-builtin-import -- The portal hands updater events to the same listeners electron-updater does.
+import * as NodeCrypto from "node:crypto";
+import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import { Variant, sessionBus, type ClientInterface, type MessageBus } from "dbus-next";
+import * as Electron from "electron";
+import * as Effect from "effect/Effect";
+
+import { desktopUpdateChannelOf, updateFeedFileName } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+
+import {
+  ElectronUpdater,
+  ElectronUpdaterCheckForUpdatesError,
+  ElectronUpdaterDownloadUpdateError,
+  ElectronUpdaterQuitAndInstallError,
+} from "./ElectronUpdater.ts";
+
+const PORTAL = "org.freedesktop.portal.Flatpak";
+const PORTAL_PATH = "/org/freedesktop/portal/Flatpak";
+const UPDATE_MONITOR = "org.freedesktop.portal.Flatpak.UpdateMonitor";
+const SPAWN_LATEST_VERSION = 2;
+const PROGRESS_EMPTY = 1;
+const PROGRESS_DONE = 2;
+const PROGRESS_ERROR = 3;
+// Chromium's single-instance lock is a symlink it removes on exit. The new version waits for it,
+// or its launch would only hand its arguments to this quitting instance; a crash leaves it behind.
+const WAIT_FOR_EXIT_THEN_START =
+  'i=0; while [ -L "$1" ] && [ "$i" -lt 150 ]; do sleep 0.2; i=$((i + 1)); done; exec f10code';
+
+/** The `version:` of an update feed, which for the Flatpak names no files. */
+function feedVersion(feed: string): string | undefined {
+  return feed.match(/^version:\s*['"]?([^'"\s]+)/m)?.[1];
+}
+
+/** Overall percent of a portal update, whose ops each report their own 0-100. */
+function overallPercent(nOps: number, op: number, progress: number): number {
+  const percent = nOps > 0 ? ((Math.min(op, nOps - 1) + progress / 100) / nOps) * 100 : progress;
+  return Math.max(0, Math.min(100, percent));
+}
+
+const nul = (value: string) => Buffer.from(`${value}\0`);
+
+const variantValue = (info: Record<string, Variant>, key: string): unknown => info[key]?.value;
+
+function call(target: ClientInterface, method: string, ...args: Array<unknown>): Promise<unknown> {
+  const fn: unknown = target[method];
+  if (typeof fn !== "function") throw new Error(`The Flatpak portal has no ${method}.`);
+  return (fn as (...args: Array<unknown>) => Promise<unknown>).apply(target, args);
+}
+
+function readFeedUrl(): string | undefined {
+  try {
+    const yml = NodeFS.readFileSync(NodePath.join(process.resourcesPath, "app-update.yml"), "utf8");
+    return yml.match(/^url:\s*(\S+)/m)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+function portalError(error: unknown): Error {
+  const type = (error as { type?: unknown }).type;
+  if (type === "org.freedesktop.DBus.Error.NotSupported") {
+    return new Error(
+      "This update needs new Flatpak permissions, so Flatpak won't install it from inside the app. Run flatpak update app.f10code.F10Code.",
+    );
+  }
+  if (type === "org.freedesktop.DBus.Error.AccessDenied") {
+    return new Error(
+      "Updates from inside the app are not allowed for F10 Code. Allow them in your desktop's app permissions, or run flatpak update app.f10code.F10Code.",
+    );
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
+/**
+ * Runs the update through the Flatpak portal, which updates only this app on its installed branch.
+ * The feed still says which version that is, so the app shows and records it like an AppImage's.
+ */
+export const make = (): ElectronUpdater["Service"] => {
+  const events = new NodeEvents.EventEmitter();
+  const appVersion = Electron.app.getVersion();
+  const installedChannel = desktopUpdateChannelOf(appVersion);
+  let feedUrl = readFeedUrl();
+  let channel: string = installedChannel;
+  let allowDowngrade = false;
+  let offered: { version: string; releaseDate?: string } | undefined;
+  let downloaded = false;
+
+  const check = async () => {
+    events.emit("checking-for-update");
+    // The installed branch is the only one the portal can update to.
+    if (channel !== installedChannel || feedUrl === undefined) {
+      offered = undefined;
+      events.emit("update-not-available");
+      return;
+    }
+    const url = `${feedUrl.replace(/\/+$/, "")}/${updateFeedFileName(installedChannel, "linux", "x64")}`;
+    const response = await Electron.net.fetch(url, { cache: "no-store" });
+    if (!response.ok) throw new Error(`The update feed answered HTTP ${response.status}.`);
+    const feed = await response.text();
+    const version = feedVersion(feed);
+    if (version === undefined) throw new Error("The update feed names no version.");
+    const order = compareSemverVersions(version, appVersion);
+    if (order > 0 || (allowDowngrade && order < 0)) {
+      const releaseDate = feed.match(/^releaseDate:\s*['"]?([^'"\s]+)/m)?.[1];
+      offered = releaseDate === undefined ? { version } : { version, releaseDate };
+      events.emit("update-available", offered);
+    } else {
+      offered = undefined;
+      events.emit("update-not-available");
+    }
+  };
+
+  const update = async (bus: MessageBus, version: string) => {
+    const portal = (await bus.getProxyObject(PORTAL, PORTAL_PATH)).getInterface(PORTAL);
+    const monitorPath = (await call(portal, "CreateUpdateMonitor", {
+      handle_token: new Variant("s", `f10_${NodeCrypto.randomUUID().replaceAll("-", "")}`),
+    })) as string;
+    const monitor = (await bus.getProxyObject(PORTAL, monitorPath)).getInterface(UPDATE_MONITOR);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        monitor.on("Progress", (info: Record<string, Variant>) => {
+          const status = Number(variantValue(info, "status") ?? 0);
+          if (status === PROGRESS_DONE) return resolve();
+          if (status === PROGRESS_EMPTY) {
+            return reject(
+              new Error(
+                `F10 Code ${version} isn't in the Flatpak repository yet. Try again later.`,
+              ),
+            );
+          }
+          if (status === PROGRESS_ERROR) {
+            const message = variantValue(info, "error_message");
+            return reject(
+              new Error(
+                typeof message === "string" && message ? message : "Flatpak update failed.",
+              ),
+            );
+          }
+          events.emit("download-progress", {
+            percent: overallPercent(
+              Number(variantValue(info, "n_ops") ?? 0),
+              Number(variantValue(info, "op") ?? 0),
+              Number(variantValue(info, "progress") ?? 0),
+            ),
+          });
+        });
+        call(monitor, "Update", "", {}).catch((error: unknown) => reject(portalError(error)));
+      });
+    } finally {
+      await call(monitor, "Close").catch(() => undefined);
+    }
+  };
+
+  const relaunchLatest = async () => {
+    const bus = sessionBus();
+    try {
+      const portal = (await bus.getProxyObject(PORTAL, PORTAL_PATH)).getInterface(PORTAL);
+      const lock = NodePath.join(Electron.app.getPath("userData"), "SingletonLock");
+      await call(
+        portal,
+        "Spawn",
+        nul(process.cwd()),
+        ["/bin/sh", "-c", WAIT_FOR_EXIT_THEN_START, "sh", lock].map(nul),
+        {},
+        {},
+        SPAWN_LATEST_VERSION,
+        {},
+      );
+    } finally {
+      bus.disconnect();
+    }
+  };
+
+  type Listener = (...args: Array<unknown>) => void;
+
+  return ElectronUpdater.of({
+    setFeedURL: Effect.fn("FlatpakUpdater.setFeedURL")(function (options) {
+      return Effect.sync(() => {
+        const url = (options as { url?: unknown }).url;
+        if (typeof url === "string") feedUrl = url;
+      });
+    }),
+    setAutoDownload: Effect.fn("FlatpakUpdater.setAutoDownload")(function* () {}),
+    setAutoInstallOnAppQuit: Effect.fn("FlatpakUpdater.setAutoInstallOnAppQuit")(function* () {}),
+    setChannel: Effect.fn("FlatpakUpdater.setChannel")(function (value) {
+      return Effect.sync(() => {
+        channel = value;
+      });
+    }),
+    setAllowPrerelease: Effect.fn("FlatpakUpdater.setAllowPrerelease")(function* () {}),
+    allowDowngrade: Effect.sync(() => allowDowngrade),
+    setAllowDowngrade: Effect.fn("FlatpakUpdater.setAllowDowngrade")(function (value) {
+      return Effect.sync(() => {
+        allowDowngrade = value;
+      });
+    }),
+    setFullChangelog: Effect.fn("FlatpakUpdater.setFullChangelog")(function* () {}),
+    setDisableDifferentialDownload: Effect.fn("FlatpakUpdater.setDisableDifferentialDownload")(
+      function* () {},
+    ),
+    checkForUpdates: Effect.tryPromise({
+      try: check,
+      catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),
+    }),
+    downloadUpdate: Effect.tryPromise({
+      try: async () => {
+        if (offered === undefined) throw new Error("No update to download.");
+        const { version } = offered;
+        const bus = sessionBus();
+        try {
+          await update(bus, version);
+        } finally {
+          bus.disconnect();
+        }
+        downloaded = true;
+        events.emit("update-downloaded", { version });
+      },
+      catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
+    }),
+    quitAndInstall: Effect.fn("FlatpakUpdater.quitAndInstall")(function ({
+      isSilent,
+      isForceRunAfter,
+    }) {
+      return Effect.tryPromise({
+        try: async () => {
+          if (!downloaded) throw new Error("No downloaded update to install.");
+          if (isForceRunAfter) await relaunchLatest();
+          // As electron-updater does, so the lifecycle lets this quit through.
+          Electron.autoUpdater.emit("before-quit-for-update");
+          Electron.app.quit();
+        },
+        catch: (cause) =>
+          new ElectronUpdaterQuitAndInstallError({ channel, isSilent, isForceRunAfter, cause }),
+      });
+    }),
+    on: Effect.fn("FlatpakUpdater.on")(function (eventName, listener) {
+      const untyped = listener as unknown as Listener;
+      return Effect.acquireRelease(
+        Effect.sync(() => {
+          events.on(eventName, untyped);
+        }),
+        () =>
+          Effect.sync(() => {
+            events.removeListener(eventName, untyped);
+          }),
+      ).pipe(Effect.asVoid);
+    }),
+  });
+};
