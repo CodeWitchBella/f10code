@@ -46,6 +46,25 @@ commit records how.
 - **Keep-awake in the Flatpak.** `KeepAwake.ts` runs `systemd-inhibit`, which isn't in the
   sandbox, so the spawn fails and the machine can sleep mid-turn. Use the portal's
   `org.freedesktop.portal.Inhibit` (suspend) there instead.
+- **Gateway rough edges from the phase-6 proof** (spec `phase6-proof/`):
+  - A home path long enough to overflow the admin socket's path stops the gateway, and the error
+    page says to get a different version.
+  - A second app copy that can't take the Electron profile hangs on the splash without saying why,
+    and each such launch pairs a stale device.
+  - Devices paired from a CLI link show type `cli`, and the list shows the link's label rather than
+    the name typed in Add environment.
+  - On a fresh server the phone is told to turn off "VM threads only" in Settings, which mobile
+    doesn't have; the error has no action.
+  - The phone's Rename dialog shows a trash icon; a link made on the phone has no QR code and
+    expires in 5 minutes.
+  - Every dial opens new ntfy topics, so a retry loop or several devices behind one IP can hit
+    ntfy's per-IP topic limit.
+  - With passt missing, `f10 service install` says "Service updated" while the unit crash-loops;
+    the reason is only in `boot-service.log`.
+  - When SELinux stops pasta writing its PID file, Node's start fails with only "Broken pipe".
+- **Spellchecker dictionary from Google.** Chromium downloads the dictionary from
+  `redirector.gvt1.com` (`setSpellCheckerLanguages` in `DesktopWindow.ts` and `BrowserSession.ts`),
+  also in the Flatpak. Serve it ourselves, ship it in the app, or turn spellcheck off.
 - **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest
   (`ClaudeVm.ts`), and their commands (`npx`, `uvx`, `docker`, …) aren't in the sandbox, so they
   don't start there. Likely fixable by running them in the sandbox.
