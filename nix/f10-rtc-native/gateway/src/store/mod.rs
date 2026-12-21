@@ -28,6 +28,8 @@ pub const REVOKED_RETENTION_MS: u64 = 30 * DAY_MS;
 /// Open pairing links at once (`busy` beyond it): each is a mailbox in the subscription URL.
 pub const MAX_OPEN_PAIRING_LINKS: usize = 16;
 pub const DEFAULT_STUN_URL: &str = "stun:stun.f10code.app:443";
+/// The F10 team's open ntfy (anonymous ACLs, no token). Normalized, as a saved URL is.
+pub const DEFAULT_NTFY_URL: &str = "https://ntfy.f10code.app/";
 /// Mailbox topics need a prefix; with none set (desktop-only installs) this one fills in. Such
 /// topics are never subscribed: only a configured prefix matches the ntfy ACL.
 pub const LOCAL_TOPIC_PREFIX: &str = "local";
@@ -83,7 +85,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             remote_enabled: false,
-            ntfy_url: String::new(),
+            ntfy_url: DEFAULT_NTFY_URL.into(),
             ntfy_token: String::new(),
             topic_prefix: String::new(),
             web_app_url: String::new(),
@@ -991,6 +993,11 @@ pub(crate) mod tests {
         assert!(decoded.dropped.is_empty());
         assert_eq!(decoded.state.data.settings.topic_prefix, "abc");
         assert_eq!(decoded.state.data.settings.stun_url, DEFAULT_STUN_URL);
+        assert_eq!(decoded.state.data.settings.ntfy_url, DEFAULT_NTFY_URL);
+        assert_eq!(
+            normalize_service_url(DEFAULT_NTFY_URL).as_deref(),
+            Some(DEFAULT_NTFY_URL)
+        );
     }
 
     #[test]

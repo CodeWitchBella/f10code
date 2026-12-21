@@ -1,6 +1,6 @@
 # End-to-end encrypted remote access
 
-**Experimental.** Connect a device to your computer over a WebRTC connection that is encrypted from end to end. The device and the computer find each other through an [ntfy](https://ntfy.sh) server you host yourself, but they only pass it sealed, signed messages: ntfy can't read them, change them, or pair a device. Once connected, the app's traffic goes directly between the two, never through ntfy.
+**Experimental.** Connect a device to your computer over a WebRTC connection that is encrypted from end to end. The device and the computer find each other through an [ntfy](https://ntfy.sh) server, by default one the F10 team runs, but they only pass it sealed, signed messages: ntfy can't read them, change them, or pair a device. Once connected, the app's traffic goes directly between the two, never through ntfy.
 
 Use it when you want remote access without trusting the network or a relay in between. For a LAN or Tailscale with ordinary pairing, see [Remote access](./remote-access.md).
 
@@ -11,7 +11,13 @@ Use it when you want remote access without trusting the network or a relay in be
 - **Features**: threads, chat, terminals, settings, and everything else that runs over the app's live connection. Also images and attachments, file previews and downloads, uploads, pull request diffs, older messages in long threads, Sharing & access, browser previews, voice input and read aloud, and the device hub, and in the desktop app port forwarding, HTML renders and HTML file previews. Some features aren't available yet: HTML renders and HTML file previews in the web app, MCP apps, and device streams that only offer WebRTC (most simulators stream another way and work). The app marks each of them as not available over this end-to-end encrypted connection.
 - **Networks**: it works when the device can reach the computer directly: on the same LAN, over Tailscale, or over public IPv6 or a reachable public IPv4 address. With a [STUN server](#stun-server) (on by default) it also works when both sides are behind their own home router, as long as each router keeps one public address and port per connection. It does not work behind carrier-grade or "symmetric" NAT (common on mobile networks and some corporate networks) or where outbound UDP is blocked: that needs a relay (TURN), which is not supported yet.
 
-## Host an ntfy server
+## ntfy server
+
+**ntfy server** in Settings starts as `https://ntfy.f10code.app/`, an open ntfy server the F10 team runs. It needs no account or token. It relays only sealed, signed messages, so it can't read your signaling or pair a device, but it sees the public IP addresses of the computer and its devices, the topic names they use, and when they connect. If you'd rather not rely on it, host your own (below) and enter its URL; **Use default** puts F10's back.
+
+F10's server limits requests per IP address. Devices behind the same public address (an office, or a mobile carrier's shared address) share that budget, so many devices dialing at once from one network can hit ntfy's rate limit for a minute. Your own server with a token for the computer avoids that.
+
+## Host your own ntfy server
 
 You need ntfy 2.38 or later, reachable over HTTPS (plain HTTP is accepted only on `localhost`). Put it behind a TLS reverse proxy and use this `server.yml`:
 
@@ -35,7 +41,7 @@ These are starting points. What the limits mean in practice:
 - **`visitor-subscription-limit`** counts open connections per IP address, not topics. Your computer keeps one connection for all its mailboxes, and each device opens one briefly while it connects.
 - **`visitor-topic-creation-limit-burst`** caps how many new topics one IP address can create; it refills at one per minute. Every connection attempt creates a new reply topic. ntfy's default of 100 is easy to use up when a device reconnects often, and then connections fail until it refills.
 - **The request limits are per IP address** for devices. Your computer's user gets its own tier (below), so its requests count against that user, not its address, with higher limits: devices on the same network, or someone posting junk to a pairing mailbox, can't use up the budget it answers from. **Test** in Settings sends several requests, so running it a few times in a row can still hit a limit: the app then says ntfy's rate limit was hit; wait a minute and try again.
-- **Proxy header size.** Your computer's subscription lists every mailbox in one URL, about 40 to 70 characters per paired device, device revoked in the last 30 days, and open pairing link. With nginx's default 8 KB header buffer, that limit is reached somewhere between 120 and 200 of them; raise `large_client_header_buffers` if you pair more.
+- **Proxy header size.** Your computer's subscription lists every mailbox in one URL, about 40 to 64 characters per paired device, device revoked in the last 30 days, and open pairing link. With nginx's default 8 KB header buffer, that limit is reached somewhere between 120 and 200 of them; raise `large_client_header_buffers` if you pair more.
 
 Then let anyone post to mailboxes and read their own reply topics, and give each computer its own user, on the environment tier, and token:
 
@@ -57,9 +63,9 @@ ntfy derives a tier's request limits from its message limit: with 20,000 message
 On the computer you want to reach, open **Settings → Sharing & access** and find **End-to-end encrypted remote access**:
 
 1. Turn on **Allow encrypted connections**.
-2. Enter the **ntfy server** URL and the **ntfy token** from `ntfy token add`. Keep the suggested **Topic prefix** unless you already set up ntfy with another one.
+2. Keep the default **ntfy server**, or enter your own server's URL and the **ntfy token** from `ntfy token add`. Keep the suggested **Topic prefix** unless you already set up your ntfy with another one.
 3. Enter the **Web app URL**: the address of your self-hosted web app that opens pairing links. It must be HTTPS (or `localhost`).
-4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or an anonymous user that can read mailboxes. **Test** works once the ntfy server and token are saved, even before you turn encrypted connections on.
+4. Under **Test signaling**, choose **Test**. Each check should pass; a failed one names what ntfy refused, such as a missing permission or, with a token, an anonymous user that can read mailboxes. Without a token the computer reads and writes as anyone, so **Test** skips the checks that others are kept out. It works even before you turn encrypted connections on.
 
 Changing these settings needs access-management permission on that computer. Turning off **Allow encrypted connections** closes every encrypted connection to it right away.
 

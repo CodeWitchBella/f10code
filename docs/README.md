@@ -69,3 +69,4 @@ anything.
 - [03 · Release](./operations/03_release.md)
 - [04 · Observability](./operations/04_observability.md)
 - [07 · F10 STUN server](./operations/07_f10-stun.md)
+- [08 · F10 ntfy server](./operations/08_f10-ntfy.md)

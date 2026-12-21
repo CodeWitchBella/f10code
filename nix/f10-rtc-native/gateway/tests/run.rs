@@ -1377,7 +1377,7 @@ mod ntfy {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("userdata")).unwrap();
         let prefix = "s6test";
-        let (_container, port, token) = ntfy_up(&dir, prefix);
+        let (container, port, token) = ntfy_up(&dir, prefix);
         let mut gw = Gateway::start_in(&dir, "echo");
         gw.node_ready();
         let window = pair_window(&mut gw);
@@ -1409,6 +1409,25 @@ mod ntfy {
                 && failed.contains(&&json!("env-publish-reply")),
             "{result}"
         );
+
+        // Tokenless, as on F10's open ntfy: everyone reads and writes both kinds of topic, and the
+        // checks that others are denied are not run.
+        for pattern in ["f10-in-*", "f10-reply-*"] {
+            podman(&[
+                "exec",
+                &container.id,
+                "ntfy",
+                "access",
+                "everyone",
+                pattern,
+                "read-write",
+            ]);
+        }
+        admin.ok("settings.update", json!({"ntfyToken": ""}));
+        let result = admin.ok("settings.test", json!({}));
+        let checks = result["checks"].as_array().unwrap();
+        assert_eq!(checks.len(), 7, "{result}");
+        assert!(checks.iter().all(|c| c["ok"] == true), "{result}");
     }
 
     /// A state with remote access over `ntfy_url` and one `device` pairing link (what S6's admin
@@ -1688,7 +1707,7 @@ impl AuthPeer {
 
 const READY: &[(&str, &str)] = &[
     ("remote-enabled", "true"),
-    // No token, so nothing subscribes; `.invalid` never resolves.
+    // `.invalid` never resolves, so the subscription only retries.
     ("ntfy-url", NTFY_NOWHERE),
     ("topic-prefix", "s6test"),
     ("web-app-url", "https://app.example.org/f10"),
@@ -1739,7 +1758,7 @@ fn admin_cli_against_a_running_gateway() {
         None,
     );
     assert!(!ok && stderr.contains("(invalid)"), "{stderr}");
-    // Clear the token again: without ntfy nothing must try to subscribe.
+    // Clear the token again: ntfy without one is still configured.
     cli(&gw, &["config", "set", "ntfy-token", "--stdin"], Some(""));
     let config = cli_ok(&gw, &["config", "get"]);
     assert!(
@@ -1803,7 +1822,10 @@ fn admin_cli_against_a_running_gateway() {
     // Status text and JSON agree with the settings.
     let status: Value = serde_json::from_str(&cli_ok(&gw, &["status", "--json"])).unwrap();
     assert_eq!(status["enabled"], true);
-    assert_eq!(status["configured"], false, "no token");
+    assert_eq!(status["configured"], true, "a token is optional");
+    cli_ok(&gw, &["config", "set", "ntfy-url", ""]);
+    let status: Value = serde_json::from_str(&cli_ok(&gw, &["status", "--json"])).unwrap();
+    assert_eq!(status["configured"], false, "no ntfy URL");
     assert!(cli_ok(&gw, &["status"]).contains("remote access: unconfigured"));
 
     // With no gateway for a state dir: a clear message.
@@ -2139,10 +2161,11 @@ fn f10_auth_p1_to_p13() {
     assert_eq!(busy, 20 - (16 - open));
     assert_eq!(gw.state()["pairingLinks"].as_array().unwrap().len(), 16);
 
-    // settings.test runs on its own thread: nothing answers for ntfy.invalid.
+    // settings.test runs on its own thread: nothing answers for ntfy.invalid. Without a token
+    // the two "others are denied" checks are not run.
     let tested = admin.ok("settings.test", json!({}));
     let checks = tested["checks"].as_array().unwrap();
-    assert_eq!(checks.len(), 9);
+    assert_eq!(checks.len(), 7);
     assert!(checks.iter().all(|c| c["ok"] == false), "{tested}");
 
     // P4: revoking a device closes its f10-auth channel (with its peer); nothing answers after.

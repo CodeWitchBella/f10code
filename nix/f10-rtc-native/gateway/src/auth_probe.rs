@@ -1,8 +1,8 @@
 //! `f10-auth` `settings.test` (port of the server's `signalingChecks.ts`): checks an ntfy server
 //! against what end-to-end encrypted signaling relies on (the ACLs, the body limit, no message
 //! cache). ntfy's config is not trusted; its behaviour is tested. ntfy's per-IP budget is shared
-//! with the environment's own signaling, so the run uses two fresh topics and seven requests, and
-//! stops at the first 429. Runs on its own thread; nothing it logs carries a topic, URL or token.
+//! with the environment's own signaling, so the run uses two fresh topics and seven requests (five
+//! without a token), and stops at the first 429. Runs on its own thread; nothing it logs carries a topic, URL or token.
 
 use std::io::Read;
 use std::time::{Duration, Instant};
@@ -29,6 +29,9 @@ const CHECK_IDS: &[&str] = &[
     "body-limit",
     "no-cache",
 ];
+/// Without a token the environment reads mailboxes and writes replies as anyone (an open server
+/// such as F10's), so these checks would only report what that mode needs.
+const TOKEN_ONLY_CHECK_IDS: &[&str] = &["anon-read-mailbox-denied", "anon-publish-reply-denied"];
 
 /// The run stopped at a 429 (or could not make topics).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +93,10 @@ pub fn run(ntfy: &Ntfy, topic_prefix: &str, live: bool) -> Result<Value, ProbeEr
     guard(anon_publish)?;
     if anon_publish.is_none() {
         // Unreachable: every other check would only fail the same way.
-        for id in CHECK_IDS {
+        for id in CHECK_IDS
+            .iter()
+            .filter(|id| bearer.is_some() || !TOKEN_ONLY_CHECK_IDS.contains(id))
+        {
             checks.add(id, false, None, None);
         }
         return Ok(json!({ "checks": checks.0 }));
@@ -159,22 +165,24 @@ pub fn run(ntfy: &Ntfy, topic_prefix: &str, live: bool) -> Result<Value, ProbeEr
     );
 
     // Nobody else may read a mailbox or write a reply.
-    let read_mailbox = status_of(agent.get(format!("{base}/{mailbox}/json?poll=1")).call());
-    guard(read_mailbox)?;
-    checks.add(
-        "anon-read-mailbox-denied",
-        is_denied(read_mailbox),
-        read_mailbox,
-        None,
-    );
-    let write_reply = publish_status(&anonymous, &agent, &reply);
-    guard(write_reply)?;
-    checks.add(
-        "anon-publish-reply-denied",
-        is_denied(write_reply),
-        write_reply,
-        None,
-    );
+    if bearer.is_some() {
+        let read_mailbox = status_of(agent.get(format!("{base}/{mailbox}/json?poll=1")).call());
+        guard(read_mailbox)?;
+        checks.add(
+            "anon-read-mailbox-denied",
+            is_denied(read_mailbox),
+            read_mailbox,
+            None,
+        );
+        let write_reply = publish_status(&anonymous, &agent, &reply);
+        guard(write_reply)?;
+        checks.add(
+            "anon-publish-reply-denied",
+            is_denied(write_reply),
+            write_reply,
+            None,
+        );
+    }
 
     // A body above the limit must be refused, not turned into an attachment.
     let oversized = status_of(

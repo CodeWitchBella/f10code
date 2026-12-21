@@ -85,8 +85,8 @@ export const GATEWAY_WARNING_LABELS: Record<RtcGatewayWarning, Msg | string> = {
   ),
   policy_invalid: msg("The managed policy file could not be read, so remote devices are refused."),
   ntfy_unreachable: msg("Remote access is down: the ntfy server cannot be reached."),
-  ntfy_unauthorized: msg("Remote access is down: ntfy rejected the token."),
-  ntfy_forbidden: msg("Remote access is down: the token lacks access to this topic prefix."),
+  ntfy_unauthorized: msg("Remote access is down: ntfy rejected the token or requires one."),
+  ntfy_forbidden: msg("Remote access is down: ntfy denies access to this topic prefix."),
   ntfy_rate_limited: msg("Remote access is paused: ntfy's rate limit was hit. Wait a minute."),
   ntfy_protocol: msg("Remote access is down: ntfy answered unexpectedly."),
 };

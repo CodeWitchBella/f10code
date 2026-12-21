@@ -110,8 +110,9 @@ const allowedServiceUrl = (expected: string) =>
 /** The gateway's remote access settings. The ntfy token is never sent back, only whether it is set. */
 export const RtcGatewaySettings = Schema.Struct({
   remoteEnabled: Schema.Boolean,
-  /** Empty: not set. */
+  /** `DEFAULT_RTC_NTFY_URL` unless changed; empty: not set. */
   ntfyUrl: Schema.String,
+  /** No token: the environment reads and writes as anyone, as on the default server. */
   ntfyTokenSet: Schema.Boolean,
   /** The `<prefix>` of the ntfy ACL `f10-in-<prefix>-*`; empty: not set. */
   topicPrefix: Schema.String,

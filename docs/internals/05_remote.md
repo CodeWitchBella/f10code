@@ -57,7 +57,7 @@ reaches the hosted origin, then strips it from history.
 ## End-to-end encrypted route
 
 An RTC route carries the app's `/ws` session over a WebRTC data channel signaled through an
-operator-hosted ntfy server. The wire format is
+ntfy server: by default `ntfy.f10code.app`, an open server the F10 team runs, or a self-hosted one. The wire format is
 [`packages/shared/src/rtc/protocol.ts`](../../packages/shared/src/rtc/protocol.ts) and the
 environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
 
@@ -96,6 +96,11 @@ environment side is [`RtcSignaling`](../../apps/server/src/rtc/RtcSignaling.ts).
   refuses offers rather than evicting. A nonce is recorded only after its signature verifies, each
   `kid` holds at most a fixed share of the window, and a revoked device past its reply cap is dropped
   before its nonce is recorded, so no single sender can fill it.
+- **The token is optional.** Without one the environment reads mailboxes and writes replies as
+  anyone, which an open server allows and which costs nothing secret: frames are sealed and signed,
+  and mailbox ids are random. What a token buys is ntfy's per-user rate limits instead of the
+  per-IP budget the environment's devices share, so `settings.test` checks that others are kept out
+  only when one is set.
 - **The topic prefix is part of the ntfy ACL.** Device mailboxes live under it, so the settings
   service refuses to change it while any RTC device is live, on every update path. A change revokes
   unused pairing links (their URLs name the old topic); revoked devices' mailboxes move with it, so

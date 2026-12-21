@@ -340,7 +340,11 @@ fn imports_node_keys_once_and_deletes_the_key_file() {
     assert_eq!(state.data.imported.as_ref().map(|i| i.at), Some(NOW));
     assert!(!state.data.node_key_file_pending);
     assert!(!key_file.exists(), "deleted after the state write");
-    assert!(!state.data.settings.remote_enabled && state.data.settings.ntfy_url.is_empty());
+    assert!(!state.data.settings.remote_enabled);
+    assert_eq!(
+        state.data.settings.ntfy_url,
+        f10_gateway::store::DEFAULT_NTFY_URL
+    );
     assert!(node.join("settings.json").exists());
     let loaded = load_state(&dir, &node);
     assert_eq!(loaded.keys.public, node_keys.public);

@@ -133,7 +133,7 @@ impl Gateway {
         self.drive(id, now);
     }
 
-    /// `settings.test`: one run at a time, on its own thread (seven ntfy requests).
+    /// `settings.test`: one run at a time, on its own thread (five to seven ntfy requests).
     fn settings_test(&mut self, id: u32, rid: u64, now: Instant) {
         let config = self.state.as_ref().and_then(|state| {
             let s = state.settings();
@@ -262,7 +262,7 @@ impl Gateway {
         let status = self.status();
         let settings = self.state.as_ref().map(|s| s.settings());
         let enabled = settings.is_some_and(|s| s.remote_enabled) && self.policy.remote_clients;
-        let configured = settings.is_some_and(|s| s.remote_ready() && !s.ntfy_token.is_empty());
+        let configured = settings.is_some_and(|s| s.remote_ready());
         let (subscription, last_failure) = match &self.ntfy.status {
             Subscription::Off => ("off", None),
             Subscription::Idle | Subscription::Live => ("live", None),

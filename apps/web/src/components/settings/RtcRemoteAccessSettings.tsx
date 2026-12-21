@@ -7,6 +7,7 @@ import {
   AuthStandardClientScopes,
   type AuthEnvironmentScope,
   type AuthGrantScope,
+  DEFAULT_RTC_NTFY_URL,
   DEFAULT_RTC_STUN_URL,
   type EnvironmentId,
   isAllowedRtcServiceUrl,
@@ -68,9 +69,9 @@ const FIELD_CLASSNAME = "w-full max-w-full @min-[32rem]/settings-row:w-[min(20re
 
 const CHECK_LABELS: Record<RtcSignalingCheckId, Msg | string> = {
   reach: msg("The ntfy server answers"),
-  "env-subscribe": msg("The token reads this environment's mailboxes"),
+  "env-subscribe": msg("This environment reads its mailboxes"),
   "anon-publish-mailbox": msg("Anyone can post to a mailbox"),
-  "env-publish-reply": msg("The token posts replies"),
+  "env-publish-reply": msg("This environment posts replies"),
   "anon-read-reply": msg("Anyone can read a reply"),
   "anon-read-mailbox-denied": msg("Others cannot read mailboxes"),
   "anon-publish-reply-denied": msg("Others cannot post replies"),
@@ -80,8 +81,8 @@ const CHECK_LABELS: Record<RtcSignalingCheckId, Msg | string> = {
 
 const FAILURE_LABELS: Record<RtcSignalingFailureCategory, Msg | string> = {
   unreachable: msg("the ntfy server cannot be reached"),
-  unauthorized: msg("ntfy rejected the token"),
-  forbidden: msg("the token lacks access to this topic prefix"),
+  unauthorized: msg("ntfy rejected the token or requires one"),
+  forbidden: msg("ntfy denies access to this topic prefix"),
   protocol: msg("ntfy answered unexpectedly"),
   rate_limited: msg("ntfy rate limit hit, wait a minute"),
   keys_unavailable: msg("this environment's encryption keys could not be loaded"),
@@ -109,7 +110,7 @@ function GatewayStatusText({ status }: { readonly status: RtcGatewayStatus }): s
       (status.lastFailure.httpStatus === undefined ? "" : ` (${status.lastFailure.httpStatus})`)
     : null;
   if (!status.enabled) return gt`Off.`;
-  if (!status.configured) return gt`Not set up: add the ntfy URL and token.`;
+  if (!status.configured) return gt`Not set up: add the ntfy server and web app URL.`;
   switch (status.subscription) {
     case "off":
     case "connecting":
@@ -486,11 +487,12 @@ export function RtcRemoteAccessForm({
   const topicPrefix = settings.topicPrefix || generatedPrefix;
   const webAppUrl = settings.webAppUrl || webAppUrlSuggestion || "";
   // The gateway tests the saved values whether or not encrypted connections are on.
-  const testReady = settings.ntfyTokenSet && settings.topicPrefix !== "" && settings.ntfyUrl !== "";
+  // An unsaved generated prefix is saved first, so a fresh environment can test the default.
+  const testReady = settings.ntfyUrl !== "" && (settings.topicPrefix !== "" || !readOnly);
   const commands = ntfySetupCommands(topicPrefix);
 
   /** Every save also keeps the generated prefix and the suggested web app URL. */
-  const save = async (patch: RtcGatewaySettingsPatch) => {
+  const save = async (patch: RtcGatewaySettingsPatch): Promise<boolean> => {
     setSaving(true);
     setRefusal(null);
     const result = await updateSettings({
@@ -508,7 +510,9 @@ export function RtcRemoteAccessForm({
     setSaving(false);
     if (result._tag === "Success") {
       onSaved(result.value);
-    } else if (!isAtomCommandInterrupted(result)) {
+      return true;
+    }
+    if (!isAtomCommandInterrupted(result)) {
       setRefusal(
         gatewayCommandErrorMessage(
           squashAtomCommandFailure(result),
@@ -517,9 +521,11 @@ export function RtcRemoteAccessForm({
         ),
       );
     }
+    return false;
   };
 
   const runTest = async () => {
+    if (settings.topicPrefix === "" && !(await save({}))) return;
     setTesting(true);
     const result = await testSignaling({ environmentId, input: {} });
     setTesting(false);
@@ -549,7 +555,7 @@ export function RtcRemoteAccessForm({
           <T>Experimental</T>
         </Badge>
       }
-      description={gt`Reach this environment from paired devices over a direct encrypted connection, set up through your own ntfy server. The environment's gateway decides who may connect; the server itself never sees these settings.`}
+      description={gt`Reach this environment from paired devices over a direct encrypted connection, signaled through an ntfy server: by default one the F10 team runs, or your own. The environment's gateway decides who may connect; the server itself never sees these settings.`}
     >
       {canEditSettings ? null : (
         <p className="px-3 py-2 text-xs text-muted-foreground sm:px-4">
@@ -579,28 +585,43 @@ export function RtcRemoteAccessForm({
       <GatewayHealthRows status={status} />
       <SettingsRow
         title={<label htmlFor="rtc-ntfy-url">{gt`ntfy server`}</label>}
-        description={gt`HTTPS. A server on another host clears the saved token unless you enter a new one with it.`}
+        description={gt`The default is run by the F10 team and needs no token. It relays only sealed messages, and sees the IP addresses of this environment and its devices and when they connect. For your own server, enter its HTTPS URL; a server on another host clears the saved token unless you enter a new one with it.`}
         status={
           ntfyUrlInvalid ? (
             <span className="text-destructive">{gt`Enter an https:// URL.`}</span>
           ) : null
         }
         control={
-          <DraftInput
-            id="rtc-ntfy-url"
-            size="sm"
-            className={FIELD_CLASSNAME}
-            value={settings.ntfyUrl}
-            placeholder="https://ntfy.example.com"
-            disabled={readOnly}
-            spellCheck={false}
-            onCommit={(next) => {
-              const trimmed = next.trim();
-              const valid = trimmed === "" || isAllowedRtcServiceUrl(trimmed);
-              setNtfyUrlInvalid(!valid);
-              if (valid && trimmed !== settings.ntfyUrl) void save({ ntfyUrl: trimmed });
-            }}
-          />
+          <div className={cn("flex min-w-0 items-center gap-2", FIELD_CLASSNAME)}>
+            <DraftInput
+              id="rtc-ntfy-url"
+              size="sm"
+              className="min-w-0 flex-1"
+              value={settings.ntfyUrl}
+              placeholder="https://ntfy.example.com"
+              disabled={readOnly}
+              spellCheck={false}
+              onCommit={(next) => {
+                const trimmed = next.trim();
+                const valid = trimmed === "" || isAllowedRtcServiceUrl(trimmed);
+                setNtfyUrlInvalid(!valid);
+                if (valid && trimmed !== settings.ntfyUrl) void save({ ntfyUrl: trimmed });
+              }}
+            />
+            {settings.ntfyUrl !== DEFAULT_RTC_NTFY_URL && !readOnly ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  setNtfyUrlInvalid(false);
+                  void save({ ntfyUrl: DEFAULT_RTC_NTFY_URL });
+                }}
+              >
+                <T>Use default</T>
+              </Button>
+            ) : null}
+          </div>
         }
       />
       <SettingsRow
@@ -608,7 +629,7 @@ export function RtcRemoteAccessForm({
         description={
           settings.ntfyTokenSet
             ? gt`The access token of this environment's ntfy user. Enter a new one to replace it.`
-            : gt`The access token of this environment's ntfy user.`
+            : gt`Only for your own ntfy server: the access token of this environment's ntfy user. Leave it empty on a server open to everyone, such as the default.`
         }
         control={
           <div className={cn("flex min-w-0 items-center gap-2", FIELD_CLASSNAME)}>
@@ -694,6 +715,7 @@ export function RtcRemoteAccessForm({
       <RtcTopicPrefixField
         value={topicPrefix}
         saved={settings.topicPrefix !== ""}
+        tokenSet={settings.ntfyTokenSet}
         locked={settings.topicPrefixLocked}
         disabled={readOnly}
         onCommit={(next) => void save({ topicPrefix: next })}
@@ -728,55 +750,57 @@ export function RtcRemoteAccessForm({
           />
         }
       />
-      <details className="group px-3 py-2 sm:px-4">
-        <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-          <T>ntfy server setup</T>
-          <ChevronRightIcon
-            aria-hidden
-            className="size-3 text-muted-foreground group-open:rotate-90"
-          />
-        </summary>
-        <div className="space-y-2 pb-1">
-          <p className="text-xs text-muted-foreground">
-            <T>
-              Run these on the ntfy server, then paste the token it prints above. Its server.yml
-              must deny access by default, keep no cache and turn attachments off.
-            </T>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            <T>
-              The tier gives this environment its own, higher request limits, so devices on the same
-              network can't use up the budget it answers from.
-            </T>
-          </p>
-          <div className="rounded-lg border border-border/60 bg-muted/30 p-2.5">
-            <div className="flex justify-end">
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => copyToClipboard(commands, undefined)}
-              >
-                {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-                {isCopied ? gt`Copied` : gt`Copy`}
-              </Button>
-            </div>
-            {/* Wrapped, not scrolled: a hanging indent marks where each command continues. */}
-            <div className="space-y-1 font-mono text-2xs text-foreground">
-              {commands.split("\n").map((command) => (
-                <code key={command} className="block pl-4 -indent-4 [overflow-wrap:anywhere]">
-                  {command}
-                </code>
-              ))}
+      {settings.ntfyUrl === DEFAULT_RTC_NTFY_URL ? null : (
+        <details className="group px-3 py-2 sm:px-4">
+          <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <T>ntfy server setup</T>
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3 text-muted-foreground group-open:rotate-90"
+            />
+          </summary>
+          <div className="space-y-2 pb-1">
+            <p className="text-xs text-muted-foreground">
+              <T>
+                Run these on the ntfy server, then paste the token it prints above. Its server.yml
+                must deny access by default, keep no cache and turn attachments off.
+              </T>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              <T>
+                The tier gives this environment its own, higher request limits, so devices on the
+                same network can't use up the budget it answers from.
+              </T>
+            </p>
+            <div className="rounded-lg border border-border/60 bg-muted/30 p-2.5">
+              <div className="flex justify-end">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => copyToClipboard(commands, undefined)}
+                >
+                  {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+                  {isCopied ? gt`Copied` : gt`Copy`}
+                </Button>
+              </div>
+              {/* Wrapped, not scrolled: a hanging indent marks where each command continues. */}
+              <div className="space-y-1 font-mono text-2xs text-foreground">
+                {commands.split("\n").map((command) => (
+                  <code key={command} className="block pl-4 -indent-4 [overflow-wrap:anywhere]">
+                    {command}
+                  </code>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      </details>
+        </details>
+      )}
       <SettingsRow
         title={gt`Test signaling`}
         description={
           testReady
-            ? gt`Checks the saved ntfy server, token and access rules, also while encrypted connections are off.`
-            : gt`Save the ntfy server and its token first.`
+            ? gt`Checks the saved ntfy server and its access rules, also while encrypted connections are off.`
+            : gt`Set an ntfy server first.`
         }
         control={
           <Button
@@ -800,12 +824,14 @@ export function RtcRemoteAccessForm({
 function RtcTopicPrefixField({
   value,
   saved,
+  tokenSet,
   locked,
   disabled,
   onCommit,
 }: {
   readonly value: string;
   readonly saved: boolean;
+  readonly tokenSet: boolean;
   readonly locked: boolean;
   readonly disabled: boolean;
   readonly onCommit: (next: string) => void;
@@ -818,9 +844,11 @@ function RtcTopicPrefixField({
       description={
         locked
           ? gt`Fixed while a remote device is paired or a pairing link is open: their mailboxes use it. Revoke them under Devices to change it.`
-          : saved
+          : saved && tokenSet
             ? gt`The token's ntfy access must cover topics with this prefix.`
-            : gt`Generated for this environment and saved with your first change here.`
+            : saved
+              ? gt`This environment's mailbox topics start with it.`
+              : gt`Generated for this environment and saved with your first change here.`
       }
       status={
         invalid ? (

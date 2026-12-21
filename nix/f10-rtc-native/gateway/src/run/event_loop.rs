@@ -1343,7 +1343,7 @@ impl Gateway {
         let remote = match settings {
             _ if !self.policy.remote_clients => "off",
             Some(s) if s.remote_enabled => {
-                if !s.remote_ready() || s.ntfy_token.is_empty() {
+                if !s.remote_ready() {
                     "unconfigured"
                 } else {
                     match &self.ntfy.status {
@@ -1455,10 +1455,7 @@ impl Gateway {
         let wall = now_ms();
         let desired = self.state.as_ref().and_then(|state| {
             let s = state.settings();
-            let on = self.policy.remote_clients
-                && s.remote_enabled
-                && s.remote_ready()
-                && !s.ntfy_token.is_empty();
+            let on = self.policy.remote_clients && s.remote_enabled && s.remote_ready();
             on.then(|| {
                 let mut topics: Vec<String> =
                     state.mailboxes(wall).into_iter().map(|m| m.topic).collect();

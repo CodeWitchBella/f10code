@@ -25,7 +25,7 @@ A host can have multiple routes (LAN, Tailscale, VPN, public URL, SSH). T3 Code 
 
 ### End-to-end encrypted connections
 
-To connect without trusting the network in between, pair the device over an encrypted WebRTC connection signaled through an ntfy server you host. See [End-to-end encrypted remote access](./remote-access-encrypted.md) (experimental).
+To connect without trusting the network in between, pair the device over an encrypted WebRTC connection signaled through an ntfy server: F10's by default, or your own. See [End-to-end encrypted remote access](./remote-access-encrypted.md) (experimental).
 
 ### Tailscale HTTPS
 

@@ -74,6 +74,9 @@ export function isAllowedRtcServiceUrl(value: string): boolean {
 /** Run by the F10 team; sees both sides' public addresses and timing, nothing inside a connection. */
 export const DEFAULT_RTC_STUN_URL = "stun:stun.f10code.app:443";
 
+/** The F10 team's open ntfy, used without a token; it relays only sealed, signed frames. */
+export const DEFAULT_RTC_NTFY_URL = "https://ntfy.f10code.app/";
+
 // No leading zeros: some resolvers read `010` as octal.
 const isIpv4 = (host: string) =>
   /^(0|[1-9]\d{0,2})(\.(0|[1-9]\d{0,2})){3}$/.test(host) &&
