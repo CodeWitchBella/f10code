@@ -24,6 +24,7 @@ import {
   auditHostFiles,
   buildHostFiles,
   checkHostFiles,
+  hostInstallables,
   nixInputsHash,
   publishedManifest,
   readManifestFile,
@@ -144,6 +145,13 @@ const command = Command.make("f10-vm-host").pipe(
     ).pipe(
       Command.withDescription(
         "Print the bucket key of each host file, one per line, for a release's artifacts.json.",
+      ),
+    ),
+    Command.make("installables", {}, () =>
+      hostInstallables.pipe(Effect.flatMap((all) => Console.log(all.join("\n")))),
+    ).pipe(
+      Command.withDescription(
+        "Print what `build` builds with Nix, one installable per line, for scripts/f10-nix-cache-push.sh.",
       ),
     ),
     Command.make(

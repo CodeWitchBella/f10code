@@ -5,6 +5,7 @@ import {
   DEV_HOST_FILES_RECORD,
   HOST_FILE_NAMES,
   type HostFiles,
+  PUBLISHED_FILE_NAMES,
   type PublishedFileName,
   HostFilesManifest,
   VM_HOST_FILES_BASE_URL,
@@ -168,6 +169,27 @@ export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (
   return files as HostFiles;
 });
 
+const HOST_CHECKS = [
+  "f10-gateway",
+  "f10-gateway-notices",
+  "f10-rtc-native",
+  "f10-rtc-native-audit",
+  "f10-rtc-native-android",
+  "f10-rtc-native-notices",
+] as const;
+const checkInstallables = (root: string) =>
+  HOST_CHECKS.map((name) => `git+file://${root}?dir=nix#checks.x86_64-linux.${name}`);
+
+/** What `f10-vm-host.ts build` builds with Nix, as installables, for pre-filling the Nix cache. */
+export const hostInstallables = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  const root = yield* repositoryRoot;
+  return [
+    ...PUBLISHED_FILE_NAMES.map((name) => `path:${path.join(root, "nix")}#${name}`),
+    ...checkInstallables(root),
+  ];
+});
+
 /**
  * Runs the flake's checks: the gateway's tests, lints, licences, bans and release-binary checks,
  * and that the app's copy of its notices is current (outside nix/, hence the git+file flake);
@@ -176,21 +198,9 @@ export const buildHostFiles = Effect.fn("vmHostFiles.build")(function* (
  */
 export const checkHostFiles = Effect.gen(function* () {
   const root = yield* repositoryRoot;
-  yield* run(
-    "nix",
-    [
-      "build",
-      "--no-link",
-      "--print-build-logs",
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-gateway`,
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-gateway-notices`,
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native`,
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-audit`,
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-android`,
-      `git+file://${root}?dir=nix#checks.x86_64-linux.f10-rtc-native-notices`,
-    ],
-    { inherit: true },
-  );
+  yield* run("nix", ["build", "--no-link", "--print-build-logs", ...checkInstallables(root)], {
+    inherit: true,
+  });
 }).pipe(Effect.withSpan("vmHostFiles.check"));
 
 /**
