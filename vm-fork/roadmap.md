@@ -43,6 +43,9 @@ commit records how.
   Flatpak it would be a broker operation that takes only a path, with the terminal
   (`xdg-terminal-exec` or host config) chosen on the host. The same shape could open a path in a
   terminal editor, if those start to matter.
+- **Keep-awake in the Flatpak.** `KeepAwake.ts` runs `systemd-inhibit`, which isn't in the
+  sandbox, so the spawn fails and the machine can sleep mid-turn. Use the portal's
+  `org.freedesktop.portal.Inhibit` (suspend) there instead.
 - **The user's stdio MCP servers in the Flatpak.** They run on the server's side, not in the guest
   (`ClaudeVm.ts`), and their commands (`npx`, `uvx`, `docker`, …) aren't in the sandbox, so they
   don't start there. Likely fixable by running them in the sandbox.
