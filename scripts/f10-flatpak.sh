@@ -20,8 +20,11 @@ Usage: scripts/f10-flatpak.sh <command>
                                 (electron-builder's `dir` target, tarred) and server archive
   smoke <repo.tar> <nightly|stable>
                                 Install build's output and start its backend as the desktop
-                                does (scripts/f10-flatpak-smoke.py): fails unless Node gets past
-                                the Flatpak fence and the gateway hands out the window's link.
+                                does (scripts/f10-flatpak-smoke.py): fails unless a stand-in
+                                for Node under the Flatpak fence reaches the VM broker's socket
+                                folder (and no socket beside it), /.flatpak-info and mktemp, and
+                                Node gets past the fence and the gateway hands out the window's
+                                link.
                                 Runs in a scratch installation of its own, with the user
                                 installation's runtime from deps; the app's ~/.var/app dir goes
                                 to scratch too

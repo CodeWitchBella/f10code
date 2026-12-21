@@ -4,7 +4,10 @@
 # needs Node's HELLO under the Flatpak fence, which nothing else in CI runs. Run it inside the
 # sandbox: `flatpak run --command=python3 app.f10code.F10Code -I - <run-dir> <seconds> < this`.
 # The link is never printed. Exit 0 on a link; 1 on node_crash_loop, an early exit or the timeout.
-import json, os, select, socket, struct, subprocess, sys, time
+# First, a stand-in for Node under the same fence checks what Node needs from the sandbox: the VM
+# broker's socket (bound after the gateway made its folder, as an install while the app runs), not
+# a socket beside it (Electron's), `/.flatpak-info`, and `mktemp` with the wrapper's TMPDIR.
+import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
 args = sys.argv[1:]
 gateway = "/app/libexec/f10-gateway/f10-gateway"
@@ -46,7 +49,117 @@ def place_fds():
         os.dup2(fd, target)
 
 log_path = os.path.join(root, "stderr.log")
-env = dict(os.environ, T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING="1")
+app_runtime = os.path.join(os.environ["XDG_RUNTIME_DIR"], "app", os.environ["FLATPAK_ID"])
+# As packaging/flatpak/f10code.sh sets it; the gateway gives Node the sandbox's /tmp instead.
+env = dict(os.environ, T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING="1", TMPDIR=app_runtime)
+
+PROBE = r"""
+import errno, json, os, socket, subprocess, sys, time
+result, go, broker, beside = sys.argv[1:5]
+while not os.path.exists(go):
+    time.sleep(0.1)
+def failed(error):
+    return errno.errorcode.get(error.errno, str(error.errno))
+def connect(path):
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.connect(path)
+        return "ok"
+    except OSError as error:
+        return failed(error)
+    finally:
+        s.close()
+def read_info():
+    try:
+        with open("/.flatpak-info") as f:
+            return "ok" if "[Application]" in f.read() else "no [Application]"
+    except OSError as error:
+        return failed(error)
+made = subprocess.run(["mktemp", "-d"], capture_output=True, text=True)
+if made.returncode == 0:
+    os.rmdir(made.stdout.strip())
+out = {"broker": connect(broker), "beside": connect(beside), "info": read_info(),
+       "tmpdir": os.environ.get("TMPDIR"),
+       "mktemp": "ok" if made.returncode == 0 else made.stderr.strip()}
+with open(result + ".part", "w") as f:
+    json.dump(out, f)
+os.rename(result + ".part", result)
+"""
+
+
+def listener(path):
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(path)
+    s.listen(8)
+    return s
+
+
+def landlock_abi():
+    libc = ctypes.CDLL(None, use_errno=True)
+    return max(libc.syscall(444, None, 0, 1), 0)  # landlock_create_ruleset(.., VERSION)
+
+
+def fence_probe():
+    broker_dir = os.path.join(app_runtime, "f10-vm-broker")
+    result, go = os.path.join(t3_home, "fence-probe.json"), os.path.join(t3_home, "fence-probe.go")
+    # Where Chromium keeps Electron's single-instance socket ($TMPDIR/scoped_dir*/SingletonSocket).
+    os.makedirs(os.path.join(app_runtime, "scoped_dir_smoke"), mode=0o700, exist_ok=True)
+    beside = listener(os.path.join(app_runtime, "scoped_dir_smoke", "SingletonSocket"))
+    state = os.path.join(root, "probe-gateway")
+    os.makedirs(state, mode=0o700, exist_ok=True)
+    ours, theirs = socket.socketpair()
+    # Above the link's 8, whatever is open here.
+    parent_fd = fcntl.fcntl(theirs.fileno(), fcntl.F_DUPFD_CLOEXEC, 10)
+    theirs.close()
+    with open(os.path.join(root, "probe-stderr.log"), "wb") as log:
+        gw = subprocess.Popen(
+            [gateway, "run", "--parent-fd", str(parent_fd), "--link-fd", "8", "--state", state,
+             "--node-state", node_state, "--", "/usr/bin/python3", "-I", "-c", PROBE, result, go,
+             os.path.join(broker_dir, "broker.sock"), beside.getsockname()],
+            stdout=log, stderr=log, env=env, pass_fds=[parent_fd],
+        )
+    os.close(parent_fd)
+    try:
+        deadline = time.monotonic() + 30
+        while not os.path.isdir(broker_dir) and time.monotonic() < deadline and gw.poll() is None:
+            time.sleep(0.1)
+        if not os.path.isdir(broker_dir):
+            return "the gateway made no VM broker folder"
+        if os.stat(broker_dir).st_mode & 0o777 != 0o700:
+            return f"the VM broker folder is {oct(os.stat(broker_dir).st_mode & 0o777)}, not 0700"
+        broker = listener(os.path.join(broker_dir, "broker.sock"))
+        open(go, "w").close()
+        while not os.path.exists(result) and time.monotonic() < deadline and gw.poll() is None:
+            time.sleep(0.1)
+        broker.close()
+        os.unlink(os.path.join(broker_dir, "broker.sock"))
+        if not os.path.exists(result):
+            return "the stand-in for Node wrote no result"
+        with open(result) as f:
+            found = json.load(f)
+    finally:
+        beside.close()
+        ours.close()
+        if gw.poll() is None:
+            gw.terminate()
+            gw.wait(15)
+    print(f"fence probe: {json.dumps(found)}", flush=True)
+    wanted = {"broker": "ok", "info": "ok", "tmpdir": "/tmp", "mktemp": "ok"}
+    # Below Landlock ABI 9 the kernel doesn't restrict connect at all.
+    if landlock_abi() >= 9:
+        wanted["beside"] = "EACCES"
+    wrong = [f"{key} is {found.get(key)!r}, not {value!r}" for key, value in wanted.items()
+             if found.get(key) != value]
+    return "; ".join(wrong) or None
+
+
+problem = fence_probe()
+if problem is not None:
+    print(f"FAIL: under the Flatpak fence {problem}", flush=True)
+    with open(os.path.join(root, "probe-stderr.log"), "rb") as log:
+        sys.stdout.write("--- gateway output (last 40 lines) ---\n")
+        sys.stdout.write("\n".join(log.read().decode(errors="replace").splitlines()[-40:]) + "\n")
+    sys.exit(1)
 with open(log_path, "wb") as log:
     gw = subprocess.Popen(
         [gateway, "run", "--parent-fd", "9", "--link-fd", "8", "--pass-fd", "3,4,5,6,7",
