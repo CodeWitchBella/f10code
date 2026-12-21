@@ -13,6 +13,11 @@
 //! - `/tmp`, `$XDG_RUNTIME_DIR` (sockets, the host-CLI socket dir), `/dev/{null,tty,pts,shm,…}`;
 //! - the project folders the user granted (`/.flatpak-info`), read-only ones staying read-only.
 //!
+//! It also reads `/.flatpak-info` itself, and connects to the host VM broker's socket, in its own
+//! folder of the app's shared runtime dir (connect only: Electron's single-instance socket sits
+//! beside it, in a folder Node can't reach). Its `TMPDIR` is the sandbox's `/tmp` (`child_env`),
+//! as the wrapper's (that runtime dir) is read-only to it.
+//!
 //! Hidden: the gateway's state (`~/.var/app/<id>/gateway`, a sibling of `data/`) and Electron's
 //! user data (`$XDG_CONFIG_HOME/f10code`: the window's device keys and service-worker cache,
 //! r5 N11).
@@ -36,6 +41,9 @@ pub enum Grant {
     Write,
     /// Read, write and ioctl on a device node (or the devices under a dir).
     Device,
+    /// Only connecting to the Unix sockets under it (`LANDLOCK_ACCESS_FS_RESOLVE_UNIX`, ABI 9;
+    /// below that the kernel doesn't restrict connect, and the rule is left out).
+    Connect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +64,8 @@ pub struct Inputs {
     pub hidden: Vec<PathBuf>,
     /// `/.flatpak-info` `filesystems=`.
     pub granted: Vec<(PathBuf, bool)>,
+    /// The VM broker's socket folder, made by the gateway before the fence.
+    pub broker_dir: Option<PathBuf>,
 }
 
 const SYSTEM_READ: [&str; 9] = [
@@ -116,6 +126,16 @@ pub fn rules(
     for dev in DEVICES {
         out.push((PathBuf::from(dev), Grant::Device));
     }
+    minus(
+        Path::new(super::probe::FLATPAK_INFO),
+        Grant::Read,
+        hidden,
+        list,
+        &mut out,
+    );
+    if let Some(dir) = &inputs.broker_dir {
+        minus(dir, Grant::Connect, hidden, list, &mut out);
+    }
     let writable = [
         Some(inputs.home.clone()),
         Some(inputs.node_base.clone()),
@@ -134,6 +154,26 @@ pub fn rules(
     out.sort();
     out.dedup();
     out
+}
+
+/// `/.flatpak-info` `[Application] name=`, when it is a plain app id.
+pub fn app_id(info: &str) -> Option<&str> {
+    let mut section = "";
+    for line in info.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line;
+        } else if section == "[Application]"
+            && let Some(name) = line.strip_prefix("name=")
+        {
+            let plain = !name.is_empty()
+                && !name.starts_with('.')
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+            return plain.then_some(name);
+        }
+    }
+    None
 }
 
 /// `/.flatpak-info` `[Context] filesystems=`: absolute and `~/` paths (the app offers only
@@ -184,6 +224,7 @@ fn rights(grant: Grant, abi: ABI, dir: bool) -> BitFlags<AccessFs> {
         Grant::Device => {
             (AccessFs::from_read(abi) | AccessFs::WriteFile | AccessFs::IoctlDev) & all
         }
+        Grant::Connect => all & AccessFs::ResolveUnix,
     }
 }
 
@@ -230,9 +271,12 @@ pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedF
         let Ok(fd) = PathFd::new(path) else {
             continue;
         };
-        let dir = path.is_dir();
+        let access = rights(*grant, abi, path.is_dir());
+        if access.is_empty() {
+            continue;
+        }
         created = created
-            .add_rule(PathBeneath::new(fd, rights(*grant, abi, dir)))
+            .add_rule(PathBeneath::new(fd, access))
             .map_err(landlock_error)?;
     }
     ruleset_fd(created)
@@ -290,6 +334,7 @@ mod tests {
                 p(&format!("{APP}/config/f10code")),
             ],
             granted: vec![(p("/home/u/code/p"), true), (p("/home/u/docs"), false)],
+            broker_dir: Some(p("/run/flatpak/app/app.f10code.F10Code/f10-vm-broker")),
         }
     }
 
@@ -342,6 +387,32 @@ mod tests {
         assert_eq!(grant_of(&rules, "/home/u/docs"), Some(Grant::Read));
         assert_eq!(grant_of(&rules, "/app"), Some(Grant::Read));
         assert_eq!(grant_of(&rules, "/dev/pts"), Some(Grant::Device));
+        assert_eq!(grant_of(&rules, "/.flatpak-info"), Some(Grant::Read));
+    }
+
+    #[test]
+    fn node_connects_only_to_the_broker_in_the_app_runtime_dir() {
+        let rules = rules(&inputs(), &fake_list);
+        assert_eq!(
+            grant_of(&rules, "/run/flatpak/app/app.f10code.F10Code/f10-vm-broker"),
+            Some(Grant::Connect)
+        );
+        // Electron's SingletonSocket and app-control socket live in the app dir itself.
+        for path in [
+            "/run/flatpak",
+            "/run/flatpak/app",
+            "/run/flatpak/app/app.f10code.F10Code",
+            "/run/user/1000/app",
+            "/run/user/1000/bus",
+        ] {
+            assert_eq!(grant_of(&rules, path), None, "{path}");
+        }
+        assert_eq!(grant_of(&rules, "/run/user/1000"), Some(Grant::Write));
+        assert_eq!(grant_of(&rules, "/run"), Some(Grant::Read));
+        let connect = rights(Grant::Connect, ABI::V9, true);
+        assert_eq!(connect, AccessFs::ResolveUnix);
+        assert!(rights(Grant::Connect, ABI::V8, true).is_empty());
+        assert!(!rights(Grant::Read, ABI::V9, true).contains(AccessFs::ResolveUnix));
         // The base dir sits inside data/, already covered whole.
         assert_eq!(
             grant_of(&rules, &format!("{APP}/data/f10")),
@@ -367,6 +438,9 @@ mod tests {
         let info = "[Application]\nname=app.f10code.F10Code\n\n[Context]\nshared=network;\n\
                     filesystems=/home/u/code/p;~/notes:ro;!/home/u/x;home;xdg-download;/srv/data:create;\n\
                     [Session Bus Policy]\nfilesystems=/never\n";
+        assert_eq!(app_id(info), Some("app.f10code.F10Code"));
+        assert_eq!(app_id("[Application]\nname=../x\n"), None);
+        assert_eq!(app_id("[Context]\nname=a.b\n"), None);
         assert_eq!(
             granted_filesystems(info, Path::new("/home/u")),
             [

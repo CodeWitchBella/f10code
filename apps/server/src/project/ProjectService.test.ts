@@ -931,7 +931,8 @@ it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
         const sandboxOnly = yield* fileSystem.realPath(
           yield* fileSystem.makeTempDirectoryScoped({ prefix: "sandbox-only-" }),
         );
-        const create = (workspaceRoot: string) =>
+        const info = `[Application]\nname=app.f10code.F10Code\n\n[Context]\nfilesystems=xdg-download;${granted};\n`;
+        const create = (workspaceRoot: string, flatpakInfo: string | null = info) =>
           service
             .create({
               commandId: CommandId.make(`command:granted:${workspaceRoot}`),
@@ -942,10 +943,7 @@ it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
             })
             .pipe(
               Effect.provideService(HostProcess.HomeDirectory, "/home/ada"),
-              Effect.provideService(
-                HostProcess.FlatpakInfo,
-                `[Application]\nname=app.f10code.F10Code\n\n[Context]\nfilesystems=xdg-download;${granted};\n`,
-              ),
+              Effect.provideService(HostProcess.FlatpakInfo, flatpakInfo),
             );
 
         assert.deepInclude(yield* Effect.flip(create(`${sandboxOnly}/new/repo`)), {
@@ -959,6 +957,12 @@ it.layer(layerTest.pipe(Layer.provide(Layer.succeed(SandboxMode, true))))(
         });
         assert.isFalse(yield* fileSystem.exists(`${sandboxOnly}/new`));
         assert.equal((yield* create(`${granted}/code/repo`)).workspaceRoot, `${granted}/code/repo`);
+        // A Flatpak that can't read its keyfile can't tell granted folders from sandbox-only ones.
+        const unreadable = yield* Effect.flip(
+          create(`${granted}/other`, null).pipe(Effect.provideService(HostProcess.InFlatpak, true)),
+        );
+        assert.deepInclude(unreadable, { _tag: "ProjectHostFolderNotVisibleError" });
+        assert.isFalse(yield* fileSystem.exists(`${granted}/other`));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
 

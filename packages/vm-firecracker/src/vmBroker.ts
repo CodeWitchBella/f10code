@@ -13,7 +13,11 @@ import type * as Scope from "effect/Scope";
 
 import { COMPATIBLE_BROKER_PROTOCOLS, FLATPAK_VM_DIRECTORY, LAUNCHER } from "./launcher.ts";
 
-const BROKER_SOCKET = "f10-vm-broker.sock";
+// In its own folder, the only one in the app's runtime dir the gateway's Flatpak fence lets Node
+// connect into (`nix/f10-vm-launch/src/setup.rs` `SOCKET_DIR`).
+const BROKER_SOCKET = "f10-vm-broker/broker.sock";
+// Where brokers installed before that listened; reinstalling moves them.
+const OLD_BROKER_SOCKET = "f10-vm-broker.sock";
 const HELLO_TIMEOUT = "10 seconds";
 // Its probe takes up to about 12 s: 2 s for the user manager, then 5 s for each launcher's probe.
 const PROBE_TIMEOUT = "15 seconds";
@@ -55,6 +59,12 @@ export const brokerSocket = (
   return Result.succeed(`${runtimeDir}/app/${environment.FLATPAK_ID}/${BROKER_SOCKET}`);
 };
 
+/** Where a broker installed by an older F10 Code listens, beside the current socket's folder. */
+export const oldBrokerSocket = (socket: Result.Result<string, string>): string | undefined =>
+  Result.isSuccess(socket) && socket.success.endsWith(`/${BROKER_SOCKET}`)
+    ? `${socket.success.slice(0, -BROKER_SOCKET.length)}${OLD_BROKER_SOCKET}`
+    : undefined;
+
 export class VmBrokerError extends Schema.TaggedError<VmBrokerError>()("VmBrokerError", {
   op: Schema.String,
   /**
@@ -71,6 +81,8 @@ export class VmBrokerError extends Schema.TaggedError<VmBrokerError>()("VmBroker
   result: Schema.optional(Schema.String),
   /** The protocol of a broker from another F10 Code version, which this server doesn't speak. */
   protocol: Schema.optional(Schema.Number),
+  /** Where a broker installed by an older F10 Code still listens, so installing again moves it. */
+  oldSocket: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -174,7 +186,11 @@ export interface VmBrokerClient {
   >;
 }
 
-export const makeVmBroker = (location: Result.Result<string, string>): VmBrokerClient => {
+export const makeVmBroker = (
+  location: Result.Result<string, string>,
+  /** An older install's socket, checked when the current one can't be reached. */
+  old?: { readonly socket: string; readonly exists: Effect.Effect<boolean> },
+): VmBrokerClient => {
   const open = Effect.fnUntraced(function* (request: BrokerRequest) {
     const failure =
       (reason: VmBrokerError["reason"], detail: string) =>
@@ -184,7 +200,19 @@ export const makeVmBroker = (location: Result.Result<string, string>): VmBrokerC
     const socket = location.success;
     const connection = yield* NodeSocket.makeNet({ path: socket, openTimeout: HELLO_TIMEOUT });
     const reader = yield* connection.reader.pipe(
-      Effect.mapError(failure("unreachable", `Could not connect to ${socket}.`)),
+      Effect.catch((cause) =>
+        Effect.gen(function* () {
+          return yield* old !== undefined && (yield* old.exists)
+            ? new VmBrokerError({
+                op: request.op,
+                reason: "unreachable",
+                detail: `Could not connect to ${socket}: a broker from an older F10 Code version listens at ${old.socket}.`,
+                oldSocket: old.socket,
+                cause,
+              })
+            : failure("unreachable", `Could not connect to ${socket}.`)(cause);
+        }),
+      ),
     );
     const writer = yield* connection.writer;
     const decoder = new TextDecoder();
@@ -308,13 +336,19 @@ export const removeBrokerSetup = (broker: VmBrokerClient) =>
  * branch the server runs (`/.flatpak-info`), or why there is none.
  */
 export const brokerInstallCommand = (
-  flatpakInfo: string | undefined,
+  info: Result.Result<string, string> | undefined,
 ): Result.Result<string, string> => {
-  if (flatpakInfo === undefined) {
+  if (info === undefined) {
     return Result.fail(
       "This server isn't in a Flatpak, so there is no install command: set T3CODE_VM_BROKER_SOCKET to a broker installed for its home.",
     );
   }
+  if (Result.isFailure(info)) {
+    return Result.fail(
+      `Could not read /.flatpak-info (${info.failure}), so there is no install command.`,
+    );
+  }
+  const flatpakInfo = info.success;
   const appId = flatpakInfoName(flatpakInfo, "Application", "name");
   const branch = flatpakInfoName(flatpakInfo, "Instance", "branch");
   if (appId === undefined || branch === undefined) {
@@ -333,7 +367,8 @@ export const brokerProblem = (
   error: VmBrokerError,
   install: Result.Result<string, string>,
 ): VmBrokerStatus => ({
-  problem: error.protocol === undefined ? "missing" : "other-version",
+  problem:
+    error.protocol === undefined && error.oldSocket === undefined ? "missing" : "other-version",
   ...(Result.isSuccess(install)
     ? { detail: error.message, fixCommand: install.success }
     : { detail: `${error.message} ${install.failure}` }),

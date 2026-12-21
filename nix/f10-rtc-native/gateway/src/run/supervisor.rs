@@ -113,7 +113,8 @@ impl Supervisor {
         let mut command = Command::new(&self.command.argv[0]);
         command
             .args(&self.command.argv[1..])
-            .env(LINK_FD_ENV, self.command.link_fd.to_string());
+            .env(LINK_FD_ENV, self.command.link_fd.to_string())
+            .envs(self.command.fence.child_env().iter().copied());
         let link_fd = self.command.link_fd;
         let node_end = theirs.as_raw_fd();
         let keep: Vec<RawFd> = self.command.pass_fds.clone();

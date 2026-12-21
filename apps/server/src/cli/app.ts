@@ -41,6 +41,15 @@ export class DesktopAppSshUnsupportedError extends Schema.TaggedError<DesktopApp
   }
 }
 
+export class DesktopAppSandboxUnsupportedError extends Schema.TaggedError<DesktopAppSandboxUnsupportedError>()(
+  "DesktopAppSandboxUnsupportedError",
+  {},
+) {
+  override get message(): string {
+    return "`t3 app` can't reach the desktop app from inside its Flatpak sandbox. Run it in a terminal on the host.";
+  }
+}
+
 export class DesktopAppPlatformUnsupportedError extends Schema.TaggedError<DesktopAppPlatformUnsupportedError>()(
   "DesktopAppPlatformUnsupportedError",
   { platform: Schema.String },
@@ -205,6 +214,10 @@ const runAppCommand = Effect.fn("cli.app")(function* (flags: {
   const hostPlatform = yield* HostProcess.Platform;
   if (Option.isSome(environment.sshConnection) || Option.isSome(environment.sshTty)) {
     return yield* new DesktopAppSshUnsupportedError({});
+  }
+  // The desktop's control socket is in the app's runtime dir, which the server's fence closes.
+  if (yield* HostProcess.InFlatpak) {
+    return yield* new DesktopAppSandboxUnsupportedError({});
   }
   if (!isDesktopPlatform(hostPlatform)) {
     return yield* new DesktopAppPlatformUnsupportedError({ platform: hostPlatform });

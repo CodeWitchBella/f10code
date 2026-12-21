@@ -88,7 +88,10 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   keeps no compatibility list; the server keeps the ones it accepts
   (`COMPATIBLE_BROKER_PROTOCOLS` in [`launcher.ts`](../../packages/vm-firecracker/src/launcher.ts)),
   and without a broker it can use reports `flatpak-sandbox` with the broker's problem. Inside the
-  sandbox, `SO_PEERCRED` reads pid 0 and uid 65534: never use it as identity there.
+  sandbox, `SO_PEERCRED` reads pid 0 and uid 65534: never use it as identity there. Its socket
+  stays in its own folder, `%t/app/<app id>/f10-vm-broker/`: the gateway's Flatpak fence lets Node
+  connect there and nowhere else in the app's runtime folder, which holds Electron's
+  single-instance socket.
 - **`vmRequireIsolation` refuses `contained`.** The server turns it on the first time it sees the
   host can run VMs isolated, and only the user turns it off, behind a confirmation. While it's on, a
   start on a host that can't isolate fails with the fix. A disk never moves to a weaker level,

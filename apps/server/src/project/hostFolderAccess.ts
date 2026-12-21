@@ -27,7 +27,7 @@ export const hostFolderOverrideMessage = (override: HostFolderOverride) =>
  * Which folders a sandboxed server can keep a project in. Its own `/`, `/tmp` and home are tmpfs
  * that vanish on restart, so a folder counts only when it comes from the host: the app's projects
  * folder or a folder `/.flatpak-info` lists as granted. Without that file (a dev server in sandbox
- * mode) any folder that exists counts.
+ * mode) any folder that exists counts; in a Flatpak that can't read it, only the projects folder.
  */
 export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -112,6 +112,12 @@ export const make = Effect.gen(function* () {
       return refused(
         resolved,
         "This folder came through the desktop's file portal, which lends it to the app only until it restarts. Enter the folder's own path instead.",
+      );
+    }
+    if ((yield* HostProcess.InFlatpak) && (yield* HostProcess.FlatpakInfo) === null) {
+      return refused(
+        resolved,
+        "The app can't read /.flatpak-info, so it can't tell which folders it was granted. Choose a folder in its projects folder.",
       );
     }
     if (yield* hostKept(resolved, home)) return undefined;

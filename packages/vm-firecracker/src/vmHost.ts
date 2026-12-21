@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 
 import { FLATPAK_VM_DIRECTORY, VmLauncherHost } from "./launcher.ts";
 import * as SystemdUnits from "./systemdUnits.ts";
@@ -18,6 +19,7 @@ import {
   brokerInstallCommand,
   brokerSocket,
   makeVmBroker,
+  oldBrokerSocket,
   probeBrokerHost,
   removeBrokerSetup,
 } from "./vmBroker.ts";
@@ -31,11 +33,24 @@ export const layer = Layer.unwrap(
     const inFlatpak = yield* HostProcess.InFlatpak;
     const path = yield* Path.Path;
     const { baseDir } = yield* VmRuntimeConfig;
-    const broker = makeVmBroker(brokerSocket(environment, inFlatpak));
+    const fileSystem = yield* FileSystem.FileSystem;
+    const socket = brokerSocket(environment, inFlatpak);
+    const oldSocket = oldBrokerSocket(socket);
+    const broker = makeVmBroker(
+      socket,
+      oldSocket === undefined
+        ? undefined
+        : {
+            socket: oldSocket,
+            exists: fileSystem.exists(oldSocket).pipe(Effect.orElseSucceed(() => false)),
+          },
+    );
+    // Unreadable is not "outside a Flatpak": the file exists (`InFlatpak`), and the command needs it.
     const flatpakInfo = inFlatpak
-      ? yield* (yield* FileSystem.FileSystem)
-          .readFileString("/.flatpak-info")
-          .pipe(Effect.orElseSucceed(() => undefined))
+      ? yield* fileSystem.readFileString("/.flatpak-info").pipe(
+          Effect.map(Result.succeed),
+          Effect.catch((error) => Effect.succeed(Result.fail(error.message))),
+        )
       : undefined;
     // Install records the app's `$XDG_DATA_HOME/<home>/vm` as the broker's: the desktop's
     // default home for the sandboxed server, trimmed as the desktop trims it.

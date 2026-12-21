@@ -22,7 +22,7 @@ import {
   SYSTEM_LAUNCHER,
   VmLauncherHost,
 } from "./launcher.ts";
-import { brokerInstallCommand, makeVmBroker } from "./vmBroker.ts";
+import { brokerInstallCommand, brokerProblem, makeVmBroker } from "./vmBroker.ts";
 import * as VmHost from "./vmHost.ts";
 import { VmRuntimeConfig } from "./VmRuntime.ts";
 import { makeVmSlots, VmSlotHost } from "./vmSlots.ts";
@@ -480,7 +480,7 @@ describe("SystemdUnits through the host VM broker", () => {
     const info = (name: string, branch: string) =>
       `[Application]\nname=${name}\n\n[Instance]\napp-path=/x\nbranch=${branch}\narch=x86_64\n\n[Context]\nshared=network;\n`;
     assert.deepStrictEqual(
-      brokerInstallCommand(info("app.f10code.F10Code", "nightly")),
+      brokerInstallCommand(Result.succeed(info("app.f10code.F10Code", "nightly"))),
       Result.succeed(
         '"$(flatpak info --show-location app.f10code.F10Code//nightly)/files/libexec/f10-vm/f10-vm-launch" broker install',
       ),
@@ -491,8 +491,14 @@ describe("SystemdUnits through the host VM broker", () => {
       info("a;b", "stable"),
       "[Instance]\nbranch=stable\n",
     ]) {
-      assert.isTrue(Result.isFailure(brokerInstallCommand(unsafe)));
+      assert.isTrue(Result.isFailure(brokerInstallCommand(Result.succeed(unsafe))));
     }
+    // Under the gateway's fence an unreadable file is not "outside a Flatpak".
+    const unreadable = brokerInstallCommand(Result.fail("EACCES"));
+    assert.include(
+      Result.getOrThrowWith(Result.flip(unreadable), () => new Error("command")),
+      "EACCES",
+    );
     assert.include(
       Result.getOrThrowWith(
         Result.flip(brokerInstallCommand(undefined)),
@@ -508,11 +514,11 @@ describe("SystemdUnits through the host VM broker", () => {
       const path = yield* Path.Path;
       const runtimeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-vm-runtime-" });
       const appDir = path.join(runtimeDir, "app", "cz.example.F10Test");
-      yield* fs.makeDirectory(appDir, { recursive: true });
+      yield* fs.makeDirectory(path.join(appDir, "f10-vm-broker"), { recursive: true });
       const broker = yield* fakeBroker(
         (_request, { send }) => send({ type: "unit", state: ACTIVE }),
         {
-          socket: path.join(appDir, "f10-vm-broker.sock"),
+          socket: path.join(appDir, "f10-vm-broker", "broker.sock"),
         },
       );
 
@@ -555,6 +561,26 @@ describe("SystemdUnits through the host VM broker", () => {
       assert.strictEqual(broker.requests.length, 1);
       assert.strictEqual(Context.get(sandboxed, VmLauncherHost).binaries, FLATPAK_VM_DIRECTORY);
       assert.notStrictEqual(Context.get(sandboxed, VmSlotHost).slots, makeVmSlots);
+
+      // A broker installed by an older version still listens beside the folder: install again.
+      const oldAppDir = path.join(runtimeDir, "app", "cz.example.F10Old");
+      yield* fs.makeDirectory(oldAppDir, { recursive: true });
+      yield* fakeBroker((_request, { send }) => send({ type: "unit", state: ACTIVE }), {
+        socket: path.join(oldAppDir, "f10-vm-broker.sock"),
+      });
+      const stale = yield* Layer.build(VmHost.layer).pipe(
+        Effect.provideService(SandboxMode, true),
+        Effect.provideService(VmRuntimeConfig, config),
+        Effect.provideService(HostProcess.InFlatpak, true),
+        Effect.provideService(HostProcess.Environment, {
+          XDG_RUNTIME_DIR: runtimeDir,
+          FLATPAK_ID: "cz.example.F10Old",
+        }),
+      );
+      const staleBroker = Context.get(stale, VmLauncherHost).broker;
+      if (staleBroker === undefined) return assert.fail("no broker");
+      const staleError = yield* Effect.flip(staleBroker.probe);
+      assert.strictEqual(brokerProblem(staleError, Result.fail("")).problem, "other-version");
 
       // Outside a Flatpak only an explicit socket is used, never the installed app's broker.
       const devServer = (environment: NodeJS.ProcessEnv) =>

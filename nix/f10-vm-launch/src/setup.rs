@@ -22,8 +22,12 @@ use crate::{failure, sys, Failure, EXIT_SYSTEM, EXIT_USAGE};
 pub const SOCKET_UNIT: &str = "f10code-vm-broker.socket";
 /// Named off `f10-vm-*`, so stopping every VM unit never stops the broker.
 pub const SERVICE_UNIT: &str = "f10code-vm-broker@.service";
-/// In `$XDG_RUNTIME_DIR/app/<app id>/`, which Flatpak shares into the sandbox at the same path.
-pub const SOCKET_NAME: &str = "f10-vm-broker.sock";
+/// The broker's own folder in `$XDG_RUNTIME_DIR/app/<app id>/`, which Flatpak shares into the
+/// sandbox at the same path. The gateway's Flatpak fence lets Node connect to sockets in this
+/// folder only, not to the rest of the app's runtime folder (Electron's single-instance socket):
+/// keep the name in step with `BROKER_DIR` in `nix/f10-rtc-native/gateway/src/fence/mod.rs`.
+pub const SOCKET_DIR: &str = "f10-vm-broker";
+pub const SOCKET_NAME: &str = "broker.sock";
 /// The launcher's place in the Flatpak's files (`/app`), beside the pinned Firecracker and bwrap.
 const LAUNCHER_IN_FILES: &str = "libexec/f10-vm/f10-vm-launch";
 /// Every running VM's watch holds a connection (a broker process) for as long as it runs; this is
@@ -174,8 +178,9 @@ pub fn socket_unit(app_id: &str) -> String {
 Description=F10 Code VM broker socket
 
 [Socket]
-ListenStream=%t/app/{app_id}/{SOCKET_NAME}
+ListenStream=%t/app/{app_id}/{SOCKET_DIR}/{SOCKET_NAME}
 SocketMode=0600
+DirectoryMode=0700
 Accept=yes
 MaxConnections={MAX_CONNECTIONS}
 RemoveOnStop=yes
@@ -617,7 +622,10 @@ mod tests {
     #[test]
     fn the_units_run_the_active_launcher_on_the_apps_vm_folder() {
         let socket = socket_unit("app.f10code.F10Code");
-        assert!(socket.contains("ListenStream=%t/app/app.f10code.F10Code/f10-vm-broker.sock\n"));
+        assert!(
+            socket.contains("ListenStream=%t/app/app.f10code.F10Code/f10-vm-broker/broker.sock\n")
+        );
+        assert!(socket.contains("DirectoryMode=0700\n"));
         assert!(socket.contains("Accept=yes\n"));
         assert!(socket.contains("SocketMode=0600\n"));
         assert!(socket.contains("MaxConnections=512\n"));
