@@ -89,9 +89,13 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   (`COMPATIBLE_BROKER_PROTOCOLS` in [`launcher.ts`](../../packages/vm-firecracker/src/launcher.ts)),
   and without a broker it can use reports `flatpak-sandbox` with the broker's problem. Inside the
   sandbox, `SO_PEERCRED` reads pid 0 and uid 65534: never use it as identity there. Its socket
-  stays in its own folder, `%t/app/<app id>/f10-vm-broker/`: the gateway's Flatpak fence lets Node
-  connect there and nowhere else in the app's runtime folder, which holds Electron's
-  single-instance socket.
+  stays in its own folder, `%t/app/<app id>/f10-vm-broker/` on the host, which the sandbox sees as
+  `/run/flatpak/app/<app id>/f10-vm-broker/`. On kernels with Landlock ABI 9 or later, the
+  gateway's Flatpak fence lets Node connect there and nowhere else in the app's runtime folder,
+  which holds Electron's single-instance socket. Below ABI 9 the kernel doesn't restrict connect;
+  that gap is accepted until ABI 9 is required. On every kernel, Node can't bind, unlink or rename
+  anything in that folder, so it can't stand in for the broker. The gateway takes the folder from `/run/flatpak/app` itself, never
+  through the `$XDG_RUNTIME_DIR/app` symlink, which Node can replace.
 - **`vmRequireIsolation` refuses `contained`.** The server turns it on the first time it sees the
   host can run VMs isolated, and only the user turns it off, behind a confirmation. While it's on, a
   start on a host that can't isolate fails with the fix. A disk never moves to a weaker level,

@@ -14,16 +14,21 @@
 //! - the project folders the user granted (`/.flatpak-info`), read-only ones staying read-only.
 //!
 //! It also reads `/.flatpak-info` itself, and connects to the host VM broker's socket, in its own
-//! folder of the app's shared runtime dir (connect only: Electron's single-instance socket sits
-//! beside it, in a folder Node can't reach). Its `TMPDIR` is the sandbox's `/tmp` (`child_env`),
-//! as the wrapper's (that runtime dir) is read-only to it.
+//! folder of the app's shared runtime dir, `/run/flatpak/app/<id>/f10-vm-broker`. That rule is
+//! connect only, so Node can't bind, unlink or rename anything there on any kernel. From Landlock
+//! ABI 9 it is also the only place in that runtime dir Node can connect to (Electron's
+//! single-instance socket sits beside it); below ABI 9 the kernel doesn't restrict connect, a
+//! gap accepted until ABI 9 is required. Its `TMPDIR` is the sandbox's `/tmp` (`child_env`), as
+//! the wrapper's (that runtime dir) is read-only to it.
 //!
 //! Hidden: the gateway's state (`~/.var/app/<id>/gateway`, a sibling of `data/`) and Electron's
 //! user data (`$XDG_CONFIG_HOME/f10code`: the window's device keys and service-worker cache,
 //! r5 N11).
 
+use std::ffi::CString;
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use landlock::{
@@ -268,18 +273,78 @@ pub fn ruleset(rules: &[(PathBuf, Grant)], abi_number: i32) -> io::Result<OwnedF
         .add_rule(NetPort::new(0, net))
         .map_err(landlock_error)?;
     for (path, grant) in rules {
-        let Ok(fd) = PathFd::new(path) else {
-            continue;
-        };
-        let access = rights(*grant, abi, path.is_dir());
+        let connect = *grant == Grant::Connect;
+        let access = rights(*grant, abi, connect || path.is_dir());
         if access.is_empty() {
             continue;
         }
-        created = created
-            .add_rule(PathBeneath::new(fd, access))
-            .map_err(landlock_error)?;
+        let added = if connect {
+            match own_dir(path) {
+                Ok(fd) => created.add_rule(PathBeneath::new(fd, access)),
+                Err(error) => {
+                    crate::run::event_loop::log(format!(
+                        "fence: no connect rule on {}: {error}",
+                        path.display()
+                    ));
+                    continue;
+                }
+            }
+        } else {
+            let Ok(fd) = PathFd::new(path) else {
+                continue;
+            };
+            created.add_rule(PathBeneath::new(fd, access))
+        };
+        created = added.map_err(landlock_error)?;
     }
     ruleset_fd(created)
+}
+
+/// A connect rule's folder, opened on every Node start without following a symlink anywhere
+/// on the way and checked to be a folder of this user's: one swapped for a symlink after the
+/// gateway made it (to the app runtime dir, say) would otherwise hand Node its other sockets.
+pub fn own_dir(path: &Path) -> io::Result<OwnedFd> {
+    let name = CString::new(path.as_os_str().as_bytes())?;
+    let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    // SAFETY: open_how is plain integers; all zero is valid.
+    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+    how.flags = flags as u64;
+    how.resolve = libc::RESOLVE_NO_SYMLINKS;
+    // SAFETY: openat2 with a NUL-terminated path and a filled open_how of the size passed.
+    let mut fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            libc::AT_FDCWD,
+            name.as_ptr(),
+            &how,
+            std::mem::size_of::<libc::open_how>(),
+        )
+    } as libc::c_int;
+    if fd < 0 {
+        let error = io::Error::last_os_error();
+        // No openat2 (or a seccomp filter refusing it): the last component still isn't followed.
+        if !matches!(error.raw_os_error(), Some(libc::ENOSYS | libc::EPERM)) {
+            return Err(error);
+        }
+        // SAFETY: open with a NUL-terminated path.
+        fd = unsafe { libc::open(name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    // SAFETY: fd was just opened and is owned by nothing else.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    // SAFETY: fstat into a zeroed stat buffer.
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: geteuid has no preconditions.
+    let ours = stat.st_uid == unsafe { libc::geteuid() };
+    if stat.st_mode & libc::S_IFMT != libc::S_IFDIR || !ours {
+        return Err(io::Error::other("not a folder of this user's"));
+    }
+    Ok(fd)
 }
 
 #[cfg(test)]

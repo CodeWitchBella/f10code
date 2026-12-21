@@ -68,26 +68,25 @@ struct Sandbox {
 /// `SOCKET_DIR` in `nix/f10-vm-launch/src/setup.rs`.
 const BROKER_DIR: &str = "f10-vm-broker";
 
+/// Where Flatpak mounts the app's shared runtime folder in the sandbox. `$XDG_RUNTIME_DIR/app`
+/// is a symlink to it, but one Node can replace (it writes `$XDG_RUNTIME_DIR`), so the gateway
+/// never goes through it. On the host the same folder is `$XDG_RUNTIME_DIR/app/<app id>` (`%t`
+/// in the broker's socket unit).
+const FLATPAK_APP_DIRS: &str = "/run/flatpak/app";
+
 /// Makes the broker's socket folder (`0700`) so its connect rule exists before the broker is
-/// installed, and returns it resolved: `/run/user/<uid>/app` is a symlink to `/run/flatpak/app`.
-/// Anything there but a plain folder of ours (say a symlink planted by the window) gets no rule.
-fn broker_dir(runtime_dir: Option<&Path>, info: &str) -> Result<PathBuf, String> {
-    let runtime_dir = runtime_dir.ok_or("XDG_RUNTIME_DIR is not set")?;
+/// installed. Anything there but a plain folder of ours (say a symlink planted by the window)
+/// gets no rule; [`flatpak::ruleset`] checks again on every Node start.
+fn broker_dir(app_dirs: &Path, info: &str) -> Result<PathBuf, String> {
     let app_id = flatpak::app_id(info).ok_or("/.flatpak-info names no app id")?;
-    let app_dir = resolved(&runtime_dir.join("app").join(app_id))?;
-    let dir = app_dir.join(BROKER_DIR);
+    let dir = app_dirs.join(app_id).join(BROKER_DIR);
     match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
             return Err(format!("{}: {error}", dir.display()));
         }
         _ => {}
     }
-    let meta = std::fs::symlink_metadata(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    // SAFETY: geteuid has no preconditions.
-    let uid = unsafe { libc::geteuid() };
-    if !meta.file_type().is_dir() || std::os::unix::fs::MetadataExt::uid(&meta) != uid {
-        return Err(format!("{} is not a folder of this user's", dir.display()));
-    }
+    flatpak::own_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     Ok(dir)
 }
 
@@ -406,8 +405,14 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
         .collect::<Result<_, String>>()?;
     let runtime_dir = xdg("XDG_RUNTIME_DIR")?;
     let mut warnings = Vec::new();
-    let broker_dir = broker_dir(runtime_dir.as_deref(), info)
-        .map_err(|why| warnings.push(format!("VM threads can't reach the host VM broker: {why}")))
+    // Below Landlock ABI 9 connect isn't restricted (accepted until ABI 9 is required), so Node
+    // reaches the broker without the rule and a missing one isn't worth a warning.
+    let broker_dir = broker_dir(Path::new(FLATPAK_APP_DIRS), info)
+        .map_err(|why| {
+            if abi >= 9 {
+                warnings.push(format!("VM threads can't reach the host VM broker: {why}"));
+            }
+        })
         .ok();
     let inputs = flatpak::Inputs {
         node_base: resolved(req.node_state.parent().unwrap_or(req.node_state))?,
@@ -916,29 +921,31 @@ mod tests {
         std::fs::remove_dir_all(&base).unwrap();
     }
 
-    /// The sandbox's `/run/user/<uid>/app` is a symlink to `/run/flatpak/app`: the broker folder
-    /// is made and granted on its real path, and anything else in its place gets no rule.
+    /// The broker folder is made in Flatpak's app dir, and anything else in its place gets no rule.
     #[test]
-    fn the_broker_dir_is_made_on_the_resolved_app_dir() {
+    fn the_broker_dir_is_made_in_the_app_dir() {
         let base = scratch("brokerdir");
-        let app = base.join("flatpak/app/app.f10code.F10Code");
+        let app = base.join("app.f10code.F10Code");
         std::fs::create_dir_all(&app).unwrap();
-        std::fs::create_dir_all(base.join("user")).unwrap();
-        std::os::unix::fs::symlink("../flatpak/app", base.join("user/app")).unwrap();
         let info = "[Application]\nname=app.f10code.F10Code\n";
-        let runtime = base.join("user");
-        let dir = broker_dir(Some(&runtime), info).unwrap();
+        let dir = broker_dir(&base, info).unwrap();
         assert_eq!(dir, app.join(BROKER_DIR));
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         // Again, once it exists.
-        assert_eq!(broker_dir(Some(&runtime), info).unwrap(), dir);
+        assert_eq!(broker_dir(&base, info).unwrap(), dir);
 
         std::fs::remove_dir(&dir).unwrap();
         std::os::unix::fs::symlink(&app, &dir).unwrap();
-        assert!(broker_dir(Some(&runtime), info).is_err());
-        assert!(broker_dir(Some(&runtime), "[Application]\n").is_err());
-        assert!(broker_dir(None, info).is_err());
+        assert!(broker_dir(&base, info).is_err());
+        assert!(flatpak::own_dir(&dir).is_err());
+        // Nor through a symlink further up.
+        std::fs::remove_file(&dir).unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        std::os::unix::fs::symlink(&base, base.join("link")).unwrap();
+        assert!(flatpak::own_dir(&base.join("link/app.f10code.F10Code").join(BROKER_DIR)).is_err());
+        assert!(flatpak::own_dir(&dir).is_ok());
+        assert!(broker_dir(&base, "[Application]\n").is_err());
         std::fs::remove_dir_all(&base).unwrap();
     }
 
