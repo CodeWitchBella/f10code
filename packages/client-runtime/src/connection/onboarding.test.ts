@@ -28,7 +28,7 @@ import * as RpcHttp from "../rpc/http.ts";
 import * as RtcClientKeyStore from "../rtc/keyStore.ts";
 import { type RtcPeer, RtcPeerFactory } from "../rtc/peer.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
-import * as DpopSigner from "../dpopSigner.ts";
+import * as ManagedRelay from "../relay/managedRelay.ts";
 import * as Persistence from "../platform/persistence.ts";
 import { fetchRemoteSessionState } from "../authorization/remote.ts";
 import {
@@ -714,8 +714,8 @@ describe("connection onboarding", () => {
           layerPairingOnboarding({ accessTokenRenewal: renews }),
           signer
             ? Layer.succeed(
-                DpopSigner.DpopSigner,
-                DpopSigner.DpopSigner.of({
+                ManagedRelay.ManagedRelayDpopSigner,
+                ManagedRelay.ManagedRelayDpopSigner.of({
                   thumbprint: Effect.succeed("device-key"),
                   createProof: (proof) => Effect.succeed(`proof:${proof.url}`),
                 }),
