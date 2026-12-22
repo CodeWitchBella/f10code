@@ -6838,6 +6838,7 @@
   "909d75a87db4ea85": "Tage",
   "a91dd8bf0432d8e7": "Optionen zum Zurückstellen bearbeiten",
   "8637f52504a3e1d3": "Zurückstellen",
+  "477d50e0ffa0972c": "Replay braucht einen Dev-Server mit einem Projekt und dem Anbieter Replay in VM (dev).",
   "76f973099c6a6d74": ["Unbekanntes Replay-Szenario „", ["model"], "“."],
   "414d7c745e8f1b98": "Replay fehlgeschlagen",
   "07ec9dca9507f98f": "Eine aufgezeichnete Runde abspielen",
@@ -6848,6 +6849,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Braucht ein Projekt und den Anbieter Replay in VM (dev), den Dev-Server starten.",
   "ee3d9f83f7b1f447": "Dateipfad kopieren",
   "f0f10661820bdfea": "Kopiert",
   "3ca50086601d8df1": "Pfad kopieren",
@@ -20649,6 +20651,20 @@
   "9705eb232e97ef06": "Starte es dort als Hintergrunddienst, und zwar als der Benutzer, mit dem du dich über SSH verbindest, und prüfe dann erneut.",
   "2907f81aaecba44a": [["host"], " erlaubt keinen Fernzugriff"],
   "8248420c58467e50": "Die Administration hat entfernte Geräte dort per verwalteter Richtlinie deaktiviert.",
+  "83d433c8cc951be1": "F10 ist noch mit einer anderen SSH-Verbindung beschäftigt",
+  "33ba67b4ef0e93ce": "Es koppelt immer nur einen Host auf einmal. Falls du die andere Verbindung geschlossen hast, endet sie innerhalb weniger Minuten von selbst. Prüfe dann erneut.",
+  "b71ff3bcec487049": "Du hast eine Einrichtung gerade abgebrochen",
+  "19c812c816ea194d": [
+    "F10 wartet kurz, bevor es wieder fragt. Prüfe in ",
+    ["seconds"],
+    " Sekunden erneut."
+  ],
+  "6625d97c0c0b3a68": ["F10 kann ", ["host"], " nicht über SSH einrichten"],
+  "8d229148e548b861": [
+    "Deine SSH-Konfiguration setzt dafür KnownHostsCommand. F10 braucht diese Option selbst, damit die Einstellungen nur an den Server gehen, den du bestätigt hast. Richte den Fernzugriff auf ",
+    ["host"],
+    " unter Einstellungen → Freigabe & Zugriff ein und prüfe dann erneut."
+  ],
   "d83d5abbeff60ad2": ["Die Einstellungen auf ", ["host"], " haben sich geändert"],
   "59be72eeec338fb6": "Die Fernzugriffseinstellungen dort haben sich während deiner Bestätigung geändert, daher wurde dort nichts geändert. Prüfe erneut, um den aktuellen Stand zu sehen.",
   "4051a796ea756d1e": ["Fernzugriff ist auf ", ["host"], " nicht eingerichtet"],
@@ -23684,7 +23700,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "477d50e0ffa0972c": "Replay braucht einen Dev-Server mit einem Projekt und dem Anbieter Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Braucht ein Projekt und den Anbieter Replay in VM (dev), den Dev-Server starten."
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

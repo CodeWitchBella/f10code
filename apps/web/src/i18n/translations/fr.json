@@ -6804,6 +6804,7 @@
   "909d75a87db4ea85": "Jours",
   "a91dd8bf0432d8e7": "Modifier les options de report",
   "8637f52504a3e1d3": "Reporter",
+  "477d50e0ffa0972c": "Replay nécessite un serveur de dev avec un projet et le fournisseur Replay in VM (dev).",
   "76f973099c6a6d74": ["Scénario de replay inconnu « ", ["model"], " »."],
   "414d7c745e8f1b98": "Échec du replay",
   "07ec9dca9507f98f": "Rejouer un tour enregistré",
@@ -6814,6 +6815,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Nécessite un projet et le fournisseur Replay in VM (dev), que les serveurs de dev démarrent.",
   "ee3d9f83f7b1f447": "Copier le chemin du fichier",
   "f0f10661820bdfea": "Copié",
   "3ca50086601d8df1": "Copier le chemin",
@@ -20687,6 +20689,20 @@
   "9705eb232e97ef06": "Démarrez-le là-bas comme service en arrière-plan, avec l’utilisateur que vous utilisez pour vous connecter en SSH, puis vérifiez à nouveau.",
   "2907f81aaecba44a": [["host"], " n’autorise pas l’accès à distance"],
   "8248420c58467e50": "Son administrateur a désactivé les appareils distants par une stratégie gérée.",
+  "83d433c8cc951be1": "F10 est encore occupé par une autre connexion SSH",
+  "33ba67b4ef0e93ce": "Il n’associe qu’un hôte à la fois. Si vous avez fermé l’autre connexion, elle se terminera d’elle-même en quelques minutes. Vérifiez alors à nouveau.",
+  "b71ff3bcec487049": "Vous venez d’annuler une configuration",
+  "19c812c816ea194d": [
+    "F10 attend un peu avant de redemander. Vérifiez à nouveau dans ",
+    ["seconds"],
+    " secondes."
+  ],
+  "6625d97c0c0b3a68": ["F10 ne peut pas configurer ", ["host"], " via SSH"],
+  "8d229148e548b861": [
+    "Votre configuration SSH définit KnownHostsCommand pour cet hôte. F10 a lui-même besoin de cette option pour garantir que les paramètres ne sont envoyés qu’au serveur que vous avez confirmé. Configurez l’accès à distance dans Paramètres → Partage et accès sur ",
+    ["host"],
+    ", puis vérifiez à nouveau."
+  ],
   "d83d5abbeff60ad2": ["Les paramètres de ", ["host"], " ont changé"],
   "59be72eeec338fb6": "Ses paramètres d’accès à distance ont changé pendant votre confirmation, donc rien n’y a été modifié. Vérifiez à nouveau pour voir leur état actuel.",
   "4051a796ea756d1e": ["L’accès à distance n’est pas configuré sur ", ["host"]],
@@ -23729,7 +23745,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "477d50e0ffa0972c": "Replay nécessite un serveur de dev avec un projet et le fournisseur Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Nécessite un projet et le fournisseur Replay in VM (dev), que les serveurs de dev démarrent."
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

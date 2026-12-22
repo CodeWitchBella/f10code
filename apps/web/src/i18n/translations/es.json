@@ -6790,6 +6790,7 @@
   "909d75a87db4ea85": "Días",
   "a91dd8bf0432d8e7": "Editar opciones de posponer",
   "8637f52504a3e1d3": "Posponer",
+  "477d50e0ffa0972c": "Replay necesita un servidor de desarrollo con un proyecto y el proveedor Replay in VM (dev).",
   "76f973099c6a6d74": ["Escenario de replay desconocido \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Falló el replay",
   "07ec9dca9507f98f": "Reproducir un turno grabado",
@@ -6800,6 +6801,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Necesita un proyecto y el proveedor Replay in VM (dev), que inician los servidores de desarrollo.",
   "ee3d9f83f7b1f447": "Copiar ruta del archivo",
   "f0f10661820bdfea": "Copiado",
   "3ca50086601d8df1": "Copiar ruta",
@@ -20614,6 +20616,20 @@
   "9705eb232e97ef06": "Inícialo allí como servicio en segundo plano, con el usuario con el que te conectas por SSH, y vuelve a comprobar.",
   "2907f81aaecba44a": [["host"], " no permite el acceso remoto"],
   "8248420c58467e50": "Su administrador desactivó los dispositivos remotos con una política gestionada.",
+  "83d433c8cc951be1": "F10 sigue ocupado con otra conexión SSH",
+  "33ba67b4ef0e93ce": "Solo se vincula con un host a la vez. Si cerraste la otra conexión, terminará sola en unos minutos. Vuelve a comprobar entonces.",
+  "b71ff3bcec487049": "Acabas de cancelar una configuración",
+  "19c812c816ea194d": [
+    "F10 espera un poco antes de volver a preguntar. Vuelve a comprobar dentro de ",
+    ["seconds"],
+    " segundos."
+  ],
+  "6625d97c0c0b3a68": ["F10 no puede configurar ", ["host"], " por SSH"],
+  "8d229148e548b861": [
+    "Tu configuración de SSH define KnownHostsCommand para él. F10 necesita esa opción para asegurarse de que los ajustes solo lleguen al servidor que confirmaste. Configura el acceso remoto en Ajustes → Compartir y acceso en ",
+    ["host"],
+    " y vuelve a comprobar."
+  ],
   "d83d5abbeff60ad2": ["Los ajustes de ", ["host"], " cambiaron"],
   "59be72eeec338fb6": "Sus ajustes de acceso remoto cambiaron mientras confirmabas, así que no se modificó nada allí. Vuelve a comprobarlo para ver cómo están ahora.",
   "4051a796ea756d1e": ["El acceso remoto no está configurado en ", ["host"]],
@@ -23648,7 +23664,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "477d50e0ffa0972c": "Replay necesita un servidor de desarrollo con un proyecto y el proveedor Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Necesita un proyecto y el proveedor Replay in VM (dev), que inician los servidores de desarrollo."
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

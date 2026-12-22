@@ -344,6 +344,11 @@ through `/api/preview/tunnel` on the environment's own origin:
   dialog; the window neither supplies nor sees what is agreed to. The connection that applies it is
   [pinned](../../packages/ssh/src/hostKey.ts) to the host key the dialog named, because the
   Flatpak's ssh trusts new hosts on first use.
+- In the Flatpak, main runs outside the fence that holds the server, so it must not read anything the
+  server can write that names programs or holds code: an ssh config, a cached `PATH`, a compile cache,
+  a helper script. Those live in [Electron's user data](../../apps/desktop/src/ssh/sandboxSshFiles.ts),
+  which the fence hides. Outside the Flatpak the fenced server runs with the user's files, so it can write
+  `~/.ssh/config` as it can `~/.bashrc`: there the fence guards against bugs, not a hostile server.
 - An environment paired over SSH keeps the SSH host on its RTC route. Only editor links use it.
 - Remote servers outlive client releases. Clients negotiate features via advertised capabilities
   rather than assuming version parity. Process replacement uses the

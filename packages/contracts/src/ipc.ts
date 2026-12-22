@@ -487,6 +487,12 @@ export const DesktopSshPairResultSchema = Schema.Union([
   Schema.Struct({ type: Schema.Literal("refused-by-policy") }),
   /** The user declined to set up remote access there, so nothing was changed. */
   Schema.Struct({ type: Schema.Literal("setup-cancelled") }),
+  /** The user cancelled a setup a moment ago, so the main process doesn't ask yet. */
+  Schema.Struct({ type: Schema.Literal("setup-paused"), retryAfterSeconds: Schema.Int }),
+  /** This desktop is still pairing over SSH; it does so with one host at a time. */
+  Schema.Struct({ type: Schema.Literal("busy") }),
+  /** The user's ssh config checks host keys with a command of its own, which setup can't combine with its check. */
+  Schema.Struct({ type: Schema.Literal("known-hosts-command") }),
   /** The remote's settings changed while the user was asked, so nothing was changed. */
   Schema.Struct({ type: Schema.Literal("remote-changed") }),
   /** Remote access isn't set up there, and this desktop has no settings to copy. */

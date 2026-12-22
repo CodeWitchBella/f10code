@@ -18,13 +18,21 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
 import { type SshAuthSecrets, runWithSshAuth } from "./authRetry.ts";
-import { parseSshResolveOutput, runSshCommand, shellSingleQuote } from "./command.ts";
-import { SshCommandError } from "./errors.ts";
+import {
+  parseSshConfigOutput,
+  parseSshResolveOutput,
+  runSshCommand,
+  shellSingleQuote,
+} from "./command.ts";
+import { SshCommandError, SshInvalidTargetError } from "./errors.ts";
 import {
   describeHostKey,
   pinHostKeyArgs,
+  readKnownHostsText,
   readRecordedHostKeys,
   recordHostKeyArgs,
+  requireAuthorityArgs,
+  type SshHostKey,
   type SshHostKeyDescription,
 } from "./hostKey.ts";
 
@@ -86,10 +94,16 @@ export interface RemoteSetupProposal {
   readonly hostKey?: SshHostKeyDescription;
 }
 
+/** Why a setup the remote needs doesn't happen: the user said no, or did so a moment ago. */
+export type SetupRefusal = Extract<
+  DesktopSshPairResult,
+  { readonly type: "setup-cancelled" | "setup-paused" }
+>;
+
 type RemotePairOutcome =
   | Exclude<
       DesktopSshPairResult,
-      { readonly type: "setup-cancelled" | "ssh-password-prompt-cancelled" }
+      { readonly type: "busy" | SetupRefusal["type"] | "ssh-password-prompt-cancelled" }
     >
   | { readonly type: "needs-setup"; readonly plan: RemoteSetupPlan };
 
@@ -441,6 +455,49 @@ const hostKeyError = (message: string) =>
 
 const isSshCommandError = Schema.is(SshCommandError);
 
+const MAX_TARGET_NAME_LENGTH = 255;
+/** Blank, invisible or stacked characters, which could move or hide the text around a name. */
+const UNREADABLE = /[\s\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]|\p{M}{3}/u;
+
+/** The caller chose these names and the user reads them in the confirmation. */
+const refuseUnreadableTarget = ({ alias, hostname, username }: DesktopSshEnvironmentTarget) =>
+  [alias, hostname, username ?? ""].some(
+    (name) => name.length > MAX_TARGET_NAME_LENGTH || UNREADABLE.test(name),
+  )
+    ? new SshInvalidTargetError({
+        message: `The SSH host and user name can't contain spaces or invisible characters, or be longer than ${MAX_TARGET_NAME_LENGTH} characters.`,
+      })
+    : Effect.void;
+
+// `ssh -G` prints the paths expanded, separated by spaces, and doesn't quote spaces in them.
+const knownHostsFiles = (config: ReadonlyMap<string, string>) =>
+  ["userknownhostsfile", "globalknownhostsfile"].flatMap((option) =>
+    (config.get(option) ?? "").split(/ (?=\/|[a-z]:)/iu).filter((file) => file !== ""),
+  );
+
+/** Whether ssh reaches this very key by trusting a certificate authority `knownHosts` lists. */
+const isSignedByAuthority = Effect.fn("ssh/pairing.isSignedByAuthority")(function* (
+  target: DesktopSshEnvironmentTarget,
+  secrets: SshAuthSecrets,
+  hostKey: SshHostKey,
+  knownHosts: string,
+) {
+  const marker = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+  const preHostArgs = yield* requireAuthorityArgs(hostKey, knownHosts, marker);
+  if (preHostArgs === null) return false;
+  return yield* runWithSshAuth(target, secrets, (auth) =>
+    runSshCommand(target, {
+      ...auth,
+      preHostArgs,
+      remoteCommandArgs: ["true"],
+      maxOutputLength: MAX_REMOTE_OUTPUT_LENGTH,
+    }),
+  ).pipe(
+    Effect.map(({ stderr }) => readRecordedHostKeys(marker, stderr).at(-1)?.key === hostKey.key),
+    Effect.catchIf(isSshCommandError, () => Effect.succeed(false)),
+  );
+});
+
 /**
  * Asks F10 on `target` for a pairing link. A remote without remote access is asked again for what
  * it would need, and changed only once `confirmSetup` agrees, on a connection that must reach the
@@ -451,16 +508,32 @@ export const pairOverSsh = Effect.fn("ssh/pairing.pairOverSsh")(function* <E, R>
   input: PairOverSshInput & {
     /** The user's `known_hosts`, where ssh itself doesn't use it. */
     readonly knownHosts?: string | undefined;
-    readonly confirmSetup: (proposal: RemoteSetupProposal) => Effect.Effect<boolean, E, R>;
+    /** Null once the user agreed. */
+    readonly confirmSetup: (
+      proposal: RemoteSetupProposal,
+    ) => Effect.Effect<SetupRefusal | null, E, R>;
   },
 ) {
+  yield* refuseUnreadableTarget(target);
+  const resolved = yield* runSshCommand(target, { preHostArgs: ["-G"] });
+  const config = parseSshConfigOutput(resolved.stdout);
+  // Before the first connection: with `StrictHostKeyChecking accept-new`, that adds a new key.
+  const knownHosts = yield* readKnownHostsText(
+    input.knownHosts === undefined ? knownHostsFiles(config) : [input.knownHosts],
+  );
+
   const asked = yield* runPairScript(target, input);
   if (asked.outcome.type !== "needs-setup") return asked.outcome;
 
   // Windows has no /bin/sh for the command that reads and checks the key. Its desktop has no
   // settings to copy either.
   const pinned = (yield* HostProcess.Platform) !== "win32";
-  const marker = yield* (yield* SecureRandom.SecureRandom).uuidV4();
+  // The check below takes the place of the user's own command, which may be all that knows the host.
+  if (pinned && (config.get("knownhostscommand") ?? "none") !== "none") {
+    return { type: "known-hosts-command" as const };
+  }
+  const random = yield* SecureRandom.SecureRandom;
+  const marker = yield* random.uuidV4();
   const { outcome, stderr } = yield* runPairScript(
     target,
     input,
@@ -471,25 +544,34 @@ export const pairOverSsh = Effect.fn("ssh/pairing.pairOverSsh")(function* <E, R>
   const hostKeys = readRecordedHostKeys(marker, stderr);
   const accepted = hostKeys.at(-1);
   const copies = copiesSettings(plan);
-  const hostKey =
-    copies && accepted !== undefined ? yield* describeHostKey(accepted, input.knownHosts) : null;
+  let hostKey: SshHostKeyDescription | null =
+    copies && accepted !== undefined ? yield* describeHostKey(accepted, knownHosts) : null;
   if ((pinned && accepted === undefined) || (copies && hostKey === null)) {
     return yield* hostKeyError(
       "Could not read the server's host key, so nothing was changed there.",
     );
   }
-  const resolved = yield* runSshCommand(target, { preHostArgs: ["-G"] });
-  const agreed = yield* input.confirmSetup({
+  if (
+    hostKey !== null &&
+    accepted !== undefined &&
+    hostKey.trust !== "trusted" &&
+    hostKey.trust !== "revoked" &&
+    (yield* isSignedByAuthority(target, input.secrets, accepted, knownHosts))
+  ) {
+    hostKey = { ...hostKey, trust: "authority" };
+  }
+  const refusal = yield* input.confirmSetup({
     connection: parseSshResolveOutput(target.alias, resolved.stdout),
     plan,
     copies,
     ...(hostKey === null ? {} : { hostKey }),
   });
-  if (!agreed) return { type: "setup-cancelled" as const };
+  if (refusal !== null) return refusal;
 
+  const changedKey = yield* random.uuidV4();
   return yield* runPairScript(target, input, {
     setup: plan,
-    ...(pinned ? { hostKeyArgs: pinHostKeyArgs(hostKeys) } : {}),
+    ...(pinned ? { hostKeyArgs: pinHostKeyArgs(hostKeys, changedKey) } : {}),
   }).pipe(
     Effect.map(({ outcome: applied }) =>
       applied.type === "needs-setup"
@@ -497,7 +579,7 @@ export const pairOverSsh = Effect.fn("ssh/pairing.pairOverSsh")(function* <E, R>
         : applied,
     ),
     Effect.catchIf(isSshCommandError, (error) =>
-      error.stderr.includes("KnownHostsCommand failed")
+      error.stderr.includes(changedKey)
         ? hostKeyError(
             "The server's host key changed after you confirmed, so nothing was sent to it.",
           )

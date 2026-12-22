@@ -69,7 +69,9 @@ import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
 import * as DesktopShellEnvironment from "./shell/DesktopShellEnvironment.ts";
 import * as DesktopSshEnvironment from "./ssh/DesktopSshEnvironment.ts";
 import * as DesktopSshPasswordPrompts from "./ssh/DesktopSshPasswordPrompts.ts";
+import { resolveSandboxSsh } from "./ssh/sandboxSshFiles.ts";
 import * as DesktopState from "./app/DesktopState.ts";
+import * as DesktopUserData from "./app/DesktopUserData.ts";
 import * as DesktopLegacyLocalStorage from "./app/DesktopLegacyLocalStorage.ts";
 import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
@@ -124,11 +126,12 @@ const layerDesktopSshEnvironment = Layer.unwrap(
       join: environment.path.join,
     });
     return DesktopSshEnvironment.layer({
-      ...(yield* DesktopSshEnvironment.resolveAppSsh(
-        environment.baseDir,
-        environment.homeDirectory,
-        environment.serverInFlatpakSandbox,
-      )),
+      ...(environment.serverInFlatpakSandbox
+        ? yield* resolveSandboxSsh({
+            ...environment,
+            userDataPath: yield* DesktopUserData.resolveUserDataPath(environment),
+          })
+        : {}),
       ...(gateway === null
         ? {}
         : {

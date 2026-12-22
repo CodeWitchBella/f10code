@@ -7515,6 +7515,7 @@
   "909d75a87db4ea85": "Dni",
   "a91dd8bf0432d8e7": "Edytuj opcje uśpienia",
   "8637f52504a3e1d3": "Uśpij",
+  "477d50e0ffa0972c": "Replay wymaga serwera deweloperskiego z projektem i dostawcą Replay in VM (dev).",
   "76f973099c6a6d74": ["Nieznany scenariusz replay \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Replay nie powiodło się",
   "07ec9dca9507f98f": "Wykonaj ponownie nagraną turę",
@@ -7525,6 +7526,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Wymaga projektu i dostawcy Replay in VM (dev), które uruchamiają serwery deweloperskie.",
   "ee3d9f83f7b1f447": "Skopiuj ścieżkę pliku",
   "f0f10661820bdfea": "Skopiowano",
   "3ca50086601d8df1": "Skopiuj ścieżkę",
@@ -22045,6 +22047,20 @@
   "9705eb232e97ef06": "Uruchom go tam jako usługę w tle, jako użytkownik, którym łączysz się przez SSH, a potem sprawdź ponownie.",
   "2907f81aaecba44a": [["host"], " nie zezwala na dostęp zdalny"],
   "8248420c58467e50": "Administrator wyłączył tam zdalne urządzenia zarządzanymi zasadami.",
+  "83d433c8cc951be1": "F10 nadal zajmuje się innym połączeniem SSH",
+  "33ba67b4ef0e93ce": "Paruje tylko jeden host naraz. Jeśli to drugie połączenie zostało zamknięte, zakończy się samo w ciągu kilku minut. Wtedy sprawdź ponownie.",
+  "b71ff3bcec487049": "Konfiguracja została przed chwilą anulowana",
+  "19c812c816ea194d": [
+    "F10 odczeka chwilę, zanim zapyta ponownie. Sprawdź ponownie za ",
+    ["seconds"],
+    " s."
+  ],
+  "6625d97c0c0b3a68": ["F10 nie może skonfigurować ", ["host"], " przez SSH"],
+  "8d229148e548b861": [
+    "Twoja konfiguracja SSH ustawia dla tego hosta KnownHostsCommand. F10 samo potrzebuje tej opcji, aby ustawienia trafiły tylko na potwierdzony serwer. Skonfiguruj dostęp zdalny w Ustawienia → Udostępnianie i dostęp na ",
+    ["host"],
+    ", a potem sprawdź ponownie."
+  ],
   "d83d5abbeff60ad2": ["Ustawienia na ", ["host"], " zmieniły się"],
   "59be72eeec338fb6": "Tamtejsze ustawienia dostępu zdalnego zmieniły się podczas potwierdzania, więc nic tam nie zmieniono. Sprawdź ponownie, aby zobaczyć ich obecny stan.",
   "4051a796ea756d1e": ["Dostęp zdalny nie jest skonfigurowany na ", ["host"]],
@@ -25271,7 +25287,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "477d50e0ffa0972c": "Replay wymaga serwera deweloperskiego z projektem i dostawcą Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Wymaga projektu i dostawcy Replay in VM (dev), które uruchamiają serwery deweloperskie."
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

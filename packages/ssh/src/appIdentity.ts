@@ -53,7 +53,7 @@ export const appGitSshCommand = (files: AppSshFiles): string =>
 
 // Nothing can answer ssh's host key question, so a new host is trusted on first use, as typing
 // "yes" would; a changed key still fails.
-const DEFAULT_CONFIG = `# ${PRODUCT_NAME}'s own ssh config: every ssh the app runs reads this file, never ~/.ssh/config.
+const DEFAULT_CONFIG = `# ${PRODUCT_NAME}'s own ssh config, read in place of ~/.ssh/config.
 Host *
     StrictHostKeyChecking accept-new
 `;

@@ -6,6 +6,8 @@ import {
 import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 
+const DEFAULT_SSH_PORT = 22;
+
 /** Retrying can't help: this device was removed, or was saved with an SSH tunnel. */
 export const needsNewPairing = (state: SupervisorConnectionState) =>
   state.lastFailure?.failureCause === "rtc_revoked" ||
@@ -35,6 +37,30 @@ export const findSavedSshTunnel = <Environment extends { readonly entry: Connect
       (target.port ?? saved.port) === saved.port
     );
   });
+
+/** The same for a host added under another name than it was saved with, by where both lead. */
+export async function findSavedSshTunnelByAddress<
+  Environment extends { readonly entry: ConnectionCatalogEntry },
+>(
+  environments: ReadonlyArray<Environment>,
+  target: DesktopSshEnvironmentTarget,
+  resolve: (alias: string) => Promise<DesktopSshEnvironmentTarget>,
+) {
+  if (!environments.some(({ entry }) => savedSshTarget(entry) !== null)) return undefined;
+  const resolved = await resolve(target.alias).catch(() => null);
+  if (resolved === null) return undefined;
+  const username = target.username ?? resolved.username;
+  const port = target.port ?? resolved.port ?? DEFAULT_SSH_PORT;
+  return environments.find(({ entry }) => {
+    const saved = savedSshTarget(entry);
+    return (
+      saved !== null &&
+      saved.hostname === resolved.hostname &&
+      (saved.username ?? username) === (username ?? saved.username) &&
+      (saved.port ?? DEFAULT_SSH_PORT) === port
+    );
+  });
+}
 
 /**
  * The name of a saved environment that already has an encrypted route: pairing it again from a

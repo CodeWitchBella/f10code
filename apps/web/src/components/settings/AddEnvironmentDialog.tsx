@@ -74,7 +74,12 @@ import {
 } from "./ConnectionsSettings.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { requestConfirmDialog } from "~/confirmDialog";
-import { findSavedSshTunnel, savedEncryptedPairingLabel, savedSshTarget } from "~/rtc/rtcRepair";
+import {
+  findSavedSshTunnel,
+  findSavedSshTunnelByAddress,
+  savedEncryptedPairingLabel,
+  savedSshTarget,
+} from "~/rtc/rtcRepair";
 import { desktopRenderFramesSupported } from "~/rtc/desktopRenderFrames";
 
 const SSH_PROTOCOL_NAME = "SSH";
@@ -240,7 +245,12 @@ export function AddEnvironmentDialog({
   const connectSavedBackendSshTarget = async (target: DesktopSshEnvironmentTarget) => {
     if (!desktopBridge) return;
     const chosen = routeTarget ?? prefill;
-    const savedTunnel = chosen ? undefined : findSavedSshTunnel(savedEnvironments, target);
+    const savedTunnel = chosen
+      ? undefined
+      : (findSavedSshTunnel(savedEnvironments, target) ??
+        (await findSavedSshTunnelByAddress(savedEnvironments, target, (alias) =>
+          desktopBridge.resolveSshHost(alias),
+        )));
     if (
       savedTunnel !== undefined &&
       (await requestConfirmDialog(

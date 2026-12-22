@@ -94,6 +94,21 @@ export function SshPairingStep({
           title: gt`${{ host }} doesn't allow remote access`,
           description: gt`Its administrator turned remote devices off with a managed policy.`,
         };
+      case "busy":
+        return {
+          title: gt`F10 is still busy with another SSH connection`,
+          description: gt`It pairs with one host at a time. If you closed the other one, it ends by itself within a few minutes. Then check again.`,
+        };
+      case "setup-paused":
+        return {
+          title: gt`You just cancelled a setup`,
+          description: gt`F10 waits a little before it asks again. Check again in ${{ seconds: result.retryAfterSeconds }} seconds.`,
+        };
+      case "known-hosts-command":
+        return {
+          title: gt`F10 can't set up ${{ host }} over SSH`,
+          description: gt`Your SSH config sets KnownHostsCommand for it. F10 needs that option itself to make sure settings only go to the server you confirmed. Set up remote access in Settings → Sharing & access on ${{ host }}, then check again.`,
+        };
       case "remote-changed":
         return {
           title: gt`The settings on ${{ host }} changed`,

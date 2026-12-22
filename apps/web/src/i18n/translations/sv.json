@@ -6727,6 +6727,7 @@
   "909d75a87db4ea85": "Dagar",
   "a91dd8bf0432d8e7": "Redigera snooze-alternativ",
   "8637f52504a3e1d3": "Snooza",
+  "477d50e0ffa0972c": "Replay behöver en utvecklingsserver med ett projekt och leverantören Replay in VM (dev).",
   "76f973099c6a6d74": ["Okänt replay-scenario ”", ["model"], "”."],
   "414d7c745e8f1b98": "Replay misslyckades",
   "07ec9dca9507f98f": "Spela upp en inspelad omgång",
@@ -6737,6 +6738,7 @@
       "v": "v"
     }
   ],
+  "96dae2c9a1b41c96": "Kräver ett projekt och leverantören Replay in VM (dev), som utvecklingsservrar startar.",
   "ee3d9f83f7b1f447": "Kopiera filsökväg",
   "f0f10661820bdfea": "Kopierat",
   "3ca50086601d8df1": "Kopiera sökväg",
@@ -20505,6 +20507,20 @@
   "9705eb232e97ef06": "Starta det där som en bakgrundstjänst, som den användare du ansluter med via SSH, och kontrollera sedan igen.",
   "2907f81aaecba44a": [["host"], " tillåter inte fjärråtkomst"],
   "8248420c58467e50": "Administratören har stängt av fjärrenheter där med en hanterad policy.",
+  "83d433c8cc951be1": "F10 är fortfarande upptaget med en annan SSH-anslutning",
+  "33ba67b4ef0e93ce": "Det parkopplar en värd i taget. Om du stängde den andra anslutningen avslutas den av sig själv inom några minuter. Kontrollera sedan igen.",
+  "b71ff3bcec487049": "Du avbröt nyss en konfiguration",
+  "19c812c816ea194d": [
+    "F10 väntar en stund innan det frågar igen. Kontrollera igen om ",
+    ["seconds"],
+    " sekunder."
+  ],
+  "6625d97c0c0b3a68": ["F10 kan inte konfigurera ", ["host"], " via SSH"],
+  "8d229148e548b861": [
+    "Din SSH-konfiguration anger KnownHostsCommand för värden. F10 behöver själv det alternativet för att inställningarna bara ska skickas till servern du bekräftade. Konfigurera fjärråtkomst i Inställningar → Delning och åtkomst på ",
+    ["host"],
+    " och kontrollera sedan igen."
+  ],
   "d83d5abbeff60ad2": ["Inställningarna på ", ["host"], " har ändrats"],
   "59be72eeec338fb6": "Fjärråtkomstinställningarna där ändrades medan du bekräftade, så inget ändrades. Kontrollera igen för att se hur de är nu.",
   "4051a796ea756d1e": ["Fjärråtkomst är inte konfigurerad på ", ["host"]],
@@ -23494,7 +23510,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "477d50e0ffa0972c": "Replay behöver en utvecklingsserver med ett projekt och leverantören Replay in VM (dev).",
-  "96dae2c9a1b41c96": "Kräver ett projekt och leverantören Replay in VM (dev), som utvecklingsservrar startar."
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

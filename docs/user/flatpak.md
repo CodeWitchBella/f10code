@@ -83,6 +83,13 @@ flatpak override --user --socket=ssh-auth app.f10code.F10Code
 
 F10 Code can then sign with every key loaded in your agent while it runs, but never read them. `--nosocket=ssh-auth` undoes it. An agent set up only through `IdentityAgent` in `~/.ssh/config`, as 1Password often is, isn't passed on: set `SSH_AUTH_SOCK` to its socket in your session instead.
 
+F10 Code doesn't read `~/.ssh/config`. It has two SSH configs of its own, kept apart because agents can change the second one, and an SSH config can start programs:
+
+- `~/.var/app/app.f10code.F10Code/config/f10code/ssh/config` is for adding environments over SSH. Put host aliases, `ProxyJump` and the like there. Servers trusted while adding an environment are listed beside it, in the app's own `known_hosts`.
+- `~/.var/app/app.f10code.F10Code/data/f10/ssh/config` is for Git: cloning, fetching and pushing.
+
+Until December 2026 both used the second one. If you edited it for adding environments, copy your lines to the first one yourself, after checking that they are all yours: F10 Code doesn't copy them, because an agent could have written there. It also trusts servers anew the next time you add an environment.
+
 ## Open in editor
 
 **Open in** offers VS Code, VS Code Insiders, VSCodium, Cursor, Zed and your file manager, and opens them through your desktop's portal, which may ask which app to use. Other editors and terminals aren't offered. An editor that is itself a Flatpak sees only the folders it has access to. VM threads don't open in Zed from the Flatpak yet.

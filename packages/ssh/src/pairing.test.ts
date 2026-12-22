@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
@@ -198,19 +199,32 @@ describe("pairing over SSH", () => {
   );
 
   // Runs the script it gets, and KnownHostsCommand as ssh does, with the key in `$HOME/host-key`.
+  // As with `accept-new`, a connection adds the key to known_hosts. A connection that doesn't rule
+  // out sharing, or another way around the key check, skips that command.
   const FAKE_SSH = `#!/bin/sh
+checks=0
 for arg in "$@"; do
   case $arg in
-    -G) printf 'hostname 192.0.2.1\\nuser tester\\nport 2222\\n'; exit 0 ;;
+    -G)
+      printf 'hostname 192.0.2.1\\nuser tester\\nport 2222\\nuserknownhostsfile %s/known /missing\\n' "$HOME"
+      cat "$HOME/extra-config" 2>/dev/null
+      exit 0
+      ;;
+    ControlMaster=no | ControlPath=none | VerifyHostKeyDNS=no | NoHostAuthenticationForLocalhost=no) checks=$((checks + 1)) ;;
     KnownHostsCommand=*) command=\${arg#KnownHostsCommand=} ;;
   esac
 done
-if [ -n "$command" ]; then
-  key=$(cut -d ' ' -f 1,2 "$HOME/host-key")
-  command=\${command%%%I*}
-  eval "$command ORDER host NONE NONE" || { echo "KnownHostsCommand failed" >&2; exit 255; }
-  eval "$command HOSTNAME host $key" || { echo "KnownHostsCommand failed" >&2; exit 255; }
+known() {
+  eval "$(printf '%s' "$command" | sed "s|%I|$1|;s|%H|$2|;s|%t|$3|;s|%K|$4|")" && return
+  echo "KnownHostsCommand failed" >&2
+  exit 255
+}
+key=$(cut -d ' ' -f 1,2 "$HOME/host-key")
+if [ -n "$command" ] && [ "$checks" = 4 ]; then
+  known ORDER host NONE NONE
+  known HOSTNAME host $key
 fi
+echo "host $key" >> "$HOME/known"
 tee -a "$HOME/received" | sh -s
 `;
 
@@ -242,43 +256,78 @@ tee -a "$HOME/received" | sh -s
         ),
       );
       const target = { alias: "devbox", hostname: "devbox", username: null, port: null };
-      const pair = (confirmSetup: (proposal: RemoteSetupProposal) => Effect.Effect<boolean>) =>
-        pairOverSsh(target, { secrets: new Map(), local, confirmSetup }).pipe(
+      const proposals: RemoteSetupProposal[] = [];
+      const pair = (
+        answer: Effect.Effect<{ readonly type: "setup-cancelled" } | null>,
+        to: DesktopSshEnvironmentTarget = target,
+      ) =>
+        pairOverSsh(to, {
+          secrets: new Map(),
+          local,
+          confirmSetup: (proposal) => {
+            proposals.push(proposal);
+            return answer;
+          },
+        }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, inHome),
           Effect.result,
         );
+      const cancel = Effect.succeed({ type: "setup-cancelled" as const });
       const received = fs.readFileString(`${home}/received`);
 
-      let proposal: RemoteSetupProposal | undefined;
-      const declined = yield* pair((asked) =>
-        Effect.sync(() => {
-          proposal = asked;
-          return false;
-        }),
-      );
+      for (const name of ["dev box", "dev\u2800box", "e\u0301\u0301\u0301", "a".repeat(256)]) {
+        for (const hostile of [{ alias: name }, { hostname: name }, { username: name }]) {
+          const refused = yield* pair(Effect.succeed(null), { ...target, ...hostile });
+          assert(refused._tag === "Failure");
+          assert.equal(refused.failure._tag, "SshInvalidTargetError");
+        }
+      }
+      assert.isFalse(yield* fs.exists(`${home}/received`));
+
+      const declined = yield* pair(cancel);
       assert(declined._tag === "Success");
       assert.deepEqual(declined.success, { type: "setup-cancelled" });
-      assert.deepEqual(proposal?.connection, {
+      assert.deepEqual(proposals[0]?.connection, {
         alias: "devbox",
         hostname: "192.0.2.1",
         username: "tester",
         port: 2222,
       });
-      assert.match(proposal?.hostKey?.fingerprint ?? "", /^SHA256:/u);
+      assert.match(proposals[0]?.hostKey?.fingerprint ?? "", /^SHA256:/u);
       assert.notInclude(yield* received, "tk_");
 
-      const changed = yield* pair(() =>
-        fs.copyFile(`${home}/other-key`, `${home}/host-key`).pipe(Effect.as(true), Effect.orDie),
+      const changed = yield* pair(
+        fs.copyFile(`${home}/other-key`, `${home}/host-key`).pipe(Effect.as(null), Effect.orDie),
       );
       assert(changed._tag === "Failure");
       assert.include(changed.failure.message, "nothing was sent");
       assert.notInclude(yield* received, "tk_");
       assert.equal(yield* remote.read("remote-enabled"), "false");
 
-      const agreed = yield* pair(() => Effect.succeed(true));
+      yield* fs.writeFileString(`${home}/extra-config`, "knownhostscommand /usr/bin/keys\n");
+      const ownCommand = yield* pair(Effect.succeed(null));
+      assert(ownCommand._tag === "Success");
+      assert.deepEqual(ownCommand.success, { type: "known-hosts-command" });
+      yield* fs.remove(`${home}/extra-config`);
+
+      const keyFile = yield* fs.readFileString(`${home}/host-key`);
+      yield* fs.writeFileString(`${home}/host-key`, "ssh-ed25519 unreadable\n");
+      const unreadable = yield* pair(Effect.succeed(null));
+      assert(unreadable._tag === "Failure");
+      assert.include(unreadable.failure.message, "nothing was changed");
+      assert.notInclude(yield* received, "tk_");
+      yield* fs.writeFileString(`${home}/host-key`, keyFile);
+
+      yield* fs.remove(`${home}/known`);
+      const agreed = yield* pair(Effect.succeed(null));
       assert(agreed._tag === "Success");
       assert.equal(agreed.success.type, "paired");
       assert.equal(yield* remote.read("ntfy-token"), TOKEN);
+      // The connection that is about to add the key doesn't count as this computer knowing it.
+      assert.deepEqual(
+        proposals.map(({ hostKey }) => hostKey?.trust),
+        ["unlisted", "trusted", "unlisted"],
+      );
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -296,44 +345,58 @@ tee -a "$HOME/received" | sh -s
       const fs = yield* FileSystem.FileSystem;
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const dir = yield* fs.makeTempDirectoryScoped();
-      const makeKey = Effect.fn(function* (type: string) {
-        const file = `${dir}/${type}`;
+      const makeKey = Effect.fn(function* (type: string, name = type) {
+        const file = `${dir}/${name}`;
         yield* spawner.string(ChildProcess.make("ssh-keygen", ["-qt", type, "-N", "", "-f", file]));
         return (yield* fs.readFileString(`${file}.pub`)).split(" ").slice(0, 2).join(" ");
       });
       const key = yield* makeKey("ed25519");
-      const other = yield* makeKey("ecdsa");
-      const knownHosts = `${dir}/known_hosts`;
+      const other = yield* makeKey("ed25519", "other");
+      const otherType = yield* makeKey("ecdsa");
+      const [type, data] = key.split(" ");
+      const describeKey = (name: string, knownHosts: string) =>
+        describeHostKey({ name, type: type!, key: data! }, knownHosts);
+      const fingerprint = (yield* describeKey("any", ""))?.fingerprint;
+      const file = `${dir}/known_hosts`;
       yield* fs.writeFileString(
-        knownHosts,
+        file,
         [
           `hashed,192.0.2.1 ${key}`,
           `[ported]:2222 ${key}`,
           `both ${other}`,
           `both ${key}`,
           `changed ${other}`,
+          `other-type ${otherType}`,
           `revoked ${key}`,
           `@revoked revoked ${key}`,
           `@cert-authority signed ${key}`,
+          `commented ${key} root@host`,
+          `commented-changed ${other} root@host`,
+          `commented-lie ${other} ${fingerprint}`,
+          `@revoked commented-revoked ${key} root@host`,
           "",
         ].join("\n"),
       );
-      yield* spawner.string(ChildProcess.make("ssh-keygen", ["-H", "-f", knownHosts]));
-      assert.notInclude(yield* fs.readFileString(knownHosts), "hashed");
+      yield* spawner.string(ChildProcess.make("ssh-keygen", ["-H", "-f", file]));
+      const knownHosts = yield* fs.readFileString(file);
+      assert.notInclude(knownHosts, "hashed");
 
-      const [type, data] = key.split(" ");
-      const trust = (name: string, file = knownHosts) =>
-        describeHostKey({ name, type: type!, key: data! }, file).pipe(
-          Effect.map((described) => described?.trust),
-        );
-      assert.equal(yield* trust("hashed"), "trusted");
-      assert.equal(yield* trust("[ported]:2222"), "trusted");
-      assert.equal(yield* trust("both"), "trusted");
-      assert.equal(yield* trust("changed"), "different");
-      assert.equal(yield* trust("revoked"), "revoked");
-      assert.equal(yield* trust("ported"), "unlisted");
-      assert.equal(yield* trust("signed"), "unlisted");
-      assert.equal(yield* trust("hashed", `${dir}/missing`), "unlisted");
+      for (const [name, trust] of Object.entries({
+        hashed: "trusted",
+        "[ported]:2222": "trusted",
+        both: "trusted",
+        changed: "different",
+        "other-type": "other-type",
+        revoked: "revoked",
+        ported: "unlisted",
+        signed: "unlisted",
+        commented: "trusted",
+        "commented-changed": "different",
+        "commented-lie": "different",
+        "commented-revoked": "revoked",
+      })) {
+        assert.equal((yield* describeKey(name, knownHosts))?.trust, trust, name);
+      }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

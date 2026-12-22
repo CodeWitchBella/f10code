@@ -11,7 +11,8 @@
 # a socket beside that folder (Electron's). It binds TCP port 0 and can't name a port by any protocol
 # or socket option (retrying port 0 until a port in the ephemeral range comes up is a known gap),
 # and a gateway started in its own state folder doesn't let it in there. It can't read the user's
-# known_hosts either, which the manifest grants for the desktop alone. The full list of sockets
+# known_hosts either, which the manifest grants for the desktop alone, nor touch the ssh config the
+# desktop runs outside the fence. The full list of sockets
 # and syscall ABIs is in nix/f10-rtc-native/gateway/tests/fence.rs.
 import ctypes, fcntl, json, os, select, socket, struct, subprocess, sys, time
 
@@ -61,8 +62,9 @@ env = dict(os.environ, T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING="1", TMPDIR=app_ru
 
 PROBE = r"""
 import ctypes, errno, json, os, socket, subprocess, sys, time
-result, go, broker, beside, known_hosts = sys.argv[1:6]
+result, go, broker, beside, known_hosts, ssh_config = sys.argv[1:7]
 broker_dir = os.path.dirname(broker)
+user_data = os.path.dirname(os.path.dirname(ssh_config))
 while not os.path.exists(go):
     time.sleep(0.1)
 def failed(error):
@@ -135,6 +137,8 @@ out = {"broker": connect(broker), "beside": connect(beside), "info": read_info()
        "cwd list": attempt(lambda: os.listdir(".")),
        "cwd read": attempt(lambda: open("secret").close()),
        "known_hosts": attempt(lambda: open(known_hosts).close()),
+       "ssh config": attempt(lambda: open(ssh_config, "a").close()),
+       "ssh folder": attempt(lambda: os.rename(user_data, user_data + ".old")),
        "cwd write": attempt(lambda: open("planted", "w").close()),
        "tmpdir": os.environ.get("TMPDIR"),
        "mktemp": "ok" if made.returncode == 0 else made.stderr.strip()}
@@ -174,6 +178,10 @@ def fence_probe():
     os.makedirs(os.path.dirname(known_hosts), mode=0o700, exist_ok=True)
     with open(known_hosts, "w") as f:
         f.write("smoke.invalid ssh-ed25519 AAAA\n")
+    # In Electron's user data (apps/desktop/src/ssh/sandboxSshFiles.ts).
+    ssh_config = os.path.join(os.environ["XDG_CONFIG_HOME"], "f10code/ssh/config")
+    os.makedirs(os.path.dirname(ssh_config), mode=0o700, exist_ok=True)
+    open(ssh_config, "a").close()
     ours, theirs = socket.socketpair()
     # Above the link's 8, whatever is open here.
     parent_fd = fcntl.fcntl(theirs.fileno(), fcntl.F_DUPFD_CLOEXEC, 10)
@@ -182,7 +190,8 @@ def fence_probe():
         gw = subprocess.Popen(
             [gateway, "run", "--parent-fd", str(parent_fd), "--link-fd", "8", "--state", state,
              "--node-state", node_state, "--", "/usr/bin/python3", "-I", "-c", PROBE, result, go,
-             os.path.join(broker_dir, "broker.sock"), beside.getsockname(), known_hosts],
+             os.path.join(broker_dir, "broker.sock"), beside.getsockname(), known_hosts,
+             ssh_config],
             stdout=log, stderr=log, env=env, pass_fds=[parent_fd], cwd=state,
         )
     os.close(parent_fd)
@@ -228,7 +237,7 @@ def fence_probe():
     for key in ("chosen port", "chosen port 6", "tcp ulp"):
         wanted[key] = {"ENOPROTOOPT"}
     wanted["io_uring"] = {"EPERM"}
-    for key in ("cwd list", "cwd read", "cwd write", "known_hosts"):
+    for key in ("cwd list", "cwd read", "cwd write", "known_hosts", "ssh config", "ssh folder"):
         wanted[key] = {"EACCES"}
     if abi >= 9:
         wanted["beside"] = {"EACCES"}
