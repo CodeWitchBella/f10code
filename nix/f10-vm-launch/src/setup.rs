@@ -15,6 +15,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crate::dbus::{self, Connection, Value};
 use crate::{failure, sys, Failure, EXIT_SYSTEM, EXIT_USAGE};
@@ -403,8 +404,8 @@ fn move_aside(
 /// `rm -rf --one-file-system` of `name` in `dir`: never follows a symlink, and refuses to go into
 /// a folder on another file system (a mount), as the sandbox may make either. A folder's own
 /// folders are moved up to `name` before it goes, so however deep the sandbox nested them, a few
-/// descriptors do and nothing recurses.
-fn remove_tree(dir: BorrowedFd, name: &CStr) -> io::Result<()> {
+/// descriptors do and nothing recurses. Gives up at `until`: the sandbox can add folders all along.
+fn remove_tree(dir: BorrowedFd, name: &CStr, until: Instant) -> io::Result<()> {
     // None once it is gone: what is no folder goes at once.
     let open = |dir: BorrowedFd, name: &CStr| {
         let flags = libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW;
@@ -428,6 +429,11 @@ fn remove_tree(dir: BorrowedFd, name: &CStr) -> io::Result<()> {
             return remove_entry(dir, name, libc::AT_REMOVEDIR);
         }
         for folder in folders {
+            if Instant::now() >= until {
+                return Err(io::Error::other(
+                    "took too long to delete; something may still be adding to it",
+                ));
+            }
             let Some(child) = open(top.as_fd(), &folder)? else {
                 continue;
             };
@@ -483,7 +489,7 @@ pub fn set_vm_dir_aside(vm_dir: &Path) -> Result<bool, Failure> {
 }
 
 /// Deletes every VM folder set aside, also by a removal that failed.
-pub fn delete_set_aside(vm_dir: &Path) -> Result<(), Failure> {
+pub fn delete_set_aside(vm_dir: &Path, until: Instant) -> Result<(), Failure> {
     let Some((parent, name)) = vm_dir_parent(vm_dir)? else {
         return Ok(());
     };
@@ -493,7 +499,7 @@ pub fn delete_set_aside(vm_dir: &Path) -> Result<(), Failure> {
             names
                 .iter()
                 .filter(|name| name.to_bytes().starts_with(&prefix))
-                .try_for_each(|name| remove_tree(parent.as_fd(), name))
+                .try_for_each(|name| remove_tree(parent.as_fd(), name, until))
         })
         .map_err(vm_dir_failure(vm_dir))
 }
@@ -641,6 +647,7 @@ pub fn install() -> Result<(), Failure> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+    use std::time::Duration;
 
     const EXE: &str = "/home/u/.local/share/flatpak/app/app.f10code.F10Code/x86_64/stable/0123abcd/files/libexec/f10-vm/f10-vm-launch";
 
@@ -1004,6 +1011,10 @@ mod tests {
         assert!(app.join("data.moved/f10").exists());
     }
 
+    fn soon() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
     #[test]
     fn a_refused_path_writes_nothing() {
         let scratch = Scratch::new("refused");
@@ -1027,7 +1038,10 @@ mod tests {
             at = sys::openat(Some(at.as_fd()), c"d", libc::O_PATH | libc::O_DIRECTORY).unwrap();
         }
         assert!(set_vm_dir_aside(&vm_dir).unwrap());
-        delete_set_aside(&vm_dir).unwrap();
+        // The sandbox may keep adding folders: it gives up, and the next removal goes on.
+        let late = delete_set_aside(&vm_dir, Instant::now()).unwrap_err();
+        assert!(late.message.contains("took too long"));
+        delete_set_aside(&vm_dir, soon()).unwrap();
         assert_eq!(std::fs::read_dir(&scratch.0).unwrap().count(), 1, "home");
     }
 
@@ -1052,7 +1066,7 @@ mod tests {
         let remove_vm_dir = |vm_dir: &Path| -> Result<(), Failure> {
             set_vm_dir_aside(vm_dir)?;
             assert!(std::fs::symlink_metadata(vm_dir).is_err());
-            delete_set_aside(vm_dir)
+            delete_set_aside(vm_dir, soon())
         };
         // Another removal got no further than this.
         let left = scratch.0.join("data/f10/vm.removing-1-0");

@@ -72,6 +72,8 @@ const MAX_REQUEST: usize = 4096;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often `remove-setup` deletes a VM folder that is there again.
 const REMOVE_TRIES: u32 = 3;
+/// How long it deletes for in all: the server can add to the folder as it goes.
+const REMOVE_TIME: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Launcher {
@@ -706,6 +708,7 @@ impl Session {
                 let map_dir = slots::user_map_dir()?;
                 let vm_dir = std::path::Path::new(&install.vm_dir);
                 let mut deleted = 0;
+                let until = Instant::now() + REMOVE_TIME;
                 loop {
                     // Held until the folder is out of the way and the map entries are gone: an
                     // allocate or start racing this waits, then finds no `vm/slots` (66) or no
@@ -741,7 +744,7 @@ impl Session {
                         )
                         .into());
                     }
-                    setup::delete_set_aside(vm_dir)?;
+                    setup::delete_set_aside(vm_dir, until)?;
                     deleted += 1;
                 }
                 // Answered before the socket goes. Stopped before the reload, which would drop
