@@ -534,6 +534,9 @@ export const make = Effect.gen(function* () {
         // Guest fullscreen propagates to the embedder; both must opt out to keep it inside the webview.
         // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
         disableHtmlFullscreenWindowResize: true,
+        // On by default from Chromium 158: a framed page can't take focus, and with it what the
+        // user types. The app trusts a page's clicks only with this (web's pageLink.ts).
+        enableBlinkFeatures: "BlockingFocusWithoutUserActivation",
       },
     });
     if (yield* Ref.get(desktopState.quitting)) {

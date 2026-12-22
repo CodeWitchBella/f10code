@@ -94,6 +94,8 @@ export async function forwardRenderFrameRequest(
   const headers = new Headers(envResponseHeaders(head.headers as Array<[string, string]>));
   // The frames' own sandbox, again for a render loaded top-level (no allow-same-origin either way).
   headers.append("content-security-policy", RENDER_FRAME_SANDBOX);
+  // The server can't tell that this load is a frame (see FRAMED_HTML_HEADERS there).
+  headers.set("connection-allowlist", "(response-origin)");
   const status = head.status;
   // Env-relative redirects would resolve outside the grant.
   if (status < 200 || status > 599 || (status >= 300 && status < 400 && status !== 304)) {

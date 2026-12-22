@@ -1,3 +1,4 @@
+import { HTML_NATIVE_LINK_SCRIPT } from "@t3tools/shared/htmlRender";
 import { T, useGT } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -24,13 +25,11 @@ export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) 
   return <DocumentWebPreview key={props.uri} uri={props.uri} />;
 }
 
-function isOtherSiteWebLink(url: string, documentUri: string): boolean {
-  try {
-    const target = new URL(url);
-    return /^https?:$/.test(target.protocol) && target.origin !== new URL(documentUri).origin;
-  } catch {
-    return false;
-  }
+/** The document itself, or another file its asset token covers. */
+function isOwnPage(url: string, documentUri: string): boolean {
+  const files = /^.*?\/api\/assets\/[^/]+\//.exec(documentUri)?.[0];
+  if (files !== undefined && url.startsWith(files)) return true;
+  return url.split("#", 1)[0] === documentUri.split("#", 1)[0];
 }
 
 function DocumentWebPreview(props: { readonly uri: string }) {
@@ -77,17 +76,22 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           allowsBackForwardNavigationGestures
           allowsFullscreenVideo
           allowsInlineMediaPlayback
-          setSupportMultipleWindows={false}
+          injectedJavaScript={HTML_NATIVE_LINK_SCRIPT}
+          // A page can navigate without a tap, so only its own files load here.
           onShouldStartLoadWithRequest={(request) => {
-            if (request.isTopFrame !== false && isPdfPreviewUri(request.url)) {
+            if (request.isTopFrame === false) return true;
+            if (!isOwnPage(request.url, props.uri)) return false;
+            if (isPdfPreviewUri(request.url)) {
               setLinkedPdf(request.url);
               return false;
             }
-            if (request.isTopFrame !== false && isOtherSiteWebLink(request.url, props.uri)) {
-              void tryOpenWebLink(request.url, "file-preview");
-              return false;
-            }
             return true;
+          }}
+          // The WebView only asks for a window after a tap.
+          onOpenWindow={(event) => {
+            const url = event.nativeEvent.targetUrl;
+            // As in the Nitro app: no phone calls or other apps from a page.
+            if (/^(?:https?|mailto):/i.test(url)) void tryOpenWebLink(url, "file-preview");
           }}
           startInLoadingState
           onLoadProgress={(event) => {

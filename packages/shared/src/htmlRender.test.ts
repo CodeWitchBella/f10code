@@ -97,7 +97,7 @@ describe("readHtmlRenderLinkRequest", () => {
 });
 
 describe("readHtmlRenderImageRequest", () => {
-  it("accepts http(s) and inline image URLs in an open-image notification", () => {
+  it("accepts only inline image URLs in an open-image notification", () => {
     const image = (params: unknown) => ({
       jsonrpc: "2.0",
       method: "t3/notifications/open-image",
@@ -106,17 +106,16 @@ describe("readHtmlRenderImageRequest", () => {
     expect(
       readHtmlRenderImageRequest(image({ src: "data:image/png;base64,AA", name: " Chart " })),
     ).toEqual({ images: [{ src: "data:image/png;base64,AA", name: "Chart" }], index: 0 });
-    expect(readHtmlRenderImageRequest(image({ src: "https://example.com/a.png" }))).toEqual({
-      images: [{ src: "https://example.com/a.png", name: "Image" }],
-      index: 0,
-    });
+    expect(
+      readHtmlRenderImageRequest(image({ src: "https://example.com/a.png?leak" })),
+    ).toBeUndefined();
     const boundaryImage = readHtmlRenderImageRequest(
-      image({ src: "https://example.com/a.png", name: "a".repeat(199) + "😀" }),
+      image({ src: "data:image/png;base64,AA", name: "a".repeat(199) + "😀" }),
     );
     expect(boundaryImage?.images[0]?.name.isWellFormed()).toBe(true);
     expect(boundaryImage?.images[0]?.name).toBe("a".repeat(199));
     const modifiedEmoji = readHtmlRenderImageRequest(
-      image({ src: "https://example.com/a.png", name: "a".repeat(197) + "👍🏽" }),
+      image({ src: "data:image/png;base64,AA", name: "a".repeat(197) + "👍🏽" }),
     );
     expect(modifiedEmoji?.images[0]?.name).toBe("a".repeat(197));
     expect(readHtmlRenderImageRequest(image({ src: "javascript:alert(1)" }))).toBeUndefined();

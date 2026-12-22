@@ -135,9 +135,14 @@ private constructor(
       override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val target = request.url?.toString() ?: return false
         if (target == "about:blank") return false
+        // Frames inside the page follow its content security policy, as on iOS.
+        if (!request.isForMainFrame) return false
         val normalized = target.substringBefore('#').trimEnd('/')
         if (allowedURLs.isNotEmpty() && allowedURLs.none { it.substringBefore('#').trimEnd('/') == normalized }) {
-          if (opensLinksExternally) {
+          // A page can navigate by script; only a tap may open another app.
+          // The scheme list is the iOS view's: any other could start an app the page picked.
+          val scheme = request.url.scheme?.lowercase()
+          if (opensLinksExternally && request.hasGesture() && scheme in EXTERNAL_SCHEMES) {
             runCatching {
               val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -196,6 +201,8 @@ private constructor(
   }
 
   companion object : HybridWebViewSpec.Companion {
+    private val EXTERNAL_SCHEMES = setOf("http", "https", "mailto")
+
     override fun constructor(): HybridWebView {
       val webView = WebView(AndroidHost.context)
       return HybridWebView(webView, ViewState(webView))

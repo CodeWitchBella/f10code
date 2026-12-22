@@ -23683,5 +23683,6 @@
   "2753a45c99696695": "Solo lectura: solo un dispositivo con todos los permisos puede cambiar estos ajustes.",
   "0074c3875b7d3964": "Webhooks",
   "87496e041f7617b4": "webhook escucha dirección de escucha dirección pública url github entrega disparador tarea",
-  "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas."
+  "6982f7d997d74f04": "Este dispositivo no puede ver la URL del webhook porque no tiene permiso para editar tareas.",
+  "d2ee7364e6b3bf30": "¿Abrir este enlace de la página?"
 }
