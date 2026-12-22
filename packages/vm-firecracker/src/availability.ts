@@ -4,6 +4,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { managerSocket } from "./systemdUnits.ts";
+
+export const KVM_DEVICE = "/dev/kvm";
+
 export interface VmHostFiles {
   readonly rootfs: string;
   readonly kernel: string;
@@ -155,3 +159,19 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
     tools: { mkfsExt4, git, mksquashfs, setfacl },
   } satisfies VmHostProbe;
 });
+
+/** Whether this host itself can start VMs, for a CLI beside no running server. Checks no image. */
+export const probeVmHost = Effect.gen(function* () {
+  const environment = yield* HostProcess.Environment;
+  const { availability } = yield* probeHost({
+    imageDirectory: "/",
+    binaryDirectory: "/",
+    kvmDevice: KVM_DEVICE,
+    searchPath: environment.PATH,
+    missingGuestAgent: Effect.undefined,
+    buildsMissingImage: true,
+    userManagerSocket: managerSocket(environment),
+    isolated: false,
+  });
+  return availability;
+}).pipe(Effect.withSpan("probeVmHost"));

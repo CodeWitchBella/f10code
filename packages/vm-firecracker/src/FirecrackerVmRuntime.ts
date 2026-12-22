@@ -40,6 +40,7 @@ import * as Digest from "effect/crypto/Digest";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
+  KVM_DEVICE,
   findHostTool,
   probeHost,
   vmImagesDirectory,
@@ -159,7 +160,6 @@ import {
   type VmThreadRepository,
 } from "./VmRuntime.ts";
 
-const KVM_DEVICE = "/dev/kvm";
 const BOOT_TIMEOUT = Duration.seconds(30);
 // A restored guest's agent is already listening (sshd before it answered within 60 ms in every
 // restore measured), so one silent this long is broken; BOOT_TIMEOUT only delays the cold boot.
