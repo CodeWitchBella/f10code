@@ -7,7 +7,8 @@ mod offers;
 pub mod stun_dns;
 pub mod supervisor;
 
-use std::os::fd::{FromRawFd, RawFd};
+use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -48,6 +49,26 @@ fn set_cloexec(fd: RawFd) {
     }
 }
 
+/// Holds Node's link number with a close-on-exec `/dev/null` for the gateway's lifetime: left free,
+/// std's exec-error pipe can land there, the child's `dup2` of the link then closes it, and a
+/// failed spawn reads as success with its errno written onto the link. Already open: kept.
+fn reserve_link_fd(fd: RawFd) -> io::Result<Option<OwnedFd>> {
+    if is_open(fd) {
+        set_cloexec(fd);
+        return Ok(None);
+    }
+    let null = OwnedFd::from(std::fs::File::open("/dev/null")?);
+    if null.as_raw_fd() == fd {
+        return Ok(Some(null));
+    }
+    // SAFETY: dup3 onto a descriptor number that is free; the copy is owned below.
+    if unsafe { libc::dup3(null.as_raw_fd(), fd, libc::O_CLOEXEC) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: dup3 just opened `fd`, and nothing else owns it.
+    Ok(Some(unsafe { OwnedFd::from_raw_fd(fd) }))
+}
+
 /// The managed policy; `run --dev` honours `T3CODE_DEV_MANAGED_POLICY_PATH` (design §12), as the
 /// dev server does.
 fn policy_path(dev: bool) -> PathBuf {
@@ -70,6 +91,10 @@ pub fn run(args: RunArgs) -> ExitCode {
     #[cfg(not(feature = "dev"))]
     let dev = false;
     fence::harden_gateway();
+    let _link_fd = match reserve_link_fd(args.link_fd) {
+        Ok(placeholder) => placeholder,
+        Err(error) => return fail(format!("--link-fd {}: {error}", args.link_fd)),
+    };
 
     for &fd in &args.pass_fds {
         if !is_open(fd) {
