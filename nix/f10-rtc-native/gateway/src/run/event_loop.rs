@@ -184,7 +184,6 @@ pub(super) struct NtfyState {
 }
 
 pub struct Startup {
-    pub dir: StateDir,
     pub node_state: PathBuf,
     pub state: Option<State>,
     /// Read before Node starts when there is no state yet; consumed at the first HELLO.
@@ -197,6 +196,9 @@ pub struct Startup {
     pub dev: bool,
     pub fence: &'static str,
     pub fd_limit: usize,
+    /// Last, as in `Gateway`: if `Gateway::new` fails, `node` (its fence holds the runtime dir)
+    /// must drop before the state lock is released.
+    pub dir: StateDir,
 }
 
 pub struct Gateway {
