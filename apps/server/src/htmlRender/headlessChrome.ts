@@ -51,7 +51,7 @@ const PAGE_URL = `${PAGE_ORIGIN}/page.html`;
 const PAGE_NAME = "page.html";
 // Every connection goes to a proxy whose name never resolves, so it fails at once and sends
 // nothing. The rule covers IP addresses too, and keeps the proxy's own name from being looked up.
-const NO_NETWORK_ARGS = [
+export const NO_NETWORK_ARGS = [
   "--host-resolver-rules=MAP * ~NOTFOUND",
   "--proxy-server=socks5://no-network.invalid:1",
   // Loopback would otherwise skip the proxy.
