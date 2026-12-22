@@ -119,6 +119,11 @@ other approaches, and the open work, are in [`vm-fork/`](../../vm-fork/README.md
   into `<T3 home>/vm/mirrors/<thread>`, pushed objects and refs, and tool output. `pull` keeps only
   regular files and directories and refuses absolute or `..` names; host code that reads the
   mirror must still parse it as untrusted.
+- **Host calls of an agent must not load a project's config.** A guest's push can change the project
+  folder, and an agent's project settings run commands and choose where the user's token goes.
+  Claude loads only `user` settings there (`CLAUDE_HOST_SETTING_SOURCES`), text generation starts
+  outside the project, and the composer reads a project's Claude commands and skills as text.
+  Listing OpenCode's and Pi's workspace commands still starts them in the project.
 - **VM units are stopped by recorded ownership only.** The record in each thread directory names
   the VM's unit and the server that owns it. At startup the runtime lists `f10-vm-*` units on the
   user manager and stops only those whose record's server is gone; a unit no record names belongs

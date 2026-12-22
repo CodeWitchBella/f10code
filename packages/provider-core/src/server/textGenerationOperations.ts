@@ -42,8 +42,6 @@ export interface Request<S extends Schema.Top> {
   readonly investigate?:
     | {
         readonly timeoutMs: number;
-        /** cwd holds the content under review; paths the user configured resolve here instead. */
-        readonly projectCwd: string;
       }
     | undefined;
 }
@@ -239,7 +237,7 @@ export function fromRunner(
       operation: "generateReviewGuide",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.projectCwd },
+      investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS },
       ...buildReviewGuidePrompt(input),
     });
   });
