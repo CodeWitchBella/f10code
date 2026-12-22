@@ -486,7 +486,7 @@ describe("HtmlRender", () => {
     }),
   );
 
-  it.live("keeps the page off this machine's local network", (ctx) =>
+  it.live("gives the page no network", (ctx) =>
     Effect.gen(function* () {
       const executable = (yield* HostProcess.Environment)[TEST_BROWSER_ENV];
       if (!executable) return ctx.skip(`Set ${TEST_BROWSER_ENV} to run this test.`);
@@ -519,9 +519,9 @@ describe("HtmlRender", () => {
       const address = server.address();
       const origin = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
       const stun = `stun:127.0.0.1:${udp.address().port}`;
-      yield* Effect.gen(function* () {
+      const preview = yield* Effect.gen(function* () {
         const htmlRender = yield* HtmlRender.HtmlRender;
-        yield* htmlRender.preview({
+        return yield* htmlRender.preview({
           localImages: true,
           html: [
             `<img src="${origin}/x.png"><iframe src="${origin}/"></iframe>`,
@@ -536,6 +536,9 @@ describe("HtmlRender", () => {
       }).pipe(Effect.provide(layerHtmlRender(executable)));
       expect(requests).toEqual([]);
       expect(datagrams).toEqual([]);
+      expect(preview.consoleMessages.map((message) => message.text).join(" ")).toContain(
+        "html_preview has no network",
+      );
     }),
   );
 });
