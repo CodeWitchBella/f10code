@@ -3629,10 +3629,7 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Godkännande av push-hooks",
-  "a27e1df3756e7612": "Köra det här repositoryts push-hooks?",
-  "cd0fd292769f4198": "Hook-fil",
-  "86fd5e56fce46f08": "Konfigurerad hook",
+  "72ae9b5f92d3f14a": "Git-hookar körs inte för commits och pushar du gör här. De körs i VM:ar.",
   "983f531acc51c3c2": "Varför får jag den här frågan?",
   "2f74dfe54d8347e3": "Full åtkomst hoppar över godkännanden, men en fråga-regel i agentens egna inställningar matchar den här åtgärden, så den frågar ändå. Ta bort eller begränsa regeln för att slippa de här frågorna.",
   "ec72bcb7a2beb08b": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. T3 Code kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",

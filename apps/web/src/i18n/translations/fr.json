@@ -3668,10 +3668,7 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Approbation des hooks de push",
-  "a27e1df3756e7612": "Exécuter les hooks de push de ce dépôt ?",
-  "cd0fd292769f4198": "Fichier de hook",
-  "86fd5e56fce46f08": "Hook configuré",
+  "72ae9b5f92d3f14a": "Les hooks Git ne s’exécutent pas pour les commits et les pushs effectués ici. Ils s’exécutent dans les VM.",
   "983f531acc51c3c2": "Pourquoi cette question ?",
   "2f74dfe54d8347e3": "L’accès complet ignore les approbations, mais une règle « ask » dans les paramètres de l’agent correspond à cette action ; il demande donc quand même. Supprimez ou restreignez cette règle pour ne plus voir ces demandes.",
   "ec72bcb7a2beb08b": "L’accès complet ignore les approbations, mais l’agent s’arrête quand même pour quelques contrôles de sécurité qui lui sont propres et qu’aucun paramètre ne peut ignorer, comme une suppression dont il ne peut pas vérifier le chemin. T3 Code ne peut pas les désactiver ; vérifiez donc la demande et approuvez-la si elle correspond à ce que vous attendez.",

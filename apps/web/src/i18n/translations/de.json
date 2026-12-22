@@ -3688,10 +3688,7 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Genehmigung für Push-Hooks",
-  "a27e1df3756e7612": "Push-Hooks dieses Repositorys ausführen?",
-  "cd0fd292769f4198": "Hook-Datei",
-  "86fd5e56fce46f08": "Konfigurierter Hook",
+  "72ae9b5f92d3f14a": "Git-Hooks laufen nicht bei Commits und Pushes, die du hier machst. In VMs laufen sie.",
   "983f531acc51c3c2": "Warum werde ich das gefragt?",
   "2f74dfe54d8347e3": "Vollzugriff überspringt Genehmigungen, aber eine Nachfrageregel in den Einstellungen des Agenten trifft auf diese Aktion zu, daher fragt er trotzdem. Entferne diese Regel oder schränke sie ein, um diese Nachfragen zu beenden.",
   "ec72bcb7a2beb08b": "Vollzugriff überspringt Genehmigungen, aber der Agent hält trotzdem für einige eigene Sicherheitsprüfungen an, die keine Einstellung überspringen kann, etwa beim Löschen eines Pfads, den er nicht prüfen kann. T3 Code kann diese nicht abschalten. Prüfe also die Anfrage und genehmige sie, wenn sie deinen Erwartungen entspricht.",

@@ -1,6 +1,7 @@
 import * as Dialog from "../../../components/ui/Dialog";
 import { useOpenPullRequest } from "../../../native/useOpenPullRequest";
 import {
+  GIT_HOOKS_NOTE,
   type GitActionRequestInput,
   buildMenuItems,
   getGitActionDisabledReason,
@@ -467,6 +468,9 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
             />
           ) : null}
         </ListSection>
+      ) : null}
+      {sheetMenuItems.length > 0 ? (
+        <Text className="px-4 pb-4 text-xs text-foreground-muted">{m(GIT_HOOKS_NOTE)}</Text>
       ) : null}
 
       {listsRepositories ? (

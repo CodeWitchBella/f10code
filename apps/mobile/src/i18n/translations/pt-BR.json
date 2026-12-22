@@ -8122,10 +8122,7 @@
       }
     ]
   ],
-  "a413c99814db28ad": "Aprovação de hooks de push",
-  "a27e1df3756e7612": "Executar os hooks de push deste repositório?",
-  "cd0fd292769f4198": "Arquivo de hook",
-  "86fd5e56fce46f08": "Hook configurado",
+  "72ae9b5f92d3f14a": "Os hooks do Git não são executados nos commits e pushes feitos aqui. Eles são executados nas VMs.",
   "983f531acc51c3c2": "Por que estou recebendo esta pergunta?",
   "2f74dfe54d8347e3": "O acesso total ignora as aprovações, mas uma regra de pergunta nas configurações do próprio agente corresponde a esta ação, então ele ainda pergunta. Remova ou restrinja essa regra para parar esses pedidos.",
   "ec72bcb7a2beb08b": "O acesso total ignora as aprovações, mas o agente ainda para em algumas verificações de segurança próprias que nenhuma configuração ignora, como uma exclusão cujo caminho ele não consegue verificar. O T3 Code não consegue desativá-las, então confira a solicitação e aprove se for o que você espera.",

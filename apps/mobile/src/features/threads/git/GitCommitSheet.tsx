@@ -4,9 +4,10 @@ import { FitSheet } from "../../../components/ui/FitSheet";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { Button } from "../../../components/ui/Button";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { T, useGT, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var } from "gt-react-native";
 import { useState } from "react";
 import { ActivityIndicator, Pressable, View } from "react-native";
+import { GIT_HOOKS_NOTE } from "@t3tools/client-runtime/state/vcs";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -46,6 +47,7 @@ const retainedCommitDraftAtom = Atom.make<
 export function GitCommitSheet(props: GitCommitSheetProps) {
   const repository = gitRepositoryTargetFromRoute(props.route.params);
   const gt = useGT();
+  const m = useMessages();
   const navigation = useNavigation();
   const { selectedThread } = useThreadSelection();
   const threadWorktree = useSelectedThreadWorktree();
@@ -231,6 +233,7 @@ export function GitCommitSheet(props: GitCommitSheetProps) {
         <Text className="text-xs text-foreground-muted">
           <T>Leave empty to generate a message automatically.</T>
         </Text>
+        <Text className="text-xs text-foreground-muted">{m(GIT_HOOKS_NOTE)}</Text>
       </View>
       <View>
         <View className="flex-row items-center justify-between gap-2 pb-2">

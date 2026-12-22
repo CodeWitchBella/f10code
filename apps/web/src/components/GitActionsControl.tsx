@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
+import { GIT_HOOKS_NOTE } from "@t3tools/client-runtime/state/vcs";
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
@@ -1606,6 +1607,9 @@ function CheckoutGitActionsControl({
         </p>
       )}
       {gitStatusError && <p className="px-2 py-1.5 text-xs text-destructive">{gitStatusError}</p>}
+      {gitActionMenuItems.length > 0 && (
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">{messages(GIT_HOOKS_NOTE)}</p>
+      )}
     </>
   );
 
@@ -2033,6 +2037,7 @@ function CheckoutGitActionsControl({
                 placeholder={gt`Leave empty to auto-generate`}
                 size="sm"
               />
+              <p className="text-xs text-muted-foreground">{messages(GIT_HOOKS_NOTE)}</p>
             </div>
           </DialogPanel>
           <DialogFooter variant="bare">

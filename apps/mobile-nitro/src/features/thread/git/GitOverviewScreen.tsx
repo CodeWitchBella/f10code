@@ -1,6 +1,7 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   buildMenuItems,
+  GIT_HOOKS_NOTE,
   type GitActionMenuItem,
   getGitActionDisabledReason,
 } from "@t3tools/client-runtime/state/vcs";
@@ -195,6 +196,11 @@ export function GitOverviewScreen(props?: { readonly inspector?: GitOverviewInsp
                 : []),
             ]}
           </GroupedSection>
+        ) : null}
+        {items.length > 0 ? (
+          <Text key="hooks" fontSize={12} color={theme.secondary} numberOfLines={0}>
+            {m(GIT_HOOKS_NOTE)}
+          </Text>
         ) : null}
         <GroupedSection key="navigate">
           <GroupedRow
