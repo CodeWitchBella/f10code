@@ -2744,6 +2744,7 @@
     ["host"]
   ],
   "d06779281ef7145f": ["Anslutningen till ", ["host"], " klarade inte säkerhetskontrollen"],
+  "a2aa7ced004ce0bf": "Den här webbläsaren stöder inte krypteringen som F10 behöver (DTLS 1.3)",
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
   "51ae508ed80acee6": ["T3 Code på ", ["host"], " godtog inte den här enheten"],
@@ -2834,6 +2835,8 @@
     ["host"],
     " avlyssna anslutningen."
   ],
+  "aa651efa0e77c216": "Uppdatera webbläsaren eller öppna appen i en aktuell version av Chrome eller Firefox.",
+  "83508601788a82ba": "Eller använd skrivbordsappen eller mobilappen.",
   "66be29976146fa46": "Starta om T3 Code på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",

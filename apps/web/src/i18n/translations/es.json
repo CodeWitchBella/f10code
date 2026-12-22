@@ -2748,6 +2748,7 @@
   "08ab83645f52d39e": ["Este dispositivo se quitó de ", ["host"], ". Vuelve a emparejarlo."],
   "b97d0e729507e02e": ["Este dispositivo no pudo abrir la conexión cifrada con ", ["host"]],
   "d06779281ef7145f": ["La conexión con ", ["host"], " no superó la comprobación de seguridad"],
+  "a2aa7ced004ce0bf": "Este navegador no admite el cifrado que necesita F10 (DTLS 1.3)",
   "0e7c41f9168ff3d4": "Este dispositivo no pudo preparar la conexión",
   "99764ff16fb386f2": ["Este dispositivo no tiene permiso para acceder a ", ["host"]],
   "51ae508ed80acee6": ["T3 Code en ", ["host"], " no aceptó este dispositivo"],
@@ -2838,6 +2839,8 @@
     ["host"],
     " podría estar interceptando la conexión."
   ],
+  "aa651efa0e77c216": "Actualiza este navegador o abre la aplicación en una versión actual de Chrome o Firefox.",
+  "83508601788a82ba": "O usa la aplicación de escritorio o móvil.",
   "66be29976146fa46": "Reinicia T3 Code en este dispositivo.",
   "a06bdd94d9a766d7": [
     "Si sigue fallando, quita ",

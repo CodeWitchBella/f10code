@@ -7146,6 +7146,7 @@
   "08ab83645f52d39e": ["This device was removed from ", ["host"], ". Pair again."],
   "b97d0e729507e02e": ["This device could not open the encrypted connection to ", ["host"]],
   "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
+  "a2aa7ced004ce0bf": "This browser doesn't support the encryption F10 needs (DTLS 1.3)",
   "0e7c41f9168ff3d4": "This device could not prepare the connection",
   "99764ff16fb386f2": ["This device does not have permission to access ", ["host"]],
   "51ae508ed80acee6": ["T3 Code on ", ["host"], " did not accept this device"],
@@ -7232,6 +7233,8 @@
     ["host"],
     " may be intercepting the connection."
   ],
+  "aa651efa0e77c216": "Update this browser, or open the app in a current Chrome or Firefox.",
+  "83508601788a82ba": "Or use the desktop or mobile app.",
   "66be29976146fa46": "Restart T3 Code on this device.",
   "a06bdd94d9a766d7": [
     "If it keeps failing, remove ",

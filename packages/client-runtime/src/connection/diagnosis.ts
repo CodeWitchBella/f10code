@@ -111,6 +111,8 @@ function headline(
       return resolve(msg`This device could not open the encrypted connection to ${{ host }}`);
     case "rtc_certificate_mismatch":
       return resolve(msg`The connection to ${{ host }} failed its security check`);
+    case "rtc_dtls_unsupported":
+      return resolve(msg("This browser doesn't support the encryption F10 needs (DTLS 1.3)"));
     case null:
       break;
   }
@@ -245,6 +247,11 @@ function steps(
         resolve(
           msg`Retry. If it keeps failing, something between this device and ${{ host }} may be intercepting the connection.`,
         ),
+      ];
+    case "rtc_dtls_unsupported":
+      return [
+        resolve(msg("Update this browser, or open the app in a current Chrome or Firefox.")),
+        resolve(msg("Or use the desktop or mobile app.")),
       ];
     case null:
       break;

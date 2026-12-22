@@ -7980,6 +7980,7 @@
   "08ab83645f52d39e": ["To urządzenie zostało usunięte z ", ["host"], ". Sparuj je ponownie."],
   "b97d0e729507e02e": ["To urządzenie nie mogło otworzyć szyfrowanego połączenia z ", ["host"]],
   "d06779281ef7145f": ["Połączenie z ", ["host"], " nie przeszło kontroli bezpieczeństwa"],
+  "a2aa7ced004ce0bf": "Ta przeglądarka nie obsługuje szyfrowania wymaganego przez F10 (DTLS 1.3)",
   "0e7c41f9168ff3d4": "To urządzenie nie mogło przygotować połączenia",
   "99764ff16fb386f2": ["To urządzenie nie ma uprawnień do dostępu do ", ["host"]],
   "51ae508ed80acee6": ["T3 Code na ", ["host"], " nie zaakceptował tego urządzenia"],
@@ -8066,6 +8067,8 @@
     ["host"],
     " może przechwytywać połączenie."
   ],
+  "aa651efa0e77c216": "Zaktualizuj tę przeglądarkę lub otwórz aplikację w aktualnym Chrome albo Firefoksie.",
+  "83508601788a82ba": "Możesz też użyć aplikacji desktopowej albo mobilnej.",
   "66be29976146fa46": "Zrestartuj T3 Code na tym urządzeniu.",
   "a06bdd94d9a766d7": [
     "Jeśli problem się powtarza, usuń ",

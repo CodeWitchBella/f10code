@@ -2737,6 +2737,7 @@
     ["host"]
   ],
   "d06779281ef7145f": ["A conexão com ", ["host"], " falhou na verificação de segurança"],
+  "a2aa7ced004ce0bf": "Este navegador não oferece suporte à criptografia de que o F10 precisa (DTLS 1.3)",
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
   "99764ff16fb386f2": ["Este dispositivo não tem permissão para acessar ", ["host"]],
   "51ae508ed80acee6": ["O T3 Code em ", ["host"], " não aceitou este dispositivo"],
@@ -2827,6 +2828,8 @@
     ["host"],
     " pode estar interceptando a conexão."
   ],
+  "aa651efa0e77c216": "Atualize este navegador ou abra o aplicativo em uma versão atual do Chrome ou do Firefox.",
+  "83508601788a82ba": "Ou use o aplicativo para desktop ou celular.",
   "66be29976146fa46": "Reinicie o T3 Code neste dispositivo.",
   "a06bdd94d9a766d7": [
     "Se continuar falhando, remova ",

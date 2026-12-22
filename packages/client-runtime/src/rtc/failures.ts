@@ -160,6 +160,7 @@ export function rtcDialConnectionError(
             : msg`Could not finish the encrypted handshake with ${{ host }}. The network may be dropping packets.`,
         ),
         hop: "device",
+        ...(error.repeated === true ? { failureCause: "rtc_dtls_unsupported" as const } : {}),
       });
     case "unsupported":
       return rtcUnsupportedError();

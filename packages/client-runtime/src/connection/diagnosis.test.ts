@@ -136,4 +136,17 @@ describe("presentConnectionDiagnosis", () => {
     expect(onCellular?.steps.join(" ")).not.toContain("relay");
     expect(diagnose(failed)?.steps.join(" ")).not.toContain("Mobile networks");
   });
+
+  it("leads with DTLS 1.3 when this browser keeps stalling the handshake", () => {
+    const stalled = (error: RtcDialError) =>
+      diagnose(backoff(rtcDialConnectionError(error, "Mac mini")));
+    const unsupported = stalled(new RtcDialError({ reason: "dtls_stalled", repeated: true }));
+    expect(unsupported?.headline).toBe(
+      "This browser doesn't support the encryption F10 needs (DTLS 1.3)",
+    );
+    expect(unsupported?.steps.join(" ")).not.toContain("Restart");
+    expect(stalled(new RtcDialError({ reason: "dtls_stalled" }))?.headline).toBe(
+      "This device could not prepare the connection",
+    );
+  });
 });

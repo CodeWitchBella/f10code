@@ -2767,6 +2767,7 @@
     ["host"],
     " hat die Sicherheitsprüfung nicht bestanden"
   ],
+  "a2aa7ced004ce0bf": "Dieser Browser unterstützt die Verschlüsselung nicht, die F10 braucht (DTLS 1.3)",
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
   "51ae508ed80acee6": ["T3 Code auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
@@ -2857,6 +2858,8 @@
     ["host"],
     " die Verbindung ab."
   ],
+  "aa651efa0e77c216": "Aktualisiere diesen Browser oder öffne die App in einem aktuellen Chrome oder Firefox.",
+  "83508601788a82ba": "Oder nutze die Desktop- oder Mobil-App.",
   "66be29976146fa46": "Starte T3 Code auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",

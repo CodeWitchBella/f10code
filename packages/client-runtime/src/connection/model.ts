@@ -117,6 +117,8 @@ export const ConnectionFailureCause = Schema.Literals([
   /** `rtc_peer_failed` on a dial without a STUN server. */
   "rtc_peer_failed_without_stun",
   "rtc_certificate_mismatch",
+  /** Repeated DTLS stalls with ICE up: this browser offers only DTLS 1.2. */
+  "rtc_dtls_unsupported",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 
