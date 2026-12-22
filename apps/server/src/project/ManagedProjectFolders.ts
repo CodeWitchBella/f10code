@@ -384,8 +384,14 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  // The Flatpak offered No project before it refused it: keep naming that project scratch, so its
+  // threads are refused as "without a project" instead of as a folder without Git.
+  const knownScratchRoot = sandboxMode
+    ? scratchProjectRoot(scratchFolderRoot(config.baseDir, path)).pipe(Effect.asSome)
+    : scratchRoot;
+
   const isScratchProject: ManagedProjectFolders["Service"]["isScratchProject"] = (projectId) =>
-    scratchRoot.pipe(
+    knownScratchRoot.pipe(
       Effect.flatMap(
         Option.match({
           onNone: () => Effect.succeed(false),

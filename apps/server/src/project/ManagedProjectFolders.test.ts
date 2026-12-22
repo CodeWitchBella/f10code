@@ -68,6 +68,8 @@ interface HarnessOptions {
   readonly projects?: (
     real: ProjectService.ProjectService["Service"],
   ) => ProjectService.ProjectService["Service"];
+  /** Projects are made as before the sandbox refused the app's data folder. */
+  readonly projectsOutsideSandbox?: boolean;
 }
 
 const layer = (baseDir: string, options?: HarnessOptions) =>
@@ -80,7 +82,11 @@ const layer = (baseDir: string, options?: HarnessOptions) =>
             ProjectService.ProjectService.pipe(Effect.map(options.projects)),
           ),
     ),
-    Layer.provideMerge(RuntimeLayer.layerProjectService),
+    Layer.provideMerge(
+      options?.projectsOutsideSandbox === true
+        ? RuntimeLayer.layerProjectService.pipe(Layer.provide(Layer.succeed(SandboxMode, false)))
+        : RuntimeLayer.layerProjectService,
+    ),
     Layer.provideMerge(layerEnrichment),
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(layerGitWorkflow(options?.vcsProcess)),
@@ -150,13 +156,26 @@ it.effect("offers a Scratch folder when Git is not installed", () =>
 );
 
 it.effect("offers no Scratch folder in the Flatpak sandbox, and says why", () =>
-  withScratch(() =>
-    Effect.gen(function* () {
-      const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
-      assert.isTrue(Option.isNone(yield* scratch.scratchRoot));
-      const refused = yield* Effect.flip(scratch.ensureScratchProject);
-      assert.include(refused.message, "Flatpak sandbox");
-    }),
+  withScratch(
+    ({ baseDir }) =>
+      Effect.gen(function* () {
+        const scratch = yield* ManagedProjectFolders.ManagedProjectFolders;
+        assert.isTrue(Option.isNone(yield* scratch.scratchRoot));
+        const refused = yield* Effect.flip(scratch.ensureScratchProject);
+        assert.include(refused.message, "Flatpak sandbox");
+
+        // One made before the sandbox refused it stays No project, not a folder without Git.
+        const workspaceRoot = ManagedProjectFolders.scratchFolderRoot(baseDir, yield* Path.Path);
+        yield* (yield* FileSystem.FileSystem).makeDirectory(workspaceRoot);
+        const { project } = yield* (yield* ProjectService.ProjectService).bootstrap({
+          commandId: CommandId.make("old-scratch"),
+          projectId: ProjectId.make("old-scratch"),
+          title: "No project",
+          workspaceRoot,
+        });
+        assert.isTrue(yield* scratch.isScratchProject(project.id));
+      }),
+    { projectsOutsideSandbox: true },
   ).pipe(Effect.provideService(SandboxMode, true)),
 );
 
