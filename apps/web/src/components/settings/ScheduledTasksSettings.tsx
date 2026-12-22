@@ -806,7 +806,7 @@ function ScheduledTaskEnvironmentSection({
                 className="py-8"
                 icon={<CalendarClockIcon />}
                 title={gt`No scheduled tasks yet`}
-                description={gt`A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a thread when it runs.`}
+                description={gt`A task runs a prompt on a schedule in a VM, and shows up in the sidebar as a thread when it runs.`}
               />
             ) : (
               tasks.map((task) => (
@@ -882,7 +882,7 @@ function ScheduledTaskRunTiles() {
       <PageEmptyTile
         icon={<GitBranchIcon />}
         title={gt`In its workspace`}
-        description={gt`A project checkout or a fresh worktree, with the model you chose.`}
+        description={gt`Each run works in a VM, with the model you chose.`}
       />
       <PageEmptyTile
         icon={<MessageSquareIcon />}
