@@ -519,6 +519,46 @@ describe("VmProxy", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.live("answers a replay thread itself, before anything reads the host's credential", () =>
+    Effect.gen(function* () {
+      const upstream = yield* fakeUpstream(() => ({ status: 200, chunks: ["from the API"] }));
+      const policies = yield* Ref.make(0);
+      const replay = yield* Ref.make<VmProxy.VmProviderReplay | "unknown" | undefined>(
+        ({ path, body: sent, response }) =>
+          Effect.sync(() => void response.end(`replayed ${path} ${sent.toString()}`)),
+      );
+      const { socketPath } = yield* startProxy({
+        policy: () =>
+          Ref.update(policies, (count) => count + 1).pipe(
+            Effect.as({ ...denyAll, providerCredential: () => Effect.succeed(OAUTH) }),
+          ),
+        providerOrigin: { host: "127.0.0.1", port: upstream.port, ca: TEST_CERT },
+        replay: (asked) => (asked === threadId ? Ref.get(replay) : Effect.undefined),
+      });
+      const ask = guestRequest(
+        socketPath,
+        "POST /v1/messages HTTP/1.1\r\nHost: api.t3.internal\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+      );
+
+      assert.include(body(yield* ask), "replayed /v1/messages {}");
+      // A guest whose request crashes the replay still gets an answer.
+      yield* Ref.set(replay, () => Effect.die(new RangeError("Maximum call stack size exceeded")));
+      assert.equal(statusLine(yield* ask), "HTTP/1.1 500 Internal Server Error");
+      // A thread that might be a replay is refused, not sent on.
+      yield* Ref.set(replay, "unknown");
+      assert.equal(statusLine(yield* ask), "HTTP/1.1 503 Service Unavailable");
+      assert.equal(yield* Ref.get(policies), 0);
+      assert.isTrue(Option.isNone(yield* Queue.poll(upstream.requests)));
+
+      yield* Ref.set(replay, undefined);
+      assert.include(body(yield* ask), "from the API");
+      assert.equal(
+        (yield* Queue.take(upstream.requests)).headers.authorization,
+        `Bearer ${OAUTH.accessToken}`,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("retries once with a renewed credential after the API rejects the first", () =>
     Effect.gen(function* () {
       const renewed = { type: "oauth", accessToken: "sk-ant-oat01-renewed" } as const;

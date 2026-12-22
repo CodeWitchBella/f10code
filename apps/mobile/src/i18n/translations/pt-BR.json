@@ -7228,6 +7228,7 @@
   ],
   "d06779281ef7145f": ["A conexão com ", ["host"], " falhou na verificação de segurança"],
   "a2aa7ced004ce0bf": "Este navegador não oferece suporte à criptografia de que o F10 precisa (DTLS 1.3)",
+  "3b3235b315836919": "Pareie este ambiente novamente",
   "0e7c41f9168ff3d4": "Este dispositivo não conseguiu preparar a conexão",
   "99764ff16fb386f2": ["Este dispositivo não tem permissão para acessar ", ["host"]],
   "51ae508ed80acee6": ["O T3 Code em ", ["host"], " não aceitou este dispositivo"],
@@ -7320,6 +7321,11 @@
   ],
   "aa651efa0e77c216": "Atualize este navegador ou abra o aplicativo em uma versão atual do Chrome ou do Firefox.",
   "83508601788a82ba": "Ou use o aplicativo para desktop ou celular.",
+  "24aff847ae5229d0": [
+    "O F10 não se conecta mais por um túnel SSH. Pareie ",
+    ["host"],
+    " novamente por SSH: depois disso, o F10 se conecta diretamente, com criptografia de ponta a ponta."
+  ],
   "66be29976146fa46": "Reinicie o T3 Code neste dispositivo.",
   "a06bdd94d9a766d7": [
     "Se continuar falhando, remova ",
@@ -7353,6 +7359,10 @@
   "66185fb44d236449": "ID de rastreamento",
   "1a0b465bc6ae14a6": [["host"], " não respondeu em nenhuma rota salva."],
   "f5ab5f07f6647836": ["O perfil de conexão ", ["connectionId"], " não está disponível."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " foi salvo com um túnel SSH, que o F10 não usa mais. Pareie novamente."
+  ],
   "1b71a62f4551088c": ["A credencial de conexão ", ["connectionId"], " não está disponível."],
   "14c3786a3f156c23": [
     "Este endereço agora executa outra instalação do T3 Code (",
@@ -7423,7 +7433,6 @@
   ],
   "dbd54874f8c4c135": "A ordem das rotas precisa listar cada rota salva uma vez.",
   "35ae3cbd471897be": ["O perfil de conexão ", ["connectionId"], " não é uma conexão bearer."],
-  "da5aa1c1c5cb3638": ["O perfil de conexão ", ["connectionId"], " não é uma conexão SSH."],
   "f3893d7897fdd757": [
     "O perfil de conexão ",
     ["connectionId"],
@@ -10523,7 +10532,6 @@
   "17b09eb2eeb5b554": "Não foi possível armazenar a chave de prova DPoP.",
   "a707480bc6b4d1ff": "Não foi possível importar a chave privada DPoP.",
   "3f9563182b529c14": "Não foi possível assinar a prova DPoP.",
-  "4a7775ae5fe46d1b": ["Ambientes ", ["feature"], " só estão disponíveis no app desktop."],
   "8d312dd412580772": "Reconecte-se a este ambiente e tente novamente.",
   "5cc512fd5cc02f57": "O arquivo local não está disponível.",
   "42c2b330d1501e1d": "O anexo não está disponível.",

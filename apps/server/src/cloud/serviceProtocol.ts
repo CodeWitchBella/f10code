@@ -161,6 +161,10 @@ export type ServiceLauncherChildMessage =
   | {
       readonly type: "prepared";
       readonly updateId: string;
+    }
+  | {
+      /** The stopping server is saving its VMs and needs longer than usual. */
+      readonly type: "saving";
     };
 
 export type ServiceLauncherParentMessage =
@@ -388,6 +392,7 @@ export function decodeServiceLauncherChildMessage(
   ) {
     return { type: value.type, targetVersion: value.targetVersion, dbPath: value.dbPath };
   }
+  if (value.type === "saving") return { type: value.type };
   return value.type === "prepared" && typeof value.updateId === "string"
     ? { type: value.type, updateId: value.updateId }
     : undefined;

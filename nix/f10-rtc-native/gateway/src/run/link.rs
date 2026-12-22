@@ -198,12 +198,14 @@ pub struct NodeHello {
     pub compatible: bool,
 }
 
-/// Cosmetic updates; a field Node leaves out keeps its value. An `environmentId` in it is ignored.
+/// Updates that grant nothing; a field Node leaves out keeps its value. An `environmentId` in it is ignored.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NodeInfo {
     pub name: Option<String>,
     pub server: Option<String>,
     pub op: Option<i64>,
+    /// Node is stopping and saves its VMs first: an ordinary stop waits longer for it.
+    pub saving: bool,
 }
 
 /// A frame from Node, checked against the link's state.
@@ -346,6 +348,8 @@ struct InfoBody {
     name: Option<String>,
     server: Option<String>,
     op: Option<i64>,
+    #[serde(default)]
+    saving: bool,
 }
 
 #[derive(Deserialize)]
@@ -496,6 +500,7 @@ impl LinkState {
                     name: body.name.map(display_name),
                     server: body.server,
                     op: body.op,
+                    saving: body.saving,
                 })))
             }
             T_DATA_TEXT | T_DATA_BIN => {

@@ -12,10 +12,11 @@ test(
       title: "JSON output",
       messages: ["Print the JSON"],
       model: "command-output",
+      vm: true,
     });
     await t3.open(thread);
 
-    await expect(screen.getByText("The command printed one JSON line.")).toBeVisible();
+    await screen.getByText("The command printed one JSON line.").waitFor({ timeout: 60_000 });
     await screen.getByRole("button", "Worked for", { exact: false }).tap();
     await screen.getByRole("button", "node -e", { exact: false }).first().tap();
     await app.screenshot("expanded");

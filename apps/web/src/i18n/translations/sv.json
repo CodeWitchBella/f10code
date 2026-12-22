@@ -2745,6 +2745,7 @@
   ],
   "d06779281ef7145f": ["Anslutningen till ", ["host"], " klarade inte säkerhetskontrollen"],
   "a2aa7ced004ce0bf": "Den här webbläsaren stöder inte krypteringen som F10 behöver (DTLS 1.3)",
+  "3b3235b315836919": "Parkoppla den här miljön igen",
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
   "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
   "51ae508ed80acee6": ["T3 Code på ", ["host"], " godtog inte den här enheten"],
@@ -2837,6 +2838,11 @@
   ],
   "aa651efa0e77c216": "Uppdatera webbläsaren eller öppna appen i en aktuell version av Chrome eller Firefox.",
   "83508601788a82ba": "Eller använd skrivbordsappen eller mobilappen.",
+  "24aff847ae5229d0": [
+    "F10 ansluter inte längre via en SSH-tunnel. Parkoppla ",
+    ["host"],
+    " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat."
+  ],
   "66be29976146fa46": "Starta om T3 Code på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",
@@ -2871,6 +2877,10 @@
   "66185fb44d236449": "Spårnings-ID",
   "1a0b465bc6ae14a6": [["host"], " svarade inte på någon sparad rutt."],
   "f5ab5f07f6647836": ["Anslutningsprofilen ", ["connectionId"], " är inte tillgänglig."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " sparades med en SSH-tunnel, som F10 inte längre använder. Parkoppla igen."
+  ],
   "1b71a62f4551088c": [
     "Autentiseringsuppgiften för anslutningen ",
     ["connectionId"],
@@ -2947,7 +2957,6 @@
   ],
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
-  "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
   "f3893d7897fdd757": [
     "Anslutningsprofilen ",
     ["connectionId"],
@@ -6718,7 +6727,7 @@
   "909d75a87db4ea85": "Dagar",
   "a91dd8bf0432d8e7": "Redigera snooze-alternativ",
   "8637f52504a3e1d3": "Snooza",
-  "696e95c6606be836": "Replay behöver en utvecklingsserver med ett projekt och leverantören Replay (dev).",
+  "477d50e0ffa0972c": "Replay behöver en utvecklingsserver med ett projekt och leverantören Replay in VM (dev).",
   "76f973099c6a6d74": ["Okänt replay-scenario ”", ["model"], "”."],
   "414d7c745e8f1b98": "Replay misslyckades",
   "07ec9dca9507f98f": "Spela upp en inspelad omgång",
@@ -6729,7 +6738,7 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Kräver ett projekt och leverantören Replay (dev), som utvecklingsservrar startar.",
+  "96dae2c9a1b41c96": "Kräver ett projekt och leverantören Replay in VM (dev), som utvecklingsservrar startar.",
   "ee3d9f83f7b1f447": "Kopiera filsökväg",
   "f0f10661820bdfea": "Kopierat",
   "3ca50086601d8df1": "Kopiera sökväg",
@@ -8828,31 +8837,10 @@
   "a707480bc6b4d1ff": "Kunde inte importera den privata DPoP-nyckeln.",
   "71ef516a6e88d519": "Kunde inte läsa in DPoP-bevisnyckeln.",
   "3f9563182b529c14": "Kunde inte signera DPoP-beviset.",
-  "5bbacca51fb6de81": ["Kunde inte förbereda SSH-miljön: ", ["message"]],
-  "7961921fa0027283": "SSH-miljön utfärdade ingen parkopplingsuppgift.",
-  "5f186df546f1f73c": [
-    "Den värden når ",
-    ["label"],
-    ", en annan dator. Lägg till den som en egen miljö i stället."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " kör T3 Code ",
-    ["serverVersion"],
-    ", men den här skrivbordsappen är ",
-    ["appVersion"],
-    ", och servern kunde inte ta emot parkopplingen. Starta om T3-servern på ",
-    ["label"],
-    " så att den kör ",
-    ["appVersion"],
-    " och försök sedan igen."
-  ],
   "584160a2f4e6cbc8": [
     "Kunde inte läsa in skrivbordsappens primära autentiseringsuppgift: ",
     ["cause"]
   ],
-  "a35015b99f6767d7": "SSH-miljöer finns bara i skrivbordsappen.",
-  "56bf3393b6277ba5": ["Kunde inte koppla från SSH-miljön: ", ["cause"]],
   "b37b04a5658fd3e7": "Det här skrivbordsfönstret är inte parkopplat med sin miljö än.",
   "286aeaf4c29719a2": ["Den lokala skrivbordsbackenden ", ["id"], " är inte redo än."],
   "e0481a08ad44c426": ["Kunde inte öppna den lokala anslutningskatalogen: ", ["cause"]],
@@ -15661,12 +15649,41 @@
   "47ccc853f0820a36": "t.ex. Personligt eller Jobb",
   "512373bedfc9726f": "Lägger till konto…",
   "dcd0fc3afe1b15d5": "Slutför senare",
-  "05c20e07375e8110": "Rutten lades till",
+  "6bba12d2afe8316c": [
+    ["host"],
+    " uppger sig vara ",
+    ["environment"],
+    ". Ersätta den krypterade parkopplingen för ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " är redan sparad som ",
+    ["environment"],
+    ", med en SSH-tunnel som F10 inte längre använder. Parkoppla ",
+    ["environment"],
+    " igen?"
+  ],
+  "768ef8da05690297": ["Konfigurationen på ", ["host"], " slutfördes inte"],
+  "2268ffd707c34203": "Dialogrutan stängdes efter att du godkänt. Fjärråtkomst kan vara på där, men den här enheten är inte parkopplad. Lägg till miljön igen för att parkoppla den.",
+  "0764e87ad11f2760": [
+    ["host"],
+    " kör en annan miljö än ",
+    ["environment"],
+    ". Lägg till den som en ny miljö och ta bort ",
+    ["environment"],
+    " om den inte längre finns."
+  ],
   "ecf6d25bd856417f": "Miljön ansluten",
-  "3b10ff2dab001152": [["environment"], " kan nu nås via SSH ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " är redo via en SSH-hanterad tunnel."],
+  "de605316954b7efc": [
+    "Den här enheten är parkopplad med ",
+    ["host"],
+    " och ansluter direkt, end-to-end-krypterat."
+  ],
   "e19074f20333e2c4": "Krypterad parkoppling ersatt",
   "b85cbeb6fbcc374e": [["environment"], " ansluter med den nya parkopplingen."],
+  "05c20e07375e8110": "Rutten lades till",
   "1ccb63be368ad475": [["environment"], " har nu ytterligare ett sätt att ansluta."],
   "aa4516afb65cdb33": "Klistra in den nya parkopplingslänken",
   "51b74d20061e5f02": "PARKOPPLINGSKOD",
@@ -15679,6 +15696,11 @@
   "c1870c996d00a8f9": ["Lägg till en rutt till ", ["environment"]],
   "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
   "92d06a062c5b5236": "Lägg till miljö",
+  "72a42515b6df8ada": [
+    "F10 ansluter inte längre via en SSH-tunnel. Parkoppla ",
+    ["environment"],
+    " igen via SSH: därefter ansluter F10 direkt, end-to-end-krypterat. Den nya parkopplingen ersätter den sparade SSH-anslutningen."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " tog bort den här enheten. Skapa en ny krypterad parkopplingslänk i dess Inställningar → Delning och åtkomst och klistra in den här. Den ersätter enhetens gamla parkoppling."
@@ -15692,7 +15714,7 @@
   "b8202934a70c3f04": "Parkoppla en annan miljö med den här klienten.",
   "9162ca4e4a8f93f9": "Klistra in en krypterad parkopplingslänk.",
   "f68f68f59183dff4": "Ange en värd och en parkopplingskod, eller klistra in en parkopplingslänk.",
-  "b9ef8b708adba03c": "Använd lokal SSH-konfiguration, agent och tunnlar för backenden.",
+  "c5820f3147954c35": "Parkoppla via SSH med en dator som kör F10. Därefter ansluter F10 till den direkt, inte via SSH.",
   "2c6defeabc6fb938": [
     "End-to-end-krypterad parkoppling. Signaleringen går via ",
     {
@@ -17000,6 +17022,7 @@
   "cc0b642bad761dcd": "Används",
   "9270e2da9105b813": "Inloggning nekad",
   "191fa21f1cfda1ef": "Värden nekade den här enhetens inloggning. Parkoppla adressen igen med Lägg till rutt.",
+  "50f01435a76d3f05": "Används inte längre: F10 ansluter inte via SSH längre.",
   "219bc3612d646a01": "Ta bort rutt",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "Den här webbläsaren",
@@ -20471,6 +20494,64 @@
     " ",
     "/ 30 s"
   ],
+  "b5c5a5836f7bfeb3": ["F10 kan inte köras på ", ["host"]],
+  "47fd11158710c8fe": "F10:s server körs på Linux, på x86-64 och ARM64. Om du vill ansluta till en Mac eller Windows-dator installerar du skrivbordsappen där.",
+  "6207b403e30375b2": ["F10 på ", ["host"], " behöver uppdateras"],
+  "d0871e7ed2b25478": ["F10 är inte installerat på ", ["host"]],
+  "6279774930ac8775": [
+    "Kör de här kommandona på ",
+    ["host"],
+    ", som den användare du ansluter med via SSH, och kontrollera sedan igen."
+  ],
+  "91437afdc73671af": ["F10 körs inte på ", ["host"]],
+  "9705eb232e97ef06": "Starta det där som en bakgrundstjänst, som den användare du ansluter med via SSH, och kontrollera sedan igen.",
+  "2907f81aaecba44a": [["host"], " tillåter inte fjärråtkomst"],
+  "8248420c58467e50": "Administratören har stängt av fjärrenheter där med en hanterad policy.",
+  "83d433c8cc951be1": "F10 är fortfarande upptaget med en annan SSH-anslutning",
+  "33ba67b4ef0e93ce": "Det parkopplar en värd i taget. Om du stängde den andra anslutningen avslutas den av sig själv inom några minuter. Kontrollera sedan igen.",
+  "b71ff3bcec487049": "Du avbröt nyss en konfiguration",
+  "19c812c816ea194d": [
+    "F10 väntar en stund innan det frågar igen. Kontrollera igen om ",
+    ["seconds"],
+    " sekunder."
+  ],
+  "6625d97c0c0b3a68": ["F10 kan inte konfigurera ", ["host"], " via SSH"],
+  "8d229148e548b861": [
+    "Din SSH-konfiguration anger KnownHostsCommand för värden. F10 behöver själv det alternativet för att inställningarna bara ska skickas till servern du bekräftade. Konfigurera fjärråtkomst i Inställningar → Delning och åtkomst på ",
+    ["host"],
+    " och kontrollera sedan igen."
+  ],
+  "d83d5abbeff60ad2": ["Inställningarna på ", ["host"], " har ändrats"],
+  "59be72eeec338fb6": "Fjärråtkomstinställningarna där ändrades medan du bekräftade, så inget ändrades. Kontrollera igen för att se hur de är nu.",
+  "4051a796ea756d1e": ["Fjärråtkomst är inte konfigurerad på ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "Den här datorn har inga fullständiga fjärråtkomstinställningar att kopiera dit. Konfigurera fjärråtkomst i Inställningar → Delning och åtkomst här eller på ",
+    ["host"],
+    " och kontrollera sedan igen."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Konfigurera fjärråtkomst i Inställningar → Delning och åtkomst på ",
+    ["host"],
+    " och kontrollera sedan igen."
+  ],
+  "fdad11a3a0815945": [["host"], " kan inte nå sin ntfy-server"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " nekade åtkomsttoken eller ämnesprefixet. Rätta dem i Inställningar → Delning och åtkomst på ",
+    ["host"],
+    " och kontrollera sedan igen."
+  ],
+  "98d6d42f21d0fb3e": [
+    "Parkopplingen går via ",
+    ["url"],
+    ", som inte svarade ",
+    ["host"],
+    ". Se över nätverket där och adressen och kontrollera sedan igen."
+  ],
+  "a30ce3650294e007": ["Det gick inte att konfigurera fjärråtkomst på ", ["host"]],
+  "2f23d5d479238fdc": ["F10 på ", ["host"], " kunde inte skapa en parkopplingslänk"],
+  "227f0e94004aa961": "Svaret gick inte att tolka. Där kanske körs en annan version av F10.",
+  "e79586a330dff608": "Vissa inställningar kan redan ha kopierats, och fjärråtkomst kan vara på där. Kontrollera igen för att slutföra.",
   "cabd8a3de13ec801": "Alla lokala filer",
   "4d6851557ad60082": "Ej committade ändringar",
   "768b9a26068535b1": "Redigerade spårade filer",
@@ -21803,7 +21884,7 @@
   "c9830652a255727f": "anslutningar server backend lokal fjärråtkomst administrativa behörigheter omfång parkopplingslänkar qr-kod auktoriserade klienter sessioner återkalla slutpunkt",
   "1c1929d5704758d3": "Länkade miljöer",
   "7a08bf5ecf7df3eb": "länka peer annan dator vps agenter arbetar där överlämning parkopplingskod",
-  "51a915c9766bd28c": "lägg till parkoppla backend värd kod ssh-konfiguration agent tunnel sparad",
+  "8ae97008ce8f8a49": "lägg till parkoppla backend värd kod ssh-konfiguration agent sparad",
   "4bfcc5874edbfbc4": "Lastbalansering",
   "71d313d6073a3f20": "automatisk dator miljö resurser cpu minne kapacitet preferens vikt delade projekt",
   "27c0cd860622936f": "Delning av pull requests",

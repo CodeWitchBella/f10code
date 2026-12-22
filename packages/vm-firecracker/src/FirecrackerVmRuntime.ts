@@ -579,6 +579,88 @@ const make = Effect.gen(function* () {
   const stopsAfter = yield* ownUserUnit;
   const userManagerSocket = managerSocket(environment);
 
+  /**
+   * Deletes what a killed save left in a stopped VM's directory. Without `vmstate` nothing can
+   * restore it, whatever `vmstate.pending` holds, and only the disk and layer are still needed.
+   */
+  const dropPartialSnapshot = Effect.fn("VmRuntime.dropPartialSnapshot")(
+    function* (directory: string) {
+      const hibernation = path.join(directory, IN_DIRECTORY.hibernation);
+      if (!(yield* fs.exists(hibernation))) return;
+      if (yield* fs.exists(path.join(directory, IN_DIRECTORY.snapshot.state))) return;
+      yield* fs.remove(hibernation, { recursive: true, force: true });
+      for (const name of BOOT_LINKS) {
+        yield* fs.remove(path.join(directory, IN_DIRECTORY[name]), { force: true });
+      }
+      yield* Effect.logInfo("Dropped a VM snapshot whose save was cut short", { directory });
+    },
+    (effect, directory) =>
+      effect.pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not drop a VM snapshot whose save was cut short", {
+            directory,
+            cause,
+          }),
+        ),
+      ),
+  );
+
+  /**
+   * The same for slots without a record: earlier servers removed the record and kept the files,
+   * and the expiry sweep can't tell which thread a slot belongs to until that thread is used.
+   */
+  const sweepPartialSnapshots = Effect.fnUntraced(function* (
+    threadsDirectory: string,
+    slots: VmSlots,
+  ) {
+    // Unsure counts as there: the files stay.
+    const missing = (...relative: ReadonlyArray<string>) =>
+      fs.exists(path.join(threadsDirectory, ...relative)).pipe(
+        Effect.map((found) => !found),
+        Effect.orElseSucceed(() => false),
+      );
+    const names = yield* fs.readDirectory(threadsDirectory).pipe(Effect.orElseSucceed(() => []));
+    const partial = yield* Effect.filter(names, (name) =>
+      Effect.gen(function* () {
+        if (yield* missing(name, IN_DIRECTORY.hibernation)) return false;
+        // In this order: a restore writes its record before it deletes `vmstate`.
+        return (
+          (yield* missing(name, IN_DIRECTORY.snapshot.state)) && (yield* missing(name, RECORD_FILE))
+        );
+      }),
+    );
+    if (partial.length === 0) return;
+    const checked = yield* Effect.all([units.list("f10-vm-*"), slots.read]).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning(
+          "Kept VM snapshots whose saves were cut short: could not check their VMs",
+          {
+            cause,
+          },
+        ),
+      ),
+      Effect.option,
+    );
+    if (Option.isNone(checked)) return;
+    const [listed, assigned] = checked.value;
+    const loaded = new Set(listed.map((unit) => unit.name));
+    const unitOf = new Map(
+      Array.from(assigned, ([vm, slot]) => [formatSlot(slot), vmUnitName(vm)] as const),
+    );
+    for (const name of partial) {
+      const directory = path.join(threadsDirectory, name);
+      const unit = unitOf.get(name);
+      if (unit === undefined || loaded.has(unit)) {
+        yield* Effect.logWarning(
+          "Kept a VM snapshot whose save was cut short: its VM may still run",
+          { directory, unit },
+        );
+      } else {
+        yield* dropPartialSnapshot(directory);
+      }
+    }
+  });
+
   for (const home of homes) {
     // The isolated home only where it was ever set up.
     if (
@@ -597,19 +679,21 @@ const make = Effect.gen(function* () {
       runtimeRoot,
       units,
       pattern: "f10-vm-*",
-      release:
-        access === undefined
-          ? undefined
-          : (directory) =>
-              access.revokeVm(vmFilesIn(directory)).pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("Could not revoke a stopped VM's file access", {
-                    directory,
-                    cause,
-                  }),
-                ),
-              ),
+      cleanUp: Effect.fnUntraced(function* (directory) {
+        if (access !== undefined) {
+          yield* access.revokeVm(vmFilesIn(directory)).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not revoke a stopped VM's file access", {
+                directory,
+                cause,
+              }),
+            ),
+          );
+        }
+        yield* dropPartialSnapshot(directory);
+      }),
     });
+    if (home.slots !== undefined) yield* sweepPartialSnapshots(home.threads, home.slots);
   }
   yield* userLayers.sweep;
 
@@ -3048,6 +3132,10 @@ const make = Effect.gen(function* () {
   const stopAll = Effect.gen(function* () {
     const startedAt = yield* Clock.currentTimeMillis;
     shutdownDeadline ??= startedAt + Duration.toMillis(config.shutdownLimit ?? SHUTDOWN_LIMIT);
+    // One already hibernating counts too: the stop still waits for it.
+    if (Array.from(threads.values()).some((entry) => entry.vm !== undefined)) {
+      config.onShutdownSave?.();
+    }
     const running = Array.from(threads.values()).flatMap((entry) =>
       entry.vm === undefined || entry.vm.stopping ? [] : [{ entry, vm: entry.vm }],
     );

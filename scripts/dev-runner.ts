@@ -9,7 +9,9 @@ import { HOME_DIRECTORY_NAME } from "@t3tools/shared/distribution";
 import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Hash from "effect/Hash";
@@ -49,6 +51,10 @@ const FETCH_BAD_PORTS = new Set([
 const DEV_PORT_PROBE_HOSTS = ["127.0.0.1", "::1"] as const;
 // Migration prunes after copying, so large sources also need an automatic-seeding limit.
 const LARGE_DEV_DATABASE_BYTES = 500 * 1024 * 1024;
+
+// A stop saves the running VMs: the dev gateway waits 20 seconds for that and the dev desktop up to
+// 29 in all. Killed earlier, the VMs keep running with no server.
+const STOP_LIMIT = Duration.seconds(30);
 
 /** Only loopback and wildcard binds keep the loopback proxy target reachable. */
 export function isProxiableBindHost(host: string): boolean {
@@ -963,6 +969,20 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     argumentCount: args.length,
     shell: spawnCommand.shell,
   } as const;
+  // Finalizers run in reverse: the one added after the spawn notes when the stop starts, and this
+  // one runs once the processes are gone.
+  let stopStartedAt = Number.POSITIVE_INFINITY;
+  yield* Effect.addFinalizer(() =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        now - stopStartedAt < Duration.toMillis(STOP_LIMIT)
+          ? Effect.void
+          : Effect.logWarning(
+              "[dev-runner] The dev processes did not stop in time and were killed. VMs of their threads may still be running; the next server on this home stops them.",
+            ),
+      ),
+    ),
+  );
   const child = yield* ChildProcess.make(spawnCommand.command, spawnCommand.args, {
     stdin: "inherit",
     stdout: "inherit",
@@ -975,7 +995,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     // taskkill /T instead, and a detached shell there leaves vp to open a
     // visible console of its own.
     detached: (yield* HostProcess.Platform) !== "win32",
-    forceKillAfter: "1500 millis",
+    forceKillAfter: STOP_LIMIT,
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -985,6 +1005,12 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
           cause,
         }),
     ),
+  );
+
+  yield* Effect.addFinalizer(() =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      stopStartedAt = now;
+    }),
   );
 
   const memoryLimitBytes =

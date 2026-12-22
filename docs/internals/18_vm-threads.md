@@ -594,6 +594,11 @@ memory then belongs to one moment of its data disk.
   server's own unit, so waiting deadlocks until systemd kills the server; after the snapshot the
   server kills the unit instead. SIGHUP (closing terminals, session scopes) stops the server like
   SIGTERM, or Node's default exit would skip hibernation.
+- **Whoever stops the server must outwait the save, from the inside out.** The server's own limit is
+  the shortest, then the service launcher's, the gateway's, and the desktop's or the systemd unit's;
+  one that fires early leaves its VMs running and unsaved until the next start. The server says it
+  is saving (the link's INFO, the launcher's IPC) because everything else, a hung server included,
+  keeps the short limit.
 - **The guest clock stops while hibernated.** The guest agent steps it to the host's clock
   (`/dev/ptp_kvm`, built into the guest kernel) when Firecracker's VMClock device signals the
   restore through `/dev/vmclock0`, before the host's first command; `phc2sys` in
@@ -633,8 +638,23 @@ turn. From `~/.f10/userdata` it copies only the chosen instance's settings and s
 read-only; it also reads that instance's Claude login and `gh auth token` to search the guest for
 them, and never prints them. Pass `--claude-instance <id>` for a signed-in Claude
 instance (default `claudeAgent`). It exits 0 when every check passed, 1 when one failed (an
-isolation gap), and 2 when it couldn't run. Replay (dev) can't run in a VM, so there is no free
-variant.
+isolation gap), and 2 when it couldn't run.
+
+For a free turn in a VM, dev servers have the `vmReplay` provider instance
+([replay.ts](../../apps/server/scripts/vm-replay/replay.ts)): the guest is unchanged, and the proxy's
+provider route answers from recordings. Three rules keep it from weakening the route:
+
+- **The server decides, never the guest.** Each request to the provider route looks up its thread's
+  provider instance and is answered before that route reads the network policy or a credential. A
+  thread that can't be read is refused, because it might be a replay and must not reach the provider.
+  Only that route changes: a replay thread keeps the project's allowlist, network credentials, git
+  push and MCP servers, like any VM thread.
+- **It can't ship.** `__F10_SERVER_BUNDLE__` removes the proxy's branch and the import of the
+  recordings from every bundle, and the server build fails when a bundle holds either.
+- **It is saved as its own driver, never as `claudeAgent`.** Usage, project import and other readers
+  of the settings take every `claudeAgent` instance for an account of the user's, and read
+  `~/.claude` for one without a home. Loading and saving settings enforce this, so readers need no
+  exception for it. The entry only turns the replay on or off, and servers without the replay ignore it.
 
 Proxy and git route policy tests run without KVM; tests that boot a VM are gated on KVM and the
 image.

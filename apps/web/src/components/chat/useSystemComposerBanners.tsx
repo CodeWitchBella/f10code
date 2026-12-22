@@ -16,6 +16,7 @@ import { WifiOffIcon } from "lucide-react";
 import { AsyncResult } from "effect/reactivity";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { environmentCatalog } from "../../connection/catalog";
+import { needsNewPairing } from "~/rtc/rtcRepair";
 import { ConnectionDiagnosisHeadline } from "../settings/ConnectionDiagnosisDetails";
 import { addRouteTargetAtom } from "../../state/linkedThreadView";
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
@@ -290,7 +291,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
   })() as ComposerBannerStackItem[];
 }
 
-/** Reconnecting cannot help a device the environment removed; it offers to pair again instead. */
+/** Offers to pair again instead when reconnecting cannot help. */
 function ReconnectAction({
   environmentId,
   reconnecting,
@@ -306,10 +307,7 @@ function ReconnectAction({
   const navigate = useNavigate();
   const setAddRouteTarget = useAtomSet(addRouteTargetAtom);
   const connectionState = useAtomValue(environmentCatalog.stateAtom(environmentId));
-  const removed =
-    AsyncResult.isSuccess(connectionState) &&
-    connectionState.value.lastFailure?.failureCause === "rtc_revoked";
-  if (removed) {
+  if (AsyncResult.isSuccess(connectionState) && needsNewPairing(connectionState.value)) {
     return (
       <Button
         size="xs"

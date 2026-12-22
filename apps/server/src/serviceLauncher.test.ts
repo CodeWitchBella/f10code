@@ -1538,73 +1538,86 @@ if (context.update?.status === "pending") {
     }),
   );
 
-  it.effect("holds its lock while it serves and stops the server over IPC, marker set", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-control-" });
-      const statePath = path.join(root, "runtime", "service-state.json");
-      const databasePath = path.join(root, "userdata", "state.sqlite");
-      const reportPath = path.join(root, "stopped-with-marker");
-      yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
-      yield* fs.writeFileString(databasePath, "database");
-      const encoded = JSON.stringify({
-        databasePath,
-        reportPath,
-        markerPath: path.join(root, "runtime", SERVICE_STOP_MARKER_FILE),
-      });
-      const childSource = `
+  it.effect(
+    "holds its lock while it serves and gives a stopping server time to save VMs, marker set",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-control-" });
+        const statePath = path.join(root, "runtime", "service-state.json");
+        const databasePath = path.join(root, "userdata", "state.sqlite");
+        const reportPath = path.join(root, "stopped-with-marker");
+        yield* fs.makeDirectory(path.dirname(databasePath), { recursive: true });
+        yield* fs.writeFileString(databasePath, "database");
+        const encoded = JSON.stringify({
+          databasePath,
+          reportPath,
+          markerPath: path.join(root, "runtime", SERVICE_STOP_MARKER_FILE),
+        });
+        const childSource = `
 const fs = require("node:fs");
 const paths = ${encoded};
 process.on("message", (message) => {
   if (message.type !== "stop") return;
   fs.writeFileSync(paths.reportPath, String(fs.existsSync(paths.markerPath)));
-  process.exit(0);
+  process.send({ type: "saving" });
+  process.once("message", () => process.exit(0));
 });
 process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.databasePath });
 `;
-      for (const version of ["1.0.0", "1.1.0"]) {
-        yield* writeFakeRuntime(
-          fs,
-          path,
-          path.join(root, "runtime", "versions", version),
-          childSource,
+        for (const version of ["1.0.0", "1.1.0"]) {
+          yield* writeFakeRuntime(
+            fs,
+            path,
+            path.join(root, "runtime", "versions", version),
+            childSource,
+          );
+        }
+        yield* Effect.promise(() =>
+          writeServiceState(statePath, {
+            protocol: SERVICE_LAUNCHER_PROTOCOL,
+            activeVersion: "1.0.0",
+          }),
         );
-      }
-      yield* Effect.promise(() =>
-        writeServiceState(statePath, {
-          protocol: SERVICE_LAUNCHER_PROTOCOL,
-          activeVersion: "1.0.0",
-        }),
-      );
-      const lockPath = serviceLauncherLockPath(root);
-      const serving = Promise.withResolvers<void>();
-      const launcher = new Launcher(
-        root,
-        yield* Effect.promise(() => readServiceState(statePath)),
-        {
-          lockPath,
-          stopChildOverIpc: true,
-          // The update request proves the child is up; refusing it leaves the server running.
-          backupSpaceProbe: {
-            readFreeBytes: () => {
-              serving.resolve();
-              return Promise.resolve(0);
+        const lockPath = serviceLauncherLockPath(root);
+        const serving = Promise.withResolvers<void>();
+        const launcher = new Launcher(
+          root,
+          yield* Effect.promise(() => readServiceState(statePath)),
+          {
+            lockPath,
+            stopChildOverIpc: true,
+            // The update request proves the child is up; refusing it leaves the server running.
+            backupSpaceProbe: {
+              readFreeBytes: () => {
+                serving.resolve();
+                return Promise.resolve(0);
+              },
+              canClone: () => Promise.resolve(false),
             },
-            canClone: () => Promise.resolve(false),
           },
-        },
-      );
-      const running = launcher.run();
-      yield* Effect.promise(() => Promise.race([serving.promise, running]));
+        );
+        const running = launcher.run();
+        yield* Effect.promise(() => Promise.race([serving.promise, running]));
 
-      assert.isTrue(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
-      // What losing the task's console does.
-      yield* Effect.promise(() => launcher.stop("SIGTERM"));
-      yield* Effect.promise(() => running);
-      assert.equal(yield* fs.readFileString(reportPath), "true");
-      assert.isFalse(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
-    }),
+        assert.isTrue(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
+        const server = spawnedChildren.at(-1)!;
+        const saving = new Promise((resolve) => server.once("message", resolve));
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        yield* Effect.addFinalizer(() => Effect.sync(() => void vi.useRealTimers()));
+        // What losing the task's console does.
+        const stopping = launcher.stop("SIGTERM");
+        yield* Effect.promise(() => saving);
+        vi.advanceTimersByTime(17_000);
+        assert.isFalse(server.killed, "killed while it saved VMs");
+        vi.advanceTimersByTime(1_000);
+        assert.isTrue(server.killed);
+        yield* Effect.promise(() => stopping);
+        yield* Effect.promise(() => running);
+        assert.equal(yield* fs.readFileString(reportPath), "true");
+        assert.isFalse(yield* Effect.promise(() => serviceLauncherIsRunning(lockPath)));
+      }),
   );
 
   it.effect("starts no trial when stopped during the pre-update backup", () =>

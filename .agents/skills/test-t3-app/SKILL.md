@@ -24,13 +24,24 @@ inspecting or seeding SQLite. Stop the test server before direct fixture writes.
 ## Drive agent turns for free
 
 Do not spend a paid model to see a turn render. `vp run dev` registers the
-`Replay (dev)` provider, which replays recorded turns with simulated streaming
-through the real adapter and orchestration. Its models are scenarios:
-`showcase` covers thinking, a plan, tool calls, an approval, and markdown.
+`Replay in VM (dev)` provider: the real Claude CLI in a VM thread, answered from
+recordings. Its models are the recordings. `showcase` covers thinking, tool
+calls, approvals, and markdown; `question`, `approval`, `todo-list`,
+`multi-turn`, `command-output`, `bench-heavy`, and `bench-stream` (a long turn
+to stop) cover one flow each.
+
+It needs KVM and a guest image. Run `vp run vm:image --base-dir <home>` once
+before the dev server starts (`<home>` is `.t3` in a worktree). Without
+`/dev/kvm`, launches say so; report that rather than using a paid model.
+
 Press `Ctrl+Alt+Shift+R` for a picker (GNOME takes that key for screen
 recording), call `window.t3dev.replay("showcase")`
-with `preview_evaluate`, or run
-`node apps/server/src/bin.ts thread start --base-dir .t3 --provider devReplay --model showcase <project> "go"`.
+with `preview_evaluate` (both start supervised threads), or run
+`node apps/server/src/bin.ts thread start --base-dir .t3 --provider vmReplay --model showcase --worktree main <project> "go"`.
+In the composer, choose **New VM** with it. `Replay (dev)` is the older host
+agent, which servers refuse while **VM threads only** is on, the default.
+Stop the dev server with SIGTERM or Ctrl+C and wait for it to exit: it saves its
+VMs first, and killing it leaves them running.
 When the test needs real provider behavior, use that provider's cheapest
 model, such as Haiku for Claude or Luna for Codex.
 

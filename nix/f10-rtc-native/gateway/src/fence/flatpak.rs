@@ -23,7 +23,7 @@
 //!
 //! Hidden: the gateway's state (`~/.var/app/<id>/gateway`, a sibling of `data/`) and Electron's
 //! user data (`$XDG_CONFIG_HOME/f10code`: the window's device keys and service-worker cache,
-//! r5 N11).
+//! r5 N11), and the user's `~/.ssh/known_hosts`, which says what machines they use.
 
 use std::ffi::CString;
 use std::io;
@@ -65,7 +65,7 @@ pub struct Inputs {
     pub node_base: PathBuf,
     pub cache: Option<PathBuf>,
     pub runtime_dir: Option<PathBuf>,
-    /// The gateway's state dir, Electron's user data.
+    /// The gateway's state dir, Electron's user data, the user's `known_hosts`.
     pub hidden: Vec<PathBuf>,
     /// `/.flatpak-info` `filesystems=`.
     pub granted: Vec<(PathBuf, bool)>,

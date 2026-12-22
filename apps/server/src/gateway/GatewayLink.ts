@@ -28,6 +28,7 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { RtcHttpChannel } from "../rtc/RtcHttpChannel.ts";
 import { rtcWsRequest } from "../rtc/RtcWsRequest.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { onShutdownSave } from "../shutdownSave.ts";
 import type { WsRpcRoute } from "../wsRpcRoute.ts";
 import * as GatewaySessions from "./GatewaySessions.ts";
 import {
@@ -364,6 +365,8 @@ const make = Effect.fn("GatewayLink.make")(function* (
       environmentId: yield* environment.getEnvironmentId,
       name: yield* environmentName,
     });
+
+    yield* onShutdownSave(() => link.write({ type: "info", saving: true }));
 
     // Display name only: the gateway shows it in pairing links and status.
     yield* settings.streamChanges.pipe(

@@ -119,6 +119,8 @@ export const ConnectionFailureCause = Schema.Literals([
   "rtc_certificate_mismatch",
   /** Repeated DTLS stalls with ICE up: this browser offers only DTLS 1.2. */
   "rtc_dtls_unsupported",
+  /** Saved when F10 still connected through an SSH tunnel. */
+  "ssh_pair_again",
 ]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 

@@ -17,7 +17,7 @@ export const T_SESSIONS = 0x07;
 export const T_SESSION = 0x08;
 export const T_REVOKED = 0x09;
 const T_STATUS = 0x0a;
-const T_INFO = 0x10;
+export const T_INFO = 0x10;
 export const T_REVOKE = 0x11;
 export const T_REVOKE_OTHERS = 0x12;
 
@@ -150,6 +150,8 @@ export type NodeFrame =
       readonly name?: string;
       readonly server?: string;
       readonly op?: number;
+      /** Node is saving its VMs: an ordinary stop gets longer. An older gateway ignores it. */
+      readonly saving?: true;
     }
   | { readonly type: "data"; readonly chan: number; readonly data: string | Uint8Array }
   | { readonly type: "close"; readonly chan: number; readonly reason?: string }

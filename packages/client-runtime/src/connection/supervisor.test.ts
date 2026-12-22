@@ -33,7 +33,6 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
   RtcConnectionTarget,
-  SshConnectionTarget,
   type ConnectionAttemptError,
   type ConnectionTarget,
   type NetworkStatus,
@@ -116,16 +115,6 @@ const LAN_THEN_REMOTE_ENTRY: ConnectionCatalogEntry = {
   target: LAN_ROUTE.target,
   profile: LAN_ROUTE.profile,
   alternateRoutes: [{ target: REMOTE_TARGET, profile: REMOTE_PROFILE }],
-  enabled: true,
-};
-
-const SSH_ENTRY: ConnectionCatalogEntry = {
-  target: new SshConnectionTarget({
-    environmentId: TARGET.environmentId,
-    label: TARGET.label,
-    connectionId: "ssh-connection",
-  }),
-  profile: Option.none(),
   enabled: true,
 };
 
@@ -790,78 +779,6 @@ describe("EnvironmentSupervisor", () => {
       });
       expect(yield* Ref.get(harness.prepareCount)).toBe(1);
       expect(yield* Ref.get(harness.sessionCount)).toBe(0);
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
-
-  it.effect("reports a slow SSH preparation failure instead of the setup timeout", () =>
-    Effect.gen(function* () {
-      const preparationFailure = new ConnectionTransientError({
-        reason: "remote-unavailable",
-        detail:
-          "Could not prepare the SSH environment: curl: (28) Operation timed out after 240003 milliseconds",
-      });
-      const harness = yield* makeHarness({
-        prepare: () =>
-          Effect.sleep("4 minutes").pipe(Effect.andThen(Effect.fail(preparationFailure))),
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(SSH_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connecting" && state.stage === "preparing",
-      );
-      const firstFailure = yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "backoff",
-      ).pipe(Effect.forkChild({ startImmediately: true }));
-      yield* TestClock.adjust("4 minutes");
-
-      expect(yield* Fiber.join(firstFailure)).toMatchObject({
-        attempt: 1,
-        lastFailure: {
-          _tag: "ConnectionTransientError",
-          reason: "remote-unavailable",
-          message: preparationFailure.message,
-        },
-      });
-    }).pipe(Effect.provide(TestClock.layer())),
-  );
-
-  it.effect("times out an SSH route that stops answering after a slow preparation", () =>
-    Effect.gen(function* () {
-      const harness = yield* makeHarness({
-        prepare: () => Effect.sleep("4 minutes").pipe(Effect.as(PREPARED_CONNECTION)),
-        ready: () => Effect.never,
-      });
-      const supervisor = yield* EnvironmentSupervisor.make(SSH_ENTRY, {
-        initiallyDesired: true,
-      }).pipe(Effect.provide(harness.dependencies));
-
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connecting" && state.stage === "preparing",
-      );
-      yield* TestClock.adjust("4 minutes");
-      yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "connecting" && state.stage === "synchronizing",
-      );
-      const firstFailure = yield* awaitState(
-        supervisor.state,
-        (state) => state.phase === "backoff",
-      ).pipe(Effect.forkChild({ startImmediately: true }));
-      yield* TestClock.adjust("90 seconds");
-
-      expect(yield* Fiber.join(firstFailure)).toMatchObject({
-        attempt: 1,
-        lastFailure: {
-          _tag: "ConnectionTransientError",
-          reason: "timeout",
-          message: "Test environment did not respond during connection setup.",
-        },
-      });
     }).pipe(Effect.provide(TestClock.layer())),
   );
 

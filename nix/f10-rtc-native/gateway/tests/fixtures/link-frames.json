@@ -230,6 +230,16 @@
       "bytes": "0000001b10000000007b226e616d65223a2252656e616d656420626f78227d"
     },
     {
+      "name": "info: a stop is saving VMs",
+      "dir": "n2g",
+      "type": 16,
+      "chan": 0,
+      "json": {
+        "saving": true
+      },
+      "bytes": "0000001410000000007b22736176696e67223a747275657d"
+    },
+    {
       "name": "data text",
       "dir": "n2g",
       "type": 3,

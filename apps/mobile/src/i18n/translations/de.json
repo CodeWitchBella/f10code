@@ -7228,6 +7228,7 @@
     " hat die Sicherheitsprüfung nicht bestanden"
   ],
   "a2aa7ced004ce0bf": "Dieser Browser unterstützt die Verschlüsselung nicht, die F10 braucht (DTLS 1.3)",
+  "3b3235b315836919": "Kopple diese Umgebung erneut",
   "0e7c41f9168ff3d4": "Dieses Gerät konnte die Verbindung nicht vorbereiten",
   "99764ff16fb386f2": ["Dieses Gerät hat keine Berechtigung für den Zugriff auf ", ["host"]],
   "51ae508ed80acee6": ["T3 Code auf ", ["host"], " hat dieses Gerät nicht akzeptiert"],
@@ -7320,6 +7321,11 @@
   ],
   "aa651efa0e77c216": "Aktualisiere diesen Browser oder öffne die App in einem aktuellen Chrome oder Firefox.",
   "83508601788a82ba": "Oder nutze die Desktop- oder Mobil-App.",
+  "24aff847ae5229d0": [
+    "F10 verbindet sich nicht mehr über einen SSH-Tunnel. Kopple ",
+    ["host"],
+    " erneut über SSH: Danach verbindet sich F10 direkt und Ende-zu-Ende-verschlüsselt."
+  ],
   "66be29976146fa46": "Starte T3 Code auf diesem Gerät neu.",
   "a06bdd94d9a766d7": [
     "Wenn es weiter fehlschlägt, entferne ",
@@ -7353,6 +7359,10 @@
   "66185fb44d236449": "Trace-ID",
   "1a0b465bc6ae14a6": [["host"], " hat auf keiner gespeicherten Route geantwortet."],
   "f5ab5f07f6647836": ["Verbindungsprofil ", ["connectionId"], " ist nicht verfügbar."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " wurde mit einem SSH-Tunnel gespeichert, den F10 nicht mehr verwendet. Kopple die Umgebung erneut."
+  ],
   "1b71a62f4551088c": ["Zugangsdaten der Verbindung ", ["connectionId"], " sind nicht verfügbar."],
   "14c3786a3f156c23": [
     "Unter dieser Adresse läuft jetzt eine andere T3 Code-Installation (",
@@ -7426,7 +7436,6 @@
   ],
   "dbd54874f8c4c135": "Die Routenreihenfolge muss jede gespeicherte Route genau einmal enthalten.",
   "35ae3cbd471897be": ["Verbindungsprofil ", ["connectionId"], " ist keine Bearer-Verbindung."],
-  "da5aa1c1c5cb3638": ["Verbindungsprofil ", ["connectionId"], " ist keine SSH-Verbindung."],
   "f3893d7897fdd757": [
     "Das Verbindungsprofil ",
     ["connectionId"],
@@ -10541,7 +10550,6 @@
   "17b09eb2eeb5b554": "Der DPoP-Proof-Schlüssel konnte nicht gespeichert werden.",
   "a707480bc6b4d1ff": "Der private DPoP-Schlüssel konnte nicht importiert werden.",
   "3f9563182b529c14": "Der DPoP-Nachweis konnte nicht signiert werden.",
-  "4a7775ae5fe46d1b": [["feature"], "-Umgebungen sind nur in der Desktop-App verfügbar."],
   "8d312dd412580772": "Verbinde dich erneut mit dieser Umgebung und versuche es noch einmal.",
   "5cc512fd5cc02f57": "Die lokale Datei ist nicht verfügbar.",
   "42c2b330d1501e1d": "Der Anhang ist nicht verfügbar.",

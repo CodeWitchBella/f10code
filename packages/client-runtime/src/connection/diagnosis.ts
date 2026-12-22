@@ -113,6 +113,8 @@ function headline(
       return resolve(msg`The connection to ${{ host }} failed its security check`);
     case "rtc_dtls_unsupported":
       return resolve(msg("This browser doesn't support the encryption F10 needs (DTLS 1.3)"));
+    case "ssh_pair_again":
+      return resolve(msg("Pair this environment again"));
     case null:
       break;
   }
@@ -252,6 +254,12 @@ function steps(
       return [
         resolve(msg("Update this browser, or open the app in a current Chrome or Firefox.")),
         resolve(msg("Or use the desktop or mobile app.")),
+      ];
+    case "ssh_pair_again":
+      return [
+        resolve(
+          msg`F10 no longer connects through an SSH tunnel. Pair ${{ host }} again over SSH: F10 then connects to it directly, end-to-end encrypted.`,
+        ),
       ];
     case null:
       break;

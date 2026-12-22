@@ -16,10 +16,12 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::{Client, ClientOpts};
 use f10_gateway::run::link::{self, T_DATA_BIN, T_DATA_TEXT, T_OPEN, T_REVOKE, T_REVOKE_OTHERS};
+use f10_gateway::run::supervisor;
 use f10_gateway::signaling::checks;
 use f10_gateway::signaling::frames::{b64url_encode, decode_body, encode_body};
 use f10_gateway::signaling::keys::{EnvironmentKeys, PrivateKeyJwks};
@@ -91,6 +93,11 @@ fn stub_node() {
         "silent" => loop {
             std::thread::sleep(Duration::from_secs(3600));
         },
+        // Stopping takes it longer than any grace, as saving many VMs would.
+        "saves" => {
+            // SAFETY: the handler only stores to an atomic.
+            unsafe { libc::signal(libc::SIGTERM, on_term as *const () as usize) };
+        }
         _ => {}
     }
     let fd: i32 = gateway_fd.unwrap().parse().unwrap();
@@ -104,6 +111,18 @@ fn stub_node() {
     let hello = json!({"proto": proto, "server": "0.6.0-stub", "op": OP, "environmentId": ENV_ID, "name": "Stub box"});
     write_frame(&mut socket, link::T_HELLO, 0, hello.to_string().as_bytes());
     hostile(&mut socket, &mode, "sess-x");
+
+    if mode == "saves" {
+        let mut socket = socket.try_clone().unwrap();
+        let log = log.clone();
+        std::thread::spawn(move || {
+            while !TERMED.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            write_frame(&mut socket, link::T_INFO, 0, br#"{"saving":true}"#);
+            append(&log, &json!({"ev": "saving"}));
+        });
+    }
 
     let mut sessions: HashMap<u32, String> = HashMap::new();
     let mut reader = link::Reader::default();
@@ -183,6 +202,12 @@ fn stub_node() {
             }
         }
     }
+}
+
+static TERMED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_term(_: libc::c_int) {
+    TERMED.store(true, Ordering::Relaxed);
 }
 
 /// What a broken or hostile Node sends; each is a link fault.
@@ -613,8 +638,8 @@ fn opens(gw: &Gateway) -> Vec<Value> {
 // ---- tests --------------------------------------------------------------------------------------
 
 #[test]
-fn local_dial_reaches_open_with_the_identity_and_echoes() {
-    let mut gw = Gateway::start("local_dial", "echo");
+fn local_dial_reaches_open_and_echoes_until_a_stop_begins() {
+    let mut gw = Gateway::start("local_dial", "saves");
     gw.node_ready();
     let window = pair_window(&mut gw);
     let mut client = connect(&mut gw, &window);
@@ -644,6 +669,61 @@ fn local_dial_reaches_open_with_the_identity_and_echoes() {
     assert_eq!(status["json"]["remote"], "off");
     assert_eq!(status["json"]["fence"], "none");
     assert!(gw.alive());
+
+    // A stop closes the client at once and answers no more, while Node saves past STOP_GRACE.
+    let gateway = gw.child.id() as libc::pid_t;
+    let node = start["pid"].as_i64().unwrap() as libc::pid_t;
+    let stopped = Instant::now();
+    // SAFETY: our own unreaped child.
+    unsafe { libc::kill(gateway, libc::SIGTERM) };
+    // Node lives at least this long, so only the stop can have closed the client.
+    assert!(
+        common::pump_client(&mut client, supervisor::STOP_GRACE, |c| !c.rtc.is_alive()),
+        "the client outlived the stop: {:?}",
+        client.events
+    );
+    let late = Client::new(ClientOpts::new("127.0.0.1".parse().unwrap()));
+    assert!(dial(&mut gw, &window, &late).is_none(), "{}", gw.log());
+    gw.wait_stub(supervisor::STOP_GRACE, |log| {
+        log.iter().any(|e| e["ev"] == "saving")
+    });
+    // A hangup, and at a logout a SIGTERM that isn't from the gateway's parent, don't ask again.
+    std::thread::sleep(Duration::from_millis(1_100).saturating_sub(stopped.elapsed()));
+    // SAFETY: as above.
+    unsafe { libc::kill(gateway, libc::SIGHUP) };
+    assert!(
+        Command::new("sh")
+            .args(["-c", &format!("kill -TERM {gateway}")])
+            .status()
+            .unwrap()
+            .success()
+    );
+    // The time itself is the claim.
+    std::thread::sleep(
+        (supervisor::STOP_GRACE + Duration::from_secs(1)).saturating_sub(stopped.elapsed()),
+    );
+    assert!(gw.alive(), "Node lost its time to save: {}", gw.log());
+    assert_eq!(gw.log().matches("saving VMs").count(), 1, "{}", gw.log());
+    // Asked again, it kills Node and exits.
+    let again = Instant::now();
+    // SAFETY: as above; `node` is that gateway's child, reaped only by it.
+    unsafe { libc::kill(gateway, libc::SIGTERM) };
+    while gw.alive() {
+        assert!(again.elapsed() < Duration::from_secs(60), "{}", gw.log());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Logged only when the signal ended Node, not its time limit: under load the exit takes a while.
+    assert!(
+        gw.log().contains("asked to stop again: killing Node"),
+        "{}",
+        gw.log()
+    );
+    // SAFETY: signal 0 only checks that the process exists.
+    assert_eq!(
+        unsafe { libc::kill(node, 0) },
+        -1,
+        "Node outlived the gateway"
+    );
 }
 
 fn pipe() -> (fs::File, OwnedFd) {

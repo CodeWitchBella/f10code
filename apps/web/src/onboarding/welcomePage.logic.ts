@@ -21,9 +21,12 @@ type FoundState = keyof typeof FOUND_ORDER;
 const isFoundState = (state: string): state is FoundState => state in FOUND_ORDER;
 
 const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
-// Dev servers register this free agent (see ProviderInstanceRegistryHydration.ts). It is always
-// ready, so it would tell a new machine it is set up; it waits under More agents instead.
-const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
+// Dev servers register these free agents (see ProviderInstanceRegistryHydration.ts). They are always
+// ready, so they would tell a new machine it is set up; they wait under More agents instead.
+const DEV_REPLAY_INSTANCE_IDS: ReadonlySet<ProviderInstanceId> = new Set([
+  ProviderInstanceId.make("devReplay"),
+  ProviderInstanceId.make("vmReplay"),
+]);
 
 /**
  * An agent's state for new threads on this computer. The server also lists agents that only some
@@ -54,7 +57,10 @@ const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
   FIRST_CLASS_AGENT_DRIVERS.flatMap((driver) => {
     const pick =
       allowed.find((provider) => provider.instanceId === driver && provider.driver === driver) ??
-      allowed.find((provider) => provider.driver === driver);
+      allowed.find(
+        (provider) =>
+          provider.driver === driver && !DEV_REPLAY_INSTANCE_IDS.has(provider.instanceId),
+      );
     return pick === undefined ? [] : [pick];
   });
 
@@ -86,7 +92,7 @@ export function groupWelcomeAgents(
   let readyCount = 0;
   for (const provider of allowed) {
     const state = welcomeAgentState(provider, settings);
-    const devReplay = provider.instanceId === DEV_REPLAY_INSTANCE_ID;
+    const devReplay = DEV_REPLAY_INSTANCE_IDS.has(provider.instanceId);
     if (state === "ready" && !devReplay) readyCount += 1;
     if (state === "checking") checking = true;
     if (firstClass.includes(provider)) continue;

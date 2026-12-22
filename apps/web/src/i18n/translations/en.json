@@ -2705,6 +2705,7 @@
   "b97d0e729507e02e": ["This device could not open the encrypted connection to ", ["host"]],
   "d06779281ef7145f": ["The connection to ", ["host"], " failed its security check"],
   "a2aa7ced004ce0bf": "This browser doesn't support the encryption F10 needs (DTLS 1.3)",
+  "3b3235b315836919": "Pair this environment again",
   "0e7c41f9168ff3d4": "This device could not prepare the connection",
   "99764ff16fb386f2": ["This device does not have permission to access ", ["host"]],
   "51ae508ed80acee6": ["T3 Code on ", ["host"], " did not accept this device"],
@@ -2793,6 +2794,11 @@
   ],
   "aa651efa0e77c216": "Update this browser, or open the app in a current Chrome or Firefox.",
   "83508601788a82ba": "Or use the desktop or mobile app.",
+  "24aff847ae5229d0": [
+    "F10 no longer connects through an SSH tunnel. Pair ",
+    ["host"],
+    " again over SSH: F10 then connects to it directly, end-to-end encrypted."
+  ],
   "66be29976146fa46": "Restart T3 Code on this device.",
   "a06bdd94d9a766d7": [
     "If it keeps failing, remove ",
@@ -2827,6 +2833,10 @@
   "66185fb44d236449": "Trace ID",
   "1a0b465bc6ae14a6": [["host"], " did not answer on any saved route."],
   "f5ab5f07f6647836": ["Connection profile ", ["connectionId"], " is unavailable."],
+  "cd3925a804a77a36": [
+    ["host"],
+    " was saved with an SSH tunnel, which F10 no longer uses. Pair it again."
+  ],
   "1b71a62f4551088c": ["Connection credential ", ["connectionId"], " is unavailable."],
   "14c3786a3f156c23": [
     "This address now runs a different T3 Code install (",
@@ -2895,7 +2905,6 @@
   ],
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
-  "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
   "f3893d7897fdd757": [
     "Connection profile ",
     ["connectionId"],
@@ -6652,7 +6661,7 @@
   "909d75a87db4ea85": "Days",
   "a91dd8bf0432d8e7": "Edit snooze options",
   "8637f52504a3e1d3": "Snooze",
-  "696e95c6606be836": "Replay needs a dev server with a project and the Replay (dev) provider.",
+  "477d50e0ffa0972c": "Replay needs a dev server with a project and the Replay in VM (dev) provider.",
   "76f973099c6a6d74": ["Unknown replay scenario \"", ["model"], "\"."],
   "414d7c745e8f1b98": "Replay failed",
   "07ec9dca9507f98f": "Replay a recorded turn",
@@ -6663,7 +6672,7 @@
       "v": "v"
     }
   ],
-  "de57709b5c104ab0": "Needs a project and the Replay (dev) provider, which dev servers start.",
+  "96dae2c9a1b41c96": "Needs a project and the Replay in VM (dev) provider, which dev servers start.",
   "ee3d9f83f7b1f447": "Copy file path",
   "f0f10661820bdfea": "Copied",
   "3ca50086601d8df1": "Copy path",
@@ -8745,28 +8754,7 @@
   "a707480bc6b4d1ff": "Could not import DPoP private key.",
   "71ef516a6e88d519": "Could not load DPoP proof key.",
   "3f9563182b529c14": "Could not sign DPoP proof.",
-  "5bbacca51fb6de81": ["Could not prepare the SSH environment: ", ["message"]],
-  "7961921fa0027283": "The SSH environment did not issue a pairing credential.",
-  "5f186df546f1f73c": [
-    "That host reaches ",
-    ["label"],
-    ", a different machine. Add it as its own environment instead."
-  ],
-  "5931f5f876e1383d": [
-    ["label"],
-    " runs T3 Code ",
-    ["serverVersion"],
-    ", but this desktop is ",
-    ["appVersion"],
-    ", and that server could not accept its pairing. Restart the T3 server on ",
-    ["label"],
-    " so it runs ",
-    ["appVersion"],
-    ", then retry."
-  ],
   "584160a2f4e6cbc8": ["Could not load the desktop primary credential: ", ["cause"]],
-  "a35015b99f6767d7": "SSH environments are only available in the desktop app.",
-  "56bf3393b6277ba5": ["Could not disconnect the SSH environment: ", ["cause"]],
   "b37b04a5658fd3e7": "This desktop window is not paired with its environment yet.",
   "286aeaf4c29719a2": ["Desktop-local backend ", ["id"], " is not ready yet."],
   "e0481a08ad44c426": ["Could not open the local connection catalog: ", ["cause"]],
@@ -15560,12 +15548,41 @@
   "47ccc853f0820a36": "e.g. Personal or Work",
   "512373bedfc9726f": "Adding account…",
   "dcd0fc3afe1b15d5": "Finish later",
-  "05c20e07375e8110": "Route added",
+  "6bba12d2afe8316c": [
+    ["host"],
+    " says it is ",
+    ["environment"],
+    ". Replace the encrypted pairing for ",
+    ["environment"],
+    "?"
+  ],
+  "d1a4ce62b6f11362": [
+    ["host"],
+    " is already saved as ",
+    ["environment"],
+    ", with an SSH tunnel F10 no longer uses. Pair ",
+    ["environment"],
+    " again?"
+  ],
+  "768ef8da05690297": ["Setup on ", ["host"], " didn't finish"],
+  "2268ffd707c34203": "The dialog was closed after you agreed to it. Remote access may be on there, but this device isn't paired. Add the environment again to pair it.",
+  "0764e87ad11f2760": [
+    ["host"],
+    " runs a different environment than ",
+    ["environment"],
+    ". Add it as a new environment, and remove ",
+    ["environment"],
+    " if it no longer exists."
+  ],
   "ecf6d25bd856417f": "Environment connected",
-  "3b10ff2dab001152": [["environment"], " can now be reached over SSH ", ["host"], "."],
-  "21dd63edce4ce9e5": [["host"], " is ready over an SSH-managed tunnel."],
+  "de605316954b7efc": [
+    "This device is paired with ",
+    ["host"],
+    " and connects to it directly, end-to-end encrypted."
+  ],
   "e19074f20333e2c4": "Encrypted pairing replaced",
   "b85cbeb6fbcc374e": [["environment"], " connects with the new pairing."],
+  "05c20e07375e8110": "Route added",
   "1ccb63be368ad475": [["environment"], " now has another way to connect."],
   "aa4516afb65cdb33": "Paste the new pairing link",
   "51b74d20061e5f02": "PAIRCODE",
@@ -15578,6 +15595,11 @@
   "c1870c996d00a8f9": ["Add a route to ", ["environment"]],
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "92d06a062c5b5236": "Add Environment",
+  "72a42515b6df8ada": [
+    "F10 no longer connects through an SSH tunnel. Pair with ",
+    ["environment"],
+    " again over SSH: F10 then connects to it directly, end-to-end encrypted. The new pairing replaces the saved SSH connection."
+  ],
   "b07a28fc01acbb11": [
     ["environment"],
     " removed this device. Create a new encrypted pairing link in its Settings → Sharing & access and paste it here. It replaces this device's old pairing."
@@ -15591,7 +15613,7 @@
   "b8202934a70c3f04": "Pair another environment to this client.",
   "9162ca4e4a8f93f9": "Paste an encrypted pairing link.",
   "f68f68f59183dff4": "Enter a host and pairing code, or paste a pairing link.",
-  "b9ef8b708adba03c": "Use local SSH config, agent, and tunnels for the backend.",
+  "c5820f3147954c35": "Pair over SSH with a machine that runs F10. After that, F10 connects to it directly, not through SSH.",
   "2c6defeabc6fb938": [
     "End-to-end encrypted pairing. Signaling goes through",
     " ",
@@ -16900,6 +16922,7 @@
   "cc0b642bad761dcd": "In use",
   "9270e2da9105b813": "Sign-in refused",
   "191fa21f1cfda1ef": "The host refused this device's sign-in. Pair this address again with Add route.",
+  "50f01435a76d3f05": "No longer used: F10 doesn't connect through SSH anymore.",
   "219bc3612d646a01": "Remove route",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "This browser",
@@ -20378,6 +20401,64 @@
     " ",
     "/ 30 s"
   ],
+  "b5c5a5836f7bfeb3": ["F10 can't run on ", ["host"]],
+  "47fd11158710c8fe": "F10's server runs on Linux, on x86-64 and ARM64. To connect to a Mac or Windows PC, install the desktop app there.",
+  "6207b403e30375b2": ["F10 on ", ["host"], " needs an update"],
+  "d0871e7ed2b25478": ["F10 isn't installed on ", ["host"]],
+  "6279774930ac8775": [
+    "Run these commands on ",
+    ["host"],
+    ", as the user you connect with over SSH, then check again."
+  ],
+  "91437afdc73671af": ["F10 isn't running on ", ["host"]],
+  "9705eb232e97ef06": "Start it there as a background service, as the user you connect with over SSH, then check again.",
+  "2907f81aaecba44a": [["host"], " doesn't allow remote access"],
+  "8248420c58467e50": "Its administrator turned remote devices off with a managed policy.",
+  "83d433c8cc951be1": "F10 is still busy with another SSH connection",
+  "33ba67b4ef0e93ce": "It pairs with one host at a time. If you closed the other one, it ends by itself within a few minutes. Then check again.",
+  "b71ff3bcec487049": "You just cancelled a setup",
+  "19c812c816ea194d": [
+    "F10 waits a little before it asks again. Check again in ",
+    ["seconds"],
+    " seconds."
+  ],
+  "6625d97c0c0b3a68": ["F10 can't set up ", ["host"], " over SSH"],
+  "8d229148e548b861": [
+    "Your SSH config sets KnownHostsCommand for it. F10 needs that option itself to make sure settings only go to the server you confirmed. Set up remote access in Settings → Sharing & access on ",
+    ["host"],
+    ", then check again."
+  ],
+  "d83d5abbeff60ad2": ["The settings on ", ["host"], " changed"],
+  "59be72eeec338fb6": "Its remote access settings changed while you were confirming, so nothing was changed there. Check again to see them as they are now.",
+  "4051a796ea756d1e": ["Remote access isn't set up on ", ["host"]],
+  "b221e7251a3ec0e0": [
+    "This desktop has no complete remote access settings to copy to it. Set up remote access in Settings → Sharing & access here or on ",
+    ["host"],
+    ", then check again."
+  ],
+  "8dd50dc9ea5ba204": [
+    "Set up remote access in Settings → Sharing & access on ",
+    ["host"],
+    ", then check again."
+  ],
+  "fdad11a3a0815945": [["host"], " can't reach its ntfy server"],
+  "8b37ebf8e44e2580": [
+    ["url"],
+    " refused its access token or topic prefix. Correct them in Settings → Sharing & access on ",
+    ["host"],
+    ", then check again."
+  ],
+  "98d6d42f21d0fb3e": [
+    "Pairing goes through ",
+    ["url"],
+    ", which didn't answer ",
+    ["host"],
+    ". Check its network and the address, then check again."
+  ],
+  "a30ce3650294e007": ["Could not set up remote access on ", ["host"]],
+  "2f23d5d479238fdc": ["F10 on ", ["host"], " could not create a pairing link"],
+  "227f0e94004aa961": "Its answer wasn't understood. It may run a different version of F10.",
+  "e79586a330dff608": "Some of the settings may already be copied, and remote access may be on there. Check again to finish.",
   "cabd8a3de13ec801": "Any local files",
   "4d6851557ad60082": "Uncommitted changes",
   "768b9a26068535b1": "Edited tracked files",
@@ -21675,7 +21756,7 @@
   "c9830652a255727f": "connections server backend local remote access administrative permissions scope pairing links qr code authorized clients sessions revoke endpoint",
   "1c1929d5704758d3": "Linked environments",
   "7a08bf5ecf7df3eb": "link peer another machine vps agents work there handoff pairing code",
-  "51a915c9766bd28c": "add pair backend host code ssh config agent tunnel saved",
+  "8ae97008ce8f8a49": "add pair backend host code ssh config agent saved",
   "4bfcc5874edbfbc4": "Load balancing",
   "71d313d6073a3f20": "automatic machine environment resources cpu memory capacity preference weight shared projects",
   "27c0cd860622936f": "Pull request sharing",

@@ -25,6 +25,7 @@ import {
   readPosixLauncherTarget,
   writePosixLauncher,
 } from "./pinnedRuntime.ts";
+import { onShutdownSave } from "../shutdownSave.ts";
 import {
   decodeServiceLauncherContext,
   decodeServiceLauncherParentMessage,
@@ -372,6 +373,8 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
   const environment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  // The empty callback keeps a launcher that is already gone from raising an "error" event.
+  if (managed) yield* onShutdownSave(() => void host.send({ type: "saving" }, () => {}));
   if (context?.protocol === 3) yield* Effect.forkScoped(capLegacyLauncherLog());
   // The launcher that commits a remote update is the old one; its reload after commit
   // keeps oomd's watch only if the policy is mirrored before it.

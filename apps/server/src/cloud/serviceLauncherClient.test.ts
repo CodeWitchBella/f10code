@@ -11,6 +11,7 @@ import * as Layer from "effect/Layer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { ShutdownSaveListeners } from "../shutdownSave.ts";
 import { SERVICE_LOG_MAX_BYTES } from "../serviceLauncher.ts";
 import { BOOT_SERVICE_PLIST_FILE } from "./bootService.ts";
 import {
@@ -228,6 +229,18 @@ it.effect("stops the server when the launcher asks over IPC", () =>
     );
     host.emit({ type: "stop" });
     yield* Fiber.join(stopped);
+  }),
+);
+
+it.effect("tells the launcher that VMs are being saved", () =>
+  Effect.gen(function* () {
+    const host = new FakeLauncherProcess({
+      protocol: SERVICE_LAUNCHER_PROTOCOL,
+      childVersion: "1.0.0",
+    });
+    yield* makeClient(host, "1.0.0");
+    for (const tell of yield* ShutdownSaveListeners) tell();
+    expect(host.sent).toEqual([{ type: "saving" }]);
   }),
 );
 
