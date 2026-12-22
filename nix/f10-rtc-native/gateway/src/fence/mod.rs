@@ -379,9 +379,10 @@ fn resolved(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Flatpak's hidden dirs: the gateway's state and Electron's user data
-/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`, `~/.config/f10code` without it). Every input is
-/// [`resolved`] first, and the result is checked: no rule may sit on a hidden dir or above one.
+/// Flatpak's hidden paths: the gateway's state, Electron's user data
+/// (`$XDG_CONFIG_HOME/<DESKTOP_USER_DATA_NAME>`, `~/.config/f10code` without it) and the per-app
+/// glibc cache `<app-dir>/.ld.so`. Every input is [`resolved`] first, and the result is checked:
+/// no rule may sit on a hidden path or above one.
 fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
     let home = resolved(&home_of(req.env)?)?;
     let xdg = |name: &str| {
@@ -392,7 +393,16 @@ fn sandbox(req: &Request, abi: i32, info: &str) -> Result<Sandbox, String> {
             .transpose()
     };
     let config = xdg("XDG_CONFIG_HOME")?.unwrap_or_else(|| home.join(".config"));
-    let hidden = vec![resolved(req.state)?, resolved(&config.join("f10code"))?];
+    // `<app-dir>/.ld.so` is the per-app glibc cache Flatpak writes host-side before launch and
+    // trusts by checksum name on the next launch; every sandbox process, Electron's main included,
+    // loads libraries through it. The fenced server never needs it, so hide it: otherwise it is a
+    // writable child of the app dir and a planted cache is a library-load foothold into main.
+    let app_dir = config.parent().unwrap_or(&config);
+    let hidden = vec![
+        resolved(req.state)?,
+        resolved(&config.join("f10code"))?,
+        resolved(&app_dir.join(".ld.so"))?,
+    ];
     let granted = flatpak::granted_filesystems(info, &home)
         .into_iter()
         .map(|(path, write)| Ok((resolved(&path)?, write)))
@@ -895,9 +905,12 @@ mod tests {
             "config/claude",
             "data/f10/userdata",
             "cache",
+            ".ld.so",
         ] {
             std::fs::create_dir_all(app.join(dir)).unwrap();
         }
+        // Flatpak's per-app glibc cache, present before launch; the fence must not grant it.
+        std::fs::write(app.join(".ld.so/cache"), "").unwrap();
         std::fs::create_dir_all(real.join("code/p")).unwrap();
         std::os::unix::fs::symlink(&real, base.join("linkhome")).unwrap();
         let link = base.join("linkhome");
@@ -922,7 +935,11 @@ mod tests {
         };
         let info = format!("[Context]\nfilesystems={}/code/p;\n", link.display());
         let sandbox = sandbox(&req, 6, &info).unwrap();
-        let hidden = [app.join("gateway"), app.join("config/f10code")];
+        let hidden = [
+            app.join("gateway"),
+            app.join("config/f10code"),
+            app.join(".ld.so"),
+        ];
         for (path, _) in &sandbox.rules {
             assert!(!path.starts_with(&link), "{path:?} is not resolved");
             for h in &hidden {
@@ -945,6 +962,8 @@ mod tests {
             Some(flatpak::Grant::Write)
         );
         assert_eq!(grant(&real.join("code/p")), Some(flatpak::Grant::Write));
+        assert_eq!(grant(&app.join(".ld.so")), None);
+        assert_eq!(grant(&app.join(".ld.so/cache")), None);
         std::fs::remove_dir_all(&base).unwrap();
     }
 
