@@ -95,6 +95,35 @@ describe("HtmlRenderDocument", () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 
+  it("asks about a link above the full-screen viewer, and keeps the viewer open", async () => {
+    links.openLink.mockClear();
+    const url = "https://example.com/docs";
+    const src = URL.createObjectURL(
+      new Blob([`<!doctype html><a href="${url}">Docs</a>${HTML_LINK_SCRIPT}`], {
+        type: "text/html",
+      }),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    const onClose = vi.fn();
+    await using _screen = await render(
+      <>
+        <HtmlRenderDialog
+          src={src}
+          htmlRender={{ attachmentId: "report", title: "Report", height: 300 }}
+          onClose={onClose}
+        />
+        <ConfirmDialogHost />
+      </>,
+    );
+    const viewer = page.getByRole("dialog").getByTitle("Report");
+    await sealedPage(viewer, "Report").getByRole("link").click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+    await vi.waitFor(() =>
+      expect(links.openLink).toHaveBeenCalledExactlyOnceWith(url, expect.anything()),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("reports the page's first height and ignores messages from other windows", async () => {
     using pageUrl = (() => {
       const page = `<script>parent.postMessage(${JSON.stringify(sizeChanged(321))}, "*");</script>`;
