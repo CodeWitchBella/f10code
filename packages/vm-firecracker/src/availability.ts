@@ -4,9 +4,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { managerSocket } from "./systemdUnits.ts";
-
 export const KVM_DEVICE = "/dev/kvm";
+
+/** Lets the server's user open {@link KVM_DEVICE} where only its group may, as on Ubuntu Server. */
+export const KVM_GROUP_COMMAND = 'sudo usermod -aG kvm "$USER"';
 
 export interface VmHostFiles {
   readonly rootfs: string;
@@ -63,8 +64,14 @@ export const findHostTool = Effect.fnUntraced(function* (
 const unavailable = (
   reason: NonNullable<VmAvailability["reason"]>,
   detail?: string,
+  fixCommand?: string,
 ): VmHostProbe => ({
-  availability: { available: false, reason, ...(detail === undefined ? {} : { detail }) },
+  availability: {
+    available: false,
+    reason,
+    ...(detail === undefined ? {} : { detail }),
+    ...(fixCommand === undefined ? {} : { fixCommand }),
+  },
 });
 
 /** Checks what a VM needs on this host, in the order a user would fix it. */
@@ -115,7 +122,10 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
 
   const reported = input.reported;
   if (!(reported?.kvm ?? (yield* accessible(input.kvmDevice, true)))) {
-    return unavailable("kvm-unavailable", input.kvmDevice);
+    const denied =
+      reported === undefined &&
+      (yield* fs.exists(input.kvmDevice).pipe(Effect.orElseSucceed(() => false)));
+    return unavailable("kvm-unavailable", input.kvmDevice, denied ? KVM_GROUP_COMMAND : undefined);
   }
   // Without lingering, a headless server's user manager exists only while the user is logged in.
   const userManager = input.userManagerSocket;
@@ -159,19 +169,3 @@ export const probeHost = Effect.fn("VmRuntime.probeHost")(function* (input: {
     tools: { mkfsExt4, git, mksquashfs, setfacl },
   } satisfies VmHostProbe;
 });
-
-/** Whether this host itself can start VMs, for a CLI beside no running server. Checks no image. */
-export const probeVmHost = Effect.gen(function* () {
-  const environment = yield* HostProcess.Environment;
-  const { availability } = yield* probeHost({
-    imageDirectory: "/",
-    binaryDirectory: "/",
-    kvmDevice: KVM_DEVICE,
-    searchPath: environment.PATH,
-    missingGuestAgent: Effect.undefined,
-    buildsMissingImage: true,
-    userManagerSocket: managerSocket(environment),
-    isolated: false,
-  });
-  return availability;
-}).pipe(Effect.withSpan("probeVmHost"));

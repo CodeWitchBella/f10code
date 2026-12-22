@@ -1,17 +1,30 @@
 import type { VmUnavailableReason } from "@t3tools/contracts";
-import { probeVmHost } from "@t3tools/vm-firecracker/availability";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
+import { isolationRefusal, probeVmHost } from "@t3tools/vm-firecracker/probe";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import packageJson from "../../package.json" with { type: "json" };
+import * as ServerConfig from "../config.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { SandboxMode } from "../sandboxMode.ts";
+import * as ServerSettings from "../serverSettings.ts";
+
+/** The apt suite whose VM launcher package matches this server. */
+export const launcherAptSuite =
+  cliReleaseChannelOf(packageJson.version) === "nightly" ? "nightly" : "stable";
 
 /** Why no VM starts here and what to do about it, for errors and the CLI, which stay English. */
-const reasonAndFix = (reason: VmUnavailableReason | undefined, detail: string | undefined) => {
+const reasonAndFix = (input: Parameters<typeof agentsUnavailableMessage>[0]) => {
+  const { reason, detail } = input;
   switch (reason) {
     case "unsupported-platform":
       return "VMs need Linux on x86-64. Run the server on such a computer and connect to it.";
     case "kvm-unavailable":
-      return "VMs need KVM, and this server's user can't open /dev/kvm. Turn on virtualization (Intel VT-x or AMD-V) in the firmware settings, or nested virtualization in a virtual machine, and give the user access to /dev/kvm.";
+      return input.fixCommand === undefined
+        ? "VMs need KVM, and this server has no /dev/kvm. Turn on virtualization (Intel VT-x or AMD-V) in the firmware settings, or nested virtualization in a virtual machine."
+        : "VMs need KVM, and this server's user may not open /dev/kvm. Add the user to the kvm group, then restart the computer: the group counts only from a new login, and a background service keeps the old one.";
     case "systemd-user-manager-missing":
       return "VMs run as systemd user services, and this server's user has no systemd user manager. On a headless server, run `loginctl enable-linger`.";
     case "host-tool-missing":
@@ -37,17 +50,28 @@ export const agentsUnavailableMessage = (input: {
     input.fixCommand === undefined
       ? ""
       : ` Run \`${input.fixCommand}\` in a terminal on the host, outside F10 Code.`;
-  return `This server can't run agents. ${reasonAndFix(input.reason, input.detail)}${fix}`;
+  return `This server can't run agents. ${reasonAndFix(input)}${fix}`;
 };
 
 /**
- * What the CLI says when this computer can't start VMs. None in the Flatpak, whose VMs start
- * through a helper only its running server talks to.
+ * What the CLI says when this computer can't start VMs, as the server of this home would. None in
+ * the Flatpak, whose VMs start through a helper only its running server talks to.
  */
-export const hostAgentsUnavailable = Effect.gen(function* () {
+export const hostAgentsUnavailable = Effect.fn("hostAgentsUnavailable")(function* (
+  config: ServerConfig.ServerConfig["Service"],
+) {
   if (yield* SandboxMode) return Option.none<string>();
-  const availability = yield* probeVmHost;
-  return availability.available
+  const { vm } = yield* ServerSettings.readServerSettingsFromDisk.pipe(
+    Effect.provide(ManagedPolicy.layer.pipe(Layer.provideMerge(ServerConfig.layer(config)))),
+  );
+  const availability = yield* probeVmHost({
+    baseDir: config.baseDir,
+    requireIsolation: vm.vmRequireIsolation === true,
+    aptSuite: launcherAptSuite,
+  });
+  if (!availability.available) return Option.some(agentsUnavailableMessage(availability));
+  const { isolation } = availability;
+  return isolation === undefined || isolation.level !== undefined
     ? Option.none<string>()
-    : Option.some(agentsUnavailableMessage(availability));
+    : Option.some(`This server can't run agents. ${isolationRefusal(isolation)}`);
 });

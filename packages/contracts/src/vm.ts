@@ -273,6 +273,8 @@ export const VmAvailability = Schema.Struct({
   available: Schema.Boolean,
   reason: Schema.optionalKey(VmUnavailableReason),
   detail: Schema.optionalKey(Schema.String),
+  /** With `kvm-unavailable`: /dev/kvm is there but refuses the server's user, which this fixes. */
+  fixCommand: Schema.optionalKey(Schema.String),
   /** With `flatpak-sandbox`; a field of its own so clients that predate it still decode. */
   broker: Schema.optionalKey(VmBrokerStatus),
   image: Schema.optionalKey(VmImageStatus),

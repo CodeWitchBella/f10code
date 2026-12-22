@@ -674,9 +674,9 @@ const make = Effect.gen(function* () {
           ...((availability.broker?.detail ?? availability.detail) === undefined
             ? {}
             : { detail: availability.broker?.detail ?? availability.detail }),
-          ...(availability.broker?.fixCommand === undefined
+          ...((availability.broker?.fixCommand ?? availability.fixCommand) === undefined
             ? {}
-            : { fixCommand: availability.broker.fixCommand }),
+            : { fixCommand: availability.broker?.fixCommand ?? availability.fixCommand }),
         });
       }
       const project = Option.getOrUndefined(

@@ -470,3 +470,54 @@ export const chooseIsolation = (input: IsolationChoiceInput): VmIsolation => {
   }
   return { ...whyNotIsolated, level: "contained" satisfies VmIsolationLevel };
 };
+
+/** The level a start uses now, and the launcher it uses, from the launcher's probe. */
+export const currentIsolation = Effect.fn("VmLauncher.currentIsolation")(function* (input: {
+  readonly imageDirectory: string;
+  readonly requireIsolation: boolean;
+  readonly aptSuite: LauncherAptSuite | undefined;
+  /** The host VM broker's report, for a sandboxed server. */
+  readonly reported?: BrokerHostReport | undefined;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const { reported } = input;
+  const found = yield* findLauncher(input.imageDirectory, reported);
+  const subids =
+    reported?.subidRanges ??
+    subidRangesIn(
+      yield* Effect.forEach(["/etc/subuid", "/etc/subgid"], (file) =>
+        fs.readFileString(file).pipe(Effect.orElseSucceed(() => "")),
+      ),
+    );
+  const isolation = chooseIsolation({
+    // A sandboxed server runs VMs isolated only, whatever the setting says.
+    required: input.requireIsolation || reported !== undefined,
+    probe: found.probe,
+    launcherSearched: found.searched,
+    systemLauncherRejected: found.systemRejected,
+    freeSubids: freeSubidRange(subids),
+    aptSuite: input.aptSuite,
+  });
+  return { found, isolation };
+});
+
+/** Why no VM starts at `isolation`, with its fix, for errors and the CLI. */
+export const isolationRefusal = (isolation: VmIsolation): string => {
+  const fix =
+    isolation.fixCommand === undefined
+      ? ""
+      : ` Run \`${isolation.fixCommand}\` in a terminal on the server's host.`;
+  const detail = isolation.detail === undefined ? "" : ` ${isolation.detail}`;
+  switch (isolation.reason) {
+    case "launcher-missing":
+      return `VMs start through ${LAUNCHER}, which this server can't run.${detail}`;
+    case "landlock-unavailable":
+      return "VMs need Landlock, which this host's kernel doesn't enable.";
+    case "userns-unavailable":
+      return `This host isn't set up for isolated VMs.${detail}${fix}`;
+    case "subids-missing":
+      return `Isolated VMs need subordinate ids of the server's user.${detail}${fix}`;
+    default:
+      return "This server can't isolate VMs.";
+  }
+};

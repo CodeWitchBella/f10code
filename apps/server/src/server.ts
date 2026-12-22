@@ -36,7 +36,6 @@ import * as KeepAwake from "./background/KeepAwake.ts";
 import * as ServerConfig from "./config.ts";
 import * as GatewayLink from "./gateway/GatewayLink.ts";
 import * as HostCliSocket from "./gateway/hostCliSocket.ts";
-import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import packageJson from "../package.json" with { type: "json" };
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
@@ -162,6 +161,7 @@ import * as VmClaude from "./vm/VmClaude.ts";
 import * as VmImageUpdater from "./vm/VmImageUpdater.ts";
 import * as VmNetworkProxy from "./vm/VmNetworkProxy.ts";
 import * as VmUserMcp from "./vm/VmUserMcp.ts";
+import { launcherAptSuite } from "./vm/agentsUnavailable.ts";
 import * as VmAvailabilityTracker from "./vm/VmAvailabilityTracker.ts";
 import * as VmCheckpointStore from "./vm/VmCheckpointStore.ts";
 import * as VmThreadWorkspace from "./vm/VmThreadWorkspace.ts";
@@ -336,7 +336,7 @@ const layerVmRuntime = Layer.merge(VmThreadWorkspace.layer, VmAvailabilityTracke
           onShutdownSave: () => {
             for (const tell of saveListeners) tell();
           },
-          aptSuite: cliReleaseChannelOf(packageJson.version) === "nightly" ? "nightly" : "stable",
+          aptSuite: launcherAptSuite,
           settings: settings.getSettings.pipe(
             Effect.map((current) =>
               Option.match(idleSeconds, {

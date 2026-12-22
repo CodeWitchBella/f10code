@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
+import { ChildProcessSpawner } from "effect/process";
 import * as References from "effect/References";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -288,7 +289,7 @@ const setUp = Effect.fn("cli.up")(function* (flags: {
   const after = yield* readSetup();
   yield* Console.log(
     // From what took effect: a failed service step can undo a choice.
-    `\nThis machine\n${formatSetup(after, hints)}${formatAgents(yield* hostAgentsUnavailable)}\n\n${formatNextSteps(
+    `\nThis machine\n${formatSetup(after, hints)}${formatAgents(yield* hostAgentsUnavailable(yield* ServerConfig.ServerConfig))}\n\n${formatNextSteps(
       after.lan,
       after.service.installed,
       hints,
@@ -305,6 +306,7 @@ const runUpCommand = Effect.fn("cli.up.run")(function* <A, E>(
     | BootService.BootService
     | ServerConfig.ServerConfig
     | ManagedPolicy.ManagedPolicy
+    | ChildProcessSpawner.ChildProcessSpawner
     | Prompt.Environment
   >,
 ) {
@@ -437,7 +439,7 @@ export const statusCommand = Command.make("status", {
           CliService.layer(config).pipe(Layer.provideMerge(ServerConfig.layer(config))),
         ),
       );
-      const agentsUnavailable = yield* hostAgentsUnavailable;
+      const agentsUnavailable = yield* hostAgentsUnavailable(config);
       if (flags.json) return yield* Console.log(setupJson(setup, gateway, agentsUnavailable));
       const hints = yield* resolveHints(flags.baseDir);
       const machine = [

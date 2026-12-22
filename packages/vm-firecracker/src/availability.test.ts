@@ -80,6 +80,15 @@ describe("VM availability", () => {
         reason: "kvm-unavailable",
         detail: path.join(baseDir, "no-kvm"),
       });
+      // Ubuntu opens the device to its group only.
+      yield* fs.chmod(kvm, 0o000);
+      assert.deepEqual(yield* probe(), {
+        available: false,
+        reason: "kvm-unavailable",
+        detail: kvm,
+        fixCommand: 'sudo usermod -aG kvm "$USER"',
+      });
+      yield* fs.chmod(kvm, 0o644);
       // A headless server's user manager is gone once its user logs out, unless they linger.
       yield* fs.remove(userManager);
       assert.deepEqual(yield* probe(), {

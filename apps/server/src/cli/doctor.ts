@@ -232,7 +232,7 @@ export const doctorCommand = Command.make("doctor", {
       yield* reportSettingsFile().pipe(
         Effect.provide(ManagedPolicy.layer.pipe(Layer.provideMerge(ServerConfig.layer(config)))),
       );
-      const agentsUnavailable = yield* hostAgentsUnavailable;
+      const agentsUnavailable = yield* hostAgentsUnavailable(config);
       if (Option.isSome(agentsUnavailable)) yield* Console.log(agentsUnavailable.value);
       yield* runDoctor(config, { fix: flags.fix, dryRun: flags.dryRun }).pipe(
         Effect.provide(Layer.merge(DatabaseMaintenance.layer, CliService.layer(config))),
