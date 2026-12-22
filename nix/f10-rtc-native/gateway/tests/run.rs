@@ -1279,10 +1279,12 @@ mod ntfy_stub {
         }
 
         /// How often anyone subscribed, streams that ended included.
+        #[cfg(feature = "dev")]
         pub fn subscriptions(&self) -> usize {
             self.inner.0.lock().unwrap().subscriptions
         }
 
+        #[cfg(feature = "dev")]
         pub fn posts(&self) -> usize {
             self.inner.0.lock().unwrap().posts.len()
         }
