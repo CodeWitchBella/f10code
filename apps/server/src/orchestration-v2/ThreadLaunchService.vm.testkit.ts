@@ -142,7 +142,7 @@ it.effect.each([
     options: { vm: { available: false, reason: "kvm-unavailable" } },
     workspace: vmStrategy,
     message:
-      "This server can't run agents. VMs need KVM, and this server's user can't open /dev/kvm. Turn on virtualization (Intel VT-x or AMD-V) in the firmware settings, or nested virtualization in a virtual machine, and give the user access to /dev/kvm.",
+      "This server can't run agents. VMs need KVM, and this server has no /dev/kvm. Turn on virtualization (Intel VT-x or AMD-V) in the firmware settings, or nested virtualization in a virtual machine.",
   },
   {
     name: "a sandboxed server has no host VM broker",
