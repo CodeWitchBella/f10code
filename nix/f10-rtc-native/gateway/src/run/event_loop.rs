@@ -200,7 +200,6 @@ pub struct Startup {
 }
 
 pub struct Gateway {
-    pub(super) dir: StateDir,
     pub(super) node_state: PathBuf,
     pub(super) state: Option<State>,
     pub(super) node_keys: Option<NodeKeys>,
@@ -254,6 +253,9 @@ pub struct Gateway {
     /// Why the gateway refuses to serve; `run` returns it as an error (a non-zero exit).
     fatal: Option<String>,
     last_status: Option<(Status, bool)>,
+    /// Last, so its lock is released after `sup` has stopped pasta and removed the runtime dir:
+    /// a gateway starting for the same state dir meanwhile could otherwise lose both to it.
+    pub(super) dir: StateDir,
 }
 
 static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
